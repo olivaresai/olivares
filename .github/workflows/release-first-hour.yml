@@ -88,6 +88,12 @@ jobs:
           task_version: "3.51.1"
       - name: Check the release gate and its browser guards
         run: task test:release-first-hour
+      # The host-side session journey of scripts/release-first-hour.sh starts a bound session, which fails
+      # closed (502) where the host refuses the session boundary. On a hosted runner this clears the AppArmor
+      # switch that refuses it, as pr-ci does before its session tests, and fails the job if the namespaces
+      # are still refused. The Compose leg still loads the session profile, which docker-default needs.
+      - name: the runner allows the session boundary's user and network namespaces
+        run: bash scripts/ci-session-boundary.sh
       - name: README Compose first hour, empty store and fresh browser
         # One queued daemon owner (60m) plus the existing 45m journey budget.
         timeout-minutes: 105

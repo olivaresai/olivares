@@ -241,6 +241,12 @@ jobs:
           CGO_ENABLED: "0"
           GOFLAGS: -trimpath
         run: task build:go
+      # The journey below starts a bound session on the runner itself, which fails closed (502) where the
+      # host refuses the session boundary. On a hosted runner this clears the AppArmor switch that refuses
+      # it, as the pr-test-shard and pr-web jobs do before their session tests, and fails the job if the
+      # namespaces are still refused.
+      - name: the runner allows the session boundary's user and network namespaces
+        run: bash scripts/ci-session-boundary.sh
       - name: the core session journey works on this build
         run: |
           set -euo pipefail
@@ -1025,6 +1031,13 @@ jobs:
       - name: authenticate the verifier
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
+      # The upgrade below starts and resumes sessions on the runner itself (scripts/userspace/upgrade.py),
+      # which fail closed (502) where the host refuses the session boundary. On a hosted runner this clears
+      # the AppArmor switch that refuses it, as the pr-test-shard and pr-web jobs do before their session
+      # tests, and fails the job if the namespaces are still refused.
+      - name: the runner allows the session boundary's user and network namespaces
+        timeout-minutes: 2
+        run: bash scripts/ci-session-boundary.sh
       - name: preserve published contracts and upgrade both stores
         timeout-minutes: 40
         env:
