@@ -320,6 +320,11 @@ MAX_RECORD_AGE_DAYS=45
 # (public-release-0.10-pending), as a ${RELEASE} template like the other packages. Fifteen rows left the
 # records: the thirteen olivares.ai section pages, the ${RELEASE} apk download and the enterprise
 # repository page, which nothing emits any more. The other rows keep their 2026-11-09 measurements.
+# 2026-12-03 · the README family names the install methods and links to INSTALL.md for the verified blocks.
+# Four rows left the record because the README family no longer emits them and this gate finds no other
+# emitter: the ${RELEASE} .rpm and SELinux .rpm downloads, the supported-tools confinement anchor and the
+# what-is-olivares-ai page. The WSL page's Debian and Ubuntu step names INSTALL.md#install instead of the README's
+# retired #install-on-linux anchor; the blob page answered 200 in five of five probes.
 EMITTED_RECORD="https://alma.olivares.ai 200 2026-11-09
 https://docs.olivares.ai 200 2026-11-09
 https://docs.olivares.ai/cli 200 2026-11-09
@@ -346,7 +351,6 @@ https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh 200 2
 https://github.com/olivaresai/olivares/releases 200 2026-11-09
 https://github.com/olivaresai/olivares/releases/download/\$ver 404 2026-11-09 release-asset-base-not-a-location
 https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.deb 404 2026-11-09 public-release-0.10-pending
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.rpm 404 2026-11-09 public-release-0.10-pending
 https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt 404 2026-11-09 public-release-0.10-pending
 https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.sig 404 2026-11-09 public-release-0.10-pending
 https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.pem 404 2026-11-09 public-release-0.10-pending
@@ -383,17 +387,14 @@ https://docs.olivares.ai/how-to/upgrade-and-rollback/ 200 2026-11-16
 https://docs.olivares.ai/how-to/verify-a-release/ 200 2026-11-16
 https://docs.olivares.ai/reference/modules/overview/ 200 2026-11-16
 https://docs.olivares.ai/reference/supported-tools/ 200 2026-11-16
-https://docs.olivares.ai/reference/supported-tools/#confinement-depends-on-the-connection 200 2026-11-16
 https://docs.olivares.ai/start/quickstart/ 200 2026-11-16
-https://docs.olivares.ai/start/what-is-olivares-ai/ 200 2026-11-16
 https://github.com/olivaresai/olivares-enterprise/.github/workflows/fleet-appliance-image.yml@refs/tags/\${TAG} 404 2026-11-16 sigstore-certificate-identity-not-a-location
 https://github.com/olivaresai/olivares-server/releases 200 2026-11-16
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md 200 2026-11-16
 https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop 200 2026-11-16
 https://docs.olivares.ai/reference/network-destinations/ 404 2026-11-25 docs-page-in-repo-awaits-docs-deploy
-https://github.com/olivaresai/olivares#install-on-linux 200 2026-11-25
+https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install 200 2026-12-03
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md#the-address-a-browser-reaches-the-console-at 200 2026-11-25
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares-selinux_\${RELEASE}_linux_noarch.rpm 404 2026-11-25 public-release-0.10-pending
 https://github.com/olivaresai/olivares#readme 200 2026-12-02
 https://github.com/olivaresai/olivares/blob/main/LICENSING.md 200 2026-12-02
 https://github.com/olivaresai/olivares/blob/main/docs/editions.md 200 2026-12-02

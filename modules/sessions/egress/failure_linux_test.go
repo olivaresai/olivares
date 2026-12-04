@@ -23,6 +23,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -92,10 +93,26 @@ func TestNamespaceSetupFailureWritesReasonBeforeClose(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The helper takes its spec on a descriptor (specFD), after its readiness pipe and its key.
+	keyRead, keyWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = keyWrite.Close()
+	defer keyRead.Close()
+	specRead, specWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer specRead.Close()
+	if _, err := specWrite.Write(payload); err != nil {
+		t.Fatal(err)
+	}
+	_ = specWrite.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, os.Args[0], namespaceArg, string(payload))
-	cmd.ExtraFiles = []*os.File{writer}
+	cmd := exec.CommandContext(ctx, os.Args[0], namespaceArg, strconv.Itoa(specFD(0)))
+	cmd.ExtraFiles = []*os.File{writer, keyRead, specRead}
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	if err := cmd.Start(); err != nil {

@@ -40,6 +40,19 @@ def load(name, path):
     return module
 
 
+def unrestricted_host(folder):
+    """The environment of an installer run whose subject is the version, not the host.
+
+    The installer stops on a host whose AppArmor restricts unprivileged user namespaces (Ubuntu
+    24.04 and later, GitHub's hosted runners among them) before it prints its plan. These tests
+    read the plan for the release URL, so they give the installer an empty root for its host
+    checks (OLIVARES_TEST_SYSROOT); scripts/test-release-installer.sh tests the stop itself.
+    """
+    host = Path(folder) / 'host-root'
+    host.mkdir(exist_ok=True)
+    return dict(os.environ, CI='true', OLIVARES_TEST_SYSROOT=str(host))
+
+
 class MajorMinorRelease(unittest.TestCase):
     def test_canon_and_build_flags(self):
         checker = load_checker()
@@ -67,7 +80,7 @@ class MajorMinorRelease(unittest.TestCase):
                 for name in ('install.sh', 'install-bootstrap.sh'):
                     with self.subTest(script=name, version=value):
                         result = subprocess.run(['sh', str(ROOT / 'scripts' / name), '--version', value, '--dry-run'],
-                                                capture_output=True, text=True, env=dict(os.environ, CI='true'))
+                                                capture_output=True, text=True, env=unrestricted_host(folder))
                         self.assertEqual(result.returncode == 0, value in VALID, result.stderr)
                         if value in VALID:
                             self.assertIn('/releases/download/' + value + '/', result.stdout)
@@ -98,7 +111,7 @@ class MajorMinorRelease(unittest.TestCase):
                     command = setup.replace('ver=MAJOR.MINOR.PATCH', 'ver=' + value)
                     command += 'printf "%s\\n" "$base"\n' + dry_run
                     result = subprocess.run(['sh', '-eu', '-c', command], cwd=folder,
-                                            env=dict(os.environ, CI='true'), capture_output=True, text=True)
+                                            env=unrestricted_host(folder), capture_output=True, text=True)
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.splitlines()[0],
                                      'https://github.com/olivaresai/olivares/releases/download/' + value)

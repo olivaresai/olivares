@@ -304,6 +304,12 @@ class ReleaseFirstHourTest(unittest.TestCase):
         env['FIRST_HOUR_APPARMOR_MASK'] = f'{tmp}/apparmor-mask'
         env['FIRST_HOUR_APPARMOR_PROFILE'] = f'{tmp}/apparmor.d/olivares-sessions'
         (root / 'apparmor.d').mkdir()
+        # The host leg's engine directory and the kernel's user namespace switch: a host that does not
+        # restrict, unless a case says otherwise; never the host's own /opt or /proc.
+        env['FIRST_HOUR_ENGINE_ROOT'] = f'{tmp}/opt'
+        (root / 'opt').mkdir()
+        env['FIRST_HOUR_USERNS_SWITCH'] = f'{tmp}/userns-switch'
+        (root / 'userns-switch').write_text('0\n')
         for key, value in overrides.items():
             if value is None:
                 env.pop(key)
@@ -474,6 +480,40 @@ class ReleaseFirstHourTest(unittest.TestCase):
         self.assertIn("is not the candidate's session AppArmor profile", result.stderr)
         self.assertFalse((root / 'apparmor-selected').exists())
         self.assertEqual(profile.read_text(), 'profile olivares-sessions (an older one)\n')
+
+    def host_leg_run(self, restricted: bool) -> tuple[subprocess.CompletedProcess[str], Path, list[list[str]]]:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        root, env = self.prepare(tmp, '')
+        shutil.copy(ROOT / 'scripts/install.sh', root / 'scripts')
+        (root / 'userns-switch').write_text('1\n' if restricted else '0\n')
+        result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                env=env, capture_output=True, text=True, timeout=30)
+        calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+        return result, root, calls
+
+    def test_with_sudo_the_host_legs_engine_runs_from_a_directory_root_made_and_leaves_with_the_run(self) -> None:
+        result, root, calls = self.host_leg_run(restricted=False)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        made = calls.index(['sudo', '-n', 'mktemp', '-d', f'{root}/opt/olivares-first-hour-nobody.XXXXXX'])
+        chat = next(i for i, call in enumerate(calls) if call[0] == 'session-journey')
+        self.assertLess(made, chat)
+        self.assertRegex(calls[chat][2], rf'^{re.escape(str(root))}/opt/olivares-first-hour-nobody\.[^/]+/olivares$')
+        # A host that does not restrict user namespaces needs no profile: none is loaded.
+        self.assertFalse([call for call in calls if call[:2] == ['sudo', 'apparmor_parser']])
+        removed = next(i for i, call in enumerate(calls) if call[:4] == ['sudo', '-n', 'rm', '-rf'])
+        self.assertLess(chat, removed)
+        self.assertEqual(list((root / 'opt').iterdir()), [])
+
+    def test_a_restricted_host_refuses_an_engine_path_root_does_not_own_and_never_skips_the_leg(self) -> None:
+        # The sandbox's /opt is the test's own, so the installer offers no profile for it: the run
+        # stops with the installer's reason before the session journey, and leaves nothing behind.
+        result, root, calls = self.host_leg_run(restricted=True)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn('no AppArmor profile is offered for', result.stderr)
+        self.assertFalse([call for call in calls if call[0] == 'session-journey'])
+        self.assertFalse((root / 'browser-ran').exists())
+        self.assertEqual(list((root / 'opt').iterdir()), [])
 
     def test_a_session_ended_by_a_long_output_line_stops_the_release_before_the_browser(self) -> None:
         self.run_case('chat', 1, message='ended before its answer')

@@ -17,6 +17,8 @@
   "planning": "Verifica della release selezionata…",
   "approval": "Rivedi installazione",
   "installHint": "Solo un amministratore può installare gli strumenti. L'installazione non avvia un agente né un server di modelli.",
+  "newestUnsupported": "{{name}} {{newest}} è la versione più recente e questa versione di Olivares AI non la supporta ancora. Viene installata {{version}}, la versione supportata più recente.",
+  "versionUnsupported": "Questa versione di Olivares AI non supporta ancora {{name}} {{version}}. Installa latest per ottenere la versione supportata più recente.",
   "install": "Installa la versione approvata",
   "starting": "Avvio…",
   "started": "Installazione avviata",

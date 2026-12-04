@@ -17,6 +17,8 @@
   "planning": "Vérification de la version sélectionnée…",
   "approval": "Vérifier l’installation",
   "installHint": "Seul un administrateur peut installer des outils. L’installation ne démarre aucun agent ni serveur de modèles.",
+  "newestUnsupported": "{{name}} {{newest}} est la version la plus récente, et cette version d’Olivares AI ne la prend pas encore en charge. C’est {{version}}, la version prise en charge la plus récente, qui est installée.",
+  "versionUnsupported": "Cette version d’Olivares AI ne prend pas encore en charge {{name}} {{version}}. Installez latest pour obtenir la version prise en charge la plus récente.",
   "install": "Installer la version approuvée",
   "starting": "Démarrage…",
   "started": "Installation démarrée",

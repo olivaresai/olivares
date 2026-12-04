@@ -17,6 +17,8 @@
   "planning": "選択したバージョンを検証中…",
   "approval": "インストールを確認",
   "installHint": "ツールをインストールできるのは管理者だけです。エージェントやモデルサーバーは起動しません。",
+  "newestUnsupported": "{{name}} {{newest}} は最新リリースですが、このバージョンの Olivares AI はまだ対応していません。対応する最新リリースの {{version}} をインストールします。",
+  "versionUnsupported": "このバージョンの Olivares AI はまだ {{name}} {{version}} に対応していません。latest をインストールすると、対応する最新リリースが入ります。",
   "install": "承認したバージョンをインストール",
   "starting": "開始中…",
   "started": "インストールを開始しました",

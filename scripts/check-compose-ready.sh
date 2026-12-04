@@ -191,7 +191,7 @@ health = (
     "        - --timeout=3s"
 )
 assert health in compose
-for token in ('user: "65532:65532"', "read_only: true", "memory: 2G"):
+for token in ('user: "65532:65532"', "read_only: true", "memory: 4G"):
     assert token in compose
 # /tmp is named with a size, not left to Docker: a bare tmpfs is sized at half the host's RAM, which
 # on a large host is far above the memory ceiling it is charged to, and every session's scratch

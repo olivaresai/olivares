@@ -164,7 +164,7 @@ and the probe trusts that file.
 
 ## Agent tools and first-session resources
 
-The engine and its child tools share a ceiling of **2 GiB RAM** and the host's
+The engine and its child tools share a ceiling of **4 GiB RAM** and the host's
 CPUs: the file sets no CPU limit, because a Docker daemon refuses a container
 whose CPU limit exceeds the daemon's CPU count, so any limit above 1 would stop
 `docker compose up` on a 1-CPU host. The reservation remains 0.1 CPU and 256 MiB.
@@ -202,7 +202,7 @@ override. The shipped defaults do not change.
 
 | Limit | Shipped default | For N concurrent sessions |
 | --- | --- | --- |
-| Memory | `2G` | 0.25 GiB + 0.4 GiB × N, plus the largest build or test run a session starts, plus what `/tmp` holds while it is in RAM |
+| Memory | `4G` | 0.25 GiB + 0.4 GiB × N (0.8 GiB for an OpenCode session), plus the largest build or test run a session starts, plus what `/tmp` holds while it is in RAM |
 | Processes | none set here, so the Docker daemon's default | 256 + 128 × N |
 | `/tmp` | RAM tmpfs, `2g`, `noexec` | keep session scratch out of RAM once N is more than a few (below) |
 
@@ -215,7 +215,11 @@ on one development host a Claude Code session used about 350 MiB of resident mem
 sessions held 529 processes at rest (about 33 each), and 65 turns started at once ran past
 a limit of 4096 (at least 63 each). The rules above carry headroom over those figures.
 They are one host's numbers and one tool's: measure yours with `docker stats` and the two
-cgroup files above, then adjust.
+cgroup files above, then adjust. OpenCode costs more: on an Ubuntu 26.04 host without swap
+(OpenCode 1.19.6) a session peaked at 0.5 GiB (0.64 GiB on another host), plus 0.13 GiB of
+the session's own helpers. A first hour with a session in each of OpenCode, Codex and Claude
+Code peaked at 0.9 GiB of the container's own memory; the shipped 4 GiB leaves the rest to
+the page cache of the tools' program files and data.
 
 For eight Claude Code sessions that may each run a 4 GiB build, with the shipped 2 GiB `/tmp`
 that could fill, that is memory 0.25 + 0.4 × 8 + 4 + 2 = 9.45 GiB, so `10G`, and

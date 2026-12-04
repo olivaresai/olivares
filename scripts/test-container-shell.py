@@ -136,8 +136,9 @@ class ContainerShellTests(unittest.TestCase):
             with self.subTest(doc=doc):
                 text = (ROOT / doc).read_text()
                 self.assertNotRegex(text, r"(dpkg -i|rpm -i) [^\n]*olivares_")
-                self.assertRegex(text, r"sudo dnf install -y (\./olivares-selinux_\S+\.rpm )?\./olivares_[^\n]*\.rpm")
-                self.assertRegex(text, r"sudo apt-get install -y \./olivares_[^\n]*\.deb")
+        install_text = (ROOT / "INSTALL.md").read_text()
+        self.assertRegex(install_text, r"sudo dnf install -y (\./olivares-selinux_\S+\.rpm )?\./olivares_[^\n]*\.rpm")
+        self.assertRegex(install_text, r"sudo apt-get install -y \./olivares_[^\n]*\.deb")
 
     def test_gh_and_htop_come_from_their_signed_repositories(self):
         # gh from GitHub's own repository (EPEL's is older than the floor), htop from EPEL, the RHEL

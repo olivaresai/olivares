@@ -56,7 +56,7 @@ assert h["ReadonlyRootfs"] and c["Config"]["User"] == "65532:65532"
 assert not h["PortBindings"]
 assert h["CapDrop"] == ["ALL"]
 assert any(opt.startswith("no-new-privileges") for opt in h["SecurityOpt"])
-expected = (1000000000, 1073741824) if sys.argv[1] == "baseline" else (0, 2147483648)
+expected = (1000000000, 1073741824) if sys.argv[1] == "baseline" else (0, 4294967296)
 assert (h["NanoCpus"], h["Memory"]) == expected
 print(json.dumps({"profile": sys.argv[1], "image": c["Image"], "nano_cpus": h["NanoCpus"], "memory_bytes": h["Memory"]}))
 ' "$profile"

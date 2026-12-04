@@ -161,14 +161,18 @@ services:
     devices:
       - /dev/net/tun:/dev/net/tun
     # Memory ceiling for the engine plus the first agent session (the rule for more sessions,
-    # and for a process limit, is in deploy/compose/README.md). There is no CPU limit:
+    # and for a process limit, is in deploy/compose/README.md). On a server without swap a
+    # person's first hour, a session in each of three tools, peaked at 0.9 GiB of memory of
+    # its own (OpenCode 0.5 GiB, Claude Code 0.22, Codex 0.15, each session's helpers 0.13,
+    # with the engine), besides the page cache of the tools' program files and data, which
+    # fills what the ceiling leaves. There is no CPU limit:
     # a Docker daemon refuses a CPU limit above its CPU count, so any limit above 1 would
     # stop `up` on a 1-CPU host. The host's CPUs bound the engine; to cap it lower, add
     # deploy.resources.limits.cpus (at most the host's CPU count) in a Compose override.
     deploy:
       resources:
         limits:
-          memory: 2G
+          memory: 4G
         reservations:
           cpus: "0.1"
           memory: 256M

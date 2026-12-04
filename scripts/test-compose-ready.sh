@@ -216,7 +216,7 @@ wiring 17g project-mount-relative-fallback 1 'must mount the host project folder
 # minimum of that many CPUs and `up` fails on a 1-CPU host. No Compose file
 # carries one, in any YAML spelling; a literal 1.0 stays accepted (the 26.10.1 value).
 anchor "$compose" 1 '^        limits:$'
-anchor "$compose" 1 '^          memory: 2G$'
+anchor "$compose" 1 '^          memory: 4G$'
 anchor "$compose" 1 '^    restart: unless-stopped$'
 anchor "$agentops" 1 '^        limits:$'
 anchor "$postgres" 1 '^          cpus: "1\.0"$'
@@ -233,7 +233,7 @@ wiring 17l base-cpu-limit-quoted-key 1 "docker-compose.yml sets cpus '2.0'" "$co
 wiring 17m base-service-level-cpus 1 "docker-compose.yml sets cpus '2'" "$compose" \
 	sed -e '/^    restart: unless-stopped$/i\    cpus: 2'
 wiring 17n base-cpu-limit-flow-style 1 "docker-compose.yml sets cpus '2'" "$compose" \
-	sed -e 's/^        limits:$/        limits: {cpus: 2, memory: 2G}/' -e '/^          memory: 2G$/d'
+	sed -e 's/^        limits:$/        limits: {cpus: 2, memory: 4G}/' -e '/^          memory: 4G$/d'
 wiring 17o postgres-overlay-cpu-limit-above-one 1 "docker-compose.postgres.yml sets cpus '2.0'" "$postgres" \
 	sed -e 's/^          cpus: "1\.0"$/          cpus: "2.0"/'
 wiring 17p project-volume-undeclared 1 'must mount the host project folder at /project' "$compose" \

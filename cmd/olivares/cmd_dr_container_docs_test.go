@@ -162,7 +162,7 @@ func TestContainerBackupAndRestoreAreDocumentedAndRunAsWritten(t *testing.T) {
 	}
 
 	// The directories and files belong to the user the image runs as, and the volume is the
-	// one the README's docker run mounts.
+	// one INSTALL.md's docker run mounts.
 	for _, name := range []string{"../../Dockerfile", "../../Dockerfile.release"} {
 		body, err := os.ReadFile(name)
 		if err != nil {
@@ -172,12 +172,12 @@ func TestContainerBackupAndRestoreAreDocumentedAndRunAsWritten(t *testing.T) {
 			t.Errorf("%s no longer runs as 65532:65532; the documents give the files to that user", name)
 		}
 	}
-	readme, err := os.ReadFile("../../README.md")
+	installDoc, err := os.ReadFile("../../INSTALL.md")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(readme), "-v olivares-data:/var/lib/olivares") {
-		t.Errorf("README's docker run no longer mounts olivares-data at /var/lib/olivares, the volume the documents back up")
+	if !strings.Contains(string(installDoc), "-v olivares-data:/var/lib/olivares") {
+		t.Errorf("INSTALL.md's docker run no longer mounts olivares-data at /var/lib/olivares, the volume the documents back up")
 	}
 	owned := 0
 	for _, words := range want {

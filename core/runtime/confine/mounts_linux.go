@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -260,7 +261,7 @@ var (
 // leaves cmd unchanged and returns an error wrapping ErrMountsUnavailable; any other
 // error is the caller's fault.
 func WrapMounts(cmd *exec.Cmd, m Mounts) error {
-	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide) == 0 {
+	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide)+len(m.Copies) == 0 {
 		return nil
 	}
 	if len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
@@ -269,6 +270,14 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 	paths := append(append(append(append([]string{}, m.ReadOnly...), m.ReadOnlyFiles...), m.Pin...), m.Hide...)
 	for _, n := range m.Create {
 		paths = append(paths, n.Path)
+	}
+	for _, c := range m.Copies {
+		paths = append(paths, c.Path)
+		for _, f := range c.Files {
+			if f.Name == "" || f.Name == "." || f.Name == ".." || strings.ContainsRune(f.Name, '/') {
+				return fmt.Errorf("confine: %q is not a plain file name", f.Name)
+			}
+		}
 	}
 	for _, path := range paths {
 		if !filepath.IsAbs(path) {
@@ -297,6 +306,7 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 			ReadOnlyFiles: append(slices.Clone(earlier.ReadOnlyFiles), m.ReadOnlyFiles...),
 			Pin:           append(slices.Clone(earlier.Pin), m.Pin...),
 			Hide:          append(slices.Clone(earlier.Hide), m.Hide...),
+			Copies:        append(slices.Clone(earlier.Copies), m.Copies...),
 		}
 		rest = cmd.Args[4:]
 	}
@@ -398,6 +408,76 @@ func UserBusExposed(cmd *exec.Cmd) bool {
 		}
 	}
 	return false
+}
+
+// SSHClientConfigDir is the directory of drop-ins OpenSSH's client includes on the
+// distributions that ship one (Debian, Ubuntu, Fedora, AlmaLinux: Include in ssh_config).
+var SSHClientConfigDir = "/etc/ssh/ssh_config.d"
+
+// sshTrustedOwner is the owner OpenSSH trusts for a system drop-in besides the user (root).
+var sshTrustedOwner uint32
+
+const sshConfigCopyLimit = 256 << 10
+
+// SSHClientConfigCopy is what a confined child's ssh must find in SSHClientConfigDir:
+// OpenSSH reads each drop-in only when root or the user owns it and nobody else may write
+// it, and in the child's user namespace root owns nothing it can see, so ssh stops at the
+// first one ("Bad owner or permissions"). The copy holds the drop-ins OpenSSH would trust
+// on the host (a regular file, owned by root, writable by no one else, in a directory the
+// same holds for), with their text, judged here, outside the namespace, where owners are
+// real. A link is followed, as OpenSSH follows it (Ubuntu 26.04's systemd drop-in is a link
+// into /usr/lib/systemd/ssh_config.d), and what it leads to is judged. A file any other
+// account could write, or one the engine cannot read, is left out. ok is false when there
+// is nothing to copy (no such directory, no drop-in).
+func SSHClientConfigCopy() (c DirCopy, ok bool) {
+	dir := SSHClientConfigDir
+	trusted := func(st *unix.Stat_t, kind uint32) bool {
+		return st.Mode&unix.S_IFMT == kind && st.Uid == sshTrustedOwner && st.Mode&0o022 == 0
+	}
+	var st unix.Stat_t
+	if unix.Lstat(dir, &st) != nil || !trusted(&st, unix.S_IFDIR) {
+		return DirCopy{}, false
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return DirCopy{}, false
+	}
+	total := 0
+	c.Path = dir
+	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
+		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0) // a link is followed, as ssh does
+		if err != nil {
+			continue
+		}
+		var fst unix.Stat_t
+		if unix.Fstat(fd, &fst) != nil || !trusted(&fst, unix.S_IFREG) || fst.Size > sshConfigCopyLimit || total+int(fst.Size) > sshConfigCopyLimit {
+			_ = unix.Close(fd)
+			continue
+		}
+		f := os.NewFile(uintptr(fd), path)
+		content, err := io.ReadAll(io.LimitReader(f, sshConfigCopyLimit+1))
+		_ = f.Close()
+		if err != nil || len(content) > sshConfigCopyLimit {
+			continue
+		}
+		total += len(content)
+		c.Files = append(c.Files, FileCopy{Name: e.Name(), Content: content})
+	}
+	return c, len(c.Files) > 0
+}
+
+// OwnSSHClientConfig gives cmd, a confinement helper command, the system's ssh client
+// drop-ins as its own (SSHClientConfigCopy), so ssh in a confined child keeps the
+// administrator's client settings instead of refusing them. It fails like WrapMounts does;
+// a host without user and mount namespaces leaves cmd as it was, and there the child sees
+// the drop-ins as root's, which it can then still trust.
+func OwnSSHClientConfig(cmd *exec.Cmd) error {
+	c, ok := SSHClientConfigCopy()
+	if !ok {
+		return nil
+	}
+	return WrapMounts(cmd, Mounts{Copies: []DirCopy{c}})
 }
 
 // HideUserBus makes cmd, a confinement helper command, see an empty directory where the
@@ -602,6 +682,47 @@ func applyMounts(m Mounts) error {
 		if err := hide(path); err != nil {
 			return err
 		}
+	}
+	for _, c := range m.Copies {
+		if err := coverWithCopies(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// coverWithCopies covers the directory c.Path with a tmpfs of the child's own, writes c's
+// files into it (the child's user owns them, 0644) and makes it read-only. Like hide it
+// mounts through /proc/self/fd on the node it holds, then writes through the new mount.
+func coverWithCopies(c DirCopy) error {
+	node, err := openNode(c.Path)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(node)
+	target := fmt.Sprintf("/proc/self/fd/%d", node)
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC)
+	if err := unix.Mount("tmpfs", target, "tmpfs", flags, "size=1m,mode=0755"); err != nil {
+		return fmt.Errorf("cover %s: %w", c.Path, err)
+	}
+	dir, err := unix.Open(c.Path, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("cover %s: %w", c.Path, err)
+	}
+	defer unix.Close(dir)
+	for _, f := range c.Files {
+		fd, err := unix.Openat(dir, f.Name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
+		if err != nil {
+			return fmt.Errorf("cover %s: %s: %w", c.Path, f.Name, err)
+		}
+		_, werr := unix.Write(fd, f.Content)
+		cerr := unix.Close(fd)
+		if werr != nil || cerr != nil {
+			return fmt.Errorf("cover %s: %s: %w", c.Path, f.Name, errors.Join(werr, cerr))
+		}
+	}
+	if err := unix.Mount("", c.Path, "", unix.MS_REMOUNT|unix.MS_RDONLY|flags, ""); err != nil {
+		return fmt.Errorf("cover %s read-only: %w", c.Path, err)
 	}
 	return nil
 }

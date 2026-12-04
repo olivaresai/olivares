@@ -1755,7 +1755,7 @@ async function writeWebp(
 }
 
 // The estate's session whose folder the harness edited after the run started (scripts/docs-captures.sh): its Changes
-// pane lists the two files. It is the session of the README's second image and of the gallery's third.
+// pane lists the two files. It is the session of the gallery's third image.
 const SESSION_WITH_CHANGES: (typeof VIEWS)[number] = {
   id: 'session-changed-files',
   path: '/sessions',
@@ -1806,7 +1806,6 @@ const PUBLICATIONS: {
   vista?: (typeof VIEWS)[number]
 }[] = [
   { id: 'readme-overview', vista: VIEWS.find((v) => v.id === 'home') },
-  { id: 'readme-changed-files', vista: SESSION_WITH_CHANGES },
   { id: 'gallery-01-hero-now', vista: VIEWS.find((v) => v.id === 'home') },
   {
     id: 'gallery-02-cockpit',

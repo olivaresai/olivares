@@ -457,6 +457,86 @@ it('states the verification strength of an installed tool before planning', asyn
   expect(api.plan).not.toHaveBeenCalled()
 })
 
+// OpenCode 2.4.4 is a major this version does not support (its sessions fail): latest plans
+// the newest supported release, and the review says so before anything is installed.
+it('says at approval that the newest release is not supported yet and which one installs', async () => {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'opencode'],
+    verification_levels: {
+      claude: 'openpgp',
+      opencode: 'github-release-sha256',
+    },
+    inventory: { installed: [], leftovers: [] },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [snap('claude'), snap('opencode')],
+  })
+  api.plan.mockResolvedValue({
+    driver: 'opencode',
+    version: '1.19.6',
+    digest: 'o1',
+    verification: 'github-release-sha256',
+    executable: '/tools/opencode/1.19.6-linux-x64/bin/opencode',
+    document: { newest_unsupported: '2.4.4' },
+  })
+  mount()
+  const user = userEvent.setup()
+  const sheet = await openDetails(user, 'OpenCode')
+  await user.click(
+    within(sheet).getByRole('button', { name: /review opencode/i }),
+  )
+  const approval = await screen.findByRole('heading', {
+    name: 'Review installation',
+  })
+  const section = approval.closest('section') as HTMLElement
+  expect(within(section).getByRole('note')).toHaveTextContent(
+    'OpenCode 2.4.4 is the newest release, and this version of Olivares AI does not support it yet. It installs 1.19.6, the newest supported release.',
+  )
+})
+it('says in words that an exact version above the supported range is not supported yet', async () => {
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'opencode'],
+    verification_levels: {
+      claude: 'openpgp',
+      opencode: 'github-release-sha256',
+    },
+    inventory: { installed: [], leftovers: [] },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [snap('claude'), snap('opencode')],
+  })
+  api.plan.mockRejectedValue(
+    new ApiError(
+      422,
+      'version_unsupported',
+      'OpenCode 2.4.4 is not supported by this release yet',
+    ),
+  )
+  mount()
+  const user = userEvent.setup()
+  const sheet = await openDetails(user, 'OpenCode')
+  const version = within(sheet).getByRole('textbox', {
+    name: 'Version for OpenCode',
+  })
+  await user.clear(version)
+  await user.type(version, '2.4.4')
+  await user.click(
+    within(sheet).getByRole('button', { name: /review opencode/i }),
+  )
+  expect(
+    await screen.findByText(
+      'This version of Olivares AI does not support OpenCode 2.4.4 yet. Install latest to get the newest supported release.',
+    ),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('button', { name: /install approved version/i }),
+  ).not.toBeInTheDocument()
+})
+
 // Cursor publishes no checksum or signature, so the installer reports `origin-tarball`. The
 // details sheet and the approval that runs the unsigned package must say so in words, not
 // print the key.

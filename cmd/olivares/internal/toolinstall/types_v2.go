@@ -88,6 +88,12 @@ type PlanV2 struct {
 	Schema    string      `json:"schema"`
 	Selection SelectionV2 `json:"selection"`
 	Digest    string      `json:"digest"`
+	// NewestUnsupported is the newest release the vendor names when it is above what
+	// this release supports and the plan selects the newest supported release instead
+	// (ReleaseArchive.ResolveV2). It tells the person who reviews the plan why; it is
+	// not part of the selection or its digest, and MarshalPlanV2 leaves it out of an
+	// approval file.
+	NewestUnsupported string `json:"newest_unsupported,omitempty"`
 }
 
 // SelectionV2 is the operator-approved selection. Every field is represented;

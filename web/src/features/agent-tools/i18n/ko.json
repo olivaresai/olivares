@@ -17,6 +17,8 @@
   "planning": "릴리스 선택 검증 중…",
   "approval": "설치 검토",
   "installHint": "관리자만 도구를 설치할 수 있습니다. 설치는 에이전트나 모델 서버를 시작하지 않습니다.",
+  "newestUnsupported": "{{name}} {{newest}}은(는) 최신 릴리스이지만 이 버전의 Olivares AI는 아직 지원하지 않습니다. 지원되는 최신 릴리스인 {{version}}을(를) 설치합니다.",
+  "versionUnsupported": "이 버전의 Olivares AI는 아직 {{name}} {{version}}을(를) 지원하지 않습니다. 지원되는 최신 릴리스를 받으려면 latest를 설치하세요.",
   "install": "승인된 버전 설치",
   "starting": "시작 중…",
   "started": "설치가 시작되었습니다",

@@ -196,14 +196,14 @@ func resolveAgentToolRoot(flag string) (string, error) {
 }
 
 // toolInstallExit maps engine refusals onto the CLI exit contract. Unsupported
-// requests are usage errors; an unknown version or a missing verifier is
+// requests (a version this release does not support included) are usage errors; an unknown version or a missing verifier is
 // indeterminate, never clean; locks, damage and stale plans are conflicts.
 func toolInstallExit(err error) error {
 	if err == nil || exitcode.Has(err) {
 		return err
 	}
 	switch toolinstall.KindOf(err) {
-	case toolinstall.KindInvalidRequest, toolinstall.KindUnsupportedProvider, toolinstall.KindUnsupportedPlatform, toolinstall.KindUnsupportedSource:
+	case toolinstall.KindInvalidRequest, toolinstall.KindUnsupportedProvider, toolinstall.KindUnsupportedPlatform, toolinstall.KindUnsupportedSource, toolinstall.KindVersionUnsupported:
 		return exitcode.New(exitcode.Usage, err)
 	case toolinstall.KindVersionUnknown, toolinstall.KindVerificationUnavailable:
 		return exitcode.New(exitcode.Indeterminate, err)
@@ -685,15 +685,22 @@ func confirmToolInstallV2(cmd *cobra.Command, assumeYes bool, plan *toolinstall.
 }
 
 func renderToolPlanV2(w io.Writer, p *toolinstall.PlanV2) error {
-	renderTo(w).Fields([]termrender.Field{
+	fields := []termrender.Field{
 		{Key: "plan", Value: p.Digest + " — schema " + p.Schema},
 		{Key: "driver", Value: fmt.Sprintf("%s %s — platform %s, requested %q via %s",
 			p.Selection.Driver, p.Selection.Version, p.Selection.VendorPlatform,
 			p.Selection.RequestedVersion, p.Selection.Channel)},
-		{Key: "package", Value: p.Selection.Source.Package.URL},
-		{Key: "verification", Value: p.Selection.Verification.Kind + " — package policy " + p.Selection.PackagePolicyID},
-		{Key: "destination", Value: p.Selection.Destination.Executable},
-	})
+	}
+	if p.NewestUnsupported != "" {
+		fields = append(fields, termrender.Field{Key: "newest", Value: fmt.Sprintf("%s is the newest release, which this release does not support yet; the plan installs %s, the newest supported release",
+			p.NewestUnsupported, p.Selection.Version)})
+	}
+	fields = append(fields,
+		termrender.Field{Key: "package", Value: p.Selection.Source.Package.URL},
+		termrender.Field{Key: "verification", Value: p.Selection.Verification.Kind + " — package policy " + p.Selection.PackagePolicyID},
+		termrender.Field{Key: "destination", Value: p.Selection.Destination.Executable},
+	)
+	renderTo(w).Fields(fields)
 	return nil
 }
 

@@ -32,9 +32,18 @@ type CertificateLoader struct {
 	keyFile     string
 	publicFiles []string
 
-	mu      sync.RWMutex
-	modTime time.Time
-	cert    *tls.Certificate
+	mu       sync.RWMutex
+	modTime  time.Time
+	certInfo os.FileInfo
+	cert     *tls.Certificate
+}
+
+func (l *CertificateLoader) certUnchanged(info os.FileInfo) bool {
+	return l.cert != nil &&
+		l.certInfo != nil &&
+		os.SameFile(l.certInfo, info) &&
+		info.Size() == l.certInfo.Size() &&
+		info.ModTime().Equal(l.modTime)
 }
 
 // NewCertificateLoader builds and eagerly validates a reloadable certificate
@@ -95,7 +104,7 @@ func (l *CertificateLoader) Load() error {
 	}
 
 	l.mu.RLock()
-	unchanged := l.cert != nil && info.ModTime().Equal(l.modTime)
+	unchanged := l.certUnchanged(info)
 	l.mu.RUnlock()
 	if unchanged {
 		return nil
@@ -109,7 +118,7 @@ func (l *CertificateLoader) Load() error {
 	if err != nil {
 		return fmt.Errorf("secure: stat server certificate: %w", err)
 	}
-	if l.cert != nil && info.ModTime().Equal(l.modTime) {
+	if l.certUnchanged(info) {
 		return nil
 	}
 
@@ -136,6 +145,7 @@ func (l *CertificateLoader) Load() error {
 	}
 	l.cert = &cert
 	l.modTime = info.ModTime()
+	l.certInfo = info
 	return nil
 }
 

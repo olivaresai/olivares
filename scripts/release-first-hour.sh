@@ -47,6 +47,12 @@ owned_tags=()
 browser=$project-browser
 browser_created=false
 nobody_dir=''
+# The host leg's engine on a runner with sudo (below): a directory root makes, and the AppArmor profile the
+# installer offers for its binary where the host restricts user namespaces. Both belong to this run.
+engine_root=${FIRST_HOUR_ENGINE_ROOT:-/opt}
+userns_switch=${FIRST_HOUR_USERNS_SWITCH:-/proc/sys/kernel/apparmor_restrict_unprivileged_userns}
+nobody_by_root=false
+engine_profile=''
 # The session AppArmor profile of the daemon's host (below): untouched, new, replaced or the same.
 # Both paths are the kernel's and AppArmor's own; the variables let the orchestration's test use its own.
 apparmor_mask=${FIRST_HOUR_APPARMOR_MASK:-/sys/kernel/security/apparmor/features/namespaces/mask}
@@ -55,10 +61,26 @@ apparmor_state=untouched
 declare -A previous=()
 compose=(docker compose -p "$project" -f deploy/compose/docker-compose.yml
   -f deploy/compose/docker-compose.first-hour.ci.yml)
+# The host leg's engine as it came: its profile unloaded and removed, then its directory.
+remove_host_leg() {
+  local rc=0
+  if [[ -n $engine_profile ]]; then
+    sudo -n apparmor_parser -R "$engine_profile" >/dev/null || rc=1
+    sudo -n rm -f "$engine_profile" || rc=1
+    engine_profile=''
+  fi
+  if [[ -n $nobody_dir && $nobody_by_root == true ]]; then
+    sudo -n rm -rf "$nobody_dir" || rc=1
+  elif [[ -n $nobody_dir ]]; then
+    rm -rf "$nobody_dir" || rc=1
+  fi
+  nobody_dir=''
+  return "$rc"
+}
 cleanup() {
   local rc=$?
   trap - EXIT
-  [[ -z ${nobody_dir:-} ]] || rm -rf "$nobody_dir"
+  remove_host_leg || rc=1
   if [[ $browser_created == true ]]; then
     docker rm --force "$browser" >/dev/null || rc=1
   fi
@@ -253,25 +275,44 @@ fi
 # Run the engine as a user with no user manager of its own. The hosted runner has one,
 # and required confinement correctly refuses to expose a child to it. Keep the binary
 # outside the runner's private parent so `nobody` can execute it.
-nobody_dir=$(mktemp -d /tmp/olivares-first-hour-nobody.XXXXXX)
-chmod 0755 "$nobody_dir"
-cp "$work/olivares" "$nobody_dir/olivares"
-chmod 0755 "$nobody_dir/olivares"
-mkdir -m 0755 "$nobody_dir/scripts"
-mkdir "$nobody_dir/tmp"
-chmod 1777 "$nobody_dir/tmp"
-cp scripts/session-journey-smoke.sh scripts/install-service.sh "$nobody_dir/scripts/"
-chmod 0755 "$nobody_dir/scripts/session-journey-smoke.sh"
-chmod 0644 "$nobody_dir/scripts/install-service.sh"
 # Ask sudo itself: our own runners have sudo and no right to use it, and `command -v`
 # cannot tell. Without it the leg runs as the runner, on the same staged bytes.
 if id nobody >/dev/null 2>&1 && sudo -n true >/dev/null 2>&1; then
+  # A host that restricts unprivileged user namespaces (Ubuntu 24.04 and later, the hosted runner) lets a
+  # program create the session's namespaces only under an AppArmor profile for its path, and the product
+  # offers one only for a path only root can change (scripts/install.sh, userns_grantable): never under
+  # /tmp. So root makes the engine's directory, and where the host restricts, the run loads the profile
+  # the installer's --apparmor-step prints for that binary, as the product tells an administrator to.
+  nobody_by_root=true
+  nobody_dir=$(sudo -n mktemp -d "$engine_root/olivares-first-hour-nobody.XXXXXX")
+  sudo -n chmod 0755 "$nobody_dir"
+  sudo -n install -m 0755 "$work/olivares" "$nobody_dir/olivares"
+  sudo -n install -d -m 0755 "$nobody_dir/scripts"
+  sudo -n install -d -m 1777 "$nobody_dir/tmp"
+  sudo -n install -m 0755 scripts/session-journey-smoke.sh "$nobody_dir/scripts/session-journey-smoke.sh"
+  sudo -n install -m 0644 scripts/install-service.sh "$nobody_dir/scripts/install-service.sh"
+  if [[ $(cat "$userns_switch" 2>/dev/null) == 1 ]]; then
+    step=$(sh scripts/install.sh --apparmor-step "$nobody_dir/olivares")
+    [[ $step =~ apparmor_parser\ -r\ (/etc/apparmor\.d/[A-Za-z0-9._-]+)$ ]] ||
+      { echo "FAIL: the installer printed no AppArmor step for $nobody_dir/olivares: $step" >&2; exit 1; }
+    engine_profile=${BASH_REMATCH[1]}
+    sh -c "$step"
+  fi
   sudo -u nobody env -u XDG_RUNTIME_DIR TMPDIR="$nobody_dir/tmp" bash "$nobody_dir/scripts/session-journey-smoke.sh" --binary "$nobody_dir/olivares" --label release-candidate --large-output
 else
+  nobody_dir=$(mktemp -d /tmp/olivares-first-hour-nobody.XXXXXX)
+  chmod 0755 "$nobody_dir"
+  cp "$work/olivares" "$nobody_dir/olivares"
+  chmod 0755 "$nobody_dir/olivares"
+  mkdir -m 0755 "$nobody_dir/scripts"
+  mkdir "$nobody_dir/tmp"
+  chmod 1777 "$nobody_dir/tmp"
+  cp scripts/session-journey-smoke.sh scripts/install-service.sh "$nobody_dir/scripts/"
+  chmod 0755 "$nobody_dir/scripts/session-journey-smoke.sh"
+  chmod 0644 "$nobody_dir/scripts/install-service.sh"
   env -u XDG_RUNTIME_DIR TMPDIR="$nobody_dir/tmp" bash "$nobody_dir/scripts/session-journey-smoke.sh" --binary "$nobody_dir/olivares" --label release-candidate --large-output
 fi
-rm -rf "$nobody_dir"
-nobody_dir=''
+remove_host_leg || { echo 'FAIL: the host leg could not be removed' >&2; exit 1; }
 "${compose[@]}" logs --no-color olivares | sed -n '/FIRST-BOOT SETUP/,/========================/p' | python3 -c '
 import re, sys
 from pathlib import Path

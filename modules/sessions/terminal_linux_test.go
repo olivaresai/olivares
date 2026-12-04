@@ -264,10 +264,13 @@ func TestTerminalSurvivesBeingLeft(t *testing.T) {
 		t.Fatalf("coming back = %v, %v; want the same terminal", again, err)
 	}
 	readUntil(t, again, "job-42") // its earlier output is still there
-	if err := again.send(context.Background(), "jobs | grep -c sleep\r"); err != nil {
+	// The count carries its own label: a host's shell may write between its lines (systemd's
+	// OSC 3008 context marks on GitHub's Ubuntu runner put one right before it), and the echoed
+	// command line holds "sleeping=$(", never "sleeping=1".
+	if err := again.send(context.Background(), "echo sleeping=$(jobs | grep -c sleep)\r"); err != nil {
 		t.Fatal(err)
 	}
-	readUntil(t, again, "\r1\r\n") // the process it started is still running: one job named sleep
+	readUntil(t, again, "sleeping=1\r\n") // the process it started is still running: one job named sleep
 }
 
 func TestTerminalBelongsToItsPerson(t *testing.T) {

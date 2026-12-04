@@ -272,8 +272,13 @@ func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer release()
+			// The helper's spec comes on its own pipe (specFD), the last descriptor handed on.
+			raw, err := io.ReadAll(cmd.ExtraFiles[len(cmd.ExtraFiles)-1])
+			if err != nil {
+				t.Fatal(err)
+			}
 			var spec helperSpec
-			if err := json.Unmarshal([]byte(cmd.Args[len(cmd.Args)-1]), &spec); err != nil {
+			if err := json.Unmarshal(raw, &spec); err != nil {
 				t.Fatal(err)
 			}
 			if got := spec.Route != ""; got != tc.route {
@@ -283,7 +288,7 @@ func TestWrapAsksForARouteOnlyWhenTheSessionHasANetwork(t *testing.T) {
 			if got := slices.Contains(cmd.SysProcAttr.AmbientCaps, unix.CAP_NET_BIND_SERVICE); got != tc.bindLow {
 				t.Errorf("CAP_NET_BIND_SERVICE = %v, want %v", got, tc.bindLow)
 			}
-			_, _ = cmd.ExtraFiles[len(cmd.ExtraFiles)-2].WriteString("ready\n")
+			_, _ = cmd.ExtraFiles[len(cmd.ExtraFiles)-3].WriteString("ready\n") // the readiness pipe, before the key and the spec
 			if err := wait(); err != nil {
 				t.Fatal(err)
 			}

@@ -192,6 +192,12 @@ type Facts struct {
 	// the ceiling is the next major, not a tested ceiling; upgrade trigger: a vendor release
 	// that breaks the protocol, which sets the ceiling below it.
 	SupportedFrom, SupportedBelow string
+	// SupportedNewest is the newest release inside that range this engine release installs
+	// when the vendor's latest is at or above SupportedBelow (AboveRange): the installer reads
+	// it by its exact tag instead of the latest. Empty: latest is installed as the vendor names
+	// it. OpenCode 2.4.4's sessions fail on this release ("Unrecognized flag: --port in command
+	// opencode acp"), so OpenCode installs its newest 1.x release.
+	SupportedNewest string
 	// Registry is the agent's id in the official ACP Registry when that entry is the tool's
 	// install source (InstallRegistry): its archive, digest and command are the entry's in
 	// this build's snapshot (Registry, registry.go), and Program is that command's name.
@@ -344,7 +350,7 @@ var rows = []Facts{
 		// and OpenCode's local server port were measured behind the session proxy on
 		// 1.19.4; a record-bound turn behind the proxy is not.
 		EgressMeasured: true,
-		SupportedFrom:  "1.18.34", SupportedBelow: "2.0.0",
+		SupportedFrom:  "1.18.34", SupportedBelow: "2.0.0", SupportedNewest: "1.19.6",
 	},
 	// GEMINI_CLI_HOME names the home that holds .gemini, not .gemini itself.
 	{
@@ -600,6 +606,13 @@ func (f Facts) Compatibility(version string) (state, note string) {
 	}
 	return CompatUnsupported, fmt.Sprintf("%s %s is outside what this release supports (%s up to, not including, %s); sessions still start on it but may fail. Install a supported version from AI tools.",
 		f.Name, version, f.SupportedFrom, f.SupportedBelow)
+}
+
+// AboveRange reports whether version is at or above SupportedBelow, the first version this
+// release does not support; false without a ceiling or a semantic version.
+func (f Facts) AboveRange(version string) bool {
+	v := "v" + strings.TrimPrefix(version, "v")
+	return f.SupportedBelow != "" && semver.IsValid(v) && semver.Compare(v, "v"+f.SupportedBelow) >= 0
 }
 
 // datedRelease is a release numbered by date, with or without its commit as the tool

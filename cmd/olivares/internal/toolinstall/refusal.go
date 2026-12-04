@@ -19,6 +19,7 @@ const (
 	KindUnsupportedPlatform     = "unsupported_platform"
 	KindUnsupportedSource       = "unsupported_source"
 	KindVersionUnknown          = "version_unknown"
+	KindVersionUnsupported      = "version_unsupported"
 	KindVerificationUnavailable = "verification_unavailable"
 	KindSignatureInvalid        = "signature_invalid"
 	KindManifestInvalid         = "manifest_invalid"

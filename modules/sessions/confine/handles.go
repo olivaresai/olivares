@@ -233,7 +233,12 @@ func UserBusDirs() []string { return coreconfine.UserBusDirs() }
 
 // hideUserBus is best effort by design: a host without user and mount namespaces
 // starts the child as before, and UserBusExposed tells the caller who must know.
-func hideUserBus(cmd *exec.Cmd) { _ = coreconfine.HideUserBus(cmd) }
+func hideUserBus(cmd *exec.Cmd) {
+	_ = coreconfine.HideUserBus(cmd)
+	// In the same layer, best effort like the bus: the child's ssh keeps the system's client
+	// drop-ins, which root owns and its user namespace would show as nobody's.
+	_ = coreconfine.OwnSSHClientConfig(cmd)
+}
 
 // ErrProcessViewUnavailable is wrapped by PrivateProcesses when this host cannot give a
 // child a private view of processes (a PID namespace with a /proc of its own).

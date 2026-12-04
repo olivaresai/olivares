@@ -260,10 +260,10 @@ printf '[boot]\nsystemd=true\n' | sudo tee -a /etc/wsl.conf
 wsl --shutdown
 ```
 
-**3. Install Olivares AI.** In the Ubuntu shell, run the Debian and Ubuntu block of the
-[Install on Linux in the README](https://github.com/olivaresai/olivares#install-on-linux). It verifies the release before it installs and it starts the
-service. It needs `cosign` on the `PATH`: install it first, from the Sigstore project's releases,
-because the block stops without it.
+**3. Install Olivares AI.** In the Ubuntu shell, run the Debian and Ubuntu blocks of the
+[Install section of INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install). They verify the release before they install it, and the package starts the
+service. They need `cosign` on the `PATH`: install it first, from the Sigstore project's releases,
+because the blocks stop without it.
 
 <!-- release -->
 ```sh
@@ -354,8 +354,8 @@ Register-ScheduledTask -TaskName 'Olivares AI (WSL 2)' -Action $action -Trigger 
 
 Needs Docker Desktop for Windows with the WSL 2 backend, and Git (see
 [Git](https://git-scm.com/downloads)). Docker Desktop has its own license terms: read them before
-you use it at work. This path is the [Docker Compose block of the README](https://github.com/olivaresai/olivares#install-on-linux), from a clone of the
-repository as that block does, with the AppArmor step left out: that step tests for a file only a
+you use it at work. This path runs the Compose stack of `deploy/compose/` from a clone of the
+repository, without the AppArmor step a Linux host takes: that step tests for a file only a
 Linux host has, and a Windows host has none to load a profile into.
 
 **1. Start the stack.** In PowerShell, with Docker Desktop running. The clone takes the release tag, so the Compose file matches the release:

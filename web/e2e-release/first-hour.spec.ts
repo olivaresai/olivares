@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { randomBytes } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import {
   JOURNEYS,
@@ -60,11 +60,18 @@ const TOOLS = [
     prepared: true,
   },
 ] as const
+// Report signing is the reporting folder's section (Olivares AI Business): Settings offers it only
+// where the tree holds that folder. The exported Community tree does not, and the walk skips it there.
+const HOLDS_REPORTING = readdirSync(
+  new URL('../src/features/', import.meta.url),
+).includes('reporting')
 // Every planned stage: setup, then provider, install and session per tool, then
-// seven settings sections, a session started without a first message and three
-// pages. A run that stops early never passes.
+// the settings sections this tree has (six, and Report signing where it holds
+// reporting), a session started without a first message and three pages. A run
+// that stops early never passes.
 const JOURNEY_STAGES = 1 + 3 * TOOLS.length
-const ALL_STAGES = JOURNEY_STAGES + 7 + 1 + 3
+const SETTINGS_STAGES = HOLDS_REPORTING ? 7 : 6
+const ALL_STAGES = JOURNEY_STAGES + SETTINGS_STAGES + 1 + 3
 
 test('release container: a fresh administrator reaches a first answer and the console pages', async ({
   page,
@@ -423,7 +430,7 @@ test('release container: a fresh administrator reaches a first answer and the co
       ['keyboard', 'Keyboard'],
       ['signIn', 'Sign-in'],
       ['tracing', 'Tracing'],
-      ['signing', 'Report signing'],
+      ...(HOLDS_REPORTING ? [['signing', 'Report signing']] : []),
       ['about', 'About'],
     ]) {
       await stage(`05-settings-${section}`, async () => {

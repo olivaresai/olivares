@@ -261,8 +261,54 @@ printf '\nLa vérification du registre (`GET /v1/audit/verify`) nécessitent Oli
 expect_honesty "mutant: translated page claims GET /v1/audit/verify requires Business" 1 'EDITIONS.md A2'
 cp "$W/fr-compliance.good" "$FR_COMPLIANCE_T"
 # ── check-docs-honesty.sh: a README installs only what it verified ──
-# Each mutant takes one verification step out of a real README block; a sed that changes nothing
-# is red here, so a reworded block cannot turn a case into a silent pass.
+# The READMEs carry no install block of their own: each names the methods and links to INSTALL.md, which holds the
+# verified blocks. The rule still holds for any block a README grows, so these cases give every README fixture the
+# verified blocks a README used to carry (package, then image), prove that tree green, and take one verification step
+# out at a time. A sed that changes nothing is red here, so a reworded block cannot turn a case into a silent pass.
+README_FIXTURES=(README.md README.de.md README.es.md README.fr.md README.ja.md README.ru.md README.zh.md
+	README.uk.md README.ko.md README.pt.md)
+readme_install_blocks() { # readme_install_blocks <file>: appends the verified rpm, deb and Docker blocks
+	local d="https://github.com/olivaresai/olivares/releases/download/$VERSION"
+	local id="https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$VERSION"
+	local issuer="https://token.actions.githubusercontent.com"
+	{
+		printf '\n```sh\n'
+		printf 'curl --fail-early -fsSLO "%s/olivares_%s_linux_amd64.rpm" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/olivares-selinux_%s_linux_noarch.rpm" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/checksums.txt" -fsSLO "%s/checksums.txt.sig" -fsSLO "%s/checksums.txt.pem" &&\n' "$d" "$d" "$d"
+		printf 'cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s checksums.txt &&\n' "$id" "$issuer"
+		printf "grep -E ' olivares(-selinux)?_%s_linux_(amd64|noarch).rpm\$' checksums.txt | sha256sum -c &&\n" "$VERSION"
+		printf 'sudo dnf install -y ./olivares-selinux_%s_linux_noarch.rpm ./olivares_%s_linux_amd64.rpm && sudo systemctl enable --now olivares\n' "$VERSION" "$VERSION"
+		printf '```\n\n```sh\n'
+		printf 'curl --fail-early -fsSLO "%s/olivares_%s_linux_amd64.deb" \\\n' "$d" "$VERSION"
+		printf '  -fsSLO "%s/checksums.txt" -fsSLO "%s/checksums.txt.sig" -fsSLO "%s/checksums.txt.pem" &&\n' "$d" "$d" "$d"
+		printf 'cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s checksums.txt &&\n' "$id" "$issuer"
+		printf "grep ' olivares_%s_linux_amd64.deb\$' checksums.txt | sha256sum -c &&\n" "$VERSION"
+		printf 'sudo apt-get update && sudo apt-get install -y ./olivares_%s_linux_amd64.deb && sudo systemctl enable --now olivares\n' "$VERSION"
+		printf '```\n\n```sh\n'
+		printf 'docker pull docker.io/olivaresai/olivares:%s &&\n' "$VERSION"
+		printf "img=\$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:%s) &&\n" "$VERSION"
+		printf 'cosign verify "$img" \\\n'
+		printf '  --certificate-identity %s --certificate-oidc-issuer %s >/dev/null &&\n' "$id" "$issuer"
+		printf 'docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&\n'
+		printf 'apparmor= &&\n'
+		printf 'docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \\\n'
+		printf '  --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \\\n'
+		printf '  --security-opt systempaths=unconfined \\\n'
+		printf '  -v olivares-data:/var/lib/olivares \\\n'
+		printf '  -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \\\n'
+		printf '  "$img" \\\n'
+		printf '  serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares\n'
+		printf '```\n'
+	} >>"$1"
+}
+for f in "${README_FIXTURES[@]}"; do
+	cp "$TREE/$f" "$W/$f.published"
+	readme_install_blocks "$TREE/$f"
+done
+expect_honesty "control: README fixtures with verified install blocks pass" 0 'docs-honesty: OK'
 readme_mutant() { # readme_mutant <label> <README file> <sed expression>
 	local label="$1" file="$TREE/$2"
 	cp "$file" "$W/readme.good"
@@ -320,6 +366,7 @@ deb_mutant "honesty: the INSTALL.md block runs apt-get update on the line after 
 	'/^# Verify the downloaded package before installing/,/^sudo apt-get install -y/{/^sudo apt-get update$/d}; s|^\(sudo apt-get install -y ./olivares_[0-9.]*_linux_amd64\.deb\)$|\1\nsudo apt-get update|'
 deb_mutant "honesty: the how-to page runs apt-get update on the line after the install" docs-site/src/content/docs/de/how-to/install-from-packages.md \
 	'/^sudo apt-get update$/d; s|^\(sudo apt-get install -y ./olivares_.*\.deb\)$|\1\nsudo apt-get update|'
+for f in "${README_FIXTURES[@]}"; do cp "$W/$f.published" "$TREE/$f"; done
 # Controls: a download that is checked, then run, is not a pipe into a shell. The gate must get
 # past this rule (it prints OK, or stops at a later section such as C6b) without flagging it.
 printf '\ncurl -fsSLO https://example.org/install.sh\ncurl -fsSL https://example.org/sums | sha256sum --check\nsh install.sh\n' >>"$CC_GUIDE"

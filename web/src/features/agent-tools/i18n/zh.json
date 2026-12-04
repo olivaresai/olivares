@@ -17,6 +17,8 @@
   "planning": "正在验证所选版本…",
   "approval": "检查安装",
   "installHint": "只有管理员可以安装工具。此操作不会启动智能体或模型服务器。",
+  "newestUnsupported": "{{name}} {{newest}} 是最新版本，但此版本的 Olivares AI 尚不支持它。将安装受支持的最新版本 {{version}}。",
+  "versionUnsupported": "此版本的 Olivares AI 尚不支持 {{name}} {{version}}。安装 latest 即可获得受支持的最新版本。",
   "install": "安装已批准的版本",
   "starting": "正在启动…",
   "started": "安装已启动",

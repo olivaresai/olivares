@@ -358,7 +358,7 @@ target="$(physical_binary "$bindir/olivares")"
 if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
   {
     say "error: this host restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, as Ubuntu 24.04 and later do), and no AppArmor profile lets $target create the user and mount namespaces that confine each session. The server it would install could not start a session, so nothing was installed."
-    say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares#install-on-linux"
+    say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
     if apparmor_unnamable "$target"; then
       say "or run this installer as root with --bindir /usr/local/bin: $target holds a character an AppArmor profile cannot name exactly."
     elif why="$(userns_grantable "$target")"; then

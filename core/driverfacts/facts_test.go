@@ -241,6 +241,38 @@ func TestEverySessionToolSaysWhichReleasesThisReleaseSupports(t *testing.T) {
 	}
 }
 
+// AboveRange is the installer's ceiling: the first version this release does not support
+// and every later one, never a version below it, and nothing without a ceiling or a
+// semantic version.
+func TestAboveRangeIsTheCeilingAndEveryLaterVersion(t *testing.T) {
+	opencode, ok := Lookup("opencode")
+	if !ok || opencode.SupportedBelow != "2.0.0" {
+		t.Fatalf("OpenCode facts: %+v", opencode)
+	}
+	for version, want := range map[string]bool{"2.0.0": true, "2.4.4": true, "v2.4.4": true, "10.0.0": true,
+		"1.19.6": false, "1.18.34": false, "1.0.0": false, "dev": false, "": false} {
+		if got := opencode.AboveRange(version); got != want {
+			t.Errorf("OpenCode AboveRange(%q) = %v, want %v", version, got, want)
+		}
+	}
+	if (Facts{SupportedFrom: "1.0.0"}).AboveRange("9.0.0") {
+		t.Error("a tool without a ceiling put a version above it")
+	}
+	// The newest supported release a tool names is what latest above the ceiling installs:
+	// it is inside the range, and OpenCode names its newest 1.x release.
+	if opencode.SupportedNewest != "1.19.6" {
+		t.Errorf("OpenCode SupportedNewest = %q, want 1.19.6", opencode.SupportedNewest)
+	}
+	for _, facts := range All() {
+		if facts.SupportedNewest == "" {
+			continue
+		}
+		if state, note := facts.Compatibility(facts.SupportedNewest); state != CompatSupported {
+			t.Errorf("%s: SupportedNewest %s is %q (%q), want supported", facts.Key, facts.SupportedNewest, state, note)
+		}
+	}
+}
+
 // Cursor CLI numbers its releases by date and commit (2026.10.22-27dcf5f, months and days
 // with a leading zero). A release older than the one this engine was measured on is outside
 // what it supports and says so; a later one is inside, whatever its commit. A version that

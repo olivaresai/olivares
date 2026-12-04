@@ -18,7 +18,7 @@
 # `uninstall --preserve|--purge` (uninstall.go stopService). The package manager, the
 # control archives and the call order are real; systemd and OpenRC are not.
 #
-# DEBAPT: a deb cell installs the way README and UPGRADE-AND-ROLLBACK.md tell users,
+# DEBAPT: a deb cell installs the way INSTALL.md and UPGRADE-AND-ROLLBACK.md tell users,
 # `apt-get install -y ./olivares_<v>_linux_amd64.deb`, so the cell proves that command resolves the package's
 # dependencies (apparmor and git since ed562565; dpkg -i resolves none). The deb image is prepared once per run, with
 # network, from the real archive: its apt lists and the dependency closure of each package set are fetched into its apt
@@ -452,11 +452,11 @@ selftest_static() {
 	synthetic "$t/deb-other" enabled/active 'systemctl daemon-reload'
 	printf '1\n' >"$t/deb-other/seed.rc"; printf 'cell.sh: line 1: something else\n' >"$t/deb-other/seed.out"
 	expect 2 BLIND "$t/deb-other" deb new-new enabled active
-	# DEBAPT: the deb cell installs as the documents tell users (README, UPGRADE-AND-ROLLBACK.md), not with dpkg -i.
+	# DEBAPT: the deb cell installs as the documents tell users (INSTALL.md, UPGRADE-AND-ROLLBACK.md), not with dpkg -i.
 	grep -q 'deb) (cd "$(dirname "$1")" && DEBIAN_FRONTEND=noninteractive apt-get install -y "./$(basename "$1")")' "$t/cell.sh" ||
 		fail "the deb cell does not install with apt-get install -y ./<file>.deb"
-	grep -q 'sudo apt-get install -y \./olivares_' "$root/README.md" && grep -q 'sudo apt-get install -y \./olivares_' "$root/docs/UPGRADE-AND-ROLLBACK.md" ||
-		fail "README.md or docs/UPGRADE-AND-ROLLBACK.md no longer tells users apt-get install -y ./olivares_<v>.deb: align the matrix's deb install"
+	grep -q 'sudo apt-get install -y \./olivares_' "$root/INSTALL.md" && grep -q 'sudo apt-get install -y \./olivares_' "$root/docs/UPGRADE-AND-ROLLBACK.md" ||
+		fail "INSTALL.md or docs/UPGRADE-AND-ROLLBACK.md no longer tells users apt-get install -y ./olivares_<v>.deb: align the matrix's deb install"
 	! grep -q 'dpkg -i' "$t/cell.sh" || fail "the deb cell still installs with dpkg -i"
 	# The old set is built at that version: the check below pins the variable, this pins its use.
 	grep -qx 'build_set old "$old_version" "$old_dir"' "$0" ||

@@ -1528,7 +1528,7 @@ README_FAMILY = ["README.md", "README.es.md", "README.de.md", "README.fr.md",
 # copy needs a human, not a numeral substituted into a plural sentence. A count nobody has
 # written a correct sentence for must not ship.
 # Each locale lists EVERY wording the claim is made in, because each front page states it
-# TWICE — once in the "Govern & enforce it" bullet and once in the capability table — and
+# TWICE — once in the "Deny-closed checks" bullet and once in the Security paragraph — and
 # fr/ru word the two differently (measured: the other five reuse one wording). ALL forms
 # for the measured count must be present, and NO form of any other count may appear. A
 # single required phrase would have let a session update the bullet, leave a stale "quatre"
@@ -1683,7 +1683,10 @@ for f in README_FAMILY:
     require_nonempty("readme", f, text, 4000)
     check_units("readme", f, text)
     check_hedges("readme", f, text)
-    for metric in ("modules", "integrations", "catalogs"):
+    # The front page of Olivares AI Community states the counts of what this tree builds. The framework catalogs are
+    # the Business Compliance Packs': a README that names them is still checked against the measurement (check_units),
+    # but it is not required to name a paid edition's catalog.
+    for metric in ("modules", "integrations"):
         require_digit_claim("readme", f, text, metric)
     flat_readme = norm(text)
     if ENFORCEMENT is not None:
@@ -1698,8 +1701,8 @@ for f in README_FAMILY:
                     fail("readme", f"{f} does not state the measured enforcement count ({ENFORCEMENT}) "
                                    f"in the wording «{form}» — the census proves {ENFORCEMENT} seams, "
                                    f"so every place this page makes the claim must say {ENFORCEMENT}")
-            # Every page makes the claim TWICE — the "Govern & enforce it" bullet and the
-            # "Policy & enforcement" table row (measured across all seven). Requiring each
+            # Every page makes the claim TWICE — the "Deny-closed checks" bullet and the
+            # Security paragraph (measured across all ten). Requiring each
             # wording only ONCE would let a page keep a correct first mention and carry a
             # second one saying something else: the gate would find what it looked for and
             # stop looking, which is the same mistake as counting a file and calling it a
@@ -1707,7 +1710,7 @@ for f in README_FAMILY:
             sites = sum(len(re.findall(form, flat_readme)) for form in vetted)
             if sites < 2:
                 fail("readme", f"{f} states the enforcement claim in {sites} place(s), expected the "
-                               f"bullet AND the capability-table row — a mention that vanished is as "
+                               f"bullet AND the Security paragraph — a mention that vanished is as "
                                f"wrong as one that lies, and a second mention nobody checks is worse")
         for other, forms in ENFORCEMENT_PHRASE[f].items():
             if other == ENFORCEMENT:

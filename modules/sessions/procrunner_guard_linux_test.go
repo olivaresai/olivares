@@ -902,6 +902,19 @@ func TestProcessInitTakesEverySignalItIsSent(t *testing.T) {
 		}
 		return code, out.String()
 	}
+	if abi := confine.Probe().ABI; abi >= 6 {
+		// From Landlock ABI 6 the session's domain is scoped (core/runtime/confine): it may not
+		// signal a process outside it, and its process init is one. Every signal to the init is
+		// refused by the kernel, the session goes on, and the init prints nothing.
+		t.Logf("this host's Landlock ABI is %d: a session's signal to its process init is refused", abi)
+		code, out := run(t, "for s in ABRT SEGV BUS TERM INT HUP QUIT PIPE USR1 USR2 WINCH CONT ALRM CHLD URG; do "+
+			"if kill -$s 1; then echo \"signal $s reached the init\"; exit 4; fi; done; sleep 0.5; echo alive")
+		if code != 0 || !strings.Contains(out, "alive") || !strings.Contains(out, "Operation not permitted") ||
+			strings.Contains(out, "goroutine ") || strings.Contains(out, "reached the init") {
+			t.Errorf("the session's signals to its init under a scoped domain = (%d, %q), want each refused and the session running on (0, alive)", code, out)
+		}
+		return
+	}
 	for _, sig := range []string{"ABRT", "SEGV", "BUS"} {
 		t.Run(sig, func(t *testing.T) {
 			code, out := run(t, "kill -"+sig+" 1; sleep 10; echo survived")

@@ -40,6 +40,24 @@ type Mounts struct {
 	// that reads it. Each is also listed in ReadOnly. They are not sent to the
 	// helper.
 	Create []Node `json:"-"`
+	// Copies are directories the child sees as a read-only filesystem of its own that holds
+	// the files named, written by the child, so they belong to its user. A program that trusts
+	// a file only when root or its own user owns it (OpenSSH's Include) refuses root's files
+	// in the child's user namespace, where root has no mapping; the copies keep their text.
+	// The caller vets what is copied (SSHClientConfigCopy): nothing the child could not read.
+	Copies []DirCopy `json:",omitempty"`
+}
+
+// DirCopy is a directory of Mounts.Copies and the files the child sees in it.
+type DirCopy struct {
+	Path  string
+	Files []FileCopy
+}
+
+// FileCopy is one file of a DirCopy: a plain name in it and its text.
+type FileCopy struct {
+	Name    string
+	Content []byte
 }
 
 // Node is a directory, or a file with Content, that WrapMounts makes when it is

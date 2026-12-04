@@ -35,6 +35,9 @@ func UserBusExposed(*exec.Cmd) bool { return false }
 // HideUserBus does nothing off Linux.
 func HideUserBus(*exec.Cmd) error { return nil }
 
+// OwnSSHClientConfig is Linux's: elsewhere there is no user namespace to hide root in.
+func OwnSSHClientConfig(*exec.Cmd) error { return nil }
+
 // UserBusUnhideable is nil off Linux: there is no user manager to hide.
 func UserBusUnhideable() error { return nil }
 

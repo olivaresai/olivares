@@ -2,7 +2,7 @@
 
 The engine is a **single static Go binary** (`olivares`) with the web console embedded. This page
 installs it on Linux, from a native package or as a container, on the systems the release install
-gate qualifies; the [README](README.md#install-on-linux) has the short version.
+gate qualifies; the [README](README.md#install) has the short version.
 
 For server and browser destinations, see [Network destinations per tool](docs-site/src/content/docs/reference/network-destinations.md).
 
@@ -456,7 +456,7 @@ gated against the real command tree by a test.
 ## Verifying a release
 
 The two required links need only cosign and `sha256sum`, run in the directory holding the
-downloaded artifacts, as in the [README package blocks](README.md#install-on-linux): `cosign
+downloaded artifacts, as the [package blocks](#install) above do: `cosign
 verify-blob` checks that this repository's release workflow signed `checksums.txt` on the tag
 you name, then `sha256sum --ignore-missing -c checksums.txt` checks each download against it.
 A fresh AlmaLinux, Debian or Ubuntu machine has `sha256sum` but not cosign: install cosign 2 first,

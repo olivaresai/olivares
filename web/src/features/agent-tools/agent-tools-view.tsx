@@ -44,6 +44,7 @@ import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useProviderBoundary } from '@/features/providers/auth-boundary'
 import { agentOpsKeys, engineToolsQuery } from '@/lib/api/sessions/api'
+import { ApiError } from '@/lib/api/errors'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
 import {
   InstallToolContext,
@@ -606,7 +607,16 @@ function Tools({ epoch }: { epoch: number }) {
           {preview.isError && (
             <QueryErrorState
               error={preview.error}
-              description={message(preview.error)}
+              description={
+                preview.error instanceof ApiError &&
+                preview.error.code === 'version_unsupported' &&
+                preview.variables
+                  ? t('versionUnsupported', {
+                      name: nameOf(preview.variables.driver),
+                      version: preview.variables.version,
+                    })
+                  : message(preview.error)
+              }
               // acceptance: a release lookup can fail for a while (GitHub's limit for this network);
               // Retry plans the same tool and version again.
               retry={() => {
@@ -627,6 +637,15 @@ function Tools({ epoch }: { epoch: number }) {
                 {nameOf(approval.plan.driver)} ·{' '}
                 <strong>{approval.plan.version}</strong>
               </p>
+              {approval.plan.document?.newest_unsupported && (
+                <p role="note" className="text-sm">
+                  {t('newestUnsupported', {
+                    name: nameOf(approval.plan.driver),
+                    newest: approval.plan.document.newest_unsupported,
+                    version: approval.plan.version,
+                  })}
+                </p>
+              )}
               <p className="text-sm text-muted-foreground">
                 {t(`verification.${approval.plan.verification}`, {
                   defaultValue: approval.plan.verification,

@@ -303,6 +303,13 @@ func (m *Module) mintLaunchAuthority(
 			return Credential{}, nil, err
 		}
 	}
+	// OpenCode would otherwise install its own plugin SDK inside the session's first turn
+	// and lose an approval answered meanwhile (driver_opencode_home.go).
+	if driver == providerDriverOpenCode {
+		if err := prepareOpenCodeConfigHomes(p.ProviderHome); err != nil {
+			return Credential{}, nil, err
+		}
+	}
 	if source == AuthSourceAccountHome {
 		if driver != providerDriverOpenCode && p.ProviderHome != nil && p.ProviderHome.ProfileID != "" {
 			// The profile was admitted by its assignment before the launch got here: its re-read

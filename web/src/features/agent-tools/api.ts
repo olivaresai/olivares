@@ -51,6 +51,10 @@ export interface ToolPlan {
   digest: string
   verification: string
   executable: string
+  /** The approval document. newest_unsupported is the newest release the vendor names
+   * when this version of Olivares AI does not support it yet and the plan installs the
+   * newest supported release instead. */
+  document?: { newest_unsupported?: string }
 }
 export interface InstallRequest {
   plan_digest: string

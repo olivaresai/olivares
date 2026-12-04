@@ -115,6 +115,13 @@ func (p *ReleaseArchive) ResolveV2(ctx context.Context, req RequestV2) (*PlanV2,
 	} else if !ValidVersion(requested) {
 		return nil, nil, refuse(KindInvalidRequest, "select latest, stable or an exact semantic version")
 	}
+	// A tool whose facts name its newest supported release installs only what this release
+	// supports: an exact version from the ceiling up is refused, and latest above it plans
+	// that release, read by its exact tag, instead.
+	facts, supported, capped := supportedRange(p.driver)
+	if capped && channel == ChannelExact && facts.AboveRange(requested) {
+		return nil, nil, refuse(KindVersionUnsupported, "%s %s is not supported by this release yet: it supports %s below %s; install latest for the newest supported release (%s)", facts.Name, requested, facts.Name, facts.SupportedBelow, supported)
+	}
 	// GitHub's API answers a network without a token 60 times an hour, so a release
 	// that attaches its own checksum file is planned from github.com alone: latest and
 	// stable from the releases/latest redirect, which never names a pre-release or a
@@ -127,7 +134,7 @@ func (p *ReleaseArchive) ResolveV2(ctx context.Context, req RequestV2) (*PlanV2,
 		f, ok = p.fromChecksumFile(ctx, channel, requested, vendor)
 	}
 	if !ok {
-		f, err = p.fromMetadata(ctx, channel, requested, vendor)
+		f, err = p.fromMetadata(ctx, channel, requested, vendor, channel != ChannelExact)
 		if channel == ChannelExact && errors.Is(err, errGitHubLimitUsedUp) {
 			if latest, latestOK := p.fromChecksumFile(ctx, ChannelLatest, requested, vendor); latestOK && latest.version == requested {
 				latest.pointer, latest.pointerBody = latest.checksums, latest.checksumBody
@@ -138,7 +145,16 @@ func (p *ReleaseArchive) ResolveV2(ctx context.Context, req RequestV2) (*PlanV2,
 			return nil, nil, err
 		}
 	}
-	if f.qualified {
+	newest := ""
+	if capped && channel != ChannelExact && facts.AboveRange(f.version) {
+		newest = f.version
+		// With GitHub's API limit used up, the qualified release this build records, also
+		// inside the range, stands in for it.
+		if f, err = p.fromMetadata(ctx, ChannelExact, supported, vendor, true); err != nil {
+			return nil, nil, err
+		}
+	}
+	if f.qualified || newest != "" {
 		channel, requested = ChannelExact, f.version
 	}
 	if f.size <= 0 || f.size > f.layout.Limits.MaxCompressedBytes {
@@ -147,7 +163,7 @@ func (p *ReleaseArchive) ResolveV2(ctx context.Context, req RequestV2) (*PlanV2,
 	selection := SelectionV2{Driver: p.driver, Channel: channel, RequestedVersion: requested, Version: f.version, Platform: platform, VendorPlatform: vendor,
 		Source:        SourcePolicyV2{Kind: SourceOfficial, Pointer: URLRef{State: URLStatePresent, URL: f.pointer}, Checksums: URLRef{State: URLStatePresent, URL: f.checksums}, Package: URLRef{State: URLStatePresent, URL: p.download(f.version, f.asset)}, Proofs: []ProofLocator{}, AllowedOrigins: []string{"https://api.github.com", "https://github.com", "https://release-assets.githubusercontent.com"}, Redirects: RedirectPolicyV2{MaxHops: 3, AllowedOrigins: []string{"https://release-assets.githubusercontent.com"}}},
 		FetchedObject: FetchedObjectExpectation{DigestState: DigestStateExact, SHA256: f.digest, SizeState: SizeStateExact, Size: f.size, MaxSize: f.layout.Limits.MaxCompressedBytes}, Layout: f.layout, RequiredSubjects: []SubjectExpectation{}, PackagePolicyID: PackagePolicyReleaseArchiveV1, Verification: VerificationProfileV2{Kind: VerificationGitHubReleaseSHA256}, Destination: destinationFor(req.DestRoot, p.driver, f.version, vendor, filepath.Base(f.layout.EntryPoint))}
-	plan := &PlanV2{Schema: PlanSchemaV2, Selection: selection}
+	plan := &PlanV2{Schema: PlanSchemaV2, Selection: selection, NewestUnsupported: newest}
 	if err := plan.validate(); err != nil {
 		return nil, nil, err
 	}
@@ -221,8 +237,11 @@ func checksumFor(body []byte, name string) string {
 }
 
 // fromMetadata reads the release from GitHub's API metadata: the latest pointer or
-// the tag, and the tag's assets with their SHA-256 and size.
-func (p *ReleaseArchive) fromMetadata(ctx context.Context, channel, requested, vendor string) (releaseFacts, error) {
+// the tag, and the tag's assets with their SHA-256 and size. qualifiedStandsIn: with
+// GitHub's API limit used up, the qualified release this build records answers for the
+// request even when it is not the version asked for (latest, stable, or the newest
+// supported release); otherwise only when it is that very version.
+func (p *ReleaseArchive) fromMetadata(ctx context.Context, channel, requested, vendor string, qualifiedStandsIn bool) (releaseFacts, error) {
 	endpoint := "https://api.github.com/repos/" + releaseRepository(p.driver) + "/releases/"
 	prefix := releaseTagPrefix(p.driver)
 	f := releaseFacts{pointer: endpoint + "tags/" + prefix + requested}
@@ -235,7 +254,7 @@ func (p *ReleaseArchive) fromMetadata(ctx context.Context, channel, requested, v
 		// qualified with, when it is what was asked for, is installed exactly from its
 		// recorded metadata.
 		if body, ok := qualifiedRelease(p.driver); ok {
-			if q, qbody, qerr := p.parseMetadata(body); qerr == nil && (channel != ChannelExact || q.Tag == prefix+requested) {
+			if q, qbody, qerr := p.parseMetadata(body); qerr == nil && (qualifiedStandsIn || q.Tag == prefix+requested) {
 				meta, err = q, nil
 				f.version, f.qualified = strings.TrimPrefix(q.Tag, prefix), true
 				f.pointer, f.pointerBody = endpoint+"tags/"+q.Tag, qbody
@@ -404,6 +423,14 @@ func (p *ReleaseArchive) VerifyPayload(ctx context.Context, access PayloadAccess
 	}
 	return verifyReleaseArchiveInventory(ctx, access, inv, p.driver, policy.Layout.Limits)
 }
+
+// The version probe's budget and grace: a release archive's program, Gemini's Node launcher
+// included, gets this long to print its version.
+const (
+	releaseArchiveProbeBudget = 20 * time.Second
+	releaseArchiveProbeGrace  = 3 * time.Second
+)
+
 func (p *ReleaseArchive) Probe(ctx context.Context, exe, scratch, want string) (ProbeReport, error) {
 	home := filepath.Join(scratch, "home")
 	tmp := filepath.Join(scratch, "tmp")
@@ -414,7 +441,7 @@ func (p *ReleaseArchive) Probe(ctx context.Context, exe, scratch, want string) (
 	}
 	// The release's lib/<program> (Ollama's libraries, Gemini's bundle) is read
 	// through the shared confinement policy, as in a session.
-	report, err := runProbe(ctx, probeSpec{Exe: exe, Args: []string{"--version"}, Dir: home, Write: []string{scratch}, Budget: 20 * time.Second, Grace: 3 * time.Second, Env: []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "TERM=dumb", "LANG=C.UTF-8"}})
+	report, err := runProbe(ctx, probeSpec{Exe: exe, Args: []string{"--version"}, Dir: home, Write: []string{scratch}, Budget: releaseArchiveProbeBudget, Grace: releaseArchiveProbeGrace, Env: []string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin", "TERM=dumb", "LANG=C.UTF-8"}})
 	if err != nil {
 		return report, err
 	}

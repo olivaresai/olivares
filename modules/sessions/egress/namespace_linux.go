@@ -157,8 +157,23 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 	if len(cmd.Args) < 3 || cmd.Args[1] != "__olivares_confine" {
 		return fail(errors.New("session egress requires the filesystem confinement helper, which this engine did not start the session under; enable session confinement (Landlock) and unprivileged user/network namespaces on the engine host"))
 	}
-	cmd.Args = []string{cmd.Path, "__olivares_confine", namespaceArg, string(payload)}
-	cmd.ExtraFiles = append(cmd.ExtraFiles, writer, keyRead)
+	// The spec goes to the helper on a pipe of its own, as the key does, never in argv: the helper
+	// lives in the session's process namespace for the whole session, and its command line, which
+	// any process there reads in /proc, would hand the session the filesystem helper's arguments
+	// (the server's protected paths and the folders it may read and write).
+	specRead, specWrite, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	go func() {
+		// A policy may outgrow a pipe's buffer: the helper reads while this writes. When the
+		// helper never starts, closing specRead (waitReady, release) ends this write.
+		_, _ = specWrite.Write(payload)
+		_ = specWrite.Close()
+	}()
+	closeSpec := func() { _ = specRead.Close() }
+	cmd.Args = []string{cmd.Path, "__olivares_confine", namespaceArg, strconv.Itoa(specFD(req.Files))}
+	cmd.ExtraFiles = append(cmd.ExtraFiles, writer, keyRead, specRead)
 	previewKeys.Store(preview, p.key)
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
@@ -216,10 +231,11 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		}
 		result <- nil
 	}()
-	release = func() { _ = writer.Close(); _ = keyRead.Close(); previewKeys.Delete(preview); p.close() }
+	release = func() { _ = writer.Close(); _ = keyRead.Close(); closeSpec(); previewKeys.Delete(preview); p.close() }
 	waitReady = func() error {
 		_ = writer.Close()
 		_ = keyRead.Close()
+		closeSpec()
 		select {
 		case err := <-result:
 			return err
@@ -297,8 +313,8 @@ func RunHelper(args []string, next func([]string, *os.File) int) int {
 	if len(args) != 2 || args[0] != namespaceArg {
 		return 126
 	}
-	var req helperSpec
-	if err := json.Unmarshal([]byte(args[1]), &req); err != nil || req.ReadyFD != 3+req.Files || req.Files < 0 || req.Files > 128 || len(req.Args) < 3 {
+	req, err := readHelperSpec(args[1])
+	if err != nil || req.ReadyFD != 3+req.Files || req.Files < 0 || req.Files > 128 || len(req.Args) < 3 {
 		return 126
 	}
 	ready := os.NewFile(uintptr(req.ReadyFD), "session-egress-ready")
@@ -319,6 +335,39 @@ func RunHelper(args []string, next func([]string, *os.File) int) int {
 		return 126
 	}
 	return code
+}
+
+// specFD is the descriptor the namespace helper reads its spec from: after the files the
+// filesystem helper keeps, its readiness pipe and its key (helperSpec.ReadyFD, KeyFD).
+func specFD(files int) int { return 5 + files }
+
+// maxHelperSpec bounds what the helper reads for its spec.
+const maxHelperSpec = 4 << 20
+
+// readHelperSpec reads the spec from the descriptor its argument names, and closes it, so no
+// process the helper starts inherits it.
+func readHelperSpec(arg string) (helperSpec, error) {
+	var req helperSpec
+	fd, err := strconv.Atoi(arg)
+	if err != nil || fd < 3 {
+		return req, errors.New("the session network helper was not handed its spec")
+	}
+	f := os.NewFile(uintptr(fd), "session-network-spec")
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, maxHelperSpec+1))
+	if err != nil {
+		return req, err
+	}
+	if len(raw) > maxHelperSpec {
+		return req, errors.New("the session network helper's spec is too large")
+	}
+	if err := json.Unmarshal(raw, &req); err != nil {
+		return req, err
+	}
+	if fd != specFD(req.Files) {
+		return req, errors.New("the session network helper's spec came on an unexpected descriptor")
+	}
+	return req, nil
 }
 
 // DieOfSignal ends this process by sig, so the parent that waits on a stage in

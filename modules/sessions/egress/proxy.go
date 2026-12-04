@@ -770,6 +770,15 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 	p.transport = upstream.Tr
 	var serve func(w http.ResponseWriter, r *http.Request, decrypted bool)
 	serve = func(w http.ResponseWriter, r *http.Request, decrypted bool) {
+		if r.Method != http.MethodConnect {
+			// The session's request body goes on to the endpoint while its answer comes back:
+			// an endpoint may answer, and the answer stream to the session, before the request
+			// has all gone (a model streams while a tool still uploads). Go's HTTP/1 server
+			// otherwise stops the body once the answer is flushed, the transport then closes
+			// the endpoint's connection mid-answer, and goproxy ends the answer as if whole
+			// (GitHub's runner: race-full 47192760209, modules-sessions#a).
+			_ = http.NewResponseController(w).EnableFullDuplex()
+		}
 		// Never honor a client-selected upstream proxy or permit Host/URL
 		// disagreement to choose a second destination.
 		if r.Header.Get("X-Upstream-Https-Proxy") != "" {

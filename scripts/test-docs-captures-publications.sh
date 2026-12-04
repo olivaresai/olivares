@@ -42,11 +42,12 @@ listed="$stems"
 if [ "$named" = "$listed" ]; then ok "the README and the docs home name exactly the $(wc -l <<<"$listed") listed images"
 else bad "the pages and the list differ:$(printf '\n%s' "$(diff <(echo "$named") <(echo "$listed") || true)")"; fi
 
-# The localized READMEs and home pages show the same images.
+# The localized READMEs show the same image as README.md: the dark capture, which reads on a light and a dark page.
+readme_images="$(grep -hoE '\.github/assets/console-[a-z-]+-(light|dark)\.webp' "$ROOT/README.md" | sort -u)"
+[ -n "$readme_images" ] || bad 'README.md names no console capture'
 for f in "$ROOT"/README.*.md; do
-  for stem in .github/assets/console-overview .github/assets/console-changed-files; do
-    grep -qF "$stem-light.webp" "$f" || bad "${f##*/} does not name $stem-light.webp"
-  done
+  [ "$(grep -hoE '\.github/assets/console-[a-z-]+-(light|dark)\.webp' "$f" | sort -u)" = "$readme_images" ] ||
+    bad "${f##*/} does not name the console capture README.md names ($readme_images)"
 done
 for f in "$ROOT"/docs-site/src/content/docs/*/index.mdx; do
   case "$f" in */2026-06/*) continue ;; esac

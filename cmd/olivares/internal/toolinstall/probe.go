@@ -101,15 +101,17 @@ func firstLine(s string) string {
 
 // firstVersionToken returns the version a vendor --version line reports. The
 // vendors do not agree on where it goes: Claude Code prints "2.1.275 (Claude
-// Code)" and both Grok Build and Codex print the name first ("grok 1.0.34
-// (5e9a58528b76)", "codex-cli 0.154.0"). Reading the first field as the version
-// therefore refuses every real Grok and Codex release, so the first
-// version-shaped field is what counts. An empty line has no token.
+// Code)", Grok Build and Codex print the name first ("grok 1.0.34
+// (5e9a58528b76)", "codex-cli 0.154.0"), and OpenCode 2.4+ prefixes a v
+// ("opencode v2.4.4"). Reading the first field as the version therefore
+// refuses real releases, so the first version-shaped field (with any leading
+// v stripped) is what counts. An empty line has no token.
 func firstVersionToken(line string) string {
 	fields := strings.Fields(line)
 	for _, f := range fields {
-		if ValidVersion(f) {
-			return f
+		v := strings.TrimPrefix(f, "v")
+		if ValidVersion(v) {
+			return v
 		}
 	}
 	if len(fields) == 0 {

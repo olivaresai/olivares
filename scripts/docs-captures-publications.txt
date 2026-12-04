@@ -3,10 +3,9 @@
 # Format: <capture id> <edition the screen needs> <repository path without -light.webp / -dark.webp>
 # Each id has a light and a dark WebP, 2880x1800 (1440x900 at scale factor two). The ids are the `id:` of the entries in PUBLICATIONS in the spec and
 # each screen must be taken on a candidate that serves its declared edition.
-# README.md and its translations name the first two; docs-site/src/content/docs/index.mdx names the rest.
+# README.md and its translations name the first (their dark image); docs-site/src/content/docs/index.mdx names the rest.
 # scripts/test-docs-captures-publications.sh checks this file against the spec, the held list and the pages that name the images.
 readme-overview community .github/assets/console-overview
-readme-changed-files community .github/assets/console-changed-files
 gallery-01-hero-now community docs-site/public/overview/01-hero-now
 gallery-02-cockpit engineer docs-site/public/overview/02-cockpit
 gallery-03-session community docs-site/public/overview/03-session

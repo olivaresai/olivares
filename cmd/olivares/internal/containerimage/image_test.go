@@ -51,7 +51,6 @@ import (
 // whose blocks are run, and the recipe of the Debian image this one replaces.
 var (
 	releaseRecipe  = filepath.Join("..", "..", "..", "..", "Dockerfile.release")
-	readme         = filepath.Join("..", "..", "..", "..", "README.md")
 	installDoc     = filepath.Join("..", "..", "..", "..", "INSTALL.md")
 	contextScript  = filepath.Join("..", "..", "..", "..", "scripts", "assemble-runtime-context.sh")
 	repoRoot       = filepath.Join("..", "..", "..", "..")
@@ -549,16 +548,16 @@ func (s *server) readPort(t *testing.T) {
 	s.port = port
 }
 
-// readmeBlock is the README's Docker block from the profile extraction on, with the run's names.
+// readmeBlock is INSTALL.md's Docker block from the profile extraction on, with the run's names.
 func readmeBlock(t *testing.T, name, volume, httpsPort, grpcPort string) string {
 	t.Helper()
-	body, err := os.ReadFile(readme)
+	body, err := os.ReadFile(installDoc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("(?s)```sh\ndocker pull [^\n]*\n.*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json.*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
+	m := regexp.MustCompile("(?s)```sh\n(?:set -e\n)?docker pull [^\n]*\n.*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json.*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
 	if m == nil {
-		t.Fatal("README.md has no Docker block from the profile extraction to `serve`")
+		t.Fatal("INSTALL.md has no Docker block from the profile extraction to `serve`")
 	}
 	block := string(m[1])
 	for _, r := range []struct{ old, new string }{
@@ -570,7 +569,7 @@ func readmeBlock(t *testing.T, name, volume, httpsPort, grpcPort string) string 
 		{"/sys/kernel/security/apparmor/features/namespaces/mask", "/nonexistent/apparmor/features/namespaces/mask"},
 	} {
 		if !strings.Contains(block, r.old) {
-			t.Fatalf("README.md's Docker block lost %q:\n%s", r.old, block)
+			t.Fatalf("INSTALL.md's Docker block lost %q:\n%s", r.old, block)
 		}
 		block = strings.Replace(block, r.old, r.new, 1)
 	}

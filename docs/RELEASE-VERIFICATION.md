@@ -273,8 +273,8 @@ archive.
 
 Run `scripts/verify-release.sh` from a source checkout of the release tag, in the directory
 holding the downloaded release files. It is not a release asset: running it trusts the checkout,
-so read it first. Without a checkout, the package blocks of the
-[README](../README.md#install-on-linux) check the two required links (steps 1 and 2
+so read it first. Without a checkout, the package blocks of
+[`INSTALL.md`](../INSTALL.md#install) check the two required links (steps 1 and 2
 below) with `cosign verify-blob` and `sha256sum` alone.
 
 <!-- release -->
