@@ -9,7 +9,7 @@
 # line (then node:25-trixie-slim, here AppStream's nodejs25), which patch-velocity's hard-coded
 # node:24 parse missed, so the weekly rescan stopped before it scanned anything. The others hold
 # the AlmaLinux pin: one index digest for both architectures, AlmaLinux's x86_64_v2 build for
-# amd64 (the image's CPU floor), the same three lines in Dockerfile's runtime stage. The last case
+# amd64 (the image's CPU floor), the same four lines in Dockerfile's runtime stage. The last case
 # runs the gate on this repository. No git, no docker, no network.
 set -euo pipefail
 # This script runs git beside a temporary directory: it isolates from the ambient git environment first
@@ -33,8 +33,8 @@ ALMA=quay.io/almalinuxorg/almalinux:10
 pass=0
 fail=0
 n=0
-# base AMD64_FROM ARM64_FROM: the three FROM lines of the runtime.
-base() { printf '%s\n%s\n%s\n' "$1" "$2" 'FROM base-${TARGETARCH}'; }
+# base AMD64_FROM ARM64_FROM: the four FROM lines of the runtime and the copy that follows them.
+base() { printf '%s\n%s\n%s\n%s\n%s\n' "$1" "$2" 'FROM base-${TARGETARCH} AS base' 'FROM scratch' 'COPY --from=base / /'; }
 good="$(base "FROM --platform=linux/amd64/v2 $ALMA@$D1 AS base-amd64" "FROM --platform=linux/arm64 $ALMA@$D1 AS base-arm64")"
 # tree RELEASE_FROMS RUNTIME_FROMS [RELEASE_NODE [RUNTIME_NODE]]: a scratch root with both
 # Dockerfiles, each installing its Node packages; "-" omits a file.
@@ -85,7 +85,7 @@ expect "Dockerfile on another Node line than Dockerfile.release" 1
 tree "$good" "$(printf '%s\nfrom node:25-trixie-slim@%s' "$good" "$D2")"
 expect "lowercase from appends a node:25 runtime stage" 1
 tree "$(printf '%s\n  from %s@%s' "$good" "$ALMA" "$D2")" "$good"
-expect "indented lowercase fourth FROM in Dockerfile.release" 1
+expect "indented lowercase fifth FROM in Dockerfile.release" 1
 tree "$good" -
 expect "no Dockerfile" 2
 tree - "$good"

@@ -104,7 +104,7 @@ def parse_dockerfile(path):
         s = buf
         if not s or s.startswith('#'):
             continue
-        m = re.match(r'^FROM\s+(\S+)(?:\s+AS\s+(\S+))?', s, re.I)
+        m = re.match(r'^FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?', s, re.I)
         if m:
             base, name = m.group(1), m.group(2)
             if not name:
@@ -168,8 +168,20 @@ for e in entries:
         sys.exit(2)
 
     args = {}
+    if e.get('goos'):
+        args['TARGETOS'] = str(e['goos'])
+    if e.get('goarch'):
+        args['TARGETARCH'] = str(e['goarch'])
+    if e.get('goos') and e.get('goarch'):
+        args['TARGETPLATFORM'] = f"{e['goos']}/{e['goarch']}"
     for f in (e.get('build_flag_templates') or []):
-        m = re.match(r'^--build-arg=([A-Za-z_][A-Za-z0-9_]*)=(.*)$', f.strip('"'))
+        flag = f.strip('"')
+        pm = re.match(r'^--platform=([^/\s]+)/([^/\s]+)(?:/\S+)?$', flag)
+        if pm:
+            args.setdefault('TARGETOS', pm.group(1))
+            args.setdefault('TARGETARCH', pm.group(2))
+            args.setdefault('TARGETPLATFORM', f"{pm.group(1)}/{pm.group(2)}")
+        m = re.match(r'^--build-arg=([A-Za-z_][A-Za-z0-9_]*)=(.*)$', flag)
         if m:
             args[m.group(1)] = m.group(2)
 

@@ -17,7 +17,15 @@
 FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:10@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS base-amd64
 FROM --platform=linux/arm64 quay.io/almalinuxorg/almalinux:10@sha256:498b0b31dab82c3be22ac50efb8bf865adce85576495da20de8cedc48b29eec6 AS base-arm64
 # hadolint ignore=DL3006
-FROM base-${TARGETARCH}
+FROM base-${TARGETARCH} AS base
+# The runtime is built on a stage of its own that copies the base whole. AlmaLinux's x86_64_v2
+# image says "variant: v2" in its configuration; an image built directly on it carries that into
+# the manifest list, and a Docker that asks for plain linux/amd64 then finds no entry (1.0.0's
+# first image: "no matching manifest for linux/amd64" on Docker 29.4). Files keep their owners,
+# modes and capabilities through the copy; the base's LANG is declared again below.
+FROM scratch
+COPY --from=base / /
+ENV LANG=C.utf8
 # Every package comes from AlmaLinux's BaseOS and AppStream, signed and checked by dnf, but
 # two, each from its own signed repository whose key is pinned here by content and used for
 # that one package: htop, which the RHEL family ships only in EPEL (a person's terminal uses

@@ -259,6 +259,8 @@ def copied_paths(dockerfile):
         words = line.split()
         if not words or words[0].upper() not in ('COPY', 'ADD'):
             continue
+        if words == ['COPY', '--from=base', '/', '/']:
+            continue  # the runtime's own base stage, whole: upstream bytes, not this release's
         destination = words[-1]
         parts = destination.strip('/').split('/')
         if (words[0] not in ('COPY', 'ADD') or len(words) < 3 or any(c in line for c in '[]$<\\"\'')
