@@ -363,10 +363,21 @@ if [[ -z "$wrangler_bin" ]]; then wrangler_bin="$(command -v wrangler || true)";
 wrangler_version="$($wrangler_bin --version 2>/dev/null | awk 'NR==1{print $1}')"
 # One pin: docs-site/package.json names the exact wrangler, and publish-packages.yml installs it
 # from the docs-site lockfile with npm ci.
-wrangler_pin_file="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/docs-site/package.json"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+wrangler_pin_file="$(cd -- "$script_dir/.." && pwd)/docs-site/package.json"
 wrangler_pin="$(sed -nE 's/^[[:space:]]*"wrangler": "([0-9]+\.[0-9]+\.[0-9]+)",?$/\1/p' "$wrangler_pin_file" 2>/dev/null)"
 [[ "$wrangler_pin" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || blind "no exact wrangler pin in $wrangler_pin_file"
 [[ "$wrangler_version" == "$wrangler_pin" ]] || blind "wrangler version is $wrangler_version, want pinned $wrangler_pin"
+
+# wrangler 4 refuses r2 object put over 300 MiB (MAX_UPLOAD_SIZE_BYTES); packages over 250 MiB use
+# R2 S3-compatible multipart upload (scripts/multipart-object-put.py) and S3 SigV4 streaming readback,
+# authenticating with CLOUDFLARE_API_TOKEN (no new secret; endpoints fixed to Cloudflare hosts).
+multipart_helper="$script_dir/multipart-object-put.py"
+[[ -f "$multipart_helper" ]] || blind "missing multipart uploader: $multipart_helper"
+multipart_threshold="${OLIVARES_R2_MULTIPART_THRESHOLD:-262144000}"
+[[ "$multipart_threshold" =~ ^[1-9][0-9]*$ ]] || blind "OLIVARES_R2_MULTIPART_THRESHOLD must be a positive integer"
+r2_endpoint="https://${CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com"
+r2_token_id=""
 
 content_type() {
 	case "$1" in
@@ -381,13 +392,71 @@ content_type() {
 	esac
 }
 
+file_size_bytes() {
+	wc -c <"$1" | tr -d '[:space:]'
+}
+
+resolve_r2_token_id() {
+	[[ -n "$r2_token_id" ]] && return 0
+	local route code id seen="" out="$scratch/token-verify.json"
+	for route in "accounts/${CLOUDFLARE_ACCOUNT_ID}/tokens/verify" user/tokens/verify; do
+		code="$(printf 'Authorization: Bearer %s\n' "$CLOUDFLARE_API_TOKEN" |
+			curl -s -o "$out" -w '%{http_code}' --max-time 120 -H @- "https://api.cloudflare.com/client/v4/$route" 2>/dev/null)" || code=""
+		id=""
+		if [[ "$code" == 200 ]]; then
+			id="$(python3 -I -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["result"]["id"] if d.get("success") is True else "")' "$out" 2>/dev/null)" || id=""
+			if [[ "$id" =~ ^[0-9a-f]{32}$ ]]; then
+				r2_token_id="$id"
+				return 0
+			fi
+		fi
+		seen+=" ${route}: HTTP ${code:-<nothing>}${id:+ without a token id};"
+	done
+	printf 'publish-package-repositories: COULD NOT LOOK — Cloudflare token verify failed:%s\n' "$seen" >&2
+	return 2
+}
+
+is_multipart_size() {
+	local path="${1:-}" size=0
+	[[ -n "$path" && -f "$path" ]] || return 1
+	size="$(file_size_bytes "$path")"
+	(( size >= multipart_threshold ))
+}
+
+multipart_get_object() {
+	local key="$1" dest="$2" rc=0
+	rm -f -- "$dest"
+	resolve_r2_token_id || return 2
+	set +e
+	R2_TOKEN_ID="$r2_token_id" python3 -I "$multipart_helper" --get \
+		--endpoint "$r2_endpoint" --bucket "$bucket" --key "$key" --file "$dest"
+	rc=$?
+	set -e
+	case "$rc" in
+	0) return 0 ;;
+	4) return 4 ;;
+	*) return 2 ;;
+	esac
+}
+
 put_object() {
 	local key="$1" source="$2" cache="$3"
+	if is_multipart_size "$source"; then
+		resolve_r2_token_id || return $?
+		R2_TOKEN_ID="$r2_token_id" python3 -I "$multipart_helper" \
+			--endpoint "$r2_endpoint" --bucket "$bucket" --key "$key" --file "$source" \
+			--content-type "$(content_type "$key")" --cache-control "$cache" >/dev/null
+		return $?
+	fi
 	"$wrangler_bin" r2 object put "$bucket/$key" --remote --force --file "$source" \
 		--content-type "$(content_type "$key")" --cache-control "$cache" >/dev/null
 }
 get_object() {
-	local key="$1" dest="$2"
+	local key="$1" dest="$2" size_source="${3:-}"
+	if is_multipart_size "$size_source"; then
+		multipart_get_object "$key" "$dest"
+		return $?
+	fi
 	"$wrangler_bin" r2 object get "$bucket/$key" --remote --file "$dest" >/dev/null
 }
 delete_object() {
@@ -416,7 +485,7 @@ put_and_verify() {
 	local key="$1" source="$2" cache="$3" check="$scratch/readback"
 	rm -f -- "$check"
 	put_object "$key" "$source" "$cache" || return 1
-	get_object "$key" "$check" || return 1
+	get_object "$key" "$check" "$source" || return 1
 	cmp -s "$source" "$check" || {
 		printf 'publish-package-repositories: FINDING — remote digest differs after put: %s\n' "$key" >&2
 		return 1
@@ -428,7 +497,7 @@ verify_stage() {
 	local rel check="$scratch/stage-readback"
 	for rel in "${relatives[@]}"; do
 		rm -f -- "$check"
-		get_object "$stage_prefix/$rel" "$check" || return 1
+		get_object "$stage_prefix/$rel" "$check" "$tree/$rel" || return 1
 		cmp -s "$tree/$rel" "$check" || {
 			printf 'publish-package-repositories: FINDING — staged digest differs: %s\n' "$rel" >&2
 			return 1
@@ -493,12 +562,20 @@ promote_one() {
 	local rel="$1" source="${2:-$tree/$1}" backup="$scratch/backups/$1" err_file="$scratch/get.err" rc state cache
 	mkdir -p "$(dirname "$backup")"
 	rm -f -- "$backup" "$err_file"
-	if get_object "$rel" "$backup" 2>"$err_file"; then
+	if get_object "$rel" "$backup" "$source" 2>"$err_file"; then
 		rc=0
 		state=present
 	else
 		rc=$?
-		if grep -Eiq '10007|does not exist|not found' "$err_file"; then
+		if is_multipart_size "$source"; then
+			if [[ "$rc" -eq 4 ]]; then
+				state=absent
+			else
+				printf 'publish-package-repositories: COULD NOT LOOK — cannot distinguish absent canonical object from a failed read (rc=%d): %s\n' \
+					"$rc" "$rel" >&2
+				return 2
+			fi
+		elif [[ "$rc" -ne 2 ]] && grep -Eiq '10007|does not exist|not found' "$err_file"; then
 			state=absent
 		else
 			printf 'publish-package-repositories: COULD NOT LOOK — cannot distinguish absent canonical object from a failed read (rc=%d): %s\n' \

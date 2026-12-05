@@ -19,6 +19,7 @@ files=(
 	scripts/materialize-package-repository-key.sh
 	scripts/assemble-package-repository-publish-tree.py
 	scripts/publish-package-repositories.sh
+	scripts/multipart-object-put.py
 	scripts/package-repository-client-ci.sh
 	scripts/check-package-publish.sh
 	scripts/test-package-publish.sh
