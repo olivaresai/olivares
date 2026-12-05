@@ -271,5 +271,76 @@ run_case "helper covers every reached COPY (must not trigger)" 0 "$RUNTIME"'
 printf "FROM scratch\nCOPY olivares /bin/\nCOPY LICENSE NOTICE /doc/\nCOPY .license-notices/NOTICE-community /doc/NOTICE\n" > Dockerfile.release
 printf "cp Dockerfile.release \"\$ctx/Dockerfile\"\nbash scripts/assemble-runtime-context.sh \"\$ctx\" NOTICE\n" > scripts/qualify.sh'
 
+# --- 12-14 · MULTI-ARCH BASE SELECTOR (FROM --platform=... AS base-<arch>, TARGETARCH) -----
+run_case "multi-arch base selector with goarch resolves cleanly" 0 '
+cat > .goreleaser.yaml <<Y
+builds:
+  - id: olivares
+    binary: olivares
+dockers:
+  - id: base-amd64
+    ids: [olivares]
+    goos: linux
+    goarch: amd64
+    dockerfile: Dockerfile.release
+    extra_files: [LICENSE]
+Y
+cat > Dockerfile.release <<D
+FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:10 AS base-amd64
+FROM --platform=linux/arm64 quay.io/almalinuxorg/almalinux:10 AS base-arm64
+FROM base-\${TARGETARCH} AS base
+FROM scratch
+COPY --from=base / /
+COPY olivares /usr/local/bin/olivares
+COPY LICENSE /usr/share/doc/
+D
+touch LICENSE'
+
+run_case "multi-arch base selector still catches missing COPY in selected base" 1 '
+cat > .goreleaser.yaml <<Y
+builds:
+  - id: olivares
+    binary: olivares
+dockers:
+  - id: base-amd64
+    ids: [olivares]
+    goos: linux
+    goarch: amd64
+    dockerfile: Dockerfile.release
+    extra_files: [LICENSE]
+Y
+cat > Dockerfile.release <<D
+FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:10 AS base-amd64
+COPY missing.txt /etc/
+FROM --platform=linux/arm64 quay.io/almalinuxorg/almalinux:10 AS base-arm64
+FROM base-\${TARGETARCH} AS base
+FROM scratch
+COPY --from=base / /
+COPY olivares /usr/local/bin/olivares
+COPY LICENSE /usr/share/doc/
+D
+touch LICENSE'
+
+run_case "multi-arch base selector WITHOUT goarch or platform still refuses" 1 '
+cat > .goreleaser.yaml <<Y
+builds:
+  - id: olivares
+    binary: olivares
+dockers:
+  - id: base-no-arch
+    ids: [olivares]
+    dockerfile: Dockerfile.release
+    extra_files: [LICENSE]
+Y
+cat > Dockerfile.release <<D
+FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:10 AS base-amd64
+FROM base-\${TARGETARCH} AS base
+FROM scratch
+COPY --from=base / /
+COPY olivares /usr/local/bin/olivares
+COPY LICENSE /usr/share/doc/
+D
+touch LICENSE'
+
 echo "test-docker-context-sufficiency: $pass passed, $fail failed"
 [ "$fail" -eq 0 ] || exit 1

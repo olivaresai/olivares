@@ -1686,7 +1686,10 @@ jobs:
           # The action is named here in PROSE ONLY: lint:cosign-pins reads `sigstore/`+the
           # installer name inside a run: scalar as an acquisition of cosign outside the reviewed
           # step, and it is right to — this comment is not how the binary got here.
-          /opt/hostedtoolcache/* | /usr/local/bin/* | "${HOME}"/.cosign/cosign) ;;
+          # This workflow's own install step (.github/actions/install-cosign, scripts/ensure-cosign.sh)
+          # puts it in the job's temporary directory, outside the checkout: $RUNNER_TEMP/cosign/cosign.
+          # Without RUNNER_TEMP that alternative is the empty pattern, which no located binary matches.
+          /opt/hostedtoolcache/* | /usr/local/bin/* | "${HOME}"/.cosign/cosign | "${RUNNER_TEMP:+${RUNNER_TEMP}/cosign/cosign}") ;;
           *)
             echo "ERROR: cosign resolves to ${COSIGN_BIN}, outside the installer's locations." >&2
             echo "No tracked code has run." >&2

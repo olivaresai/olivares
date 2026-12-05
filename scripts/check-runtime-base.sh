@@ -17,8 +17,11 @@
 # THE RULE. Dockerfile.release's FROM lines are exactly, in this order,
 #   FROM --platform=linux/amd64/v2 quay.io/almalinuxorg/almalinux:<major>@sha256:<64 hex> AS base-amd64
 #   FROM --platform=linux/arm64 quay.io/almalinuxorg/almalinux:<major>@sha256:<the same> AS base-arm64
-#   FROM base-${TARGETARCH}
-# (amd64 is AlmaLinux's x86_64_v2 build: the image's CPU floor), and the last three FROM lines of
+#   FROM base-${TARGETARCH} AS base
+#   FROM scratch
+# followed by `COPY --from=base / /` (amd64 is AlmaLinux's x86_64_v2 build: the image's CPU floor;
+# the scratch stage keeps that build's "variant: v2" out of the image's own configuration, so the
+# manifest list offers plain linux/amd64), and the last four FROM lines of
 # Dockerfile (its runtime stage) are the same lines. Both files install one nodejs<major> with its
 # nodejs<major>-npm, the same even major. On success it prints `<image> <digest>` on stdout for
 # patch-velocity's drift step, so the workflow has no second copy of the base.
@@ -48,9 +51,9 @@ violation() {
 # refused by the canonical pattern below, never skipped.
 froms() { grep -iE '^[[:space:]]*FROM[[:space:]]' "$1" || true; }
 release_from="$(froms "$root/Dockerfile.release")"
-[ "$(printf '%s\n' "$release_from" | grep -ciE '^[[:space:]]*FROM')" = 3 ] ||
-	violation "Dockerfile.release must have exactly three FROM lines (base-amd64, base-arm64, base-\${TARGETARCH}), found: ${release_from:-none}"
-runtime_from="$(froms "$root/Dockerfile" | tail -n 3)"
+[ "$(printf '%s\n' "$release_from" | grep -ciE '^[[:space:]]*FROM')" = 4 ] ||
+	violation "Dockerfile.release must have exactly four FROM lines (base-amd64, base-arm64, base-\${TARGETARCH} AS base, scratch), found: ${release_from:-none}"
+runtime_from="$(froms "$root/Dockerfile" | tail -n 4)"
 [ "$runtime_from" = "$release_from" ] ||
 	violation "Dockerfile's runtime stage ($runtime_from) is not Dockerfile.release's base ($release_from); keep one pinned runtime"
 amd64="$(printf '%s\n' "$release_from" | sed -n 1p)" arm64="$(printf '%s\n' "$release_from" | sed -n 2p)"
@@ -60,8 +63,14 @@ re='^FROM --platform=linux/amd64/v2 (quay\.io/almalinuxorg/almalinux:([1-9][0-9]
 image="${BASH_REMATCH[1]}" digest="${BASH_REMATCH[3]}"
 [ "$arm64" = "FROM --platform=linux/arm64 $image@$digest AS base-arm64" ] ||
 	violation "Dockerfile.release's second FROM ($arm64) is not the same index for arm64: FROM --platform=linux/arm64 $image@$digest AS base-arm64"
-[ "$(printf '%s\n' "$release_from" | sed -n 3p)" = 'FROM base-${TARGETARCH}' ] ||
-	violation 'Dockerfile.release'"'"'s third FROM must be: FROM base-${TARGETARCH}'
+[ "$(printf '%s\n' "$release_from" | sed -n 3p)" = 'FROM base-${TARGETARCH} AS base' ] ||
+	violation 'Dockerfile.release'"'"'s third FROM must be: FROM base-${TARGETARCH} AS base'
+[ "$(printf '%s\n' "$release_from" | sed -n 4p)" = 'FROM scratch' ] ||
+	violation 'Dockerfile.release'"'"'s fourth FROM must be: FROM scratch (a stage of the target platform itself, so the image does not carry the base'"'"'s variant)'
+for f in Dockerfile.release Dockerfile; do
+	[ "$(grep -A1 -xF 'FROM scratch' "$root/$f" | tail -n 1)" = 'COPY --from=base / /' ] ||
+		violation "$f must copy the base whole right after FROM scratch: COPY --from=base / /"
+done
 for f in Dockerfile.release Dockerfile; do
 	majors="$(grep -oE '(^|[[:space:]])nodejs[0-9]+(-npm)?([[:space:]]|$)' "$root/$f" | tr -d '[:space:]' | sed 's/-npm$//' | sort -u)"
 	[ "$(printf '%s\n' "$majors" | grep -c .)" = 1 ] ||
