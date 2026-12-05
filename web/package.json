@@ -133,6 +133,7 @@
       "browserslist": "^4.28.8",
       "js-yaml": "4.3.2",
       "undici": "8.12.3",
+      "cross-spawn": "^7.1.1",
       "onnxruntime-node": "-",
       "sharp": "-",
       "minimatch@>=7.0.0 <11.0.1": "^11.0.1",

@@ -263,6 +263,26 @@ def row_diff(before, after):
     return failures
 
 
+def bundle_carries_identity(bundle: Path) -> bool:
+    """Whether a DR bundle's non-secret manifest.json carries execution-environment-id."""
+    with tarfile.open(bundle, 'r:*') as archive:
+        member = None
+        for entry in archive.getmembers():
+            if entry.isfile() and entry.name in ('manifest.json', './manifest.json'):
+                member = entry
+                break
+        if member is None:
+            raise RuntimeError('published backup bundle has no manifest.json')
+        raw = archive.extractfile(member)
+        if raw is None:
+            raise RuntimeError('published backup bundle manifest.json could not be read')
+        manifest = json.loads(raw.read().decode('utf-8'))
+    if not isinstance(manifest, dict):
+        raise RuntimeError('published backup bundle manifest.json is not a JSON object')
+    keys = manifest.get('keys') or []
+    return any(isinstance(item, dict) and item.get('name') == 'execution-environment-id' for item in keys)
+
+
 def without_source(method):
     """Run a restore while the original machine's tree cannot supply files."""
     @wraps(method)
@@ -384,7 +404,7 @@ class Upgrade:
                 (path in REDTEAM_EDITION_ROUTES and isinstance(error, str) and 'Business' in error) or
                 (path in RECORDING_EDITION_ROUTES and isinstance(error, dict) and error.get('code') == 'business_required'))) or
             (path in RECORDING_EDITION_ROUTES and is_edition_required(status, data)) or
-            (self.first_release and path in WORK_ITEMS_EDITION_ROUTES | SESSION_TEMPLATES_EDITION_ROUTES
+            (path in WORK_ITEMS_EDITION_ROUTES | SESSION_TEMPLATES_EDITION_ROUTES
              and is_edition_required(status, data)))
         if status != 200 and not edition_refusal and not (
                 status == 404 and path.startswith('/v1/m/') and
@@ -761,7 +781,7 @@ class Upgrade:
             'provider_profile_ref': self.profile_ref, 'workspace_ref': self.folder_ref,
             'transport': 'stream-json', 'permission_mode': 'default',
             'secret_env': [{'env': 'UPGRADE_SESSION_SECRET', 'secret': 'env/UPGRADE_SESSION_SECRET'}]})
-        if self.first_release and is_edition_required(status, run):
+        if is_edition_required(status, run):
             return None
         if status not in (200, 201) or not isinstance(run, dict) or not run.get('run_ref'):
             return False
@@ -853,8 +873,8 @@ class Upgrade:
     @without_source
     def restore_published(self):
         """A backup the published release took before the upgrade, restored by the candidate on a third clean server.
-        Such a bundle carries no execution-environment identity: the restore must say what that means for the provider
-        accounts it brings back, and what it says is measured here (the session's resume, the account added again)."""
+        A 1.0+ bundle carries the execution-environment identity so the restored accounts and sessions work directly;
+        a pre-1.0 (0.9) bundle carries none, so the restore must say so and a re-added account claims a fresh seat."""
         if self.published_bundle is None:
             raise RuntimeError('the published release took no backup')
         argv = self.clean_server('third', self.published_bundle)
@@ -865,38 +885,63 @@ class Upgrade:
             shutil.copytree(self.keys / 'published-folders', self.folders)
             older['folders_copied_by_hand'] = True
         rc, out = self.cli(self.args.candidate, argv + ['--passphrase-file', str(self.keys / 'dr-passphrase')])
-        older.update(restore_exit=rc, restore_says=[line[:300] for line in out.splitlines() if line.strip()][-12:],
-                     says_what_happens='carries no execution-environment identity' in out)
         if rc:
+            older.update(restore_exit=rc, restore_says=[line[:300] for line in out.splitlines() if line.strip()][-12:],
+                         says_what_happens=False)
             raise RuntimeError('dr restore exit ' + str(rc) + ': ' + last_line(out))
-        if not older['says_what_happens']:
-            self.result['failures'].append('the restore of a 0.9 backup does not say what happens to its accounts')
+        expected = bundle_carries_identity(self.published_bundle)
+        carries_identity = 'carries the identity of the server that took the backup' in out
+        no_identity = 'carries no execution-environment identity' in out
+        says_expected = (carries_identity == expected) and (no_identity == (not expected))
+        older.update(restore_exit=rc, restore_says=[line[:300] for line in out.splitlines() if line.strip()][-12:],
+                     says_what_happens=says_expected,
+                     expected_identity=expected,
+                     carried_identity=carries_identity)
+        if not says_expected:
+            self.result['failures'].append(
+                'the restore of a published backup did not match the bundle identity '
+                f'(expected_identity={expected}, carries_identity={carries_identity}, no_identity={no_identity})')
         self.start(self.args.candidate, 'older-restored')
         who = self.login()
-        self.probe('the viewer signs in on the server restored from 0.9', self.sign_in, 'older-restored')
+        self.probe('the viewer signs in on the server restored from published', self.sign_in, 'older-restored')
         self.step_up('older-restored')
         status, body = self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
         older['resume'] = {'status': status, 'refusal': refusal(body)}
-        status, body = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
-                                 'workspace_ref': self.folder_ref, 'transport': 'stream-json',
-                                 'permission_mode': 'default', 'name': 'with-the-restored-account'})
-        older['start_with_restored_account'] = {'status': status, 'refusal': refusal(body)}
-        status, profile = self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude', **self.profile_homes,
-                                    'display_name': 'Upgrade profile, added again', 'auth_source': 'provider_account_home'})
-        older['added_again'] = {'status': status, 'refusal': refusal(profile)}
-        ref = (profile.get('ref') or profile.get('profile_ref')) if isinstance(profile, dict) else None
-        if status != 201 or not ref:
-            raise RuntimeError('the account could not be added again: HTTP ' + str(status) + ': ' + refusal(profile))
-        self.own_seat(ref, who)
-        status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
-                                'transport': 'stream-json', 'permission_mode': 'default', 'name': 'after-older-restore'})
-        if status not in (200, 201) or not isinstance(run, dict):
-            raise RuntimeError('a session with the account added again: HTTP ' + str(status) + ': ' + refusal(run))
-        self.turn(run['run_ref'], 'answer with the account added again')
-        self.call('POST', '/v1/m/sessions/runs/' + run['run_ref'] + '/stop', {})
-        older['new_session'] = 'answered a turn'
-        self.profile_ref = ref
-        self.probe('the stored secrets on the server restored from 0.9', self.open_secrets, 'older-restored')
+        if expected:
+            if status not in (200, 201, 202):
+                raise RuntimeError('resume after published restore: HTTP ' + str(status) + ': ' + refusal(body))
+            self.turn(self.run_ref, 'answer after published restore')
+            self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/stop', {})
+            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+                                    'workspace_ref': self.folder_ref, 'transport': 'stream-json',
+                                    'permission_mode': 'default', 'name': 'with-the-restored-account'})
+            older['start_with_restored_account'] = {'status': status, 'refusal': refusal(run)}
+            if status not in (200, 201) or not isinstance(run, dict) or not run.get('run_ref'):
+                raise RuntimeError('a session with the restored account: HTTP ' + str(status) + ': ' + refusal(run))
+            self.turn(run['run_ref'], 'answer with the restored account')
+            self.call('POST', '/v1/m/sessions/runs/' + run['run_ref'] + '/stop', {})
+            older['new_session'] = 'answered a turn'
+        else:
+            status, body = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
+                                     'workspace_ref': self.folder_ref, 'transport': 'stream-json',
+                                     'permission_mode': 'default', 'name': 'with-the-restored-account'})
+            older['start_with_restored_account'] = {'status': status, 'refusal': refusal(body)}
+            status, profile = self.call('POST', '/v1/m/sessions/provider-profiles', {'driver': 'claude', **self.profile_homes,
+                                        'display_name': 'Upgrade profile, added again', 'auth_source': 'provider_account_home'})
+            older['added_again'] = {'status': status, 'refusal': refusal(profile)}
+            ref = (profile.get('ref') or profile.get('profile_ref')) if isinstance(profile, dict) else None
+            if status != 201 or not ref:
+                raise RuntimeError('the account could not be added again: HTTP ' + str(status) + ': ' + refusal(profile))
+            self.own_seat(ref, who)
+            status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': ref, 'workspace_ref': self.folder_ref,
+                                    'transport': 'stream-json', 'permission_mode': 'default', 'name': 'after-older-restore'})
+            if status not in (200, 201) or not isinstance(run, dict):
+                raise RuntimeError('a session with the account added again: HTTP ' + str(status) + ': ' + refusal(run))
+            self.turn(run['run_ref'], 'answer with the account added again')
+            self.call('POST', '/v1/m/sessions/runs/' + run['run_ref'] + '/stop', {})
+            older['new_session'] = 'answered a turn'
+            self.profile_ref = ref
+        self.probe('the stored secrets on the server restored from published', self.open_secrets, 'older-restored')
         self.stop()
 
     @without_source
@@ -967,7 +1012,7 @@ class Upgrade:
         status, body = self.call('POST', '/v1/m/sessions/templates', {'name': 'Upgrade template', 'description': 'Keep this template',
                   'body': {'settings': {'effort': 'high', 'custom_instructions': 'Keep this value'},
                            'policies': {'allowed_tools': [], 'record_io': False}}})
-        if status != 201 and not (self.first_release and is_edition_required(status, body)):
+        if status != 201 and not is_edition_required(status, body):
             raise RuntimeError('POST /v1/m/sessions/templates: HTTP ' + str(status))
         self.call('POST', '/v1/m/governance/policies', {'name': 'Upgrade policy', 'kind': 'abac',
                   'enabled': False, 'spec': {'rules': [{'deny': True, 'permission': 'sessions:run:write'}]}}, 201)
@@ -978,7 +1023,7 @@ class Upgrade:
                   'brief_md': 'Upgrade data', 'priority': 'p1', 'owner_kind': 'user', 'owner_ref': who['user_id'],
                   'provenance_kind': 'human', 'provenance_ref': 'fixture:upgrade', 'context_refs': [],
                   'acceptance': [{'criterion_key': 'retain', 'ordinal': 0, 'statement': 'Retain data', 'required': True}]})
-        if status != 200 and not (self.first_release and is_edition_required(status, body)):
+        if status != 200 and not is_edition_required(status, body):
             raise RuntimeError('POST /v1/m/sessions/work-items?mode=apply: HTTP ' + str(status))
         self.probe('stored secrets on the ' + label + ' server', self.store_secrets, who, workspace, label)
         self.probe('a session that answered a turn on the ' + label + ' server', self.session, label)

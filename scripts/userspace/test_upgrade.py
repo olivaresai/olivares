@@ -933,74 +933,81 @@ class RestoreIndependence(unittest.TestCase):
             ('/v1/m/sessions/work-items', '/v1/m/sessions/work-items?mode=apply'),
             ('/v1/m/sessions/templates', '/v1/m/sessions/templates'),
         )
-        for get_path, post_path in engineer_routes:
-            for code_body, should_pass in ((edition_body, True), (forbidden_body, False)):
-                with self.subTest(route=get_path, should_pass=should_pass):
-                    class Handler(BaseHTTPRequestHandler):
-                        def do_GET(self) -> None:
-                            if self.path == get_path:
-                                self.send_response(403)
+        for first_release in (True, False):
+            for get_path, post_path in engineer_routes:
+                for code_body, should_pass in ((edition_body, True), (forbidden_body, False)):
+                    with self.subTest(first_release=first_release, route=get_path, should_pass=should_pass):
+                        class Handler(BaseHTTPRequestHandler):
+                            def do_GET(self) -> None:
+                                if self.path == get_path:
+                                    self.send_response(403)
+                                    self.end_headers()
+                                    self.wfile.write(code_body)
+                                    return
+                                self.send_response(200)
                                 self.end_headers()
-                                self.wfile.write(code_body)
-                                return
-                            self.send_response(200)
-                            self.end_headers()
-                            self.wfile.write(b'[]')
+                                self.wfile.write(b'[]')
 
-                        def do_POST(self) -> None:
-                            self.rfile.read(int(self.headers.get('Content-Length', 0)))
-                            if self.path == post_path:
-                                self.send_response(403)
+                            def do_POST(self) -> None:
+                                self.rfile.read(int(self.headers.get('Content-Length', 0)))
+                                if self.path == post_path:
+                                    self.send_response(403)
+                                    self.end_headers()
+                                    self.wfile.write(code_body)
+                                    return
+                                status, body = seat_answer(self.path) or (
+                                    200 if 'work-items' in self.path else 201,
+                                    {'id': 'workspace', 'ref': 'ppf_1'},
+                                )
+                                self.send_response(status)
                                 self.end_headers()
-                                self.wfile.write(code_body)
-                                return
-                            status, body = seat_answer(self.path) or (
-                                200 if 'work-items' in self.path else 201,
-                                {'id': 'workspace', 'ref': 'ppf_1'},
-                            )
-                            self.send_response(status)
-                            self.end_headers()
-                            self.wfile.write(json.dumps(body).encode())
+                                self.wfile.write(json.dumps(body).encode())
 
-                        def log_message(self, *args: object) -> None:
-                            pass
+                            def log_message(self, *args: object) -> None:
+                                pass
 
-                    with tempfile.TemporaryDirectory() as directory, HTTPServer(('127.0.0.1', 0), Handler) as server:
-                        thread = threading.Thread(target=server.serve_forever, daemon=True)
-                        thread.start()
-                        try:
-                            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
-                                                              published=None, candidate=Path(__file__), first_release=True))
-                            fixture.origin = 'http://127.0.0.1:' + str(server.server_port)
-                            ceremony = Mock(returncode=0, pid=12345)
-                            ceremony.communicate.return_value = ('{"aal":3}', '')
-                            rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
-                            with contextlib.ExitStack() as stack:
-                                stack.enter_context(patch.object(fixture, 'start'))
-                                stack.enter_context(patch.object(fixture, 'stop'))
-                                stack.enter_context(patch.object(fixture, 'backup'))
-                                stack.enter_context(patch.object(fixture, 'restore'))
-                                stack.enter_context(patch.object(fixture, 'audit_verify'))
-                                stack.enter_context(patch.object(fixture, 'store_secrets'))
-                                stack.enter_context(patch.object(fixture, 'session'))
-                                stack.enter_context(patch.object(fixture, 'sign_in'))
-                                stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
-                                stack.enter_context(patch.object(fixture, 'rows', return_value=rows))
-                                stack.enter_context(patch.object(fixture, 'core_version', return_value=30))
-                                stack.enter_context(patch('upgrade.subprocess.Popen', return_value=ceremony))
-                                stack.enter_context(patch('upgrade.os.killpg'))
-                                stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-                                rc = fixture.run()
-                            result = json.loads((fixture.out / 'result.json').read_text())
-                            if should_pass:
-                                self.assertEqual(rc, 0, result)
-                                self.assertTrue(result['complete'])
-                                self.assertEqual(fixture.backup_reads[get_path][0], 403)
-                            else:
-                                self.assertNotEqual(rc, 0)
-                                self.assertFalse(result['complete'])
-                        finally:
-                            server.shutdown()
+                        with tempfile.TemporaryDirectory() as directory, HTTPServer(('127.0.0.1', 0), Handler) as server:
+                            thread = threading.Thread(target=server.serve_forever, daemon=True)
+                            thread.start()
+                            try:
+                                fixture = Upgrade(SimpleNamespace(
+                                    output=Path(directory) / 'upgrade', database='sqlite',
+                                    published=None if first_release else Path(__file__),
+                                    candidate=Path(__file__), first_release=first_release))
+                                fixture.origin = 'http://127.0.0.1:' + str(server.server_port)
+                                ceremony = Mock(returncode=0, pid=12345)
+                                ceremony.communicate.return_value = ('{"aal":3}', '')
+                                rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
+                                with contextlib.ExitStack() as stack:
+                                    stack.enter_context(patch.object(fixture, 'start'))
+                                    stack.enter_context(patch.object(fixture, 'stop'))
+                                    stack.enter_context(patch.object(fixture, 'backup'))
+                                    stack.enter_context(patch.object(fixture, 'restore'))
+                                    stack.enter_context(patch.object(fixture, 'restore_published'))
+                                    stack.enter_context(patch.object(fixture, 'audit_verify'))
+                                    stack.enter_context(patch.object(fixture, 'store_secrets'))
+                                    stack.enter_context(patch.object(fixture, 'open_upgraded'))
+                                    stack.enter_context(patch.object(fixture, 'command', return_value=[]))
+                                    stack.enter_context(patch.object(fixture, 'session'))
+                                    stack.enter_context(patch.object(fixture, 'sign_in'))
+                                    stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                                    stack.enter_context(patch.object(fixture, 'rows', return_value=rows))
+                                    stack.enter_context(patch.object(fixture, 'core_version', return_value=30))
+                                    stack.enter_context(patch('upgrade.subprocess.Popen', return_value=ceremony))
+                                    stack.enter_context(patch('upgrade.os.killpg'))
+                                    stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+                                    rc = fixture.run()
+                                result = json.loads((fixture.out / 'result.json').read_text())
+                                if should_pass:
+                                    self.assertEqual(rc, 0, result)
+                                    self.assertTrue(result['complete'])
+                                    if first_release:
+                                        self.assertEqual(fixture.backup_reads[get_path][0], 403)
+                                else:
+                                    self.assertNotEqual(rc, 0)
+                                    self.assertFalse(result['complete'])
+                            finally:
+                                server.shutdown()
 
     def test_first_release_still_rejects_edition_required_on_community_routes(self):
         edition_body = json.dumps({'error': {'code': 'edition_required', 'message': 'unexpected'}}).encode()
@@ -1080,6 +1087,8 @@ class RestoreIndependence(unittest.TestCase):
             upgrade_fixture.profile_ref = 'ppf_1'
             upgrade_fixture.folder_ref = 'ws_1'
             with patch.object(upgrade_fixture, 'call', return_value=(403, edition_body)):
+                self.assertIsNone(upgrade_fixture.session_secret_opens())
+            with patch.object(upgrade_fixture, 'call', return_value=(403, forbidden_body)):
                 self.assertFalse(upgrade_fixture.session_secret_opens())
 
 
@@ -1128,12 +1137,24 @@ class SubscriptionSeat(unittest.TestCase):
                 else:
                     self.assertEqual(at_session, [], 'a session ran on a seat the administrator does not own')
 
+    @staticmethod
+    def write_bundle(path: Path, keys: list | None) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(path, 'w:gz') as archive:
+            if keys is not None:
+                payload = json.dumps({'keys': keys}).encode('utf-8')
+                info = tarfile.TarInfo('manifest.json')
+                info.size = len(payload)
+                archive.addfile(info, io.BytesIO(payload))
+        return path
+
     def test_the_account_added_again_after_a_published_restore_is_claimed_before_its_session(self):
         for claim, claimed in (((200, {'owner_id': 'owner'}), True), ((200, {}), False)):
             with self.subTest(claim=claim), tempfile.TemporaryDirectory() as directory:
                 fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
                                                   published=Path(__file__), candidate=Path(__file__)))
-                fixture.published_bundle, fixture.profile_homes = fixture.keys / 'published-bundle', {}
+                fixture.published_bundle = self.write_bundle(fixture.keys / 'published-bundle', [])
+                fixture.profile_homes = {}
                 fixture.result['older_bundle'] = {}
                 posted = []
                 with contextlib.ExitStack() as stack:
@@ -1152,11 +1173,123 @@ class SubscriptionSeat(unittest.TestCase):
                 claims = [i for i, path in enumerate(posted) if path == '/v1/m/sessions/provider-accounts/ppf_1/claim']
                 self.assertEqual(len(claims), 1)
                 if claimed:
+                    self.assertEqual(fixture.result['failures'], [])
                     self.assertEqual(fixture.result['older_bundle']['new_session'], 'answered a turn')
                     self.assertLess(claims[0], runs[-1], 'the account added again ran before it was claimed')
                 else:
                     # Only the session with the restored account (recorded, not required) ran.
                     self.assertTrue(all(run < claims[0] for run in runs))
+
+    def test_published_restore_carrying_identity_uses_restored_account_without_reclaiming(self):
+        note = ('note: this server now carries the identity of the server that took the backup, so the '
+                'provider accounts restored with it work here')
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.published_bundle = self.write_bundle(
+                fixture.keys / 'published-bundle',
+                [{'name': 'execution-environment-id', 'file': 'keys/execution-environment-id.enc'}],
+            )
+            fixture.profile_homes, fixture.profile_ref, fixture.run_ref, fixture.folder_ref = {}, 'ppf_1', 'run_0', 'ws_1'
+            fixture.result['older_bundle'] = {}
+            posted, turns = [], []
+            with contextlib.ExitStack() as stack:
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets'):
+                    stack.enter_context(patch.object(fixture, name))
+                stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
+                stack.enter_context(patch.object(fixture, 'turn', side_effect=lambda ref, text: turns.append((ref, text))))
+                stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
+                fixture.restore_published()
+            self.assertEqual(fixture.result['failures'], [])
+            self.assertTrue(fixture.result['older_bundle']['says_what_happens'])
+            self.assertTrue(fixture.result['older_bundle']['expected_identity'])
+            self.assertTrue(fixture.result['older_bundle']['carried_identity'])
+            self.assertEqual(fixture.result['older_bundle']['new_session'], 'answered a turn')
+            self.assertIn('/v1/m/sessions/runs/run_0/resume', posted)
+            self.assertIn('/v1/m/sessions/runs', posted)
+            self.assertNotIn('/v1/m/sessions/provider-profiles', posted)
+            self.assertFalse(any(path.endswith(('/adopt', '/claim')) for path in posted))
+            self.assertEqual([ref for ref, _ in turns], ['run_0', 'run_1'])
+
+    def test_published_restore_carrying_identity_fails_closed_when_session_cannot_run(self):
+        note = 'note: this server now carries the identity of the server that took the backup'
+        for fail_path, expected_err in (
+            ('/v1/m/sessions/runs/run_0/resume', 'resume after published restore'),
+            ('/v1/m/sessions/runs', 'a session with the restored account'),
+        ):
+            with self.subTest(fail_path=fail_path), tempfile.TemporaryDirectory() as directory:
+                fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                                  published=Path(__file__), candidate=Path(__file__)))
+                fixture.published_bundle = self.write_bundle(
+                    fixture.keys / 'published-bundle',
+                    [{'name': 'execution-environment-id'}],
+                )
+                fixture.profile_homes, fixture.profile_ref, fixture.run_ref, fixture.folder_ref = {}, 'ppf_1', 'run_0', 'ws_1'
+                fixture.result['older_bundle'] = {}
+                posted = []
+                base_call = self.answering((200, {'owner_id': 'owner'}), posted)
+
+                def call(method, path, body=None, expected=None, **kwargs):
+                    if path == fail_path:
+                        posted.append(path)
+                        return 409, {'error': {'code': 'conflict', 'message': 'different execution environment'}}
+                    return base_call(method, path, body=body, expected=expected, **kwargs)
+
+                with contextlib.ExitStack() as stack:
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                        stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                    stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
+                    stack.enter_context(patch.object(fixture, 'call', side_effect=call))
+                    with self.assertRaisesRegex(RuntimeError, expected_err):
+                        fixture.restore_published()
+
+    def test_published_restore_rejects_mismatched_or_unclear_identity_notes(self):
+        carried = 'note: this server now carries the identity of the server that took the backup'
+        missing = 'note: this backup carries no execution-environment identity'
+        both = carried + '\n' + missing
+        cases = (
+            # 1.0+ bundle whose identity the candidate silently dropped (printed 0.9 note): must fail
+            # AND stay on the 1.0+ path instead of falling back to re-adding the account.
+            ([{'name': 'execution-environment-id'}], missing, True),
+            ([{'name': 'execution-environment-id'}], 'restored ok', True),
+            ([{'name': 'execution-environment-id'}], both, True),
+            # 0.9 bundle (no identity key) where candidate falsely claims identity was carried or omits note.
+            ([], carried, False),
+            ([], 'restored ok', False),
+            ([], both, False),
+        )
+        for keys, output, expected in cases:
+            with self.subTest(expected=expected, output=output), tempfile.TemporaryDirectory() as directory:
+                fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                                  published=Path(__file__), candidate=Path(__file__)))
+                fixture.published_bundle = self.write_bundle(fixture.keys / 'published-bundle', keys)
+                fixture.profile_homes, fixture.profile_ref, fixture.run_ref, fixture.folder_ref = {}, 'ppf_1', 'run_0', 'ws_1'
+                fixture.result['older_bundle'] = {}
+                posted = []
+                with contextlib.ExitStack() as stack:
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                        stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                    stack.enter_context(patch.object(fixture, 'cli', return_value=(0, output)))
+                    stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
+                    fixture.restore_published()
+                self.assertFalse(fixture.result['older_bundle']['says_what_happens'])
+                self.assertEqual(fixture.result['older_bundle']['expected_identity'], expected)
+                self.assertTrue(any('did not match the bundle identity' in f for f in fixture.result['failures']))
+                if expected:
+                    self.assertNotIn('/v1/m/sessions/provider-profiles', posted)
+
+    def test_published_restore_fails_closed_when_bundle_lacks_manifest(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.published_bundle = self.write_bundle(fixture.keys / 'published-bundle', None)
+            fixture.result['older_bundle'] = {}
+            with patch.object(fixture, 'cli', return_value=(0, 'restored ok')):
+                with self.assertRaisesRegex(RuntimeError, 'has no manifest.json'):
+                    fixture.restore_published()
 
 
 if __name__ == '__main__':
