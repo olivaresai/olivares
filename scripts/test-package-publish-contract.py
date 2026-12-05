@@ -28,7 +28,7 @@ class PublicationChildContractTest(unittest.TestCase):
         self.root = Path(directory.name)
         # The parent and the publisher, with what they read: the publish-tree assembler, its dnf repository template and
         # the docs site manifest the parent reads its pins from.
-        for name in ("scripts/test-package-publish.sh", "scripts/publish-package-repositories.sh",
+        for name in ("scripts/test-package-publish.sh", "scripts/publish-package-repositories.sh", "scripts/multipart-object-put.py",
                      "scripts/assemble-package-repository-publish-tree.py", "scripts/lib/git-env.sh",
                      "packaging/repositories/dnf-repo.template", "docs-site/package.json"):
             dest = self.root / name

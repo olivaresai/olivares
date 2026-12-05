@@ -1737,6 +1737,8 @@ tasks:
       ambiguous-read failures roll back, immutable collisions refuse overwrite, positive
       promotion writes content before roots, and the real wrong-key mutant remains red.
     cmds:
+      - python3 -I scripts/test-multipart-object-put.py
+      - bash scripts/test-package-publish-multipart.sh
       - bash scripts/test-package-publish.sh
 
   lint:pg-env:
