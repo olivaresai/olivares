@@ -814,6 +814,16 @@ PY
 	if grep -qx -- '--network' "$client_bin/https.args"; then
 		fail "the HTTPS client passes a network flag it does not need"
 	fi
+	local run_inside_body
+	run_inside_body="$(declare -f run_inside)"
+	grep -qF 'dnf5 --refresh install -y --disablerepo='"'"'*'"'"' --enablerepo=olivares "$install_spec"' <<<"$run_inside_body" ||
+		fail "offline local --repo client no longer isolates to olivares"
+	grep -qF 'dnf5 -y --refresh makecache --setopt=olivares.skip_if_unavailable=False' <<<"$run_inside_body" ||
+		fail "online client no longer refreshes olivares exclusively before install"
+	grep -qF -- '--from-repo=olivares' <<<"$run_inside_body" ||
+		fail "online client no longer binds package selection to --from-repo=olivares"
+	grep -qF -- '--installed-from-repo=olivares' <<<"$run_inside_body" ||
+		fail "online client no longer verifies the installed package came from olivares"
 	printf 'test-rpm-repository: HTTPS rpm client pins its key, binds evidence to the staging id\n'
 
 	check_workflows "$workflow" "$publish_workflow"

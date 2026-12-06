@@ -89,6 +89,7 @@ class Package:
     apk_control_hash: str = ""
     rpm_header_start: int = 0
     rpm_header_end: int = 0
+    depends: tuple[str, ...] = field(default_factory=tuple)
     provides: tuple[str, ...] = field(default_factory=tuple)
 
 
@@ -290,6 +291,7 @@ def parse_apk(path: Path, common: dict[str, object]) -> Package:
     except ValueError as exc:
         raise ContractError("APK size/builddate is not numeric") from exc
     control_hash = "Q1" + base64.b64encode(hashlib.sha1(compressed).digest()).decode("ascii")
+    depends = tuple(token for raw in fields.get("depend", []) for token in raw.split())
     return Package(
         **common,
         name=one("pkgname", True),
@@ -302,6 +304,7 @@ def parse_apk(path: Path, common: dict[str, object]) -> Package:
         installed_size=installed_size,
         build_time=build_time,
         apk_control_hash=control_hash,
+        depends=depends,
         provides=tuple(fields.get("provides", [])),
     )
 

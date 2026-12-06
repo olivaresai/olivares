@@ -69,7 +69,8 @@ mainline = (root / ".github/workflows/mainline-ci.yml").read_text(encoding="utf-
 for token in (
     "Packages.gz", "Release.gpg", "InRelease", "pool/main/o/olivares",
     "repodata", "repomd.xml.asc", "primary.xml.gz", "APKINDEX.tar.gz",
-    ".SIGN.RSA256.", "repository-manifest.json", 'choices=("stable", "security")',
+    ".SIGN.RSA256.", "include_eof=False", 'fields.append("D:"',
+    "repository-manifest.json", 'choices=("stable", "security")',
 ):
     assert token in renderer, token
 for token in (
@@ -84,6 +85,7 @@ assert "exit 2" in keygen and "TEST ONLY" in keygen
 for token in (
     "externally trusted OpenPGP public key", "externally trusted APK public key",
     "byte-identical", "manifest identity/version/channel differs",
+    "trailing EOF blocks", "APKINDEX dependencies differ",
     # One record per served file, counted from the inventory: each rpm-md tree also serves the
     # noarch policy rpm, so a fixed count would accept a tree that drops or repeats one.
     "len(trees) if package.format == \"rpm\" and package.arch == \"noarch\" else 1 for package in packages",
@@ -97,6 +99,8 @@ for label in (
     "mutant-unsigned-rpm-as-s3", "mutant-s3-rpm-changed",
     "mutant-s3-rpm-other-payload", "mutant-assemble-unsigned-rpm",
     "mutant-s3-rpm-extra-file",
+    "mutant-apkindex-sig-trailing-eof", "mutant-apkindex-sig-minimal-eof",
+    "apkindex-depends-propagated", "mutant-apkindex-missing-depends",
 ):
     assert label in battery, label
 assert "9/9 mutants red with positive controls" in battery

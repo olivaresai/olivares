@@ -847,6 +847,8 @@ allow olivares_t unconfined_t:system { start status };
 allow olivares_t pidfs_t:filesystem getattr;
 allow olivares_t tmpfs_t:filesystem remount;
 allow olivares_t tmpfs_t:dir rmdir;
+allow olivares_t etc_t:dir mounton;
+allow olivares_t tmpfs_t:dir { open read };
 role system_r types olivares_tool_t;
 role system_r types olivares_gitpub_t;
 role system_r types olivares_git_import_t;

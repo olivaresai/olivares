@@ -152,21 +152,51 @@ apt)
 	command -v apt-get >/dev/null 2>&1 || blind 'apt-get is absent in the apt client'
 	if [[ -n "$repository_url" ]]; then
 		apt-get -o Acquire::Languages=none update
-		apt-get -y install ca-certificates curl
+		DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install ca-certificates curl
 		fetch_key "$curl_proto" \
 			"$repository_url/keys/olivares-package-repository.asc" \
 			/usr/share/keyrings/olivares-package-repository.asc
 		apt_origin="$repository_url/stable/apt"
+		olivares_list=/etc/apt/sources.list.d/olivares.list
+		printf 'deb [signed-by=/usr/share/keyrings/olivares-package-repository.asc] %s stable main\n' "$apt_origin" \
+			>"$olivares_list"
+		# Verify signed metadata and fetch the package bytes exclusively from Olivares
+		# before keeping Debian's base repositories enabled for runtime dependencies.
+		apt-get -o Acquire::Languages=none \
+			-o "Dir::Etc::sourcelist=$olivares_list" \
+			-o Dir::Etc::sourceparts=- \
+			update
+		(cd "$work" && apt-get \
+			-o "Dir::Etc::sourcelist=$olivares_list" \
+			-o Dir::Etc::sourceparts=- \
+			download "olivares=$version")
+		apt-get -o Acquire::Languages=none update
+		install_uris="$(apt-get -o Acquire::Languages=none --no-install-recommends --print-uris -y install "olivares=$version")"
+		olivares_uri_count=0
+		olivares_uri=""
+		while IFS= read -r uri_line; do
+			case "$uri_line" in
+			"'"*"' olivares_${version}_"*)
+				olivares_uri="$uri_line"
+				olivares_uri_count=$((olivares_uri_count + 1))
+				;;
+			esac
+		done <<<"$install_uris"
+		[[ "$olivares_uri_count" -eq 1 ]] || \
+			fail "apt install resolved ${olivares_uri_count} olivares=${version} URIs, expected 1"
+		[[ "$olivares_uri" == "'$apt_origin/"* ]] || \
+			fail "apt install resolved olivares=${version} outside ${apt_origin}: ${olivares_uri}"
+		DEBIAN_FRONTEND=noninteractive apt-get -y --no-install-recommends install "olivares=$version"
 	else
 		cp /repository/keys/olivares-package-repository.asc /usr/share/keyrings/olivares-package-repository.asc
 		apt_origin=file:/repository/stable/apt
+		find /etc/apt/sources.list.d -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || true
+		printf 'deb [signed-by=/usr/share/keyrings/olivares-package-repository.asc] %s stable main\n' "$apt_origin" \
+			>/etc/apt/sources.list
+		apt-get -o Acquire::Languages=none update
+		(cd "$work" && apt-get download "olivares=$version")
+		apt-get -y install "olivares=$version"
 	fi
-	find /etc/apt/sources.list.d -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || true
-	printf 'deb [signed-by=/usr/share/keyrings/olivares-package-repository.asc] %s stable main\n' "$apt_origin" \
-		>/etc/apt/sources.list
-	apt-get -o Acquire::Languages=none update
-	(cd "$work" && apt-get download "olivares=$version")
-	apt-get -y install "olivares=$version"
 	downloaded="$(one_file 'olivares_*.deb')"
 	release_asset="/release/olivares_${version}_linux_amd64.deb"
 	;;
@@ -204,17 +234,28 @@ apk)
 		fetch_key '=https' \
 			"$repository_url/keys/olivares-packages-apk.rsa.pub" "$key"
 		apk_origin="$repository_url/stable/apk"
+		olivares_repos=/etc/apk/olivares.repositories
+		printf '%s\n' "$apk_origin" >"$olivares_repos"
+		# Verify signed APKINDEX and fetch the package bytes exclusively from Olivares
+		# while keeping Alpine's default repositories available for runtime dependencies.
+		# apk-tools 3 non-recursive fetch matches by package name; exact version is enforced
+		# below by one_file, cmp -s and apk add.
+		apk --repositories-file "$olivares_repos" update
+		apk --repositories-file "$olivares_repos" fetch --output "$work" olivares
+		printf '@olivares %s\n' "$apk_origin" >>/etc/apk/repositories
+		apk update
+		apk add "olivares@olivares=$version"
 	else
 		key="$(find /repository/keys -maxdepth 1 -type f -name '*.rsa.pub' -print)"
 		[[ -n "$key" && "$(printf '%s\n' "$key" | wc -l)" -eq 1 ]] || fail 'published APK key inventory is not exact'
 		cp "$key" "/etc/apk/keys/${key##*/}"
 		apk_origin=file:///repository/stable/apk
+		printf '%s\n' "$apk_origin" >/etc/apk/repositories
+		apk update
+		apk fetch --output "$work" olivares
+		apk add "olivares=$version"
 	fi
-	printf '%s\n' "$apk_origin" >/etc/apk/repositories
-	apk update
-	apk fetch --output "$work" "olivares=$version"
-	apk add "olivares=$version"
-	downloaded="$(one_file '*.apk')"
+	downloaded="$(one_file "olivares-${version}.apk")"
 	release_asset="/release/olivares_${version}_linux_amd64.apk"
 	;;
 esac

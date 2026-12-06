@@ -401,6 +401,151 @@ expect_rc mutant-real-key-absent 2 env \
 checks=$((checks + 1))
 printf 'ok %02d - missing-key failure left no unsigned output\n' "$checks"
 
+# APKINDEX signature stream framing (apk-tools 3.0.6): stream 0 must carry only the
+# ustar header and 512-byte-padded signature payload with zero trailing tar EOF NUL
+# blocks. Repacking stream 0 with standard tarfile EOF padding (10240 bytes) or two
+# trailing 512-byte EOF blocks keeps the RSA signature valid while failing the verifier.
+cp -a "$scratch/repo-stable" "$scratch/repo-apk-sig-eof"
+PYTHONPATH="$repo_root/scripts" python3 - "$scratch/repo-apk-sig-eof/stable/apk/x86_64/APKINDEX.tar.gz" <<'PY'
+import gzip, io, pathlib, sys, tarfile
+from package_repository_lib import gzip_members
+
+index_path = pathlib.Path(sys.argv[1])
+members = gzip_members(index_path.read_bytes())
+with tarfile.open(fileobj=io.BytesIO(members[0][1]), mode="r:") as archive:
+    info = archive.getmembers()[0]
+    sig_bytes = archive.extractfile(info).read()
+out = io.BytesIO()
+with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    rebuilt = tarfile.TarInfo(info.name)
+    rebuilt.size = len(sig_bytes)
+    rebuilt.mode = info.mode
+    rebuilt.uid = 0
+    rebuilt.gid = 0
+    rebuilt.uname = ""
+    rebuilt.gname = ""
+    rebuilt.mtime = info.mtime
+    archive.addfile(rebuilt, io.BytesIO(sig_bytes))
+assert len(out.getvalue()) == 10240
+index_path.write_bytes(gzip.compress(out.getvalue(), compresslevel=9, mtime=0) + members[1][0])
+PY
+expect_rc mutant-apkindex-sig-trailing-eof 1 verify \
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-apk-sig-eof"
+grep -qF 'trailing EOF blocks' "$scratch/mutant-apkindex-sig-trailing-eof.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — trailing-EOF APKINDEX mutant was refused for another reason' >&2
+	exit 1
+}
+
+cp -a "$scratch/repo-stable" "$scratch/repo-apk-sig-minimal-eof"
+PYTHONPATH="$repo_root/scripts" python3 - "$scratch/repo-apk-sig-minimal-eof/stable/apk/x86_64/APKINDEX.tar.gz" <<'PY'
+import gzip, pathlib, sys, tarfile
+from package_repository_lib import gzip_members
+
+index_path = pathlib.Path(sys.argv[1])
+members = gzip_members(index_path.read_bytes())
+padded = members[0][1] + (b"\0" * (tarfile.BLOCKSIZE * 2))
+index_path.write_bytes(gzip.compress(padded, compresslevel=9, mtime=0) + members[1][0])
+PY
+expect_rc mutant-apkindex-sig-minimal-eof 1 verify \
+	"$short_tmp/key-one" "$scratch/assets-stable" stable "$scratch/repo-apk-sig-minimal-eof"
+grep -qF 'trailing EOF blocks' "$scratch/mutant-apkindex-sig-minimal-eof.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — minimal-EOF APKINDEX mutant was refused for another reason' >&2
+	exit 1
+}
+
+# APK .PKGINFO runtime dependencies propagate to APKINDEX D: in deterministic sorted
+# order, and dropping D: from a freshly signed index is refused by the verifier.
+cp -a "$scratch/assets-stable" "$scratch/assets-apk-deps"
+PYTHONPATH="$repo_root/scripts" python3 - "$scratch/assets-apk-deps" "$version" <<'PY'
+import gzip, io, pathlib, sys, tarfile
+from package_repository_lib import digest_file, gzip_members
+
+assets = pathlib.Path(sys.argv[1])
+ver = sys.argv[2]
+for asset_arch in ("amd64", "arm64"):
+    apk_path = assets / f"olivares_{ver}_linux_{asset_arch}.apk"
+    members = gzip_members(apk_path.read_bytes())
+    with tarfile.open(fileobj=io.BytesIO(members[0][1]), mode="r:") as archive:
+        info = archive.getmember(".PKGINFO")
+        pkginfo = archive.extractfile(info).read().decode("utf-8")
+    updated = (pkginfo.rstrip("\n") + "\ndepend = passt\ndepend = git\n").encode("utf-8")
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        rebuilt = tarfile.TarInfo(".PKGINFO")
+        rebuilt.size = len(updated)
+        rebuilt.mode = 0o644
+        rebuilt.mtime = info.mtime
+        archive.addfile(rebuilt, io.BytesIO(updated))
+    encoded = bytearray(gzip.compress(out.getvalue(), compresslevel=9, mtime=0))
+    encoded[9] = 255
+    apk_path.write_bytes(bytes(encoded) + members[1][0])
+
+rows = []
+for path in sorted(assets.iterdir()):
+    if path.name == "checksums.txt" or not path.is_file():
+        continue
+    rows.append(f"{digest_file(path)}  {path.name}\n")
+(assets / "checksums.txt").write_text("".join(rows), encoding="utf-8")
+PY
+expect_rc render-apk-deps 0 render \
+	"$short_tmp/key-one" "$scratch/assets-apk-deps" stable "$scratch/repo-apk-deps"
+expect_rc verify-apk-deps 0 verify \
+	"$short_tmp/key-one" "$scratch/assets-apk-deps" stable "$scratch/repo-apk-deps"
+expect_rc apkindex-depends-propagated 0 env PYTHONPATH="$repo_root/scripts" python3 - \
+	"$scratch/repo-apk-deps/stable/apk/x86_64/APKINDEX.tar.gz" <<'PY'
+import io, pathlib, sys, tarfile
+from package_repository_lib import gzip_members
+
+members = gzip_members(pathlib.Path(sys.argv[1]).read_bytes())
+with tarfile.open(fileobj=io.BytesIO(members[1][1]), mode="r:") as archive:
+    text = archive.extractfile("APKINDEX").read().decode("utf-8")
+assert "\nD:git passt\n" in text, text
+PY
+
+cp -a "$scratch/repo-apk-deps" "$scratch/repo-apk-missing-deps"
+PYTHONPATH="$repo_root/scripts" python3 - \
+	"$scratch/repo-apk-missing-deps/stable/apk/x86_64/APKINDEX.tar.gz" \
+	"$short_tmp/key-one/apk-private.pem" <<'PY'
+import gzip, io, pathlib, subprocess, sys, tarfile
+from package_repository_lib import gzip_members
+
+index_path = pathlib.Path(sys.argv[1])
+priv_key = pathlib.Path(sys.argv[2])
+members = gzip_members(index_path.read_bytes())
+with tarfile.open(fileobj=io.BytesIO(members[0][1]), mode="r:") as archive:
+    sig_info = archive.getmembers()[0]
+with tarfile.open(fileobj=io.BytesIO(members[1][1]), mode="r:") as archive:
+    idx_info = archive.getmember("APKINDEX")
+    idx_text = archive.extractfile(idx_info).read().decode("utf-8")
+stripped = "\n".join(line for line in idx_text.splitlines() if not line.startswith("D:")) + "\n"
+idx_out = io.BytesIO()
+with tarfile.open(fileobj=idx_out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+    rebuilt = tarfile.TarInfo("APKINDEX")
+    rebuilt.size = len(stripped.encode("utf-8"))
+    rebuilt.mode = 0o644
+    rebuilt.mtime = idx_info.mtime
+    archive.addfile(rebuilt, io.BytesIO(stripped.encode("utf-8")))
+unsigned = gzip.compress(idx_out.getvalue(), compresslevel=9, mtime=0)
+sig_bytes = subprocess.run(
+    ["openssl", "dgst", "-sha256", "-sign", str(priv_key)],
+    input=unsigned,
+    capture_output=True,
+    check=True,
+).stdout
+sig_header = tarfile.TarInfo(sig_info.name)
+sig_header.size = len(sig_bytes)
+sig_header.mode = 0o644
+sig_header.mtime = sig_info.mtime
+sig_raw = sig_header.tobuf(tarfile.USTAR_FORMAT) + sig_bytes + (b"\0" * ((-len(sig_bytes)) % tarfile.BLOCKSIZE))
+index_path.write_bytes(gzip.compress(sig_raw, compresslevel=9, mtime=0) + unsigned)
+PY
+expect_rc mutant-apkindex-missing-depends 1 verify \
+	"$short_tmp/key-one" "$scratch/assets-apk-deps" stable "$scratch/repo-apk-missing-deps"
+grep -qF 'APKINDEX dependencies differ' "$scratch/mutant-apkindex-missing-depends.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — missing-depends APKINDEX mutant was refused for another reason' >&2
+	exit 1
+}
+
 # A host adds the repository with the two files the publish tree carries, then takes releases
 # from it with the package manager. The tree is assembled as the publisher assembles it (the
 # canonical origin), the publisher's user-file check must accept it, and a real apt (rootless, a private
