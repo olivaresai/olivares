@@ -22,10 +22,12 @@ Ubuntu 24.04 LTS, Fedora, openSUSE Leap and Alpine container userlands and on ma
 That qualification does not certify native package-manager installation: installing a
 package file with `apt`, `dnf`, `zypper`, `pacman` or `apk`, as this guide does, is not part of it.
 
-**The package repository.** `packages.olivares.ai` is the apt and dnf repository for Olivares AI
-releases, and [Upgrading](#from-the-package-repository-apt-and-dnf) shows how to add it to a host.
-If the repository does not offer <!-- release -->`1.0.0`<!-- /release --> to your host yet,
-install from the verified release assets below.
+**The package repository.** Signed APT (`deb822`), DNF (`rpm-md`), and APK package
+repositories are live at `https://packages.olivares.ai` (OpenPGP fingerprint
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`; APK key `olivares-packages-apk.rsa.pub`),
+and [the package repository section](#from-the-package-repository-apt-dnf-and-apk) shows how
+to add it to a host. The verified GitHub Release assets below remain available as a direct
+fallback.
 :::
 
 This is the path for a normal Linux host where you want the engine as a service, not in a
@@ -50,7 +52,7 @@ directory and run the verifier **from that directory**:
 Releases are signed keyless and do not publish a cosign public key, so use the keyless command
 for packages downloaded from a release. It needs Sigstore trusted-root material, which cosign
 fetches unless it is already cached. `--offline` removes only the Rekor lookup; it does not make
-verification network-free. `--key` is only for files signed with a private key you control, and
+verification network-free. `--key` is only for files signed with your own private key, and
 you must obtain that public key separately from the files it verifies.
 
 What each step checks, how it behaves on a partial release, and how to verify the container
@@ -173,6 +175,10 @@ every other namespace type is denied), `RestrictSUIDSGID=true`, `RestrictRealtim
 `LockPersonality=true`, `SystemCallArchitectures=native`, a `@system-service` syscall
 filter that drops `@privileged` and `@resources` and then admits by name what the session helper and a person's own tools need (`capset`, `mount`, `setpriority`, the `chown` and `setuid` families, `setgroups`, `setrlimit`, `sched_setaffinity` and `ioprio_set`; the kernel still refuses each use that needs a capability, which the engine never passes on), and `UMask=0027`.
 
+:::note[Known limit in <!-- release -->`1.0.0`<!-- /release -->: `PrivateDevices=true` and non-HTTP session traffic]
+Because the shipped unit sets `PrivateDevices=true`, `/dev/net/tun` is hidden from the engine on `.deb`, `.rpm`, Arch and Olivares AI Server installs in <!-- release -->`1.0.0`<!-- /release -->. Native sessions and folder terminals reach HTTP and HTTPS through the per-session proxy, and do not carry non-HTTP TCP/UDP traffic such as Git over SSH or direct database connections. Scoped TUN access for packaged units follows in a later patch release.
+:::
+
 The unit sets neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`. Each of them covers
 entries of `/proc`, and the kernel then refuses a session a `/proc` of its own, so no session
 starts on a server of two or more people. What the two lines gave outside `/proc` stays:
@@ -268,7 +274,7 @@ ReadWritePaths=/run/olivares-exec-tmp
 ```
 
 Then restart. If an exec is rejected with `EACCES` or `ENOEXEC`, the engine's error names
-the extraction mount and the two relocation controls (`TMPDIR` and data-dir); it does not
+the extraction mount and the two relocation settings (`TMPDIR` and data-dir); it does not
 report a noexec mount as a missing connector.
 
 Use `systemctl edit`, never a direct edit of `/usr/lib/systemd/system/olivares.service`:
@@ -368,14 +374,18 @@ package does for you.
 
 ## 6. Upgrading
 
-### From the package repository (apt and dnf)
+### From the package repository (apt, dnf, and apk)
 
-A host that adds the repository takes each Olivares AI release with the operating system's own
-updates. `apt` verifies the signed repository metadata, which carries the hash of every package;
-`dnf` verifies that metadata and the signature of each package. The repository carries `amd64`
-and `arm64` for apt and `x86_64` and `aarch64` for dnf. For apt the file you download names the
-repository and carries the signing key. For dnf you first store the key, then download the file
-that names it.
+Signed APT (`deb822`), DNF (`rpm-md`), and APK package repositories are live at
+`https://packages.olivares.ai`. A host that adds the repository takes each Olivares AI release
+with the operating system's own updates. `apt` verifies the signed repository metadata, which
+carries the hash of every package; `dnf` verifies that metadata and the signature of each
+package; and `apk` verifies the RSA-signed `APKINDEX.tar.gz` index. The repository carries
+`amd64` and `arm64` for apt, `x86_64` and `aarch64` for dnf, and `x86_64` and `aarch64` for
+apk. For apt, the `.sources` file you download names the repository and carries the OpenPGP
+key inline. For dnf, you store the OpenPGP key first, then download the `.repo` file that names
+it. For Alpine apk, you store `olivares-packages-apk.rsa.pub` and add the `stable/apk`
+repository URL.
 
 ```bash
 # Debian / Ubuntu (apt 2.4 or later)
@@ -388,15 +398,25 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**What you trust.** The key comes from the same address as the file, so the host trusts
-`packages.olivares.ai` on first use. The fingerprint below is the one check that does not depend on
-that address. Compare it before you install; `gpg` prints it in groups of four.
+**What you trust.** The keys come from the same address as the repository files, so the host
+trusts `https://packages.olivares.ai` on first use. The OpenPGP fingerprint and APK key
+SHA-256 below are the checks that do not depend on that address. Compare them before you
+install; `gpg` prints the OpenPGP fingerprint in groups of four.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 On dnf, the second command prints the fingerprint of the key you stored, and `dnf` shows it again
@@ -406,8 +426,9 @@ every repository on the host that checks signatures, and under `/var/cache/dnf`;
 does not remove them. The repository file you installed names the stored key file and no address,
 so a later `dnf upgrade`, with or without `-y`, and `dnf-automatic` never ask the repository for a
 key: metadata signed by another key is refused. To move to a new key, compare its fingerprint and
-replace that file yourself. After that, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`
-and `sudo dnf upgrade` move the host to the newest release, and `dnf-automatic` does it on a schedule.
+replace that file yourself. After that, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`,
+`sudo dnf upgrade`, and `sudo apk upgrade olivares` move the host to the newest release, and
+`dnf-automatic` does it on a schedule.
 Use that apt command, not `apt-get upgrade`: when a release adds a dependency (git, since 1.0),
 `apt-get upgrade` keeps it back and the host stays on the old version.
 `unattended-upgrades` takes only the origins you allow; add Olivares AI, bound to its address, with a
@@ -444,7 +465,7 @@ that file.
 
 Three flags matter to `--check` and to a `--target` run:
 
-- **`--endpoint`**: take updates from a GitHub repository you control rather than the
+- **`--endpoint`**: take updates from your own GitHub repository rather than the
   default. This is the escape hatch for a mirror or a fork.
 - **`--bundle`**: Offline installation requires Olivares AI Enterprise. Olivares AI Community verifies a bundle with `--bundle --check` without reading a license or installing it.
 - **`--install-timer`**: emit an **opt-in systemd** timer and service that check for updates
@@ -494,7 +515,7 @@ Stated plainly, because software that is vague here does not deserve the install
 - **It does not add a repository.** Nothing is written to `/etc/apt/sources.list.d`,
   `/etc/yum.repos.d` or `/etc/apk/repositories`. You installed one file; only that file was
   installed. Upgrades are yours to trigger: by a new package, or by adding the
-  [package repository](#from-the-package-repository-apt-and-dnf) yourself;
+  [package repository](#from-the-package-repository-apt-dnf-and-apk) yourself;
   `olivares upgrade` refuses to replace a package-owned binary.
 - **It starts the service only on a new `.deb` or `.rpm` install on a running systemd host.**
   There it enables and starts the service. Where systemd is not running (a chroot, a container

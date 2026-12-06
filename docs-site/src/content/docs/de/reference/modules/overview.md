@@ -3,13 +3,13 @@ title: Modulkatalog
 description: >-
   Die 37 auswählbaren Module von Olivares AI — organisiert nach den neun Capability-Bereichen,
   mit der ehrlichen Reife jedes Moduls. Olivares AI integriert, verwaltet und
-  sichert KI im Unternehmen, eine Ground Truth: Claude Code auf der tiefsten Stufe, Codex und Grok Build daneben; dies ist
+  sichert KI im Unternehmen, eine Ground Truth: Claude Code, Antigravity, Codex und Grok Build daneben; dies ist
   die Referenz pro Modul.
 ---
 
 Olivares AI integriert, verwaltet und sichert KI im Unternehmen, eine Ground Truth:
-Claude Code auf der tiefsten Stufe, Codex und Grok Build daneben. Es ist eine **modulare Plattform** — eine Engine,
-eine Konsole und **37 auswählbare Module** im Katalog — die
+Claude Code, Antigravity, Codex und Grok Build daneben. Es ist eine **modulare Plattform** — eine Engine,
+eine Konsole und **37 auswählbare Module** im Katalog (zuzüglich 3 nicht auswählbarer Modul-Deskriptoren über alle Editionen hinweg in `core/modulespec/modules.json`) — die
 beobachtet, wo Agenten laufen, regelt, was sie tun dürfen, und (auf einer
 wachsenden Teilmenge) auf Ihrer realen Infrastruktur agiert. Jedes Modul (a)
 konsumiert normalisierte Events/Daten aus dem Core, (b) deklariert seine

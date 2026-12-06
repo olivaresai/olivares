@@ -329,7 +329,7 @@ _LEAD = r"(?:[A-Za-z]|" + _WIDE + r")"           # one that cannot continue the 
 _END = r"(?!" + _ID + r")"                        # a word ends here
 FIELD_WORDS = r"(?:linux|darwin|windows|fips|amd64|arm64|x86_64|aarch64|all)" + _END
 FILE_WORDS = (r"(?:tar|gz|tgz|xz|zst|zip|deb|rpm|apk|pkg|sh|md|json|ya?ml|txt|sig|asc|pem|pub|"
-              r"bundle|x86_64|aarch64|noarch|x)" + _END)
+              r"bundle|exe|x86_64|aarch64|noarch|x)" + _END)
 # One separator character: `-`, `+`, `~`, a percent-escape, `_` unless an archive field follows,
 # `.` unless a digit (a number segment), a range (`..1.1`) or a file extension follows. Separators only ever open a
 # segment, so every string has one parse and the grammar stays linear even where it fails.
@@ -376,6 +376,8 @@ FORMS = {
     "-stig-amd64": (IMAGE_REPOSITORY, None, "per-architecture tag of the hardened image (.goreleaser.yaml)"),
     "-1": (r"olivares-$", r"\.(?:x86_64|aarch64|noarch)(?:\.rpm)?(?![0-9A-Za-z])",
            "RPM release 1 of an nFPM package: name-version-release.arch[.rpm]"),
+    "-x64": (r"OlivaresAI-Setup-$", r"(?:\\)?\.exe(?![0-9A-Za-z])",
+             "Windows installer executable (packaging/windows/compile.sh): OlivaresAI-Setup-<version>-x64.exe"),
     "-install-surfaces": (WITNESS_DIR, r"\.json(?![0-9A-Za-z])",
                           "the release's dated install-surface witness, docs/releases/<release>-install-surfaces.json"),
 }
@@ -2240,7 +2242,7 @@ def docs_floor(profile):
 
 def surface_files():
     # root_entry(), not os.path.isfile(): absent is skipped, present-but-unexaminable refuses.
-    out = [f for f in ("CHANGELOG.md", "README.md", "SECURITY.md") if root_entry(f) == "file"] + sorted(glob.glob("README.*.md"))
+    out = [f for f in ("CHANGELOG.md", "README.md", "SECURITY.md") if root_entry(f) == "file"] + sorted(glob.glob("README.*.md")) + sorted(glob.glob("docs/i18n/README.*.md"))
     for base in ("docs/trust", "docs/launch"):
         out += sorted(glob.glob(f"{base}/*.md"))
     # docs/ whole — this is what closes the blind spot; the two globs above are kept
@@ -4079,12 +4081,15 @@ def selftest():
     for path, line, bad in (("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0.0-1"', "1.0.0-1"),
                             ("deploy/helm/olivares/Chart.yaml", 'appVersion: "1.0.0-arm64"', "1.0.0-arm64"),
                             ("deploy/manifests/install.yaml", "image: docker.io/olivaresai/olivares:1.0.0-1", "1.0.0-1"),
-                            ("README.md", "the release 1.0.0-amd64 ships", "1.0.0-amd64")):
+                            ("README.md", "the release 1.0.0-amd64 ships", "1.0.0-amd64"),
+                            ("README.md", "the release 1.0.0-x64 ships", "1.0.0-x64")):
         tree = {path: line + "\n"}
         expect(f"a suffix out of its FORMS context -> red: {line}",
                judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [(path, 1, bad)])
     for good in ("image: docker.io/olivaresai/olivares:1.0.0-arm64", "image: ghcr.io/olivaresai/olivares:1.0.0-amd64",
-                 "curl -O https://dl/olivares-1.0.0-1.aarch64.rpm"):
+                 "curl -O https://dl/olivares-1.0.0-1.aarch64.rpm",
+                 "curl.exe -fsSLO https://dl/OlivaresAI-Setup-1.0.0-x64.exe",
+                 "Select-String -Pattern 'OlivaresAI-Setup-1.0.0-x64\\.exe$'"):
         tree = {"deploy/manifests/install.yaml": "# release\n" + good + "\n# /release\n"}
         expect(f"a suffix in its FORMS context -> green: {good}",
                judge("1.0.0", scan(tree, rd(tree)), curated=set(), kept=set())[0] == [])
@@ -4108,7 +4113,7 @@ def selftest():
         expect(f"a retired list with a CR, a space or a capital V is COULD NOT LOOK: {corrupt!r}", code == 2)
     expect("FORMS names exactly the published suffixes",
            set(FORMS) == {"", "-fips", "-stig", "-amd64", "-arm64", "-fips-amd64", "-stig-amd64", "-1",
-                         "-install-surfaces"})
+                         "-x64", "-install-surfaces"})
     for bad in ("1.0.0-dev", "1.0.0-2", "1.0.0-SNAPSHOT-2a86e10a", "1.0.0-fips-arm64"):
         line = f"image: docker.io/olivaresai/olivares:{bad}"
         expect(f"a development stamp or an unpublished suffix is no product form: {bad} -> red",

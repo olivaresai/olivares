@@ -32,7 +32,7 @@ def paragraph(path):
     match = re.search(r"(?m)^\*\*[^*\n]+\*\*(.*)$", text)
     if not match:
         raise AssertionError(f"{path.relative_to(ROOT)} has no **heading** paragraph")
-    return match.group(1)
+    return match.group(1).strip()
 
 
 class ReadmePackageStart(unittest.TestCase):
@@ -60,7 +60,7 @@ class ReadmePackageStart(unittest.TestCase):
         self.assertIn("it never enables or starts it", install)
 
     def test_no_page_says_you_start_it_beside_a_package_that_starts_it(self):
-        pages = sorted(ROOT.glob("README*.md")) + [ROOT / "INSTALL.md"]
+        pages = sorted(ROOT.glob("README*.md")) + sorted((ROOT / "docs/i18n").glob("README.*.md")) + [ROOT / "INSTALL.md"]
         pages += sorted(p for p in RECORD.glob("*/*/*.md")) + sorted(RECORD.glob("install/*.md"))
         for path in pages:
             with self.subTest(str(path.relative_to(ROOT))):

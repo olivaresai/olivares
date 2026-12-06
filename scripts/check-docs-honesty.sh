@@ -185,10 +185,15 @@ fi
 # installer's HTTPS convenience line on purpose: it is marked not qualified and says the pipe
 # does not pre-verify the script. Line-based: a pipe continued onto the next line is not seen.
 PIPE_SH='\|[[:space:]]*(sudo([[:space:]]+-[^[:space:]|]*)*[[:space:]]+)?(/usr)?(/bin/)?(ba|da|k|z)?sh([^[:alnum:]_.-]|$)'
+README_FILES="$ROOT/README.md"
+for f in "$ROOT"/README.??.md "$ROOT"/docs/i18n/README.*.md; do
+  [ -f "$f" ] && README_FILES="$README_FILES $f"
+done
 if has -rnE "(curl|wget)[[:space:]]+[^|[:space:]][^|]*$PIPE_SH" "$ROOT/docs-site/src/content/docs"; then
   fail "a docs page pipes a download into a shell (above); show download, verify, then run"
 fi
-if has -nE "(curl|wget)[^|]*/(main|master)/[^|]*$PIPE_SH" "$ROOT/INSTALL.md" "$ROOT"/README*.md; then
+# shellcheck disable=SC2086 # one argument per README path
+if has -nE "(curl|wget)[^|]*/(main|master)/[^|]*$PIPE_SH" "$ROOT/INSTALL.md" $README_FILES; then
   fail "INSTALL.md or a README pipes a branch head into a shell (above); show download, verify, then run"
 fi
 
@@ -197,6 +202,7 @@ fi
 # block, a release package install must follow both `cosign verify-blob` (the signed checksums)
 # and `sha256sum -c` (the package against them), and `docker run` must follow `cosign verify
 # "$img"` and run that verified digest, never a tag. Line-based, like the pipe rule above.
+# shellcheck disable=SC2086 # one argument per README path
 UNVERIFIED="$(awk '
   FNR == 1 || /^```/ { blob = sum = img = run = 0 }
   /^```/ { next }
@@ -206,7 +212,7 @@ UNVERIFIED="$(awk '
   /(dpkg -i|rpm -i|apk add|apt-get install|dnf install|pacman -U)[^|]* (\.\/)?olivares_/ && !(blob && sum) { print FILENAME ":" FNR ": " $0 }
   /docker run / { run = 1; if (!img) print FILENAME ":" FNR ": " $0 }
   run && /olivaresai\/olivares:/ { print FILENAME ":" FNR ": " $0 }
-' "$ROOT"/README*.md)" || {
+' $README_FILES)" || {
   echo "docs-honesty: awk could not read the READMEs; their install blocks are UNVERIFIED" >&2
   exit 2
 }
@@ -252,7 +258,7 @@ NO_UPDATE="$(awk '
     at = match($0, UPD) ? RSTART : 0
     if (match($0, INS) && !upd && !(at && at < RSTART)) print FILENAME ":" FNR ": " $0
     if (at) upd = 1
-  }' "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
+  }' $README_FILES "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
   echo "docs-honesty: awk could not read the install docs; their .deb install blocks are UNVERIFIED" >&2
   exit 2
 }
@@ -272,7 +278,7 @@ NO_SECCOMP="$(awk '
   FNR == 1 { cmd = "" }
   cmd == "" && /docker run / { start = FILENAME ":" FNR ": " $0; cmd = " " }
   cmd != "" { cmd = cmd " " $0; if ($0 !~ /\\$/) done() }
-' "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
+' $README_FILES "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
     "$ROOT/packaging/docker/dockerhub-overview.md" $DOCS_PAGES)" || {
   echo "docs-honesty: awk could not read the install docs; their docker run lines are UNVERIFIED" >&2
   exit 2
@@ -292,7 +298,7 @@ fi
 # are not servers.
 # shellcheck disable=SC2086 # one argument per page, as above
 NO_RESTART="$(awk -f "$ROOT/scripts/check-docker-run-restart.awk" \
-    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
+    $README_FILES "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
     "$ROOT/packaging/docker/dockerhub-overview.md" $DOCS_PAGES)" || {
   echo "docs-honesty: awk could not read the install docs; their docker run restart policies are UNVERIFIED" >&2
   exit 2
@@ -315,10 +321,10 @@ INSTALL_PAGES="$(find "$ROOT/docs-site/src/content/docs" -type f \( -path '*/how
     -o -path '*/how-to/self-hosting.md' -o -path '*/tutorials/getting-started/docker-compose.mdx' \) 2>/dev/null)" || true
 # shellcheck disable=SC2086 # one argument per page, as above
 NO_PUBLIC_URL="$(awk -v rule=public-url -f "$ROOT/scripts/check-docker-run-restart.awk" \
-    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
+    $README_FILES "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" \
     "$ROOT/packaging/docker/dockerhub-overview.md" "$ROOT/deploy/compose/README.md" $DOCS_PAGES &&
   awk -v rule=public-url -v install_pages=1 -f "$ROOT/scripts/check-docker-run-restart.awk" \
-    "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/deploy/compose/README.md" $INSTALL_PAGES)" || {
+    $README_FILES "$ROOT/INSTALL.md" "$ROOT/deploy/compose/README.md" $INSTALL_PAGES)" || {
   echo "docs-honesty: awk could not read the install docs; whether their containers name the public address is UNVERIFIED" >&2
   exit 2
 }
@@ -338,7 +344,7 @@ NO_SUDO_LICENSE="$(awk '
   FNR == 1 { f = 0 }
   /^[ \t]*(```|~~~)/ { f = !f; next }
   f && /(^|[;&|][ \t]*|^[ \t]+)olivares license (install|uninstall|status|trust (set|fence|retire|show)|connect [a-z-]+)( |$).*--data-dir[ =]\/var\/lib\/olivares/ { print FILENAME ":" FNR ": " $0 }
-' "$ROOT"/README*.md "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
+' $README_FILES "$ROOT/INSTALL.md" "$ROOT/docs/UPGRADE-AND-ROLLBACK.md" $DOCS_PAGES)" || {
   echo "docs-honesty: awk could not read the install docs; whether their license commands can read the data directory is UNVERIFIED" >&2
   exit 2
 }
@@ -542,7 +548,8 @@ c6c_published() { # c6c_published <path from ROOT>: 0 when the export publishes 
 }
 C6C_ROOT="$(readlink -f -- "$ROOT")" || c6c_unverified "cannot resolve $ROOT"
 {
-  for f in "$ROOT/README.md" "$ROOT"/README.??.md "$ROOT/INSTALL.md"; do
+  # shellcheck disable=SC2086 # one argument per README path
+  for f in $README_FILES "$ROOT/INSTALL.md"; do
     if [ -e "$f" ] || [ -L "$f" ]; then printf '%s\n' "$f"; fi
   done
   find "$ROOT/docs" \( -type f \( -name '*.md' -o -name '*.mdx' -o -name '*.txt' \) -o -type l \) -print

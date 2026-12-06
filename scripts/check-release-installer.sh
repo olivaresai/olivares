@@ -87,24 +87,32 @@ path = sys.argv[1]
 with open(path, encoding="utf-8") as handle:
     value = json.load(handle)
 assert value["schema"] == "olivares.ai/install-endpoints/v1"
-assert value["status"] == "not-live"
-assert value["source"] == "scripts/install-bootstrap.sh"
+assert value["status"] == "live"
+assert value["origin"] == "https://olivares.ai"
+assert value["package_repository"] == {
+    "origin": "https://packages.olivares.ai",
+    "openpgp_key_url": "https://packages.olivares.ai/olivares-packages.asc",
+    "openpgp_fingerprint": "AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8",
+    "rpm_repo_url": "https://packages.olivares.ai/olivares.repo",
+    "apt_sources_url": "https://packages.olivares.ai/olivares.sources",
+}
 routes = {route["path"]: route for route in value["routes"]}
-assert set(routes) == {"/install.sh", "/get"}
-assert routes["/install.sh"] == {
-    "path": "/install.sh",
+assert set(routes) == {"/olivares/install.sh", "/olivares/install.ps1"}
+assert routes["/olivares/install.sh"] == {
+    "path": "/olivares/install.sh",
+    "source": "scripts/install.sh",
     "behavior": "serve-source",
     "content_type": "text/x-shellscript; charset=utf-8",
 }
-assert routes["/get"] == {
-    "path": "/get",
-    "behavior": "redirect",
-    "location": "/install.sh",
-    "status_code": 307,
+assert routes["/olivares/install.ps1"] == {
+    "path": "/olivares/install.ps1",
+    "source": "scripts/install.ps1",
+    "behavior": "serve-source",
+    "content_type": "text/plain; charset=utf-8",
 }
 PY
 then
-  fail "install endpoint contract is invalid or claims to be live"
+  fail "install endpoint contract is invalid"
 fi
 
 if ! python3 - "$root/.goreleaser.yaml" <<'PY'
@@ -140,8 +148,14 @@ fi
 
 grep -Fq 'HTTPS bootstrap is a convenience path, not a pre-verification of its own bytes' \
   "$root/docs/RELEASE-INSTALLER.md" || fail "installer guide must state the bootstrap trust boundary"
-grep -Fq "status is \`not-live\`" "$root/docs/RELEASE-INSTALLER.md" ||
-  fail "installer guide must not claim the routes are already delegated"
+grep -Fq "status is \`live\`" "$root/docs/RELEASE-INSTALLER.md" ||
+  fail "installer guide must reflect the live endpoint status"
+grep -Fq 'https://packages.olivares.ai' "$root/docs/RELEASE-INSTALLER.md" ||
+  fail "installer guide must document the live package repository origin"
+grep -Fq 'https://olivares.ai/olivares/install.sh' "$root/docs/RELEASE-INSTALLER.md" ||
+  fail "installer guide must document the live install.sh route"
+grep -Fq 'https://olivares.ai/olivares/install.ps1' "$root/docs/RELEASE-INSTALLER.md" ||
+  fail "installer guide must document the live install.ps1 route"
 if grep -nE 'one verified command|unless you (set|opt out)|OLIVARES_SKIP_COSIGN' \
   "$root/README.md" "$root/INSTALL.md" >/dev/null; then
   fail "public install copy overclaims curl-pipe verification or documents a bypass"

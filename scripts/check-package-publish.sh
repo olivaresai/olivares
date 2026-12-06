@@ -251,12 +251,21 @@ documents = [
 record = root / "docs/install-record/install/033-package-repositories.md"
 if (root / "docs/install-record").is_dir():
     documents.append(record.read_text(encoding="utf-8"))
-# The release-engineering record says the repositories are proposed and no URL is live; the public
-# page names the repository and sends a host it does not serve yet to the verified release assets.
-for document in documents[:1] + documents[2:]:
-    assert "Proposed package repositories" in document
-    assert "No package-repository URL is live" in document
-assert "install from the verified release assets below." in documents[1]
+# All public surfaces record that https://packages.olivares.ai is live for APT, DNF, and APK
+# with the production keys, while keeping the verified GitHub Release assets as a fallback.
+for document in documents:
+    normalized = " ".join(document.split())
+    assert "Proposed package repositories" not in normalized
+    assert "No package-repository URL is live" not in normalized
+    assert "https://packages.olivares.ai" in normalized
+    assert "AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8" in normalized
+    assert "https://packages.olivares.ai/olivares-packages.asc" in normalized
+    assert "https://packages.olivares.ai/olivares.sources" in normalized
+    assert "https://packages.olivares.ai/olivares.repo" in normalized
+    assert "https://packages.olivares.ai/olivares-packages-apk.rsa.pub" in normalized
+    assert "https://packages.olivares.ai/stable/apk" in normalized
+    assert "GitHub Release assets" in normalized
+assert "verified GitHub Release assets below remain available as a direct" in " ".join(documents[1].split())
 PY
 
 printf '%s\n' 'package publish contract: OK — custody, protected dispatch, staged reread, native evidence and roots-last rollback wired'

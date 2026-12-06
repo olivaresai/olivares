@@ -57,7 +57,7 @@ kombinieren lassen. Cursor hat außerdem keine gesteuerte Bereitstellung eines S
 
 Jede Sitzung läuft in einem eigenen Netzwerk-Namespace hinter dem Sitzungs-Proxy, mit einem
 Socket-Filter, und ebenso ein in einem Ordner geöffnetes Terminal. Sie erreicht das Netzwerk Ihrer
-Organisation und das Internet so, wie dieser Server es täte, über jedes Protokoll, aber nie das
+Organisation und das Internet so, wie dieser Server es täte (über jedes Protokoll, wenn die Engine über `/dev/net/tun` und `pasta` oder `slirp4netns` verfügt; auf paketierten systemd-Installationen von <!-- release -->`1.0.0`<!-- /release -->, bei denen `PrivateDevices=true` `/dev/net/tun` verbirgt, nur HTTP und HTTPS über den Sitzungs-Proxy), aber nie das
 eigene Loopback dieses Servers, seine eigenen Adressen oder den Cloud-Metadatendienst
 (169.254.169.254), außer den Endpunkten, die ihr Start deklariert (das Inferenz-Gateway dieses
 Servers, ein Anbieterdatensatz oder eine Registry auf diesem Server); sie öffnet keinen Unix-Socket.
@@ -82,8 +82,7 @@ eigene Option, mit dem eigenen Netzwerk der Container-Laufzeit.
 | GLM Agent | Ja, gebundener Endpunkt | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 | GitHub Copilot | Keine Bindung eines Anbieterschlüssels | Keine deklarierten Hosts; seine Hosts sind nicht gemessen |
 
-Bei Claude Code und Codex heften Anfragen mit Anbieterschlüssel außerdem den Credential-Header an
-den Schlüssel des Datensatzes. Das Einschränken eines Hosts allein heftet kein Credential an.
+Sitzungen mit Anbieterschlüssel aller acht oben gebundenen Werkzeuge (sowie des Legacy-Treibers `gemini-cli`) heften den Credential-Header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key` sowie `?key=`-Abfrageprüfungen) an das Token der Sitzung, und der Proxy setzt den vom Server gehaltenen Schlüssel nur am gebundenen Endpunkt ein.
 OpenCode lehnt einen Konto-Start ab, dessen Modell keine unterstützten Anbieter-Hosts erkennen lässt.
 Eine Sitzung lädt Abhängigkeiten und erreicht Git-Remotes über das Netzwerk Ihrer Organisation; das
 Veröffentlichen im Forge der Organisation mit deren Credential läuft über den serverseitigen

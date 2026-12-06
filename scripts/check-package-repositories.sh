@@ -151,13 +151,19 @@ docs = [
 page = docs[1]
 if (root / "docs/install-record").is_dir():
     docs.append((root / "docs/install-record/install/033-package-repositories.md").read_text(encoding="utf-8"))
-# The release-engineering record says the repositories are proposed and no URL is live; the public
-# page names the repository and sends a host it does not serve yet to the verified release assets.
-for document in docs[:1] + docs[2:]:
-    assert "Proposed package repositories" in document
-    assert "No package-repository URL is live" in document
-assert "`packages.olivares.ai` is the apt and dnf repository" in page
-assert "install from the verified release assets below." in page
+# All public surfaces record that https://packages.olivares.ai is live for APT, DNF, and APK
+# with the production keys, while keeping the verified GitHub Release assets as a fallback.
+for document in docs:
+    normalized = " ".join(document.split())
+    assert "Proposed package repositories" not in normalized
+    assert "No package-repository URL is live" not in normalized
+    assert "https://packages.olivares.ai" in normalized
+    assert "https://packages.olivares.ai/olivares-packages-apk.rsa.pub" in normalized
+    assert "https://packages.olivares.ai/stable/apk" in normalized
+    assert "GitHub Release assets" in normalized
+normalized_page = " ".join(page.split())
+assert "Signed APT (`deb822`), DNF (`rpm-md`), and APK package" in normalized_page
+assert "verified GitHub Release assets below remain available as a direct" in normalized_page
 
 # The commands the docs give a host name the files the publish tree carries and the key
 # the tracked descriptor pins.

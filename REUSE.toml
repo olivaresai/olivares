@@ -148,14 +148,81 @@ SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
 # --- Repo presence assets (.github/assets/) ----------------------------
-# Brand visuals (hero R/RW graph, architecture diagram, social previews) and
-# real console captures embedded by the root README. Binary/SVG images cannot
-# carry inline headers; they are product brand assets under the repo license.
+# Brand visuals (hero, console screens, architecture diagram, social previews)
+# embedded by the root README. Binary/SVG images cannot carry inline headers;
+# they are product brand assets under the repo license.
 [[annotations]]
 path = [".github/assets/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# README tool chips derived from lobe-icons (MIT); marks are trademarks of their owners.
+[[annotations]]
+path = [
+  ".github/assets/tools/antigravity-*.png",
+  ".github/assets/tools/claude-code-*.png",
+  ".github/assets/tools/codex-*.png",
+  ".github/assets/tools/cursor-cli-*.png",
+  ".github/assets/tools/github-copilot-*.png",
+  ".github/assets/tools/glm-agent-*.png",
+  ".github/assets/tools/grok-build-*.png",
+  ".github/assets/tools/mistral-vibe-*.png",
+  ".github/assets/tools/muse-code-*.png",
+  ".github/assets/tools/opencode-*.png",
+  ".github/assets/tools/qwen-code-*.png",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["2023 LobeHub", "2026 Olivares AI"]
+SPDX-License-Identifier = "MIT"
+
+# README Kimi Code tool chip derived from the ACP Registry (Apache-2.0); trademark of its owner.
+[[annotations]]
+path = [".github/assets/tools/kimi-code-*.png"]
+precedence = "override"
+SPDX-FileCopyrightText = ["Agent Client Protocol registry contributors", "2026 Olivares AI"]
+SPDX-License-Identifier = "Apache-2.0"
+
+# README system chips and platform tiles derived from Simple Icons (CC0-1.0); trademarks of their owners.
+[[annotations]]
+path = [
+  ".github/assets/systems/almalinux-*.png",
+  ".github/assets/systems/alpine-*.png",
+  ".github/assets/systems/arch-*.png",
+  ".github/assets/systems/debian-*.png",
+  ".github/assets/systems/docker-*.png",
+  ".github/assets/systems/fedora-*.png",
+  ".github/assets/systems/macos-*.png",
+  ".github/assets/systems/opensuse-*.png",
+  ".github/assets/systems/redhat-*.png",
+  ".github/assets/systems/rocky-*.png",
+  ".github/assets/systems/ubuntu-*.png",
+  ".github/assets/marks/almalinux.svg",
+  ".github/assets/marks/alpine.svg",
+  ".github/assets/marks/arch.svg",
+  ".github/assets/marks/debian.svg",
+  ".github/assets/marks/docker.svg",
+  ".github/assets/marks/fedora.svg",
+  ".github/assets/marks/homebrew.svg",
+  ".github/assets/marks/macos.svg",
+  ".github/assets/marks/opensuse.svg",
+  ".github/assets/marks/redhat.svg",
+  ".github/assets/marks/rocky.svg",
+  ".github/assets/marks/ubuntu.svg",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["Simple Icons contributors", "2026 Olivares AI"]
+SPDX-License-Identifier = "CC0-1.0"
+
+# README archive and source route tiles derived from Lucide icons (ISC).
+[[annotations]]
+path = [
+  ".github/assets/marks/archive.svg",
+  ".github/assets/marks/source.svg",
+]
+precedence = "override"
+SPDX-FileCopyrightText = ["Lucide Contributors", "2026 Olivares AI"]
+SPDX-License-Identifier = "ISC"
 
 # --- Apache-2.0 subtrees: SDK, connectors and client SDKs -------------
 # These OVERRIDE the AGPL default for their non-code files (the permissive

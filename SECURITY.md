@@ -36,99 +36,114 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| The latest published release | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.0`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
 
 This table grows into a real support matrix as releases accumulate.
 
 ## Session network isolation
 
-A Claude Code, Codex or OpenCode session bound to a provider key, and an OpenCode
-session on the tool's own sign-in, runs in its own user and network namespace with only
-loopback. Its traffic leaves through a per-session smokescreen
-proxy outside that namespace, which allows only the exact host and port of the key's
-endpoint. The session reaches that endpoint or it does not start: a failed namespace,
-seccomp or Landlock setup refuses the launch before the tool runs.
+Your organization's router, firewall, DNS and Linux decide which addresses a session
+reaches on the network. Olivares AI keeps a session from one place: **the server itself
+and its local link**, and keeps the organization's stored provider keys and granted
+session secrets inside the engine process.
 
-An OpenCode session on its own sign-in is held to its sign-in's hosts: `opencode.ai`
-for OpenCode Zen and Go, `chatgpt.com` and `auth.openai.com` for ChatGPT, and OpenCode's
-model catalog at `models.opencode.ai`. The model the launch names, or the one the
-account's OpenCode configuration sets, chooses the sign-in. A launch whose model names
-another provider, or that names none and whose configuration sets none Olivares AI can
-read, does not start, and says so. OpenCode's own local server is reached directly on
-one pinned loopback port, which the proxy environment exempts by host and port.
-A package registry is reached only when the provider profile declares it.
+Every native session (across all supported tools, whether on a stored provider key, the
+tool's own sign-in, Claude Code Remote Control or this server's inference gateway) and
+every folder terminal runs in its own Linux user and network namespace behind a
+per-session engine proxy, with Landlock filesystem confinement and a seccomp socket
+filter. A failed namespace, seccomp or Landlock setup refuses the launch before the tool
+runs, and sessions do not start on hosts that cannot provide this boundary (including
+non-Linux hosts).
 
-Like every isolated session, these OpenCode sessions do not start under container
-isolation, on an engine that is not Linux, or on a host that does not allow
-unprivileged user and network namespaces and Landlock.
+What the boundary enforces on every non-offline native session and folder terminal:
 
-**Other sessions are not network-isolated yet.** Grok Build sessions, account-login
-sessions of other tools and Claude Code sessions routed through the engine's
-inference gateway can reach any host the network permits.
-Provider binding still configures those tools to use the bound provider; it does not
-stop a child process from connecting elsewhere.
-Beyond these boundaries the network is your organization's: its router, firewall, DNS and
-Linux, not Olivares AI, decide which addresses a session reaches, and
-[Network destinations per tool](https://docs.olivares.ai/reference/network-destinations/) lists
-what each tool needs.
+- **No host loopback, server addresses, container bridges or cloud metadata.** The
+  session proxy and the session's network route refuse connections (checked on the
+  resolved IP at dial time and refreshed every second, failing closed if the host's
+  interfaces cannot be read) to: the server's own loopback (`127.0.0.0/8`, `::1`,
+  unspecified addresses), cloud metadata services (`169.254.169.254`, `fd00:ec2::254`,
+  `100.100.100.200`), all other link-local addresses (`169.254.0.0/16`, `fe80::/10`),
+  every address on the server's own interfaces, and container bridge or Compose networks
+  attached to the engine. Only explicitly declared engine endpoints (hook/MCP relays, a
+  configured inference gateway or a local provider record) are reachable through the
+  session relay.
+- **No host Unix sockets or namespace escapes.** The tool and its descendants receive a
+  seccomp filter (`modules/sessions/egress/seccomp_linux.go`) that denies `AF_UNIX`
+  `socket` creation (ssh-agent, gpg-agent, Docker socket), non-IP socket families,
+  `setns`, `unshare`, namespace `clone`/`clone3`, `ptrace`, `process_vm_readv/writev`,
+  `pidfd_getfd` and `io_uring`. Connected anonymous `AF_UNIX` `SOCK_STREAM` and
+  `SOCK_SEQPACKET` `socketpair` calls remain permitted for subprocess IPC.
+- **Organization network reach (HTTP/HTTPS vs non-HTTP protocols in <!-- release -->`1.0.0`<!-- /release -->).**
+  Destinations not declared in the session policy are forwarded to the organization's
+  network and the internet through the proxy (plain `http://` forwarded; `https://` and
+  `wss://` carried as opaque `CONNECT` tunnels without TLS decryption; plaintext HTTP
+  WebSocket upgrades are refused). When `/dev/net/tun` and `pasta` (`passt`) or
+  `slirp4netns` are available to the engine (as in a foreground binary, Alpine OpenRC
+  install, or Docker/Compose run with `--device /dev/net/tun`), the engine also attaches
+  a user-mode network stack (`169.254.1.0/24`, `--no-map-gw` / `--disable-host-loopback`,
+  with dynamic kernel `prohibit` routes blocking server interfaces, container bridges,
+  link-local and metadata ranges) so non-HTTP TCP and UDP traffic (such as Git over SSH
+  or direct database connections) routes to the organization's network.
+  - **Known <!-- release -->`1.0.0`<!-- /release --> limit on packaged systemd installs and Olivares AI Server:** the
+    shipped systemd unit (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`,
+    Arch, `install-service.sh --system` and Olivares AI Server) sets
+    `PrivateDevices=true`, which hides `/dev/net/tun` from the engine. On those installs
+    in <!-- release -->`1.0.0`<!-- /release -->, neither `pasta` nor `slirp4netns` attaches: native sessions and folder
+    terminals reach HTTP and HTTPS through the session proxy only, and non-HTTP protocols
+    such as Git over SSH do not route out. Scoped TUN access for packaged units is
+    tracked for a later patch release.
+- **Offline sessions.** Stopped-session Git commands and terminals of stopped sessions
+  run with `Offline` policy inside the same namespace boundary and reach no external host.
+- **Server-held provider keys and granted secrets.** For sessions bound to a stored
+  provider key on Claude Code (`anthropic`), Codex (`openai`, `openai_compatible`),
+  Antigravity (`gemini`, and the legacy `gemini-cli` driver), OpenCode (`anthropic`, `openai`, `xai`,
+  `openai_compatible`), Qwen Code (`openai`, `openai_compatible`), Mistral Vibe
+  (`openai_compatible`), Kimi Code (`anthropic`, `openai_compatible`) and GLM Agent
+  (`anthropic`, `openai_compatible`), the organization's key stays in engine memory. The
+  session receives a random per-launch token (`olivares-session-...`), and the proxy
+  substitutes the real key only on the bound provider's exact host and port after
+  verifying CONNECT authority, TLS SNI and the decrypted HTTP host (with launch-pinned
+  DNS rechecked by smokescreen). Requests carrying another key in `Authorization`
+  (Bearer), `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key` or the `?key=` query parameter, or
+  carrying the session token to any other host or in a URL, are refused with `403` and
+  recorded once per host and header without the value. `TRACE` is refused; responses
+  echoing the key in the body (raw, base64 or URL-encoded) are scrubbed back to the
+  session token, and responses echoing the key in headers or using unexpected
+  `Content-Encoding` return `502`. Granted session secrets (`SecretDoor`) use the same
+  stand-in substitution, live grant re-check, audit recording and response scrubbing on
+  each secret's declared `https://host[:port]`. Because undeclared `CONNECT` tunnels are
+  not decrypted, a session token sent through an opaque tunnel is not inspected, but it
+  holds no value outside that session's proxy. On declared HTTPS destinations where the
+  proxy terminates TLS (using a per-launch CA certificate whose private key stays in
+  engine memory), only `http/1.1` is negotiated and protocol upgrades (`Upgrade`) are
+  refused; clients that pin certificates, speak only HTTP/2 or upgrade to WebSocket are
+  refused on those declared destinations.
+- **Tool-specific policy rules and `git_read`.** OpenCode on its own sign-in declares
+  its sign-in hosts (`opencode.ai` and `models.opencode.ai` for Zen/Go; `chatgpt.com`,
+  `auth.openai.com` and `models.opencode.ai` for ChatGPT), exempts its pinned local ACP
+  port on `127.0.0.1` via `NO_PROXY`, and refuses launch when no supported provider can
+  be determined from the requested or configured model. Hook and session MCP endpoints
+  use an HTTP relay with exact path checks and no `CONNECT` access to the engine API.
+  Managed stdio companions inherit the session's policy; operator-configured remote MCP
+  services are engine operations outside it. A `git_read` binding mints a short-lived
+  GitHub App `contents:read` token, adds the repository's HTTPS host when needed, and
+  revokes it when the session ends.
+- **Container sessions (`isolation=container`, Podman or Docker).** Sessions with a
+  declared provider or vendor policy run inside a read-only container with
+  `--cap-drop=ALL`, `no-new-privileges`, the container runtime's own network (or
+  `--network=none` when offline), the same engine-side proxy and key/secret substitution
+  reached over a mounted keyed Unix socket, and the same socket seccomp filter. Unbound
+  container launches (`Policy.Open`) on non-SELinux hosts keep the runtime's own network
+  (never the host's loopback) and relay only engine loopback hook/MCP/gateway endpoints
+  over the mounted Unix socket without proxy environment variables or the socket filter;
+  on SELinux hosts, an unbound container launch that requires engine loopback endpoints
+  still uses `--network=host`.
 
-For Codex, Grok Build and OpenCode, an inventory has been taken.
-In one test turn bound to a synthetic provider at a local TLS endpoint, plus 12 seconds
-of background work, each tool's process tree sent HTTP requests and opened TCP
-connections only to that endpoint. Each trusted the endpoint's certificate authority
-through the trust variables the boundary uses:
-
-| Tool | Requests to the bound endpoint |
-| --- | --- |
-| Codex 0.160.1, OpenAI key | inference |
-| Grok Build 1.0.13, xAI key | model list, key check, inference |
-| OpenCode 1.18.34, local model | inference |
-
-OpenCode on an Anthropic key requested only the vendor's API host. Without the models
-base URL that the launch sets, Grok Build also contacted its vendor's chat proxy.
-The inventory does not cover UDP or DNS, connections shorter than its 50 ms sampling,
-the vendors' default endpoints, resumed sessions or long-running background work.
-Codex joined the boundary after its turn passed inside the namespace, with its
-seccomp and Landlock filters, while the proxy refused a second loopback host and a
-public host. OpenCode joined it after an own-login session on OpenCode 1.19.4 answered
-behind the proxy in its namespace while a request to another public host was refused;
-record-bound OpenCode turns rest on the inventory above. Grok Build sessions can still
-reach any host the network permits; Grok Build joins the boundary once the same turn
-has passed.
-
-How the boundary works:
-
-- DNS is resolved once per launch and pinned; a resume or relaunch resolves again.
-  Failover uses only addresses pinned at launch, each rechecked by smokescreen.
-  Inherited proxy settings cannot widen the policy.
-- HTTPS CONNECT terminates TLS at the proxy, which checks SNI and every HTTP authority
-  before forwarding and verifies upstream certificates with the engine's trust roots.
-  The tool receives only a per-launch CA certificate, through its private scratch
-  directory and standard trust variables; the CA signing key stays in engine memory
-  and no system trust store changes.
-- The tool and its descendants keep the filesystem Landlock policy and receive a
-  seccomp filter that denies host Unix sockets, other socket families, namespace
-  changes, descriptor theft and io_uring. IP sockets work inside the namespace;
-  anonymous stream socket pairs remain available for subprocess IPC.
-- Hook and session MCP endpoints use an HTTP relay with exact path checks and no
-  CONNECT access to the engine API. Managed stdio companions inherit the session's
-  policy. Operator-configured remote MCP services are engine operations outside it.
-
-A bound Claude Code or Codex session cannot reach any other host: git remotes,
-package registries, pages fetched by the tool and SSH included, so such a session
-cannot use a `git_read` binding. It cannot reach host Unix
-sockets such as ssh-agent, gpg-agent or the Docker socket. Clients that pin
-certificates, speak only HTTP/2 or upgrade the protocol (WebSocket) are refused.
-The provider's endpoint accepts any key, so the proxy forwards only the session's
-own: a request whose `Authorization` bearer, `X-Api-Key` or `Api-Key` header carries
-another key is refused with 403 before it is forwarded, and the refusal is recorded
-once per host and header as a finding on the session, without the value. A request
-with no key header is forwarded unchanged. This covers Claude Code and Codex sessions
-on an Anthropic, OpenAI or OpenAI-compatible key. A key in a query string, a body or
-another header is not checked. An allowed upstream can
-itself forward data elsewhere, and a request that carries the session's own key reaches
-the provider's own services; this boundary does not constrain them.
+For firewall planning, [Network destinations per tool](https://docs.olivares.ai/reference/network-destinations/)
+lists each tool's endpoints and sources. An allowed upstream can itself forward data
+elsewhere, and a request carrying the session's own key reaches the provider's own
+services; this boundary does not constrain upstream providers.
 
 Requirements: Linux amd64 or arm64 with Landlock and unprivileged user and network
 namespaces.
@@ -202,9 +217,11 @@ namespaces.
 - A host that restricts unprivileged user namespaces, such as Ubuntu 23.10 and later
   through AppArmor or an SELinux domain without the user namespace permission,
   refuses these sessions until the engine is allowed to create one.
-- The proxy socket lives under the engine's `TMPDIR`. When its path is over the 107-byte
-  Unix limit, the engine and the relay reach it through `/proc/self/fd`; a host with no
-  `/proc` needs a `TMPDIR` of up to 82 bytes.
+- Under systemd (`RuntimeDirectory=olivares`), the proxy socket lives under
+  `$RUNTIME_DIRECTORY` (`/run/olivares`), outside `/tmp` age cleaners; elsewhere (such
+  as containers and foreground runs), it lives under the engine's `TMPDIR`. When its
+  path is over the 107-byte Unix limit, the engine and the relay reach it through
+  `/proc/self/fd`; a host with no `/proc` needs a runtime directory of up to 82 bytes.
 
 ## What a session's own view of processes changes in each deployment
 

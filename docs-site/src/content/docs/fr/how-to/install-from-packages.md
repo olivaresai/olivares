@@ -24,10 +24,11 @@ et Alpine, ainsi que sur macOS 14. Cette qualification ne certifie pas l’insta
 gestionnaire de paquets natif : installer un fichier de paquet avec `apt`, `dnf`, `zypper`, `pacman` ou
 `apk`, comme le fait ce guide, n’en fait pas partie.
 
-**Le dépôt de paquets.** `packages.olivares.ai` est le dépôt apt et dnf des releases
-d’Olivares AI ; la section 6 montre comment l’ajouter à un hôte.
-Si le dépôt ne propose pas encore <!-- release -->`1.0.0`<!-- /release --> à votre hôte,
-installez depuis les artefacts de release vérifiés ci-dessous.
+**Le dépôt de paquets.** Les dépôts de paquets signés APT (`deb822`), DNF (`rpm-md`) et APK sont
+en ligne sur `https://packages.olivares.ai` (empreinte OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8` ; clé APK `olivares-packages-apk.rsa.pub`) ; la
+section 6 montre comment l’ajouter à un hôte. Les artefacts vérifiés de la release GitHub
+ci-dessous restent disponibles en recours direct.
 :::
 
 C'est la voie pour un hôte Linux normal où vous voulez le moteur en service, pas dans
@@ -366,14 +367,17 @@ fait pour vous.
 
 ## 6. Mise à jour
 
-### Depuis le dépôt de paquets (apt et dnf)
+### Depuis le dépôt de paquets (apt, dnf et apk)
 
-Un hôte qui ajoute le dépôt reçoit chaque version d'Olivares AI avec les mises à jour propres du
-système d'exploitation. `apt` vérifie les métadonnées signées du dépôt, qui portent le hachage
-de chaque paquet ; `dnf` vérifie ces métadonnées ainsi que la signature de chaque paquet. Le
-dépôt propose `amd64` et `arm64` pour apt et `x86_64` et `aarch64` pour dnf. Pour apt, le
-fichier téléchargé nomme le dépôt et contient la clé de signature. Pour dnf, vous enregistrez
-d'abord la clé, puis téléchargez le fichier qui la référence.
+Les dépôts de paquets signés APT (`deb822`), DNF (`rpm-md`) et APK sont en ligne sur
+`https://packages.olivares.ai`. Un hôte qui ajoute le dépôt reçoit chaque version d'Olivares AI
+avec les mises à jour propres du système d'exploitation. `apt` vérifie les métadonnées signées du
+dépôt, qui portent le hachage de chaque paquet ; `dnf` vérifie ces métadonnées ainsi que la
+signature de chaque paquet ; `apk` vérifie l'index `APKINDEX.tar.gz` signé par RSA. Le dépôt
+propose `amd64` et `arm64` pour apt et `x86_64` et `aarch64` pour dnf et apk. Pour apt, le fichier
+`.sources` téléchargé nomme le dépôt et contient la clé OpenPGP en ligne. Pour dnf, vous
+enregistrez d'abord la clé OpenPGP, puis téléchargez le fichier `.repo` qui la référence. Pour
+Alpine apk, vous enregistrez `olivares-packages-apk.rsa.pub` et ajoutez l'URL `stable/apk`.
 
 ```bash
 # Debian / Ubuntu (apt 2.4 ou ultérieur)
@@ -386,16 +390,26 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**Ce à quoi vous faites confiance.** La clé provient de la même adresse que le fichier : l'hôte
-fait donc confiance à `packages.olivares.ai` lors du premier usage. L'empreinte ci-dessous est
-la seule vérification qui ne dépend pas de cette adresse. Comparez-la avant d'installer ; `gpg`
-l'affiche par groupes de quatre caractères.
+**Ce à quoi vous faites confiance.** Les clés proviennent de la même adresse que les fichiers du
+dépôt : l'hôte fait donc confiance à `https://packages.olivares.ai` lors du premier usage.
+L'empreinte OpenPGP et le SHA-256 de la clé APK ci-dessous sont les vérifications qui ne dépendent
+pas de cette adresse. Comparez-les avant d'installer ; `gpg` affiche l'empreinte OpenPGP par
+groupes de quatre caractères.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 Sous dnf, la deuxième commande affiche l'empreinte de la clé enregistrée, et `dnf` l'affiche de
@@ -407,7 +421,8 @@ de dépôt installé désigne le fichier de clé enregistré et aucune adresse :
 ultérieur (avec ou sans `-y`) et `dnf-automatic` ne demandent donc jamais de clé au dépôt, et
 les métadonnées signées par une autre clé sont refusées. Pour passer à une nouvelle clé,
 comparez son empreinte et remplacez vous-même ce fichier. Ensuite,
-`sudo apt-get update && sudo apt-get install --only-upgrade olivares` et `sudo dnf upgrade`
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` et
+`sudo apk upgrade olivares`
 font passer l'hôte à la dernière version, et `dnf-automatic` le fait de façon planifiée.
 Utilisez cette commande apt plutôt que `apt-get upgrade` : lorsqu'une version ajoute une
 dépendance (git, depuis la 1.0), `apt-get upgrade` retient le paquet et l'hôte reste sur

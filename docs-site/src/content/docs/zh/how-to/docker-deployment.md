@@ -139,7 +139,7 @@ docker run -d --restart unless-stopped --name olivares \
 | `-v olivares-data:/var/lib/olivares` | 持久化数据目录（参见 [§5](#5-运维须知)） |
 | `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` 是从其他机器打开的地址。在容器内，服务器只能看到容器自身的名称和地址，因此它的证书、它显示的地址和它的通行密钥都以此设置为准：`hostname -f` 给出本主机的完整名称，与软件包显示的名称相同。如果通过其他名称访问服务器，请填写该名称，以及第一个 `-p` 发布的端口。 |
 | `-p 8443:8443` | 向**所有主机接口**发布 HTTPS（REST + web UI） |
-| `-p 8444:8444` | 向所有主机接口发布 gRPC（摄取 / ControlPlane API） |
+| `-p 8444:8444` | 向所有主机接口发布 gRPC（摄取与 gRPC API） |
 
 从日志读取一次性 setup token 并创建第一位管理员：
 

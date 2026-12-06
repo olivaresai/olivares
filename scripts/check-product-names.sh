@@ -69,7 +69,7 @@ cd -P -- "$TREE" || exit 2
 
 # Internal root files and the export's DOCS_BLOCK (scripts/export-public.sh): not public text.
 ROOT_SKIP='^(AGENTS|CLAUDE|CODEX|ESTADO-PROYECTO|PLAN-DESARROLLO|SESIONES-ACTIVAS|CHANGELOG)\.md$|^README\.[a-z][a-z]\.md$'
-DOCS_SKIP='^docs/(archive|research|superpowers|ai-context|launch|contracts|claims|install-record)/|^docs/(0[0-9]|1[0-9])-.*\.md$|^docs/UI-CONTRACT-|^docs/integrations/.*-GUIA-BORRADOR\.md$'
+DOCS_SKIP='^docs/(archive|research|superpowers|ai-context|launch|contracts|claims|install-record|i18n)/|^docs/(0[0-9]|1[0-9])-.*\.md$|^docs/UI-CONTRACT-|^docs/integrations/.*-GUIA-BORRADOR\.md$'
 # The docs/*.md files the export withholds (DOCS_BLOCK), one per line, read from the export script when this tree
 # has it. A public tree has no such script and none of those files, so nothing is left out there.
 withheld_docs() {
@@ -179,7 +179,7 @@ infence { next }
 doubled="$(
 	{
 		printf '%s\n' "${list[@]}"
-		ls -1 ./README.*.md ./CHANGELOG.md 2>/dev/null | sed 's|^\./||'
+		ls -1 ./README.*.md ./docs/i18n/README.*.md ./CHANGELOG.md 2>/dev/null | sed 's|^\./||'
 		find docs-site/src/content/docs -type f \( -name '*.md' -o -name '*.mdx' \) 2>/dev/null
 	} | LC_ALL=C sort -u | xargs grep -nHF 'Olivares AI Olivares AI' 2>/dev/null |
 		sed -E 's/^([^:]+):([0-9]+):(.*)$/\1:\2: (e) a product name written twice: \3/' | cut -c1-240

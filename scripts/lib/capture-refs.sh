@@ -19,7 +19,7 @@ referenced_captures() {
 		echo "capture-refs: ⛔ COULD NOT CHECK: missing ${paths[0]}" >&2
 		return 2
 	}
-	for f in "$root"/README*.md "$root/docs/launch"; do
+	for f in "$root"/README*.md "$root"/docs/i18n/README.*.md "$root/docs/launch"; do
 		[ -e "$f" ] && paths+=("$f")
 	done
 	# grep exits 1 for "no match" (an empty set) and 2 for a fault: only the first is an answer.

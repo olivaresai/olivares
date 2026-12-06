@@ -58,7 +58,7 @@ gobernado.
 
 Cada sesión se ejecuta en un espacio de nombres de red propio detrás del proxy de sesión, con un
 filtro de sockets, y también una terminal abierta en una carpeta. Llega a la red de tu organización
-y a internet como llegaría este servidor, por cualquier protocolo, y nunca al loopback propio de este
+y a internet como llegaría este servidor (por cualquier protocolo cuando el motor dispone de `/dev/net/tun` y `pasta` o `slirp4netns`; solo HTTP y HTTPS a través del proxy de sesión en instalaciones systemd empaquetadas de <!-- release -->`1.0.0`<!-- /release --> donde `PrivateDevices=true` oculta `/dev/net/tun`), y nunca al loopback propio de este
 servidor, a sus propias direcciones ni al servicio de metadatos de la nube (169.254.169.254), salvo
 los endpoints que declara su lanzamiento (la pasarela de inferencia de este servidor, un registro de
 proveedor o un registro de paquetes en este servidor); no abre ningún socket Unix. Un servidor que no
@@ -83,8 +83,7 @@ propia del entorno de contenedores.
 | GLM Agent | Sí, endpoint vinculado | Sin hosts declarados; sus hosts no están medidos |
 | GitHub Copilot | Sin vinculación de clave de proveedor | Sin hosts declarados; sus hosts no están medidos |
 
-Las solicitudes con clave de proveedor de Claude Code y Codex también fijan el encabezado de la
-credencial a la clave del registro. Restringir solo un host no fija una credencial. OpenCode rechaza
+Las sesiones con clave de proveedor de las ocho herramientas vinculadas arriba (y el controlador heredado `gemini-cli`) fijan el encabezado de credencial (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, además de comprobaciones de consulta `?key=`) al token de la sesión, y el proxy sustituye la clave custodiada en el servidor solo en el endpoint vinculado. OpenCode rechaza
 un lanzamiento con cuenta cuyo modelo no identifica hosts de proveedor compatibles. Una sesión
 descarga dependencias y llega a los remotos de git por la red de tu organización; publicar en la
 forja de la organización con su credencial pasa por la vía de publicación del lado del servidor. Un

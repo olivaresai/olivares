@@ -132,7 +132,11 @@ class ContainerShellTests(unittest.TestCase):
                 self.assertIn("git", install.split())
         # A dependency is only brought by a package manager that resolves it: dpkg -i and
         # rpm -i do not, so every documented install of a local package goes through apt or dnf.
-        for doc in ["README.md", "INSTALL.md", *(p.name for p in ROOT.glob("README.*.md"))]:
+        for doc in [
+            "README.md",
+            "INSTALL.md",
+            *(str(p.relative_to(ROOT)) for p in sorted((ROOT / "docs/i18n").glob("README.*.md"))),
+        ]:
             with self.subTest(doc=doc):
                 text = (ROOT / doc).read_text()
                 self.assertNotRegex(text, r"(dpkg -i|rpm -i) [^\n]*olivares_")

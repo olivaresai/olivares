@@ -34,7 +34,7 @@ bad_edition="$(awk '$2 !~ /^(community|engineer|business)$/ { print $1 }' <<<"$t
 # The pages that name the images: every one is a target, every target is named.
 named="$(
   {
-    grep -hoE '\.github/assets/console-[a-z-]+-(light|dark)\.webp' "$ROOT"/README.md
+    grep -hoE '\.github/assets/readme-overview-(light|dark)\.webp' "$ROOT"/README.md
     grep -hoE '/overview/[0-9]+-[a-z-]+-(light|dark)\.webp' "$ROOT/docs-site/src/content/docs/index.mdx" | sed 's#^#docs-site/public#'
   } | sed -E 's/-(light|dark)\.webp$//' | sort -u
 )"
@@ -43,10 +43,10 @@ if [ "$named" = "$listed" ]; then ok "the README and the docs home name exactly 
 else bad "the pages and the list differ:$(printf '\n%s' "$(diff <(echo "$named") <(echo "$listed") || true)")"; fi
 
 # The localized READMEs show the same image as README.md: the dark capture, which reads on a light and a dark page.
-readme_images="$(grep -hoE '\.github/assets/console-[a-z-]+-(light|dark)\.webp' "$ROOT/README.md" | sort -u)"
+readme_images="$(grep -hoE '\.github/assets/readme-overview-(light|dark)\.webp' "$ROOT/README.md" | sort -u)"
 [ -n "$readme_images" ] || bad 'README.md names no console capture'
-for f in "$ROOT"/README.*.md; do
-  [ "$(grep -hoE '\.github/assets/console-[a-z-]+-(light|dark)\.webp' "$f" | sort -u)" = "$readme_images" ] ||
+for f in "$ROOT"/docs/i18n/README.*.md; do
+  [ "$(grep -hoE '\.github/assets/readme-overview-(light|dark)\.webp' "$f" | sort -u)" = "$readme_images" ] ||
     bad "${f##*/} does not name the console capture README.md names ($readme_images)"
 done
 for f in "$ROOT"/docs-site/src/content/docs/*/index.mdx; do

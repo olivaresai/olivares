@@ -3,13 +3,13 @@ title: Catálogo de módulos
 description: >-
   Los 37 módulos seleccionables de Olivares AI — organizados por las nueve áreas de capacidad,
   con la madurez honesta de cada módulo. Olivares AI integra, gestiona y asegura
-  la IA en la empresa, un único ground truth: Claude Code al nivel más profundo, Codex y Grok Build a su lado; esta es la
+  la IA en la empresa, un único ground truth: Claude Code, Antigravity, Codex y Grok Build a su lado; esta es la
   referencia por módulo.
 ---
 
 Olivares AI integra, gestiona y asegura la IA en la empresa, un único ground truth:
-Claude Code al nivel más profundo, Codex y Grok Build a su lado. Es una **plataforma modular** — un motor, una
-consola y **37 módulos seleccionables** en el catálogo — que observa dónde se
+Claude Code, Antigravity, Codex y Grok Build a su lado. Es una **plataforma modular** — un motor, una
+consola y **37 módulos seleccionables** en el catálogo (además de 3 descriptores de módulo no seleccionables entre todas las ediciones en `core/modulespec/modules.json`) — que observa dónde se
 ejecutan los agentes, gobierna lo que se les permite hacer y (sobre un subconjunto
 creciente) actúa sobre tu infraestructura real. Cada módulo (a) consume
 eventos/datos normalizados del núcleo, (b) declara sus entidades en el modelo de

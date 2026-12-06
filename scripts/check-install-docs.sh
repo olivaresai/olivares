@@ -204,9 +204,10 @@ done <"$list"
 stale="$tmp/stale-release-hits"
 : >"$stale"
 scan_files=(
-	"$ROOT/README.md" "$ROOT/README.de.md" "$ROOT/README.es.md" "$ROOT/README.fr.md"
-	"$ROOT/README.ja.md" "$ROOT/README.ru.md" "$ROOT/README.zh.md"
-	"$ROOT/README.uk.md" "$ROOT/README.ko.md" "$ROOT/README.pt.md"
+	"$ROOT/README.md"
+	"$ROOT/docs/i18n/README.de.md" "$ROOT/docs/i18n/README.es.md" "$ROOT/docs/i18n/README.fr.md"
+	"$ROOT/docs/i18n/README.ja.md" "$ROOT/docs/i18n/README.ru.md" "$ROOT/docs/i18n/README.zh.md"
+	"$ROOT/docs/i18n/README.uk.md" "$ROOT/docs/i18n/README.ko.md" "$ROOT/docs/i18n/README.pt.md"
 	"$ROOT/INSTALL.md" "$ROOT/SECURITY.md" "$ROOT/SUPPORT.md" "$ROOT/CHANGELOG.md"
 	"$ROOT/RELEASE-VERSION" "$package_doc"
 )

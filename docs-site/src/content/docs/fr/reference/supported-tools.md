@@ -57,8 +57,7 @@ livraison de MCP de session gouverné.
 
 Chaque session s’exécute dans un espace de noms réseau qui lui est propre, derrière le proxy de
 session, avec un filtre de sockets, de même qu’un terminal ouvert dans un dossier. Elle atteint le
-réseau de votre organisation et Internet comme ce serveur les atteindrait, par tout protocole, et
-jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
+réseau de votre organisation et Internet comme ce serveur les atteindrait (par tout protocole lorsque le moteur dispose de `/dev/net/tun` et de `pasta` ou `slirp4netns` ; HTTP et HTTPS uniquement via le proxy de session sur les installations systemd empaquetées de <!-- release -->`1.0.0`<!-- /release --> où `PrivateDevices=true` masque `/dev/net/tun`), et jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
 (169.254.169.254), hormis les points de terminaison que déclare son lancement (la passerelle
 d’inférence de ce serveur, un enregistrement de fournisseur ou un registre sur ce serveur) ; elle
 n’ouvre aucun socket Unix. Un serveur qui ne peut pas donner cette frontière à une session ne la
@@ -83,8 +82,7 @@ l’environnement d’exécution des conteneurs.
 | GLM Agent | Oui, point de terminaison lié | Aucun hôte déclaré ; ses hôtes ne sont pas mesurés |
 | GitHub Copilot | Pas de liaison de clé de fournisseur | Aucun hôte déclaré ; ses hôtes ne sont pas mesurés |
 
-Pour Claude Code et Codex, les requêtes avec clé de fournisseur épinglent aussi l’en-tête
-d’identifiant sur la clé de l’enregistrement. Restreindre un hôte seul n’épingle pas un identifiant.
+Les sessions avec clé de fournisseur sur l'ensemble des huit outils liés ci-dessus (et le pilote hérité `gemini-cli`) épinglent l'en-tête d'identifiant (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, ainsi que les vérifications du paramètre `?key=`) sur le jeton de la session, et le proxy ne substitue la clé détenue par le serveur que sur le point de terminaison lié.
 OpenCode refuse un lancement avec compte dont le modèle n’identifie pas d’hôtes de fournisseur pris
 en charge. Une session récupère des dépendances et contacte des dépôts distants git par le réseau de
 votre organisation ; la publication vers la forge de l’organisation avec son identifiant passe par le

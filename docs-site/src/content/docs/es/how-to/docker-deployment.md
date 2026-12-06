@@ -145,7 +145,7 @@ El bloque comprueba con cosign el digest que acabas de descargar y se detiene si
 | `-v olivares-data:/var/lib/olivares` | persiste el directorio de datos (véase [§5](#5-notas-de-operación)) |
 | `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` es la dirección que se abre desde otras máquinas. Dentro del contenedor el servidor solo ve el nombre y las direcciones del propio contenedor, así que su certificado, la dirección que muestra y sus passkeys siguen este ajuste: `hostname -f` da el nombre completo de este host, el mismo que muestran los paquetes. Si se llega al servidor por otro nombre, ponga ese nombre, con el puerto que publica el primer `-p`. |
 | `-p 8443:8443` | publica HTTPS (REST + UI web) **en todas las interfaces del host** |
-| `-p 8444:8444` | publica gRPC (API de ingesta / ControlPlane) en todas las interfaces del host |
+| `-p 8444:8444` | publica gRPC (ingesta y API gRPC) en todas las interfaces del host |
 
 Lee el token de configuración de un solo uso desde los logs y crea el primer administrador:
 

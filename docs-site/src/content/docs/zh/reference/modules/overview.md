@@ -2,12 +2,12 @@
 title: 模块目录
 description: >-
   Olivares AI 的 37 个可选模块 —— 按九大能力领域组织，并附上每个模块诚实的成熟度。
-  Olivares AI 唯一可信事实源：Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁，用于在企业中集成、管理和保护 AI；
+  Olivares AI 唯一可信事实源：Claude Code、Antigravity、Codex 与 Grok Build 并列其旁，用于在企业中集成、管理和保护 AI；
   本文是逐模块的参考。
 ---
 
-Olivares AI 以单一可信事实源构建（Claude Code 处于最深层次，Codex 与 Grok Build 并列其旁），用于在企业中集成、管理和保护 AI。
-它是一个**模块化平台** —— 一个引擎、一个控制台、目录中的 **37 个可选模块**
+Olivares AI 以单一可信事实源构建（Claude Code、Antigravity、Codex 与 Grok Build 并列其旁），用于在企业中集成、管理和保护 AI。
+它是一个**模块化平台** —— 一个引擎、一个控制台、目录中的 **37 个可选模块**（跨所有版本在 `core/modulespec/modules.json` 中另有 3 个不可选模块描述符）
 —— 它观察 agent 在何处运行，治理它们被允许做什么，并（在不断扩大的子集上）对你的真实
 基础设施执行操作。每个模块都会：(a) 从核心消费规范化的事件/数据，(b) 在共享数据模型中
 声明其实体，以及 (c) 暴露自己的 API 端点和 UI 视图 —— 而不触碰核心或其他模块。

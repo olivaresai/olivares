@@ -107,10 +107,10 @@ Olivares AI Engineer と Business では、サーバーは保存されたシー�
 Olivares AI Community は使用のエントリを書かず、最後の使用はサーバーが止まるまでしか保持しません。
 すべてのエディションで、人が自分の保管庫の項目を開くたびに、監査記録の 1 エントリになります。
 
-付与されたシークレットは、管理者が追加したプロバイダー上のセッション（Claude Code、Codex、Antigravity、Gemini CLI、OpenCode）で使えます。
-Claude Code、Codex、Gemini CLI、Cursor CLI 自身のサインインのセッションと、OpenCode 自身のサインインのセッションでも使えます。OpenCode 自身のサインインのセッションは、OpenCode Zen、OpenCode Go、または ChatGPT のログインのモデルでのみ始まります。
-それ以外のモデルの場合、または起動にもアカウントの OpenCode 設定にもモデルがない場合、起動は理由とともに拒否されます。
-Claude Code の Remote Control のセッション、Antigravity 自身のサインインのセッション、Grok Build のセッション、ACP Registry のエージェント（Muse Code、Qwen Code、Mistral Vibe、Kimi Code、GLM Agent、GitHub Copilot）のセッション、別のノードのセッションは、そのシークレットなしで始まり、そのことを一文で伝えます。
+付与されたシークレットは、このサーバー上のすべてのネイティブセッション（すべてのネイティブセッションはセッションごとのプロキシの背後で動作します）および宣言済みポリシーのコンテナセッションで利用できます。
+OpenCode 自身のサインインのセッションは、OpenCode Zen、OpenCode Go、または ChatGPT のログインのモデルでのみ始まります。
+それ以外のモデルの場合、または起動にも OpenCode 設定にもモデルがない場合、起動は理由とともに拒否されます。
+非バインドのコンテナセッションおよび別のノードで実行されるセッションは付与されたシークレットなしで始まり、セッションはそのことを一文で伝えます。
 
 SQLite では、`olivares secrets` を停止したサーバーに対して実行します。コンソールと API は、サーバーが稼働中でも使えます。
 
@@ -119,7 +119,7 @@ SQLite では、`olivares secrets` を停止したサーバーに対して実行
 キーはサーバーの中にとどまります。プロバイダーのキーを使うセッションは、その起動のために作られた専用のトークンを、ツールがキーを読む変数の中に受け取ります。
 サーバーのセッションプロキシがキーを保持し、プロバイダー自身のアドレスに限って、トークンの代わりにそのキーを入れます。セッションの外にコピーしたトークンには、
 プロバイダーは応答しません。別のセッションのプロキシはそれを拒否し、セッションの終了後はどのプロキシもそれを保持しません。これは、Anthropic キーの Claude Code、
-OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity と Gemini CLI、Anthropic、OpenAI、xAI、OpenAI 互換キーの OpenCode で動作します。
+OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity（およびレガシーの `gemini-cli` ドライバー）、Anthropic、OpenAI、xAI、OpenAI 互換キーの OpenCode、OpenAI または OpenAI 互換キーの Qwen Code、OpenAI 互換キーの Mistral Vibe、Anthropic または OpenAI 互換キーの Kimi Code および GLM Agent で動作します。
 それ以外のツールやキーの種類では、セッションは理由とともに拒否されます。環境内のキーにフォールバックすることはありません。
 サーバー上の全員に共有するプロバイダーは Olivares AI Engineer です。人、グループ、部門にプロバイダーとツールを割り当てるのは Olivares AI Business です。
 
@@ -141,8 +141,9 @@ OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity と
 各ツールが呼び出す先は、ファイアウォールの設定用に [Network destinations per tool](/reference/network-destinations/)（英語）に載っています。
 
 セッションは独自のネットワークを持ち、pasta（パッケージ `passt`）、または pasta がない環境やセッションに参加できない環境（Debian 12 の古い pasta）では slirp4netns がそれをサーバーのネットワークへルーティングします。パッケージはどちらかを必要とします。
-SSH 経由の Git、組織ネットワーク上のデータベース、任意の TCP や UDP など、あらゆるプロトコルが外へ出られます。サーバー自身のループバック（その API、ローカルのデータベース）にはセッションから届かず、サーバー側からセッションへ転送されるものもありません。
-コンテナ内のサーバーは、TUN デバイス（`--device /dev/net/tun`）がある場合にのみセッションにこの経路を与えます。ない場合、セッションはプロキシ経由の HTTP と HTTPS にしか届きません。
+エンジンに `/dev/net/tun` が見えているとき（フォアグラウンドバイナリ、Alpine OpenRC、または `--device /dev/net/tun` を付けたコンテナ）、
+SSH 経由の Git、組織ネットワーク上のデータベース、任意の TCP や UDP など、あらゆるプロトコルが外へ出られます。サーバー自身のループバック（その API、ローカルのデータベース）にはセッションから届かず、サーバー側からセッションへ転送されるものもありません。 <!-- release -->`1.0.0`<!-- /release -->
+のパッケージ版 systemd インストール（`.deb`、`.rpm`、Arch、Olivares AI Server で `olivares.service` が `PrivateDevices=true` を設定している環境）を含む `/dev/net/tun` がない環境では、ネイティブセッションとフォルダーターミナルはセッションプロキシ経由の HTTP と HTTPS にのみ到達します。
 
 ## 誰がサーバーに到達するか
 

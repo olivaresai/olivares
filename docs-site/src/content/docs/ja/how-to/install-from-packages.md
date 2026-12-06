@@ -22,10 +22,10 @@ Alpine のコンテナユーザーランドと macOS 14 でサービスと docto
 ネイティブのパッケージマネージャーによるインストールを保証しない。このガイドのように
 `apt`、`dnf`、`zypper`、`pacman`、`apk` でパッケージファイルをインストールすることは、その対象外である。
 
-**パッケージリポジトリ。** `packages.olivares.ai` は Olivares AI リリースの apt と dnf の
-リポジトリで、ホストへの追加方法は第 6 節にある。
-リポジトリがまだ <!-- release -->`1.0.0`<!-- /release --> をホストに提供していない場合は、
-以下の検証済みリリース成果物からインストールする。
+**パッケージリポジトリ。** 署名付きの APT（`deb822`）、DNF（`rpm-md`）、および APK
+パッケージリポジトリが `https://packages.olivares.ai` で稼働中（OpenPGP フィンガープリント
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`、APK 鍵 `olivares-packages-apk.rsa.pub`）で、
+ホストへの追加方法は第 6 節にある。以下の検証済み GitHub Release 成果物も引き続き直接取得できる。
 :::
 
 これは、エンジンをコンテナではなくサービスとして動かしたい通常の Linux ホスト向けの経路である。
@@ -329,13 +329,16 @@ systemd ユニットでは `sudo systemctl reload olivares` である。フォ�
 
 ## 6. アップグレード
 
-### パッケージリポジトリから（apt と dnf）
+### パッケージリポジトリから（apt、dnf、apk）
 
-リポジトリを追加したホストは、OS 自身の更新と一緒に Olivares AI の各リリースを受け取る。`apt` は
-すべてのパッケージのハッシュを含む署名付きリポジトリメタデータを検証し、`dnf` はそのメタデータと
-各パッケージの署名を検証する。リポジトリは apt 向けに `amd64` と `arm64`、dnf 向けに `x86_64` と
-`aarch64` を提供する。apt ではダウンロードするファイルがリポジトリを指定し署名鍵も含む。dnf では先に
-鍵を保存してから、それを参照するファイルをダウンロードする。
+署名付きの APT（`deb822`）、DNF（`rpm-md`）、および APK リポジトリが `https://packages.olivares.ai`
+で稼働している。リポジトリを追加したホストは、OS 自身の更新と一緒に Olivares AI の各リリースを
+受け取る。`apt` はすべてのパッケージのハッシュを含む署名付きリポジトリメタデータを検証し、`dnf`
+はそのメタデータと各パッケージの署名を検証し、`apk` は RSA 署名付き `APKINDEX.tar.gz` を検証する。
+リポジトリは apt 向けに `amd64` と `arm64`、dnf と apk 向けに `x86_64` と `aarch64` を提供する。
+apt ではダウンロードする `.sources` ファイルがリポジトリを指定し OpenPGP 署名鍵も含む。dnf
+では先に OpenPGP 鍵を保存してから、それを参照する `.repo` ファイルをダウンロードする。Alpine apk
+では `olivares-packages-apk.rsa.pub` を保存し、`stable/apk` リポジトリ URL を追加する。
 
 ```bash
 # Debian / Ubuntu（apt 2.4 以降）
@@ -348,15 +351,25 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**何を信頼するか。** 鍵はファイルと同じアドレスから取得するため、初回利用時にはホストが
-`packages.olivares.ai` を信頼することになる。下のフィンガープリントは、そのアドレスに依存しない唯一の
-確認手段である。インストール前に照合すること（`gpg` は 4 文字ずつの区切りで表示する）。
+**何を信頼するか。** 鍵はリポジトリファイルと同じアドレスから取得するため、初回利用時にはホストが
+`https://packages.olivares.ai` を信頼することになる。下の OpenPGP フィンガープリントと APK 鍵の
+SHA-256 は、そのアドレスに依存しない確認手段である。インストール前に照合すること（`gpg` は
+4 文字ずつの区切りで表示する）。
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 dnf では 2 つ目のコマンドが保存した鍵のフィンガープリントを表示し、初回インストールでその鍵を
@@ -366,7 +379,8 @@ dnf では 2 つ目のコマンドが保存した鍵のフィンガープリン�
 設定ファイルは保存済みの鍵ファイルを指しアドレスを含まないため、以降の `dnf upgrade`（`-y` の有無を
 問わず）や `dnf-automatic` がリポジトリに鍵を問い合わせることはなく、別の鍵で署名されたメタデータは
 拒否される。新しい鍵へ移行するときは、そのフィンガープリントを照合して自分でファイルを置き換える。
-その後は `sudo apt-get update && sudo apt-get install --only-upgrade olivares` と `sudo dnf upgrade`
+その後は `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade`、
+および `sudo apk upgrade olivares`
 で最新リリースへ更新でき、`dnf-automatic` ならスケジュール実行できる。`apt-get upgrade` ではなく上の
 apt コマンドを使うこと。リリースが依存関係（1.0 以降の git など）を追加した際、`apt-get upgrade` は
 パッケージを保留して古い版のままにするためである。`unattended-upgrades` は許可したオリジンだけを
