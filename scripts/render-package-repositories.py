@@ -287,17 +287,24 @@ def gzip_bytes(payload: bytes) -> bytes:
     return bytes(encoded)
 
 
-def tar_one(name: str, payload: bytes, epoch: int) -> bytes:
+def tar_one(name: str, payload: bytes, epoch: int, *, include_eof: bool = True) -> bytes:
+    info = tarfile.TarInfo(name)
+    info.size = len(payload)
+    info.mode = 0o644
+    info.uid = 0
+    info.gid = 0
+    info.uname = ""
+    info.gname = ""
+    info.mtime = epoch
+    if not include_eof:
+        # Match Alpine abuild-sign / abuild-tar --cut: the APKINDEX signature stream
+        # must carry only the ustar header and 512-byte-padded signature payload with
+        # no trailing NUL EOF blocks, which apk-tools 3 rejects as invalid format.
+        header = info.tobuf(tarfile.USTAR_FORMAT)
+        padding = (-len(payload)) % tarfile.BLOCKSIZE
+        return header + payload + (b"\0" * padding)
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        info = tarfile.TarInfo(name)
-        info.size = len(payload)
-        info.mode = 0o644
-        info.uid = 0
-        info.gid = 0
-        info.uname = ""
-        info.gname = ""
-        info.mtime = epoch
         archive.addfile(info, io.BytesIO(payload))
     return stream.getvalue()
 
@@ -569,6 +576,8 @@ def apk_index_entry(package: Package, epoch: int) -> str:
     if package.maintainer:
         fields.append(f"m:{package.maintainer}")
     fields.append(f"t:{package.build_time or epoch}")
+    if package.depends:
+        fields.append("D:" + " ".join(sorted(set(package.depends))))
     if package.provides:
         fields.append("p:" + " ".join(sorted(package.provides)))
     return "\n".join(fields) + "\n\n"
@@ -586,7 +595,14 @@ def render_apk(root: Path, channel: str, packages: list[Package], signer: Signer
         signature_path = scratch / f"APKINDEX-{package.arch}.signature"
         write_bytes(unsigned_path, unsigned, epoch)
         signer.apk_signature(unsigned_path, signature_path)
-        signature_tar = gzip_bytes(tar_one(f".SIGN.RSA256.{signer.apk_public_name}", signature_path.read_bytes(), epoch))
+        signature_tar = gzip_bytes(
+            tar_one(
+                f".SIGN.RSA256.{signer.apk_public_name}",
+                signature_path.read_bytes(),
+                epoch,
+                include_eof=False,
+            )
+        )
         write_bytes(arch_root / "APKINDEX.tar.gz", signature_tar + unsigned, epoch)
         records.append(
             {

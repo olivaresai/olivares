@@ -560,12 +560,31 @@ def verify_apk(
         if len(members) != 2:
             fail(f"signed APKINDEX must contain signature and index gzip streams for {package.arch}")
         try:
-            with tarfile.open(fileobj=io.BytesIO(members[0][1]), mode="r:") as archive:
+            sig_stream = members[0][1]
+            with tarfile.open(fileobj=io.BytesIO(sig_stream), mode="r:") as archive:
                 signatures = archive.getmembers()
                 expected_name = f".SIGN.RSA256.{apk_key_name}"
                 if len(signatures) != 1 or signatures[0].name != expected_name:
                     fail(f"APKINDEX signature member identity differs for {package.arch}")
-                extracted = archive.extractfile(signatures[0])
+                sig_member = signatures[0]
+                if not sig_member.isfile():
+                    fail(f"APKINDEX signature member is not a regular file for {package.arch}")
+                expected_sig_len = sig_member.offset_data + (
+                    (sig_member.size + tarfile.BLOCKSIZE - 1) // tarfile.BLOCKSIZE
+                ) * tarfile.BLOCKSIZE
+                if (
+                    sig_member.offset != 0
+                    or sig_member.offset_data != tarfile.BLOCKSIZE
+                    or len(sig_stream) != expected_sig_len
+                ):
+                    fail(
+                        f"APKINDEX signature tar stream has trailing EOF blocks or unexpected framing for "
+                        f"{package.arch}: got {len(sig_stream)} bytes, expected {expected_sig_len}"
+                    )
+                pad_start = sig_member.offset_data + sig_member.size
+                if sig_stream[pad_start:expected_sig_len] != b"\0" * (expected_sig_len - pad_start):
+                    fail(f"APKINDEX signature tar stream has non-zero block padding for {package.arch}")
+                extracted = archive.extractfile(sig_member)
                 if extracted is None:
                     fail(f"APKINDEX signature member is unreadable for {package.arch}")
                 signature_bytes = extracted.read()
@@ -613,6 +632,12 @@ def verify_apk(
             or entry.get("S") != str(package.size)
         ):
             fail(f"APKINDEX identity/control hash/size differs for {asset_name}")
+        expected_depends = " ".join(sorted(set(package.depends)))
+        if entry.get("D", "") != expected_depends:
+            fail(
+                f"APKINDEX dependencies differ for {asset_name}: "
+                f"got {entry.get('D', '')!r}, expected {expected_depends!r}"
+            )
         repo_file = safe_repo_file(root, str(record["repo_path"]), "APK package")
         files.add(repo_file.relative_to(root).as_posix())
         if digest_file(repo_file) != package.sha256:

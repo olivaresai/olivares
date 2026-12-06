@@ -144,7 +144,12 @@ assert workflow.index("--mode promote --apply") < workflow.index("clean rpm clie
 assert "pkg_gpgcheck=1" in dnf_template and "repo_gpgcheck=1" in dnf_template
 # DNF 4 (AlmaLinux 10, RHEL 10) checks package signatures only through gpgcheck.
 assert re.findall(r"(?m)^\s*gpgcheck=(.*)$", dnf_template) == ["1"]
-for token in ("REVIEWED_BASEURL", "render_repo_file", "repo_file_is_closed", "--evidence-file", "--staging-id"):
+for token in (
+    "REVIEWED_BASEURL", "render_repo_file", "repo_file_is_closed", "--evidence-file", "--staging-id",
+    "makecache --setopt=olivares.skip_if_unavailable=False",
+    "--from-repo=olivares", "--installed-from-repo=olivares",
+    "--setopt=install_weak_deps=False", "/etc/dnf/libdnf5.conf.d/99-olivares-gpgcheck.conf",
+):
     assert token in dnf_client, token
 for token in ("publish_rpm()", "check_tool_identity \"$image_id\"", "--init --rm --network none --security-opt no-new-privileges",
               "cleanup_publish_work"):
@@ -221,6 +226,10 @@ for token in (
     "--repository-url", "https://packages[.]olivares[.]ai",
     "--evidence-file", "--staging-id", "curl --fail", "repo_gpgcheck=1",
     "checked by dnf-repository-client.sh, not this gpgcheck=0 client",
+    "/etc/apt/sources.list.d/olivares.list",
+    'Dir::Etc::sourcelist=$olivares_list', "Dir::Etc::sourceparts=-",
+    "--print-uris", "--no-install-recommends",
+    "--repositories-file", 'olivares@olivares=$version',
 ):
     assert token in client, token
 for token in ("require_s3_rpm", "unsigned rpm render, not S3's signed tree", "olivares.ai/rpm-delivery/v1"):

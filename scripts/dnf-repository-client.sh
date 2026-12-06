@@ -291,12 +291,20 @@ run_inside() {
 		export OLIVARES_DNF_REPO_TEMPLATE=/opt/olivares-template/dnf-repo.template
 	fi
 	local drop
-	for drop in /etc/yum.repos.d /etc/distro.repos.d /usr/share/dnf5/repos.d; do
-		[[ -d "$drop" ]] || continue
-		find "$drop" -maxdepth 1 -type f -name '*.repo' -delete
-	done
-	mkdir -p /etc/dnf /etc/yum.repos.d
-	printf '%s\n' '[main]' 'reposdir=/etc/yum.repos.d' 'gpgcheck_policy=legacy' >/etc/dnf/dnf.conf
+	if [[ -n "$repo" ]]; then
+		for drop in /etc/yum.repos.d /etc/distro.repos.d /usr/share/dnf5/repos.d; do
+			[[ -d "$drop" ]] || continue
+			find "$drop" -maxdepth 1 -type f -name '*.repo' -delete
+		done
+		mkdir -p /etc/dnf /etc/yum.repos.d
+		printf '%s\n' '[main]' 'reposdir=/etc/yum.repos.d' 'gpgcheck_policy=legacy' >/etc/dnf/dnf.conf
+	else
+		# Online verification keeps Fedora's base repositories intact so runtime
+		# dependencies resolve while olivares is verified and selected exclusively
+		# from the signed olivares repository.
+		mkdir -p /etc/dnf/libdnf5.conf.d /etc/yum.repos.d
+		printf '%s\n' '[main]' 'gpgcheck_policy=legacy' >/etc/dnf/libdnf5.conf.d/99-olivares-gpgcheck.conf
+	fi
 	local repo_path rc outcome
 	repo_path=/etc/yum.repos.d/olivares.repo
 	render_repo_file olivares "Olivares AI" "$baseurl" "file://${gpgkey}" "$repo_path"
@@ -331,9 +339,31 @@ run_inside() {
 		install_spec="${package_name}-${version}"
 	fi
 	rpm -q --qf 'dnf-repository-client: client %{NEVRA}\n' dnf5 rpm || true
+	local olivares_match="" installed_from_olivares=""
 	set +e
-	dnf5 --refresh install -y --disablerepo='*' --enablerepo=olivares "$install_spec"
-	rc=$?
+	if [[ -n "$repo" ]]; then
+		dnf5 --refresh install -y --disablerepo='*' --enablerepo=olivares "$install_spec"
+		rc=$?
+	else
+		dnf5 -y --refresh makecache --setopt=olivares.skip_if_unavailable=False \
+			--disablerepo='*' --enablerepo=olivares
+		rc=$?
+		if [[ "$rc" -eq 0 ]]; then
+			olivares_match=$(dnf5 repoquery --setopt=olivares.skip_if_unavailable=False \
+				--disablerepo='*' --enablerepo=olivares --available "$install_spec")
+			rc=$?
+			if [[ "$rc" -eq 0 && -z "$olivares_match" ]]; then
+				printf 'dnf-repository-client: refused — %s is absent from olivares\n' "$install_spec" >&2
+				rc=1
+			fi
+		fi
+		if [[ "$rc" -eq 0 ]]; then
+			dnf5 --refresh install -y --setopt=install_weak_deps=False \
+				--setopt=olivares.skip_if_unavailable=False \
+				--enablerepo=olivares --from-repo=olivares "$install_spec"
+			rc=$?
+		fi
+	fi
 	set -e
 	if [[ "$rc" -eq 0 ]]; then
 		outcome=installed
@@ -343,6 +373,13 @@ run_inside() {
 		}
 		dnf5 repo info --json olivares >"$out_dir/repo-info.json"
 		rpm -q "$package_name" >/dev/null
+		if [[ -z "$repo" ]]; then
+			installed_from_olivares=$(dnf5 repoquery --installed --installed-from-repo=olivares "$package_name")
+			if [[ -z "$installed_from_olivares" ]]; then
+				printf 'dnf-repository-client: refused — installed %s did not come from olivares\n' "$package_name" >&2
+				exit 1
+			fi
+		fi
 		if [[ -n "$version" && "$(rpm -q --qf '%{VERSION}' "$package_name")" != "$version" ]]; then
 			printf 'dnf-repository-client: refused — installed %s is not version %s\n' "$package_name" "$version" >&2
 			exit 1
