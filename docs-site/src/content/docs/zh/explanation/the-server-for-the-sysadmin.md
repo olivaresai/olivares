@@ -95,10 +95,10 @@ olivares dr backup --data-dir /var/lib/olivares --out /srv/backups/after-rotatio
 Olivares AI Community 不写使用条目，最后一次使用只保留到服务器停止。
 在所有版本中，人员每次打开自己保管库中的条目，都是审计记录中的一条条目。
 
-授予的机密可在管理员添加的提供商上的会话中使用（Claude Code、Codex、Antigravity、Gemini CLI 或 OpenCode）。
-它也可在 Claude Code、Codex、Gemini CLI 或 Cursor CLI 自身登录的会话中使用，以及在 OpenCode 自身登录的会话中使用；OpenCode 自身登录的会话只在使用 OpenCode Zen、OpenCode Go 或 ChatGPT 登录的模型时启动。
-使用其他任何模型，或启动和账户的 OpenCode 配置中都没有模型时，启动会被拒绝并给出原因。
-Claude Code 的 Remote Control 会话、Antigravity 自身登录上的会话、Grok Build 会话、ACP Registry 智能体（Muse Code、Qwen Code、Mistral Vibe、Kimi Code、GLM Agent 或 GitHub Copilot）的会话以及另一节点上的会话启动时不带该机密，并用一句话说明。
+授予的机密可用于本服务器上的每个原生会话（每个原生会话都在每会话代理之后运行）以及声明了策略的容器会话。
+OpenCode 自身登录的会话只在使用 OpenCode Zen、OpenCode Go 或 ChatGPT 登录的模型时启动；
+使用其他任何模型，或启动和 OpenCode 配置中都没有模型时，启动会被拒绝并给出原因。
+未绑定的容器会话以及在另一节点上运行的会话启动时不带授予的机密，会话会用一句话说明。
 
 在 SQLite 上，请对已停止的服务器运行 `olivares secrets`。服务器运行时，控制台和 API 可正常使用。
 
@@ -106,7 +106,7 @@ Claude Code 的 Remote Control 会话、Antigravity 自身登录上的会话、G
 
 密钥留在服务器内。使用“提供商”中某个密钥的会话，会在其工具读取密钥的变量中收到一个自己的令牌，为这次启动生成。服务器的会话代理持有该密钥，并且只在提供商自己的地址上，
 用密钥替换令牌。从会话中复制出去的令牌得不到提供商的应答。另一个会话的代理会拒绝它，会话结束后没有任何代理再持有它。这适用于使用 Anthropic 密钥的 Claude Code、
-使用 OpenAI 或兼容 OpenAI 密钥的 Codex、使用 Gemini 密钥的 Antigravity 和 Gemini CLI，以及使用 Anthropic、OpenAI、xAI 或兼容 OpenAI 密钥的 OpenCode。
+使用 OpenAI 或兼容 OpenAI 密钥的 Codex、使用 Gemini 密钥的 Antigravity（以及旧版 `gemini-cli` 驱动）、使用 Anthropic、OpenAI、xAI 或兼容 OpenAI 密钥的 OpenCode、使用 OpenAI 或兼容 OpenAI 密钥的 Qwen Code、使用兼容 OpenAI 密钥的 Mistral Vibe，以及使用 Anthropic 或兼容 OpenAI 密钥的 Kimi Code 或 GLM Agent。
 对于任何其他工具或密钥种类，会话会被拒绝并给出原因。它从不回退到环境中的密钥。在服务器上与所有人共享的提供商属于 Olivares AI Engineer。
 把提供商和工具分配给个人、组或部门属于 Olivares AI Business。
 
@@ -124,7 +124,7 @@ Claude Code 的 Remote Control 会话、Antigravity 自身登录上的会话、G
 
 本服务器及其会话能访问哪些地址，由你所在组织的路由器、防火墙、DNS 和 Linux 决定；Olivares AI 只让会话远离一个地方：服务器本身。会话的工具和终端能访问你所在组织的网络和互联网，但绝不能访问服务器自身的回环地址或其自身地址、它所运行的容器网络（Compose 或网桥网络），以及云元数据服务和任何其他链路本地地址。拒绝时会说明是其中哪一种。组织的提供商密钥绝不会进入会话：会话持有自己的令牌，只有服务器会在提供商自己的地址上把它换成密钥。各工具会调用哪些地址，可在 [Network destinations per tool](/reference/network-destinations/)（英文）中查到，供配置防火墙使用。
 
-会话保有自己的网络，由 pasta（软件包 `passt`）路由到服务器的网络；未安装 pasta 或 pasta 无法加入会话时（Debian 12 中较旧的 pasta）由 slirp4netns 完成，软件包要求两者之一。任何协议都能出去：经 SSH 的 Git、你网络中的数据库、任意 TCP 或 UDP。服务器自身的回环地址（它的 API、本地数据库）不在会话可达范围内，服务器上的任何内容也不会转发进会话。运行在容器中的服务器，只有在提供 TUN 设备（`--device /dev/net/tun`）时才为其会话提供这条路由；没有它，会话只能通过其代理访问 HTTP 和 HTTPS。
+会话保有自己的网络，由 pasta（软件包 `passt`）路由到服务器的网络；未安装 pasta 或 pasta 无法加入会话时（Debian 12 中较旧的 pasta）由 slirp4netns 完成，软件包要求两者之一。当引擎可见 `/dev/net/tun` 时（前台二进制、Alpine OpenRC 或带有 `--device /dev/net/tun` 的容器），任何协议都能出去：经 SSH 的 Git、你网络中的数据库、任意 TCP 或 UDP。服务器自身的回环地址（它的 API、本地数据库）不在会话可达范围内，服务器上的任何内容也不会转发进会话。没有 `/dev/net/tun` 时（包括 `.deb`、`.rpm`、Arch 和 Olivares AI Server 的 <!-- release -->`1.0.0`<!-- /release --> 打包 systemd 安装，其中 `olivares.service` 设置了 `PrivateDevices=true`），原生会话和文件夹终端仅通过会话代理访问 HTTP 和 HTTPS。
 
 ## 谁能访问服务器
 

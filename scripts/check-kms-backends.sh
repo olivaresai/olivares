@@ -141,9 +141,9 @@ if missing:
 # through argv, already guarded. Keep the two apart: merging them is what let this gate
 # call three curated-out documents "public".
 PUBLISHED = [
-    "README.md", "README.de.md", "README.es.md", "README.fr.md",
-    "README.ja.md", "README.ru.md", "README.zh.md",
-    "README.uk.md", "README.ko.md", "README.pt.md",
+    "README.md", "docs/i18n/README.de.md", "docs/i18n/README.es.md", "docs/i18n/README.fr.md",
+    "docs/i18n/README.ja.md", "docs/i18n/README.ru.md", "docs/i18n/README.zh.md",
+    "docs/i18n/README.uk.md", "docs/i18n/README.ko.md", "docs/i18n/README.pt.md",
     "docs/trust/feature-matrix.md",
     "docs/trust/one-pager.md",
 ]

@@ -1,20 +1,27 @@
 {
   "$comment": "SPDX-FileCopyrightText: 2026 Olivares AI; SPDX-License-Identifier: AGPL-3.0-only",
   "schema": "olivares.ai/install-endpoints/v1",
-  "status": "not-live",
-  "source": "scripts/install-bootstrap.sh",
+  "status": "live",
+  "origin": "https://olivares.ai",
+  "package_repository": {
+    "origin": "https://packages.olivares.ai",
+    "openpgp_key_url": "https://packages.olivares.ai/olivares-packages.asc",
+    "openpgp_fingerprint": "AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8",
+    "rpm_repo_url": "https://packages.olivares.ai/olivares.repo",
+    "apt_sources_url": "https://packages.olivares.ai/olivares.sources"
+  },
   "routes": [
     {
-      "path": "/install.sh",
+      "path": "/olivares/install.sh",
+      "source": "scripts/install.sh",
       "behavior": "serve-source",
       "content_type": "text/x-shellscript; charset=utf-8"
     },
     {
-      "path": "/get",
-      "behavior": "redirect",
-      "location": "/install.sh",
-      "status_code": 307
+      "path": "/olivares/install.ps1",
+      "source": "scripts/install.ps1",
+      "behavior": "serve-source",
+      "content_type": "text/plain; charset=utf-8"
     }
-  ],
-  "operator_act": "Delegate the public routes only after their versioned release asset exists."
+  ]
 }

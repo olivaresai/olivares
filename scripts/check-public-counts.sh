@@ -1511,9 +1511,9 @@ print(f"derived: modules={MODULES} integrations={INTEGRATIONS} ({CONN_DIRS} dirs
       f"catalogs={CATALOGS} enforcement={ENFORCEMENT} kinds={KINDS}")
 
 # ═══ surface 1: README family (10 languages, hardcoded digits, identical structure) ══════
-README_FAMILY = ["README.md", "README.es.md", "README.de.md", "README.fr.md",
-                 "README.ja.md", "README.ru.md", "README.zh.md",
-                 "README.uk.md", "README.ko.md", "README.pt.md"]
+README_FAMILY = ["README.md", "docs/i18n/README.es.md", "docs/i18n/README.de.md", "docs/i18n/README.fr.md",
+                 "docs/i18n/README.ja.md", "docs/i18n/README.ru.md", "docs/i18n/README.zh.md",
+                 "docs/i18n/README.uk.md", "docs/i18n/README.ko.md", "docs/i18n/README.pt.md"]
 # The spelled enforcement claim, per locale, REQUIRED — and keyed by the MEASURED count,
 # not hardcoded to four. This table used to be seven literals saying "four", which meant
 # the seven front pages spell the number as a WORD, check_units only matches (\d+), and so
@@ -1541,17 +1541,17 @@ ENFORCEMENT_PHRASE = {
         2: [r"two deny-closed enforcement points"],
     },
     # language-data-begin: the Spanish and French wording the enforcement claim must have
-    "README.es.md": {
+    "docs/i18n/README.es.md": {
         4: [r"cuatro puntos de aplicación deny-closed"],
         3: [r"tres puntos de aplicación deny-closed"],
         2: [r"dos puntos de aplicación deny-closed"],
     },
-    "README.de.md": {
+    "docs/i18n/README.de.md": {
         4: [r"vier deny-closed Enforcement Points"],
         3: [r"drei deny-closed Enforcement Points"],
         2: [r"zwei deny-closed Enforcement Points"],
     },
-    "README.fr.md": {
+    "docs/i18n/README.fr.md": {
         4: [r"quatre points d'application fermés par défaut \(deny-closed\)",
             r"quatre points d'application deny-closed"],
         3: [r"trois points d'application fermés par défaut \(deny-closed\)",
@@ -1560,12 +1560,12 @@ ENFORCEMENT_PHRASE = {
             r"deux points d'application deny-closed"],
     },
     # language-data-end
-    "README.ja.md": {
+    "docs/i18n/README.ja.md": {
         4: [r"4\s*つの\s*deny-closed\s*エンフォースメントポイント"],
         3: [r"3\s*つの\s*deny-closed\s*エンフォースメントポイント"],
         2: [r"2\s*つの\s*deny-closed\s*エンフォースメントポイント"],
     },
-    "README.ru.md": {
+    "docs/i18n/README.ru.md": {
         4: [r"четыре закрытые по умолчанию \(deny-closed\) точки принуждения",
             r"четыре deny-closed точки принуждения"],
         3: [r"три закрытые по умолчанию \(deny-closed\) точки принуждения",
@@ -1573,22 +1573,22 @@ ENFORCEMENT_PHRASE = {
         2: [r"две закрытые по умолчанию \(deny-closed\) точки принуждения",
             r"две deny-closed точки принуждения"],
     },
-    "README.zh.md": {
+    "docs/i18n/README.zh.md": {
         4: [r"四个\s*deny-closed\s*执行点"],
         3: [r"三个\s*deny-closed\s*执行点"],
         2: [r"两个\s*deny-closed\s*执行点"],
     },
-    "README.uk.md": {
+    "docs/i18n/README.uk.md": {
         4: [r"чотири deny-closed точки застосування"],
         3: [r"три deny-closed точки застосування"],
         2: [r"дві deny-closed точки застосування"],
     },
-    "README.ko.md": {
+    "docs/i18n/README.ko.md": {
         4: [r"4\s*개의\s*deny-closed\s*시행\s*지점"],
         3: [r"3\s*개의\s*deny-closed\s*시행\s*지점"],
         2: [r"2\s*개의\s*deny-closed\s*시행\s*지점"],
     },
-    "README.pt.md": {
+    "docs/i18n/README.pt.md": {
         4: [r"quatro pontos de aplicação deny-closed"],
         3: [r"três pontos de aplicação deny-closed"],
         2: [r"dois pontos de aplicação deny-closed"],

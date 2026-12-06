@@ -23,10 +23,11 @@ shell-установщиком (`install.sh`) и выполняет его пр�
 установка файла пакета через `apt`, `dnf`, `zypper`, `pacman` или `apk`, как в этом руководстве, в неё
 не входит.
 
-**Репозиторий пакетов.** `packages.olivares.ai` — репозиторий apt и dnf для выпусков
-Olivares AI; раздел 6 показывает, как добавить его на узел.
-Если репозиторий ещё не предлагает вашему узлу <!-- release -->`1.0.0`<!-- /release -->,
-устанавливайте из проверенных артефактов выпуска ниже.
+**Репозиторий пакетов.** Подписанные репозитории пакетов APT (`deb822`), DNF (`rpm-md`) и APK
+работают на `https://packages.olivares.ai` (отпечаток OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`; ключ APK `olivares-packages-apk.rsa.pub`); раздел 6
+показывает, как добавить репозиторий на узел. Проверенные артефакты выпуска на GitHub ниже
+остаются доступными как прямой резервный вариант.
 :::
 
 Это путь для обычного Linux-узла, где движок должен работать как служба, а не в
@@ -353,14 +354,17 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 
 ## 6. Обновление
 
-### Из репозитория пакетов (apt и dnf)
+### Из репозитория пакетов (apt, dnf и apk)
 
-Хост с подключённым репозиторием получает каждый релиз Olivares AI вместе со штатными
-обновлениями операционной системы. `apt` проверяет подписанные метаданные репозитория,
-содержащие хеш каждого пакета; `dnf` проверяет эти метаданные и подпись каждого пакета. В
-репозитории публикуются `amd64` и `arm64` для apt и `x86_64` и `aarch64` для dnf. Для apt
-скачиваемый файл описывает репозиторий и сразу содержит ключ подписи. Для dnf сначала сохраняют
-ключ, а затем скачивают файл репозитория, который на него ссылается.
+Подписанные репозитории APT (`deb822`), DNF (`rpm-md`) и APK работают по адресу
+`https://packages.olivares.ai`. Хост с подключённым репозиторием получает каждый релиз Olivares AI
+вместе со штатными обновлениями операционной системы. `apt` проверяет подписанные метаданные
+репозитория, содержащие хеш каждого пакета; `dnf` проверяет эти метаданные и подпись каждого
+пакета; `apk` проверяет подписанный ключом RSA индекс `APKINDEX.tar.gz`. В репозитории публикуются
+`amd64` и `arm64` для apt и `x86_64` и `aarch64` для dnf и apk. Для apt скачиваемый файл `.sources`
+описывает репозиторий и сразу содержит ключ OpenPGP. Для dnf сначала сохраняют ключ OpenPGP, а затем
+скачивают файл `.repo`, который на него ссылается. Для Alpine apk сохраняют
+`olivares-packages-apk.rsa.pub` и добавляют URL `stable/apk`.
 
 ```bash
 # Debian / Ubuntu (apt 2.4 или новее)
@@ -373,16 +377,25 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**Чему вы доверяете.** Ключ загружается с того же адреса, что и файл репозитория, поэтому при
-первом обращении хост доверяет `packages.olivares.ai`. Приведённый ниже отпечаток — единственная
-проверка, не зависящая от этого адреса. Сверьте его перед установкой; `gpg` печатает его
-группами по четыре символа.
+**Чему вы доверяете.** Ключи загружаются с того же адреса, что и файлы репозитория, поэтому при
+первом обращении хост доверяет `https://packages.olivares.ai`. Приведённые ниже отпечаток OpenPGP
+и SHA-256 ключа APK — проверки, не зависящие от этого адреса. Сверьте их перед установкой; `gpg`
+печатает отпечаток OpenPGP группами по четыре символа.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 В dnf вторая команда выводит отпечаток сохранённого ключа, а `dnf` показывает его повторно при
@@ -393,7 +406,8 @@ curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-pack
 адрес, поэтому последующие `dnf upgrade` (с `-y` или без) и `dnf-automatic` никогда не
 запрашивают ключ у репозитория: метаданные, подписанные другим ключом, отклоняются. Чтобы
 перейти на новый ключ, сверьте его отпечаток и замените файл вручную. После этого
-`sudo apt-get update && sudo apt-get install --only-upgrade olivares` и `sudo dnf upgrade`
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` и
+`sudo apk upgrade olivares`
 обновляют хост до последнего релиза, а `dnf-automatic` делает это по расписанию. Используйте
 именно эту команду apt, а не `apt-get upgrade`: когда релиз добавляет новую зависимость (git,
 начиная с 1.0), `apt-get upgrade` удерживает пакет, и хост остаётся на старой версии.

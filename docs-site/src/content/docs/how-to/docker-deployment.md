@@ -143,7 +143,7 @@ The block verifies the digest you just pulled with cosign and stops if the check
 | `-v olivares-data:/var/lib/olivares` | persist the data directory (see [§5](#5-operating-notes)) |
 | `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name, the one the packages print. If people reach the server by another name, put that name there, with the port the first `-p` publishes. |
 | `-p 8443:8443` | publish HTTPS (REST + web UI) on **every host interface** |
-| `-p 8444:8444` | publish gRPC (ingest / ControlPlane API) on every host interface |
+| `-p 8444:8444` | publish gRPC (ingest and gRPC API) on every host interface |
 
 Read the one-time setup token from the logs and create the first administrator:
 

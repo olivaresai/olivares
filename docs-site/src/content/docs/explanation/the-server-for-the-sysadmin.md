@@ -139,17 +139,13 @@ the answer of `GET /v1/console/secrets`. Olivares AI Community writes no use
 entry and keeps the last use only until the server stops. In every edition, each
 opening of a person's own vault item is one entry of the audit record.
 
-A granted secret is available in a session on a provider your administrators
-added, with Claude Code, Codex, Antigravity, Gemini CLI or OpenCode. It is also
-available in a session on the own sign-in of Claude Code, Codex, Gemini CLI or
-Cursor CLI, and in a session on OpenCode's own sign-in, which starts only with a
-model from OpenCode Zen, OpenCode Go or a ChatGPT login: with any other model, or
-with none named in the launch or in the account's OpenCode configuration, the
-launch is refused with the reason. A Claude Code Remote Control session, a session
-on Antigravity's own sign-in, a Grok Build session, a session of an ACP Registry
-agent (Muse Code, Qwen Code, Mistral Vibe, Kimi Code, GLM Agent or GitHub Copilot)
-and a session on another node start without the secret, and the session says so in
-one sentence.
+A granted secret is available in every native session on this server (every native
+session runs behind the per-session proxy) and in declared-policy container sessions.
+OpenCode on its own sign-in starts only with a model from OpenCode Zen, OpenCode Go
+or a ChatGPT login; with any other model, or with none named in the launch or in
+OpenCode's configuration, the launch is refused with the reason. Unbound container
+sessions and sessions running on another node start without granted secrets, and the
+session says so in one sentence.
 
 On SQLite, run `olivares secrets` against a stopped server. The console and the
 API work while the server runs.
@@ -162,8 +158,10 @@ server's session proxy holds the key and puts it in place of the token, on the
 provider's own address only. A token copied out of the session gets no answer
 from the provider. Another session's proxy refuses it, and no proxy holds it
 after the session ends. This works for Claude Code on an Anthropic key, Codex on
-an OpenAI or OpenAI-compatible key, Antigravity and Gemini CLI on a Gemini key, and OpenCode on
-an Anthropic, OpenAI, xAI or OpenAI-compatible key. For any other tool or kind of
+an OpenAI or OpenAI-compatible key, Antigravity (and the legacy `gemini-cli` driver) on a
+Gemini key, OpenCode on an Anthropic, OpenAI, xAI or OpenAI-compatible key, Qwen Code on an
+OpenAI or OpenAI-compatible key, Mistral Vibe on an OpenAI-compatible key, and Kimi Code or
+GLM Agent on an Anthropic or OpenAI-compatible key. For any other tool or kind of
 key, the session is refused with the reason. It never falls back to a key in the
 environment. A provider shared with everyone on the server is Olivares AI
 Engineer. Assigning providers and tools to people, groups or departments is
@@ -199,12 +197,14 @@ firewall, is listed in [Network destinations per tool](/reference/network-destin
 A session keeps a network of its own, routed to the server's network by pasta
 (package `passt`), or by slirp4netns where pasta is missing or cannot join a
 session (the older pasta of Debian 12); the packages
-require one of them. Every protocol goes out: Git over SSH, a database on your
-network, any TCP or UDP. The server's own loopback (its API, a local database) is
-out of a session's reach, and nothing on the server is forwarded into a session.
-A server in a container gives its sessions this route only with the TUN device
-(`--device /dev/net/tun`); without it a session reaches HTTP and HTTPS through its
-proxy only.
+require one of them. When `/dev/net/tun` is visible to the engine (a foreground
+binary, Alpine OpenRC, or a container run with `--device /dev/net/tun`), every
+protocol goes out: Git over SSH, a database on your network, any TCP or UDP. The
+server's own loopback (its API, a local database) is out of a session's reach, and
+nothing on the server is forwarded into a session. Without `/dev/net/tun` (including
+on <!-- release -->`1.0.0`<!-- /release --> packaged systemd installs (`.deb`, `.rpm`, Arch and Olivares AI Server),
+where `olivares.service` sets `PrivateDevices=true`), native sessions and folder
+terminals reach HTTP and HTTPS through the session proxy only.
 
 ## Who reaches the server
 
@@ -244,7 +244,7 @@ last active owner.
 The removal is one act. In one transaction the server deletes the person's
 membership and their rows in the organization's groups, takes them out of the
 targets of the organization's MCP servers that name them (MCP servers are Olivares
-AI Olivares AI Engineer), and revokes the tokens and sign-in sessions that were scoped to the organization. Their token is refused
+AI Engineer), and revokes the tokens and sign-in sessions that were scoped to the organization. Their token is refused
 from then on. The account itself and the person's other organizations are not
 changed. In Olivares AI Business, a directory that deprovisions or deactivates the person
 runs the same act with no administrator.

@@ -148,18 +148,13 @@ Olivares AI Community n’écrit aucune entrée d’usage et ne garde le dernier
 que jusqu’à l’arrêt du serveur. Dans toutes les éditions, chaque ouverture d’un
 élément du coffre personnel d’une personne est une entrée du registre d’audit.
 
-Un secret accordé est disponible dans une session sur un fournisseur que vos
-administrateurs ont ajouté, avec Claude Code, Codex, Antigravity, Gemini CLI ou
-OpenCode. Il est aussi disponible dans une session sur la connexion propre de
-Claude Code, de Codex, de Gemini CLI ou de Cursor CLI, et dans une session sur la
-connexion propre d’OpenCode, qui ne démarre qu’avec un modèle d’OpenCode Zen,
-d’OpenCode Go ou d’une connexion ChatGPT : avec tout autre modèle, ou sans modèle
-dans le lancement ni dans la configuration OpenCode du compte, le lancement est
-refusé avec le motif. Une session Remote Control de Claude Code, une session sur la
-connexion propre d’Antigravity, une session Grok Build, une session d’un agent de
-l’ACP Registry (Muse Code, Qwen Code, Mistral Vibe, Kimi Code, GLM Agent ou GitHub
-Copilot) et une session sur un autre nœud démarrent sans le secret, et la session le
-dit en une phrase.
+Un secret accordé est disponible dans toute session native sur ce serveur (chaque session
+native s’exécute derrière le proxy par session) et dans les sessions en conteneur à
+politique déclarée. OpenCode sur sa propre connexion ne démarre qu’avec un modèle
+d’OpenCode Zen, d’OpenCode Go ou d’une connexion ChatGPT ; avec tout autre modèle, ou sans
+modèle dans le lancement ni dans la configuration OpenCode, le lancement est refusé avec le
+motif. Les sessions en conteneur non liées et les sessions exécutées sur un autre nœud
+démarrent sans secrets accordés, et la session le dit en une phrase.
 
 Sur SQLite, exécutez `olivares secrets` contre un serveur arrêté. La console et
 l’API fonctionnent pendant que le serveur tourne.
@@ -172,9 +167,11 @@ la clé. Le proxy de session du serveur détient la clé et la met à la place d
 uniquement à l’adresse propre du fournisseur. Un jeton copié hors de la session ne
 reçoit aucune réponse du fournisseur. Le proxy d’une autre session le refuse, et
 aucun proxy ne le détient après la fin de la session. Cela fonctionne pour Claude
-Code avec une clé Anthropic, Codex avec une clé OpenAI ou compatible OpenAI, Antigravity et Gemini
-CLI avec une clé Gemini, et OpenCode avec une clé Anthropic, OpenAI, xAI ou
-compatible OpenAI. Pour tout autre outil ou type de clé, la session est refusée avec
+Code avec une clé Anthropic, Codex avec une clé OpenAI ou compatible OpenAI, Antigravity
+(et le pilote hérité `gemini-cli`) avec une clé Gemini, OpenCode avec une clé Anthropic,
+OpenAI, xAI ou compatible OpenAI, Qwen Code avec une clé OpenAI ou compatible OpenAI,
+Mistral Vibe avec une clé compatible OpenAI, et Kimi Code ou GLM Agent avec une clé
+Anthropic ou compatible OpenAI. Pour tout autre outil ou type de clé, la session est refusée avec
 la raison. Elle ne se rabat jamais sur une clé de l’environnement. Un fournisseur
 partagé avec tout le monde sur le serveur relève d’Olivares AI Engineer. Affecter
 des fournisseurs et des outils à des personnes, des groupes ou des départements
@@ -213,12 +210,14 @@ lui-même. Ce que chaque outil appelle, pour votre pare-feu, figure dans
 Une session garde un réseau à elle, routé vers le réseau du serveur par pasta
 (paquet `passt`), ou par slirp4netns là où pasta manque ou ne peut pas rejoindre une session
 (le pasta plus ancien de Debian 12) ; les paquets
-exigent l’un des deux. Tout protocole sort : Git par SSH, une base de données de
-votre réseau, tout TCP ou UDP. La boucle locale du serveur lui-même (son API, une
-base de données locale) est hors de portée d’une session, et rien du serveur n’est
-redirigé vers une session. Un serveur dans un conteneur ne donne cette route à ses
-sessions qu’avec le périphérique TUN (`--device /dev/net/tun`) ; sans lui, une
-session n’atteint que HTTP et HTTPS par son proxy.
+exigent l’un des deux. Lorsque `/dev/net/tun` est visible par le moteur (binaire au premier
+plan, Alpine OpenRC ou conteneur avec `--device /dev/net/tun`), tout protocole sort : Git
+par SSH, une base de données de votre réseau, tout TCP ou UDP. La boucle locale du serveur
+lui-même (son API, une base de données locale) est hors de portée d’une session, et rien du
+serveur n’est redirigé vers une session. Sans `/dev/net/tun` (y compris sur les
+installations systemd empaquetées de <!-- release -->`1.0.0`<!-- /release --> en `.deb`, `.rpm`, Arch et Olivares AI Server,
+où `olivares.service` définit `PrivateDevices=true`), les sessions natives et les terminaux
+de dossier n’atteignent que HTTP et HTTPS par le proxy de session.
 
 ## Qui atteint le serveur
 

@@ -41,8 +41,8 @@ fixed=(
 	scripts/install.sh
 	"$WITNESS" docs/UPGRADE-AND-ROLLBACK.md
 	scripts/check-docs-honesty.sh scripts/check-docker-run-restart.awk modules/governance/risktier.go
-	README.md README.de.md README.es.md README.fr.md README.ja.md README.ru.md README.zh.md
-	README.uk.md README.ko.md README.pt.md
+	README.md docs/i18n/README.de.md docs/i18n/README.es.md docs/i18n/README.fr.md docs/i18n/README.ja.md docs/i18n/README.ru.md docs/i18n/README.zh.md
+	docs/i18n/README.uk.md docs/i18n/README.ko.md docs/i18n/README.pt.md
 	INSTALL.md SECURITY.md SUPPORT.md CHANGELOG.md
 	# check-docs-honesty.sh reads it with the install docs (its docker run lines carry the session profiles).
 	packaging/docker/dockerhub-overview.md
@@ -222,7 +222,7 @@ sed -i '$d' "$TREE/docs-site/src/content/docs/how-to/install-from-packages.md"
 # ── check-docs-honesty.sh: no pipe into a shell ──
 CC_GUIDE="$TREE/docs-site/src/content/docs/how-to/run-claude-code-with-olivares.md"
 CC_GUIDE_ZH="$TREE/docs-site/src/content/docs/zh/how-to/run-claude-code-with-olivares.md"
-cp "$CC_GUIDE" "$W/guide.good"; cp "$CC_GUIDE_ZH" "$W/guide-zh.good"; cp "$TREE/INSTALL.md" "$W/install.good"; cp "$TREE/README.fr.md" "$W/readme-fr.good"
+cp "$CC_GUIDE" "$W/guide.good"; cp "$CC_GUIDE_ZH" "$W/guide-zh.good"; cp "$TREE/INSTALL.md" "$W/install.good"; cp "$TREE/docs/i18n/README.fr.md" "$W/readme-fr.good"
 printf '\ncurl -fsSL https://example.org/scripts/install-agentops.sh | sh\n' >>"$CC_GUIDE"
 expect_honesty "honesty: a docs page pipes a download into sh" 1 'pipes a download into a shell'
 cp "$W/guide.good" "$CC_GUIDE"
@@ -235,9 +235,9 @@ cp "$W/guide.good" "$CC_GUIDE"
 printf '\ncurl -fsSL https://raw.githubusercontent.com/o/r/main/scripts/x.sh | sh\n' >>"$TREE/INSTALL.md"
 expect_honesty "honesty: INSTALL.md pipes a branch head into sh" 1 'pipes a branch head into a shell'
 cp "$W/install.good" "$TREE/INSTALL.md"
-printf '\ncurl -fsSL https://raw.githubusercontent.com/o/r/master/x.sh | zsh\n' >>"$TREE/README.fr.md"
+printf '\ncurl -fsSL https://raw.githubusercontent.com/o/r/master/x.sh | zsh\n' >>"$TREE/docs/i18n/README.fr.md"
 expect_honesty "honesty: a translated README pipes a branch head" 1 'pipes a branch head into a shell'
-cp "$W/readme-fr.good" "$TREE/README.fr.md"
+cp "$W/readme-fr.good" "$TREE/docs/i18n/README.fr.md"
 # ── check-docs-honesty.sh: C3 reads a withheld row with or without its link ──
 # A row withheld from the Community build loses its link ("| Deployment & integration (Olivares AI
 # Business) | …"); C3 must still read its Actuate column, and must still bite on that unlinked form.
@@ -265,8 +265,8 @@ cp "$W/fr-compliance.good" "$FR_COMPLIANCE_T"
 # verified blocks. The rule still holds for any block a README grows, so these cases give every README fixture the
 # verified blocks a README used to carry (package, then image), prove that tree green, and take one verification step
 # out at a time. A sed that changes nothing is red here, so a reworded block cannot turn a case into a silent pass.
-README_FIXTURES=(README.md README.de.md README.es.md README.fr.md README.ja.md README.ru.md README.zh.md
-	README.uk.md README.ko.md README.pt.md)
+README_FIXTURES=(README.md docs/i18n/README.de.md docs/i18n/README.es.md docs/i18n/README.fr.md docs/i18n/README.ja.md docs/i18n/README.ru.md docs/i18n/README.zh.md
+	docs/i18n/README.uk.md docs/i18n/README.ko.md docs/i18n/README.pt.md)
 readme_install_blocks() { # readme_install_blocks <file>: appends the verified rpm, deb and Docker blocks
 	local d="https://github.com/olivaresai/olivares/releases/download/$VERSION"
 	local id="https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$VERSION"
@@ -304,6 +304,7 @@ readme_install_blocks() { # readme_install_blocks <file>: appends the verified r
 		printf '```\n'
 	} >>"$1"
 }
+mkdir -p "$W/docs/i18n"
 for f in "${README_FIXTURES[@]}"; do
 	cp "$TREE/$f" "$W/$f.published"
 	readme_install_blocks "$TREE/$f"
@@ -320,18 +321,18 @@ readme_mutant() { # readme_mutant <label> <README file> <sed expression>
 	fi
 	cp "$W/readme.good" "$file"
 }
-readme_mutant "honesty: a README package block skips sha256sum" README.fr.md \
+readme_mutant "honesty: a README package block skips sha256sum" docs/i18n/README.fr.md \
 	"/^grep ' olivares_[0-9.]*_linux_amd64\.deb\\\$' checksums.txt | sha256sum -c &&\$/d"
-readme_mutant "honesty: a README package block skips cosign" README.ja.md '/^cosign verify-blob /d'
-readme_mutant "honesty: a README rpm block skips sha256sum" README.es.md \
+readme_mutant "honesty: a README package block skips cosign" docs/i18n/README.ja.md '/^cosign verify-blob /d'
+readme_mutant "honesty: a README rpm block skips sha256sum" docs/i18n/README.es.md \
 	"/^grep -E ' olivares(-selinux)?_[0-9.]*_linux_(amd64|noarch)\.rpm\\\$' checksums.txt | sha256sum -c &&\$/d"
-cp "$TREE/README.es.md" "$W/readme-arch.good"
-printf '\n```sh\nsudo pacman -U ./olivares_%s_linux_amd64.pkg.tar.zst\n```\n' "$VERSION" >>"$TREE/README.es.md"
+cp "$TREE/docs/i18n/README.es.md" "$W/readme-arch.good"
+printf '\n```sh\nsudo pacman -U ./olivares_%s_linux_amd64.pkg.tar.zst\n```\n' "$VERSION" >>"$TREE/docs/i18n/README.es.md"
 expect_honesty "honesty: an unverified README Arch pacman block is refused" 1 'installs a download it did not verify'
-cp "$W/readme-arch.good" "$TREE/README.es.md"
-readme_mutant "honesty: the README Docker block runs a tag" README.de.md \
+cp "$W/readme-arch.good" "$TREE/docs/i18n/README.es.md"
+readme_mutant "honesty: the README Docker block runs a tag" docs/i18n/README.de.md \
 	's|^  "\$img" \\$|  docker.io/olivaresai/olivares:latest \\|'
-readme_mutant "honesty: the README Docker block skips cosign" README.zh.md '/^cosign verify "\$img" \\$/d'
+readme_mutant "honesty: the README Docker block skips cosign" docs/i18n/README.zh.md '/^cosign verify "\$img" \\$/d'
 # ── check-docs-honesty.sh: a .deb install refreshes the package lists first ──
 # Each mutant takes `apt-get update` out of one real block that installs the .deb; a sed that changes
 # nothing is red here, so a reworded block cannot turn a case into a silent pass.
@@ -347,8 +348,8 @@ deb_mutant() { # deb_mutant <label> <file> <sed expression>
 	cp "$W/deb.good" "$file"
 }
 deb_mutant "honesty: the README .deb block skips apt-get update" README.md 's/sudo apt-get update && //'
-deb_mutant "honesty: a translated README .deb block skips apt-get update" README.ko.md 's/sudo apt-get update && //'
-deb_mutant "honesty: a second translated README .deb block skips apt-get update" README.fr.md 's/sudo apt-get update && //'
+deb_mutant "honesty: a translated README .deb block skips apt-get update" docs/i18n/README.ko.md 's/sudo apt-get update && //'
+deb_mutant "honesty: a second translated README .deb block skips apt-get update" docs/i18n/README.fr.md 's/sudo apt-get update && //'
 deb_mutant "honesty: the INSTALL.md .deb block skips apt-get update" INSTALL.md \
 	'/^# Verify the downloaded package before installing/,/^sudo apt-get install -y/{/^sudo apt-get update$/d}'
 deb_mutant "honesty: the upgrade runbook block skips apt-get update" docs/UPGRADE-AND-ROLLBACK.md '/^sudo apt-get update$/d'
@@ -398,7 +399,7 @@ python3 - "$TREE" "$VERSION" <<'PUBLISHED_FIXTURE'
 from pathlib import Path
 import re, sys
 root, version = Path(sys.argv[1]), sys.argv[2]
-paths = list(root.glob('README*.md')) + [root / 'INSTALL.md'] + list((root / 'docs-site').rglob('*.md')) + list((root / 'docs-site').rglob('*.mdx'))
+paths = list(root.glob('README*.md')) + list((root / 'docs/i18n').glob('README.*.md')) + [root / 'INSTALL.md'] + list((root / 'docs-site').rglob('*.md')) + list((root / 'docs-site').rglob('*.mdx'))
 for path in paths:
     lines = path.read_text().splitlines(True)
     for i, line in enumerate(lines):
@@ -485,11 +486,13 @@ mv "$TREE/docs/launch/post.md" "$W/post.keep"
 mv "$TREE/docs/trust/one-pager.md" "$W/one-pager.keep"
 mv "$TREE/docs/UPGRADE-AND-ROLLBACK.md" "$W/upgrade.keep"
 mv "$TREE/docs/editions.md" "$W/editions.keep"
+mv "$TREE/docs/i18n" "$W/i18n.keep"
 expect "mutant: an empty docs/ walk is CANNOT LOOK" 2 'walk is empty'
 mv "$W/post.keep" "$TREE/docs/launch/post.md"
 mv "$W/one-pager.keep" "$TREE/docs/trust/one-pager.md"
 mv "$W/upgrade.keep" "$TREE/docs/UPGRADE-AND-ROLLBACK.md"
 mv "$W/editions.keep" "$TREE/docs/editions.md"
+mv "$W/i18n.keep" "$TREE/docs/i18n"
 
 printf "test-install-docs: %d ok, %d failed\n" "$pass" "$failed"
 [ "$failed" = 0 ]

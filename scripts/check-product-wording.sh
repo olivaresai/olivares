@@ -76,7 +76,7 @@ PHRASES="$PHRASES|$TRANSLATED"
 
 files="$(
 	{
-		ls -1 README*.md SECURITY.md INSTALL.md DISCLAIMER.md PUBLIC-EXPORT.md appliance/server-repo/SECURITY.md docs-site/public/asyncapi/asyncapi.yaml web/openapi/openapi.json web/openapi/openapi.beta.json web/openapi/whole/openapi.json web/openapi/whole/openapi.beta.json .goreleaser.yaml Dockerfile Dockerfile.release Dockerfile.agentops examples/govern-claude-code/smoke.sh 2>/dev/null
+		ls -1 README*.md docs/i18n/README.*.md SECURITY.md INSTALL.md DISCLAIMER.md PUBLIC-EXPORT.md appliance/server-repo/SECURITY.md docs-site/public/asyncapi/asyncapi.yaml web/openapi/openapi.json web/openapi/openapi.beta.json web/openapi/whole/openapi.json web/openapi/whole/openapi.beta.json .goreleaser.yaml Dockerfile Dockerfile.release Dockerfile.agentops examples/govern-claude-code/smoke.sh 2>/dev/null
 		find packaging/nfpm/packages.json packaging/openrc packaging/service \
 			-type f 2>/dev/null
 		find cmd/olivares/internal/agenttoolsapi -maxdepth 1 -type f -name '*.go' -not -name '*_test.go' 2>/dev/null

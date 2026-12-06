@@ -340,7 +340,7 @@ https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\
 https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\${RELEASE} 404 2026-11-09 sigstore-certificate-identity-not-a-location
 https://github.com/olivaresai/olivares/blob/main/docs/CLI-RECIPES-BY-OUTCOME.md 200 2026-11-09
 https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md 200 2026-11-09
-https://github.com/olivaresai/olivares/blob/main/deploy/reverse-proxy/nginx.conf 404 2026-11-24 public-release-0.10-pending
+https://github.com/olivaresai/olivares/blob/main/deploy/reverse-proxy/nginx.conf 200 2026-12-06
 https://github.com/olivaresai/olivares/blob/main/GOVERNANCE.md 200 2026-11-09
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md#installation-qualification 200 2026-11-09
 https://github.com/olivaresai/olivares/blob/main/SECURITY.md 200 2026-11-09
@@ -350,11 +350,11 @@ https://github.com/olivaresai/olivares/blob/main/docs/RELEASE-VERIFICATION.md 20
 https://github.com/olivaresai/olivares/blob/main/scripts/smoke-agentops.sh 200 2026-11-09
 https://github.com/olivaresai/olivares/releases 200 2026-11-09
 https://github.com/olivaresai/olivares/releases/download/\$ver 404 2026-11-09 release-asset-base-not-a-location
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.deb 404 2026-11-09 public-release-0.10-pending
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt 404 2026-11-09 public-release-0.10-pending
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.sig 404 2026-11-09 public-release-0.10-pending
-https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.pem 404 2026-11-09 public-release-0.10-pending
-https://github.com/olivaresai/olivares/releases/tag/\${RELEASE} 404 2026-11-09 public-release-0.10-pending
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/olivares_\${RELEASE}_linux_amd64.deb 200 2026-12-06
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt 200 2026-12-06
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.sig 200 2026-12-06
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE}/checksums.txt.pem 200 2026-12-06
+https://github.com/olivaresai/olivares/releases/tag/\${RELEASE} 200 2026-12-06
 https://github.com/olivaresai/olivares/releases/tag/\${tag} 404 2026-11-11 public-release-0.10-pending
 https://github.com/olivaresai/olivares/security/advisories/OLIVARES-DRILL-0001 404 2026-11-09 drill-fixture-not-a-location
 https://github.com/olivaresai/olivares/tree/main/examples/govern-claude-code 200 2026-11-09
@@ -373,15 +373,15 @@ https://olivares.ai/pricing 200 2026-11-09
 https://olivares.ai/olivares/install.sh 200 2026-11-09
 https://olivares.ai/business 200 2026-11-09
 https://olivares.ai/updates 404 2026-11-09 release-blocker-no-producer-no-server
-https://packages.olivares.ai 404 2026-11-09 package-repository-awaits-authorized-publish
+https://packages.olivares.ai 404 2026-12-06 package-repository-root-not-an-index
 https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/\$baseline 404 2026-11-09 sigstore-certificate-identity-not-a-location
 https://github.com/olivaresai/olivares/releases/download/\$baseline 404 2026-11-09 release-asset-base-not-a-location
 https://docs.olivares.ai/explanation/security/security-model/ 200 2026-11-16
 https://docs.olivares.ai/how-to/backup-and-restore/ 200 2026-11-16
 https://docs.olivares.ai/how-to/first-hour/ 200 2026-11-16
 https://docs.olivares.ai/how-to/install-a-license/ 200 2026-11-16
-https://docs.olivares.ai/how-to/install-on-windows/ 404 2026-12-01 docs-page-in-repo-awaits-docs-deploy
-https://docs.olivares.ai/how-to/install-on-your-network/ 404 2026-11-24 docs-page-in-repo-awaits-docs-deploy
+https://docs.olivares.ai/how-to/install-on-windows/ 200 2026-12-06
+https://docs.olivares.ai/how-to/install-on-your-network/ 200 2026-12-06
 https://docs.olivares.ai/how-to/security-hardening/ 200 2026-11-16
 https://docs.olivares.ai/how-to/upgrade-and-rollback/ 200 2026-11-16
 https://docs.olivares.ai/how-to/verify-a-release/ 200 2026-11-16
@@ -392,14 +392,26 @@ https://github.com/olivaresai/olivares-enterprise/.github/workflows/fleet-applia
 https://github.com/olivaresai/olivares-server/releases 200 2026-11-16
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md 200 2026-11-16
 https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop 200 2026-11-16
-https://docs.olivares.ai/reference/network-destinations/ 404 2026-11-25 docs-page-in-repo-awaits-docs-deploy
+https://docs.olivares.ai/reference/network-destinations/ 200 2026-12-06
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install 200 2026-12-03
 https://github.com/olivaresai/olivares/blob/main/INSTALL.md#the-address-a-browser-reaches-the-console-at 200 2026-11-25
 https://github.com/olivaresai/olivares#readme 200 2026-12-02
 https://github.com/olivaresai/olivares/blob/main/LICENSING.md 200 2026-12-02
 https://github.com/olivaresai/olivares/blob/main/docs/editions.md 200 2026-12-02
-https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-dark.svg 404 2026-12-02 public-release-0.10-pending
-https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-light.svg 404 2026-12-02 public-release-0.10-pending"
+https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-dark.svg 200 2026-12-06
+https://raw.githubusercontent.com/olivaresai/olivares/main/.github/assets/olivares-banner-light.svg 200 2026-12-06
+https://docs.olivares.ai/how-to/verify-a-release/#verifying-a-server-image 200 2026-12-06
+https://docs.olivares.ai/start/what-is-olivares-ai/ 200 2026-12-06
+https://downloads.olivares.ai/server/\$v/olivares-appliance-server-amd64.iso 404 2026-12-06 release-asset-base-not-a-location
+https://github.com/olivaresai/olivares-server/releases/latest 200 2026-12-06
+https://github.com/olivaresai/olivares/releases/download/\${RELEASE} 404 2026-12-06 release-asset-base-not-a-location
+https://github.com/olivaresai/olivares/releases/latest 200 2026-12-06
+https://olivares.ai/olivares/install.ps1 200 2026-12-06
+https://packages.olivares.ai/olivares-packages-apk.rsa.pub 200 2026-12-06
+https://packages.olivares.ai/olivares-packages.asc 200 2026-12-06
+https://packages.olivares.ai/olivares.repo 200 2026-12-06
+https://packages.olivares.ai/olivares.sources 200 2026-12-06
+https://packages.olivares.ai/stable/apk 404 2026-12-06 package-repository-prefix-not-an-index"
 
 EMU_SELFTEST=0
 [ "${1:-}" = "--selftest" ] && EMU_SELFTEST=1
@@ -422,7 +434,7 @@ MAX_AGE = int(os.environ["MAX_RECORD_AGE_DAYS"])
 # (cmd/olivares/cmd_upgrade.go:60) — matched nothing at all. The gate reported six URLs and a
 # clean census while the one that serves the PUBLIC product was outside its alphabet. A gate
 # that cannot see the apex of its own domain is measuring a subset and calling it the set.
-URL = re.compile(r"https://(?:[a-z0-9][a-z0-9.-]*\.)?olivares\.ai(?:/[^\s\"'`)\]<>,;]*)?")
+URL = re.compile(r"https://(?:[a-z0-9][a-z0-9.-]*\.)?olivares\.ai(?:/[^\s\"'`)\]<>,;\\]*)?")
 
 # ⛔ AND THE SECOND FAMILY, WHICH ESCAPED US ENTIRELY. The launch copy sends
 # people to `github.com/olivaresai/olivares`: the blog and the Reddit pack literally say
@@ -434,7 +446,7 @@ URL = re.compile(r"https://(?:[a-z0-9][a-z0-9.-]*\.)?olivares\.ai(?:/[^\s\"'`)\]
 # The family was outside this census for two reasons at once, and both had to be broken:
 # the pattern only saw `olivares.ai`, and the roots only looked at code that ships — not `docs/launch`
 # nor `docs-site`, which is where the copy the customer reads BEFORE installing anything lives.
-ORG_URL = re.compile(r"https://(?:raw\.githubusercontent\.com|github\.com)/olivaresai/[^\s\"'`)\]<>,;]*")
+ORG_URL = re.compile(r"https://(?:raw\.githubusercontent\.com|github\.com)/olivaresai/[^\s\"'`)\]<>,;\\]*")
 ROOTS = ("core", "modules", "cmd", "clients", "sdk", "connectors", "operator",
          "web/src", "packaging", "deploy", "examples", "oscap")
 # PUBLISHED COPY roots: swept only with ORG_URL. Putting `olivares.ai` here would widen the census

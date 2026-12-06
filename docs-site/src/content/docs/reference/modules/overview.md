@@ -1,23 +1,26 @@
 ---
 title: Modules catalog
 description: >-
-  The 37 selectable modules of Olivares AI: organized by the nine capability areas, with
-  each module's maturity. Olivares AI integrates, manages and secures AI
-  in the enterprise, one ground truth: Claude Code at the deepest level, Codex and Grok Build alongside; this is the per-module
+  The 37 selectable modules of Olivares AI (plus 3 non-selectable module descriptors
+  across editions), organized by the nine capability areas with each module's maturity.
+  Olivares AI integrates, manages and secures AI in the enterprise, one ground truth:
+  Claude Code, Antigravity, Codex and Grok Build alongside; this is the per-module
   reference.
 ---
 
 Olivares AI integrates, manages and secures AI in the enterprise, one ground truth:
-Claude Code at the deepest level, Codex and Grok Build alongside. It is a **modular platform** (one engine, one
-console, and **37 selectable modules** in the catalog) that observes where
+Claude Code, Antigravity, Codex and Grok Build alongside. It is a **modular platform** (one engine, one
+console, and **37 selectable modules** in the catalog across `core/modulespec/modules.json`,
+9 Community, 18 Engineer, and 13 Business when including 3 non-selectable module descriptors) that observes where
 agents run, governs what they are allowed to do, and (on a growing subset) acts
 on your real infrastructure. Every module (a) consumes normalized events/data
 from the core, (b) declares its entities in the shared data model, and (c)
 exposes its own API endpoints and UI views, without touching the core or other
 modules.
 
-These 37 selectable modules are implemented by **33 module packages**; the governance
-package provides four separately selectable modules. They are organized by the **nine capability areas** below. Read each
+These 37 selectable modules are implemented by **33 module packages** (36 packages
+in all including the 3 non-selectable descriptors `session-cockpit`, `aiterms`, and
+`agentroles`); the governance package provides four separately selectable modules. They are organized by the **nine capability areas** below. Read each
 module's status as **two halves**: *Govern/Observe* (catalog, observe, gate,
 report) is built and wired today; *Actuate* (acting on real infrastructure,
 deploy, dispatch, send, enforce, run) falls into states, **live** in the
@@ -146,8 +149,12 @@ each selectable namespace for a linked reference page and verifies the count.
 ## Edition availability seam (not counted among the 37 selectable modules)
 
 The catalog above covers the **37 selectable modules** in the shared module
-spec. Separately, Olivares AI Community registers an availability descriptor
-under the `session-cockpit` API namespace. It is not one of those 37.
+spec (`core/modulespec/modules.json`). Alongside those 37, the spec defines
+3 non-selectable module descriptors (`session-cockpit` in Olivares AI Engineer,
+plus `aiterms` and `agentroles` in Olivares AI Business), spanning all editions
+(9 Community, 18 Engineer, and 13 Business).
+Olivares AI Community registers the availability descriptor under the
+`session-cockpit` API namespace; it is not one of the 37 selectable modules.
 
 - Session cockpit (availability), Olivares AI Engineer. The cockpit read, a
   person's own sessions in work with their counts, is

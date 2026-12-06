@@ -23,10 +23,11 @@ y Alpine, y en macOS 14. Esa cualificación no certifica la instalación con el 
 nativo: instalar un fichero de paquete con `apt`, `dnf`, `zypper`, `pacman` o `apk`, como hace esta guía,
 no forma parte de ella.
 
-**El repositorio de paquetes.** `packages.olivares.ai` es el repositorio apt y dnf de las releases
-de Olivares AI; la sección 6 explica cómo añadirlo a un host.
-Si el repositorio todavía no ofrece <!-- release -->`1.0.0`<!-- /release --> a tu host,
-instala desde los artefactos de release verificados de abajo.
+**El repositorio de paquetes.** Los repositorios firmados de paquetes APT (`deb822`), DNF
+(`rpm-md`) y APK están activos en `https://packages.olivares.ai` (huella OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`; clave APK `olivares-packages-apk.rsa.pub`); la
+sección 6 explica cómo añadirlo a un host. Los artefactos verificados de la release de GitHub de
+abajo siguen disponibles como alternativa directa.
 :::
 
 Esta es la vía para un host Linux normal en el que quieres el motor como servicio, no
@@ -352,14 +353,17 @@ concesión deliberada tuya, no algo que el paquete haga por ti.
 
 ## 6. Actualizar
 
-### Desde el repositorio de paquetes (apt y dnf)
+### Desde el repositorio de paquetes (apt, dnf y apk)
 
-Un host que añade el repositorio recibe cada release de Olivares AI junto con las actualizaciones
-propias del sistema operativo. `apt` verifica los metadatos firmados del repositorio, que
-contienen el hash de cada paquete; `dnf` verifica esos metadatos y además la firma de cada
-paquete. El repositorio ofrece `amd64` y `arm64` para apt y `x86_64` y `aarch64` para dnf. En
-apt, el archivo que descargas nombra el repositorio e incluye la clave de firma. En dnf, primero
-guardas la clave y después descargas el archivo que la referencia.
+Los repositorios firmados APT (`deb822`), DNF (`rpm-md`) y APK están activos en
+`https://packages.olivares.ai`. Un host que añade el repositorio recibe cada release de Olivares AI
+junto con las actualizaciones propias del sistema operativo. `apt` verifica los metadatos firmados
+del repositorio, que contienen el hash de cada paquete; `dnf` verifica esos metadatos y además la
+firma de cada paquete; `apk` verifica el índice `APKINDEX.tar.gz` firmado con RSA. El repositorio
+ofrece `amd64` y `arm64` para apt y `x86_64` y `aarch64` para dnf y apk. En apt, el archivo
+`.sources` que descargas nombra el repositorio e incluye la clave OpenPGP. En dnf, primero
+guardas la clave OpenPGP y después descargas el archivo `.repo` que la referencia. En Alpine apk,
+guardas `olivares-packages-apk.rsa.pub` y añades la URL `stable/apk`.
 
 ```bash
 # Debian / Ubuntu (apt 2.4 o posterior)
@@ -372,16 +376,25 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**En qué confías.** La clave proviene de la misma dirección que el archivo, así que el host
-confía en `packages.olivares.ai` en el primer uso. La huella de abajo es la única comprobación
-que no depende de esa dirección. Compárala antes de instalar; `gpg` la imprime en grupos de
-cuatro.
+**En qué confías.** Las claves provienen de la misma dirección que los archivos del repositorio, así
+que el host confía en `https://packages.olivares.ai` en el primer uso. La huella OpenPGP y el
+SHA-256 de la clave APK de abajo son las comprobaciones que no dependen de esa dirección.
+Compáralos antes de instalar; `gpg` imprime la huella OpenPGP en grupos de cuatro.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 En dnf, el segundo comando imprime la huella de la clave guardada y `dnf` la vuelve a mostrar
@@ -392,8 +405,8 @@ donde una clave vale para todos los repositorios del host que comprueban firmas 
 archivo de clave guardado y ninguna dirección, de modo que un `dnf upgrade` posterior (con o
 sin `-y`) y `dnf-automatic` nunca piden una clave al repositorio: los metadatos firmados con
 otra clave se rechazan. Para pasar a una clave nueva, compara su huella y sustituye ese archivo
-tú mismo. Después de eso, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`
-y `sudo dnf upgrade` llevan el host a la versión más reciente, y `dnf-automatic` lo hace de
+tú mismo. Después de eso, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`,
+`sudo dnf upgrade` y `sudo apk upgrade olivares` llevan el host a la versión más reciente, y `dnf-automatic` lo hace de
 forma programada. Usa ese comando de apt y no `apt-get upgrade`: cuando una release añade una
 dependencia (git, desde la 1.0), `apt-get upgrade` retiene el paquete y el host permanece en la
 versión anterior. `unattended-upgrades` solo toma los orígenes permitidos; añade Olivares AI,

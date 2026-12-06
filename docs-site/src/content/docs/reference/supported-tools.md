@@ -56,7 +56,7 @@ combined by the current adapter. Cursor also has no governed session MCP deliver
 
 Every session runs in a network namespace of its own behind the session proxy, with a socket
 filter, and so does a terminal opened in a folder. It reaches your organization's network and the
-internet as this server would, over any protocol, and never this server's own loopback, its own
+internet as this server would (over any protocol when the engine has `/dev/net/tun` and `pasta` or `slirp4netns`; HTTP and HTTPS through the session proxy only on <!-- release -->`1.0.0`<!-- /release --> packaged systemd installs where `PrivateDevices=true` hides `/dev/net/tun`), and never this server's own loopback, its own
 addresses or the cloud metadata service (169.254.169.254), except the endpoints its launch declares
 (this server's inference gateway, a provider record or a registry on this server); it opens no Unix
 socket. A server that cannot give a session this boundary does not start it. The table says which
@@ -80,8 +80,7 @@ network.
 | GLM Agent | Yes, bound endpoint | No declared hosts; its hosts are not measured |
 | GitHub Copilot | No provider-key binding | No declared hosts; its hosts are not measured |
 
-Claude Code and Codex provider-key requests also pin the credential header to
-the record's key. Restricting a host alone does not pin a credential. OpenCode
+Provider-key sessions on all eight bound tools above (and the legacy `gemini-cli` driver) pin the credential header (`Authorization`, `X-Api-Key`, `X-Goog-Api-Key`, `Api-Key`, plus `?key=` query checks) to the session's token, and the proxy substitutes the server-held key only on the bound endpoint. OpenCode
 refuses an account launch whose model does not identify supported provider hosts.
 A session fetches dependencies and reaches git remotes on your organization's
 network; publishing to the organization's forge with its credential goes through

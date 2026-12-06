@@ -509,7 +509,7 @@ expect_rc 1 "mutant: an installer that refuses without cosign instead of fetchin
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-release-installer.sh"
 
 mutant="$(make_mutant route-mutant)"
-sed -i 's#"/get"#"/fetch"#' "$mutant/deploy/distribution/install-endpoints.json"
+sed -i 's#"/olivares/install.ps1"#"/olivares/fetch.ps1"#' "$mutant/deploy/distribution/install-endpoints.json"
 expect_rc 1 "mutant: endpoint alias drift is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-release-installer.sh"
 

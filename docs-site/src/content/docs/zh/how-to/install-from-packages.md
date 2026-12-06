@@ -18,9 +18,10 @@ GitHub 的 Olivares AI <!-- release -->1.0.0<!-- /release --> 发行发布 `amd6
 Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap 和 Alpine 的容器用户空间以及 macOS 14 上运行其服务与 doctor 检查。
 该认证不保证通过原生软件包管理器安装：像本指南这样用 `apt`、`dnf`、`zypper`、`pacman` 或 `apk` 安装软件包文件，不在其范围内。
 
-**软件包仓库。** `packages.olivares.ai` 是 Olivares AI 发行的 apt 和 dnf 仓库，第 6 节说明如何将其添加到主机。
-如果该仓库尚未向你的主机提供 <!-- release -->`1.0.0`<!-- /release -->，
-请从下面经验证的发行产物安装。
+**软件包仓库。** 已签名的 APT（`deb822`）、DNF（`rpm-md`）和 APK 软件包仓库已在
+`https://packages.olivares.ai` 上线（OpenPGP 指纹 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`；
+APK 密钥 `olivares-packages-apk.rsa.pub`），第 6 节说明如何将其添加到主机。下面经验证的 GitHub Release
+发行产物仍可作为直接备选方式。
 :::
 
 这是普通 Linux 主机上把引擎作为服务（而不是容器）运行的路径。Debian/Ubuntu 与
@@ -301,12 +302,14 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 
 ## 6. 升级
 
-### 从软件包仓库升级（apt 和 dnf）
+### 从软件包仓库升级（apt、dnf 和 apk）
 
+已签名的 APT（`deb822`）、DNF（`rpm-md`）和 APK 仓库已在 `https://packages.olivares.ai` 上线。
 添加了仓库的主机会随操作系统自身的更新接收每个 Olivares AI 版本。`apt` 会校验包含每个软件包哈希的
-已签名仓库元数据；`dnf` 会校验该元数据以及每个软件包的签名。仓库为 apt 提供 `amd64` 和 `arm64`，
-为 dnf 提供 `x86_64` 和 `aarch64`。在 apt 上，下载的源文件同时指明仓库并内含签名密钥；在 dnf 上，
-先保存签名密钥，再下载引用该密钥的仓库文件。
+已签名仓库元数据；`dnf` 会校验该元数据以及每个软件包的签名；`apk` 会校验由 RSA 签名的 `APKINDEX.tar.gz`。
+仓库为 apt 提供 `amd64` 和 `arm64`，为 dnf 和 apk 提供 `x86_64` 和 `aarch64`。在 apt 上，
+下载的 `.sources` 文件同时指明仓库并内含 OpenPGP 签名密钥；在 dnf 上，先保存 OpenPGP 签名密钥，再下载
+引用该密钥的 `.repo` 文件；在 Alpine apk 上，保存 `olivares-packages-apk.rsa.pub` 并添加 `stable/apk` URL。
 
 ```bash
 # Debian / Ubuntu（apt 2.4 或以上）
@@ -319,14 +322,23 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**信任根。** 密钥与仓库文件来自同一地址，因此主机在首次使用时信任 `packages.olivares.ai`。下面的
-指纹是唯一不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
+**信任根。** 密钥与仓库文件来自同一地址，因此主机在首次使用时信任 `https://packages.olivares.ai`。下面的
+OpenPGP 指纹和 APK 密钥 SHA-256 是不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 在 dnf 上，第二条命令会打印已保存密钥的指纹，而 `dnf` 在首次安装导入该密钥时也会再次显示指纹：
@@ -334,7 +346,8 @@ curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-pack
 开启签名检查的仓库生效）和 `/var/cache/dnf` 下，`dnf clean all` 不会删除它们。已安装的仓库文件只
 引用本地密钥文件而不写网络地址，因此后续 `dnf upgrade`（无论是否带 `-y`）和 `dnf-automatic` 都不会向
 仓库请求密钥：由其他密钥签名的元数据会被拒绝。更换新密钥时，请先核对指纹再手动替换该密钥文件。此后，
-`sudo apt-get update && sudo apt-get install --only-upgrade olivares` 和 `sudo dnf upgrade` 可将
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade` 和
+`sudo apk upgrade olivares` 可将
 主机更新到最新版本，`dnf-automatic` 可按计划自动执行。请使用上述 apt 命令而不要用 `apt-get upgrade`：
 当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。`unattended-upgrades`
 只处理显式允许的来源；可通过 drop-in 添加绑定到该地址的 Olivares AI 规则：

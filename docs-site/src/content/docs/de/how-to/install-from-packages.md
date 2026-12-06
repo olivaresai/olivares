@@ -24,10 +24,11 @@ sowie auf macOS 14 aus. Diese Qualifikation zertifiziert nicht die Installation 
 Paketmanager: Eine Paketdatei mit `apt`, `dnf`, `zypper`, `pacman` oder `apk` zu installieren, wie es
 diese Anleitung tut, gehört nicht dazu.
 
-**Das Paket-Repository.** `packages.olivares.ai` ist das apt- und dnf-Repository für die Releases
-von Olivares AI; Abschnitt 6 zeigt, wie Sie es auf einem Host hinzufügen.
-Bietet das Repository Ihrem Host <!-- release -->`1.0.0`<!-- /release --> noch nicht an,
-installieren Sie aus den verifizierten Release-Artefakten unten.
+**Das Paket-Repository.** Signierte APT- (`deb822`), DNF- (`rpm-md`) und APK-Paket-Repositories
+sind unter `https://packages.olivares.ai` live (OpenPGP-Fingerabdruck
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`; APK-Schlüssel `olivares-packages-apk.rsa.pub`).
+Abschnitt 6 zeigt, wie Sie es auf einem Host hinzufügen. Die verifizierten GitHub-Release-Artefakte
+unten bleiben als direkter Rückfallpfad verfügbar.
 :::
 
 Das ist der Weg für einen normalen Linux-Host, auf dem die Engine als Dienst laufen
@@ -365,15 +366,18 @@ eine bewusste Freigabe von Ihnen, nichts, was das Paket für Sie tut.
 
 ## 6. Aktualisieren
 
-### Aus dem Paket-Repository (apt und dnf)
+### Aus dem Paket-Repository (apt, dnf und apk)
 
-Ein Host, der das Repository einbindet, bezieht jedes Release von Olivares AI zusammen mit den
-eigenen Updates des Betriebssystems. `apt` verifiziert die signierten Repository-Metadaten, die
-den Hash jedes Pakets enthalten; `dnf` verifiziert diese Metadaten und zusätzlich die Signatur
-jedes einzelnen Pakets. Das Repository stellt `amd64` und `arm64` für apt sowie `x86_64` und
-`aarch64` für dnf bereit. Für apt nennt die heruntergeladene Datei das Repository und enthält
-zugleich den Signierschlüssel. Für dnf legen Sie zuerst den Schlüssel ab und laden danach die
-Datei herunter, die auf ihn verweist.
+Signierte APT- (`deb822`), DNF- (`rpm-md`) und APK-Paket-Repositories sind unter
+`https://packages.olivares.ai` live. Ein Host, der das Repository einbindet, bezieht jedes Release
+von Olivares AI zusammen mit den eigenen Updates des Betriebssystems. `apt` verifiziert die
+signierten Repository-Metadaten, die den Hash jedes Pakets enthalten; `dnf` verifiziert diese
+Metadaten und zusätzlich die Signatur jedes einzelnen Pakets; `apk` verifiziert den mit RSA
+signierten Index `APKINDEX.tar.gz`. Das Repository stellt `amd64` und `arm64` für apt sowie
+`x86_64` und `aarch64` für dnf und apk bereit. Für apt nennt die heruntergeladene `.sources`-Datei
+das Repository und enthält zugleich den OpenPGP-Signierschlüssel. Für dnf legen Sie zuerst den
+OpenPGP-Schlüssel ab und laden danach die `.repo`-Datei herunter, die auf ihn verweist. Für
+Alpine apk hinterlegen Sie `olivares-packages-apk.rsa.pub` und tragen die URL `stable/apk` ein.
 
 ```bash
 # Debian / Ubuntu (apt 2.4 oder neuer)
@@ -386,16 +390,26 @@ sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares
 sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+
+# Alpine Linux
+sudo apk add --no-cache ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
+sudo apk update && sudo apk add olivares
 ```
 
-**Wem Sie vertrauen.** Der Schlüssel stammt von derselben Adresse wie die Datei; der Host
-vertraut `packages.olivares.ai` daher bei der ersten Nutzung. Der Fingerabdruck unten ist die
-eine Prüfung, die nicht von dieser Adresse abhängt. Vergleichen Sie ihn vor der Installation;
-`gpg` gibt ihn in Vierergruppen aus.
+**Wem Sie vertrauen.** Die Schlüssel stammen von derselben Adresse wie die Repository-Dateien; der
+Host vertraut `https://packages.olivares.ai` daher bei der ersten Nutzung. Der OpenPGP-Fingerabdruck
+und die SHA-256-Prüfsumme des APK-Schlüssels unten sind die Prüfungen, die nicht von dieser
+Adresse abhängen. Vergleichen Sie sie vor der Installation; `gpg` gibt den Fingerabdruck in
+Vierergruppen aus.
 
 ```bash
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+
+sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
+# 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
 Unter dnf gibt der zweite Befehl den Fingerabdruck des gespeicherten Schlüssels aus, und `dnf`
@@ -408,8 +422,8 @@ keine Adresse, sodass ein späteres `dnf upgrade` (mit oder ohne `-y`) und `dnf-
 einen Schlüssel vom Repository abfragen: Mit einem anderen Schlüssel signierte Metadaten werden
 abgelehnt. Um auf einen neuen Schlüssel zu wechseln, vergleichen Sie dessen Fingerabdruck und
 ersetzen die Datei selbst. Danach bringen
-`sudo apt-get update && sudo apt-get install --only-upgrade olivares` und `sudo dnf upgrade`
-den Host auf das neueste Release, und `dnf-automatic` erledigt das zeitgesteuert. Verwenden Sie
+`sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` und
+`sudo apk upgrade olivares` den Host auf das neueste Release, und `dnf-automatic` erledigt das zeitgesteuert. Verwenden Sie
 diesen apt-Befehl und nicht `apt-get upgrade`: Wenn ein Release eine Abhängigkeit ergänzt (git,
 seit 1.0), hält `apt-get upgrade` das Paket zurück und der Host bleibt auf der alten Version.
 `unattended-upgrades` übernimmt nur die ausdrücklich freigegebenen Quellen; fügen Sie Olivares AI

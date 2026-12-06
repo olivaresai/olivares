@@ -147,18 +147,13 @@ entrada de uso y guarda el último uso solo hasta que el servidor se detiene. En
 todas las ediciones, cada apertura de un elemento de la bóveda propia de una
 persona es una entrada del registro de auditoría.
 
-Un secreto concedido está disponible en una sesión sobre un proveedor que
-añadieron tus administradores, con Claude Code, Codex, Antigravity, Gemini CLI u
-OpenCode. También está disponible en una sesión con el inicio de sesión propio de
-Claude Code, Codex, Gemini CLI o Cursor CLI, y en una sesión con el inicio de
-sesión propio de OpenCode, que solo arranca con un modelo de OpenCode Zen, OpenCode
-Go o un inicio de sesión de ChatGPT: con cualquier otro modelo, o sin modelo en el
-arranque ni en la configuración de OpenCode de la cuenta, el arranque se rechaza
-con el motivo. Una sesión de Remote Control de Claude Code, una sesión con el
-inicio de sesión propio de Antigravity, una sesión de Grok Build, una sesión de un
-agente del ACP Registry (Muse Code, Qwen Code, Mistral Vibe, Kimi Code, GLM Agent o
-GitHub Copilot) y una sesión en otro nodo empiezan sin el secreto, y la sesión lo
-dice en una frase.
+Un secreto concedido está disponible en cada sesión nativa de este servidor (toda sesión
+nativa se ejecuta tras el proxy por sesión) y en sesiones en contenedor con política
+declarada. OpenCode con su inicio de sesión propio solo arranca con un modelo de OpenCode
+Zen, OpenCode Go o un inicio de sesión de ChatGPT; con cualquier otro modelo, o sin modelo
+en el arranque ni en la configuración de OpenCode, el arranque se rechaza con el motivo.
+Las sesiones en contenedor no vinculadas y las sesiones que corren en otro nodo empiezan
+sin secretos concedidos, y la sesión lo dice en una frase.
 
 En SQLite, ejecuta `olivares secrets` contra un servidor detenido. La consola y la
 API funcionan mientras el servidor está en marcha.
@@ -172,8 +167,10 @@ token, solo en la dirección propia del proveedor. Un token copiado fuera de la
 sesión no recibe respuesta del proveedor. El proxy de otra sesión lo rechaza, y
 ningún proxy lo conserva cuando termina la sesión. Esto funciona con Claude Code
 con una clave de Anthropic, Codex con una clave de OpenAI o compatible con OpenAI,
-Antigravity y Gemini CLI con una clave de Gemini y OpenCode con una clave de Anthropic, OpenAI,
-xAI o compatible con OpenAI. Para cualquier otra herramienta o tipo de clave, la
+Antigravity (y el controlador heredado `gemini-cli`) con una clave de Gemini, OpenCode con
+una clave de Anthropic, OpenAI, xAI o compatible con OpenAI, Qwen Code con una clave de
+OpenAI o compatible con OpenAI, Mistral Vibe con una clave compatible con OpenAI, y Kimi
+Code o GLM Agent con una clave de Anthropic o compatible con OpenAI. Para cualquier otra herramienta o tipo de clave, la
 sesión se rechaza con el motivo. Nunca recurre a una clave en el entorno. Un
 proveedor compartido con todos en el servidor es Olivares AI Engineer. Asignar
 proveedores y herramientas a personas, grupos o departamentos es Olivares AI
@@ -211,12 +208,14 @@ proveedor. Lo que llama cada herramienta, para tu cortafuegos, figura en
 
 Una sesión conserva una red propia, que pasta (paquete `passt`), o slirp4netns donde
 pasta falta o no puede unirse a una sesión (el pasta antiguo de Debian 12), encamina a la red del servidor; los paquetes exigen uno de
-los dos. Sale cualquier protocolo: Git por SSH, una base de datos de tu red,
-cualquier TCP o UDP. El loopback propio del servidor (su API, una base de datos
-local) queda fuera del alcance de una sesión, y nada del servidor se reenvía a una
-sesión. Un servidor en un contenedor da esta ruta a sus sesiones solo con el
-dispositivo TUN (`--device /dev/net/tun`); sin él, una sesión llega solo a HTTP y
-HTTPS a través de su proxy.
+los dos. Cuando `/dev/net/tun` es visible para el motor (binario en primer plano, Alpine
+OpenRC o un contenedor con `--device /dev/net/tun`), sale cualquier protocolo: Git por SSH,
+una base de datos de tu red, cualquier TCP o UDP. El loopback propio del servidor (su API,
+una base de datos local) queda fuera del alcance de una sesión, y nada del servidor se
+reenvía a una sesión. Sin `/dev/net/tun` (incluidas las instalaciones systemd empaquetadas de <!-- release -->`1.0.0`<!-- /release -->
+en `.deb`, `.rpm`, Arch y Olivares AI Server, donde `olivares.service`
+define `PrivateDevices=true`), las sesiones nativas y los terminales de carpeta llegan solo a
+HTTP y HTTPS a través del proxy de sesión.
 
 ## Quién llega al servidor
 

@@ -150,7 +150,7 @@ Le bloc vérifie avec cosign le digest que vous venez de télécharger et s'arr�
 | `-v olivares-data:/var/lib/olivares` | persister le répertoire de données (voir [§5](#5-notes-dexploitation)) |
 | `-e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443"` | `OLIVARES_PUBLIC_URL` est l'adresse que l'on ouvre depuis d'autres machines. Dans le conteneur, le serveur ne voit que le nom et les adresses du conteneur lui-même : son certificat, l'adresse qu'il affiche et ses passkeys suivent donc ce réglage. `hostname -f` donne le nom complet de cet hôte, celui qu'affichent les paquets. Si l'on joint le serveur par un autre nom, mettez ce nom, avec le port que publie le premier `-p`. |
 | `-p 8443:8443` | publier HTTPS (REST + interface web) sur **toutes les interfaces de l'hôte** |
-| `-p 8444:8444` | publier gRPC (ingestion / API ControlPlane) sur toutes les interfaces de l'hôte |
+| `-p 8444:8444` | publier gRPC (ingestion et API gRPC) sur toutes les interfaces de l'hôte |
 
 Lisez le token de configuration à usage unique dans les logs et créez le premier
 administrateur :

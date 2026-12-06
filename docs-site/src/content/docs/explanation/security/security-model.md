@@ -92,7 +92,7 @@ contradicts its token is **rejected**, not reconciled.
 ## No default credentials, one-time setup token
 
 The most common failure of a self-hosted product is a **default credential**. Olivares AI
-AI ships with **none**. On first boot the engine prints a **one-time, single-use setup
+ships with **none**. On first boot the engine prints a **one-time, single-use setup
 token** to standard output; the administrator uses it to create the first user, and
 then it is spent. There is no built-in account, no shared password, and nothing to
 forget to change. (A demo seed exists for evaluation only; it carries a public

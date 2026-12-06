@@ -86,11 +86,16 @@ does not qualify. Hermetic fixtures and a native install of an older binary do
 not establish either result. Keep release qualification open until both runs
 pass, with any pending run tracked explicitly.
 
-**Proposed package repositories (phase 1 only).** Deterministic apt, rpm-md and APK
-metadata producers and clean-client qualification now exist in the source tree.
-**No package-repository URL is live**: there is no delegated DNS/bucket and no production
-repository-signing key. The current supported surface remains the authenticated release
-asset path above until those operator acts are completed.
+**Signed package repositories.** Signed DNF (`rpm-md`), APT (`deb822`), and APK package
+repositories are live at `https://packages.olivares.ai`. DNF and APT metadata are signed
+with the production repository OpenPGP key
+(`https://packages.olivares.ai/olivares-packages.asc`, fingerprint
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`), and APK indexes are signed with the
+production APK RSA public key (`https://packages.olivares.ai/olivares-packages-apk.rsa.pub`).
+Operators install the repository definitions from `https://packages.olivares.ai/olivares.repo`
+(AlmaLinux, RHEL, Rocky Linux, Fedora), `https://packages.olivares.ai/olivares.sources`
+(Debian, Ubuntu), or `https://packages.olivares.ai/stable/apk` (Alpine Linux), with the
+verified GitHub Release assets remaining available as a direct fallback.
 
 ## Convenience HTTPS bootstrap
 
@@ -101,9 +106,10 @@ other non-interactive callers must pass `--version`; `--dry-run` performs no dow
 or filesystem mutation.
 
 The route contract is tracked in `deploy/distribution/install-endpoints.json`. Its
-status is `not-live`: `/install.sh` and the `/get` redirect must not be advertised as
-delegated until the public route is configured and the referenced versioned asset
-exists. Delegating the domain remains a separate operator act.
+status is `live`: `https://olivares.ai/olivares/install.sh` serves `scripts/install.sh`
+(which verifies the release with `cosign` before installing) for Linux and macOS, and
+`https://olivares.ai/olivares/install.ps1` serves `scripts/install.ps1` for Windows
+WSL 2.
 
 ## Service installation and first boot
 

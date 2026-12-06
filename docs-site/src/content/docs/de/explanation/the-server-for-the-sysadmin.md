@@ -153,18 +153,13 @@ Verwendungseintrag und behält die letzte Verwendung nur, bis der Server stoppt.
 In jeder Edition ist jedes Öffnen eines eigenen Tresorelements einer Person ein
 Eintrag im Audit-Protokoll.
 
-Ein gewährtes Secret ist in einer Sitzung auf einem Anbieter verfügbar, den
-Ihre Administratoren hinzugefügt haben, mit Claude Code, Codex, Antigravity,
-Gemini CLI oder OpenCode. Es ist auch in einer Sitzung auf der eigenen Anmeldung
-von Claude Code, Codex, Gemini CLI oder Cursor CLI verfügbar, und in einer Sitzung
-auf der eigenen Anmeldung von OpenCode, die nur mit einem Modell von OpenCode Zen,
-OpenCode Go oder einer ChatGPT-Anmeldung startet: Mit jedem anderen Modell, oder
-ohne ein Modell im Start oder in der OpenCode-Konfiguration des Kontos, wird der
-Start mit dem Grund abgelehnt. Eine Remote-Control-Sitzung von Claude Code, eine
-Sitzung auf der eigenen Anmeldung von Antigravity, eine Grok-Build-Sitzung, eine
-Sitzung eines Agenten aus der ACP Registry (Muse Code, Qwen Code, Mistral Vibe,
-Kimi Code, GLM Agent oder GitHub Copilot) und eine Sitzung auf einem anderen Knoten
-starten ohne das Secret, und die Sitzung sagt das in einem Satz.
+Ein gewährtes Secret steht in jeder nativen Sitzung auf diesem Server zur Verfügung (jede
+native Sitzung läuft hinter dem Proxy pro Sitzung) sowie in Container-Sitzungen mit
+deklarierter Richtlinie. OpenCode auf seiner eigenen Anmeldung startet nur mit einem Modell
+von OpenCode Zen, OpenCode Go oder einer ChatGPT-Anmeldung: Mit jedem anderen Modell oder
+ohne ein Modell im Start oder in der OpenCode-Konfiguration wird der Start mit dem Grund
+abgelehnt. Ungebundene Container-Sitzungen und Sitzungen auf einem anderen Knoten starten
+ohne gewährte Secrets, und die Sitzung sagt das in einem Satz.
 
 Führen Sie auf SQLite `olivares secrets` gegen einen gestoppten Server aus. Die
 Konsole und die API funktionieren, während der Server läuft.
@@ -178,8 +173,11 @@ setzt ihn anstelle des Tokens ein, nur an der eigenen Adresse des Anbieters. Ein
 aus der Sitzung kopiertes Token bekommt vom Anbieter keine Antwort. Der Proxy einer
 anderen Sitzung lehnt es ab, und nach dem Ende der Sitzung hält kein Proxy es mehr.
 Das funktioniert für Claude Code mit einem Anthropic-Schlüssel, Codex mit einem
-OpenAI- oder OpenAI-kompatiblen Schlüssel, Antigravity und Gemini CLI mit einem Gemini-Schlüssel und
-OpenCode mit einem Anthropic-, OpenAI-, xAI- oder OpenAI-kompatiblen Schlüssel. Für
+OpenAI- oder OpenAI-kompatiblen Schlüssel, Antigravity (und dem Legacy-Treiber `gemini-cli`) mit
+einem Gemini-Schlüssel, OpenCode mit einem Anthropic-, OpenAI-, xAI- oder OpenAI-kompatiblen
+Schlüssel, Qwen Code mit einem OpenAI- oder OpenAI-kompatiblen Schlüssel, Mistral Vibe mit
+einem OpenAI-kompatiblen Schlüssel sowie Kimi Code oder GLM Agent mit einem Anthropic- oder
+OpenAI-kompatiblen Schlüssel. Für
 jedes andere Werkzeug oder jede andere Schlüsselart wird die Sitzung mit Begründung
 abgelehnt. Sie fällt nie auf einen Schlüssel in der Umgebung zurück. Ein Anbieter,
 der für alle auf dem Server freigegeben ist, gehört zu Olivares AI Engineer. Das
@@ -219,12 +217,14 @@ den Schlüssel umsetzt. Was jedes Werkzeug aufruft, für Ihre Firewall, steht un
 Eine Sitzung behält ein eigenes Netzwerk, das pasta (Paket `passt`) oder, wo pasta
 fehlt oder einer Sitzung nicht beitreten kann (das ältere pasta von Debian 12),
 slirp4netns in das Netzwerk des Servers routet; die Pakete
-setzen eines davon voraus. Jedes Protokoll geht hinaus: Git über SSH, eine Datenbank
-in Ihrem Netzwerk, beliebiges TCP oder UDP. Das eigene Loopback des Servers (seine
-API, eine lokale Datenbank) ist für eine Sitzung unerreichbar, und nichts vom Server
-wird in eine Sitzung weitergeleitet. Ein Server in einem Container gibt seinen
-Sitzungen diese Route nur mit dem TUN-Gerät (`--device /dev/net/tun`); ohne es
-erreicht eine Sitzung nur HTTP und HTTPS über ihren Proxy.
+setzen eines davon voraus. Wenn `/dev/net/tun` für die Engine sichtbar ist (Vordergrund-Binary,
+Alpine OpenRC oder ein Container mit `--device /dev/net/tun`), geht jedes Protokoll hinaus: Git
+über SSH, eine Datenbank in Ihrem Netzwerk, beliebiges TCP oder UDP. Das eigene Loopback des
+Servers (seine API, eine lokale Datenbank) ist für eine Sitzung unerreichbar, und nichts vom
+Server wird in eine Sitzung weitergeleitet. Ohne `/dev/net/tun` (einschließlich auf paketierten
+systemd-Installationen von <!-- release -->`1.0.0`<!-- /release --> wie `.deb`, `.rpm`, Arch und Olivares AI Server, bei
+denen `olivares.service` `PrivateDevices=true` setzt) erreichen native Sitzungen und
+Ordner-Terminals nur HTTP und HTTPS über ihren Sitzungs-Proxy.
 
 ## Wer den Server erreicht
 

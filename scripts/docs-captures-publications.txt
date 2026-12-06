@@ -5,7 +5,7 @@
 # each screen must be taken on a candidate that serves its declared edition.
 # README.md and its translations name the first (their dark image); docs-site/src/content/docs/index.mdx names the rest.
 # scripts/test-docs-captures-publications.sh checks this file against the spec, the held list and the pages that name the images.
-readme-overview community .github/assets/console-overview
+readme-overview community .github/assets/readme-overview
 gallery-01-hero-now community docs-site/public/overview/01-hero-now
 gallery-02-cockpit engineer docs-site/public/overview/02-cockpit
 gallery-03-session community docs-site/public/overview/03-session

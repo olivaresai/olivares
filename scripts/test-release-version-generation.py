@@ -894,7 +894,7 @@ class ReleaseGeneration(unittest.TestCase):
                 stamped_pins = CHECKER['scan_pins'](tops)
                 self.assertEqual(len(stamped_pins), len(pin_hits))
                 self.assertEqual(CHECKER['judge_pins']('1.1.0', stamped_pins, curated, kept), [])
-                for name in ('README.md', 'README.es.md', 'SECURITY.md',
+                for name in ('README.md', 'docs/i18n/README.es.md', 'SECURITY.md',
                              'deploy/compose/docker-compose.yml', 'packaging/docker/dockerhub-overview.md'):
                     self.assertIn('1.1.0', Path(name).read_text(), name)
                     self.assertNotIn('26.10.1', Path(name).read_text(), name)
@@ -1032,7 +1032,9 @@ class ReleaseGeneration(unittest.TestCase):
                 result = run('--stamp')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('OK check-release-version', result.stdout.partition('Stamped')[2])
-                for path, stamped in (('README.md', 'release-1.1.0-'),
+                for path, stamped in (('README.md', 'releases/tag/1.1.0'),
+                                      ('README.md', 'OlivaresAI-Setup-1.1.0-x64.exe'),
+                                      ('docs/i18n/README.es.md', 'releases/tag/1.1.0'),
                                       ('scripts/test-rpm-repository.sh', 'olivares-1.1.0-1.x86_64.rpm'),
                                       ('deploy/compose/docker-compose.yml', 'image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.1.0}')):
                     self.assertIn(stamped, Path(folder, path).read_text(), path)

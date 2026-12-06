@@ -253,10 +253,10 @@ supported = json.loads(read("packaging/supported-systems.json"))
 compose_qualified = any(item.get("route") == "compose" for item in supported.get("systems", []))
 install_record = root / "docs/install-record"
 readme_langs = (
-    ("README.md", "en"), ("README.de.md", "de"), ("README.es.md", "es"),
-    ("README.fr.md", "fr"), ("README.ja.md", "ja"), ("README.ru.md", "ru"),
-    ("README.zh.md", "zh"), ("README.uk.md", "uk"), ("README.ko.md", "ko"),
-    ("README.pt.md", "pt"),
+    ("README.md", "en"), ("docs/i18n/README.de.md", "de"), ("docs/i18n/README.es.md", "es"),
+    ("docs/i18n/README.fr.md", "fr"), ("docs/i18n/README.ja.md", "ja"), ("docs/i18n/README.ru.md", "ru"),
+    ("docs/i18n/README.zh.md", "zh"), ("docs/i18n/README.uk.md", "uk"), ("docs/i18n/README.ko.md", "ko"),
+    ("docs/i18n/README.pt.md", "pt"),
 )
 if compose_qualified:
     compose_readmes = [(name, read(name)) for name, _ in readme_langs]
