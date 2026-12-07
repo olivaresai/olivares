@@ -39,7 +39,7 @@ Olivares AI 不是单一用途的工具。它是一个**模块化平台**，承�
 | **API（REST/gRPC）+ 以代码管理** | 全部功能皆通过 API 提供，外加一个 Terraform provider | CLI 与 web 使用同一个 API；面板可 GitOps 化 |
 | **AuthN/Z + 多租户** | RBAC/ABAC、组织与租户、隔离 | 事后补加权限与租户机制代价极其高昂——所以第一天就做 |
 | **审计 + 完整性** | 仅追加、哈希链（hash-chained）的账本（audit ledger） | 篡改可检测性是横切关注，绝非可选 |
-| **许可 / 授权** | 离线 Ed25519 许可证校验 | 自助式商用，可在隔离网络（air-gapped）下工作 |
+| **许可 / 授权** | Ed25519 许可证校验（自助式 Engineer/Business 采用在线 72 小时租约；Enterprise 合同下离线） | Community 中仅作证明；气隙环境使用 Community 或 Enterprise |
 
 有几处具体细节值得点明：
 
@@ -47,7 +47,7 @@ Olivares AI 不是单一用途的工具。它是一个**模块化平台**，承�
 - **事件总线。** 默认为进程内（Go channel）。基于 **NATS 的分布式绑定是可选的**，并非必需——单节点部署从不触及它。
 - **以代码管理。** API 是有记录效力的契约；以代码管理这一层面增加了一个 Terraform provider，使得服务器本身可以被声明并纳入版本控制。
 - **审计 + 完整性。** 该账本是**仅追加且哈希链式的**，并带有 **Ed25519 签名的检查点**。每条记录都携带序号、前一条哈希、当前哈希以及一个签名——且从不携带 PII。该账本出机有两条路径：**拉取**导出端点发出 CEF、LEEF、syslog、OTLP（完整的、可直接 POST 的导出请求；`otlp_envelope` 是其精确别名，裸 LogRecord 投影则是单独的 `otlp_log_record` 令牌）或 OCSF；而**推送**在配置了 `audit.recorded` 事件订阅后即真实存在，会以至少一次的语义经持久传输投递每条封存记录。参见如何将审计转发到 Splunk (Olivares AI Business)。
-- **许可。** 校验是**离线的**，使用 Ed25519，引擎不会为许可发起任何网络调用——这正是隔离网络运行得以可行的原因。唯一会向外发起网络请求的命令是 `olivares upgrade`：默认从公共仓库的 GitHub releases 获取，加 `--enterprise` 时从许可证 Worker（`licenses.olivares.ai`）获取——除非用 `--endpoint` 指向你自己的镜像，或用 `--bundle` 从随身携带的捆绑包安装。
+- **许可。** Olivares AI Community 无需许可证，也不会为许可发起任何网络调用。在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证在本地校验 Ed25519 签名，通过 `licenses.olivares.ai` 在线激活，并每 12 小时续订一次 72 小时租约；Olivares AI Enterprise 离线合同许可证在离线状态下校验，不发起任何调用。`olivares upgrade` 默认从公共仓库的 GitHub releases 获取，加 `--enterprise` 时从 `licenses.olivares.ai` 获取——除非用 `--endpoint` 指向你自己的镜像，或用 `--bundle` 从随身携带的捆绑包安装。
 
 关于认证与授权的细节（不透明 bearer token、首次启动设置令牌、策略决策点）请参阅[安全模型](/zh/explanation/security/security-model/)；这里仅在架构依赖它们之处加以概述。
 
@@ -106,7 +106,7 @@ Olivares AI 不是单一用途的工具。它是一个**模块化平台**，承�
 
 ### 隔离网络
 
-在这种拓扑下一切都在本地运行，**零出站（zero egress）**：存储是本地的，许可证**离线**校验。`olivares upgrade` 是本来唯一会联系我们的命令，在这里它改为从随身携带的捆绑包（`--bundle`）安装，而不是从更新通道获取。参见[隔离网络安装](/zh/how-to/air-gap-install/)。
+在这种拓扑下一切都在本地运行，**零出站（zero egress）**：存储是本地的，Olivares AI Community（无需许可证）或 Olivares AI Enterprise 隔离网络合同许可证（**离线**校验）不发起任何出站调用（自助式 Engineer 和 Business 许可证需要在线激活与续订租约）。`olivares upgrade` 在这里改为从随身携带的捆绑包（`--bundle`）安装，而不是从更新通道获取。参见[隔离网络安装](/zh/how-to/air-gap-install/)。
 
 ### 托管（未来）
 

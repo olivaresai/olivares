@@ -82,8 +82,7 @@ monthly or annual billing at [Pricing](https://olivares.ai/pricing).
 ### What if I need more than one active instance?
 
 Contact **enterprise@olivares.ai** for Olivares AI Enterprise scope. An Olivares AI Engineer or Olivares AI Business license is
-active on one instance at a time; you release it and activate it on another
-instance as often as you need. Olivares AI Enterprise covers several active instances.
+active on one server at a time; you can release a server in the customer portal to move the license to another server after the old server's current 72-hour lease expires (see the [Terms of Purchase](https://olivares.ai/legal/terms-of-purchase)). Olivares AI Enterprise covers several active instances.
 
 
 ## What is open vs commercial
@@ -114,9 +113,8 @@ This is important and deliberate: in the open (AGPL) binary, license validation 
 **never disables, degrades or blocks** any request, any module, or boot on a
 license check, and it runs **offline** (an Ed25519 signature, no license server),
 which is why the open product works air-gapped. The one place the license is
-*consumed* rather than displayed is the licensed build, and only to entitle
-the capabilities the commercial agreement covers, evaluated per module: a local decision
-in the licensed build, never a check in the open binary. It never caps users: accounts are unlimited in every edition. So the open
+*consumed* rather than displayed is the licensed build, to entitle
+the capabilities the commercial license covers: an Olivares AI Engineer or Olivares AI Business license bought online verifies its Ed25519 signature locally, activates the server online with `licenses.olivares.ai` (approved once in the customer portal), and renews a 72-hour lease every 12 hours, while an offline Olivares AI Enterprise contract license makes no call to the license service. Neither is ever a check in the open binary. It never caps users: accounts are unlimited in every edition. So the open
 build is uncapped-by-license for the people it serves; what differs in the licensed
 edition is the capabilities it runs beyond Community, not a license key flipping Community features
 off inside the same binary.

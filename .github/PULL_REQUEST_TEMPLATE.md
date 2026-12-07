@@ -1,5 +1,5 @@
 <!--
-Thanks for contributing to Olivares AI. This checklist mirrors CONTRIBUTING.md.
+Thanks for contributing to Olivares AI. This checklist mirrors `.github/CONTRIBUTING.md`.
 It does not restate the rules, it points to them. Tick what applies; explain
 anything you can't tick. Keep the PR focused on one unit of work.
 -->
@@ -25,7 +25,7 @@ Closes #
 <!-- See CONTRIBUTING.md for the details behind each item. -->
 
 - [ ] **DCO sign-off** on every commit (`git commit -s`), required by the project (enforced at review).
-- [ ] **CLA** signed, if I am an external contributor (one-time, before first merge). See `CLA.md`.
+- [ ] **CLA** signed, if I am an external contributor (one-time, before first merge). See `.github/CLA.md`.
 - [ ] **Conventional Commits** in English, validated by the `commit-msg` hook.
 - [ ] **`task lint:spdx lint:boundary`**, **`task build:go`** and **`task test`** pass locally (web tests use `task test:web`; CI has its own functional/race split and additional checks; full `task lint` remains outside the gate. See CONTRIBUTING.md).
 - [ ] **SPDX header** correct for the directory each new source file lives in (AGPL / Apache / commercial: see `CONTRIBUTING.md` and `LICENSING.md`). Non-code files are annotated centrally in `REUSE.toml`, not inline.
@@ -37,7 +37,7 @@ Closes #
 
 ## Cross-edition packaging
 
-<!-- Required when changing Dockerfile.release, appliance/** or .goreleaser.yaml. Otherwise write not applicable. -->
+<!-- Required when changing packaging/container/Dockerfile.release, appliance/** or .goreleaser.yaml. Otherwise write not applicable. -->
 
 - [ ] Business mirror: link the Enterprise PR that updates the affected recipes or packaging inputs, or explain why no mirror is needed.
 - [ ] The Enterprise pin PR passes the early cross-edition packaging checks before its long check pass (shared runtime and composed image package map).

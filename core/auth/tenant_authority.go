@@ -206,7 +206,7 @@ func (a *Authenticator) OffboardFromTenant(ctx context.Context, as store.AuthSco
 
 // leaverAction is the tenant-ledger action of a leaver, however the member left:
 // the name the Identity leaver card reads (GET /v1/audit?action=scim.user.deprovision)
-// and docs/contracts-identity.md publishes. It predates the console's
+// and the admin identity contract publishes. It predates the console's
 // removal and is kept so a published reader finds every leaver under one name; the
 // cause in the event says how the member left.
 const leaverAction = "scim.user.deprovision"

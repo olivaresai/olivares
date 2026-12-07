@@ -78,7 +78,7 @@ const (
 	licensedCatalogRel = "scripts/openapi-op-catalog-licensed.tsv"
 	generatedRel       = "core/api/openapi_op_descriptions.gen.go"
 	licensedRel        = "core/api/openapi_op_descriptions_enterprise.gen.go"
-	editionPathsRel    = "ci/edition-paths.tsv"
+	editionPathsRel    = ".github/ci/edition-paths.tsv"
 	modulesDirRel      = "modules"
 	betaPathPrefix     = "/v1/m/"
 )

@@ -443,7 +443,7 @@ func (f *fixture) paidReferencePair() error {
 	if err := f.holdEditions(); err != nil {
 		return err
 	}
-	if err := write(f.dir, "ci/edition-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tK1\tFixture\n"); err != nil {
+	if err := write(f.dir, ".github/ci/edition-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tK1\tFixture\n"); err != nil {
 		return err
 	}
 	if rc, out := runCapturing(f.dir, f.dumpPath, true, false); rc != 0 {
@@ -456,10 +456,10 @@ func (f *fixture) paidReferencePair() error {
 	if err := f.withholdEditions(); err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(f.dir, "ci/edition-paths.tsv")); err != nil {
+	if err := os.Remove(filepath.Join(f.dir, ".github/ci/edition-paths.tsv")); err != nil {
 		return err
 	}
-	if err := write(f.dir, "ci/edition-docs-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tdocs\tDocumentation placement\n"); err != nil {
+	if err := write(f.dir, ".github/ci/edition-docs-paths.tsv", "pattern\tedition\trows\tnote\n"+paidReferenceRow+"\tengineer\tdocs\tDocumentation placement\n"); err != nil {
 		return err
 	}
 	if err := os.Remove(filepath.Join(f.dir, paidReferenceRow)); err != nil {

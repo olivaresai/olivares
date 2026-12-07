@@ -52,7 +52,7 @@ olivares status --server https://127.0.0.1:8443 \
 生成的 CLI 参考将 `olivares doctor` 描述为：diagnose this host
 installation without printing secrets
 （[CLI](/reference/cli/#command-olivares-doctor)）。标志包括 `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`。
-不要把这张表当成额外帮助文本；它就是那条生成命令。
+不要把这张表当成额外帮助文本；它就是那条生成命令。通过软件包安装时，请运行 `sudo olivares doctor`，使其检查系统安装而非个人用户目录。
 
 ### `agentops-layout` check
 
@@ -194,7 +194,7 @@ olivares_eventbus_queue_depth / olivares_eventbus_queue_capacity > 0.9
 `--strict`：
 
 ```bash
-olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
+sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
   --pubkey <BASE64-PINNED-OFF-BOX>
 ```
 

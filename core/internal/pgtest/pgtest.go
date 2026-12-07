@@ -754,9 +754,8 @@ func requirePosture(tb testing.TB, label string, p *store.RolePosture) {
 // parseDSN parses a libpq URL and returns an error that CANNOT leak the password.
 //
 // url.Parse fails with a *url.Error whose Error() embeds the RAW connection
-// string — password included — and these errors are printed by tb.Fatalf, teed
-// into $RUNNER_TEMP/ci-fail-*.log and posted verbatim as a PR comment by
-// .github/actions/pr-failure-report. pgx strips the same wrapper for the same
+// string — password included — and these errors are printed by tb.Fatalf and
+// captured in CI job logs. pgx strips the same wrapper for the same
 // reason. Unwrapping keeps the useful cause and drops the URL.
 func parseDSN(dsn string) (*url.URL, error) {
 	u, err := url.Parse(dsn)

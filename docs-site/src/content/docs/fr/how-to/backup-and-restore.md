@@ -29,6 +29,16 @@ bundle.
 
 ## Sauvegarder
 
+Pendant que le moteur tourne, `olivares dr backup` inscrit la sauvegarde dans le
+registre d'audit via le moteur. Connectez la CLI une fois sous le même compte que
+celui qui lance la sauvegarde (`sudo` s'exécute en `root` ; une connexion sous
+votre propre compte non root ne suffit pas), ou passez `--token-file <file>` (ou
+`OLIVARES_TOKEN`) :
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite** (nœud unique) — sûr pendant que `serve` tourne (l'instantané utilise
 `VACUUM INTO` ; le WAL autorise la lecture concurrente) .
 
@@ -55,7 +65,7 @@ compagnon clés+manifeste qui s'associe à votre configuration PITR d'archivage 
 WAL (`deploy/postgres/backup/pitr-setup.md`) ; les scripts wrapper
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` empaquettent le même flux.
 
-Sur une installation postgres-prod, lancez-la en root avec les connexions que
+Sur une installation postgres-prod, lancez-la en root (après `sudo olivares login --server https://127.0.0.1:8443`, ou avec `--token-file <file>` pendant que le moteur tourne) avec les connexions que
 `olivares setup` a écrites pour le service dans `/etc/olivares/secrets` :
 
 ```bash

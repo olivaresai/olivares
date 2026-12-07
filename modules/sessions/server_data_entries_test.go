@@ -207,7 +207,7 @@ func TestEveryNameTheEngineKeepsInTheDataDirectoryIsAServerDataEntry(t *testing.
 	tops := []string{"packaging", "deploy", "connectors"}
 	// The Community engine export has its own placement projection. Its appliance
 	// recipe ships separately. The development census includes that recipe.
-	if _, err := os.Stat(filepath.Join(root, "ci", "edition-docs-paths.tsv")); os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, ".github", "ci", "edition-docs-paths.tsv")); os.IsNotExist(err) {
 		tops = append(tops, "appliance")
 	} else if err != nil {
 		t.Fatal(err)

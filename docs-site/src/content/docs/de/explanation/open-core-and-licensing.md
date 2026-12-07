@@ -82,8 +82,7 @@ Wählen Sie monatliche oder jährliche Abrechnung unter [Preise](https://olivare
 ### Was gilt, wenn ich mehr als eine gleichzeitig aktive Instanz benötige?
 
 Kontaktieren Sie **enterprise@olivares.ai** für Olivares AI Enterprise. Eine Engineer- oder Business-Lizenz ist
-gleichzeitig auf einer Instanz aktiv; Sie geben sie auf einer Instanz frei und
-aktivieren sie auf einer anderen, so oft wie nötig. Olivares AI Enterprise umfasst
+gleichzeitig auf einem Server aktiv; Sie können einen Server im Kundenportal freigeben, um die Lizenz nach Ablauf der laufenden 72-Stunden-Lease des bisherigen Servers auf einen anderen Server zu übertragen (siehe die [Kaufbedingungen](https://olivares.ai/legal/terms-of-purchase)). Olivares AI Enterprise umfasst
 mehrere gleichzeitig aktive Instanzen.
 
 
@@ -117,9 +116,8 @@ und welchen Status sie hat; sie **deaktiviert, degradiert oder blockiert niemals
 irgendeine Anfrage, irgendein Modul und den Boot-Vorgang aufgrund einer Lizenzprüfung, und sie
 läuft **offline** (eine Ed25519-Signatur, kein Lizenzserver), weshalb das offene
 Produkt air-gapped (vom Netz getrennt) funktioniert. Die einzige Stelle, an der die
-Lizenz *konsumiert* statt nur angezeigt wird, ist der lizenzierte Build, und nur um die
-von der kommerziellen Vereinbarung abgedeckten Fähigkeiten zu berechtigen, ausgewertet pro Modul
- — eine lokale Entscheidung im lizenzierten Build, niemals eine Prüfung im offenen Binary. Benutzer werden nie
+Lizenz *konsumiert* statt nur angezeigt wird, ist der lizenzierte Build, um die
+von der kommerziellen Lizenz abgedeckten Fähigkeiten zu berechtigen: Eine online erworbene Lizenz für Olivares AI Engineer oder Olivares AI Business prüft ihre Ed25519-Signatur lokal, aktiviert den Server online über `licenses.olivares.ai` (einmalig im Kundenportal bestätigt) und erneuert alle 12 Stunden eine 72-Stunden-Lease, während eine Offline-Vertragslizenz für Olivares AI Enterprise keinen Aufruf an den Lizenzdienst sendet. Beides ist niemals eine Prüfung im offenen Binary. Benutzer werden nie
 gedeckelt: Konten sind in jeder Edition unbegrenzt. So ist der offene Build von der Lizenz her
 nicht gedeckelt; was sich in der lizenzierten Edition unterscheidet, sind die Fähigkeiten, die sie über Community hinaus ausführt,
 nicht ein Lizenzschlüssel, der Community-Funktionen innerhalb desselben Binary abschaltet.

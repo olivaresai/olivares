@@ -39,6 +39,10 @@ func sessionRuntimeDir() string {
 	return ""
 }
 
+// runtimeDirLookup resolves the engine user's runtime directory; tests stand in for it so a host's
+// own /run/user/<uid>/bus does not hide an absent user manager.
+var runtimeDirLookup = sessionRuntimeDir
+
 // sessionScope makes cmd start inside a transient systemd scope that carries the
 // ceilings: when a session takes more memory than MemoryMax (swap included) the kernel
 // kills it alone, and past TasksMax it cannot fork, while the engine, the console and
@@ -70,14 +74,17 @@ func sessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) (state
 	}
 	systemdRun, err := exec.LookPath("systemd-run")
 	if err != nil {
-		return withoutSystemd()
+		return withoutSystemd(false)
+	}
+	runtimeDir := runtimeDirLookup()
+	if runtimeDir == "" && !systemdBooted() {
+		return withoutSystemd(true)
 	}
 	envBin, err := exec.LookPath("env")
 	if err != nil {
 		return CeilingsMissing, "this host has no env, which gives systemd-run its environment"
 	}
 	missing := func(why string) (string, string) { return CeilingsMissing, why }
-	runtimeDir := sessionRuntimeDir()
 	switch {
 	case runtimeDir == "":
 		return missing("the engine's user has no user manager (no runtime directory)")
@@ -170,16 +177,26 @@ func sessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) (state
 // hostRoot is where the host's files are read; tests stand in for it.
 var hostRoot = "/"
 
-// withoutSystemd is what a host with no systemd-run gives a session: no scope of its own, so no
-// ceilings of its own. The sessions share the limits of a container only where the engine is shown
-// to run in one (containerSignal); anywhere else they run without any, and the reason says what the
-// host's init offers instead.
-func withoutSystemd() (state, reason string) {
+// systemdBooted reports whether systemd is running as PID 1 on this host (/run/systemd/system
+// exists). A container image can ship the systemd-run binary without booting systemd as its init.
+func systemdBooted() bool {
+	fi, err := os.Stat(filepath.Join(hostRoot, "run", "systemd", "system"))
+	return err == nil && fi.IsDir()
+}
+
+// withoutSystemd is what a host without a running systemd gives a session: no scope of its own, so
+// no ceilings of its own. The sessions share the limits of a container only where the engine is
+// shown to run in one (containerSignal); anywhere else they run without any, and the reason says
+// what the host's init offers instead.
+func withoutSystemd(hasSystemdRun bool) (state, reason string) {
 	if signal := containerSignal(); signal != "" {
 		return CeilingsShared, "the engine runs in a container (" + signal + "), with no systemd to give a session a scope of its own: every session shares the container's limits"
 	}
 	if fi, err := os.Stat(filepath.Join(hostRoot, "run", "openrc")); err == nil && fi.IsDir() {
 		return CeilingsMissing, "this host runs OpenRC, not systemd: no systemd scope gives a session its own ceilings"
+	}
+	if hasSystemdRun {
+		return CeilingsMissing, "systemd is not running on this host (no /run/systemd/system): no systemd scope gives a session its own ceilings"
 	}
 	return CeilingsMissing, "this host has no systemd-run: no systemd scope gives a session its own ceilings"
 }

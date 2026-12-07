@@ -249,7 +249,7 @@ jobs:
         run: |
           set -euo pipefail
           # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
-          go test -count=1 -run '^$(none)$' $(grep -v '^#' ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
+          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
       - name: verify the per-leg process environment
         run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
       - name: run the packages against this leg's major
@@ -279,7 +279,7 @@ jobs:
                 exit 1 ;;
             esac
           done
-          pkgs=$(grep -v '^#' ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|')
+          pkgs=$(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|')
           : > pg-majors-exits.txt
           # The matrix tests (guardmajormatrix_pg_test.go) walk ALL FOUR majors
           # inside a single test, so they need every DSN at once rather than the

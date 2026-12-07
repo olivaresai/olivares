@@ -62,8 +62,8 @@ rotate it: there is no read that recovers it.
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 
 # Or from a named environment variable of your own shell:
-ANTHROPIC_KEY=sk-ant-... olivares provider add \
-  --kind openai --name "Codex" --key-env ANTHROPIC_KEY
+OPENAI_KEY=sk-... olivares provider add \
+  --kind openai --name "Codex" --key-env OPENAI_KEY
 ```
 
 ## 2. Test the connection

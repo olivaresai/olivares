@@ -6,15 +6,16 @@ import config from './playwright.config'
 
 // Build first with `pnpm build --outDir dist`. A dev server does not exercise
 // production chunk loading or the browser's cached failed module imports.
+const PORT = Number(process.env.CHUNK_RECOVERY_PORT ?? 8467)
+
 export default defineConfig({
   ...config,
   testMatch: 'shell-import-recovery.spec.ts',
   retries: 0,
-  use: { ...config.use, baseURL: 'http://127.0.0.1:8467', locale: 'en-US' },
+  use: { ...config.use, baseURL: `http://127.0.0.1:${PORT}`, locale: 'en-US' },
   webServer: {
-    command:
-      'pnpm preview --outDir dist --host 127.0.0.1 --port 8467 --strictPort',
-    url: 'http://127.0.0.1:8467',
+    command: `pnpm preview --outDir dist --host 127.0.0.1 --port ${PORT} --strictPort`,
+    url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: false,
   },
 })

@@ -56,19 +56,29 @@ runs:
   steps:
     - name: install go-task (pinned release, cached per runner)
       shell: bash
-      run: bash "${{ github.action_path }}/install.sh" task "${{ inputs.task_version }}" "${{ inputs.task_sha256 }}"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        TASK_VERSION: ${{ inputs.task_version }}
+        TASK_SHA256: ${{ inputs.task_sha256 }}
+      run: bash "$ACTION_PATH/install.sh" task "$TASK_VERSION" "$TASK_SHA256"
     - name: install gitleaks (pinned release, cached per runner)
       if: ${{ inputs.gitleaks == 'true' }}
       shell: bash
-      run: bash "${{ github.action_path }}/install.sh" gitleaks "${{ inputs.gitleaks_version }}" "${{ inputs.gitleaks_sha256 }}"
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        GITLEAKS_VERSION: ${{ inputs.gitleaks_version }}
+        GITLEAKS_SHA256: ${{ inputs.gitleaks_sha256 }}
+      run: bash "$ACTION_PATH/install.sh" gitleaks "$GITLEAKS_VERSION" "$GITLEAKS_SHA256"
     - name: the tools are reachable from a later step, not only from the installer
       shell: bash
+      env:
+        INSTALL_GITLEAKS: ${{ inputs.gitleaks }}
       run: |
         # Installing is not reaching (measured 2026-08-18 on build-host). This runs as a
         # SEPARATE step so it sees the PATH the following job steps will see.
         command -v task || { echo "::error::task is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
         task --version
-        if [[ "${{ inputs.gitleaks }}" == "true" ]]; then
+        if [[ "$INSTALL_GITLEAKS" == "true" ]]; then
           command -v gitleaks || { echo "::error::gitleaks is not on PATH after olivares-tool-cache (PATH=$PATH)"; exit 1; }
           gitleaks version
         fi

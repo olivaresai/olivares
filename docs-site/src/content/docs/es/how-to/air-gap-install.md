@@ -18,10 +18,6 @@ La instalación en redes aisladas está disponible mediante un contrato de Oliva
 
 ### Verificar el chart de Helm offline
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### Reflejar en tu registro privado por digest
 
 ### Instalar por digest, nunca por tag

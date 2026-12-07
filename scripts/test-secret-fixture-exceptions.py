@@ -91,7 +91,7 @@ def check(findings: list[dict], expected: collections.Counter, label: str) -> No
 
 
 def main() -> None:
-    config = Path(os.environ.get("FIXTURE_SCAN_CONFIG", ROOT / ".gitleaks.toml")).read_text()
+    config = Path(os.environ.get("FIXTURE_SCAN_CONFIG", ROOT / ".github" / "linters" / "gitleaks.toml")).read_text()
     before, marker, after = config.partition(MARKER)
     control = before + after.partition(END_MARKER)[2] if marker else config
     sources = {path: (ROOT / path).read_text() for path, _ in EXPECTED

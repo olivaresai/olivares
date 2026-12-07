@@ -18,8 +18,8 @@
 //
 // THREE QUESTIONS, all of which must be answerable or the gate fails:
 //
-//   1. DERIVATION — are the generated bundles what web/tokens + email/locales
-//      currently produce? Delegated to `node email/build.mjs --check`, which also
+//   1. DERIVATION — are the generated bundles what web/tokens + packaging/email/locales
+//      currently produce? Delegated to `node packaging/email/build.mjs --check`, which also
 //      measures every foreground/background pair against WCAG 2.2 AA. Change a
 //      token and this goes red until the artefacts are regenerated; regenerate
 //      and the emails carry the new value. That is the property the whole
@@ -60,7 +60,7 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
-import { outputPaths, treeProfile } from '../email/build.mjs'
+import { outputPaths, treeProfile } from '../packaging/email/build.mjs'
 
 // --- 2. what counts as writing a brand ---------------------------------------
 
@@ -307,20 +307,22 @@ export function scanSurface(path, src, kind) {
 // brand of its own. These are the files the gate holds to rule 2.
 const MIGRATED = [
   'commercial/license-worker/src/portal/handler.ts',
+  'commercial/license-worker/src/connect-v2/alerts.ts',
+  'commercial/license-worker/src/operator/direct-grant.ts',
   'commercial/license-worker/src/delivery/resend.ts',
   'commercial/license-worker/src/email/render.ts',
   'cmd/olivares/invitemail.go',
   'cmd/olivares/sessionmail.go',
   'core/emailtemplate/emailtemplate.go',
-  'email/layout.mjs',
-  'email/templates.mjs',
-  'email/brand.mjs',
-  'email/build.mjs',
+  'packaging/email/layout.mjs',
+  'packaging/email/templates.mjs',
+  'packaging/email/brand.mjs',
+  'packaging/email/build.mjs',
   // The render harness reads the bundles and sends nothing, so it could have gone
   // in the not-a-surface list. It goes HERE instead, where the literal rule still
   // applies to it: exempting a file in the email pipeline from that rule buys
   // nothing and creates somewhere to put a colour.
-  'email/render-evidence.mjs',
+  'packaging/email/render-evidence.mjs',
 ]
 
 // TRANSPORT-ONLY: it sends mail but composes no body — subject and both bodies
@@ -362,7 +364,7 @@ const TRANSPORT_ONLY = [
 
 // Copy is prose. It may not carry markup, colour or anything else that belongs to
 // the layout — a translator handed a `<div style=...>` will eventually change one.
-const COPY_GLOB = 'email/locales/'
+const COPY_GLOB = 'packaging/email/locales/'
 
 // Generated bundles legitimately contain every literal in the palette. They are
 // exempt from rule 2 and covered instead by rule 1, which pins them byte for byte
@@ -379,7 +381,7 @@ const GENERATED = [
   'commercial/license-worker/src/email/locales/ru.json',
   'commercial/license-worker/src/email/locales/fr.json',
   'core/emailtemplate/templates.generated.json',
-  'email/email.manifest.json',
+  'packaging/email/email.manifest.json',
 ]
 
 // A WAIVER names a surface that has NOT been migrated, its owner, and the exact
@@ -525,14 +527,14 @@ function run() {
 
   // 1. DERIVATION
   try {
-    const out = execFileSync('node', [join(ROOT, 'email/build.mjs'), '--check'], {
+    const out = execFileSync('node', [join(ROOT, 'packaging/email/build.mjs'), '--check'], {
       cwd: ROOT,
       encoding: 'utf8',
     })
     notes.push(out.trim())
   } catch (e) {
     problems.push(
-      `derivation: the generated bundles are not what web/tokens + email/locales produce.\n` +
+      `derivation: the generated bundles are not what web/tokens + packaging/email/locales produce.\n` +
         `${(e.stdout ?? '').trim()}\n${(e.stderr ?? '').trim()}`.trim(),
     )
   }
@@ -567,9 +569,9 @@ function run() {
   const extraExempt = generatedHere.filter((p) => !OUT.includes(p))
   const missingExempt = OUT.filter((p) => !generatedHere.includes(p))
   for (const p of extraExempt)
-    problems.push(`generated: ${p} is exempt from the literal rule but email/build.mjs does not emit it`)
+    problems.push(`generated: ${p} is exempt from the literal rule but packaging/email/build.mjs does not emit it`)
   for (const p of missingExempt)
-    problems.push(`generated: email/build.mjs emits ${p} but it is not classified`)
+    problems.push(`generated: packaging/email/build.mjs emits ${p} but it is not classified`)
 
   // 3. COMPLETENESS
   const declared = new Set([
@@ -863,7 +865,7 @@ if (!isEntry) {
     console.error('\ncheck-email-brand: an email is deciding how the brand looks.\n')
     for (const p of problems) console.error(`  ${p}`)
     console.error(
-      '\nColours, typefaces and layout come from web/tokens via email/build.mjs.\n' +
+      '\nColours, typefaces and layout come from web/tokens via packaging/email/build.mjs.\n' +
         'If a token needs to change, change the token and regenerate.\n',
     )
     process.exit(1)

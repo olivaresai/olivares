@@ -209,7 +209,7 @@ def producer(f):
     hits = []
     for ln in r.stdout.splitlines():
         parts = ln.split(":", 2)
-        if len(parts) >= 3 and parts[0].startswith(("scripts/", ".githooks/", "Taskfile")):
+        if len(parts) >= 3 and parts[0].startswith(("scripts/", "Taskfile")):
             if re.search(re.escape(pref) + r"[._-]?X{4,}", parts[2]):   # the WHOLE template
                 hits.append(parts[0] + ":" + parts[1])
     if not hits:

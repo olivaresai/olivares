@@ -141,9 +141,9 @@ var bannedProse = []struct {
 	{regexp.MustCompile(`(?i)\b100\s*%\s*(secure|safe|reliable|accurate)\b`),
 		"an absolute claim the canon forbids on a public surface"},
 	{regexp.MustCompile(`(?i)SLSA[- ]?(L(evel)?[- ]?3|Build[- ]?Level[- ]?3)`),
-		"an unnormalized supply-chain level claim (scripts/check-docs-honesty.sh)"},
+		"an unnormalized supply-chain level claim"},
 	{regexp.MustCompile(`(?i)FIPS[- ]?(140-3[- ]?)?(validated|certified)`),
-		"an unnormalized cryptographic-validation claim (scripts/check-docs-honesty.sh)"},
+		"an unnormalized cryptographic-validation claim"},
 }
 
 // internalRefs is the second half of the same job, and it exists because this

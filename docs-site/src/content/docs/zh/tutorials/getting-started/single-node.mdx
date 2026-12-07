@@ -25,6 +25,28 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 1. 构建并安装二进制
 
+Linux 上最快的路径是通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装，一步完成 `/usr/bin/olivares`、`olivares`
+服务账号和加固 systemd 单元的安装（通过软件包安装后可跳过第 2 步）：
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+或从源码构建并安装：
+
 <Steps>
 
 1. 构建这一个静态工件（引擎、内嵌的 Web 界面和第一方连接器）：

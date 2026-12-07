@@ -36,6 +36,9 @@ Olivares AI им управляет.
 
 ## 2. Управляемая конфигурация
 
+Управление файлами политик (`olivares codex managed-config`) требует **Olivares AI
+Engineer** (в Olivares AI Community команда завершается с кодом `9`):
+
 ```sh
 olivares codex managed-config --policy policy.json \
   --requirements-out /etc/codex/requirements.toml \

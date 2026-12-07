@@ -27,6 +27,16 @@ catálogo viajan **selladas** dentro del bundle.
 
 ## Hacer la copia de seguridad
 
+Mientras el motor está en ejecución, `olivares dr backup` registra la copia en el
+libro de auditoría a través del motor. Inicia sesión una vez en la CLI con la
+misma cuenta que ejecuta la copia (`sudo` se ejecuta como `root`, así que
+iniciar sesión con tu cuenta no root no basta), o pasa `--token-file <file>` (o
+`OLIVARES_TOKEN`):
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite** (nodo único) — segura mientras `serve` está en ejecución (el snapshot usa
 `VACUUM INTO`; el WAL permite la lectura concurrente).
 
@@ -52,7 +62,7 @@ se empareja con tu configuración PITR de archivado de WAL
 (`deploy/postgres/backup/pitr-setup.md`); los scripts envoltorio
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` empaquetan el mismo flujo.
 
-En una instalación postgres-prod, ejecútalo como root con las conexiones que
+En una instalación postgres-prod, ejecútalo como root (tras `sudo olivares login --server https://127.0.0.1:8443`, o con `--token-file <file>` mientras el motor está en ejecución) con las conexiones que
 `olivares setup` escribió para el servicio en `/etc/olivares/secrets`:
 
 ```bash

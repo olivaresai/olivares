@@ -29,6 +29,30 @@ que el servidor se ejecuta como un servicio que se reinicia por sí solo.
 
 ## 1. Compila e instala el binario
 
+La vía más rápida en Linux es el repositorio firmado de paquetes
+(`https://packages.olivares.ai`, huella OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`), que instala `/usr/bin/olivares`, la cuenta de
+servicio `olivares` y la unidad systemd endurecida en un solo paso (salta el paso 2 tras
+instalar desde paquete):
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+O compila e instala desde el código fuente:
+
 <Steps>
 
 1. Compila el único artefacto estático (motor, UI web embebida y conectores

@@ -60,7 +60,7 @@
 #                             "keep" preserves the configured path exactly (a deliberate external or
 #                             refresher path); an absolute path sets the file your refresher writes.
 #   OLIVARES_START            1 to start the plane after wiring (default: 0 — explicit decision)
-#   OLIVARES_CERT_IDENTITY    cosign certificate-identity regexp for the engine image (security-relevant override)
+#   OLIVARES_CERT_IDENTITY    cosign certificate identity override for the engine image (leading '^' selects regexp; otherwise exact; security-relevant override)
 #   OLIVARES_CERT_OIDC_ISSUER cosign OIDC issuer for the engine image (security-relevant override)
 #   OLIVARES_SKIP_COSIGN      1 to PROCEED UNVERIFIED when cosign is absent — NO integrity check is performed;
 #                             rely on a digest-pinned OLIVARES_IMAGE/OLIVARES_AGENTOPS_IMAGE (NOT advised)
@@ -1446,8 +1446,35 @@ verify_engine_image() {
   esac
   if have cosign; then
     note "cosign-verifying the engine image $pinned" >&2
+    img_tag=""
+    case "$img" in
+      *@sha256:*) ;;
+      *)
+        last_seg="${img##*/}"
+        case "$last_seg" in
+          *:*)
+            candidate_tag="${last_seg#*:}"
+            if printf '%s\n' "$candidate_tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'; then
+              img_tag="$candidate_tag"
+            fi
+            ;;
+        esac
+        ;;
+    esac
+    if [ -n "${OLIVARES_CERT_IDENTITY:-}" ]; then
+      case "$OLIVARES_CERT_IDENTITY" in
+        ^*) cert_id_flag='--certificate-identity-regexp'; cert_id_value="$OLIVARES_CERT_IDENTITY" ;;
+        *) cert_id_flag='--certificate-identity'; cert_id_value="$OLIVARES_CERT_IDENTITY" ;;
+      esac
+    elif [ -n "$img_tag" ]; then
+      cert_id_flag='--certificate-identity'
+      cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$img_tag"
+    else
+      cert_id_flag='--certificate-identity-regexp'
+      cert_id_value="$DEFAULT_CERT_IDENTITY"
+    fi
     cosign verify "$pinned" \
-      --certificate-identity-regexp "${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}" \
+      "$cert_id_flag" "$cert_id_value" \
       --certificate-oidc-issuer "${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}" \
       >/dev/null 2>&1 || err "engine image signature verification FAILED for $pinned"
     note "    image signature OK" >&2
@@ -1474,7 +1501,7 @@ install_docker() {
     # Pin the engine to the exact digest we verify, then build FROM that digest.
     engine_img="$(verify_engine_image "${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:latest}")"
     note "building the combined image from Dockerfile.agentops (engine=$engine_img; claude from the signed apt repo)"
-    docker build -f "$root/Dockerfile.agentops" \
+    docker build -f "$root/packaging/container/Dockerfile.agentops" \
       --build-arg "OLIVARES_IMAGE=$engine_img" \
       --build-arg "CLAUDE_CHANNEL=${OLIVARES_CLAUDE_CHANNEL:-stable}" \
       ${OLIVARES_CLAUDE_VERSION:+--build-arg "CLAUDE_VERSION=$OLIVARES_CLAUDE_VERSION"} \

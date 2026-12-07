@@ -382,7 +382,7 @@ func TestRealSpec(t *testing.T) {
 // exportTree reports whether this is the Community export, which withholds the edition
 // manifest together with the whole documents.
 func exportTree() bool {
-	_, err := os.Stat(filepath.Join("..", "..", "ci", "edition-paths.tsv"))
+	_, err := os.Stat(filepath.Join("..", "..", ".github", "ci", "edition-paths.tsv"))
 	return os.IsNotExist(err)
 }
 

@@ -856,6 +856,11 @@ NOT_RELEASES = (
      ("deploy/ci/gitlab/templates/olivares-policy-gate/template.yml",), r"default:[ \t]*\"\x00"),
     ("the versioning section's examples of the grammar", ("INSTALL.md",),
      r"MAJOR\.MINOR\.PATCH\*\* only: (?:`[0-9.]+`, )*`\x00|increments MAJOR \(for example, `\x00"),
+    ("Claude Code CLI example pin in Dockerfile.agentops", ("packaging/container/Dockerfile.agentops",),
+     r"optional exact pin \(e\.g\. \x00[0-9]+\.[0-9]+\.[0-9]+\x01\)"),
+    ("historical 1.0.0 manifest note, Docker engine version, and gh CLI floor in Dockerfile.release",
+     ("packaging/container/Dockerfile.release",),
+     r"\(\x001\.0\.0\x01's|on Docker \x00[0-9]+\.[0-9]+\x01\)|floor gh \"[^\"]+\" \x00[0-9]+\.[0-9]+\.[0-9]+\x01;"),
     ("TLS and Go versions and the CNSA 2.0 FAQ's revision in the crypto-agility note", ("docs/SEC-G3-CRYPTO-AGILITY-PQC.md",),
      r"\bon \x001\.3\x01 \*\*hybrid|codepoint[^\n|]*\|[ \t]*\x001\.3\x01[ \t]*\||FAQ[ \t(]*\x00v2\.1\x01"
      r"|FIPS-mode since \x001\.25\x01|accepted for \x001\.27\x01|Go stance since \x001\.25\x01|milestone \x001\.27\x01"
@@ -1468,16 +1473,10 @@ HISTORICAL_ALLOW = [
     ("docs/RELEASE-INSTALLER.md", "release-act-record",
      "the qualification names the published tag that predates the service adapter, which is why "
      "each leg tests two subjects"),
-    # export-closure: absent-by-design docs/emitted-urls-hub-record.txt — DATA, not a caller: the
-    # emitted-URL gate's excluded record, removed by one exact DOCS_BLOCK entry. Named here so the
-    # development tree judges it; nothing runs it. (added 2026-09-23)
-    ("docs/emitted-urls-hub-record.txt", "excluded-url-record",
-     "the emitted-URL declarations of files the export drops, among them a posted launch record's "
-     "link to a past release page; tied to the one exact entry that curates the record out"),
 ]
 
 # Directory members whose allowance is granted only while the export curation removes them.
-CURATION_TIED = {"docs/launch", "docs/contracts", "docs/emitted-urls-hub-record.txt"}
+CURATION_TIED = {"docs/launch", "docs/contracts"}
 
 # The one other way a DIRECTORY member can be safe without the tie: a kind whose allowance is
 # bound by the FILE ITSELF, so a document nobody has written yet earns nothing. `release-witness`
@@ -1821,7 +1820,8 @@ def artifact_files():
     out = []
     for root in ARTIFACT_ROOTS:
         for r, dirs, files in walk(root):
-            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "vendor")]
+            dirs[:] = [d for d in dirs if d not in (".git", "node_modules", "vendor")
+                       and os.path.join(r, d) not in ("packaging/brand", "packaging/email")]
             out += [os.path.join(r, f) for f in files]
     return sorted(f for f in out if regular_file(f) and not test_fixture(f))
 
@@ -2279,7 +2279,8 @@ def surface_files():
     # require remembering this list.
     for base in ("deploy", "packaging", "examples", "oscap"):
         for root, dirs, files in walk(base):
-            dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "vendor")]
+            dirs[:] = [d for d in dirs if d not in ("node_modules", ".git", "vendor")
+                       and os.path.join(root, d) not in ("packaging/brand", "packaging/email")]
             for f in sorted(files):
                 if f.endswith((".md", ".yaml", ".yml", ".json", ".txt", ".sh")):
                     out.append(os.path.join(root, f))
@@ -3149,27 +3150,6 @@ def selftest():
            judge("1.9.1", scan({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[1.8.0]`"},
                                  rd({"docs/launch/fixture-post.md": "see `CHANGELOG.md` `[1.8.0]`"})),
                  curated=hist)[0] == [])
-    # 9b · THE EXCLUDED EMITTED-URL RECORD (added 2026-09-23). docs/emitted-urls-hub-record.txt
-    #      declares URLs that only curated-out files emit, among them the 1.8.0 release page a
-    #      posted launch record links. A past release there is a record, and only while the export
-    #      really drops that exact file: without the curation, from any other path, above the canon,
-    #      or re-published by DOCS_KEEP, the same bytes are red.
-    rec_path = "docs/emitted-urls-hub-record.txt"
-    rec_line = "https://github.com/olivaresai/olivares/releases/tag/1.8.0 200 2026-09-23"
-    rec = lambda path, text=rec_line, cur=frozenset({rec_path}), kept=frozenset(): judge(
-        "1.9.0", scan({path: text}, rd({path: text})), curated=set(cur), kept=set(kept))[0]
-    expect("excluded record: a past release page in the exact record the export drops -> green",
-           rec(rec_path) == [])
-    expect("excluded record: WITHOUT its export exclusion the same line is red",
-           rec(rec_path, cur=frozenset()) == [(rec_path, 1, "1.8.0")])
-    expect("excluded record: re-published by DOCS_KEEP it earns nothing -> red",
-           rec(rec_path, kept=frozenset({rec_path})) == [(rec_path, 1, "1.8.0")])
-    expect("excluded record: a sibling path is not the record -> red (exact file)",
-           rec("docs/emitted-urls-hub-record-old.txt", cur=frozenset({rec_path, "docs/emitted-urls-hub-record-old"}))
-           == [("docs/emitted-urls-hub-record-old.txt", 1, "1.8.0")])
-    expect("excluded record: a release ABOVE the canon there -> red (nobody published it)",
-           rec(rec_path, text="https://github.com/olivaresai/olivares/releases/tag/1.10.0 404 2026-09-23 x")
-           == [(rec_path, 1, "1.10.0")])
     # 9c · THE PUBLISHED BASELINE AND THE PENDING RELEASE (added 2026-09-23). The canon is the
     #      published install baseline and the next release is pending. The canon's same-month patch
     #      is not an example anyone may write: it names a release nobody cut. The pending release is

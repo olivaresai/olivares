@@ -24,7 +24,7 @@ def check(author: str, association: str, path: pathlib.Path) -> int:
             datetime.date.fromisoformat(fields[1])
             approved.add(fields[0].lower())
     if association not in MAINTAINER_ASSOCIATIONS and author.lower() not in approved:
-        print(f'No recorded CLA for {author}. Follow CONTRIBUTING.md#dco-sign-off-and-cla; '
+        print(f'No recorded CLA for {author}. Follow .github/CONTRIBUTING.md#dco-sign-off-and-cla; '
               'a maintainer records the signed PDF before this check can pass.', file=sys.stderr)
         return 1
     print(f'CLA: {author} is a maintainer or recorded signer')

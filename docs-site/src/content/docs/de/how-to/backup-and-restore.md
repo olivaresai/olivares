@@ -30,6 +30,16 @@ Audit- und Katalog-Signierschlüssel reisen **versiegelt** innerhalb des Bundles
 
 ## Sichern
 
+Während die Engine läuft, trägt `olivares dr backup` die Sicherung über die
+Engine im Audit-Ledger ein. Melden Sie die CLI einmal unter demselben Konto an,
+mit dem die Sicherung läuft (`sudo` läuft als `root`; eine Anmeldung mit Ihrem
+eigenen Nicht-Root-Konto genügt daher nicht), oder übergeben Sie
+`--token-file <file>` (oder `OLIVARES_TOKEN`):
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite** (Single-Node) — sicher, während `serve` läuft (der Snapshot verwendet
 `VACUUM INTO`; WAL erlaubt den gleichzeitigen Lesezugriff).
 
@@ -57,7 +67,7 @@ PITR-Setup passt (`deploy/postgres/backup/pitr-setup.md`); die Wrapper-Skripte
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` paketieren denselben
 Ablauf.
 
-Auf einer postgres-prod-Installation führen Sie ihn als root mit den
+Auf einer postgres-prod-Installation führen Sie ihn als root (nach `sudo olivares login --server https://127.0.0.1:8443` oder bei laufender Engine mit `--token-file <file>`) mit den
 Verbindungen aus, die `olivares setup` für den Dienst in `/etc/olivares/secrets`
 geschrieben hat:
 

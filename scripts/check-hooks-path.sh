@@ -36,7 +36,7 @@
 # sails through — and all of which this refuses:
 #
 #   unset          git falls back to $GIT_COMMON_DIR/hooks, which is SHARED by every
-#                  worktree and is NOT this repository's .githooks. The gate never runs.
+#                  worktree and is NOT this repository's scripts/githooks. The gate never runs.
 #   absolute       every worktree runs one fixed tree's hooks; see above.
 #   missing        the path resolves to nothing. git runs no hook and says nothing.
 #   not executable git SKIPS a hook it cannot execute, SILENTLY. No error, no exit code —
@@ -96,15 +96,15 @@ origin="${origin_line%%$'\t'*}"
 
 if [ -z "$value" ]; then
 	broken "core.hooksPath is NOT SET" \
-		"git falls back to \$GIT_COMMON_DIR/hooks, which every linked worktree of this clone shares and which is NOT this repository's .githooks/. Every push for every contributor goes completely ungated, and nothing says so." \
-		"task setup    (or: git config core.hooksPath .githooks)"
+		"git falls back to \$GIT_COMMON_DIR/hooks, which every linked worktree of this clone shares and which is NOT this repository's scripts/githooks/. Every push for every contributor goes completely ungated, and nothing says so." \
+		"task setup    (or: git config core.hooksPath scripts/githooks)"
 fi
 
 case "$value" in
 /*)
 	broken "core.hooksPath is ABSOLUTE: $value  [from $origin]" \
 		"It lives in .git/config, which EVERY linked worktree shares, so all of them run that one tree's hooks instead of their own. A branch then runs a hook newer than its own checkout while the TASKS that hook invokes resolve against the branch's older Taskfile: its push fails asking for a task its tree does not define, with a diff that has nothing to do with it." \
-		"git config core.hooksPath .githooks    (relative: git resolves it from each worktree's top level)"
+		"git config core.hooksPath scripts/githooks    (relative: git resolves it from each worktree's top level)"
 	;;
 esac
 
@@ -115,8 +115,8 @@ resolved="$TOP/$value"
 
 if [ ! -d "$resolved" ]; then
 	broken "core.hooksPath points at something that is not a directory: $value -> $resolved  [from $origin]" \
-		"git runs no hook at all and reports nothing. Every push in this worktree is ungated and looks exactly like a push that passed." \
-		"restore the directory, or: git config core.hooksPath .githooks"
+		"git runs no hook at all and reports nothing. Every push in this worktree is ungated and looks exactly like a push that passed. (The hooks directory moved from .githooks/ to scripts/githooks/.)" \
+		"git config core.hooksPath scripts/githooks    (or: task hooks)"
 fi
 
 # pre-push is the one this whole gate system hangs from; commit-msg is what keeps the

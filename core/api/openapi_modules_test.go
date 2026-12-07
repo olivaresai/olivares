@@ -671,3 +671,41 @@ func TestWildcardDocumentsItsConcreteReadsWithTheMountedPermission(t *testing.T)
 		t.Errorf("unexpected wildcard operations %v", wildcard)
 	}
 }
+
+func TestModuleOpenAPIDeclaresEveryReferencedSecurityScheme(t *testing.T) {
+	doc := api.ModuleOpenAPIDocument([]api.Module{wildcardDocumentModule{}})
+	components, ok := doc["components"].(map[string]any)
+	if !ok {
+		t.Fatal("missing components object")
+	}
+	schemes, ok := components["securitySchemes"].(map[string]any)
+	if !ok {
+		t.Fatal("missing components.securitySchemes")
+	}
+	checkSecurity := func(where string, raw any) {
+		list, ok := raw.([]any)
+		if !ok {
+			return
+		}
+		for _, entry := range list {
+			req, ok := entry.(map[string]any)
+			if !ok {
+				continue
+			}
+			for name := range req {
+				if _, exists := schemes[name]; !exists {
+					t.Errorf("%s references security scheme %q not declared in components.securitySchemes", where, name)
+				}
+			}
+		}
+	}
+	checkSecurity("document", doc["security"])
+	paths, _ := doc["paths"].(map[string]any)
+	for path, itemRaw := range paths {
+		item, _ := itemRaw.(map[string]any)
+		for method, opRaw := range item {
+			op, _ := opRaw.(map[string]any)
+			checkSecurity(method+" "+path, op["security"])
+		}
+	}
+}

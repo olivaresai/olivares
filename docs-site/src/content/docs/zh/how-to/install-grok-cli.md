@@ -28,6 +28,9 @@ Olivares AI 会拒绝并返回 `version_unknown`，同时打印 URL 和状态。
 
 ## 2. 托管配置
 
+策略文件管理（`olivares grok managed-config`）需要 **Olivares AI Engineer**
+（在 Olivares AI Community 上以退出码 `9` 退出）：
+
 ```sh
 olivares grok managed-config --policy policy.json \
   --requirements-out /etc/grok/requirements.toml

@@ -8,7 +8,7 @@ body:
       value: |
         Connectors are the permissive (Apache-2.0) edge of the project: they import
         only from `sdk/`, never from `core/`, so anyone can build one — see
-        [`CONTRIBUTING.md`](https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md)
+        [`CONTRIBUTING.md`](https://github.com/olivaresai/olivares/blob/main/.github/CONTRIBUTING.md)
         for the boundary and the SDK contract.
 
         This is **not** the place for security reports — see

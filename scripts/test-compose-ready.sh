@@ -70,7 +70,7 @@ printf 'ok 2 - mutant always-yes turns the readyz-down witness red (mutant rc=%s
 # restores one defect in a scratch view of this tree where only the dispatch workflow and the
 # CI-only no-ports layer are copies; the unmutated view must still pass.
 workflow=.github/workflows/compose-ready.yml
-mainline=.github/workflows/mainline-ci.yml
+pr_ci=.github/workflows/pr-ci.yml
 cache_action=.github/actions/olivares-tool-cache/action.yml
 no_ports=deploy/compose/docker-compose.ready-no-ports.ci.yml
 compose=deploy/compose/docker-compose.yml
@@ -94,15 +94,17 @@ view() (
 			if [[ "$skip" -eq 0 ]]; then ln -s "$entry" "$dest/$rel/$name"; fi
 		done
 	}
-	link_except . .github deploy Dockerfile.release
+	link_except . .github deploy packaging
 	link_except .github workflows actions
-	link_except .github/workflows compose-ready.yml mainline-ci.yml
+	link_except .github/workflows compose-ready.yml pr-ci.yml
 	link_except .github/actions olivares-tool-cache
 	link_except .github/actions/olivares-tool-cache action.yml
 	link_except deploy compose seccomp apparmor
 	link_except deploy/compose docker-compose.ready-no-ports.ci.yml docker-compose.yml docker-compose.agentops.yml docker-compose.postgres.yml docker-compose.standby-not-ready.ci.yml README.md
+	link_except packaging container
+	link_except packaging/container Dockerfile.release
 	cp "$root/$workflow" "$dest/$workflow"
-	cp "$root/$mainline" "$dest/$mainline"
+	cp "$root/$pr_ci" "$dest/$pr_ci"
 	cp "$root/$cache_action" "$dest/$cache_action"
 	cp "$root/$no_ports" "$dest/$no_ports"
 	cp "$root/$compose" "$dest/$compose"
@@ -110,7 +112,7 @@ view() (
 	cp "$root/$postgres" "$dest/$postgres"
 	cp "$root/$standby" "$dest/$standby"
 	cp "$root/$compose_readme" "$dest/$compose_readme"
-	cp "$root/Dockerfile.release" "$dest/Dockerfile.release"
+	cp "$root/packaging/container/Dockerfile.release" "$dest/packaging/container/Dockerfile.release"
 	# The session profiles are copies too: a mutant must not write through a link.
 	cp -R "$root/deploy/seccomp" "$root/deploy/apparmor" "$dest/deploy/"
 )
@@ -264,8 +266,8 @@ wiring 17x trust-mount-elsewhere 1 'must mount the declared olivares-trust volum
 	sed -e 's#^      - olivares-trust:/etc/olivares/trust$#      - olivares-trust:/etc/olivares#'
 wiring 17y data-mount-dropped-for-trust 1 'must mount the declared olivares-trust volume at /etc/olivares/trust' "$compose" \
 	sed -e '/^      - olivares-data:\/var\/lib\/olivares$/d'
-anchor Dockerfile.release 1 '^COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /backups/$'
-wiring 17z trust-volume-seeded-for-the-service 1 "Dockerfile.release must not make the trust volume's target /etc/olivares/trust the service's" Dockerfile.release \
+anchor packaging/container/Dockerfile.release 1 '^COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /backups/$'
+wiring 17z trust-volume-seeded-for-the-service 1 "Dockerfile.release must not make the trust volume's target /etc/olivares/trust the service's" packaging/container/Dockerfile.release \
 	sed -e '/^COPY --chown=65532:65532 --chmod=0700 packaging\/container\/data-dir\/ \/backups\/$/a COPY --chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /etc/olivares/trust/'
 wiring 18 effective-config-not-before-up 1 \
 	"'name: reference SQLite Compose reaches healthy' does not refuse unsupported Compose or a published port before up" \
@@ -280,14 +282,14 @@ wiring 22 image-prune-added 1 'must delete only its exact owned image tag' "$wor
 	sed -e 's/^          docker image rm "\$OLIVARES_IMAGE"$/&\n          docker image prune --force/'
 
 # Pin drift in the actual cache action or a per-call override must still refuse.
-wiring 23 cache-default-drift 1 'Task pin differs from mainline-ci.yml' "$cache_action" \
+wiring 23 cache-default-drift 1 'Task pin differs from pr-ci.yml' "$cache_action" \
 	sed -e '/^  task_version:/,/^  task_sha256:/s/default: "3.51.1"/default: "3.51.2"/'
-wiring 24 cache-use-removed 1 'Task pins are not one version: []' "$mainline" \
+wiring 24 cache-use-removed 1 'Task pins are not one version: []' "$pr_ci" \
 	sed -e 's@uses: ./.github/actions/olivares-tool-cache@uses: ./.github/actions/unselected-tool-cache@g'
-wiring 25 cache-override-drift 1 'Task pins are not one version:' "$mainline" \
-	awk '/^        uses: \.\/\.github\/actions\/olivares-tool-cache$/ && ++seen == 1 { print; print "        with:\n          task_version: 3.51.2"; next } { print }'
-wiring 26 cache-same-version-override 0 'compose-ready contract: OK' "$mainline" \
-	awk '/^        uses: \.\/\.github\/actions\/olivares-tool-cache$/ && ++seen == 1 { print; print "        with:\n          task_version: 3.51.1"; next } { print }'
+wiring 25 cache-override-drift 1 'Task pins are not one version:' "$pr_ci" \
+	awk '/^        uses: \.\/\.github\/actions\/olivares-tool-cache$/ && ++seen == 2 { print; print "        with:\n          task_version: 3.51.2"; next } { print }'
+wiring 26 cache-same-version-override 0 'compose-ready contract: OK' "$pr_ci" \
+	awk '/^        uses: \.\/\.github\/actions\/olivares-tool-cache$/ && ++seen == 2 { print; print "        with:\n          task_version: 3.51.1"; next } { print }'
 wiring 27 cache-dynamic-version 1 'must be a literal semantic version' "$cache_action" \
 	sed -e '/^  task_version:/,/^  task_sha256:/s/default: "3.51.1"/default: "${{ vars.TASK_VERSION }}"/'
 

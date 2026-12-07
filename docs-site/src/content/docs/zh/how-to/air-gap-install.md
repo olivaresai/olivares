@@ -17,10 +17,6 @@ description: >-
 
 ### 离线验证 Helm chart
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### 按摘要镜像到你的私有 registry
 
 ### 按摘要安装，绝不按标签

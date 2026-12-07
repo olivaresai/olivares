@@ -119,10 +119,8 @@ Splunk 操作指南 (Olivares AI Business) 记录了这两条路径；签名验�
 
 ## 许可证仅为证明（attestation）——开放核心绝不设闸
 
-商业许可证以一个 Ed25519 签名 **离线** 验证，并且在**开放（AGPL）核心**中它是一种 **证明，而非功能闸门（feature gate）**：
-开放产品中绝不会有任何东西因一次许可证检查而被关闭。商业模块按已付费期限授权——该权利随期限结束而终止——但由此产生的任何后果都是商业构建中本地的、离线的决定；不存在远程 kill switch，校验许可证也不会联系我们。但下载您已付费的内容确实会联系我们：订阅就是获取商业模块及其更新和补丁的凭据——即 [自托管](/zh/how-to/self-hosting/) 中所述的 SUSE/Novell 模式。这对气隙（air-gapped）场景尤为重要：产品必须持续履行其安全职责
-——观察、记录、审计——无论许可证状态如何，因为一个在许可证出问题时悄然退化的安全控制本身就是一个漏洞。
-撤销通过订阅到期来处理，而非通过削弱正在运行的引擎。
+在**开放（AGPL）核心**中，Olivares AI Community 无需许可证密钥，不存在远程 kill switch，并将任何已安装的许可证文件仅作离线 Ed25519 **证明，而非功能闸门（feature gate）**：
+开放产品中绝不会有任何东西因一次许可证检查而被关闭，且 Olivares AI Community 从不联系 Olivares AI。商业模块按已付费期限授权。在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证在本地校验 Ed25519 签名，通过 `licenses.olivares.ai` 在线激活服务器（在客户门户批准一次），并每 12 小时续订一次 72 小时租约（若无法连接 `licenses.olivares.ai`，付费能力将持续到当前 72 小时租约到期；当该服务器的续订被拒绝时，付费能力将在该次续订时停止，而 Olivares AI Community 和已存储的数据保持可用）。若 Olivares AI Enterprise 合同提供离线许可证文件，服务器在本地机器上校验该许可证，不会向许可证服务发起任何调用。下载商业构建、软件包及其更新也会连接 Olivares AI（参见 [自托管](/zh/how-to/self-hosting/)）。即使商业许可证或租约到期，Olivares AI Community 仍继续运行，已存储的数据也保持可读。
 
 <a id="自托管数据留在客户边界之内"></a>
 
@@ -132,11 +130,11 @@ Splunk 操作指南 (Olivares AI Business) 记录了这两条路径；签名验�
 配置为跨越边界的内容才会跨越其边界——对客户模型 API 的调用、客户接入的 SIEM/webhook 输出，
 以及客户配置时使用的外部嵌入提供商。Olivares AI 运行在客户自有的主机上；
 数据平面（采集器）**始终** 运行在客户基础设施上；并且 **没有遥测回传（telemetry-home）**——运行过程中不会有任何内容作为副作用发送给 Olivares AI。
-只有在客户主动索取时才会联系我们——`olivares upgrade`，或按订阅下载商业模块及其更新——而厂商看不到客户的访问图。
+仅在运行 `olivares upgrade`、下载商业软件包或构建，以及使用在线 Olivares AI Engineer 或 Olivares AI Business 许可证激活的服务器每 12 小时续订租约时才会连接我们，而厂商看不到客户的访问图。
 
 这是对 **GDPR 与数据驻留** 要求的一个直接、可辩护的回答：每一次跨越边界都是由客户配置的，
 因此驻留位置由客户决定并举证，而不是由供应商担保。
-它也使 **气隙（air-gapped）** 拓扑成为一等的部署方式——全部本地、**零出站（zero egress）**、离线许可证——
+它也使 **气隙（air-gapped）** 拓扑成为一等的部署方式——全部本地、**零出站（zero egress）**，配合 Olivares AI Community 或 Olivares AI Enterprise 离线合同许可证——
 而非事后补丁，适用于那些必须在完全无出站网络的情况下运行的资产范围。参见 [自托管](/zh/how-to/self-hosting/) 与
 [气隙安装](/zh/how-to/air-gap-install/) 指南。
 

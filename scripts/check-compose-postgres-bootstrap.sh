@@ -43,7 +43,7 @@ for path in \
 	deploy/postgres/01-app-role.sql \
 	deploy/postgres/02-admin-role.sql \
 	core/internal/store/sqlstore/dbsetup.go \
-	Taskfile.yml .github/workflows/mainline-ci.yml \
+	Taskfile.yml \
 	scripts/check-compose-postgres-bootstrap.sh scripts/test-compose-postgres-bootstrap.sh; do
 	[[ -f "$root/$path" ]] || {
 		printf 'compose-postgres-bootstrap: COULD NOT CHECK — missing %s\n' "$path" >&2
@@ -68,7 +68,6 @@ app_sql = read("deploy/postgres/01-app-role.sql")
 admin_sql = read("deploy/postgres/02-admin-role.sql")
 dbsetup = read("core/internal/store/sqlstore/dbsetup.go")
 taskfile = read("Taskfile.yml")
-mainline = read(".github/workflows/mainline-ci.yml")
 
 fail = []
 
@@ -314,14 +313,12 @@ need("--allow-privileged-db-role" in readme,
      "to reach for when the refusal appears")
 
 # ---------------------------------------------------------------- 6 · the leg is wired in
-# the Taskfile and in mainline-ci (the task runs its mutation battery first). ANCHORED TO THE WHOLE
+# the Taskfile (the task runs its mutation battery first). ANCHORED TO THE WHOLE
 # LINE, so a longer task name that starts with this one cannot stand in for it.
 for target in ("lint:compose-postgres-bootstrap",):
     t = re.escape(target)
     need(re.search(rf"(?m)^  {t}:$", taskfile),
          f"Taskfile.yml has no {target} target")
-    need(re.search(rf"(?m)^[ \t]*run: task {t}[ \t]*$", mainline),
-         f"mainline-ci.yml does not run {target}")
 
 if fail:
     for f in fail:

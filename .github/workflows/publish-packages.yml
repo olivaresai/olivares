@@ -119,7 +119,7 @@ jobs:
 
   publish:
     needs: preflight
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 300
     environment:
       name: packages-publish
@@ -243,6 +243,7 @@ jobs:
       - name: render and verify stable and security with the production key
         timeout-minutes: 45
         env:
+          APK_PUBLIC_KEY_NAME: ${{ steps.key.outputs.apk_public_key_name }}
           DIST: ${{ steps.release.outputs.dist }}
           KEY_DIR: ${{ steps.key.outputs.key_dir }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
@@ -274,7 +275,7 @@ jobs:
               --repo-root "$output" --checksums "$DIST/checksums.txt" --artifact-dir "$DIST" \
               --version "$RELEASE_VERSION" --channel "$channel" \
               --openpgp-key "$KEY_DIR/olivares-packages.asc" \
-              --apk-key "$KEY_DIR/${{ steps.key.outputs.apk_public_key_name }}" --rpm-s3
+              --apk-key "$KEY_DIR/$APK_PUBLIC_KEY_NAME" --rpm-s3
           done
           python3 scripts/assemble-package-repository-publish-tree.py \
             --stable "${RUNNER_TEMP}/package-repository-stable" \
@@ -296,30 +297,39 @@ jobs:
 
       - name: clean apt client verifies staged HTTPS repository
         timeout-minutes: 20
+        env:
+          DIST: ${{ steps.release.outputs.dist }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/package-repository-client-ci.sh --family apt
           --image debian:stable-slim@sha256:04634311a8d5fc442b6eb06d792293c4f3e2268652ca7634e00ce8ef5cc0a28a
           --repository-url "$PACKAGE_ORIGIN/staging/$STAGING_ID"
-          --assets "${{ steps.release.outputs.dist }}" --version "${{ needs.preflight.outputs.version }}"
+          --assets "$DIST" --version "$RELEASE_VERSION"
           --evidence-file "${RUNNER_TEMP}/package-evidence/apt.ok" --staging-id "$STAGING_ID"
 
       - name: clean rpm client verifies staged HTTPS repository
         timeout-minutes: 20
+        env:
+          KEY_DIR: ${{ steps.key.outputs.key_dir }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/dnf-repository-client.sh
           --image registry.fedoraproject.org/fedora@sha256:539cadb5d8a43564d8abefd6eafdfcbcd4809070efbb900ec248229903db5911
           --baseurl "$PACKAGE_ORIGIN/staging/$STAGING_ID/stable/rpm/\$basearch"
-          --gpgkey "${{ steps.key.outputs.key_dir }}/olivares-packages.asc"
-          --package olivares --version "${{ needs.preflight.outputs.version }}" --expect install
+          --gpgkey "$KEY_DIR/olivares-packages.asc"
+          --package olivares --version "$RELEASE_VERSION" --expect install
           --evidence-file "${RUNNER_TEMP}/package-evidence/rpm.ok" --staging-id "$STAGING_ID"
 
       - name: clean APK client verifies staged HTTPS repository
         timeout-minutes: 20
+        env:
+          DIST: ${{ steps.release.outputs.dist }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/package-repository-client-ci.sh --family apk
           --image alpine:latest@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
           --repository-url "$PACKAGE_ORIGIN/staging/$STAGING_ID"
-          --assets "${{ steps.release.outputs.dist }}" --version "${{ needs.preflight.outputs.version }}"
+          --assets "$DIST" --version "$RELEASE_VERSION"
           --evidence-file "${RUNNER_TEMP}/package-evidence/apk.ok" --staging-id "$STAGING_ID"
 
       - name: promote content then signed discovery roots with rollback
@@ -335,37 +345,68 @@ jobs:
 
       - name: clean apt client verifies promoted HTTPS repository
         timeout-minutes: 20
+        env:
+          DIST: ${{ steps.release.outputs.dist }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/package-repository-client-ci.sh --family apt
           --image debian:stable-slim@sha256:04634311a8d5fc442b6eb06d792293c4f3e2268652ca7634e00ce8ef5cc0a28a
-          --repository-url "$PACKAGE_ORIGIN" --assets "${{ steps.release.outputs.dist }}"
-          --version "${{ needs.preflight.outputs.version }}"
+          --repository-url "$PACKAGE_ORIGIN" --assets "$DIST"
+          --version "$RELEASE_VERSION"
 
       - name: clean rpm client verifies promoted HTTPS repository
         timeout-minutes: 20
+        env:
+          KEY_DIR: ${{ steps.key.outputs.key_dir }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/dnf-repository-client.sh
           --image registry.fedoraproject.org/fedora@sha256:539cadb5d8a43564d8abefd6eafdfcbcd4809070efbb900ec248229903db5911
           --baseurl "$PACKAGE_ORIGIN/stable/rpm/\$basearch"
-          --gpgkey "${{ steps.key.outputs.key_dir }}/olivares-packages.asc"
-          --package olivares --version "${{ needs.preflight.outputs.version }}" --expect install
+          --gpgkey "$KEY_DIR/olivares-packages.asc"
+          --package olivares --version "$RELEASE_VERSION" --expect install
 
       - name: clean APK client verifies promoted HTTPS repository
         timeout-minutes: 20
+        env:
+          DIST: ${{ steps.release.outputs.dist }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: >-
           bash scripts/package-repository-client-ci.sh --family apk
           --image alpine:latest@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b
-          --repository-url "$PACKAGE_ORIGIN" --assets "${{ steps.release.outputs.dist }}"
-          --version "${{ needs.preflight.outputs.version }}"
+          --repository-url "$PACKAGE_ORIGIN" --assets "$DIST"
+          --version "$RELEASE_VERSION"
+
+      # R2 serves objects, not folder listings: a person who opens https://packages.olivares.ai/stable/ gets Cloudflare's
+      # 404 unless an object is stored under the folder's own key. One page per folder of the promoted tree, and
+      # index.html with the README's install commands for the root (served at / by the zone's rewrite of / to
+      # /index.html), after the promoted repository passed its three clean clients.
+      - name: write the folder pages of the package repositories
+        timeout-minutes: 10
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          OLIVARES_PACKAGE_PUBLISH_APPROVED: '1'
+        run: |
+          set -euo pipefail
+          python3 -I scripts/package-repository-index.py render --tree "${RUNNER_TEMP}/package-publish-tree" \
+            --readme README.md --out "${RUNNER_TEMP}/package-pages"
+          python3 -I scripts/package-repository-index.py publish --apply --bucket "$PACKAGE_BUCKET" \
+            --out "${RUNNER_TEMP}/package-pages"
+
+      - name: every package repository page and link answers 200
+        timeout-minutes: 10
+        run: python3 -I scripts/package-repository-index.py check --out "${RUNNER_TEMP}/package-pages"
 
       - name: bind published root key to the reviewed key bytes
         timeout-minutes: 2
+        env:
+          KEY_DIR: ${{ steps.key.outputs.key_dir }}
         run: |
           set -euo pipefail
           curl --fail --silent --show-error --proto '=https' \
             "$PACKAGE_ORIGIN/olivares-packages.gpg" -o "${RUNNER_TEMP}/published-packages.gpg"
           cmp -s "${RUNNER_TEMP}/published-packages.gpg" \
-            "${{ steps.key.outputs.key_dir }}/olivares-packages.gpg"
+            "$KEY_DIR/olivares-packages.gpg"
 
       - name: erase decrypted signing material
         if: ${{ always() }}

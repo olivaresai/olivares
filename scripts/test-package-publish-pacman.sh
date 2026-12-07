@@ -147,7 +147,7 @@ put)
   cp "$file" "$target"
   ;;
 get)
-  [[ -f "$target" ]] || { echo 'The specified key does not exist. [code: 10007]' >&2; exit 1; }
+  [[ -f "$target" ]] || { echo '✘ [ERROR] The specified key does not exist.' >&2; exit 1; }
   cp "$target" "$file"
   ;;
 delete) rm -f -- "$target" ;;

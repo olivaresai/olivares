@@ -43,9 +43,8 @@ set -uo pipefail
 ROOT="${OLIVARES_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 cd "$ROOT" || { echo "check-pr-suite-shards: COULD NOT LOOK — cannot enter $ROOT" >&2; exit 2; }
 
-SPEC="${OLIVARES_PR_SUITE_SHARDS:-ci/pr-suite-shards.txt}"
+SPEC="${OLIVARES_PR_SUITE_SHARDS:-.github/ci/pr-suite-shards.txt}"
 WF="${OLIVARES_PR_CI_WF:-.github/workflows/pr-ci.yml}"
-MAINLINE_WF="${OLIVARES_MAINLINE_CI_WF:-.github/workflows/mainline-ci.yml}"
 TASKFILE="${OLIVARES_TASKFILE:-Taskfile.yml}"
 READER="${OLIVARES_PR_SUITE_READER:-scripts/pr-suite-shards.sh}"
 
@@ -53,7 +52,7 @@ say()    { printf '%s\n' "$*"; }
 finding(){ printf 'check-pr-suite-shards: FAIL — %s\n' "$*" >&2; }
 cannot() { printf 'check-pr-suite-shards: COULD NOT LOOK — %s\n' "$*" >&2; exit 2; }
 
-for f in "$SPEC" "$WF" "$MAINLINE_WF" "$TASKFILE" "$READER"; do
+for f in "$SPEC" "$WF" "$TASKFILE" "$READER"; do
   [ -r "$f" ] || cannot "missing $f"
 done
 command -v python3 >/dev/null 2>&1 || cannot "python3 is not on PATH"
@@ -256,7 +255,6 @@ if [ -n "$WF_JOB" ]; then
 fi
 }
 pin_workflow "$WF"
-pin_workflow "$MAINLINE_WF"
 
 # ── the legs are real tasks ──────────────────────────────────────────────────────────
 # Same predicate check-gate-parity.sh uses to know what IS a task: a name that is not a

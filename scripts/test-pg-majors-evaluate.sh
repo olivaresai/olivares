@@ -30,13 +30,13 @@ check() {
 # baseline fixture: 2 packages, floors 2 and 1, four clean passes
 setup() { # setup <casedir>
 	local d="$1"
-	mkdir -p "$d/ci"
-	cat >"$d/ci/pg-majors-packages.txt" <<'EOF'
+	mkdir -p "$d/.github/ci"
+	cat >"$d/.github/ci/pg-majors-packages.txt" <<'EOF'
 # comment line
 pkg/alpha
 pkg/beta
 EOF
-	cat >"$d/ci/pg-majors-expectations.json" <<'EOF'
+	cat >"$d/.github/ci/pg-majors-expectations.json" <<'EOF'
 {"floors": {"pkg/alpha": 2, "pkg/beta": 1}}
 EOF
 	for m in 15 16 17 18; do
@@ -66,7 +66,7 @@ check "clean four-major run is ACCEPTED" "baseline" "$rc"
 # The workflow must select its declared scope before Go executes it, rather
 # than teaching the evaluator to accept expected skips afterwards.
 setup "$WORK/selection"
-cat >"$WORK/selection/ci/pg-majors-expectations.json" <<'EOF'
+cat >"$WORK/selection/.github/ci/pg-majors-expectations.json" <<'EOF'
 {"floors":{"pkg/alpha":2,"pkg/beta":1},"exclusions":[
   {"test":"TestHelper","majors":[15,16,17,18],"reason":"subprocess entry point"},
   {"test":"TestMajorSpecific","majors":[15,16],"reason":"capability starts at 17"},
@@ -126,13 +126,13 @@ run_case m-missing
 check "a pass that never ran is RED" "absent stream" "$?"
 
 setup "$WORK/m-stowaway"
-printf 'pkg/gamma\n' >>"$WORK/m-stowaway/ci/pg-majors-packages.txt"
+printf 'pkg/gamma\n' >>"$WORK/m-stowaway/.github/ci/pg-majors-packages.txt"
 run_case m-stowaway
 [ "$rc" -ne 0 ] && grep -q "floors mismatch" "$WORK/m-stowaway/out.log"
 check "a listed package with NO floor is RED" "stowaway package" "$?"
 
 setup "$WORK/m-zerofloor"
-sed -i 's/"pkg\/beta": 1/"pkg\/beta": 0/' "$WORK/m-zerofloor/ci/pg-majors-expectations.json"
+sed -i 's/"pkg\/beta": 1/"pkg\/beta": 0/' "$WORK/m-zerofloor/.github/ci/pg-majors-expectations.json"
 run_case m-zerofloor
 [ "$rc" -ne 0 ] && grep -q "every floor must be > 0" "$WORK/m-zerofloor/out.log"
 check "a zero floor is RED" "test-less package trap" "$?"

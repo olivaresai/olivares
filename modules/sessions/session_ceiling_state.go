@@ -149,7 +149,7 @@ func ceilingsRemedy(state, reason string) string {
 		return "a session gets no ceilings of its own under OpenRC; cap the engine's service, which every session shares, with rc_cgroup_settings in /etc/conf.d/olivares (memory.max and pids.max, one per line; rc_cgroup_mode unified or hybrid in /etc/rc.conf), or run the engine under systemd for each session's own"
 	case strings.Contains(reason, "no systemd and no control groups"):
 		return "a session cannot get memory and task ceilings here; run the server on Linux with systemd (a Linux host, or WSL 2) for them"
-	case strings.Contains(reason, "no systemd-run"):
+	case strings.Contains(reason, "no systemd-run") || strings.Contains(reason, "systemd is not running"):
 		return "run the engine on a host with systemd (the deb and rpm packages' unit gives each session its scope), or cap the engine's service with the limits its init applies, which every session shares"
 	case strings.Contains(reason, "no env"):
 		return "install env (coreutils), which systemd-run's scope needs, then restart the engine"

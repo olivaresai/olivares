@@ -39,7 +39,7 @@ El motor (el núcleo, "Capa 0") es el conjunto de subsistemas compartidos de los
 | **API (REST/gRPC) + manage-as-code** | Toda la funcionalidad sobre una API, más un proveedor de Terraform | La CLI y la web hablan la misma API; el panel es GitOps-able |
 | **AuthN/Z + multitenancy** | RBAC/ABAC, orgs y tenants, aislamiento | Reajustar permisos y tenancy a posteriori es ruinosamente caro — así que, desde el primer día |
 | **Auditoría + integridad** | Audit ledger append-only y hash-chained | La evidencia de manipulación es transversal, nunca opcional |
-| **Licencia / entitlement** | Validación de licencia Ed25519 offline | Comercial self-serve, funciona air-gapped |
+| **Licencia / entitlement** | Verificación Ed25519 de licencia (arrendamiento en línea de 72 horas en Engineer/Business self-serve; sin conexión bajo contrato Enterprise) | Solo atestación en Community; air-gapped con Community o Enterprise |
 
 Algunos detalles concretos que merece la pena destacar:
 
@@ -47,7 +47,7 @@ Algunos detalles concretos que merece la pena destacar:
 - **Bus de eventos.** In-process por defecto (canales de Go). El binding distribuido sobre **NATS es opcional**, no obligatorio — los despliegues de un solo nodo nunca lo tocan.
 - **Manage-as-code.** La API es el contrato de referencia; la superficie de manage-as-code añade un proveedor de Terraform para que el propio servidor pueda declararse y versionarse.
 - **Auditoría + integridad.** El ledger es **append-only y hash-chained**, con **checkpoints firmados con Ed25519**. Las entradas llevan un número de secuencia, el hash anterior, el hash actual y una firma — y nunca llevan PII. El ledger sale de la caja por dos vías: un endpoint de exportación **pull** emite CEF, LEEF, syslog, OTLP (un request de exportación completo y posteable; `otlp_envelope` es un alias exacto, y la proyección simple de LogRecord es el token separado `otlp_log_record`) u OCSF, y un **push** — real en cuanto se configura una suscripción de eventing `audit.recorded` — entrega cada registro sellado al menos una vez por el transporte duradero. Consulta cómo reenviar la auditoría a Splunk (Olivares AI Business).
-- **Licencia.** La validación es **offline**, usando Ed25519, y el motor no hace ninguna llamada de licencia — que es lo que hace viable la operación air-gapped. El único comando que sale a la red es `olivares upgrade`: por defecto descarga de las releases de GitHub del repositorio público, o del worker de licencias (`licenses.olivares.ai`) con `--enterprise` — salvo que `--endpoint` lo apunte a tu propio espejo o `--bundle` instale desde un paquete que llevas contigo.
+- **Licencia.** Olivares AI Community no necesita licencia ni hace llamadas de licencia. Una licencia de Olivares AI Engineer u Olivares AI Business comprada en línea verifica su firma Ed25519 localmente, se activa en línea con `licenses.olivares.ai` y renueva un arrendamiento de 72 horas cada 12 horas; una licencia de contrato sin conexión de Olivares AI Enterprise se verifica offline y no hace ninguna llamada. `olivares upgrade` descarga por defecto de las releases de GitHub del repositorio público, o de `licenses.olivares.ai` con `--enterprise`, salvo que `--endpoint` lo apunte a tu propio espejo o `--bundle` instale desde un paquete que llevas contigo.
 
 Para los detalles de autenticación y autorización (tokens bearer opacos, token de configuración de primer arranque, el policy decision point) consulta el [modelo de seguridad](/es/explanation/security/security-model/); aquí solo se resumen donde la arquitectura depende de ellos.
 
@@ -106,7 +106,7 @@ Para estates multi-host, a escala y multitenant: los collectors en el borde **em
 
 ### Air-gapped
 
-En esta topología todo corre localmente con **cero egress**: el store es local y la licencia se valida **offline**. `olivares upgrade` —el único comando que si no nos contactaría— instala aquí desde un bundle transportado (`--bundle`) en vez de desde el canal de actualizaciones. Consulta [instalación air-gap](/es/how-to/air-gap-install/).
+En esta topología todo corre localmente con **cero egress**: el store es local, y Olivares AI Community (sin licencia) o una licencia de contrato air-gapped de Olivares AI Enterprise (validada **offline**) no hace ninguna llamada saliente (las licencias self-serve de Engineer y Business requieren activación en línea y renovación del arrendamiento). `olivares upgrade` instala aquí desde un bundle transportado (`--bundle`) en vez de desde el canal de actualizaciones. Consulta [instalación air-gap](/es/how-to/air-gap-install/).
 
 ### Gestionado (futuro)
 

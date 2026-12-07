@@ -225,7 +225,7 @@ Compose プロファイルは必要な mount namespace と `mount` システム�
 
 ## NFS または SMB 共有上のセッションフォルダー
 
-セッションフォルダーはエンジンホスト上のパスなので、ネットワーク共有はホストがマウントした後にフォルダーになります。`olivares netfolder add` は systemd 自身のマウントユニットでそれを行い、マウントポイントをフォルダーとして登録します。マウントの管理は systemd のものであり、ユニットは読んで編集できるプレーンなファイルです。エンジンホスト上で root として実行します:
+セッションフォルダーはエンジンホスト上のパスなので、ネットワーク共有はホストがマウントした後にフォルダーになります。`olivares netfolder add` は systemd 自身のマウントユニットでそれを行い、マウントポイントをフォルダーとして登録します。マウントの管理は systemd のものであり、ユニットは読んで編集できるプレーンなファイルです。ネットワークフォルダー管理（`olivares netfolder`）には **Olivares AI Engineer** が必要です（Olivares AI Community では終了コード `9` を返します）。エンジンホスト上で root として実行します:
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin

@@ -134,7 +134,7 @@ messages are omitted.
 ### Register the local source
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -160,7 +160,7 @@ provenance change.
 For non-default paths, add explicit configuration values:
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -176,7 +176,7 @@ olivares sources set \
 The reproducible measurement taken on the screenshot host on August 30, 2026 produced this result:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

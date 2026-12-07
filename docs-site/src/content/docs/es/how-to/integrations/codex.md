@@ -74,14 +74,14 @@ hook gobernado; habilitar OTLP en esta versión no sustituye esa instalación.
 En CLI, guarde la credencial fuera del historial y referénciela por nombre:
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -130,7 +130,8 @@ defecto, con escritura limitada al workspace:
 }
 ```
 
-Valide antes de distribuir y genere los dos artefactos con el mismo comando:
+Valide antes de distribuir y genere los dos artefactos con el mismo comando
+(`olivares codex managed-config` requiere **Olivares AI Engineer** y termina con código `9` en Olivares AI Community):
 
 ```sh
 olivares codex managed-config \
@@ -204,7 +205,7 @@ omiten para conservar solo la respuesta del comando.
 ### Alta offline reproducible
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -231,7 +232,7 @@ con el motor. La consola es la vía recomendada para cambios en vivo sobre SQLit
 La medición reproducible del 30 de agosto de 2026 en el host de capturas registró este resultado:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

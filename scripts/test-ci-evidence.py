@@ -19,10 +19,8 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Required payloads: later-job downloads or release/build outputs.
 REQUIRED = {
-    ('main-suite.yml', 'modules'), ('main-suite.yml', 'postgres'),
-    ('main-suite.yml', 'invariants'),
     ('pg-majors.yml', 'pg-majors'),
-    ('docs-site-artifact.yml', 'build'), ('security-feed.yml', 'package-and-verify'),
+    ('security-feed.yml', 'package-and-verify'),
     ('release-install-gate.yml', 'fetch'), ('release-install-gate.yml', 'build'), ('release-install-gate.yml', 'previous'),
     # The `publish` job restores the patch the `generate` job uploads; the release candidate's build
     # output is what the release steps download. Both are payloads, not evidence.
@@ -49,7 +47,11 @@ REQUIRED_NAMES = {'web-generation-${{ github.run_id }}-${{ github.run_attempt }}
                   # A race run's verified rows, which race-ledger.yml reads in a later run a person dispatches.
                   'race-rows-${{ github.run_id }}-${{ github.run_attempt }}',
                   # Each install-gate leg's session-ceilings record, downloaded by the verdict job in the same run.
-                  'gate-ceilings-${{ matrix.id }}'}
+                  'gate-ceilings-${{ matrix.id }}',
+                  # The public relay's bundle of gated public commits, which its publish job downloads in the same run.
+                  'public-relay-${{ github.run_id }}-${{ github.run_attempt }}',
+                  # The scrubber built from one commit, which the operator downloads by that commit for a later sync.
+                  'export-scrubber-${{ github.sha }}'}
 
 
 # The go-times measurement a later run reads (ci-go-reached.py --record) keeps one day like every other upload;
@@ -57,7 +59,9 @@ REQUIRED_NAMES = {'web-generation-${{ github.run_id }}-${{ github.run_attempt }}
 # never blocks and a copy is kept on the runner first.
 LONG_LIVED = {# The producer receipt a later candidate run authenticates; the repository's default of 90 days.
               # Every other upload keeps one day (the release owner's decision, 2026-11-24: the organization's Actions storage quota).
-              'community-inventory-${{ needs.build.outputs.tag }}': 90}
+              'community-inventory-${{ needs.build.outputs.tag }}': 90,
+              # The scrubber of one commit, for a later sync of that commit (the release owner's decision, 2026-12-06).
+              'export-scrubber-${{ github.sha }}': 90}
 
 
 class EvidenceWorkflowTests(unittest.TestCase):

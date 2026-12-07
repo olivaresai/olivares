@@ -363,7 +363,7 @@ def public_tooling(root):
         names = result.stdout.splitlines()
     else:
         names = ["Taskfile.yml"]
-        for directory in (".github/workflows", ".githooks", "scripts"):
+        for directory in (".github/workflows", "scripts/githooks", "scripts"):
             folder = root / directory
             if not folder.is_dir():
                 raise ValueError("public tooling directory is missing")
@@ -380,7 +380,7 @@ def public_tooling(root):
         if path.is_absolute() or ".." in path.parts:
             raise ValueError("invalid public tooling path")
         if name != "Taskfile.yml" and not name.startswith(
-                (".github/workflows/", ".githooks/", "scripts/")):
+                (".github/workflows/", "scripts/githooks/", "scripts/")):
             continue
         full = root / path
         if full.is_symlink() or any(parent.is_symlink() for parent in full.parents):
@@ -392,7 +392,7 @@ def public_tooling(root):
                 if stream.read(2) != b"#!":
                     continue
         paths.append(name)
-    if "Taskfile.yml" not in paths or ".githooks/pre-push" not in paths or not any(
+    if "Taskfile.yml" not in paths or "scripts/githooks/pre-push" not in paths or not any(
             p.startswith(".github/workflows/") for p in paths) or not any(
             p.startswith("scripts/") for p in paths):
         raise ValueError("public tooling inputs are incomplete")
@@ -451,7 +451,7 @@ def tooling_lines(path, text):
     pending_quote = None
     heredoc = None
     fixture_heredoc = None
-    redirected_groups = redirected_group_lines(text) if (Path(path).suffix in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith(".githooks/")) else set()
+    redirected_groups = redirected_group_lines(text) if (Path(path).suffix in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith("scripts/githooks/")) else set()
     assignments = data_assignment_lines(path, text)
     for number, line in enumerate(text.split("\n"), 1):
         if fixture_heredoc is not None:
@@ -518,7 +518,7 @@ def tooling_lines(path, text):
                     tail = outside[output.start():]
                     if number in redirected_groups and output.group() in {"echo", "printf", "say"}:
                         continue
-                    if path_facts(path)[0] in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith(".githooks/"):
+                    if path_facts(path)[0] in {".sh", ".bash", ".zsh", ".yml", ".yaml"} or path.startswith("scripts/githooks/"):
                         separator = re.search(r"\||;|&&", tail)
                         if separator:
                             fragment = fragment[:separator.start()]

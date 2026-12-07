@@ -14,7 +14,7 @@ import (
 	"testing"
 )
 
-// What a person reaches is not in Community (an internal design note (not shipped) row M6): the Community export
+// What a person reaches is not in Community (.github/ci/EDITIONS.md row M6): the Community export
 // withholds the file that builds the full `olivares reach` command (newReachCmd), so the
 // exported binary has no reach command. The export's own
 // selection (scripts/export-public.sh --manifest) is asked, not a copy of its rules, so a
@@ -55,7 +55,7 @@ func TestTheCommunityExportWithholdsTheReachCommand(t *testing.T) {
 	if len(holders) == 0 {
 		t.Fatal("no file of cmd/olivares declares newReachCmd: the reach command moved, update this test")
 	}
-	editions, err := os.ReadFile(filepath.Join(root, "design", "EDITIONS.md"))
+	editions, err := os.ReadFile(filepath.Join(root, ".github", "ci", "EDITIONS.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,7 +73,7 @@ func TestTheCommunityExportWithholdsTheReachCommand(t *testing.T) {
 	shipped := exportShips(t)
 	for _, file := range holders {
 		if shipped[file] {
-			t.Errorf("the Community export ships %s, which builds the full reach command: ci/edition-paths.tsv must place it at engineer (EDITIONS M6)", file)
+			t.Errorf("the Community export ships %s, which builds the full reach command: .github/ci/edition-paths.tsv must place it at engineer (EDITIONS M6)", file)
 		}
 	}
 	if !shipped["cmd/olivares/edition_reach_cmd.go"] {

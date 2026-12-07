@@ -28,7 +28,7 @@ check() {
     cleanup=("${@:4}")
   fi
   printf '%s\n' "$message" > "$WORK/msg"
-  GIT_EDITOR=true git -c core.hooksPath="${TEST_HOOKS:-$ROOT/.githooks}" commit -q --allow-empty -F "$WORK/msg" "${cleanup[@]}" >"$WORK/hook.log" 2>&1 || rc=$?
+  GIT_EDITOR=true git -c core.hooksPath="${TEST_HOOKS:-$ROOT/scripts/githooks}" commit -q --allow-empty -F "$WORK/msg" "${cleanup[@]}" >"$WORK/hook.log" 2>&1 || rc=$?
   if [[ "$rc" != "$want" ]]; then
     echo "FAIL hook: $name (expected $want, got $rc)"; cat "$WORK/hook.log"; fails=$((fails + 1))
   fi
@@ -63,11 +63,11 @@ for flag in --no-quiet --no-all --no-reset-author; do
 $DCO" --edit "$flag"
 done
 # Exercise the real hook with only parent-argument discovery made unavailable.
-mkdir -p "$WORK/no-procfs/.githooks" "$WORK/no-procfs/scripts"
-sed 's/--commit-msg "$PPID"/--commit-msg 999999999/' "$ROOT/.githooks/commit-msg" > "$WORK/no-procfs/.githooks/commit-msg"
-chmod +x "$WORK/no-procfs/.githooks/commit-msg"
+mkdir -p "$WORK/no-procfs/scripts/githooks" "$WORK/no-procfs/scripts"
+sed 's/--commit-msg "$PPID"/--commit-msg 999999999/' "$ROOT/scripts/githooks/commit-msg" > "$WORK/no-procfs/scripts/githooks/commit-msg"
+chmod +x "$WORK/no-procfs/scripts/githooks/commit-msg"
 ln -s "$HERE/check-commit-trailers.sh" "$WORK/no-procfs/scripts/check-commit-trailers.sh"
-TEST_HOOKS="$WORK/no-procfs/.githooks"
+TEST_HOOKS="$WORK/no-procfs/scripts/githooks"
 for char in '#' ';' auto; do
   git config core.commentChar "$char"
   # Both hook and bypass control need an actual staged diff: allow-empty
@@ -251,7 +251,7 @@ $DCO
 ; retained prose" --no-edit
 # A value that looks like an option must not become a cleanup override.
 rc=0
-git -c core.hooksPath="$ROOT/.githooks" commit -q --allow-empty --cleanup=whitespace \
+git -c core.hooksPath="$ROOT/scripts/githooks" commit -q --allow-empty --cleanup=whitespace \
   -m 'fix(hooks): option text' --mes --cleanup=strip -m "$DCO" -m '; retained prose' >"$WORK/hook.log" 2>&1 || rc=$?
 [[ "$rc" == 1 ]] || { echo 'FAIL hook: message text treated as cleanup option'; fails=$((fails+1)); }
 git -c core.hooksPath=/dev/null commit -q --allow-empty --cleanup=whitespace \
@@ -267,7 +267,7 @@ $DCO
 
 ; retained prose" --cleanup=whitespace -- --cleanup=strip
 # ':' can also be the selected editor; it does not by itself mean --no-edit.
-for hooks in "$ROOT/.githooks" /dev/null; do
+for hooks in "$ROOT/scripts/githooks" /dev/null; do
   if ! GIT_EDITOR=: git -c core.hooksPath="$hooks" commit -q -s --allow-empty --amend >"$WORK/hook.log" 2>&1; then
     echo 'FAIL: default edited commit with colon editor'; fails=$((fails+1))
   elif ! bash "$HERE/check-commit-trailers.sh" --range HEAD^..HEAD >"$WORK/ci.log" 2>&1; then
@@ -279,7 +279,7 @@ git config --unset core.commentChar
 for comment_char in '#' ';' auto; do
   for body in 'ordinary prose' '# meaningful comment in the body' $'# hash\n; semicolon'; do
     rc=0
-    GIT_EDITOR=true git -c core.hooksPath="$ROOT/.githooks" -c core.commentChar="$comment_char" \
+    GIT_EDITOR=true git -c core.hooksPath="$ROOT/scripts/githooks" -c core.commentChar="$comment_char" \
       commit -q -s --allow-empty -m 'fix(hooks): edited' -m "$body" --edit >"$WORK/hook.log" 2>&1 || rc=$?
     if [[ "$rc" != 0 ]]; then
       echo "FAIL hook: edited DCO with commentChar=$comment_char and body=$body (got $rc)"
@@ -330,7 +330,7 @@ git config --unset core.commentChar
 # gets its own staged change so the hook and stored-message checks see a diff.
 for verbose in cli short config overridden; do
   for mode in default verbatim whitespace scissors; do
-    for hooks in "$ROOT/.githooks" /dev/null; do
+    for hooks in "$ROOT/scripts/githooks" /dev/null; do
       args=(--verbose)
       git config commit.verbose false
       case "$verbose" in
@@ -407,7 +407,7 @@ merge_check() (
   git checkout -q main || exit 2
   result=0
   rc=0
-  GIT_EDITOR=true git -c core.hooksPath="${TEST_HOOKS:-$ROOT/.githooks}" merge -q --no-ff --signoff "$@" topic >"$WORK/hook.log" 2>&1 || rc=$?
+  GIT_EDITOR=true git -c core.hooksPath="${TEST_HOOKS:-$ROOT/scripts/githooks}" merge -q --no-ff --signoff "$@" topic >"$WORK/hook.log" 2>&1 || rc=$?
   [[ "$rc" == "$want" ]] || { echo "FAIL hook: merge $name (expected $want, got $rc)"; cat "$WORK/hook.log"; result=1; }
   if [[ "$want" == 1 && "$rc" == 1 ]]; then
     diagnostic='DCO trailer is required'
@@ -433,11 +433,11 @@ for char in '#' ';' auto; do
 done
 for char in '#' ';' auto; do
   for mode in default strip scissors; do
-    TEST_HOOKS="$WORK/no-procfs/.githooks" MERGE_COMMENT_CHAR=$char \
+    TEST_HOOKS="$WORK/no-procfs/scripts/githooks" MERGE_COMMENT_CHAR=$char \
       merge_check "unavailable parent edited $mode marker=$char" 0 --edit "--cleanup=$mode" || fails=$((fails+1))
-    TEST_HOOKS="$WORK/no-procfs/.githooks" MERGE_COMMENT_CHAR=$char \
+    TEST_HOOKS="$WORK/no-procfs/scripts/githooks" MERGE_COMMENT_CHAR=$char \
       merge_check "unavailable parent unsigned $mode marker=$char" 1 --edit "--cleanup=$mode" --no-signoff || fails=$((fails+1))
-    TEST_HOOKS="$WORK/no-procfs/.githooks" MERGE_COMMENT_CHAR=$char \
+    TEST_HOOKS="$WORK/no-procfs/scripts/githooks" MERGE_COMMENT_CHAR=$char \
       merge_check "unavailable parent attribution $mode marker=$char" 1 --edit "--cleanup=$mode" \
         -m $'Merge topic\n\nGenerated-With: Example' || fails=$((fails+1))
   done

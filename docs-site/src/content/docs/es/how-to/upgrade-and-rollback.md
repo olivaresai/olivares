@@ -97,7 +97,9 @@ olivares upgrade --channel security
 
 Una release de seguridad se marca como tal en el manifiesto y `--check` imprime los avisos que
 corrige. Si utilizas el canal de seguridad, recibirás esas correcciones fuera de banda respecto
-a la línea de disponibilidad general.
+a la línea de disponibilidad general. `--channel security` no recurre a `stable`: cuando la
+última versión no incluye un manifiesto de seguridad propio, el comando termina con código 1 y
+HTTP 404. Usa `--channel stable` (el valor predeterminado) para las versiones generales.
 
 ## Realizar la actualización
 

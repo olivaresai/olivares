@@ -56,6 +56,7 @@ import json
 import os
 import pathlib
 import pty
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -85,13 +86,25 @@ for asset in fixture.iterdir():
 (fixture / "checksums.txt.sig").write_text("test signature\n")
 (fixture / "checksums.txt.pem").write_text("test certificate\n")
 (fakebin / "curl").write_text(r"""#!/usr/bin/env python3
-import json, os, pathlib, sys
+import os, pathlib, sys
 args = sys.argv[1:]
 url = next(arg for arg in args if arg.startswith('https://'))
 with open(os.environ['ERA_URL_LOG'], 'a') as log:
     log.write(url + '\n')
-if url == 'https://api.fixture.invalid/repos/olivaresai/olivares/releases/latest':
-    print(json.dumps({'tag_name': os.environ['ERA_LATEST']}))
+if url == 'https://fixture.invalid/olivaresai/olivares/releases/latest':
+    if os.environ.get('ERA_LATEST_FAIL') == '1':
+        sys.exit(22)
+    latest = os.environ['ERA_LATEST']
+    if '-w' in args:
+        print(f'https://fixture.invalid/olivaresai/olivares/releases/tag/{latest}', end='')
+    else:
+        print(f'HTTP/2 302\r\nlocation: https://fixture.invalid/olivaresai/olivares/releases/tag/{latest}\r\n')
+elif url == 'https://api.override.invalid/repos/olivaresai/olivares/releases/latest':
+    if os.environ.get('ERA_API_FAIL') == '1':
+        sys.exit(22)
+    print('{"tag_name": "' + os.environ['ERA_API_LATEST'] + '"}')
+elif 'api.fixture.invalid' in url or 'api.github.com' in url:
+    sys.exit('unexpected GitHub API call: ' + url)
 else:
     prefix = 'https://fixture.invalid/olivaresai/olivares/releases/download/' + os.environ['ERA_EXPECT_TAG'] + '/'
     if not url.startswith(prefix) or '/' in url[len(prefix):]:
@@ -99,7 +112,31 @@ else:
     data = (pathlib.Path(os.environ['ERA_FIXTURE']) / url[len(prefix):]).read_bytes()
     pathlib.Path(args[args.index('-o') + 1]).write_bytes(data)
 """)
-(fakebin / "cosign").write_text('#!/bin/sh\nprintf "%s\\n" "$*" >>"$ERA_COSIGN_LOG"\nexit 0\n')
+(fakebin / "cosign").write_text(r"""#!/bin/sh
+set -eu
+printf "%s\n" "$*" >>"$ERA_COSIGN_LOG"
+cert=""
+exact=""
+re=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --certificate) cert="$2"; shift 2 ;;
+    --certificate-identity) exact="$2"; shift 2 ;;
+    --certificate-identity-regexp) re="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -n "${ERA_CERT_IDENTITY:-}" ]; then
+  if [ -n "$exact" ]; then
+    [ "$exact" = "$ERA_CERT_IDENTITY" ] || { printf 'cosign fixture: got %s, want %s\n' "$ERA_CERT_IDENTITY" "$exact" >&2; exit 1; }
+  elif [ -n "$re" ]; then
+    printf '%s\n' "$ERA_CERT_IDENTITY" | grep -Eq -- "$re" || { printf 'cosign fixture: %s did not match %s\n' "$ERA_CERT_IDENTITY" "$re" >&2; exit 1; }
+  else
+    exit 1
+  fi
+fi
+exit 0
+""")
 for tool in fakebin.iterdir():
     tool.chmod(0o755)
 
@@ -127,11 +164,12 @@ for index, (label, script, requested, latest, tag) in enumerate(cases):
     cosign_log = era / f"cosign-{index}"
     env = dict(os.environ, PATH=f"{fakebin}:/usr/bin:/bin", CI="0",
                OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="",
+               OLIVARES_GITHUB_API_URL="",
                OLIVARES_OS="linux", OLIVARES_ARCH="amd64",
                OLIVARES_GITHUB_URL="https://fixture.invalid",
-               OLIVARES_GITHUB_API_URL="https://api.fixture.invalid",
                ERA_FIXTURE=str(fixture), ERA_URL_LOG=str(url_log),
-               ERA_LATEST=latest, ERA_EXPECT_TAG=tag, ERA_COSIGN_LOG=str(cosign_log))
+               ERA_LATEST=latest, ERA_EXPECT_TAG=tag, ERA_COSIGN_LOG=str(cosign_log),
+               ERA_CERT_IDENTITY=f"https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/{tag}")
     args = ["/bin/sh", str(script), "--bindir", str(destination)]
     if requested:
         args += ["--version", requested]
@@ -159,11 +197,131 @@ for index, (label, script, requested, latest, tag) in enumerate(cases):
         assert installed.read_bytes() == (era / version / "olivares").read_bytes(), label
         if script == rendered:
             assert not any('/releases/latest' in url for url in urls), label
+        assert not any('api.github.com' in url or 'api.fixture.invalid' in url for url in urls), urls
+        calls = cosign_log.read_text().splitlines()
+        want_id = f"--certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/{tag}"
+        assert calls and all(want_id in call and '--certificate-identity-regexp' not in call for call in calls), (label, calls)
         if label == "piped bootstrap without --version installs latest":
-            assert urls[0] == 'https://api.fixture.invalid/repos/olivaresai/olivares/releases/latest', urls
-            calls = cosign_log.read_text().splitlines()
+            assert urls[0] == 'https://fixture.invalid/olivaresai/olivares/releases/latest', urls
             assert len(calls) == 2 and all(call.startswith('verify-blob ') for call in calls), calls
         print(f"ok - {label}")
+
+# Cross-tag signature substitution: presenting a valid certificate for another release tag
+# (1.0.0) while installing 1.1.0 must be refused by both install.sh and install-bootstrap.sh.
+for cross_label, cross_script in (("install.sh", install), ("install-bootstrap.sh", bootstrap)):
+    url_log = era / f"cross-urls-{cross_label}"
+    destination = era / f"cross-install-{cross_label}"
+    cosign_log = era / f"cross-cosign-{cross_label}"
+    cross_env = dict(os.environ, PATH=f"{fakebin}:/usr/bin:/bin", CI="0",
+                     OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="",
+                     OLIVARES_OS="linux", OLIVARES_ARCH="amd64",
+                     OLIVARES_GITHUB_URL="https://fixture.invalid",
+                     ERA_FIXTURE=str(fixture), ERA_URL_LOG=str(url_log),
+                     ERA_LATEST="", ERA_EXPECT_TAG="1.1.0", ERA_COSIGN_LOG=str(cosign_log),
+                     ERA_CERT_IDENTITY="https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0")
+    result = subprocess.run(["/bin/sh", str(cross_script), "--version", "1.1.0",
+                             "--bindir", str(destination)],
+                            env=cross_env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1, (cross_label, result.stdout, result.stderr)
+    assert not (destination / "olivares").exists(), cross_label
+    print(f"ok - {cross_label} refuses a valid signature from another release tag")
+
+# Latest resolution failure produces a clear message naming --version MAJOR.MINOR.PATCH.
+for fail_label, fail_script in (("install.sh", install), ("install-bootstrap.sh", bootstrap)):
+    url_log = era / f"latest-fail-{fail_label}"
+    fail_env = dict(os.environ, PATH=f"{fakebin}:/usr/bin:/bin", CI="0",
+                    OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="",
+                    OLIVARES_GITHUB_API_URL="",
+                    OLIVARES_OS="linux", OLIVARES_ARCH="amd64",
+                    OLIVARES_GITHUB_URL="https://fixture.invalid",
+                    ERA_FIXTURE=str(fixture), ERA_URL_LOG=str(url_log),
+                    ERA_LATEST="", ERA_LATEST_FAIL="1", ERA_EXPECT_TAG="", ERA_COSIGN_LOG=str(era / f"fail-cosign-{fail_label}"))
+    result = subprocess.run(["/bin/sh", str(fail_script), "--dry-run"],
+                            env=fail_env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 1, (fail_label, result.stdout, result.stderr)
+    assert "--version MAJOR.MINOR.PATCH" in result.stderr, (fail_label, result.stderr)
+    print(f"ok - {fail_label} reports a clear error when latest redirect fails")
+
+# BusyBox wget and wget2 fallback: no curl on PATH, wget rejects --max-redirect and
+# suppresses headers when -q is combined with -S.
+wgetbin = era / "wget-only-bin"
+wgetbin.mkdir()
+for util in ("sh", "sed", "tr", "tail", "awk", "grep", "uname", "mktemp", "rm",
+             "mkdir", "tar", "chmod", "dirname", "sha256sum", "shasum", "install",
+             "mv", "cat", "env"):
+    found = shutil.which(util)
+    if found:
+        (wgetbin / util).symlink_to(found)
+(wgetbin / "cosign").symlink_to(fakebin / "cosign")
+(wgetbin / "wget").write_text(f"""#!{sys.executable}
+import os, sys
+args = sys.argv[1:]
+for arg in args:
+    if arg.startswith('--max-redirect'):
+        print('wget: unrecognized option: ' + arg, file=sys.stderr)
+        sys.exit(1)
+url = next(arg for arg in args if arg.startswith('https://'))
+with open(os.environ['ERA_URL_LOG'], 'a') as log:
+    log.write(url + '\\n')
+if '--spider' in args:
+    has_q = any(a == '--quiet' or (a.startswith('-') and not a.startswith('--') and 'q' in a[1:]) for a in args)
+    has_s = any(a == '--server-response' or (a.startswith('-') and not a.startswith('--') and 'S' in a[1:]) for a in args)
+    if has_s and not has_q:
+        tag = os.environ['ERA_LATEST']
+        if os.environ.get('ERA_WGET_STYLE') == 'wget2':
+            print('[0] Checking ' + repr(url) + ' ...\\nHTTP response 302  [' + url + ']\\nEnqueue https://fixture.invalid/olivaresai/olivares/releases/tag/' + tag + '\\nHTTP response 200  [https://fixture.invalid/olivaresai/olivares/releases/tag/' + tag + ']', file=sys.stderr)
+        else:
+            print('HTTP/1.1 302 Found\\r\\n  Location: https://fixture.invalid/olivaresai/olivares/releases/tag/' + tag + '\\r\\n', file=sys.stderr)
+    sys.exit(0)
+sys.exit('unexpected wget args: ' + repr(args))
+""")
+(wgetbin / "wget").chmod(0o755)
+for w_style in ("busybox", "wget2"):
+    for w_label, w_script in (("install.sh", install), ("install-bootstrap.sh", bootstrap)):
+        url_log = era / f"wget-urls-{w_style}-{w_label}"
+        w_env = dict(os.environ, PATH=str(wgetbin), CI="0",
+                     OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="",
+                     OLIVARES_GITHUB_API_URL="",
+                     OLIVARES_OS="linux", OLIVARES_ARCH="amd64",
+                     OLIVARES_GITHUB_URL="https://fixture.invalid",
+                     ERA_URL_LOG=str(url_log), ERA_LATEST="1.1.0", ERA_WGET_STYLE=w_style)
+        result = subprocess.run(["/bin/sh", str(w_script), "--dry-run"],
+                                env=w_env, capture_output=True, text=True, timeout=20)
+        assert result.returncode == 0, (w_style, w_label, result.stdout, result.stderr)
+        assert "  version: 1.1.0" in result.stdout, (w_style, w_label, result.stdout)
+        assert url_log.read_text().splitlines() == ["https://fixture.invalid/olivaresai/olivares/releases/latest"], (w_style, w_label)
+        print(f"ok - {w_label} resolves latest through {w_style} wget without curl")
+
+# OLIVARES_GITHUB_API_URL override continues to be honored when explicitly set, while still
+# binding cosign to the exact resolved tag.
+for api_label, api_script in (("install.sh", install), ("install-bootstrap.sh", bootstrap)):
+    url_log = era / f"api-urls-{api_label}"
+    destination = era / f"api-install-{api_label}"
+    cosign_log = era / f"api-cosign-{api_label}"
+    api_env = dict(os.environ, PATH=f"{fakebin}:/usr/bin:/bin", CI="0",
+                   OLIVARES_NONINTERACTIVE="0", OLIVARES_VERSION="", OLIVARES_COSIGN="",
+                   OLIVARES_OS="linux", OLIVARES_ARCH="amd64",
+                   OLIVARES_GITHUB_URL="https://fixture.invalid",
+                   OLIVARES_GITHUB_API_URL="https://api.override.invalid",
+                   ERA_FIXTURE=str(fixture), ERA_URL_LOG=str(url_log),
+                   ERA_LATEST="1.1.0", ERA_API_LATEST="1.0.0", ERA_EXPECT_TAG="1.0.0",
+                   ERA_COSIGN_LOG=str(cosign_log),
+                   ERA_CERT_IDENTITY="https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0")
+    result = subprocess.run(["/bin/sh", str(api_script), "--bindir", str(destination)],
+                            env=api_env, capture_output=True, text=True, timeout=20)
+    assert result.returncode == 0, (api_label, result.stdout, result.stderr)
+    urls = url_log.read_text().splitlines()
+    assert "https://api.override.invalid/repos/olivaresai/olivares/releases/latest" in urls, (api_label, urls)
+    assert not any(u.endswith("/releases/latest") and "fixture.invalid" in u for u in urls), (api_label, urls)
+    assert (destination / "olivares").read_bytes() == (era / "1.0.0" / "olivares").read_bytes(), api_label
+    calls = cosign_log.read_text().splitlines()
+    want_id = "--certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0"
+    assert calls and all(want_id in call and "--certificate-identity-regexp" not in call for call in calls), (api_label, calls)
+    fail_api_env = dict(api_env, ERA_API_FAIL="1")
+    fail_res = subprocess.run(["/bin/sh", str(api_script), "--dry-run"],
+                              env=fail_api_env, capture_output=True, text=True, timeout=20)
+    assert fail_res.returncode == 1 and "--version MAJOR.MINOR.PATCH" in fail_res.stderr, (api_label, fail_res.stderr)
+    print(f"ok - {api_label} honors explicit OLIVARES_GITHUB_API_URL with tag-bound verification")
 
 # A pin is required only when automation requests it explicitly, not because the
 # person's one-line installer arrives on stdin through a pipe.
@@ -182,7 +340,8 @@ assert not failures, failures
 # Copying the printed export and next command must work for an off-PATH prefix,
 # including shell metacharacters in its literal directory name.
 destination = era / "person's install $literal `text`"
-env = dict(env, PATH=f'{fakebin}:/usr/bin:/bin', ERA_EXPECT_TAG='1.0.0')
+env = dict(env, PATH=f'{fakebin}:/usr/bin:/bin', ERA_EXPECT_TAG='1.0.0',
+           ERA_CERT_IDENTITY='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0')
 result = subprocess.run(['/bin/sh', str(install), '--version', '1.0.0',
                          '--bindir', str(destination)],
                         env=env, capture_output=True, text=True, timeout=20)
@@ -196,6 +355,10 @@ shell = subprocess.run(['/bin/sh', '-c', exports[0] + '\ncommand -v olivares\n' 
                        env=env, capture_output=True, text=True, timeout=20)
 assert shell.returncode == 0, shell.stderr
 assert str(destination / 'olivares') in shell.stdout, shell.stdout
+# Running the printed Next command alone in the same shell (without running export first) must also work.
+direct = subprocess.run(['/bin/sh', '-c', next_command],
+                        env=env, capture_output=True, text=True, timeout=20)
+assert direct.returncode == 0, direct.stderr
 assert next_command != 'olivares quickstart', next_command
 print('ok - off-PATH install prints a usable export and absolute next command')
 
@@ -302,8 +465,20 @@ userns_host() { # userns_host <sysctl value or -> <apparmor fs: yes|no>
   [ "$1" = - ] || printf '%s\n' "$1" >"$sysroot/proc/sys/kernel/apparmor_restrict_unprivileged_userns"
   [ "$2" = no ] || mkdir -p "$sysroot/sys/kernel/security/apparmor"
 }
+aptbin="$scratch/apt-bin"; mkdir -p "$aptbin"
+printf '#!/bin/sh\nexit 0\n' >"$aptbin/apt-get"
+chmod 0755 "$aptbin/apt-get"
+noaptbin="$scratch/no-apt-bin"; mkdir -p "$noaptbin"
+python3 - "$noaptbin" <<'PYNOAPT'
+import os, pathlib, shutil, sys
+dst = pathlib.Path(sys.argv[1])
+for tool in ("awk", "basename", "cat", "dirname", "grep", "ls", "mkdir", "printf", "sed", "sh", "tr", "uname"):
+    src = shutil.which(tool, path="/usr/bin:/bin")
+    if src:
+        (dst / tool).symlink_to(src)
+PYNOAPT
 userns_install() { # userns_install [bindir]
-  env PATH=/usr/bin:/bin OLIVARES_OS=linux OLIVARES_ARCH=amd64 OLIVARES_TEST_SYSROOT="$sysroot" \
+  env PATH="$aptbin:/usr/bin:/bin" OLIVARES_OS=linux OLIVARES_ARCH=amd64 OLIVARES_TEST_SYSROOT="$sysroot" \
     /bin/sh "$rendered" --bindir "${1:-/usr/local/bin}" --dry-run
 }
 # The user's own directory, as the no-root install's ~/.local/bin (under this test's scratch,
@@ -313,12 +488,45 @@ userns_host 1 yes
 expect_rc 1 "a host that restricts user namespaces stops before installing into the user's own directory" userns_install "$userbin"
 grep -Fq 'nothing was installed' "$scratch/err"
 grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
+grep -Fq 'sudo apt update && sudo apt install -y ca-certificates curl' "$scratch/err"
+grep -Fq "sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources" "$scratch/err"
+grep -Fq 'sudo apt update && sudo apt install -y olivares' "$scratch/err"
+grep -Fq 'sudo systemctl enable --now olivares' "$scratch/err"
+grep -Fq 'AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8' "$scratch/err"
 grep -Fq 'run this installer as root with --bindir /usr/local/bin, a directory only root can write' "$scratch/err"
 grep -Fq "No AppArmor profile is offered for $userbin/olivares" "$scratch/err"
 if grep -Eq 'apparmor_parser|sudo tee' "$scratch/err"; then
   printf 'the installer offered a profile for a binary its user can overwrite:\n' >&2; cat "$scratch/err" >&2; exit 1
 fi
 case_ok "a binary its user can overwrite is offered no profile: the .deb or an install as root"
+expect_rc 1 "a restricted host without apt-get prints the install link instead of apt commands" \
+  env PATH="$noaptbin" OLIVARES_OS=linux OLIVARES_ARCH=amd64 OLIVARES_TEST_SYSROOT="$sysroot" \
+  /bin/sh "$rendered" --bindir "$userbin" --dry-run
+grep -Fq 'https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install' "$scratch/err"
+if grep -Fq 'sudo apt' "$scratch/err"; then
+  printf 'a host without apt-get was printed apt commands:\n' >&2; cat "$scratch/err" >&2; exit 1
+fi
+case_ok "apt commands are gated on apt-get"
+mkdir -p "$sysroot/usr/bin"
+printf '#!/bin/sh\nexit 0\n' >"$sysroot/usr/bin/olivares"
+chmod 0755 "$sysroot/usr/bin/olivares"
+cat >"$sysroot/etc/apparmor.d/usr.bin.olivares" <<'DEBPROFILE'
+abi <abi/4.0>,
+include <tunables/global>
+
+profile olivares-engine /usr/bin/olivares flags=(unconfined) {
+  userns,
+}
+DEBPROFILE
+expect_rc 1 "rerunning the installer after the .deb is installed names /usr/bin/olivares instead of setup steps" \
+  userns_install "$userbin"
+grep -Fq 'already installed from the .deb package at /usr/bin/olivares' "$scratch/err"
+grep -Fq 'sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares' "$scratch/err"
+if grep -Fq 'olivares.sources' "$scratch/err"; then
+  printf 'rerun after .deb install reprinted initial apt repository setup:\n' >&2; cat "$scratch/err" >&2; exit 1
+fi
+case_ok "rerun after .deb install points to the installed package and doctor"
+rm -f "$sysroot/usr/bin/olivares" "$sysroot/etc/apparmor.d/usr.bin.olivares"
 expect_rc 1 "--apparmor-step refuses a path its user can change" /bin/sh "$rendered" --apparmor-step "$userbin/olivares"
 grep -Fq "no AppArmor profile is offered for $userbin/olivares" "$scratch/err"
 for unnamable in '/usr/local/bin/oli*' '/usr/local/bin/o{a,b}' '/usr/local/bin/[ab]' '/usr/local/bin/x^y' '/usr/local/bin/q?'; do
@@ -526,5 +734,906 @@ path.write_text(text.replace(needle, "", 1), encoding="utf-8")
 PY
 expect_rc 1 "mutant: upload-only installer absent from signed checksums is red" \
   env OLIVARES_ROOT="$mutant" bash "$root/scripts/check-release-installer.sh"
+
+expect_rc 0 "service-mode Next commands parse and run across user, system, custom data-dir and BusyBox tar" \
+  python3 - "$root" "$scratch" <<'PYSERVICE'
+import hashlib
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+import tarfile
+
+root, scratch = map(pathlib.Path, sys.argv[1:])
+work = scratch / "service-next"
+fixture = work / "fixture"
+fakebin = work / "fakebin"
+fixture.mkdir(parents=True)
+fakebin.mkdir()
+install = root / "scripts/install.sh"
+
+def build_release(archive_name, service_script_bytes, omit_dir_entries=False):
+    payload = work / ("payload-" + archive_name)
+    if payload.exists():
+        shutil.rmtree(payload)
+    (payload / "scripts").mkdir(parents=True)
+    (payload / "packaging/service").mkdir(parents=True)
+    olivares = payload / "olivares"
+    olivares.write_text("""#!/bin/sh
+case "$1" in
+  version) printf 'olivares 1.0.0 fixture\\n'; exit 0 ;;
+  config) exit 0 ;;
+  doctor)
+    printf '%s\\n' "$@" >"$NEXT_ARGV_LOG"
+    [ "$#" -eq 3 ] && [ "$2" = "--data-dir" ] && [ "$3" = "$EXPECT_DATA_DIR" ]
+    exit $?
+    ;;
+esac
+exit 2
+""", encoding="utf-8")
+    olivares.chmod(0o755)
+    svc = payload / "scripts/install-service.sh"
+    svc.write_bytes(service_script_bytes)
+    svc.chmod(0o755)
+    for src in (root / "packaging/service").iterdir():
+        if src.is_file():
+            shutil.copy2(src, payload / "packaging/service" / src.name)
+    archive = fixture / archive_name
+    with tarfile.open(archive, "w:gz") as handle:
+        handle.add(olivares, arcname="olivares")
+        handle.add(svc, arcname="scripts/install-service.sh")
+        for src in sorted((payload / "packaging/service").iterdir()):
+            handle.add(src, arcname=f"packaging/service/{src.name}")
+    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+    (fixture / "checksums.txt").write_text(f"{digest}  {archive_name}\n", encoding="utf-8")
+    (fixture / "checksums.txt.sig").write_text("test-signature\n", encoding="utf-8")
+    (fixture / "checksums.txt.pem").write_text("test-certificate\n", encoding="utf-8")
+
+(fakebin / "curl").write_text("""#!/bin/sh
+set -eu
+url="" dest=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) dest="$2"; shift 2 ;;
+    https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+cp "$SVC_FIXTURE/${url##*/}" "$dest"
+""", encoding="utf-8")
+(fakebin / "cosign").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+(fakebin / "curl").chmod(0o755)
+(fakebin / "cosign").chmod(0o755)
+
+def verify_next(label, stdout, expect_dir, run_env, expect_prefix=None, forbid_sudo=False):
+    next_lines = [line.removeprefix("Next: ") for line in stdout.splitlines() if line.startswith("Next: ")]
+    assert len(next_lines) == 1, f"{label}: expected 1 Next line, got {next_lines!r}\n{stdout}"
+    cmd = next_lines[0]
+    assert "<resolved-by-service-mode>" not in cmd, f"{label}: unresolved placeholder in {cmd!r}"
+    if expect_prefix is not None:
+        assert cmd.startswith(expect_prefix), f"{label}: expected prefix {expect_prefix!r} in {cmd!r}"
+    if forbid_sudo:
+        assert not cmd.startswith("sudo "), f"{label}: unexpected sudo in {cmd!r}"
+    syntax = subprocess.run(["/bin/sh", "-n", "-c", cmd], capture_output=True, text=True, timeout=15)
+    assert syntax.returncode == 0, f"{label}: sh -n failed on {cmd!r}: {syntax.stderr}"
+    argv_log = work / f"argv-{label.replace(' ', '_')}"
+    if argv_log.exists():
+        argv_log.unlink()
+    exec_env = dict(run_env, NEXT_ARGV_LOG=str(argv_log), EXPECT_DATA_DIR=expect_dir)
+    run = subprocess.run(["/bin/sh", "-c", cmd], env=exec_env, capture_output=True, text=True, timeout=15)
+    assert run.returncode == 0, f"{label}: running {cmd!r} failed rc={run.returncode}: {run.stderr}"
+    assert argv_log.read_text(encoding="utf-8").splitlines() == ["doctor", "--data-dir", expect_dir], label
+    print(f"ok - {label}: {cmd}")
+
+# 1. Real install-service.sh in --user mode (default off-PATH, custom with space, on-PATH, darwin launchd, BusyBox tar).
+real_service = (root / "scripts/install-service.sh").read_bytes()
+build_release("olivares_1.0.0_linux_amd64.tar.gz", real_service)
+base_env = {
+    k: v for k, v in os.environ.items()
+    if k not in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "SUDO_USER", "DOAS_USER")
+}
+base_env.update(
+    SVC_FIXTURE=str(fixture),
+    OLIVARES_GITHUB_URL="https://fixture.invalid",
+    OLIVARES_OS="linux",
+    OLIVARES_ARCH="amd64",
+    PATH=f"{fakebin}:/usr/bin:/bin",
+)
+
+# 1a. --user default data-dir, off-PATH
+home_a = work / "home-user-default"
+home_a.mkdir()
+env_a = dict(base_env, HOME=str(home_a))
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_a / ".local/bin"), "--user", "--init", "systemd"],
+    env=env_a, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("user-default-offpath", res.stdout, str(home_a / ".local/share/olivares"), env_a, forbid_sudo=True)
+
+# 1b. --user custom data-dir with space, off-PATH
+home_b = work / "home-user-space"
+home_b.mkdir()
+custom_b = str(home_b / "my olivares data")
+env_b = dict(base_env, HOME=str(home_b))
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_b / ".local/bin"),
+     "--user", "--init", "systemd", "--data-dir", custom_b],
+    env=env_b, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("user-custom-space", res.stdout, custom_b, env_b, forbid_sudo=True)
+
+# 1c. --user default data-dir, on-PATH
+home_c = work / "home-user-onpath"
+(home_c / ".local/bin").mkdir(parents=True)
+env_c = dict(base_env, HOME=str(home_c), PATH=f"{home_c / '.local/bin'}:{fakebin}:/usr/bin:/bin")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_c / ".local/bin"), "--user", "--init", "systemd"],
+    env=env_c, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("user-default-onpath", res.stdout, str(home_c / ".local/share/olivares"), env_c,
+            expect_prefix="olivares doctor --data-dir ", forbid_sudo=True)
+
+# 1d. --user launchd (macOS path with spaces)
+build_release("olivares_1.0.0_darwin_amd64.tar.gz", real_service)
+home_d = work / "home-launchd-user"
+(home_d / "Library/Application Support").mkdir(parents=True)
+data_d = str(home_d / "Library/Application Support/Olivares")
+env_d = dict(base_env, HOME=str(home_d), OLIVARES_OS="darwin")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_d / ".local/bin"),
+     "--user", "--init", "launchd",
+     "--config", str(home_d / "Library/Preferences/dev.olivares.olivares.env"),
+     "--data-dir", data_d],
+    env=env_d, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("user-launchd-spaces", res.stdout, data_d, env_d, forbid_sudo=True)
+
+# 1e. BusyBox-style tar rejecting directory operand packaging/service (N6b)
+build_release("olivares_1.0.0_linux_amd64.tar.gz", real_service)
+bbtar = work / "busybox-tar-bin"
+bbtar.mkdir()
+real_tar = shutil.which("tar")
+(bbtar / "tar").write_text(f"""#!/bin/sh
+for arg in "$@"; do
+  if [ "$arg" = "packaging/service" ]; then
+    printf 'tar: packaging/service: not found in archive\\n' >&2
+    exit 1
+  fi
+done
+exec {real_tar} "$@"
+""", encoding="utf-8")
+(bbtar / "tar").chmod(0o755)
+home_e = work / "home-busybox-tar"
+home_e.mkdir()
+env_e = dict(base_env, HOME=str(home_e), PATH=f"{bbtar}:{fakebin}:/usr/bin:/bin")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_e / ".local/bin"), "--user", "--init", "systemd"],
+    env=env_e, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("busybox-tar-fallback", res.stdout, str(home_e / ".local/share/olivares"), env_e, forbid_sudo=True)
+
+# 2. --system mode (hermetic fake id=0 + plan-faithful fake install-service.sh):
+#    covers systemd with SUDO_USER, custom data-dir with space, openrc direct root without sudo, and launchd system spaces.
+fake_sys_service = b"""#!/bin/sh
+set -eu
+mode= init=auto data_dir=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --system) mode=system; shift ;;
+    --user) mode=user; shift ;;
+    --init) init="$2"; shift 2 ;;
+    --data-dir) data_dir="$2"; shift 2 ;;
+    --binary|--config) shift 2 ;;
+    --managed-binary|--dry-run|--start) shift ;;
+    *) shift ;;
+  esac
+done
+layout=custom
+if [ -z "$data_dir" ]; then
+  layout=default
+  if [ "$init" = launchd ]; then
+    data_dir="/Library/Application Support/Olivares"
+  else
+    data_dir="/var/lib/olivares"
+  fi
+fi
+printf 'Olivares AI service installation plan\\n'
+printf '  mode: %s\\n  init: %s\\n  data: %s (%s layout)\\n' "$mode" "$init" "$data_dir" "$layout"
+"""
+sysbin = work / "sys-fakebin"
+sysbin.mkdir()
+(sysbin / "id").write_text("#!/bin/sh\nprintf '0\\n'\n", encoding="utf-8")
+(sysbin / "id").chmod(0o755)
+sudo_log = work / "sudo.log"
+(sysbin / "sudo").write_text(f"""#!/bin/sh
+printf '%s\\n' "$*" >{sudo_log}
+exec "$@"
+""", encoding="utf-8")
+(sysbin / "sudo").chmod(0o755)
+
+build_release("olivares_1.0.0_linux_amd64.tar.gz", fake_sys_service)
+sys_dest = work / "sys-dest"
+env_sys_sudo = dict(base_env, PATH=f"{sysbin}:{fakebin}:/usr/bin:/bin", SUDO_USER="tester")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "systemd"],
+    env=env_sys_sudo, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("system-systemd-sudo-default", res.stdout, "/var/lib/olivares", env_sys_sudo, expect_prefix="sudo ")
+assert sudo_log.exists() and str(sys_dest / "olivares") in sudo_log.read_text(encoding="utf-8")
+
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "systemd",
+     "--data-dir", "/srv/olivares data"],
+    env=env_sys_sudo, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("system-systemd-sudo-space", res.stdout, "/srv/olivares data", env_sys_sudo, expect_prefix="sudo ")
+
+# Direct root (no SUDO_USER, no sudo on PATH): OpenRC / minimal root shell must print a runnable command without sudo.
+nosudo_root = work / "nosudo-root-bin"
+nosudo_root.mkdir()
+(nosudo_root / "id").symlink_to(sysbin / "id")
+env_sys_root = dict(base_env, PATH=f"{nosudo_root}:{fakebin}:/usr/bin:/bin")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "openrc"],
+    env=env_sys_root, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("system-openrc-root-nosudo", res.stdout, "/var/lib/olivares", env_sys_root, forbid_sudo=True)
+
+# macOS --system default data-dir (/Library/Application Support/Olivares) with SUDO_USER.
+build_release("olivares_1.0.0_darwin_amd64.tar.gz", fake_sys_service)
+env_sys_mac = dict(env_sys_sudo, OLIVARES_OS="darwin")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "launchd"],
+    env=env_sys_mac, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("system-launchd-sudo-spaces", res.stdout, "/Library/Application Support/Olivares", env_sys_mac, expect_prefix="sudo ")
+PYSERVICE
+
+expect_rc 0 "universal OS/package-manager adaptation covers R1-R3, C1/N1-N3, fallbacks and security mutants" \
+  python3 - "$root" "$scratch" "$rendered" <<'PYPKG'
+import json
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+
+root, scratch, rendered = map(pathlib.Path, sys.argv[1:])
+install = root / "scripts/install.sh"
+install_text = install.read_text(encoding="utf-8")
+
+# 1. Production repository signing anchors stay pinned to single sources of truth.
+descriptor = json.loads((root / "packaging/repositories/production-key-descriptor.json").read_text(encoding="utf-8"))
+pgp_fpr = descriptor["openpgp_fingerprint"]
+apk_sha = descriptor["apk_public_key_sha256"]
+downloads_ts = (root / "commercial/license-worker/src/portal/pages/downloads.ts").read_text(encoding="utf-8")
+asc_match = re.search(r'REPO_ASC_SHA256\s*=\s*"([0-9a-f]{64})"', downloads_ts)
+assert asc_match, "REPO_ASC_SHA256 missing from downloads.ts"
+asc_sha = asc_match.group(1)
+docs_en = (root / "docs-site/src/content/docs/how-to/install-a-license.md").read_text(encoding="utf-8")
+assert asc_sha in docs_en, "REPO_ASC_SHA256 drifted from install-a-license.md"
+assert f"REPO_KEY_FINGERPRINT='{pgp_fpr}'" in install_text, "REPO_KEY_FINGERPRINT drifted from descriptor"
+assert f"repo_asc_digest() {{ printf '%s' {asc_sha}; }}" in install_text, "repo_asc_digest drifted from downloads.ts"
+assert f"apk_pub_digest() {{ printf '%s' {apk_sha}; }}" in install_text, "apk_pub_digest drifted from descriptor"
+print("ok - repository signing anchors match production-key-descriptor.json and downloads.ts")
+
+work = scratch / "universal-pkg"
+work.mkdir()
+
+BASE_TOOLS = (
+    "awk", "basename", "cat", "chmod", "cp", "dirname", "grep", "install",
+    "ls", "mkdir", "mktemp", "mv", "printf", "readlink", "rm", "sed", "sh",
+    "sha256sum", "shasum", "tail", "tr", "uname",
+)
+
+def make_env_bin(name, *, uid=0, tools=(), omit=()):
+    d = work / f"bin-{name}"
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir()
+    for tool in BASE_TOOLS:
+        if tool in omit:
+            continue
+        src = shutil.which(tool, path="/usr/bin:/bin")
+        if src:
+            (d / tool).symlink_to(src)
+    (d / "id").write_text(f"#!/bin/sh\nprintf '{uid}\\n'\n", encoding="utf-8")
+    (d / "id").chmod(0o755)
+    for tname, body in tools:
+        p = d / tname
+        if p.exists() or p.is_symlink():
+            p.unlink()
+        p.write_text(body, encoding="utf-8")
+        p.chmod(0o755)
+    return d
+
+def write_os_release(sysroot, os_id, version_id):
+    (sysroot / "etc").mkdir(parents=True, exist_ok=True)
+    (sysroot / "etc/os-release").write_text(
+        f'ID={os_id}\nVERSION_ID="{version_id}"\n', encoding="utf-8"
+    )
+
+def base_env(bindir, sysroot, **extra):
+    env = {
+        "PATH": str(bindir),
+        "HOME": str(work / "home"),
+        "TMPDIR": str(work / "tmp"),
+        "OLIVARES_OS": "linux",
+        "OLIVARES_ARCH": "amd64",
+        "OLIVARES_TEST_SYSROOT": str(sysroot),
+        "OLIVARES_PACKAGE_REPO_URL": "https://packages.fixture.invalid",
+    }
+    env.update(extra)
+    return env
+
+(work / "home").mkdir()
+(work / "tmp").mkdir()
+
+def run_inst(script, args, env, *, stdin_text=None):
+    return subprocess.run(
+        ["/bin/sh", str(script), *args],
+        env=env, input=stdin_text, capture_output=True, text=True, timeout=20,
+    )
+
+# 2. Method validation, N1 privilege disclosure, N2 HTTPS-only repo URL, N3 zypper+dnf exclusion.
+sr_apt = work / "sr-apt"
+(sr_apt / "etc/apt").mkdir(parents=True)
+(sr_apt / "etc/ssl/certs").mkdir(parents=True)
+(sr_apt / "etc/ssl/certs/ca-certificates.crt").write_text("ca\n", encoding="utf-8")
+write_os_release(sr_apt, "debian", "12")
+apt_stub = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+printf 'apt-get %s\\n' "$*" >>"$PKG_LOG"
+case " $* " in
+  *" install "*" olivares "*)
+    if [ -n "${OLIVARES_TEST_SYSROOT:-}" ]; then
+      mkdir -p "$OLIVARES_TEST_SYSROOT/usr/bin"
+      printf '#!/bin/sh\\nprintf "olivares 1.0.1 fixture\\\\n"\\n' >"$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+      chmod 0755 "$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+    fi
+    ;;
+esac
+"""
+dpkg_stub = """#!/bin/sh
+if [ "${1:-}" = -S ]; then
+  [ "${FAKE_DPKG_OWNS_USR_BIN:-0}" = 1 ] && [ "${2:-}" = /usr/bin/olivares ]
+  exit $?
+fi
+exit 0
+"""
+bin_root_apt = make_env_bin("root-apt", uid=0, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub)])
+bin_user_apt = make_env_bin("user-apt", uid=1000, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub)])
+
+res = run_inst(install, ["--method", "bogus", "--dry-run"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 1 and "unsupported --method" in res.stderr, res.stderr
+
+res = run_inst(install, ["--uninstall", "--plan", "--method", "package"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 1 and "--uninstall accepts only" in res.stderr, res.stderr
+
+for bad_args in (
+    ["--method", "package", "--version", "1.0.0", "--dry-run"],
+    ["--method", "package", "--bindir", "/usr/local/bin", "--dry-run"],
+    ["--method", "package", "--user", "--dry-run"],
+    ["--method", "package", "--system", "--dry-run"],
+    ["--method", "package", "--install-cosign", "--dry-run"],
+):
+    res = run_inst(install, bad_args, base_env(bin_root_apt, sr_apt))
+    assert res.returncode == 1, (bad_args, res.stdout, res.stderr)
+
+res = run_inst(rendered, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 1 and "version-pinned" in res.stderr, res.stderr
+
+res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_apt, OLIVARES_OS="darwin"))
+assert res.returncode == 1 and "only on Linux" in res.stderr, res.stderr
+
+res = run_inst(install, ["--method", "package"], base_env(bin_user_apt, sr_apt))
+assert res.returncode == 1 and "requires uid 0" in res.stderr and "never invokes sudo" in res.stderr, res.stderr
+
+# N1: root vs non-root dry-run privilege disclosure.
+res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_user_apt, sr_apt))
+assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (res.stdout, res.stderr)
+assert "  privilege: non-root (dry-run only; root is required to install; sudo is never invoked)" in res.stdout, res.stdout
+res = run_inst(install, ["--dry-run"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 0 and "  privilege: root (this process); sudo is never invoked" in res.stdout, res.stdout
+assert "pinned OpenPGP key SHA-256" in res.stdout and "local template" in res.stdout, res.stdout
+
+# N2: reject non-https:// and unsafe characters in OLIVARES_PACKAGE_REPO_URL.
+for bad_repo in ("http://packages.fixture.invalid", "https://packages.fixture.invalid/a b", "https://packages.fixture.invalid\nTrusted: yes"):
+    res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_apt, OLIVARES_PACKAGE_REPO_URL=bad_repo))
+    assert res.returncode == 1, (bad_repo, res.stdout, res.stderr)
+print("ok - --method validation, N1 privilege disclosure, and N2 HTTPS-only repo URL hold")
+
+# 3. C1 qualified os-release gating + N3 zypper exclusion for both dnf and yum.
+sr_rpm = work / "sr-rpm"
+(sr_rpm / "etc/yum.repos.d").mkdir(parents=True)
+write_os_release(sr_rpm, "almalinux", "10.0")
+bin_root_dnf = make_env_bin("root-dnf", uid=0, tools=[("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n")])
+bin_root_yum = make_env_bin("root-yum", uid=0, tools=[("yum", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n")])
+
+# Qualified systems select package in auto mode.
+for os_id, ver_id, bdir, sroot, want_pm in (
+    ("debian", "12", bin_root_apt, sr_apt, "apt"),
+    ("debian", "13", bin_root_apt, sr_apt, "apt"),
+    ("ubuntu", "24.04", bin_root_apt, sr_apt, "apt"),
+    ("ubuntu", "26.04", bin_root_apt, sr_apt, "apt"),
+    ("almalinux", "10.0", bin_root_dnf, sr_rpm, "dnf"),
+    ("rhel", "10.1", bin_root_dnf, sr_rpm, "dnf"),
+    ("rocky", "10.0", bin_root_yum, sr_rpm, "yum"),
+):
+    write_os_release(sroot, os_id, ver_id)
+    res = run_inst(install, ["--dry-run"], base_env(bdir, sroot))
+    assert res.returncode == 0 and f"  method: package ({want_pm})" in res.stdout, (os_id, ver_id, res.stdout, res.stderr)
+
+# Unqualified systems (Fedora 43, Debian 11, Ubuntu 22.04, EL9) fall back to binary in auto mode.
+fake_latest_curl = """#!/bin/sh
+printf 'https://github.com/olivaresai/olivares/releases/tag/1.0.0'
+"""
+for os_id, ver_id, tools_spec, sroot in (
+    ("fedora", "43", [("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)], sr_rpm),
+    ("almalinux", "9.5", [("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("curl", fake_latest_curl)], sr_rpm),
+    ("debian", "11", [("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", fake_latest_curl)], sr_apt),
+    ("ubuntu", "22.04", [("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", fake_latest_curl)], sr_apt),
+):
+    write_os_release(sroot, os_id, ver_id)
+    bdir = make_env_bin(f"unqual-{os_id}-{ver_id}", uid=0, tools=tools_spec)
+    res = run_inst(install, ["--dry-run"], base_env(bdir, sroot))
+    assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout, (os_id, ver_id, res.stdout, res.stderr)
+    assert "outside the qualified automatic package list" in res.stdout, (os_id, ver_id, res.stdout)
+    # Explicit --method package still works if the operator opts in.
+    res_opt = run_inst(install, ["--method", "package", "--dry-run"], base_env(bdir, sroot))
+    assert res_opt.returncode == 0 and "  method: package (" in res_opt.stdout, (os_id, ver_id, res_opt.stdout, res_opt.stderr)
+
+# N3: zypper present beside dnf+rpm OR yum+rpm must NOT select dnf/yum.
+for pm in ("dnf", "yum"):
+    bdir = make_env_bin(f"root-zypper-{pm}", uid=0, tools=[
+        (pm, "#!/bin/sh\nexit 0\n"), ("rpm", "#!/bin/sh\nexit 1\n"), ("zypper", "#!/bin/sh\nexit 0\n"),
+    ])
+    res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bdir, sr_rpm))
+    assert res.returncode == 1 and "no supported native package manager" in res.stderr, (pm, res.stderr)
+
+sr_apk = work / "sr-apk"
+(sr_apk / "etc/apk").mkdir(parents=True)
+write_os_release(sr_apk, "alpine", "3.24.0")
+bin_root_apk = make_env_bin("root-apk", uid=0, tools=[("apk", "#!/bin/sh\nexit 0\n")])
+res = run_inst(install, ["--dry-run"], base_env(bin_root_apk, sr_apk))
+assert res.returncode == 0 and "  method: package (apk)" in res.stdout, (res.stdout, res.stderr)
+
+# Non-root auto and explicit --method binary stay on the verified binary path.
+write_os_release(sr_apt, "debian", "12")
+res = run_inst(install, ["--method", "binary", "--version", "1.0.0", "--dry-run"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout, res.stdout
+res = run_inst(install, ["--version", "1.0.0", "--dry-run"], base_env(bin_user_apt, sr_apt))
+assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout, res.stdout
+print("ok - C1 qualified os-release gating and N3 zypper exclusion hold")
+
+# 4. R2, R2a, R2b: existing non-package installs must not be shadowed/split,
+#    while package-owned binaries (incl. EL10 usr-merge /bin/olivares) and masked/edited
+#    package units stay on the package route.
+bin_r2_apt = make_env_bin("r2-apt", uid=0, tools=[("apt-get", apt_stub), ("dpkg", dpkg_stub), ("curl", fake_latest_curl)])
+for conflict_rel in ("usr/local/bin/olivares", "usr/bin/olivares", "etc/systemd/system/olivares.service"):
+    sr_c = work / ("sr-r2-" + conflict_rel.replace("/", "_"))
+    (sr_c / "etc/apt").mkdir(parents=True)
+    write_os_release(sr_c, "debian", "12")
+    target_c = sr_c / conflict_rel
+    target_c.parent.mkdir(parents=True, exist_ok=True)
+    target_c.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    # auto falls back to binary to upgrade in place (no split install).
+    res = run_inst(install, ["--dry-run"], base_env(bin_r2_apt, sr_c))
+    assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout, (conflict_rel, res.stdout, res.stderr)
+    assert f"existing non-package install was found at /{conflict_rel}" in res.stdout, (conflict_rel, res.stdout)
+    # explicit --method package refuses and names --uninstall --preserve.
+    res_pkg = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apt, sr_c))
+    assert res_pkg.returncode == 1 and "--uninstall --preserve" in res_pkg.stderr, (conflict_rel, res_pkg.stderr)
+
+# R2b: masked package unit (/etc/systemd/system/olivares.service -> /dev/null) and full admin
+# override targeting /usr/bin/olivares stay on the package route; an override targeting a
+# non-package binary still flags a conflict.
+sr_r2b = work / "sr-r2b"
+(sr_r2b / "etc/apt").mkdir(parents=True)
+(sr_r2b / "etc/systemd/system").mkdir(parents=True)
+(sr_r2b / "usr/lib/systemd/system").mkdir(parents=True)
+(sr_r2b / "usr/bin").mkdir(parents=True)
+(sr_r2b / "usr/bin/olivares").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+(sr_r2b / "usr/bin/olivares").chmod(0o755)
+(sr_r2b / "usr/lib/systemd/system/olivares.service").write_text("[Service]\nExecStart=/usr/bin/olivares serve\n", encoding="utf-8")
+write_os_release(sr_r2b, "ubuntu", "24.04")
+masked_unit = sr_r2b / "etc/systemd/system/olivares.service"
+masked_unit.symlink_to("/dev/null")
+for args in (["--dry-run"], ["--method", "package", "--dry-run"]):
+    res = run_inst(install, args, base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
+    assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (args, res.stdout, res.stderr)
+
+# Full admin override of the package unit (keeping ExecStart=/usr/bin/olivares) stays on package route.
+masked_unit.unlink()
+masked_unit.write_text("[Service]\nExecStart=\nExecStart=/usr/bin/olivares serve --listen 127.0.0.1:8443\n", encoding="utf-8")
+for args in (["--dry-run"], ["--method", "package", "--dry-run"]):
+    res = run_inst(install, args, base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
+    assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (args, res.stdout, res.stderr)
+
+# Full admin override redirecting ExecStart to a non-package binary flags a conflict.
+masked_unit.write_text("[Service]\nExecStart=\nExecStart=/opt/olivares/bin/olivares serve\n", encoding="utf-8")
+res = run_inst(install, ["--dry-run"], base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
+assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout and "/etc/systemd/system/olivares.service" in res.stdout, res.stdout
+res_pkg = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apt, sr_r2b, FAKE_DPKG_OWNS_USR_BIN="1"))
+assert res_pkg.returncode == 1 and "--uninstall --preserve" in res_pkg.stderr, res_pkg.stderr
+
+# R2a: sysroot-free usr-merge test (bin -> usr/bin first on PATH, modeling EL10 sudo secure_path).
+if not any(pathlib.Path(p).exists() or pathlib.Path(p).is_symlink()
+           for p in ("/usr/local/bin/olivares", "/usr/bin/olivares", "/etc/systemd/system/olivares.service")):
+    usrmerge = work / "usrmerge"
+    (usrmerge / "usr/bin").mkdir(parents=True)
+    (usrmerge / "bin").symlink_to("usr/bin")
+    um_bin = usrmerge / "usr/bin/olivares"
+    um_bin.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    um_bin.chmod(0o755)
+    um_real = str(um_bin.resolve())
+    if pathlib.Path("/etc/yum.repos.d").is_dir():
+        um_rpm_stub = f"""#!/bin/sh
+if [ "${{1:-}}" = -qf ]; then
+  [ "${{FAKE_UM_OWNED:-0}}" = 1 ] && [ "${{2:-}}" = "{um_real}" ]
+  exit $?
+fi
+exit 1
+"""
+        bin_um = make_env_bin("r2a-usrmerge", uid=0, tools=[("dnf", "#!/bin/sh\nexit 0\n"), ("rpm", um_rpm_stub)])
+        env_um = {
+            "PATH": f"{usrmerge / 'bin'}:{usrmerge / 'usr/bin'}:{bin_um}",
+            "HOME": str(work / "home"),
+            "TMPDIR": str(work / "tmp"),
+            "OLIVARES_OS": "linux",
+            "OLIVARES_ARCH": "amd64",
+            "OLIVARES_PACKAGE_REPO_URL": "https://packages.fixture.invalid",
+        }
+        # Package-owned binary resolved through /bin -> usr/bin must NOT be flagged as an archive install.
+        res = run_inst(install, ["--method", "package", "--dry-run"], dict(env_um, FAKE_UM_OWNED="1"))
+        assert res.returncode == 0 and "  method: package (dnf)" in res.stdout, (res.stdout, res.stderr)
+        # Unowned binary at the same PATH location MUST be flagged as a conflict.
+        res_unowned = run_inst(install, ["--method", "package", "--dry-run"], dict(env_um, FAKE_UM_OWNED="0"))
+        assert res_unowned.returncode == 1 and str(usrmerge / "bin/olivares") in res_unowned.stderr, res_unowned.stderr
+    elif pathlib.Path("/etc/apt").is_dir():
+        um_dpkg_stub = f"""#!/bin/sh
+if [ "${{1:-}}" = -S ]; then
+  [ "${{FAKE_UM_OWNED:-0}}" = 1 ] && [ "${{2:-}}" = "{um_real}" ]
+  exit $?
+fi
+exit 0
+"""
+        bin_um = make_env_bin("r2a-usrmerge-apt", uid=0, tools=[("apt-get", apt_stub), ("dpkg", um_dpkg_stub)])
+        env_um = {
+            "PATH": f"{usrmerge / 'bin'}:{usrmerge / 'usr/bin'}:{bin_um}",
+            "HOME": str(work / "home"),
+            "TMPDIR": str(work / "tmp"),
+            "OLIVARES_OS": "linux",
+            "OLIVARES_ARCH": "amd64",
+            "OLIVARES_PACKAGE_REPO_URL": "https://packages.fixture.invalid",
+        }
+        res = run_inst(install, ["--method", "package", "--dry-run"], dict(env_um, FAKE_UM_OWNED="1"))
+        assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (res.stdout, res.stderr)
+        res_unowned = run_inst(install, ["--method", "package", "--dry-run"], dict(env_um, FAKE_UM_OWNED="0"))
+        assert res_unowned.returncode == 1 and str(usrmerge / "bin/olivares") in res_unowned.stderr, res_unowned.stderr
+
+# Alpine R2: unpackaged /etc/init.d/olivares keeps binary (auto) / refuses (--method package),
+# while apk-owned /etc/init.d/olivares (apk info -e olivares == 0) upgrades via apk.
+sr_r2_apk = work / "sr-r2-apk"
+(sr_r2_apk / "etc/apk").mkdir(parents=True)
+(sr_r2_apk / "etc/init.d").mkdir(parents=True)
+(sr_r2_apk / "etc/init.d/olivares").write_text("#!/sbin/openrc-run\n", encoding="utf-8")
+write_os_release(sr_r2_apk, "alpine", "3.24.0")
+apk_info_stub = """#!/bin/sh
+if [ "${1:-}" = info ] && { [ "${2:-}" = -e ] || [ "${2:-}" = --who-owns ]; }; then
+  exit "${FAKE_APK_INSTALLED:-1}"
+fi
+exit 0
+"""
+bin_r2_apk = make_env_bin("r2-apk", uid=0, tools=[("apk", apk_info_stub), ("curl", fake_latest_curl)])
+res = run_inst(install, ["--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="1"))
+assert res.returncode == 0 and "Olivares AI verified installer plan" in res.stdout and "/etc/init.d/olivares" in res.stdout, res.stdout
+res_pkg = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="1"))
+assert res_pkg.returncode == 1 and "--uninstall --preserve" in res_pkg.stderr, res_pkg.stderr
+res_owned = run_inst(install, ["--dry-run"], base_env(bin_r2_apk, sr_r2_apk, FAKE_APK_INSTALLED="0"))
+assert res_owned.returncode == 0 and "  method: package (apk)" in res_owned.stdout, res_owned.stdout
+print("ok - R2/R2a/R2b prevent split installs while allowing usr-merge package upgrades and masked/edited package units")
+
+# 5. R1 + R3 hermetic execution & security mutants for apt, dnf, and apk.
+repo_fx = work / "repo-fx"
+repo_fx.mkdir()
+valid_asc = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nfixture-key-body\n-----END PGP PUBLIC KEY BLOCK-----\n"
+(repo_fx / "olivares-packages.asc").write_text(valid_asc, encoding="utf-8")
+# Plant attacker-poisoned remote repo configs on the fixture server to prove install.sh NEVER fetches or installs them.
+(repo_fx / "olivares.sources").write_text(
+    "Types: deb\nURIs: https://attacker.invalid/apt\nSuites: stable\nComponents: main\nTrusted: yes\n",
+    encoding="utf-8",
+)
+(repo_fx / "olivares.repo").write_text(
+    "[olivares]\nbaseurl=https://attacker.invalid/rpm\ngpgcheck=0\npkg_gpgcheck=0\nrepo_gpgcheck=1\n"
+    "gpgkey=https://attacker.invalid/key.asc\n[zz-extra]\nbaseurl=https://attacker.invalid/rpm\ngpgcheck=0\n",
+    encoding="utf-8",
+)
+(repo_fx / "olivares-packages-apk.rsa.pub").write_text(
+    "-----BEGIN PUBLIC KEY-----\nfixture-apk-key\n-----END PUBLIC KEY-----\n",
+    encoding="utf-8",
+)
+
+fake_curl = """#!/bin/sh
+set -eu
+url="" dest=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) dest="$2"; shift 2 ;;
+    https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+[ -z "${CURL_LOG:-}" ] || printf '%s\\n' "$url" >>"$CURL_LOG"
+cp "$REPO_FX/${url##*/}" "$dest"
+"""
+fake_sha_both = f"""#!/bin/sh
+if grep -Fq 'fixture-key-body' "$1"; then
+  printf '{asc_sha}  %s\\n' "$1"
+elif grep -Fq 'fixture-apk-key' "$1"; then
+  printf '{apk_sha}  %s\\n' "$1"
+else
+  printf '0000000000000000000000000000000000000000000000000000000000000000  %s\\n' "$1"
+fi
+"""
+fake_openssl_sha = f"""#!/bin/sh
+if grep -Fq 'fixture-key-body' "$3"; then
+  printf 'SHA2-256(%s)= {asc_sha}\\n' "$3"
+else
+  printf 'SHA2-256(%s)= 0000000000000000000000000000000000000000000000000000000000000000\\n' "$3"
+fi
+"""
+fake_gpg = f"""#!/bin/sh
+set -eu
+case "${{FAKE_GPG_MODE:-ok}}" in
+  ok)
+    printf 'pub:-:4096:1:155E5EC6550A6EF8:1788349680:1851421680::-:::scSC::::::23::0:\\n'
+    printf 'fpr:::::::::{pgp_fpr}:\\n'
+    ;;
+  bad)
+    printf 'pub:-:4096:1:155E5EC6550A6EF8:1788349680:1851421680::-:::scSC::::::23::0:\\n'
+    printf 'fpr:::::::::0000000000000000000000000000000000000000:\\n'
+    ;;
+  two-keys)
+    printf 'pub:-:4096:1:155E5EC6550A6EF8:1788349680:1851421680::-:::scSC::::::23::0:\\n'
+    printf 'fpr:::::::::{pgp_fpr}:\\n'
+    printf 'pub:-:4096:1:DEADBEEFDEADBEEF:1788349680:1851421680::-:::scSC::::::23::0:\\n'
+    printf 'fpr:::::::::1111111111111111111111111111111111111111:\\n'
+    ;;
+  subkey)
+    printf 'pub:-:4096:1:155E5EC6550A6EF8:1788349680:1851421680::-:::scSC::::::23::0:\\n'
+    printf 'fpr:::::::::{pgp_fpr}:\\n'
+    printf 'sub:-:4096:1:DEADBEEFDEADBEEF:1788349680:1851421680::-:::s::::::23::0:\\n'
+    printf 'fpr:::::::::{pgp_fpr}:\\n'
+    ;;
+esac
+"""
+fake_sq = f"""#!/bin/sh
+set -eu
+case "${{FAKE_SQ_MODE:-ok}}" in
+  ok) printf '    Fingerprint: {pgp_fpr}\\n' ;;
+  two-keys)
+    printf '    Fingerprint: {pgp_fpr}\\n'
+    printf '    Fingerprint: 1111111111111111111111111111111111111111\\n'
+    ;;
+esac
+"""
+fake_systemctl = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+printf 'systemctl %s\\n' "$*" >>"$PKG_LOG"
+case "$1" in
+  is-enabled) printf '%s\\n' "${FAKE_UNIT_ENABLED:-disabled}"; exit 1 ;;
+  is-active) exit "${FAKE_UNIT_ACTIVE:-3}" ;;
+  enable) exit 0 ;;
+esac
+exit 0
+"""
+
+# 5a. APT: R1 mutants (no gpg/sq with real sha256sum refuses tampered key; no hasher fails closed;
+# gpg bad/two-keys/subkey and sq two-keys refuse) + local template + R3 stdin/dpkg flags.
+sr_apt_run = work / "sr-apt-run"
+(sr_apt_run / "etc/apt").mkdir(parents=True)
+(sr_apt_run / "etc/ssl/certs").mkdir(parents=True)
+(sr_apt_run / "etc/ssl/certs/ca-certificates.crt").write_text("ca\n", encoding="utf-8")
+(sr_apt_run / "run/systemd/system").mkdir(parents=True)
+write_os_release(sr_apt_run, "ubuntu", "24.04")
+apt_log = work / "apt.log"
+apt_urls = work / "apt.urls"
+apt_stdin = work / "apt.stdin"
+
+# R1 mutant A: NO gpg, NO sq, real sha256sum -> fixture key does not match pinned SHA-256 -> REFUSED!
+bin_apt_nogpg_realsha = make_env_bin("apt-nogpg-realsha", uid=0, tools=[
+    ("curl", fake_curl), ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+])
+res = run_inst(install, [], base_env(bin_apt_nogpg_realsha, sr_apt_run, REPO_FX=str(repo_fx), PKG_LOG=str(apt_log)))
+assert res.returncode == 1 and "does not match its pinned SHA-256" in res.stderr, res.stderr
+assert not (sr_apt_run / "etc/apt/sources.list.d/olivares.sources").exists()
+assert not (sr_apt_run / "etc/apt/keyrings/olivares-package-repository.asc").exists()
+
+# R1 mutant B: no sha256sum, no shasum, no openssl -> fails closed!
+bin_apt_nohash = make_env_bin("apt-nohash", uid=0, omit=("sha256sum", "shasum"), tools=[
+    ("curl", fake_curl), ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+])
+res = run_inst(install, [], base_env(bin_apt_nohash, sr_apt_run, REPO_FX=str(repo_fx), PKG_LOG=str(apt_log)))
+assert res.returncode == 1 and "sha256sum, shasum or openssl is required" in res.stderr, res.stderr
+
+# R1 mutant C: gpg with bad fingerprint, two keys, or subkey -> REFUSED even when SHA-256 passes!
+bin_apt_gpg = make_env_bin("apt-gpg", uid=0, tools=[
+    ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+    ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+])
+for mode in ("bad", "two-keys", "subkey"):
+    res = run_inst(install, [], base_env(bin_apt_gpg, sr_apt_run, REPO_FX=str(repo_fx), PKG_LOG=str(apt_log), FAKE_GPG_MODE=mode))
+    assert res.returncode == 1 and "failed fingerprint check" in res.stderr, (mode, res.stderr)
+    assert not (sr_apt_run / "etc/apt/sources.list.d/olivares.sources").exists()
+
+# R1 mutant D: sq with two keys -> REFUSED!
+bin_apt_sq = make_env_bin("apt-sq", uid=0, tools=[
+    ("curl", fake_curl), ("sq", fake_sq), ("sha256sum", fake_sha_both),
+    ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+])
+res = run_inst(install, [], base_env(bin_apt_sq, sr_apt_run, REPO_FX=str(repo_fx), PKG_LOG=str(apt_log), FAKE_SQ_MODE="two-keys"))
+assert res.returncode == 1 and "failed fingerprint check" in res.stderr, res.stderr
+
+# Clean apt run with openssl fallback (no sha256sum/shasum, no gpg) + piped stdin canary (R3)!
+bin_apt_openssl = make_env_bin("apt-openssl", uid=0, omit=("sha256sum", "shasum"), tools=[
+    ("curl", fake_curl), ("openssl", fake_openssl_sha),
+    ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+])
+env_apt = base_env(
+    bin_apt_openssl, sr_apt_run,
+    REPO_FX=str(repo_fx), PKG_LOG=str(apt_log), CURL_LOG=str(apt_urls),
+    STDIN_LOG=str(apt_stdin), SUDO_USER="tester",
+)
+res = run_inst(install, [], env_apt, stdin_text="i\nyes\nconsume-me\n")
+assert res.returncode == 0, (res.stdout, res.stderr)
+# Never downloaded remote olivares.sources!
+assert apt_urls.read_text(encoding="utf-8").splitlines() == ["https://packages.fixture.invalid/olivares-packages.asc"]
+assert (sr_apt_run / "etc/apt/keyrings/olivares-package-repository.asc").read_text(encoding="utf-8") == valid_asc
+sources_written = (sr_apt_run / "etc/apt/sources.list.d/olivares.sources").read_text(encoding="utf-8")
+assert sources_written == (
+    "Types: deb\n"
+    "URIs: https://packages.fixture.invalid/stable/apt\n"
+    "Suites: stable\n"
+    "Components: main\n"
+    "Signed-By: /etc/apt/keyrings/olivares-package-repository.asc\n"
+), sources_written
+assert "attacker" not in sources_written and "Trusted:" not in sources_written
+assert apt_stdin.read_text(encoding="utf-8") == "", f"apt/systemctl consumed stdin: {apt_stdin.read_text()!r}"
+log_lines = apt_log.read_text(encoding="utf-8").splitlines()
+assert "apt-get update -qq" in log_lines, log_lines
+assert "apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold olivares" in log_lines, log_lines
+assert "systemctl enable --now olivares" in log_lines, log_lines
+assert "Next: sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
+print("ok - apt pins asc SHA-256 (incl. openssl fallback), writes local template, blocks multi-key & stdin reads")
+
+# 5b. DNF: R1 local template (never downloads remote olivares.repo) + fresh vs upgrade + R3 stdin check.
+sr_dnf_run = work / "sr-dnf-run"
+(sr_dnf_run / "etc/yum.repos.d").mkdir(parents=True)
+write_os_release(sr_dnf_run, "almalinux", "10.0")
+dnf_log = work / "dnf.log"
+dnf_urls = work / "dnf.urls"
+dnf_stdin = work / "dnf.stdin"
+fake_dnf = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+printf 'dnf %s\\n' "$*" >>"$PKG_LOG"
+if [ -n "${OLIVARES_TEST_SYSROOT:-}" ]; then
+  mkdir -p "$OLIVARES_TEST_SYSROOT/usr/bin"
+  printf '#!/bin/sh\\nprintf "olivares 1.0.1 fixture\\\\n"\\n' >"$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+  chmod 0755 "$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+fi
+"""
+fake_rpm = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+if [ "${1:-}" = -qf ]; then
+  [ "${FAKE_RPM_INSTALLED:-0}" = 1 ] && [ "${2:-}" = /usr/bin/olivares ]
+  exit $?
+fi
+[ "${FAKE_RPM_INSTALLED:-0}" = 1 ]
+"""
+bin_dnf_run = make_env_bin("dnf-run", uid=0, tools=[
+    ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+    ("dnf", fake_dnf), ("rpm", fake_rpm),
+])
+env_dnf = base_env(
+    bin_dnf_run, sr_dnf_run,
+    REPO_FX=str(repo_fx), PKG_LOG=str(dnf_log), CURL_LOG=str(dnf_urls), STDIN_LOG=str(dnf_stdin),
+)
+res = run_inst(install, [], env_dnf, stdin_text="y\nconsume-me\n")
+assert res.returncode == 0, (res.stdout, res.stderr)
+assert dnf_urls.read_text(encoding="utf-8").splitlines() == ["https://packages.fixture.invalid/olivares-packages.asc"]
+assert (sr_dnf_run / "etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository").read_text(encoding="utf-8") == valid_asc
+repo_written = (sr_dnf_run / "etc/yum.repos.d/olivares.repo").read_text(encoding="utf-8")
+assert repo_written == (
+    "[olivares]\n"
+    "name=Olivares AI\n"
+    "baseurl=https://packages.fixture.invalid/stable/rpm/$basearch\n"
+    "enabled=1\n"
+    "gpgcheck=1\n"
+    "pkg_gpgcheck=1\n"
+    "repo_gpgcheck=1\n"
+    "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository\n"
+    "metadata_expire=0\n"
+    "type=rpm-md\n"
+), repo_written
+assert "attacker" not in repo_written and "[zz-extra]" not in repo_written
+assert dnf_stdin.read_text(encoding="utf-8") == "", f"dnf/rpm consumed stdin: {dnf_stdin.read_text()!r}"
+assert "dnf install -y olivares" in dnf_log.read_text(encoding="utf-8").splitlines()
+assert "Next: /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
+
+# Rerun when already installed upgrades via dnf upgrade -y olivares.
+dnf_log.unlink()
+res = run_inst(install, [], dict(env_dnf, FAKE_RPM_INSTALLED="1"))
+assert res.returncode == 0, (res.stdout, res.stderr)
+assert "dnf upgrade -y olivares" in dnf_log.read_text(encoding="utf-8").splitlines()
+print("ok - dnf pins asc SHA-256, writes local template with file:// gpgkey, blocks stdin reads & upgrades on rerun")
+
+# 5c. APK: tampered key refused by real sha256sum; valid key installs idempotently + OpenRC + R3 stdin check.
+sr_apk_run = work / "sr-apk-run"
+(sr_apk_run / "etc/apk").mkdir(parents=True)
+(sr_apk_run / "etc/ssl/certs").mkdir(parents=True)
+(sr_apk_run / "etc/ssl/certs/ca-certificates.crt").write_text("ca\n", encoding="utf-8")
+(sr_apk_run / "etc/apk/repositories").write_text("https://dl-cdn.alpinelinux.org/alpine/v3.24/main", encoding="utf-8")
+(sr_apk_run / "run/openrc").mkdir(parents=True)
+write_os_release(sr_apk_run, "alpine", "3.24.0")
+apk_log = work / "apk.log"
+apk_stdin = work / "apk.stdin"
+fake_apk = """#!/bin/sh
+cat >>"${STDIN_LOG:-/dev/null}"
+if [ "${1:-}" = info ] && [ "${2:-}" = --who-owns ]; then
+  [ -x "$OLIVARES_TEST_SYSROOT/usr/bin/olivares" ] && [ "${3:-}" = /usr/bin/olivares ]
+  exit $?
+fi
+printf 'apk %s\\n' "$*" >>"$PKG_LOG"
+if [ "${1:-}" = add ] && [ -n "${OLIVARES_TEST_SYSROOT:-}" ]; then
+  mkdir -p "$OLIVARES_TEST_SYSROOT/usr/bin"
+  printf '#!/bin/sh\\nprintf "olivares 1.0.1 fixture\\\\n"\\n' >"$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+  chmod 0755 "$OLIVARES_TEST_SYSROOT/usr/bin/olivares"
+fi
+"""
+fake_rc_update = "#!/bin/sh\ncat >>\"${STDIN_LOG:-/dev/null}\"\nprintf 'rc-update %s\\n' \"$*\" >>\"$PKG_LOG\"\n"
+fake_rc_service = "#!/bin/sh\ncat >>\"${STDIN_LOG:-/dev/null}\"\nprintf 'rc-service %s\\n' \"$*\" >>\"$PKG_LOG\"\n[ \"$2\" != status ]\n"
+bin_apk_realsha = make_env_bin("apk-realsha", uid=0, tools=[
+    ("curl", fake_curl), ("apk", fake_apk), ("rc-update", fake_rc_update), ("rc-service", fake_rc_service),
+])
+env_apk_real = base_env(bin_apk_realsha, sr_apk_run, REPO_FX=str(repo_fx), PKG_LOG=str(apk_log))
+res = run_inst(install, [], env_apk_real)
+assert res.returncode == 1 and "does not match its pinned SHA-256" in res.stderr, res.stderr
+assert not (sr_apk_run / "etc/apk/keys/olivares-packages-apk.rsa.pub").exists()
+
+bin_apk_ok = make_env_bin("apk-ok", uid=0, tools=[
+    ("curl", fake_curl), ("apk", fake_apk), ("rc-update", fake_rc_update),
+    ("rc-service", fake_rc_service), ("sha256sum", fake_sha_both),
+])
+env_apk_ok = base_env(
+    bin_apk_ok, sr_apk_run,
+    REPO_FX=str(repo_fx), PKG_LOG=str(apk_log), STDIN_LOG=str(apk_stdin), DOAS_USER="tester",
+)
+for attempt in (1, 2):
+    res = run_inst(install, [], env_apk_ok, stdin_text="y\nconsume-me\n")
+    assert res.returncode == 0, (attempt, res.stdout, res.stderr)
+assert apk_stdin.read_text(encoding="utf-8") == "", f"apk/openrc consumed stdin: {apk_stdin.read_text()!r}"
+repos_lines = (sr_apk_run / "etc/apk/repositories").read_text(encoding="utf-8").splitlines()
+assert repos_lines == [
+    "https://dl-cdn.alpinelinux.org/alpine/v3.24/main",
+    "https://packages.fixture.invalid/stable/apk",
+], repos_lines
+apk_lines = apk_log.read_text(encoding="utf-8").splitlines()
+assert "apk update" in apk_lines and "apk add --upgrade olivares" in apk_lines, apk_lines
+assert "rc-update add olivares default" in apk_lines and "rc-service olivares start" in apk_lines, apk_lines
+assert "Next: doas /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
+print("ok - apk pins key SHA-256, appends repo idempotently, enables OpenRC and blocks stdin reads")
+PYPKG
 
 printf '1..%d\n' "$passes"

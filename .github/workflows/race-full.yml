@@ -445,12 +445,14 @@ jobs:
         # (the only thing that says WHERE it hung) never gets printed. It is exactly how
         # race-root died at 152 min, silent.
         timeout-minutes: 80
+        env:
+          RACE_GROUP: ${{ matrix.group }}
         # `-json` + `tee`: the file is what the next step uploads. `pipefail` because without
         # it, the pipeline's rc is awk's and a FAIL would be published green.
         run: |
           set -euo pipefail
-          bash scripts/race-groups.sh run "${{ matrix.group }}" --json \
-            | tee "$RUNNER_TEMP/race-group-${{ matrix.group }}.jsonl" \
+          bash scripts/race-groups.sh run "$RACE_GROUP" --json \
+            | tee "$RUNNER_TEMP/race-group-${RACE_GROUP}.jsonl" \
             | awk -F'"' '
                 /"Action":"output"/ && (/\.go:[0-9]/ || /--- FAIL/) {
                   sub(/^.*"Output":"/, ""); sub(/"}[ \t]*$/, "");
@@ -741,10 +743,12 @@ jobs:
         # `-json` so the step does not die silent, `pipefail` because without it the pipeline's
         # rc is awk's (which always exits 0) and a FAIL would be published green.
         timeout-minutes: 80
+        env:
+          RACE_SHARD: ${{ matrix.shard }}
         run: |
           set -euo pipefail
-          bash scripts/race-groups.sh root-run "${{ matrix.shard }}" \
-            | tee "$RUNNER_TEMP/race-root-${{ matrix.shard }}.jsonl" \
+          bash scripts/race-groups.sh root-run "$RACE_SHARD" \
+            | tee "$RUNNER_TEMP/race-root-${RACE_SHARD}.jsonl" \
             | awk -F'"' '
                 # ⛔ THE FAILURE LINES PASS THROUGH, and I write this because of a measurement: the first
                 # version printed ONLY «ACTION NAME» and swallowed the test output. The first

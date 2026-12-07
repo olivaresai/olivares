@@ -262,7 +262,7 @@ func loadConsole(root, dumpPath string) (*consoleRoster, error) {
 	if err != nil {
 		return nil, err
 	}
-	_, debtErr := os.Stat(filepath.Join(root, "ci", "edition-export-debt.txt"))
+	_, debtErr := os.Stat(filepath.Join(root, ".github", "ci", "edition-export-debt.txt"))
 	development := debtErr == nil
 	if debtErr != nil && !os.IsNotExist(debtErr) {
 		return nil, debtErr
@@ -799,9 +799,9 @@ func applyConsole(root string, r *consoleRoster, write bool) (*surface, error) {
 type docPlacement struct{ pattern, edition string }
 
 func loadDocPlacements(root string) ([]docPlacement, error) {
-	data, err := os.ReadFile(filepath.Join(root, "ci", "edition-paths.tsv"))
+	data, err := os.ReadFile(filepath.Join(root, ".github", "ci", "edition-paths.tsv"))
 	if os.IsNotExist(err) {
-		data, err = os.ReadFile(filepath.Join(root, "ci", "edition-docs-paths.tsv"))
+		data, err = os.ReadFile(filepath.Join(root, ".github", "ci", "edition-docs-paths.tsv"))
 	}
 	if os.IsNotExist(err) {
 		return nil, nil

@@ -57,6 +57,27 @@ Sigstore 信任根材料，尚未缓存时由 cosign 获取。`--offline` 只去
 根据主机上是否存在 `systemctl` 来猜测。Linux 归档携带相同的服务适配器：
 `scripts/install-service.sh` 和 `packaging/service/`。
 
+通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装：
+
+```bash
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+或者直接从已验证的 GitHub Release 软件包文件安装：
+
 <!-- release -->
 ```bash
 # Debian / Ubuntu
@@ -116,7 +137,7 @@ sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --relo
 sudo ufw allow 'Olivares AI'
 ```
 
-全新安装的安装消息会在 firewalld 或 ufw 正在运行且两个端口都不放行时，打印相应的命令。`olivares doctor` 有一项名为 `host-firewall` 的检查（非必需）：主机防火墙让端口保持关闭时发出警告并给出命令；没有 root 无法读取防火墙时报告 `unknown`（运行 `sudo olivares doctor`）；监听器只在回环地址上时报告 `not_applicable`。浏览器只需要 8443。
+全新安装的安装消息会在 firewalld 或 ufw 正在运行且两个端口都不放行时，打印相应的命令。通过软件包安装时，请运行 `sudo olivares doctor`，使其检查系统安装而非个人用户目录；其中的 `host-firewall` 检查（非必需）会在主机防火墙让端口保持关闭时发出警告并给出命令，没有 root 无法读取防火墙时报告 `unknown`，监听器只在回环地址上时报告 `not_applicable`。浏览器只需要 8443。
 
 ## 3. 加固的 systemd 单元
 
@@ -312,28 +333,34 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 引用该密钥的 `.repo` 文件；在 Alpine apk 上，保存 `olivares-packages-apk.rsa.pub` 并添加 `stable/apk` URL。
 
 ```bash
-# Debian / Ubuntu（apt 2.4 或以上）
-sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
-sudo apt-get update && sudo apt-get install olivares
-
-# AlmaLinux / RHEL / Fedora
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+# AlmaLinux / RHEL / Rocky Linux / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+sudo systemctl enable --now olivares
 
-# Alpine Linux
-sudo apk add --no-cache ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add olivares
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+
+# Alpine Linux (as root)
+apk add --no-cache ca-certificates curl
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
+  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
+apk update && apk add olivares
+rc-update add olivares default && rc-service olivares start
 ```
 
 **信任根。** 密钥与仓库文件来自同一地址，因此主机在首次使用时信任 `https://packages.olivares.ai`。下面的
 OpenPGP 指纹和 APK 密钥 SHA-256 是不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
 
 ```bash
+sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 
@@ -341,13 +368,13 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
-在 dnf 上，第二条命令会打印已保存密钥的指纹，而 `dnf` 在首次安装导入该密钥时也会再次显示指纹：
-请将两者与上方指纹比对，且首次安装不要加 `-y`。dnf 会将导入的密钥保存在 rpm 数据库（对主机上所有
+在 dnf 上，`dnf` 在首次安装导入已保存的密钥时会显示其指纹：
+请将其与上方指纹比对，且首次安装不要加 `-y`。dnf 会将导入的密钥保存在 rpm 数据库（对主机上所有
 开启签名检查的仓库生效）和 `/var/cache/dnf` 下，`dnf clean all` 不会删除它们。已安装的仓库文件只
 引用本地密钥文件而不写网络地址，因此后续 `dnf upgrade`（无论是否带 `-y`）和 `dnf-automatic` 都不会向
 仓库请求密钥：由其他密钥签名的元数据会被拒绝。更换新密钥时，请先核对指纹再手动替换该密钥文件。此后，
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade` 和
-`sudo apk upgrade olivares` 可将
+`apk upgrade olivares` 可将
 主机更新到最新版本，`dnf-automatic` 可按计划自动执行。请使用上述 apt 命令而不要用 `apt-get upgrade`：
 当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。`unattended-upgrades`
 只处理显式允许的来源；可通过 drop-in 添加绑定到该地址的 Olivares AI 规则：
@@ -421,14 +448,15 @@ Preserve 是软件包移除策略：它保留配置、数据、日志、密钥�
   `/etc/apk/repositories`。你安装的是一个文件；只有该文件被安装。升级由你触发 — 用新软件包；
   `olivares upgrade` 拒绝替换由软件包拥有的二进制。
 - **只有在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，它才会启动服务。** 此时它会启用并启动服务。在 systemd 未运行的地方（chroot、容器构建、安装程序）、单元被屏蔽时，以及其他所有软件包上，它不会启动任何东西，并打印 `systemctl enable --now olivares`（OpenRC 上打印 `rc-service olivares start`，且不执行 `rc-update add`；Arch Linux 软件包从不启用或启动服务）。升级会重启原本在运行的服务；未运行的服务保持未运行。
-- **验证许可证从不打电话。下载你付过款的内容会。** 开放构建中的许可证验证是离线 Ed25519，没有
-  远程终止开关，也没有许可证密钥限制或降级该构建。AGPL 构建就是 Olivares AI Community。
-  **默认没有强制遥测，也没有向 Olivares AI 的出站调用：越过边界的是你配置为越过的内容** — 对你的模型 API
+- **Olivares AI Community 无需许可证，也从不联系 Olivares AI。** 开放 AGPL 构建中的许可证验证仅作离线 Ed25519
+  证明，没有远程终止开关，也没有许可证密钥限制或降级该构建。（在线购买的 Olivares AI Engineer 或
+  Olivares AI Business 许可证通过 `licenses.olivares.ai` 在线激活，并每 12 小时续订一次 72 小时租约；
+  Olivares AI Enterprise 离线合同许可证不会向许可证服务发起任何调用。）
+  **在 Community 中默认没有强制遥测，也没有向 Olivares AI 的出站调用：越过边界的是你配置为越过的内容** — 对你的模型 API
   的调用、你接线的 SIEM/webhook 输出、若你配置了外部嵌入提供商，以及连接器轮询的任何源
   （其 `addr`、`base_url` 或 `endpoint`），按你设置的间隔。
 - **但 `olivares upgrade` 在你运行它时会故意发起网络调用** — 这正是更新检查的意义，`--check`
-  在任何东西移动之前向你展示计划。该承诺的诚实表述是：*验证许可证从不打电话；下载你付过款的
-  内容会。* 若希望更新路径也不调用，使用 `--bundle`。
+  在任何东西移动之前向你展示计划。下载更新或商业软件包会连接 Olivares AI；若希望更新路径也不调用，使用 `--bundle`。
 - **它会向网络打开端口。** 单元绑定所有网络接口，直到你自己加以限制。
 
 ## 另见

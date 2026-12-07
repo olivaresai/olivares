@@ -28,6 +28,30 @@ that the server runs as a service that restarts on its own.
 
 ## 1. Build and install the binary
 
+The fastest path on Linux is the signed package repository (`https://packages.olivares.ai`,
+OpenPGP fingerprint `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`), which installs `/usr/bin/olivares`,
+the `olivares` service account, and the hardened systemd unit in one step (skip step 2 after
+installing from a package):
+
+{/* olv-check: skip: installs from the published package repository, not the binary built from this tree */}
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Or build and install from source:
+
 <Steps>
 
 1. Build the one static artifact (engine, embedded web UI and first-party

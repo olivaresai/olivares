@@ -64,8 +64,8 @@ Olivares AI подготавливает соответственно Claude Cod
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 
 # Или из переменной окружения вашей собственной оболочки:
-ANTHROPIC_KEY=sk-ant-... olivares provider add \
-  --kind openai --name "Codex" --key-env ANTHROPIC_KEY
+OPENAI_KEY=sk-... olivares provider add \
+  --kind openai --name "Codex" --key-env OPENAI_KEY
 ```
 
 ## 2. Проверьте соединение

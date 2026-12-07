@@ -18,7 +18,8 @@ specific language governing permissions and limitations under the License.
 
 The remainder of this repository (including /core, /modules, /web and /cmd) is
 licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only).
-The separate, additive commercial editions (Business and Enterprise) are
+The separate commercial packages for Olivares AI Engineer, Olivares AI Business
+and additional capabilities agreed under an Olivares AI Enterprise contract are
 distributed privately under the Olivares AI Commercial License and are not
 included in this repository. See
 LICENSING.md for the full per-directory breakdown and the dual-license exception.
@@ -44,7 +45,7 @@ Apache-2.0.
 
 NOTICES FOR THIRD-PARTY COMPONENTS:
 
-  * Stripe smokescreen v0.1.0 (github.com/stripe/smokescreen), unmodified Go module.
+  * Stripe smokescreen v0.2.0 (github.com/stripe/smokescreen), unmodified Go module.
     Copyright (c) 2016 Stripe. MIT License; see LICENSES/third-party/smokescreen.txt.
     Its Stripe goproxy dependency is BSD-3-Clause; see LICENSES/third-party/goproxy.txt.
 
@@ -79,9 +80,7 @@ NOTICES FOR THIRD-PARTY COMPONENTS:
     pinned in web/src/features/dictation/whisper-model.json and embedded in the
     console under assets/voice/ for in-browser dictation. Copyright (c) 2022 OpenAI.
     MIT License; the license text ships with the console as
-    web/public/licenses/whisper/Whisper-MIT.txt. Only the editions that include
-    dictation (Olivares AI Engineer and Olivares AI Business) carry the model and
-    its license text; the Community edition does not.
+    web/public/licenses/whisper/Whisper-MIT.txt.
 
   * lobe-icons, @lobehub/icons-static-svg 1.102.0 (https://github.com/lobehub/lobe-icons):
     the path data of thirteen AI tool and provider marks (Claude, OpenAI, Grok, Google

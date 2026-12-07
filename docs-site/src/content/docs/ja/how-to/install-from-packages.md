@@ -66,6 +66,27 @@ Olivares AI は自分のホスト上で動くので、ビルドパイプライ�
 `systemctl` の有無から推測しないよう明示的な `package-init` スタンプを添える。Linux アーカイブは
 同じサービスアダプタ `scripts/install-service.sh` と `packaging/service/` を運ぶ。
 
+署名付きパッケージリポジトリ（`https://packages.olivares.ai`、OpenPGP フィンガープリント
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）からインストールします。
+
+```bash
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+あるいは、検証済みの GitHub Release パッケージファイルから直接インストールします。
+
 <!-- release -->
 ```bash
 # Debian / Ubuntu
@@ -126,7 +147,7 @@ ufw が動いているホストでは、`.deb` が「Olivares AI」というア�
 sudo ufw allow 'Olivares AI'
 ```
 
-新規インストールのインストールメッセージは、firewalld または ufw が動いていて、どちらのポートも許可していない場合に、対応するコマンドを表示します。`olivares doctor` には `host-firewall` というチェックがあります（必須ではありません）。ホストのファイアウォールがポートを閉じたままにしていれば警告してコマンドを示し、root なしでファイアウォールを読めない場合は `unknown`（`sudo olivares doctor` を実行）、リスナーがループバックだけの場合は `not_applicable` を報告します。ブラウザーに必要なのは 8443 だけです。
+新規インストールのインストールメッセージは、firewalld または ufw が動いていて、どちらのポートも許可していない場合に、対応するコマンドを表示します。パッケージインストールでは、個人のユーザーディレクトリではなくシステムインストールを検査するため `sudo olivares doctor` を実行してください。`host-firewall` チェック（必須ではありません）は、ホストのファイアウォールがポートを閉じたままにしていれば警告してコマンドを示し、root なしでファイアウォールを読めない場合は `unknown`、リスナーがループバックだけの場合は `not_applicable` を報告します。ブラウザーに必要なのは 8443 だけです。
 
 ## 3. 硬化した systemd ユニット
 
@@ -341,22 +362,27 @@ apt ではダウンロードする `.sources` ファイルがリポジトリを�
 では `olivares-packages-apk.rsa.pub` を保存し、`stable/apk` リポジトリ URL を追加する。
 
 ```bash
-# Debian / Ubuntu（apt 2.4 以降）
-sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
-sudo apt-get update && sudo apt-get install olivares
-
-# AlmaLinux / RHEL / Fedora
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+# AlmaLinux / RHEL / Rocky Linux / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+sudo systemctl enable --now olivares
 
-# Alpine Linux
-sudo apk add --no-cache ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add olivares
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+
+# Alpine Linux (as root)
+apk add --no-cache ca-certificates curl
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
+  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
+apk update && apk add olivares
+rc-update add olivares default && rc-service olivares start
 ```
 
 **何を信頼するか。** 鍵はリポジトリファイルと同じアドレスから取得するため、初回利用時にはホストが
@@ -365,6 +391,7 @@ SHA-256 は、そのアドレスに依存しない確認手段である。イン
 4 文字ずつの区切りで表示する）。
 
 ```bash
+sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 
@@ -372,15 +399,15 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
-dnf では 2 つ目のコマンドが保存した鍵のフィンガープリントを表示し、初回インストールでその鍵を
-インポートする際に `dnf` がもう一度表示する。両方を上の値と照合し、その初回インストールには `-y` を
+dnf では初回インストールで保存した鍵をインポートする際に `dnf` がそのフィンガープリントを
+表示する。上の値と照合し、その初回インストールには `-y` を
 付けないこと。dnf はインポートした鍵を rpm データベース（署名を検査するホスト上の全リポジトリに適用
 される）と `/var/cache/dnf` 配下に保持し、`dnf clean all` では消えない。インストールしたリポジトリ
 設定ファイルは保存済みの鍵ファイルを指しアドレスを含まないため、以降の `dnf upgrade`（`-y` の有無を
 問わず）や `dnf-automatic` がリポジトリに鍵を問い合わせることはなく、別の鍵で署名されたメタデータは
 拒否される。新しい鍵へ移行するときは、そのフィンガープリントを照合して自分でファイルを置き換える。
 その後は `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade`、
-および `sudo apk upgrade olivares`
+および `apk upgrade olivares`
 で最新リリースへ更新でき、`dnf-automatic` ならスケジュール実行できる。`apt-get upgrade` ではなく上の
 apt コマンドを使うこと。リリースが依存関係（1.0 以降の git など）を追加した際、`apt-get upgrade` は
 パッケージを保留して古い版のままにするためである。`unattended-upgrades` は許可したオリジンだけを
@@ -469,17 +496,18 @@ KEK 下の各ペイロードを認証する。より新しいエンジンから�
   入ったのもそのファイルだけである。アップグレードはあなたが起動する — 新しいパッケージで。
   `olivares upgrade` はパッケージが所有するバイナリの置き換えを拒否する。
 - **サービスを起動するのは、稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールだけである。** そこでは有効化して起動する。systemd が動いていない場所（chroot、コンテナビルド、インストーラー）、ユニットがマスクされている場合、そしてそれ以外のすべてのパッケージでは、何も起動せず `systemctl enable --now olivares` を印字する（OpenRC では `rc-service olivares start`。`rc-update add` はしない。Arch Linux のパッケージはサービスを有効化も起動もしない）。アップグレードは稼働していたサービスを再起動する。停止中のサービスは停止中のままである。
-- **ライセンスの検証は誰にも電話しない。有料分のダウンロードはする。** オープンビルドの
-  ライセンス検証はオフライン Ed25519 であり、遠隔キルスイッチはなく、ライセンス鍵がその
-  ビルドを制限したり劣化させたりしない。AGPL ビルドは Olivares AI Community である。
-  **必須テレメトリも、デフォルトの Olivares AI への外向き通信もない。境界を越えるのは、
+- **Olivares AI Community はライセンスを必要とせず、Olivares AI に通信することもない。** オープンな AGPL ビルドの
+  ライセンス検証はオフライン Ed25519 による証明のみであり、遠隔キルスイッチはなく、ライセンス鍵がその
+  ビルドを制限したり劣化させたりしない。（オンラインで購入した Olivares AI Engineer または
+  Olivares AI Business ライセンスは `licenses.olivares.ai` でオンライン有効化され、72 時間のリースを
+  12 時間ごとに更新する。オフラインの Olivares AI Enterprise 契約ライセンスはライセンスサービスに通信しない。）
+  **必須テレメトリも、Community におけるデフォルトの Olivares AI への外向き通信もない。境界を越えるのは、
   越えるよう設定したものだけである** — モデル API への呼び出し、配線した SIEM/webhook
   出力、プロビジョニングした外部埋め込みプロバイダ、コネクタがポーリングするソース
   （その `addr`、`base_url`、`endpoint`）を、設定した間隔で。
 - **しかし `olivares upgrade` は実行したときに意図してネットワーク呼び出しをする** —
-  それが更新確認の意味であり、`--check` は何か動く前に計画を見せる。約束の正直な形は:
-  *ライセンスの検証は誰にも電話しない。有料分のダウンロードはする。* 更新経路も呼び出しを
-  したくなければ `--bundle` を使う。
+  それが更新確認の意味であり、`--check` は何か動く前に計画を見せる。更新や商用パッケージのダウンロードは
+  Olivares AI に接続する。更新経路も呼び出しをしたくなければ `--bundle` を使う。
 - **ネットワークへポートを開く。** ユニットは、自分で制限するまですべてのインターフェースに
   バインドする。
 

@@ -33,6 +33,9 @@ Se ofrece Linux en amd64 y arm64. macOS y Windows no se ofrecen en esta etapa.
 
 ## 2. Configuración gestionada
 
+La gestión de archivos de políticas (`olivares grok managed-config`) requiere
+**Olivares AI Engineer** (en Olivares AI Community termina con código `9`):
+
 ```sh
 olivares grok managed-config --policy policy.json \
   --requirements-out /etc/grok/requirements.toml

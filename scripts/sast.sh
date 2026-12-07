@@ -56,10 +56,10 @@ fi
 # source of truth for what the SAST gate treats as release-blocking.
 mapfile -t BLOCK_RULES < <(python3 -c '
 import json,sys
-with open(".gosec.json") as f: d=json.load(f)
+with open(".github/linters/gosec.json") as f: d=json.load(f)
 print("\n".join(d["block_rules"]))
 ')
-[ "${#BLOCK_RULES[@]}" -gt 0 ] || { echo "sast: no block_rules in .gosec.json" >&2; exit 1; }
+[ "${#BLOCK_RULES[@]}" -gt 0 ] || { echo "sast: no block_rules in .github/linters/gosec.json" >&2; exit 1; }
 INCLUDE="$(IFS=,; echo "${BLOCK_RULES[*]}")"
 
 # Enumerate workspace modules from go.work, then append the out-of-workspace cloud

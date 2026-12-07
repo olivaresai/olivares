@@ -11,7 +11,7 @@
 // The guard runs unmodified, including its exact `go run ./tools/permsdump` argv.
 // This tests that boundary and its protocol, not the real Go inventory producer.
 //
-// export-closure: absent-by-design ci/edition-export-debt.txt — a file name written into the throwaway repositories, never read from this checkout
+// export-closure: absent-by-design .github/ci/edition-export-debt.txt — a file name written into the throwaway repositories, never read from this checkout
 // export-closure: absent-by-design modules/claudeadoption/api.go — a fixture module written into the throwaway repositories, never read from this checkout
 // export-closure: absent-by-design modules/access-map/module.go — a fixture module written into the throwaway repositories, never read from this checkout
 // export-closure: absent-by-design modules/health/api.go — a fixture module written into the throwaway repositories, never read from this checkout
@@ -967,10 +967,10 @@ export function Secrets() {
     /governance:session-secret:read now has a console surface[\s\S]*remove it from CONSOLE_DEBT/, { args: [] })
 }
 // EDITIONS (the console's paid views). The engine inventory is the Community build's; a paid module's permission, read by
-// a view the manifest (ci/edition-paths.tsv) places at or above that edition, is declared in the paid build and is not
+// a view the manifest (.github/ci/edition-paths.tsv) places at or above that edition, is declared in the paid build and is not
 // «undeclared». Editions are an ORDER, community < engineer < business: a read is fine only when the file that writes the
 // permission string is at or above the permission's edition; a lower file is `paid-ungated`. A file paid in the manifest
-// but still in the export's debt (ci/edition-export-debt.txt) ships as Community and says so.
+// but still in the export's debt (.github/ci/edition-export-debt.txt) ships as Community and says so.
 function editionReadCases() {
   const MANIFEST = ['pattern\tedition\trows\tnote',
     'modules/engmod/\tengineer\tX1\tfixture', 'modules/bizmod/\tbusiness\tX2\tfixture',
@@ -979,7 +979,7 @@ function editionReadCases() {
   const read = (permission) => `import { useAuth } from '@/lib/auth/context'
 export function V() { const { can } = useAuth(); return can('${permission}') }
 `
-  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST }
+  const base = { 'web/src/features/control.tsx': view('  return control'), '.github/ci/edition-paths.tsv': MANIFEST }
   checkExit('an engineer view reading its engineer module permission is declared in that edition, not undeclared',
     makeRepo({ ...base, 'web/src/features/engview/view.tsx': read('engmod:thing:read') }), 0,
     /declared in engineer \(modules\/engmod\/\), view gated to engineer: engmod:thing:read \(web\/src\/features\/engview\/view\.tsx:2\)/,
@@ -1006,7 +1006,7 @@ export function V() { const { can } = useAuth(); return can('${permission}') }
     }), 2,
     /does not satisfy community < engineer < business/, { args: [] })
   checkExit('a paid file still in the export debt ships as Community and is judged as Community, and says so',
-    makeRepo({ ...base, 'ci/edition-export-debt.txt': 'path\tweb/src/features/debtview/view.tsx\n',
+    makeRepo({ ...base, '.github/ci/edition-export-debt.txt': 'path\tweb/src/features/debtview/view.tsx\n',
       'web/src/features/debtview/view.tsx': read('engmod:thing:read') }), 1,
     /debtview\/view\.tsx:2: \[paid-ungated\].*placed Community by export debt, placed engineer/, { args: [] })
   checkExit('a permission whose namespace no paid line places is still undeclared',
@@ -1087,7 +1087,7 @@ export function V() { const { can } = useAuth(); return can('${permission}') }
     // a module nothing places
     'modules/ghostdir/api.go': 'package ghostdir\n\nfunc (m *Module) APINamespace() string { return "ghostns" }\n',
   }
-  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST, ...modules }
+  const base = { 'web/src/features/control.tsx': view('  return control'), '.github/ci/edition-paths.tsv': MANIFEST, ...modules }
   checkExit('a Business view reading its Business module permission is declared in business when the directory is not the namespace',
     makeRepo({ ...base, 'web/src/features/bizview/view.tsx': read('adoption:thing:read') }), 0,
     /declared in business \(modules\/claudeadoption\/\), view gated to business: adoption:thing:read/,
@@ -1115,7 +1115,7 @@ export function V() { const { can } = useAuth(); return can('${permission}') }
 `
   const list = "export const ADMIN_READS: ReadonlySet<string> = new Set(['engmod:thing:read'])\n"
   const byTest = `import { ADMIN_READS } from './admin-reads.fixture'\nexport const size = ADMIN_READS.size\n`
-  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST,
+  const base = { 'web/src/features/control.tsx': view('  return control'), '.github/ci/edition-paths.tsv': MANIFEST,
     'web/src/features/engview/view.tsx': read('engmod:thing:read') }
   checkExit('a .fixture. file whose every importer is a test is not a read',
     makeRepo({ ...base, 'web/src/features/navigation/admin-reads.fixture.ts': list,
@@ -1152,7 +1152,7 @@ export function V() {
   return may('bizmod:thing:read')
 }
 `
-  const base = (body, extra = {}) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, 'ci/edition-paths.tsv': MANIFEST,
+  const base = (body, extra = {}) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, '.github/ci/edition-paths.tsv': MANIFEST,
     'web/src/stores/modules.ts': hook, 'web/src/features/engview/view.tsx': body, ...extra })
   checkExit('an Engineer read of a Business permission behind useModuleEnabled is gated by it and is not a finding',
     makeRepo(base(view('can(permission) && on(permission)'))), 0,
@@ -1180,13 +1180,13 @@ function ungatedReadDebtCases() {
   const read = (permission) => `import { useAuth } from '@/lib/auth/context'
 export function V() { const { can } = useAuth(); return can('${permission}') }
 `
-  // The debt is DATA, a committed file (ci/console-perms-ungated-debt.tsv: file, permission, issue, why), not a constant in the
+  // The debt is DATA, a committed file (.github/ci/console-perms-ungated-debt.tsv: file, permission, issue, why), not a constant in the
   // check: the product fix empties the file, and these cases keep their tests by writing their own.
   const DEBT = ['file\tpermission\tissue\twhy',
     'web/src/features/operations/operations-view.tsx\thealth:status:read\texample#1\tthe status section asks a permission only the Engineer health module declares',
     'web/src/features/operations/views.tsx\thealth:status:read\texample#1\tthe page itself is gated on it', ''].join('\n')
-  const base = { 'web/src/features/control.tsx': view('  return control'), 'ci/edition-paths.tsv': MANIFEST,
-    'ci/console-perms-ungated-debt.tsv': DEBT,
+  const base = { 'web/src/features/control.tsx': view('  return control'), '.github/ci/edition-paths.tsv': MANIFEST,
+    '.github/ci/console-perms-ungated-debt.tsv': DEBT,
     'modules/health/api.go': 'package health\n\nfunc (m *Module) APINamespace() string { return "health" }\n' }
   const both = { 'web/src/features/operations/operations-view.tsx': read('health:status:read'),
     'web/src/features/operations/views.tsx': read('health:status:read') }
@@ -1199,16 +1199,16 @@ export function V() { const { can } = useAuth(); return can('${permission}') }
     /other\/view\.tsx:2: \[paid-ungated\].*"health:status:read"/, { args: [] })
   checkExit('a debt file whose read is gone must leave the list',
     makeRepo({ ...base, ...both, 'web/src/features/operations/views.tsx': read('session:read') }), 1,
-    /operations\/views\.tsx[^\n]*no longer reads "health:status:read" without a gate: remove it from ci\/console-perms-ungated-debt\.tsv/, { args: [] })
+    /operations\/views\.tsx[^\n]*no longer reads "health:status:read" without a gate: remove it from \.github\/ci\/console-perms-ungated-debt\.tsv/, { args: [] })
   checkExit('a tree without the debt files says nothing about them',
     makeRepo({ ...base }), 0, undefined, { args: [], stderrMustNotMatch: /console-perms-ungated-debt|console debt: web\/src\/features\/operations/ })
   const without = { ...base, ...both }
-  delete without['ci/console-perms-ungated-debt.tsv']
+  delete without['.github/ci/console-perms-ungated-debt.tsv']
   checkExit('without the debt file the same reads are findings: the debt is the file, not the check',
     makeRepo(without), 1, /operations-view\.tsx:2: \[paid-ungated\]/, { args: [] })
   checkExit('a debt line without an issue is refused: debt without an owner is not debt',
-    makeRepo({ ...base, ...both, 'ci/console-perms-ungated-debt.tsv': 'file\tpermission\tissue\twhy\nweb/src/features/operations/views.tsx\thealth:status:read\t\tno owner\n' }),
-    2, /ci\/console-perms-ungated-debt\.tsv.*issue/, { args: [] })
+    makeRepo({ ...base, ...both, '.github/ci/console-perms-ungated-debt.tsv': 'file\tpermission\tissue\twhy\nweb/src/features/operations/views.tsx\thealth:status:read\t\tno owner\n' }),
+    2, /\.github\/ci\/console-perms-ungated-debt\.tsv.*issue/, { args: [] })
 }
 // The review of the rule found two ways to read a paid permission and go green: (1) only the FIRST literal of a file was judged, so
 // a gated `may('x')` followed by a bare `can('x')` passed; (2) a value BUILT from parts (a template) was attributed to the file
@@ -1228,7 +1228,7 @@ export function V() {
 ${body}
 }
 `
-  const base = (extra) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, 'ci/edition-paths.tsv': MANIFEST,
+  const base = (extra) => ({ 'web/src/features/control.tsx': CONTROL_VIEW, '.github/ci/edition-paths.tsv': MANIFEST,
     'web/src/stores/modules.ts': hook, ...extra })
   checkExit('a gated read followed by a BARE read of the same permission in an Engineer file is still a finding',
     makeRepo(base({ 'web/src/features/engview/view.tsx': file("  const a = may('bizmod:thing:read')\n  const b = can('bizmod:thing:read')\n  return a && b") })), 1,
@@ -1350,7 +1350,7 @@ export function AdminFigures() {
 `
   const base = (extra = {}, globExpr) => ({
     'web/src/features/control.tsx': CONTROL_VIEW,
-    'ci/edition-paths.tsv': MANIFEST,
+    '.github/ci/edition-paths.tsv': MANIFEST,
     'web/src/stores/modules.ts': hook,
     'web/src/features/home/overview-figures.ts': overviewTs(globExpr),
     'web/src/features/home/admin-figures.tsx': adminFigures,

@@ -175,7 +175,7 @@ func TestOnlyTheRegistrationWritesAnAnchorsHost(t *testing.T) {
 	}
 	// The Community export withholds whole paid packages and the placement manifest
 	// ci/edition-paths.tsv with them; every development and licensed tree carries both.
-	_, manifest := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv"))
+	_, manifest := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv"))
 	exported := errors.Is(manifest, fs.ErrNotExist)
 	for rel := range writers {
 		// In the export, a listed writer whose package this tree does not carry has

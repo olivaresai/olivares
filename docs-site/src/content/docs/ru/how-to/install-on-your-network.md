@@ -38,8 +38,27 @@ description: >-
 
 ## 2. Установите на сервере
 
-Следуйте разделу Install в
-[README](https://github.com/olivaresai/olivares#install) для вашей системы. Новая установка `.deb` или `.rpm` на работающем systemd-хосте сама запускает службу и печатает адрес для открытия, SHA-256 удостоверяющего центра сервера и команду ниже; остальные пакеты ничего не запускают и печатают команду запуска. Служба слушает все интерфейсы: порт 8443 для консоли и API и порт 8444 для gRPC-слушателя, которым пользуются сборщики. Браузерам нужен только 8443.
+Установите из подписанного репозитория пакетов (`https://packages.olivares.ai`,
+отпечаток OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Для других систем следуйте разделу Install в
+[README](https://github.com/olivaresai/olivares#install). Новая установка `.deb` или `.rpm` на работающем systemd-хосте сама запускает службу и печатает адрес для открытия, SHA-256 удостоверяющего центра сервера и команду ниже; остальные пакеты ничего не запускают и печатают команду запуска. Служба слушает все интерфейсы: порт 8443 для консоли и API и порт 8444 для gRPC-слушателя, которым пользуются сборщики. Браузерам нужен только 8443.
 
 На хосте с пакетом убедитесь, что служба работает (`systemctl status olivares`; если пакет её не запустил, `sudo systemctl enable --now olivares`), и выпустите одноразовый токен настройки от имени root на своём терминале (журнал, который могут читать не только root, его никогда не показывает):
 
@@ -54,7 +73,7 @@ sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 и SHA-1 собственного центра сертификации сервера. Сохраните панель для шага 3.
 Токен показывается один раз, а сервер хранит только его хеш.
 
-Если на сервере работает firewalld или ufw, откройте порты для других машин. В firewalld пакеты `.deb` и `.rpm` поставляют службу `olivares`: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. В ufw пакет `.deb` поставляет профиль: `sudo ufw allow 'Olivares AI'`. Сообщение об установке печатает соответствующую команду, когда брандмауэр не пропускает ни один из двух портов, а `olivares doctor` предупреждает об этом (проверка `host-firewall`).
+Если на сервере работает firewalld или ufw, откройте порты для других машин. В firewalld пакеты `.deb` и `.rpm` поставляют службу `olivares`: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. В ufw пакет `.deb` поставляет профиль: `sudo ufw allow 'Olivares AI'`. Сообщение об установке печатает соответствующую команду, когда брандмауэр не пропускает ни один из двух портов, а `sudo olivares doctor` предупреждает об этом (проверка `host-firewall`).
 
 ## 3. Доверьте центру сертификации сервера со второй машины
 

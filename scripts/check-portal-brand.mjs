@@ -55,7 +55,7 @@ function unverified(msg) {
 // --- el canon de marca -----------------------------------------------------------------------
 let manifest
 try {
-  manifest = JSON.parse(readFileSync(join(ROOT, 'brand.manifest.json'), 'utf8'))
+  manifest = JSON.parse(readFileSync(join(ROOT, 'packaging/brand/brand.manifest.json'), 'utf8'))
 } catch (e) {
   unverified(`could not read brand.manifest.json: ${e.message}`)
 }

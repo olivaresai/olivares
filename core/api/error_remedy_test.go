@@ -204,7 +204,7 @@ func TestEveryRemedyRowShipsWithAHandler(t *testing.T) {
 // ci/edition-paths.tsv, so its absence is the export, which ships every file it holds.
 func exportSelection(t *testing.T, root string) (ships func(string) bool, exported bool) {
 	t.Helper()
-	if _, err := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv")); err != nil {
 		return func(string) bool { return true }, true
 	}
 	cmd := exec.Command("bash", filepath.Join("scripts", "export-public.sh"), "--manifest")

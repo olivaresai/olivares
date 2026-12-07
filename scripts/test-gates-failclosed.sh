@@ -223,18 +223,6 @@ fi
 printf '#!/bin/sh\necho "grep: -P not supported in this build" >&2\nexit 2\n' >"$STUBS/grep"
 chmod +x "$STUBS/grep"
 
-if want fast; then
-	row "docs-honesty refuses when grep cannot run" \
-		"UNVERIFIED" -- \
-		env PATH="$STUBS:$PATH" sh "$ROOT/scripts/check-docs-honesty.sh"
-
-	row "the doc-vocabulary sweep refuses when grep cannot run" \
-		"UNVERIFIED" -- \
-		env PATH="$STUBS:$PATH" bash "$ROOT/scripts/check-format-docs.sh"
-
-
-fi
-
 # --- the fuzz inventory, with one of its source trees gone. Not a broken tool: a broken
 # --- PREMISE. grep still succeeds and still returns the survivors, so the count shrinks
 # --- with nothing to notice it.

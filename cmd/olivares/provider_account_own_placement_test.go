@@ -109,7 +109,7 @@ func TestAPersonsOwnProviderAccountsArePlacedInCommunity(t *testing.T) {
 		return
 	}
 	withheld := consoleExportWithheld(t, files)
-	debt, err := os.ReadFile(filepath.Join(root, "ci", "edition-export-debt.txt"))
+	debt, err := os.ReadFile(filepath.Join(root, ".github", "ci", "edition-export-debt.txt"))
 	if err != nil {
 		t.Fatal(err)
 	}

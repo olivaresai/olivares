@@ -47,6 +47,29 @@ Olivares AI は **セルフホスト・ファースト** です。製品全体�
 | **ライセンス** | オープン（AGPL）バイナリでは、ライセンスは **オフライン** で検証され（Ed25519）、証明（attestation）にのみ用いられる。オープン製品をゲートしたり劣化させたりすることは決してなく、この点は変わらない。Olivares AI Business は、Regulated Operations、AI Runtime Security、Compliance Packs、Identity & Scale を 1 つのサブスクリプションに含みます。お客様は各ファミリーを有効または無効にできます。Olivares AI Engineer と Olivares AI Business は同じライセンス付きバイナリを使用します。残りの商用コードは非公開です。 |
 | **テレメトリ送信** | オフ。エンジンは起動時に必須の外向き通信を一切行わない。 |
 
+## パッケージリポジトリ（推奨）
+
+Linux サーバーでは、署名付きパッケージリポジトリ（`https://packages.olivares.ai`、
+OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）から Olivares AI
+をインストールします。Alpine、直接のパッケージダウンロード、ファイアウォール設定については
+[パッケージからインストールする](/ja/how-to/install-from-packages/)を参照してください。
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
 ## 選択肢 1 — 単一バイナリ
 
 1 つの静的成果物 (純 Go の SQLite ストア、つまり C ツールチェーン不要) をビルドして実行します:

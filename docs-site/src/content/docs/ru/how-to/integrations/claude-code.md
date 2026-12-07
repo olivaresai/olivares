@@ -144,7 +144,7 @@ worktree. Общие сообщения запуска движка опущен
 изменений SQLite на ходу используйте консоль.
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -171,11 +171,11 @@ created source "claude-code-prod" (kind "claude", tenant "11111111-1111-4111-811
 ### Проверка и открытие коннектора
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

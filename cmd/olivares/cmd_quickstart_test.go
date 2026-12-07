@@ -204,7 +204,7 @@ func TestBindDefaultDocsStateEveryInterface(t *testing.T) {
 		{"packaging/docker/dockerhub-overview.md", []string{"binds loopback by default", "TLS-on-by-default and bind loopback"}, false},
 		{"web/src/features/attestation/attestation.data.ts", []string{"binds loopback by default"}, false},
 		{"core/secure/tls.go", []string{"gRPC port binds localhost"}, false},
-		{"Dockerfile.agentops", []string{"binds 127.0.0.1 by DEFAULT"}, false},
+		{"packaging/container/Dockerfile.agentops", []string{"binds 127.0.0.1 by DEFAULT"}, false},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", doc.path))
 		if err != nil {

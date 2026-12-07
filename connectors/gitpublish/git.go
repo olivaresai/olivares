@@ -832,8 +832,8 @@ func heldObjects(ctx context.Context, common *os.Root) (*os.File, error) {
 		}
 	}
 	for _, r := range redirections {
-		if _, err := common.Lstat(filepath.FromSlash(r)); err == nil {
-			return nil, ErrSource
+		if err := checkHeldRedirection(common, r); err != nil {
+			return nil, err
 		}
 	}
 	// git follows links below objects/ with the engine's rights, and a
@@ -862,6 +862,66 @@ func heldObjects(ctx context.Context, common *os.Root) (*os.File, error) {
 		return nil, fmt.Errorf("gitpublish: read the session objects: %w", err)
 	}
 	return objects, nil
+}
+
+// checkHeldRedirection refuses any redirection entry in a held session Git
+// directory except the inert guard files that session confinement places in
+// the repository's common directory before bind-mounting them read-only:
+//   - commondir: a plain regular file naming only "." (the directory itself,
+//     matching gitlayout.NamesItself);
+//   - config.worktree: an empty plain regular file (0 bytes).
+//
+// Symlinks, non-regular files, any other commondir target, any non-empty
+// config.worktree, and every other redirection entry remain refused with ErrSource.
+func checkHeldRedirection(common *os.Root, name string) error {
+	p := filepath.FromSlash(name)
+	st, err := common.Lstat(p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return ErrSource
+	}
+	switch name {
+	case "commondir":
+		if !st.Mode().IsRegular() || st.Size() > 4 {
+			return ErrSource
+		}
+		f, err := common.Open(p)
+		if err != nil {
+			return ErrSource
+		}
+		defer f.Close()
+		fst, err := f.Stat()
+		if err != nil || !fst.Mode().IsRegular() || fst.Size() > 4 {
+			return ErrSource
+		}
+		raw, err := io.ReadAll(io.LimitReader(f, 5))
+		if err != nil || len(raw) > 4 || strings.TrimRight(string(raw), "\r\n") != "." {
+			return ErrSource
+		}
+		return nil
+	case "config.worktree":
+		if !st.Mode().IsRegular() || st.Size() != 0 {
+			return ErrSource
+		}
+		f, err := common.Open(p)
+		if err != nil {
+			return ErrSource
+		}
+		defer f.Close()
+		fst, err := f.Stat()
+		if err != nil || !fst.Mode().IsRegular() || fst.Size() != 0 {
+			return ErrSource
+		}
+		var buf [1]byte
+		if n, err := f.Read(buf[:]); n != 0 || !errors.Is(err, io.EOF) {
+			return ErrSource
+		}
+		return nil
+	default:
+		return ErrSource
+	}
 }
 
 // Push checks the managed config, the admitted destination and the content,

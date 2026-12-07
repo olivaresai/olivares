@@ -240,7 +240,7 @@ func checkRefusalSourcesNameTheirEditionInFull(t *testing.T) {
 	// (EDITIONS O3), and the placement manifest ci/edition-paths.tsv with them. There such a
 	// source is absent and its refusal is the module spec row's, which the Community route
 	// tests hold. Every development and licensed tree carries the manifest and every source.
-	_, manifest := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv"))
+	_, manifest := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv"))
 	exported := errors.Is(manifest, os.ErrNotExist)
 	read := 0
 	for _, src := range refusalSources {

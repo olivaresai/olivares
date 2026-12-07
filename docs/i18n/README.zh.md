@@ -6,7 +6,7 @@
 
 **所有 AI 工具。一台服务器。任意浏览器。**
 
-[安装](#安装) · [文档](https://docs.olivares.ai) · [版本发布](https://github.com/olivaresai/olivares/releases) · [架构](../../ARCHITECTURE.md)
+[安装](#安装) · [文档](https://docs.olivares.ai) · [版本发布](https://github.com/olivaresai/olivares/releases) · [架构](../ARCHITECTURE.md)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
 
@@ -27,7 +27,7 @@ Olivares AI 在你自己的 Linux 服务器上运行官方 AI 编程智能体和
 - **你自己的提供商和本地模型。** 厂商的登录、API 密钥、兼容 OpenAI 的端点，或 Ollama、vLLM 和 llama.cpp。存储的密钥留在服务器上：每个会话拿到的是自己的令牌，而不是密钥。
 - **终端、文件与 Git。** 位于智能体旁边 Linux 主机上的终端、文件浏览器、每处变更的 diff，以及一直到拉取请求的 Git。
 - **由内核限定的会话。** 在 Linux 上，每个会话都在受限环境中运行，每个人的会话、记录和账户都归其所有，管理员也不例外。限定的范围取决于工具：[支持的工具](https://docs.olivares.ai/zh/reference/supported-tools/)。
-- **审批、紧急停止和签名记录。** 你来回应智能体提出的问题，一个开关即可停止所有会话，`olivares audit verify` 可验证运行记录，它以哈希链相连并使用 Ed25519 签名。
+- **审批、紧急停止和签名记录。** 你来回应智能体提出的问题，一个开关即可停止所有会话，[`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) 可验证运行记录，它以哈希链相连并使用 Ed25519 签名。
 - **默认拒绝检查。** Olivares AI 有四个 deny-closed 执行点，在动作执行前进行检查。Olivares AI Community 包含其中两个：Claude Code 钩子和 MCP 工具调用关口。
 - **人数不限。** 本地用户不计席位。每个安装每天自动备份，每周测试一次恢复。
 - **一个 Go 二进制文件。** 33 个模块和 136 项集成，通过 REST API、gRPC 子集和 CLI 对外提供，可运行在 SQLite 或启用行级安全的 PostgreSQL 上。
@@ -50,16 +50,16 @@ Olivares AI 运行在 Linux 服务器上，人们在任何系统的浏览器中�
 
 全部文档都在 [docs.olivares.ai](https://docs.olivares.ai)：[快速入门](https://docs.olivares.ai/zh/start/quickstart/) · [你的第一个小时](https://docs.olivares.ai/zh/how-to/first-hour/) · [备份与恢复](https://docs.olivares.ai/zh/how-to/backup-and-restore/) · [升级与回滚](https://docs.olivares.ai/zh/how-to/upgrade-and-rollback/) · [网络目的地](https://docs.olivares.ai/reference/network-destinations/) · [所有模块](https://docs.olivares.ai/zh/reference/modules/overview/)。
 
-整体如何组合：[`ARCHITECTURE.md`](../../ARCHITECTURE.md)。所有连接器：[`connectors/README.md`](../../connectors/README.md)。变更记录：[`CHANGELOG.md`](../../CHANGELOG.md)。
+整体如何组合：[`ARCHITECTURE.md`](../ARCHITECTURE.md)。所有连接器：[`connectors/README.md`](../../connectors/README.md)。变更记录：[`CHANGELOG.md`](../../CHANGELOG.md)。
 
 ## 安全
 
-发现漏洞？请通过 [`SECURITY.md`](../../SECURITY.md) 私下报告。Olivares AI 没有强制遥测。Olivares AI Community 从不联系 Olivares AI。使用 Olivares AI Engineer 或 Olivares AI Business 许可证激活的服务器会向许可证服务续订其租约；通过文件授权的服务器不会发起任何调用。当四个 deny-closed 执行点之一的检查无法做出判断时，该动作不会执行。[安全模型](https://docs.olivares.ai/zh/explanation/security/security-model/) · [加固安装](https://docs.olivares.ai/zh/how-to/security-hardening/)。
+发现漏洞？请通过 [`SECURITY.md`](../../SECURITY.md) 私下报告。Olivares AI 没有强制遥测。Olivares AI Community 从不联系 Olivares AI。在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证需通过许可证服务在线激活，并每 12 小时续订一次 72 小时租约；使用离线合同文件授权的 Olivares AI Enterprise 服务器不会发起任何调用。当四个 deny-closed 执行点之一的检查无法做出判断时，该动作不会执行。[安全模型](https://docs.olivares.ai/zh/explanation/security/security-model/) · [加固安装](https://docs.olivares.ai/zh/how-to/security-hardening/)。
 
 ## 参与贡献
 
-欢迎贡献。[`CONTRIBUTING.md`](../../CONTRIBUTING.md) 介绍环境设置、签署确认和连接器如何接入。[行为准则](../../CODE_OF_CONDUCT.md) · [治理](../../GOVERNANCE.md) · 问题和缺陷提交到哪里，见 [`SUPPORT.md`](../../SUPPORT.md)。
+欢迎贡献。[`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) 介绍环境设置、签署确认和连接器如何接入。[行为准则](../../.github/CODE_OF_CONDUCT.md) · [治理](../../.github/GOVERNANCE.md) · 问题和缺陷提交到哪里，见 [`SUPPORT.md`](../../.github/SUPPORT.md)。
 
 ## 许可证
 
-引擎、模块和控制台采用 **AGPL-3.0-only**；SDK、连接器和客户端采用 **Apache-2.0**：[`LICENSING.md`](../../LICENSING.md)。贡献需要 DCO 签署（`git commit -s`）和 [CLA](../../CLA.md)。**按原样**提供，不提供任何形式的担保，也不对数据丢失、业务中断或利润损失承担责任：[`DISCLAIMER.md`](../../DISCLAIMER.md)。
+引擎、模块和控制台采用 **AGPL-3.0-only**；SDK、连接器和客户端采用 **Apache-2.0**：[`LICENSING.md`](../../LICENSING.md)。贡献需要 DCO 签署（`git commit -s`）和 [CLA](../../.github/CLA.md)。**按原样**提供，不提供任何形式的担保，也不对数据丢失、业务中断或利润损失承担责任：[`DISCLAIMER.md`](../../DISCLAIMER.md)。

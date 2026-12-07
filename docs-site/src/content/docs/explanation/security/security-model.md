@@ -177,18 +177,20 @@ permissions on the data directory.
 
 ## License is attestation only: the open core is never gated
 
-The commercial license is verified **offline** with an Ed25519 signature, and in the
-**open (AGPL) core** it is an **attestation, not a feature gate**: nothing in the open
-product switches off on a license check, ever. Commercial modules are licensed for a
-paid term, a right that ends with the term, but any consequence of that is a local,
-offline decision in the commercial build; there is no remote kill switch, and verifying
-the license never calls us. Downloading what you paid for does: the subscription is the
-credential with which the commercial modules, their updates and their patches are fetched
-(the SUSE/Novell model, described in [self-hosting](/how-to/self-hosting/)). This matters for the air-gapped
-case especially: the product must keep doing its security job (observing, recording,
-auditing) regardless of license state, because a security control that quietly
-degrades on a license problem is itself a vulnerability. Revocation is handled through
-subscription expiry, not by crippling the running engine.
+In the **open (AGPL) core**, Olivares AI Community needs no license key, has no remote
+kill switch, and treats any installed license file as an offline Ed25519 **attestation,
+not a feature gate**: nothing in the open product switches off on a license check, ever,
+and Community never calls Olivares AI. Commercial modules are licensed for a paid term.
+An Olivares AI Engineer or Olivares AI Business license bought online verifies its Ed25519
+signature locally, activates the server online with `licenses.olivares.ai` (approved once
+in the customer portal), and renews a 72-hour lease every 12 hours (if `licenses.olivares.ai`
+cannot be reached, paid capabilities continue until the current 72-hour lease expires; when
+renewal is denied for that server, paid capabilities stop at that renewal while Olivares AI
+Community and stored data stay available). Where an Olivares AI Enterprise contract provides
+an offline license file, the server verifies it locally on the machine and makes no call to
+the license service. Downloading commercial builds, packages and updates also connects to
+Olivares AI (see [self-hosting](/how-to/self-hosting/)). Even when a commercial license or
+lease ends, Olivares AI Community keeps running and stored data stays readable.
 
 ## Self-hosted: what crosses the customer perimeter is what the customer configures
 
@@ -199,15 +201,16 @@ the SIEM/webhook outputs they wire, an external embedding provider if they provi
 one. Olivares AI runs on the customer's own hosts; the
 data plane (the collectors) **always** runs on customer infrastructure; and there is
 **no telemetry-home**: nothing is sent back to Olivares AI as a side effect of running.
-The vendor is reached only when the customer asks it for something (`olivares upgrade`, or
-a subscription download of commercial modules and their updates) and the vendor does not see
+The vendor is reached only for `olivares upgrade`, commercial package or build downloads, and
+the 12-hour lease renewal of a server activated with an online Olivares AI Engineer or Olivares AI
+Business license, and the vendor does not see
 the customer's access map.
 
 That is a direct, defensible answer to **GDPR and data-residency** requirements: every
 crossing is one the customer provisioned, so residency is theirs to determine and to
 evidence rather than ours to grant. And it
 makes the **air-gapped** topology a first-class deployment (all local, **zero
-egress**, offline license) rather than an afterthought, for estates that must run with
+egress**, with Olivares AI Community or an offline Olivares AI Enterprise contract license) rather than an afterthought, for estates that must run with
 no outbound network at all. See the [self-hosting](/how-to/self-hosting/) and
 [air-gap install](/how-to/air-gap-install/) guides.
 

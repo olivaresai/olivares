@@ -19,7 +19,7 @@ contact_links:
   # RESTORE THE DISCUSSIONS LINK when Discussions is enabled: the step is in
   # docs/RELEASE-GO-LIVE-RUNBOOK.md §4, beside the flip that enables it.
   - name: 💬 Questions & usage help
-    url: https://github.com/olivaresai/olivares/blob/main/SUPPORT.md
+    url: https://github.com/olivaresai/olivares/blob/main/.github/SUPPORT.md
     about: Questions are not bugs — SUPPORT.md says where to ask and what response to expect.
   - name: 💼 Commercial license & enterprise enquiries
     url: mailto:enterprise@olivares.ai

@@ -35,7 +35,7 @@ export LC_ALL=C
 PROG=check-runtime-base
 root="${1:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 
-for f in Dockerfile.release Dockerfile; do
+for f in packaging/container/Dockerfile.release Dockerfile; do
 	if [ ! -r "$root/$f" ]; then
 		printf '%s: COULD NOT LOOK — %s is missing or unreadable; this is not a clean verdict\n' "$PROG" "$root/$f" >&2
 		exit 2
@@ -50,7 +50,7 @@ violation() {
 # Instructions are case-insensitive and may be indented; such a FROM is found here and then
 # refused by the canonical pattern below, never skipped.
 froms() { grep -iE '^[[:space:]]*FROM[[:space:]]' "$1" || true; }
-release_from="$(froms "$root/Dockerfile.release")"
+release_from="$(froms "$root/packaging/container/Dockerfile.release")"
 [ "$(printf '%s\n' "$release_from" | grep -ciE '^[[:space:]]*FROM')" = 4 ] ||
 	violation "Dockerfile.release must have exactly four FROM lines (base-amd64, base-arm64, base-\${TARGETARCH} AS base, scratch), found: ${release_from:-none}"
 runtime_from="$(froms "$root/Dockerfile" | tail -n 4)"
@@ -67,11 +67,11 @@ image="${BASH_REMATCH[1]}" digest="${BASH_REMATCH[3]}"
 	violation 'Dockerfile.release'"'"'s third FROM must be: FROM base-${TARGETARCH} AS base'
 [ "$(printf '%s\n' "$release_from" | sed -n 4p)" = 'FROM scratch' ] ||
 	violation 'Dockerfile.release'"'"'s fourth FROM must be: FROM scratch (a stage of the target platform itself, so the image does not carry the base'"'"'s variant)'
-for f in Dockerfile.release Dockerfile; do
+for f in packaging/container/Dockerfile.release Dockerfile; do
 	[ "$(grep -A1 -xF 'FROM scratch' "$root/$f" | tail -n 1)" = 'COPY --from=base / /' ] ||
 		violation "$f must copy the base whole right after FROM scratch: COPY --from=base / /"
 done
-for f in Dockerfile.release Dockerfile; do
+for f in packaging/container/Dockerfile.release Dockerfile; do
 	majors="$(grep -oE '(^|[[:space:]])nodejs[0-9]+(-npm)?([[:space:]]|$)' "$root/$f" | tr -d '[:space:]' | sed 's/-npm$//' | sort -u)"
 	[ "$(printf '%s\n' "$majors" | grep -c .)" = 1 ] ||
 		violation "$f must install exactly one Node.js line (nodejs<major> and nodejs<major>-npm), found: ${majors:-none}"

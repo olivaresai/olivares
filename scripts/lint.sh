@@ -9,9 +9,8 @@
 # sub-modules — it fails with
 #   "directory prefix . does not contain modules listed in go.work ..."
 # (verified: exit code 7, lints nothing). golangci-lint v2 has no built-in
-# "whole workspace" mode, so we run it once per module. The single repo-root
-# .golangci.yml is reused by each invocation (golangci-lint walks up to the
-# git root to find config).
+# "whole workspace" mode, so we run it once per module. The single repo
+# .github/linters/golangci.yml is passed explicitly via -c.
 #
 # Usage:
 #   scripts/lint.sh          # run linters
@@ -27,14 +26,15 @@ cd "${ROOT}"
 mapfile -t MODULES < <(go work edit -json | sed -n 's/.*"DiskPath": "\(.*\)".*/\1/p')
 [ "${#MODULES[@]}" -gt 0 ] || { echo "no modules found in go.work" >&2; exit 1; }
 
+CFG="${ROOT}/.github/linters/golangci.yml"
 mode="${1:-run}"
 rc=0
 for m in "${MODULES[@]}"; do
   echo "==> ${m}"
   case "${mode}" in
-    run)     ( cd "${m}" && golangci-lint run ./... ) || rc=1 ;;
-    fmt)     ( cd "${m}" && golangci-lint fmt --diff ./... ) || rc=1 ;;
-    fmt-fix) ( cd "${m}" && golangci-lint fmt ./... ) || rc=1 ;;
+    run)     ( cd "${m}" && golangci-lint run -c "${CFG}" ./... ) || rc=1 ;;
+    fmt)     ( cd "${m}" && golangci-lint fmt -c "${CFG}" --diff ./... ) || rc=1 ;;
+    fmt-fix) ( cd "${m}" && golangci-lint fmt -c "${CFG}" ./... ) || rc=1 ;;
     *)       echo "unknown mode: ${mode}" >&2; exit 2 ;;
   esac
 done

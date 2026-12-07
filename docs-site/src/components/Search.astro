@@ -1,0 +1,57 @@
+---
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// Search override (WCAG 2.5.3 Label in Name). Starlight's default Search button
+// renders visible text ("Search" plus the Ctrl/Cmd+K shortcut <kbd>) while
+// pinning aria-label="Search". Once Starlight unhides <kbd> on desktop
+// viewports (>= 50rem), axe-core and Lighthouse flag label-content-name-mismatch
+// because the visible text includes the shortcut while aria-label does not.
+//
+// Wrapping the stock component keeps Starlight's Pagefind modal, keyboard
+// handling and translations intact, then updates the trigger button to:
+//   - mark the decorative shortcut <kbd> aria-hidden="true" (the shortcut is
+//     already exposed through aria-keyshortcuts);
+//   - expose the localized label <span> to the accessibility tree on every
+//     viewport (visually hidden below 50rem, visible block at >= 50rem);
+//   - drop aria-label so the button's accessible name comes from its own
+//     visible label rather than overriding it.
+import Default from '@astrojs/starlight/components/Search.astro'
+---
+
+<Default {...Astro.props} />
+
+<style is:global>
+	@media (max-width: 49.999rem) {
+		site-search button[data-open-modal] {
+			position: relative;
+		}
+		site-search button[data-open-modal] > span.olv-search-label {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			padding: 0;
+			margin: -1px;
+			overflow: hidden;
+			clip: rect(0, 0, 0, 0);
+			clip-path: inset(50%);
+			white-space: nowrap;
+			border-width: 0;
+		}
+	}
+</style>
+
+<script>
+	for (const button of document.querySelectorAll('site-search button[data-open-modal]')) {
+		const label = button.querySelector(':scope > span')
+		const shortcut = button.querySelector(':scope > kbd')
+		if (shortcut) shortcut.setAttribute('aria-hidden', 'true')
+		if (label) {
+			label.removeAttribute('aria-hidden')
+			label.classList.remove('sl-hidden')
+			label.classList.add('olv-search-label')
+			button.removeAttribute('aria-label')
+		}
+	}
+</script>

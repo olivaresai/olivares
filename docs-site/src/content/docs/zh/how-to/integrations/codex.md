@@ -68,14 +68,14 @@ OTLP 并不能代替该安装。
 通过 CLI 操作时，把 credential 存放在 shell history 之外，并按名称引用：
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -123,7 +123,8 @@ Olivares AI 将两层保持分离：
 }
 ```
 
-分发前先验证 policy，然后用同一条 command 生成两个 artifact：
+分发前先验证 policy，然后用同一条 command 生成两个 artifact
+（`olivares codex managed-config` 需要 **Olivares AI Engineer**，在 Olivares AI Community 上以退出码 `9` 退出）：
 
 ```sh
 olivares codex managed-config \
@@ -192,7 +193,7 @@ trust，Codex 可以省略 hook 而不产生 event 或 warning；静默的安装
 ### 可复现的 offline 注册
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -219,7 +220,7 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 2026 年 8 月 30 日在截图主机上完成的可复现测量得到以下结果：
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

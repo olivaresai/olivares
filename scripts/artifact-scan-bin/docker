@@ -28,7 +28,7 @@ def main():
             saved = Path(temporary) / 'image.tar'
             subprocess.run([real, 'image', 'save', '--output', str(saved), image_id], check=True)
             checker = Path(__file__).resolve().parents[1] / 'check-artifact-secrets.py'
-            dockerfile = Path(__file__).resolve().parents[2] / 'Dockerfile.release'
+            dockerfile = Path(__file__).resolve().parents[2] / 'packaging' / 'container' / 'Dockerfile.release'
             subprocess.run([sys.executable, str(checker), '--image-dockerfile', str(dockerfile), str(saved)],
                            check=True)
         if subprocess.check_output(inspect, text=True).strip() != image_id:

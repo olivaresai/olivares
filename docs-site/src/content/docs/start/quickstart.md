@@ -17,17 +17,53 @@ The page is a learning path on one server. For the full install choices, see
 
 ## 1. Install
 
-On a Linux or macOS machine of your network, download the installer, read it,
-then run it:
+On a Linux server, install from the signed package repository (`https://packages.olivares.ai`,
+OpenPGP fingerprint `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
+
+**AlmaLinux, RHEL, Rocky Linux and Fedora (dnf):**
+
+<!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian and Ubuntu (apt):**
+
+<!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+On a package install, mint the one-time setup token on the server terminal as root:
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` (see
+[Install from a package](/how-to/install-from-packages/)). The package has already started
+the server (`systemctl status olivares`): go on to step 2 with this server's name or address.
+
+To try Olivares AI in a single terminal without root (or on macOS), download the installer,
+read it, then run it. On Alpine, run `apk add curl` as root first.
 
 <!-- olv-check: skip: installs the latest published release, not the build of this tree; the check runs the binary built from this tree as `olivares` -->
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Start the server and leave it running. Run the commands of the next steps in a second
+The installer puts `olivares` in `~/.local/bin`, or in `/usr/local/bin` when it can write
+there. Where `~/.local/bin` is not on your `PATH` (as on Debian), run the `export` line in
+the second terminal too. On Ubuntu 24.04 and later the installer installs nothing and says
+why: use the apt commands above.
+
+After the installer, start the server and leave it running. Run the commands of the next steps in a second
 terminal:
 
 <!-- olv-check: background -->
@@ -59,7 +95,7 @@ The first-hour check of a release runs on the Docker Compose path.
 
 On a second machine of the same network, open `https://<host>:8443` in a
 browser. `<host>` is the name or address that `olivares quickstart` printed as
-`Console (LAN)`.
+`Console (LAN)`, or, after a package, this server's name or address.
 
 The browser warns about the certificate, because the server made it for itself.
 To trust it once, download the server's own certificate authority and add it to

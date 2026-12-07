@@ -140,7 +140,7 @@ sbom_state="not generated (run 'task build:repro && task sbom')"
 	echo ""
 	echo "- The blocking SAST gate and its \`#nosec\` justifications are enforced by"
 	echo "  \`scripts/sast.sh\` with gosec \`-nosec-require-rules -nosec-require-justification\`."
-	echo "- Vulnerability exceptions (if any) are dated and justified in \`.govulncheck-allow.yaml\`."
+	echo "- Vulnerability exceptions (if any) are dated and justified in \`.github/linters/govulncheck-allow.yaml\`."
 	echo "- The adversarial security campaign re-runs on top of this evidence."
 } >"${OUT}"
 

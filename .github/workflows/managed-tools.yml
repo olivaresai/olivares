@@ -5,7 +5,6 @@ name: managed-tools
 
 on:
   pull_request:
-    types: [labeled]
     branches: [main]
     paths:
       - '.github/workflows/managed-tools.yml'
@@ -24,13 +23,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:ready' && format('irrelevant-label-{0}', github.run_id) || '' }}managed-tools-${{ github.event.pull_request.number || github.ref }}
+  group: managed-tools-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   runtime-install:
-    # Shared Docker runners execute only repository branches, never fork PRs.
-    if: (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')
+    # Public contributor PRs run on ephemeral GitHub-hosted runners; private repositories run on dispatch.
+    if: github.event_name != 'pull_request' || github.repository == 'olivaresai/olivares'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 55
     env:
@@ -73,7 +72,7 @@ jobs:
             --build-arg "SOURCE_DATE_EPOCH=$(git show -s --format=%ct HEAD)" .
           docker create --name "$extractor" "$OLIVARES_IMAGE-source" /bin/true
           docker cp "$extractor:/out/olivares" "$context/olivares"
-          cp Dockerfile.release "$context/Dockerfile"
+          cp packaging/container/Dockerfile.release "$context/Dockerfile"
           # A test image, never published: the project NOTICE stands in for the
           # third-party notice that only the GoReleaser license hook generates.
           bash scripts/assemble-runtime-context.sh "$context" NOTICE

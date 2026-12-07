@@ -95,7 +95,7 @@ func TestRevokedInvitationLeavesNoMember(t *testing.T) {
 // TestRevokedInvitationAppliesTheMemberRemovalGuards: revoking a pending
 // invitation takes back a membership, so it answers every caller exactly as
 // DELETE /v1/members/{id} answers it for the same account
-// (docs/contracts-identity.md, checkMemberRemovable, and the
+// (the admin identity contract, checkMemberRemovable, and the
 // step-up a human session meets), and a refusal writes nothing: the invitee
 // stays a member and the invitation stays pending. Each case was measured at
 // 204 with the membership removed before the guards (review of).

@@ -459,6 +459,18 @@ get_object() {
 	fi
 	"$wrangler_bin" r2 object get "$bucket/$key" --remote --file "$dest" >/dev/null
 }
+# The pinned wrangler answers a get of a missing object (an R2 404) with exit 1 and one error line,
+# "✘ [ERROR] The specified key does not exist.", and prints no error code. Every other failure
+# exits 1 too, with a different error line that echoes the object path and the API's body
+# ("Failed to fetch .../objects/<key> - 403: Forbidden;"), so a key or a body that merely contains
+# 10007, "not found" or "does not exist" must not read as absent: only that exact answer does.
+# wrangler maps every 404 to it, a missing bucket included; there is nothing to overwrite there.
+wrangler_says_absent() {
+	local rc="$1" err_file="$2" errors
+	[[ "$rc" -eq 1 ]] || return 1
+	errors="$(sed $'s/\x1b\\[[0-9;]*m//g' "$err_file" | grep -F '[ERROR]')" || return 1
+	[[ "$errors" == '✘ [ERROR] The specified key does not exist.' ]]
+}
 delete_object() {
 	local key="$1"
 	"$wrangler_bin" r2 object delete "$bucket/$key" --remote --force >/dev/null
@@ -575,7 +587,7 @@ promote_one() {
 					"$rc" "$rel" >&2
 				return 2
 			fi
-		elif [[ "$rc" -ne 2 ]] && grep -Eiq '10007|does not exist|not found' "$err_file"; then
+		elif wrangler_says_absent "$rc" "$err_file"; then
 			state=absent
 		else
 			printf 'publish-package-repositories: COULD NOT LOOK — cannot distinguish absent canonical object from a failed read (rc=%d): %s\n' \

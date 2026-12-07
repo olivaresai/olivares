@@ -247,20 +247,14 @@ urllib.request.urlopen = urlopen
                 matched = any(fnmatch.fnmatchcase(excluded, p) for p in patterns if not p.startswith('!')) and not any(fnmatch.fnmatchcase(excluded, p[1:]) for p in patterns if p.startswith('!'))
                 self.assertFalse(matched, name + ' must not trigger for ' + excluded)
 
-    def test_arch_matrix_release_inputs_reach_publisher(self):
-        source = (ROOT / 'scripts/test-package-arch-matrix.sh').read_text()
-        builds = re.findall(r'^build_set v[12] (\S+)$', source, re.MULTILINE)
-        self.assertEqual(builds, ['1.0.0', '2.0.0'])
-        publisher_version = re.search(r'--pacman-packages "\$scratch/release-v2" --version (\S+)', source)[1]
-        self.assertEqual(publisher_version, builds[1])
-        self.assertIn('pkg=olivares_' + publisher_version + '_linux_amd64.pkg.tar.zst', source)
+    def test_pacman_publisher_validates_release_versions(self):
         with tempfile.TemporaryDirectory() as folder:
             tree, packages = Path(folder) / 'tree', Path(folder) / 'packages'
             tree.mkdir()
             packages.mkdir()
             env = dict(os.environ, TMPDIR=folder,
                        OLIVARES_REPO_ADD_BIN=str(Path(folder) / 'absent-repo-add'))
-            for version in builds + [publisher_version] + list(INVALID):
+            for version in VALID + INVALID:
                 with self.subTest(version=version):
                     result = subprocess.run(['bash', str(ROOT / 'scripts/publish-package-repositories.sh'),
                                              '--mode', 'pacman-render', '--tree', str(tree),
@@ -270,14 +264,6 @@ urllib.request.urlopen = urlopen
                     self.assertEqual(result.returncode, 2)
                     self.assertIn('repo-add is not an absolute executable' if version in VALID
                                   else '--version must be MAJOR.MINOR.PATCH', result.stderr)
-
-    def test_arch_matrix_preserves_native_version_schema(self):
-        source = (ROOT / 'scripts/test-package-arch-matrix.sh').read_text()
-        self.assertTrue('scripts/build-native-release-packages.py' in source,
-                        'Arch matrix bypasses the exact-version native package producer')
-        self.assertTrue('--dist "$proj/dist" --version "$version"' in source,
-                        'Arch matrix does not package its own archive/version')
-        self.assertNotIn('entry.pop("version_schema", None)', source)
 
     def test_first_stable_publication_keeps_latest_guard(self):
         source = (ROOT / 'scripts/release-finalize-stable.sh').read_text()
@@ -344,7 +330,18 @@ urllib.request.urlopen = urlopen
                 self.assertEqual(python_accepts, name in ('real', 'unterminated'))
 
     def test_release_signing_identities(self):
-        for name in ('install.sh', 'install-bootstrap.sh', 'install-agentops.sh', 'verify-release.sh'):
+        # install.sh, install-bootstrap.sh and packaging/wsl/provision.sh bind cosign to the
+        # exact requested release tag instead of a multi-tag regular expression.
+        for relpath, needle in (
+            ('scripts/install.sh', 'cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$tag"'),
+            ('scripts/install-bootstrap.sh', 'cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$tag"'),
+            ('packaging/wsl/provision.sh', 'cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$version"'),
+        ):
+            source = (ROOT / relpath).read_text()
+            with self.subTest(script=relpath):
+                self.assertIn(needle, source)
+                self.assertNotIn('DEFAULT_CERT_IDENTITY=', source)
+        for name in ('install-agentops.sh', 'verify-release.sh'):
             source = (ROOT / 'scripts' / name).read_text()
             pattern = re.search(r"DEFAULT_CERT_IDENTITY='([^']+)'", source)[1]
             for value in VALID + INVALID:
@@ -356,6 +353,7 @@ urllib.request.urlopen = urlopen
         checker = load_checker()
         curated, kept = checker['curated_out'](), checker['curation_kept']()
         count = 0
+        exact_prefix = 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/'
         for name in sorted(set(checker['surface_files']())):
             if checker['historical_kind'](name, curated, kept) is not None:
                 continue  # Frozen records and chart identities retain their own contract.
@@ -367,13 +365,25 @@ urllib.request.urlopen = urlopen
                 pattern = pattern.replace('<public-owner>', 'olivaresai').replace('<public-repository>', 'olivares')
                 for value in VALID + INVALID + ('dev', 'vdev', 'v', ''):
                     with self.subTest(document=name, pattern=pattern, version=value):
-                        identity = 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/' + value
+                        identity = exact_prefix + value
                         self.assertEqual(bool(re.search(pattern, identity)), value in VALID)
                 for identity in ('https://github.com/other/olivares/.github/workflows/release.yml@refs/tags/1.0.0',
                                  'prefixhttps://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0',
                                  'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0/suffix'):
                     with self.subTest(document=name, untrusted_identity=identity):
                         self.assertIsNone(re.search(pattern, identity))
+            for exact in re.findall(r"--certificate-identity\s+(?:\\\s*)?['\"]?([^\s'\"`]+)['\"]?", text):
+                if '/workflows/release.yml@refs/tags/' not in exact:
+                    continue
+                count += 1
+                normalized = exact.replace('/$REPO/', '/olivaresai/olivares/')
+                with self.subTest(document=name, exact_identity=exact):
+                    self.assertTrue(normalized.startswith(exact_prefix), exact)
+                    tag = normalized.removeprefix(exact_prefix)
+                    self.assertTrue(
+                        tag in VALID or tag.startswith('$') or re.fullmatch(r'([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)', tag),
+                        f'unexpected tag in exact identity: {exact}',
+                    )
         self.assertGreater(count, 0, 'documentation identity census is empty')
 
     def test_shell_release_guards(self):
@@ -387,7 +397,7 @@ urllib.request.urlopen = urlopen
             'package-repository-client-ci.sh',
             'dnf-repository-client.sh')]
         paths += [ROOT / '.github/workflows' / name for name in (
-            'release.yml', 'publish-packages.yml', 'package-repositories.yml')]
+            'release.yml', 'publish-packages.yml')]
         count = 0
         for path in paths:
             source = path.read_text()

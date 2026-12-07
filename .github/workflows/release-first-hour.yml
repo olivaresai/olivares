@@ -203,7 +203,8 @@ jobs:
       - name: First hour from the ${{ matrix.format }} package, second machine in a browser
         env:
           FIRST_HOUR_ARTIFACTS: ${{ runner.temp }}/package-first-hour-${{ matrix.format }}
-        run: bash scripts/release-first-hour-package.sh ${{ matrix.format }} dist/olivares_*_linux_amd64.${{ matrix.format }}
+          PACKAGE_FORMAT: ${{ matrix.format }}
+        run: bash scripts/release-first-hour-package.sh "$PACKAGE_FORMAT" dist/olivares_*_linux_amd64."$PACKAGE_FORMAT"
       - name: Remove this job's Go caches and path
         if: always()
         timeout-minutes: 2

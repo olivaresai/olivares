@@ -14,6 +14,18 @@ permits a regression. Any breaking change must be explicit under **Changed** or 
 
 ## [Unreleased]
 
+### Security
+
+- **Release installers bind cosign verification to the requested release tag:** `install.sh`, `install-bootstrap.sh`, `install.ps1` (WSL provisioning), and explicit release tags in `install-agentops.sh` now pass exact `--certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/<version>` instead of a broad any-tag regexp, and verify `checksums.txt` before downloading release archives or packages. As defense in depth, a valid signature from another release tag is refused at signature verification before any checksum lookup or payload download.
+
+### Changed
+
+- **Latest release resolution avoids unauthenticated GitHub API limits by default:** `install.sh`, `install-bootstrap.sh`, and `install.ps1` now resolve the latest release by following the `releases/latest` redirect instead of querying `api.github.com` (and report a clear `--version` / `-Version` hint if resolution fails). When `OLIVARES_GITHUB_API_URL` is explicitly set, it continues to be honored for alternate origins.
+- **`OLIVARES_CERT_IDENTITY` override matching:** Values starting with `^` select `--certificate-identity-regexp`; all other values select exact `--certificate-identity`.
+### Fixed
+
+- **Container session-ceilings health check:** `olivares doctor` and the engine's ceiling check now detect when systemd is not booted (no `/run/systemd/system`) even when the container base image ships `/usr/bin/systemd-run`, reporting shared container limits (`session-ceilings [warn]` with `--memory` / `--pids-limit` guidance and `OVERALL healthy`, exit 0) instead of failing with an inapplicable `loginctl enable-linger` remedy.
+
 ## [1.0.0] - 2026-12-04
 
 Olivares AI Community is a self-hosted place to run AI coding tools, follow their work,

@@ -62,8 +62,7 @@
 # the question, and not to assert «exactly N are missing».
 #
 # ⛔ AND ABOUT `gh`: it is NOT installed on the self-hosted runners
-# (`.github/actions/pr-failure-report/action.yml:60`, measured: «`gh: command not
-# found` on build-host»). So this script serves the source repository and whoever names the candidate,
+# (measured: «`gh: command not found` on build-host»). So this script serves the source repository and whoever names the candidate,
 # and if a job ever wants it, it will have to feed it by file instead of taking the
 # binary for granted. Without `gh` it answers 2, never 0.
 #

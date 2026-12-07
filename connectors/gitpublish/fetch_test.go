@@ -522,3 +522,102 @@ func TestFetchReadsOnlyGitsOwnSessionLayout(t *testing.T) {
 		})
 	}
 }
+
+// TestFetchSessionConfinementGuardFiles pins that Fetch and FetchHeld accept
+// the inert files session confinement writes to a repository's common Git
+// directory before bind-mounting them read-only (commondir naming "." and an
+// empty config.worktree), while continuing to refuse any redirection, link,
+// non-empty config.worktree, or managed-repository redirection.
+func TestFetchSessionConfinementGuardFiles(t *testing.T) {
+	t.Run("plain repository with confinement guard files", func(t *testing.T) {
+		s := newSessionFixture(t)
+		writeFile(t, filepath.Join(s.main, "c.txt"), "plain\n")
+		run(t, s.main, "add", "c.txt")
+		run(t, s.main, "commit", "-q", "-m", "plain commit")
+		commit := run(t, s.main, "rev-parse", "HEAD")
+		tree := run(t, s.main, "rev-parse", "HEAD^{tree}")
+		writeFile(t, filepath.Join(s.main, ".git", "commondir"), ".\n")
+		writeFile(t, filepath.Join(s.main, ".git", "config.worktree"), "")
+
+		ctx := context.Background()
+		if err := s.x.Fetch(ctx, s.managed, s.main, commit); err != nil {
+			t.Fatalf("Fetch with guard files: %v", err)
+		}
+		if got, err := s.x.CommitTree(ctx, s.managed, commit); err != nil || got != tree {
+			t.Fatalf("after Fetch: tree = %q %v, want %s", got, err, tree)
+		}
+	})
+
+	t.Run("linked worktree with confinement guard files via FetchHeld", func(t *testing.T) {
+		s := newSessionFixture(t)
+		writeFile(t, filepath.Join(s.main, ".git", "commondir"), ".\n")
+		writeFile(t, filepath.Join(s.main, ".git", "config.worktree"), "")
+
+		common, err := os.OpenRoot(filepath.Join(s.main, ".git"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer common.Close()
+		ctx := context.Background()
+		if err := s.x.FetchHeld(ctx, s.managed, common, s.commit); err != nil {
+			t.Fatalf("FetchHeld with guard files: %v", err)
+		}
+		if got, err := s.x.CommitTree(ctx, s.managed, s.commit); err != nil || got != s.tree {
+			t.Fatalf("after FetchHeld: tree = %q %v, want %s", got, err, s.tree)
+		}
+	})
+
+	for name, plant := range map[string]func(t *testing.T, commonDir string){
+		"commondir naming another directory": func(t *testing.T, commonDir string) {
+			writeFile(t, filepath.Join(commonDir, "commondir"), "../other\n")
+		},
+		"commondir with extra whitespace": func(t *testing.T, commonDir string) {
+			writeFile(t, filepath.Join(commonDir, "commondir"), ". \n")
+		},
+		"commondir symlink": func(t *testing.T, commonDir string) {
+			target := filepath.Join(t.TempDir(), "dot")
+			writeFile(t, target, ".\n")
+			symlink(t, target, filepath.Join(commonDir, "commondir"))
+		},
+		"non-empty config.worktree": func(t *testing.T, commonDir string) {
+			writeFile(t, filepath.Join(commonDir, "config.worktree"), "[core]\n\thooksPath = /tmp\n")
+		},
+		"whitespace-only config.worktree": func(t *testing.T, commonDir string) {
+			writeFile(t, filepath.Join(commonDir, "config.worktree"), "\n")
+		},
+		"config.worktree symlink": func(t *testing.T, commonDir string) {
+			target := filepath.Join(t.TempDir(), "empty")
+			writeFile(t, target, "")
+			symlink(t, target, filepath.Join(commonDir, "config.worktree"))
+		},
+	} {
+		t.Run("refuses "+name, func(t *testing.T) {
+			s := newSessionFixture(t)
+			plant(t, filepath.Join(s.main, ".git"))
+			common, err := os.OpenRoot(filepath.Join(s.main, ".git"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer common.Close()
+			if err := s.x.FetchHeld(context.Background(), s.managed, common, s.commit); !errors.Is(err, ErrSource) {
+				t.Fatalf("FetchHeld(%s) = %v, want ErrSource", name, err)
+			}
+			if _, err := s.x.CommitTree(context.Background(), s.managed, s.commit); !errors.Is(err, ErrContent) {
+				t.Fatalf("refused source (%s) fed the managed repository: %v", name, err)
+			}
+		})
+	}
+
+	t.Run("managed server repository still refuses commondir and config.worktree", func(t *testing.T) {
+		for _, entry := range []struct{ name, body string }{
+			{"commondir", ".\n"},
+			{"config.worktree", ""},
+		} {
+			s := newSessionFixture(t)
+			writeFile(t, filepath.Join(s.managed, entry.name), entry.body)
+			if err := s.x.CheckManagedConfig(context.Background(), s.managed); !errors.Is(err, ErrRepositoryConfig) {
+				t.Fatalf("managed repo with %s: err = %v, want ErrRepositoryConfig", entry.name, err)
+			}
+		}
+	})
+}

@@ -143,7 +143,7 @@ PostgreSQL puede ejecutar la operación junto al motor. Para cambios en vivo sob
 consola.
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -170,11 +170,11 @@ registrado en el ledger de auditoría.
 ### Validar y abrir el conector
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

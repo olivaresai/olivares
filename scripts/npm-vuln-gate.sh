@@ -51,7 +51,7 @@ unset _olivares_git_env
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT}"
 
-ALLOW="${NPM_VULN_ALLOW:-${ROOT}/.npm-vuln-allow.yaml}"
+ALLOW="${NPM_VULN_ALLOW:-${ROOT}/.github/linters/npm-vuln-allow.yaml}"
 TODAY="${NPM_VULN_TODAY:-$(date -u +%Y-%m-%d)}"
 BLOCKING_SEVERITIES="${NPM_VULN_BLOCK:-high critical}"
 

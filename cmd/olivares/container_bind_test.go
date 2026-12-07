@@ -44,7 +44,7 @@ func containerDockerfiles(t *testing.T, community ...string) []string {
 // Container entrypoints must leave listener policy to serve's shared defaults.
 // The artifact qualification probes both address families on the running image.
 func TestContainerUsesDefaultListeners(t *testing.T) {
-	for _, name := range containerDockerfiles(t, "Dockerfile", "Dockerfile.release") {
+	for _, name := range containerDockerfiles(t, "Dockerfile", "packaging/container/Dockerfile.release") {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", name))
 			if err != nil {

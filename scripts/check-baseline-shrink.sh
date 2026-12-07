@@ -43,9 +43,8 @@ BASE="$(git merge-base "$TRUNK" HEAD 2>/dev/null || true)"
 
 # The WATCHED baselines are lists of paths, one per line. Listed on purpose: a new file
 # is added here deliberately, and a broad `find` would drag in YAML allowlists whose format is not this one.
-BASELINES="${OLIVARES_BASELINES:-docs/translation-drift-baseline.txt web/format-ratchet-baseline.txt docs/phone-home-claims-baseline.txt docs/sigpipe-booleans-baseline.txt docs/list-truncation-baseline.txt}"
-# export-closure: absent-by-design docs/phone-home-claims-baseline.txt — a default watched baseline; the loop below skips one the tree does not carry, and the export withholds it
-# export-closure: absent-by-design docs/sigpipe-booleans-baseline.txt — the same: skipped by the loop where absent, withheld by the export
+BASELINES="${OLIVARES_BASELINES:-web/format-ratchet-baseline.txt docs/sigpipe-booleans-baseline.txt docs/list-truncation-baseline.txt}"
+# export-closure: absent-by-design docs/sigpipe-booleans-baseline.txt — a default watched baseline; the loop below skips one the tree does not carry, and the export withholds it
 # export-closure: absent-by-design docs/list-truncation-baseline.txt — the same: skipped by the loop where absent, withheld by the export
 # export-closure: hub-only web/dto-census-baseline.txt — the console DTO census and its baseline name paid routes and types, so the export withholds both
 if [ -f web/dto-census-baseline.txt ] && [ -z "${OLIVARES_BASELINES:-}" ]; then BASELINES="$BASELINES web/dto-census-baseline.txt"; fi

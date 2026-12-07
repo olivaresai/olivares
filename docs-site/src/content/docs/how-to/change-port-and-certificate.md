@@ -12,9 +12,11 @@ By default the server listens on **port 8443** and serves a certificate from
 page. You can change either one alone: a new port keeps the certificate, and a
 new certificate keeps the port.
 
-Both changes need system administration and, when your organization asks for
-it, the extra check for administrative actions (Settings › Sign-in). Every
-change is recorded in the audit log.
+Both changes need system administration and require **Settings › Sign-in › Extra
+check for administrative actions** to be set to an authenticator code or a
+passkey first; without it the server refuses the change. Sign in with
+`olivares login` before running the CLI commands below. Every change is recorded
+in the audit log.
 
 ## Change the port
 
@@ -135,8 +137,8 @@ of the command. `--directory` names the `https` address of another ACME
 authority; without it the server uses Let's Encrypt. Without `--token-file`
 the token stored before is kept.
 
-- Saving needs system administration and, when your organization asks for it,
-  the extra check for administrative actions. The token goes to the sealed
+- Saving needs system administration and the extra check for administrative
+  actions (Settings › Sign-in). The token goes to the sealed
   secret store and is never answered, logged or audited.
 - Saving obtains a certificate at once. The server serves the new one only
   after the authority has issued it and the server has checked it. `olivares certificate acme show` says how the last attempt went.

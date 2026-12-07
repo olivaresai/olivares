@@ -41,14 +41,7 @@ ci = (root / "scripts/installer-matrix-ci.sh").read_text(encoding="utf-8")
 lib = (root / "scripts/installer-matrix-lib.sh").read_text(encoding="utf-8")
 test = (root / "scripts/test-installer-matrix.sh").read_text(encoding="utf-8")
 taskfile = (root / "Taskfile.yml").read_text(encoding="utf-8")
-mainline = (root / ".github/workflows/mainline-ci.yml").read_text(encoding="utf-8")
-# INSTALL.md shows only the install methods the release install gate qualifies (the installer is not
-# yet one of them); every method is kept word for word in the install record (docs/install-record),
-# which the Community export withholds, so the installer's entry is read where the tree carries it.
-# export-closure: absent-by-design docs/install-record/install/005-installer.md — read only where docs/install-record is present; the export withholds the record
 pages = ["docs/RELEASE-INSTALLER.md", "docs-site/src/content/docs/how-to/install-from-packages.md"]
-if (root / "docs/install-record").is_dir():
-    pages.append("docs/install-record/install/005-installer.md")
 docs = "\n".join((root / p).read_text(encoding="utf-8") for p in pages)
 
 for token in ("workflow_dispatch:", "pull_request:", "permissions:\n  contents: read"):
@@ -64,6 +57,19 @@ assert "--security-opt systempaths=unconfined" in family_run
 # profile, which refuses those writes, and its first step proves a write to core_pattern is refused.
 assert 'apparmor=(--security-opt apparmor=olivares-sessions)' in ci
 assert "if (printf '%s\\n' \"$core_pattern\" >/proc/sys/kernel/core_pattern) 2>/dev/null; then" in ci
+# Docker refuses a profile the host has not loaded, and a GitHub-hosted runner has not loaded this one (every
+# Linux leg of the public repository failed there): one step loads it on such a runner, right before the leg,
+# and nowhere else. Our runners carry it; the installer under test never gets sudo.
+load_step = (
+    "      - name: load the session AppArmor profile on a GitHub-hosted runner\n"
+    "        if: runner.environment == 'github-hosted'\n"
+    "        timeout-minutes: 2\n"
+    "        run: |\n"
+    "          sudo apparmor_parser --replace deploy/apparmor/olivares-sessions.conf\n"
+    "      - name: qualify installer payload — ${{ matrix.family }}\n"
+)
+assert workflow.count(load_step) == 1
+assert workflow.count("sudo apparmor_parser") == 1
 assert ci.index("/proc/sys/kernel/core_pattern") > ci.index('if [[ "$inside" -eq 1 ]]; then')
 assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.ref }}") == 2
 assert workflow.count("- name: package this PR head's installer archive") == 2
@@ -82,20 +88,19 @@ publication_job = release.split('  qualify-published-installer:\n', 1)[1]
 assert '      actions: write' in publication_job
 assert 'gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY"' in publication_job
 assert '--ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"' in publication_job
-# The Linux leg: the repository guard, on a pull request only the ci:ready label,
-# never a pull request in the private repository, and a dispatch there without the preprod variable.
+# The Linux leg: the repository guard, never a pull request in the private repository,
+# and a dispatch there without the preprod variable; public contributor PRs need no label.
 guard = ("if: (!github.event.repository.private || github.event_name != 'pull_request')"
          " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod'"
-         " || (github.event.repository.private && github.event_name == 'workflow_dispatch'))"
-         " && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')")
+         " || (github.event.repository.private && github.event_name == 'workflow_dispatch'))")
 assert workflow.count(guard) == 1
 assert workflow.split("linux-installer:")[1].split("runs-on:")[0].count(guard) == 1
 # THE GUARDS ARE EVALUATED, NOT ONLY PINNED: the job conditions are read from the workflow and
 # run over every event the workflow starts on, so a rewrite that reads the same cannot behave
 # differently. In the private repository a pull request never runs a job (the five-userland matrix
-# takes 75 minutes a leg and a ci:ready batch would start it), a dispatch runs the Linux legs
-# without the preprod variable, and `release: published` keeps needing it; the public repository
-# and a public fork behave as they did, and the macOS leg is never private.
+# takes 75 minutes a leg), a dispatch runs the Linux legs without the preprod variable, and
+# `release: published` keeps needing it; public pull requests run without a label gate,
+# and the macOS leg is never private.
 def guard_of(job, next_key):
     body = workflow.split(job + ":\n", 1)[1].split(next_key, 1)[0]
     found = re.findall(r"^    if: (.*)$", body, re.M)
@@ -115,16 +120,16 @@ linux_if = guard_of("linux-installer", "runs-on:")
 macos_if = guard_of("macos-installer", "runs-on:")
 PUB, DEV, FORK = "olivaresai/olivares", "example/private-repository", "someone/olivares-fork"
 for repo, private, profile, event, label, want in (
-    (PUB, False, "", "pull_request", "ci:ready", True),
-    (PUB, False, "", "pull_request", "bug", False),
+    (PUB, False, "", "pull_request", "", True),
+    (PUB, False, "", "pull_request", "bug", True),
     (PUB, False, "", "workflow_dispatch", "", True),
     (PUB, False, "", "release", "", True),
     (FORK, False, "", "workflow_dispatch", "", False),
-    (FORK, False, "", "pull_request", "ci:ready", False),
-    (FORK, False, "preprod", "pull_request", "ci:ready", True),
+    (FORK, False, "", "pull_request", "", False),
+    (FORK, False, "preprod", "pull_request", "", True),
     (FORK, False, "preprod", "workflow_dispatch", "", True),
-    (DEV, True, "", "pull_request", "ci:ready", False),
-    (DEV, True, "preprod", "pull_request", "ci:ready", False),
+    (DEV, True, "", "pull_request", "", False),
+    (DEV, True, "preprod", "pull_request", "", False),
     (DEV, True, "", "workflow_dispatch", "", True),
     (DEV, True, "preprod", "workflow_dispatch", "", True),
     (DEV, True, "", "release", "", False),
@@ -202,14 +207,15 @@ for family, image in (
 # unconfigured repository keeps the hosted default on every event. Pinning the whole
 # expression is what makes those properties testable from source without a
 # dispatch; a looser substring would pass on a selector that dropped the event scope.
-linux_runner = ("runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner')"
-                " || (github.repository != 'olivaresai/olivares' && github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}")
+linux_runner = ("runs-on: ${{ (github.repository == 'olivaresai/olivares'"
+                " || (!github.event.repository.private && github.event_name != 'workflow_dispatch'))"
+                " && 'ubuntu-latest' || vars.CI_RUNNER }}")
 assert linux_runner in workflow
 # macOS stays NATIVE: a Linux runner cannot qualify a macOS installer, so the public repository
 # keeps the hosted label and a private repository skips the job (its `if`, asserted above) and
 # says so in the Linux leg's job summary. The hosted label is only the public branch of the
 # private split, and the only pool the job could read is that private branch.
-macos_runner = "runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'macos-14' }}"
+macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER }}"
 assert workflow.count("macos-installer:") == 1
 assert macos_runner in workflow.split("macos-installer:")[1]
 assert workflow.count("macOS leg skipped while the repository is private") == 1
@@ -240,13 +246,17 @@ assert "CI-ONLY:" in test
 
 for target in ("lint:installer-matrix", "lint:installer-matrix:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in mainline
 assert docs.count("Installer qualification") == len(pages)
 assert "does not certify native package-manager installation" in docs
 PY
 
-if grep -nE '(^|[;&|])[[:space:]]*sudo[[:space:]]+' \
-	"$root/scripts/installer-matrix-ci.sh" "$root/.github/workflows/installer-matrix.yml" >/dev/null; then
+# The installer under test never gets sudo. The one root command is the runner's own setup on a
+# GitHub-hosted runner: loading the session AppArmor profile the family container runs under, in its
+# own step, before the leg (the Python contract above pins that step); no other line may run sudo.
+apparmor_load='          sudo apparmor_parser --replace deploy/apparmor/olivares-sessions.conf'
+if grep -nE '(^|[;&|]|run:)[[:space:]]*sudo[[:space:]]+' "$root/scripts/installer-matrix-ci.sh" >/dev/null ||
+	grep -vxF -- "$apparmor_load" "$root/.github/workflows/installer-matrix.yml" |
+	grep -nE '(^|[;&|]|run:)[[:space:]]*sudo[[:space:]]+' >/dev/null; then
 	fail "matrix contains an executable implicit-sudo path"
 fi
 

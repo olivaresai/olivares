@@ -140,7 +140,7 @@ généraux de démarrage sont omis.
 ### Enregistrer la source locale
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -166,7 +166,7 @@ active. Avec PostgreSQL, la commande peut s'exécuter en parallèle du moteur. `
 Pour les chemins non standard, ajoutez des valeurs de configuration explicites :
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -182,7 +182,7 @@ olivares sources set \
 La mesure reproductible effectuée sur l'hôte des captures le 30 août 2026 a donné ce résultat :
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

@@ -176,7 +176,7 @@ systemd 单元与 Compose 配置均允许所需的挂载命名空间与 `mount` 
 
 ## NFS 或 SMB 共享上的会话文件夹
 
-会话文件夹是引擎主机上的一条路径，因此网络共享一旦被主机挂载，就成为一个文件夹。`olivares netfolder add` 使用 systemd 自身的挂载单元完成挂载，并将挂载点登记为一个文件夹；挂载仍由 systemd 负责，而这些单元是可以阅读和编辑的普通文件。请在引擎主机上以 root 身份运行：
+会话文件夹是引擎主机上的一条路径，因此网络共享一旦被主机挂载，就成为一个文件夹。`olivares netfolder add` 使用 systemd 自身的挂载单元完成挂载，并将挂载点登记为一个文件夹；挂载仍由 systemd 负责，而这些单元是可以阅读和编辑的普通文件。网络文件夹管理（`olivares netfolder`）需要 **Olivares AI Engineer**（在 Olivares AI Community 上以退出码 `9` 退出）。请在引擎主机上以 root 身份运行：
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin

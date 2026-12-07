@@ -174,12 +174,17 @@ the ledger silently forgets.
 ### Get the record out of the box
 
 For an external, immutable copy, the thing an enterprise auditor asks for that native
-telemetry does not provide, the ledger is exposed as an **authenticated pull export**:
+telemetry does not provide, Olivares AI Business exposes the ledger as an
+**authenticated pull export** (Olivares AI Community returns HTTP 501
+`audit_export_unavailable`). On Olivares AI Community, check your own signed ledger
+locally with `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`.
+With Olivares AI Business, pass the server's CA certificate (`--cacert`) when using
+the server's own TLS certificate and ensure the output directory exists:
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

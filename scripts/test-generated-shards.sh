@@ -409,7 +409,7 @@ models["patterns"] = [module + "/models"]
 spec["groups"] = [models]
 (scripts / "race-groups.json").write_text(json.dumps(spec))
 
-env = {**os.environ, "OLIVARES_PR_SUITE_SHARDS": str(root / "ci/pr-suite-shards.txt"),
+env = {**os.environ, "OLIVARES_PR_SUITE_SHARDS": str(root / ".github/ci/pr-suite-shards.txt"),
        "OLIVARES_RACE_DRYRUN": "1"}
 expressions = []
 for shard in models["shards"]:

@@ -8,7 +8,7 @@
 race-full splits the root package of cmd/olivares across `root_shards` (scripts/race-groups.json): a test the
 measurement holds is packed by its seconds, any other by a hash of its name (scripts/lib/test_name_shard.py).
 
-    race-root-seconds.py measure [--source TEXT]... FILE...  > ci/race-root-seconds.tsv
+    race-root-seconds.py measure [--source TEXT]... FILE...  > .github/ci/race-root-seconds.tsv
     race-root-seconds.py shards MINUTES
 
 `measure` reads `go test -json` output (race-full's race-root-*.jsonl artifacts; other lines are skipped) and prints

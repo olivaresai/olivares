@@ -129,7 +129,7 @@ if not missing_rows and not extra_rows and bad_figure is None:
     print(
         f"check-connector-inventory: OK — {len(rows)} row(s) cover the {len(dirs)} connector(s) "
         f"with Go ({len(no_go)} without Go, intentionally exempt: {', '.join(sorted(no_go)) or 'none'}). "
-        f"The derivable Summary metrics are compared by scripts/check-public-counts.sh; the no-op Gather, scaffold, Git-host and unclassified rows are not checked."
+        f"The no-op Gather, scaffold, Git-host and unclassified rows are not checked."
     )
     sys.exit(0)
 

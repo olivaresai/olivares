@@ -16,16 +16,50 @@ description: >-
 
 ## 1. インストールする
 
-ネットワーク内の Linux または macOS マシンで、インストーラーをダウンロードし、内容を
-読んでから実行します。
+Linux サーバーでは、署名付きパッケージリポジトリ（`https://packages.olivares.ai`、
+OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）から
+インストールします。
+
+**AlmaLinux、RHEL、Rocky Linux、Fedora（dnf）:**
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian、Ubuntu（apt）:**
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+パッケージインストールでは、サーバーのターミナルで root としてワンタイムのセットアップトークンを
+発行します: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
+（[パッケージからインストールする](/ja/how-to/install-from-packages/)を参照）。パッケージによってサーバーはすでに起動しています（`systemctl status olivares`）。このサーバーの名前またはアドレスを使って手順 2 に進んでください。
+
+root 権限なし（または macOS）で 1 つのターミナルから試す場合は、インストーラーをダウンロードし、
+内容を読んでから実行します。Alpine では、先に root で `apk add curl` を実行します。
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-サーバーを起動し、そのまま動かしておきます。次の手順のコマンドは、2 つ目のターミナルで
+インストーラーは `olivares` を `~/.local/bin` に配置します（書き込み権限がある場合は
+`/usr/local/bin`）。`~/.local/bin` が `PATH` に含まれていない環境（Debian など）では、
+2 つ目のターミナルでも `export` 行を実行してください。Ubuntu 24.04 以降ではインストーラーは
+何もインストールせず理由を表示します。上の apt コマンドを使用してください。
+
+インストーラーの実行後、サーバーを起動してそのまま動かしておきます。次の手順のコマンドは、2 つ目のターミナルで
 実行します。
 
 ```bash
@@ -55,7 +89,7 @@ Mac では、サーバーを Docker Desktop で実行してください。
 ## 2. 別のマシンからコンソールを開く
 
 同じネットワークの 2 台目のマシンで、ブラウザーから `https://<host>:8443` を開きます。
-`<host>` は、`olivares quickstart` が `Console (LAN)` として表示した名前またはアドレスです。
+`<host>` は、`olivares quickstart` が `Console (LAN)` として表示した名前またはアドレス、あるいはパッケージインストール後はこのサーバーの名前またはアドレスです。
 
 サーバーが自分で証明書を作ったため、ブラウザーは証明書について警告します。一度だけ
 信頼するには、サーバー自身の認証局をダウンロードし、ブラウザーまたはシステムに追加します。

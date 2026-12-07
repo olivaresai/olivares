@@ -32,6 +32,9 @@ Olivares AI 从 GitHub 上官方仓库 `openai/codex` 的发布版本获取 Code
 
 ## 2. 托管配置
 
+策略文件管理（`olivares codex managed-config`）需要 **Olivares AI Engineer**
+（在 Olivares AI Community 上以退出码 `9` 退出）：
+
 ```sh
 olivares codex managed-config --policy policy.json \
   --requirements-out /etc/codex/requirements.toml \

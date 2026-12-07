@@ -353,7 +353,7 @@ homebrew_casks:
 dockers:
   - id: olivares-image
     ids: [olivares] # base image carries the base binary, never the FIPS one.
-    dockerfile: Dockerfile.release
+    dockerfile: packaging/container/Dockerfile.release
     # The Dockerfile COPYs the licence texts, so they must be IN the build context;
     # goreleaser's context is a temp dir holding the binary and nothing else.
     extra_files:
@@ -392,7 +392,7 @@ dockers:
   # multi-arch manifest below. fips/stig stay amd64-only (x86 gov/compliance estates).
   - id: olivares-image-arm64
     ids: [olivares-ports]
-    dockerfile: Dockerfile.release
+    dockerfile: packaging/container/Dockerfile.release
     # The Dockerfile COPYs the licence texts, so they must be IN the build context;
     # goreleaser's context is a temp dir holding the binary and nothing else.
     extra_files:

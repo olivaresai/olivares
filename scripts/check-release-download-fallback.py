@@ -26,7 +26,6 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 # The files that ship: the exporter's own manifest in the development tree; the public tree has no
 # exporter and every tracked file there ships.
-# export-closure: hub-only scripts/export-public.sh — run only inside the presence test below
 SHIPPED = """
 if [ -f scripts/export-public.sh ]; then
   bash scripts/export-public.sh --manifest
@@ -42,8 +41,6 @@ GUARDS = ("api.github.com/repos/", "application/octet-stream")
 ALLOW = {
     ".github/actions/olivares-policy-gate/scripts/run-gate.sh":
         "customer-run action (conftest, kyverno); no workflow of ours runs it",
-    "scripts/check-emitted-urls.sh":
-        "catalog of public URLs that it probes and grades by status; a fallback would hide the status",
     "scripts/check-release-installer.sh": "regex over installer text; fetches nothing",
     "scripts/check-release-version.sh": "version rules over text; fetches nothing",
     "scripts/install-bootstrap.sh": "end-user installer: a published contract, not a CI path",

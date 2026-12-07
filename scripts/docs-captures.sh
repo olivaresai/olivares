@@ -968,7 +968,6 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
   . "$ROOT/scripts/lib/capture-refs.sh"
   # Verify the whole staged set before replacing the first published image.
   complete=0
-  # export-closure: fixture web/playwright-report/docs/manifest.json — the capture run above writes it; run output, tracked in no tree
   check_referenced_takes "$ROOT" "$SRC" "$SRC/manifest.json" staged || complete=1
   check_publications "$ROOT" "$SRC" staged || complete=1
   [ "$complete" = 0 ] || exit 1
@@ -999,7 +998,6 @@ if [ "${PUBLICAR:-0}" = "1" ]; then
   echo "==> PUBLISHED $n artifact(s) in docs-site/public/console/ (including the manifest)"
   [ "$withheld" -gt 0 ] && echo "==> WITHHELD $withheld capture(s) because their declared state is not representative: $withheld_ids" >&2
   [ "$unreferenced" -gt 0 ] && echo "==> NOT PUBLISHED $unreferenced capture(s) that no docs page, README or launch post names; they stay in $SRC and in the manifest" >&2
-  echo "==> Check the limit on the SAME commit:  task lint:screenshot-coverage"
 
   # The README and docs-home images: each pair the run wrote under publish/ goes to the repository path that
   # scripts/docs-captures-publications.txt names. Both themes passed the staged check above.

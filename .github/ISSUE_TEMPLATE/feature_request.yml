@@ -10,8 +10,8 @@ body:
 
         For anything **non-trivial**, please open this for discussion **before**
         writing code, so the approach can be agreed early — see
-        [`CONTRIBUTING.md`](https://github.com/olivaresai/olivares/blob/main/CONTRIBUTING.md)
-        and [`GOVERNANCE.md`](https://github.com/olivaresai/olivares/blob/main/GOVERNANCE.md).
+        [`CONTRIBUTING.md`](https://github.com/olivaresai/olivares/blob/main/.github/CONTRIBUTING.md)
+        and [`GOVERNANCE.md`](https://github.com/olivaresai/olivares/blob/main/.github/GOVERNANCE.md).
 
         This is **not** the place for security reports — see
         [`SECURITY.md`](https://github.com/olivaresai/olivares/blob/main/SECURITY.md).

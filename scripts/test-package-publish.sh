@@ -54,7 +54,30 @@ get)
     echo 'simulated R2 transport failure' >&2
     exit 8
   fi
-  [[ -f "$target" ]] || { echo 'The specified key does not exist. [code: 10007]' >&2; exit 1; }
+  # wrangler 4.128.0's own stderr, measured against an R2 API double: every failure exits 1 and
+  # names the object path; only a 404 prints the missing-key line, and in color.
+  if [[ -n "${FAKE_GET_FAULT_KEY:-}" && "$ref" == "$FAKE_GET_FAULT_KEY" ]]; then
+    resource="/accounts/$CLOUDFLARE_ACCOUNT_ID/r2/buckets/${ref%%/*}/objects/${ref#*/}"
+    case "$FAKE_GET_FAULT" in
+    forbidden)
+      printf '\033[31m✘ \033[41;31m[\033[41;97mERROR\033[41;31m]\033[0m \033[1mFailed to fetch %s - 403: Forbidden;\033[0m\n\n' "$resource" >&2
+      printf '  {"success": false, "errors": [{"code": 10000, "message": "Authentication error"}]}\n' >&2
+      exit 1 ;;
+    bad-gateway)
+      printf '\033[31m✘ \033[41;31m[\033[41;97mERROR\033[41;31m]\033[0m \033[1mFailed to fetch %s - 502: Bad Gateway;\033[0m\n\n' "$resource" >&2
+      printf '  {"success": false, "errors": [{"code": 10007, "message": "route not found: the specified key does not exist"}]}\n' >&2
+      exit 1 ;;
+    other-exit)
+      printf '\033[31m✘ \033[41;31m[\033[41;97mERROR\033[41;31m]\033[0m \033[1mThe specified key does not exist.\033[0m\n' >&2
+      exit 8 ;;
+    *) exit 9 ;;
+    esac
+  fi
+  if [[ ! -f "$target" ]]; then
+    printf '\033[31m✘ \033[41;31m[\033[41;97mERROR\033[41;31m]\033[0m \033[1mThe specified key does not exist.\033[0m\n\n\n' >&2
+    printf '🪵  Logs were written to "%s"\n' "$FAKE_STORE/../wrangler-debug.log" >&2
+    exit 1
+  fi
   cp "$target" "$file"
   ;;
 delete)
@@ -84,7 +107,8 @@ for rel in \
 	security/apk/x86_64/APKINDEX.tar.gz security/apk/aarch64/APKINDEX.tar.gz \
 	security/repository-manifest.json security/repository-manifest.json.asc \
 	stable/apt/dists/stable/main/binary-amd64/Packages.gz \
-	stable/apt/pool/main/o/olivares/olivares.deb; do
+	stable/apt/pool/main/o/olivares/olivares.deb \
+	stable/apt/pool/main/o/olivares/olivares_1.0.10007_amd64.deb; do
 	make_file "$rel"
 done
 # The two files a host adds the repository with come from the assembler, with the tree's one key.
@@ -225,6 +249,32 @@ unexpected="$(find "$scratch/store/olivares-packages" -type f \
 	! -path "$scratch/store/olivares-packages/staging/*" ! -path "$previous" -print -quit)"
 [[ -z "$unexpected" ]]
 ok 'mutant ambiguous canonical read also rolls prior writes back and returns could-not-look'
+
+# A failed read that is not wrangler's missing-key answer is never "absent", even when the key
+# holds 10007 or the error's body says "not found" / "does not exist": an absent reading would
+# overwrite this published package, and a rollback would delete it.
+published="$scratch/store/olivares-packages/stable/apt/pool/main/o/olivares/olivares_1.0.10007_amd64.deb"
+mkdir -p "$(dirname "$published")"
+printf '%s\n' 'published package bytes' >"$published"
+export FAKE_GET_FAULT_KEY=olivares-packages/stable/apt/pool/main/o/olivares/olivares_1.0.10007_amd64.deb
+for FAKE_GET_FAULT in forbidden bad-gateway other-exit; do
+	export FAKE_GET_FAULT
+	puts_before="$(grep -c "^put"$'\t'"$FAKE_GET_FAULT_KEY\$" "$scratch/wrangler.log" || true)"
+	set +e
+	run_publish --mode promote --apply --evidence-dir "$scratch/evidence" >"$scratch/out" 2>&1
+	rc=$?
+	set -e
+	[[ "$rc" -eq 2 ]] || { printf 'fault %s: rc=%d, want 2\n' "$FAKE_GET_FAULT" "$rc" >&2; sed 's/^/  /' "$scratch/out" >&2; exit 1; }
+	grep -F 'COULD NOT LOOK — cannot distinguish absent canonical object from a failed read' "$scratch/out" |
+		grep -F 'olivares_1.0.10007_amd64.deb' >/dev/null
+	grep -Fx 'published package bytes' "$published" >/dev/null
+	puts_after="$(grep -c "^put"$'\t'"$FAKE_GET_FAULT_KEY\$" "$scratch/wrangler.log" || true)"
+	[[ "$puts_before" -eq "$puts_after" ]]
+	grep -Fx 'previous canonical package' "$previous" >/dev/null
+done
+unset FAKE_GET_FAULT_KEY FAKE_GET_FAULT
+ok 'a failed read naming a 10007 key, a 502 whose body says not found, or another exit is could-not-look and overwrites nothing'
+rm -f -- "$published"
 
 immutable="$scratch/store/olivares-packages/stable/apt/pool/main/o/olivares/olivares.deb"
 mkdir -p "$(dirname "$immutable")"

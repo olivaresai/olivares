@@ -76,14 +76,14 @@ des sessions ; activer OTLP dans cette version ne remplace pas cette installatio
 Depuis la CLI, stockez l'identifiant hors de l'historique du shell et référencez-le par son nom :
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -132,7 +132,8 @@ le contrôle distant et MCP, tout en limitant les écritures au workspace :
 }
 ```
 
-Validez la politique avant distribution, puis générez les deux artefacts avec la même commande :
+Validez la politique avant distribution, puis générez les deux artefacts avec la même commande
+(`olivares codex managed-config` requiert **Olivares AI Engineer** et renvoie le code `9` sur Olivares AI Community) :
 
 ```sh
 olivares codex managed-config \
@@ -207,7 +208,7 @@ afin de ne conserver que les réponses aux commandes.
 ### Enregistrement hors ligne reproductible
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -235,7 +236,7 @@ modifications à chaud de SQLite.
 La mesure reproductible effectuée sur l'hôte des captures le 30 août 2026 a donné ce résultat :
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

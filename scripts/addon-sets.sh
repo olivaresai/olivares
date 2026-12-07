@@ -33,7 +33,7 @@
 # Output (stdout), one line per module, stable order:  <set-code>\t<module-slug>
 set -eu
 
-CANON="${1:-design/PRICING-CANON.md}"
+CANON="${1:-commercial/canon/PRICING-CANON.md}"
 
 if [ ! -r "$CANON" ]; then
   echo "addon-sets: cannot read ${CANON} — refusing to report sets I could not derive" >&2

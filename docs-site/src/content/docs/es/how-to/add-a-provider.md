@@ -63,8 +63,8 @@ pierdes, rótala: no hay ninguna lectura que la recupere.
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 
 # O desde una variable de entorno de tu propio shell:
-ANTHROPIC_KEY=sk-ant-... olivares provider add \
-  --kind openai --name "Codex" --key-env ANTHROPIC_KEY
+OPENAI_KEY=sk-... olivares provider add \
+  --kind openai --name "Codex" --key-env OPENAI_KEY
 ```
 
 ## 2. Prueba la conexión

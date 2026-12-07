@@ -6,7 +6,7 @@
 # Install a service definition around an already verified Olivares binary. This
 # script never invokes sudo and never starts a daemon unless --start was explicit.
 set -eu
-tmp= old_tmp=   # cleared before the trap: an exit before the assignment removes nothing of the caller's
+tmp='' old_tmp='' # cleared before the trap: an exit before the assignment removes nothing of the caller's
 trap 'rm -rf -- "${tmp:-}" "${old_tmp:-}"' EXIT   # every exit, success or not
 
 say() { printf '%s\n' "$*"; }
@@ -440,7 +440,10 @@ render() {
     wrapper="$data_dir/launchd-run.sh"
     program="$wrapper"
   fi
-  tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-render.XXXXXX")"
+  # Stage beside $output so mv stays on one filesystem and inherits the target
+  # directory's default SELinux label (moving a file from /tmp keeps user_tmp_t,
+  # which systemd on SELinux-enforcing EL10 refuses to open).
+  tmp="$(mktemp "$(dirname -- "$output")/.olivares-service-render.XXXXXX")"
   data_value="$data_dir"
   [ "$init" = launchd ] || data_value="$(quote_unit "$data_dir")"
   # These two substitutions apply only to the retained 26.10 template used to
@@ -457,7 +460,12 @@ render() {
   render_content "$input" "$tmp"
   if grep -Eq '@[A-Z_]+@' "$tmp"; then rm -f "$tmp"; err "unresolved service template marker"; fi
   if [ -e "$output" ]; then
-    if same_bytes "$tmp" "$output"; then rm -f "$tmp"; chmod "$mode_bits" "$output"; return 0; fi
+    if same_bytes "$tmp" "$output"; then
+      rm -f "$tmp"
+      chmod "$mode_bits" "$output"
+      if [ -z "$root_prefix" ] && have restorecon; then restorecon "$output" >/dev/null 2>&1 || true; fi
+      return 0
+    fi
     legacy_match=""
     if [ "$init" = systemd ] && [ ! -L "$output" ]; then
       # Frozen copies of the units earlier releases rendered, newest first.
@@ -478,6 +486,7 @@ render() {
   fi
   chmod "$mode_bits" "$tmp"
   mv "$tmp" "$output"
+  if [ -z "$root_prefix" ] && have restorecon; then restorecon "$output" >/dev/null 2>&1 || true; fi
 }
 
 render_launchd_wrapper() {
@@ -927,11 +936,34 @@ user_linger() {
   diag "  keep its user manager running with: sudo loginctl enable-linger $account"
 }
 
+# system_linger gives the system service account this adapter created a lingering
+# user manager, matching the native packages: without it each session starts without
+# its systemd memory and task ceilings and `olivares doctor` fails session-ceilings.
+# A pre-existing operator account (account_user_created=0) is left unchanged.
+system_linger() {
+  [ "$account_user_created" -eq 1 ] || return 0
+  have loginctl || return 0
+  if [ "$(loginctl show-user "$account_name" --property=Linger --value 2>/dev/null)" != yes ]; then
+    loginctl enable-linger "$account_name" >/dev/null 2>&1 || true
+    if [ "$(loginctl show-user "$account_name" --property=Linger --value 2>/dev/null)" != yes ]; then
+      diag "warning: $account_name has no lingering user manager, so sessions start without memory and task ceilings;"
+      diag "  enable it with: sudo loginctl enable-linger $account_name && sudo systemctl restart olivares"
+      return 0
+    fi
+    say "the user manager of $account_name now starts at boot (loginctl enable-linger)"
+  fi
+  linger_wait=0
+  while [ "$linger_wait" -lt 10 ] && [ ! -S "/run/user/$account_uid/bus" ]; do
+    sleep 1
+    linger_wait=$((linger_wait + 1))
+  done
+}
+
 if [ "$start" -eq 1 ]; then
   # This validation is deliberately adjacent to and before every init mutation.
   validate_config_names
   case "$init:$mode" in
-    systemd:system) systemctl daemon-reload; systemctl enable --now olivares ;;
+    systemd:system) system_linger; systemctl daemon-reload; systemctl enable --now olivares ;;
     systemd:user) systemctl --user daemon-reload; systemctl --user enable --now olivares; user_linger ;;
     openrc:system) rc-update add olivares default; rc-service olivares start ;;
     launchd:system) launchctl bootstrap system "$unit" ;;

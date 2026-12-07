@@ -65,7 +65,7 @@ dnf_template = read("packaging/repositories/dnf-repo.template")
 s3_driver = read("scripts/test-rpm-repository.sh")
 fedora_44 = "registry.fedoraproject.org/fedora@sha256:539cadb5d8a43564d8abefd6eafdfcbcd4809070efbb900ec248229903db5911"
 taskfile = read("Taskfile.yml")
-mainline = read(".github/workflows/mainline-ci.yml")
+pr_check = read(".github/workflows/pr-check.yml")
 
 descriptor = json.loads(read("packaging/repositories/production-key-descriptor.json"))
 assert descriptor == {
@@ -127,10 +127,10 @@ for token in (
     '--work "${RUNNER_TEMP}/rpm-publish-work"',
     'work="${RUNNER_TEMP}/rpm-publish-work"',
     '--out "$output" --rpm-tree "$rpm_tree"',
-    '--apk-key "$KEY_DIR/${{ steps.key.outputs.apk_public_key_name }}" --rpm-s3',
+    '--apk-key "$KEY_DIR/$APK_PUBLIC_KEY_NAME" --rpm-s3',
     '--baseurl "$PACKAGE_ORIGIN/staging/$STAGING_ID/stable/rpm/\\$basearch"',
     '--baseurl "$PACKAGE_ORIGIN/stable/rpm/\\$basearch"',
-    '--gpgkey "${{ steps.key.outputs.key_dir }}/olivares-packages.asc"',
+    '--gpgkey "$KEY_DIR/olivares-packages.asc"',
     '--evidence-file "${RUNNER_TEMP}/package-evidence/rpm.ok" --staging-id "$STAGING_ID"',
 ):
     assert token in workflow, token
@@ -167,11 +167,14 @@ for token in (
     "OLIVARES_PACMAN_EXPECTED_FINGERPRINT", "is not the expected key", '-path "$tree/pacman/*"',
 
     "for rel in \"${content_files[@]}\"", "for rel in \"${root_files[@]}\"",
-    "rolling canonical objects back", "10007|does not exist|not found",
+    "rolling canonical objects back", "wrangler_says_absent", "'✘ [ERROR] The specified key does not exist.'",
     "put_and_verify", "is_immutable_key", "refusing overwrite",
     "cache_for_key", "private, no-store", ".inventory.sha256",
 ):
     assert token in publisher, token
+# A wrong "absent" skips the immutability check and lets a rollback delete a live object: only
+# wrangler's exact missing-key answer counts, never a substring of an error that echoes the key.
+assert "grep -Eiq '10007" not in publisher, "loose absent-object match"
 assert publisher.index('for rel in "${content_files[@]}"') < publisher.index('for rel in "${root_files[@]}"')
 # The two files a host adds the repository with: one canonical origin in the assembler, and the
 # publisher refuses a tree whose files differ from what the assembler writes before any R2 access.
@@ -237,7 +240,7 @@ for token in ("require_s3_rpm", "unsigned rpm render, not S3's signed tree", "ol
 
 for target in ("lint:package-publish", "lint:package-publish:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in mainline
+    assert f"run: task {target}" in pr_check
 
 # INSTALL.md shows only the install methods the release install gate qualifies (`supported-systems.py table
 # --check` refuses the package repositories' marker anywhere on it); every other method is kept word for word in

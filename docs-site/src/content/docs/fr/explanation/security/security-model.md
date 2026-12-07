@@ -194,21 +194,22 @@ sur le répertoire de données.
 
 ## La licence est purement attestation — le cœur ouvert n'est jamais conditionné
 
-La licence commerciale est vérifiée **hors ligne** avec une signature Ed25519, et dans le
-**cœur ouvert (AGPL)** c'est une **attestation, non un verrou de fonctionnalité** : rien
-dans le produit ouvert ne se désactive jamais sur une vérification de licence. Les modules
-commerciaux sont licenciés pour un terme payé — un droit qui prend fin avec le terme —
-mais toute conséquence en est une décision locale et hors ligne de la build commerciale ;
-il n'y a pas de kill switch distant, et vérifier la licence ne nous contacte jamais.
-Télécharger ce que vous avez payé, si : l'abonnement est le justificatif d'accès avec lequel
-les modules commerciaux, leurs mises à jour et leurs correctifs sont récupérés — le modèle
-SUSE/Novell, décrit dans [auto-hébergement](/fr/how-to/self-hosting/).
-Cela importe particulièrement pour le cas
-air-gapped : le produit doit continuer
-à faire son travail de sécurité — observer, enregistrer, auditer — quel que soit l'état
-de la licence, car un contrôle de sécurité qui se dégrade silencieusement sur un problème
-de licence est lui-même une vulnérabilité. La révocation est gérée via l'expiration de
-l'abonnement, non en paralysant le moteur en cours d'exécution.
+Dans le **cœur ouvert (AGPL)**, Olivares AI Community n'a besoin d'aucune clé de licence, ne
+comporte aucun kill switch distant et traite tout fichier de licence installé comme une **attestation
+Ed25519 hors ligne, non comme un verrou de fonctionnalité** : rien dans le produit ouvert ne se
+désactive jamais sur une vérification de licence, et Olivares AI Community n'appelle jamais
+Olivares AI. Les modules commerciaux sont licenciés pour une période payée. Une licence Olivares AI
+Engineer ou Olivares AI Business achetée en ligne vérifie localement sa signature Ed25519, active le
+serveur en ligne auprès de `licenses.olivares.ai` (approuvé une fois dans le portail client) et
+renouvelle un bail de 72 heures toutes les 12 heures (si `licenses.olivares.ai` est injoignable, les
+capacités payantes continuent jusqu'à l'expiration du bail actuel de 72 heures ; lorsqu'un
+renouvellement est refusé pour ce serveur, les capacités payantes s'arrêtent à ce renouvellement
+tandis qu'Olivares AI Community et les données stockées restent disponibles). Lorsqu'un contrat
+Olivares AI Enterprise fournit un fichier de licence hors ligne, le serveur le vérifie localement sur
+la machine et n'effectue aucun appel au service de licences. Le téléchargement des builds, paquets et
+mises à jour commerciaux se connecte également à Olivares AI (voir [auto-hébergement](/fr/how-to/self-hosting/)).
+Même lorsqu'une licence commerciale ou un bail prend fin, Olivares AI Community continue de fonctionner
+et les données stockées restent lisibles.
 
 <a id="auto-hébergé--les-données-restent-à-lintérieur-du-périmètre-du-client"></a>
 
@@ -221,15 +222,15 @@ de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en provisionne un,
 fournisseur externe d'embeddings. Olivares AI s'exécute sur les propres
 hôtes du client ; le plan de données (les collecteurs) s'exécute **toujours** sur
 l'infrastructure du client ; et il n'y a **aucun retour de télémétrie** — rien n'est envoyé à
-Olivares AI comme effet de bord de l'exécution. L'éditeur n'est contacté que lorsque le client
-lui demande quelque chose — `olivares upgrade`, ou un téléchargement par abonnement des modules
-commerciaux et de leurs mises à jour — et il ne voit pas la carte d'accès du client.
+Olivares AI comme effet de bord de l'exécution. L'éditeur n'est contacté que pour `olivares upgrade`, le téléchargement de paquets ou builds
+commerciaux et le renouvellement toutes les 12 heures du bail d'un serveur activé avec une licence
+en ligne Olivares AI Engineer ou Olivares AI Business, et il ne voit pas la carte d'accès du client.
 
 C'est une réponse directe et défendable aux exigences de **RGPD et de résidence des
 données** : chaque franchissement est provisionné par le client, qui détermine et produit
 donc les preuves de résidence au lieu d'obtenir une garantie du fournisseur. Et cela fait
 de la topologie **air-gapped** un déploiement de premier rang —
-tout en local, **zéro sortie réseau**, licence hors ligne — plutôt qu'une réflexion après
+tout en local, **zéro sortie réseau**, avec Olivares AI Community ou une licence contractuelle hors ligne Olivares AI Enterprise — plutôt qu'une réflexion après
 coup, pour les parcs qui doivent fonctionner sans aucun réseau sortant. Voir les guides
 [auto-hébergement](/fr/how-to/self-hosting/) et
 [installation air-gap](/fr/how-to/air-gap-install/).

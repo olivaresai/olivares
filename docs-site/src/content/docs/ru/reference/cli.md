@@ -12,7 +12,7 @@ Olivares AI Community сохраняет механизм согласовани
 `olivares governance breakglass` — Olivares AI Business.
 :::
 
-Запуск red team, создание бюджетов и анализ FinOps требуют Olivares AI Business. Olivares AI Community продолжает применять сохранённые бюджеты при включённом FinOps и позволяет читать и удалять их. Оценки и запуск в sandbox входят в Olivares AI Engineer и Olivares AI Business.
+Запуск red team, создание бюджетов и анализ FinOps требуют Olivares AI Business. Olivares AI Community продолжает применять сохранённые бюджеты при включённом FinOps и позволяет читать и удалять их. Оценки и запуск в sandbox входят в Olivares AI Engineer и Olivares AI Business. Управление серверами MCP (`olivares mcp`), сетевыми папками (`olivares netfolder`) и файлами политик (`olivares codex managed-config`, `olivares grok managed-config`) также требует Olivares AI Engineer (код выхода 9 в Olivares AI Community).
 
 Olivares AI поставляется как один статический Go-бинарник с именем `olivares`. Один и тот же артефакт — это движок, встроенный веб-интерфейс (выдаваемый с того же origin, что и API) и edge-коллектор — роль выбирается подкомандой, которую вы запускаете. Эта страница документирует командную поверхность community-сборки (AGPL). Разделы ниже объясняют команды, с которыми вы столкнётесь первыми; [полный справочник команд](#complete-command-reference) в конце генерируется из бинарника и охватывает каждую команду этой сборки. Поверхность всё ещё движется (см. [Стабильность](#stability) в конце).
 
@@ -4651,7 +4651,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

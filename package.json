@@ -7,7 +7,7 @@
   "packageManager": "pnpm@10.33.2",
   "engines": { "node": ">=20" },
   "scripts": {
-    "commitlint": "commitlint"
+    "commitlint": "commitlint --config .github/linters/commitlintrc.json"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.0.2",

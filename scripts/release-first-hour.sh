@@ -24,7 +24,29 @@ unset _olivares_git_env
 root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$root"
 # Wait for one prior run instead of racing for daemon-wide tags. Released with the process.
-exec 9>"${FIRST_HOUR_LOCK:-/tmp/olivares-first-hour.lock}"
+# Default to a directory opened read-only rather than a regular file in /tmp: Linux
+# fs.protected_regular=2 refuses O_CREAT on a /tmp file owned by another account, whereas
+# flock(2) on a 0755 directory works across accounts sharing one Docker daemon.
+if [[ -n ${FIRST_HOUR_LOCK:-} ]]; then
+  if [[ -d $FIRST_HOUR_LOCK ]]; then
+    [[ ! -L $FIRST_HOUR_LOCK ]] || {
+      echo "release-first-hour lock path $FIRST_HOUR_LOCK must not be a symlink" >&2
+      exit 2
+    }
+    exec 9<"$FIRST_HOUR_LOCK"
+  else
+    exec 9>"$FIRST_HOUR_LOCK"
+  fi
+else
+  lock_dir=/tmp/olivares-first-hour.lock.d
+  if mkdir -m 0755 "$lock_dir" 2>/dev/null; then
+    chmod 0755 "$lock_dir"
+  elif [[ ! -d $lock_dir || -L $lock_dir ]]; then
+    echo "release-first-hour lock path $lock_dir is not a directory" >&2
+    exit 2
+  fi
+  exec 9<"$lock_dir"
+fi
 flock -w 3600 9 || {
   echo 'another release-first-hour run owns this Docker daemon'\''s image tags after waiting 60 minutes' >&2
   exit 1
@@ -185,7 +207,7 @@ mkdir -p "$work/runtime"
 goreleaser build --snapshot --clean --single-target --id olivares \
   --config "$work/goreleaser.yaml" --output "$work/runtime/olivares"
 sha256sum "$work/runtime/olivares" | cut -d ' ' -f1 > "$FIRST_HOUR_ARTIFACTS/build-sha256.txt"
-cp Dockerfile.release "$work/runtime/Dockerfile"
+cp packaging/container/Dockerfile.release "$work/runtime/Dockerfile"
 # The build's before hooks generated the release notice.
 bash scripts/assemble-runtime-context.sh "$work/runtime" .license-notices/NOTICE-community
 docker build -t "$image" "$work/runtime"

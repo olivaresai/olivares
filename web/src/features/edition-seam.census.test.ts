@@ -23,7 +23,7 @@ import { CONSOLE_ENTRIES, PLACED_MODULES } from './module-spec.gen'
  */
 const WEB = resolve(__dirname, '../..')
 const ROOT = resolve(WEB, '..')
-const MANIFEST = join(ROOT, 'ci/edition-paths.tsv')
+const MANIFEST = join(ROOT, '.github/ci/edition-paths.tsv')
 const HAS_MANIFEST = existsSync(MANIFEST)
 /** A licensed build tree carries the commercial enterprise/ module and its own console
  * files beside this tree's: the export is made from this tree alone, so what it
@@ -79,7 +79,7 @@ function paid(path: string): boolean {
 
 /** The paid paths the export still carries (ci/edition-export-debt.txt, `path` lines): a
  * debt that may only shrink, withheld by the package that removes its line. */
-const DEBT_FILE = join(ROOT, 'ci/edition-export-debt.txt')
+const DEBT_FILE = join(ROOT, '.github/ci/edition-export-debt.txt')
 const DEBT = new Set(
   existsSync(DEBT_FILE)
     ? readFileSync(DEBT_FILE, 'utf8')

@@ -52,7 +52,7 @@ func resolveDefaultDataDir(t *testing.T, home, dataDirEnv string) string {
 }
 
 func TestContainerImageDefaultDataDirIsTheServedOne(t *testing.T) {
-	for _, name := range containerDockerfiles(t, "Dockerfile", "Dockerfile.release", "Dockerfile.agentops") {
+	for _, name := range containerDockerfiles(t, "Dockerfile", "packaging/container/Dockerfile.release", "packaging/container/Dockerfile.agentops") {
 		t.Run(name, func(t *testing.T) {
 			data, err := os.ReadFile(filepath.Join("..", "..", name))
 			if err != nil {
@@ -181,7 +181,7 @@ func TestFirstBootWithoutDataDirFlagFollowsTheEnvironment(t *testing.T) {
 // A `docker run` of the release image without -v must not keep the data, CA and store key
 // in the container layer, and the image carries the readiness probe Compose already uses.
 func TestReleaseImageDeclaresDataVolumeAndHealthcheck(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "Dockerfile.release"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "packaging", "container", "Dockerfile.release"))
 	if err != nil {
 		t.Fatal(err)
 	}

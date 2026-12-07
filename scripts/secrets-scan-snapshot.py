@@ -50,12 +50,22 @@ if os.path.exists(os.path.join(common, 'shallow')) or os.path.exists(os.path.joi
 tracked_attrs = [p for p in git('ls-files', '-z', '--', ':(glob)**/.gitattributes').split(b'\0') if p]
 if any(p != b'.gitattributes' for p in tracked_attrs):
     fail('nested .gitattributes cannot be frozen by this construction')
+has_canonical = os.path.isfile('.github/linters/gitleaks.toml')
+has_legacy = os.path.isfile('.gitleaks.toml')
+if has_canonical and has_legacy:
+    fail('ambiguous gitleaks config: both .github/linters/gitleaks.toml and .gitleaks.toml exist')
+if has_canonical:
+    cfg_path = '.github/linters/gitleaks.toml'
+elif has_legacy:
+    cfg_path = '.gitleaks.toml'
+else:
+    fail('missing gitleaks config (.github/linters/gitleaks.toml or .gitleaks.toml)')
 try:
     import tomllib
-    cfg_bytes = open('.gitleaks.toml', 'rb').read()
+    cfg_bytes = open(cfg_path, 'rb').read()
     cfg = tomllib.loads(cfg_bytes.decode('utf-8'))
 except Exception:
-    fail('.gitleaks.toml cannot be read or parsed here')
+    fail('%s cannot be read or parsed here' % cfg_path)
 ext = cfg.get('extend') if isinstance(cfg.get('extend'), dict) else {}
 if ext.get('path') or ext.get('url'):
     fail('[extend] path/url pulls in a config file this snapshot does not freeze')

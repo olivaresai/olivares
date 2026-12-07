@@ -3,7 +3,7 @@ title: Установка лицензии и переход на Olivares AI En
 description: >-
   Куда поместить приобретённую лицензию, как установить её без перезапуска движка,
   как проверить, что установлено, и как на месте перейти с Olivares AI Community на Olivares AI Engineer или Olivares AI Business.
-  Проверка Ed25519 выполняется офлайн: никакой сетевой вызов не устанавливает право.
+  Подписи проверяются локально с помощью Ed25519; self-serve-лицензии активируются на одном сервере одновременно и продлевают онлайн-аренду.
 ---
 
 Вы приобрели тарифный план и получили лицензию. На этой странице описано, что с ней делать:
@@ -13,8 +13,7 @@ description: >-
 
 :::note[Коммерческие функции включает лицензия, а не бинарный файл]
 **Лицензированная сборка (Olivares AI Engineer и Olivares AI Business — одна сборка) выполняет коммерческую функцию, только пока установлена действующая
-лицензия, права которой её включают.** Она проверяет лицензию офлайн, на машине, при каждом
-использовании. Без лицензии или с истёкшей либо отозванной лицензией новая работа этой функции
+лицензия, права которой её включают.** Она проверяет подпись лицензии локально на машине; серверы Olivares AI Engineer и Olivares AI Business, купленные онлайн, также продлевают 72-часовую онлайн-аренду активации каждые 12 часов и при каждом запуске через `licenses.olivares.ai` (см. ниже). Без лицензии или с истёкшей либо отозванной лицензией новая работа этой функции
 получает ответ `403 edition_required`; чтение, проверка и экспорт ваших данных продолжают
 работать, и ни одна лицензия не ограничивает число учётных записей — при самостоятельном
 размещении количество пользователей не ограничено ни на одном уровне. Бинарный файл Olivares AI Community
@@ -28,35 +27,35 @@ description: >-
 | Что вы приобрели | Что приходит | Что с этим делать |
 |---|---|---|
 | Olivares AI Community | устанавливать нечего | уже работает — ничего на этой странице не применяется |
-| Olivares AI Engineer, самостоятельное размещение | **файл лицензии** и **токен скачивания** | установить лицензию, затем перейти на лицензированный бинарный файл |
-| Olivares AI Business (включая установки по договору Olivares AI Enterprise), самостоятельное размещение | **файл лицензии** и **токен скачивания** | установить лицензию, затем перейти на коммерческий бинарный файл |
+| Olivares AI Engineer, самостоятельное размещение | **файл лицензии** (`olivares-license.key`) по электронной почте и доступ к порталу | установить лицензию, подключить сервер, затем перейти на лицензированную сборку |
+| Olivares AI Business (включая установки по договору Olivares AI Enterprise), самостоятельное размещение | **файл лицензии** (`olivares-license.key`) по электронной почте и доступ к порталу | установить лицензию, подключить сервер, затем перейти на коммерческую сборку |
 
-Лицензия представляет собой один подписанный blob. Сохраните его в файл —
-`customer.license` или с любым другим именем — и сохраните токен скачивания из того же письма:
-они используются на разных этапах, и устанавливается только лицензия.
+Лицензия представляет собой один подписанный blob во вложении `olivares-license.key`. Сохраните
+его на сервере в каталоге, из которого будете выполнять команды ниже, под именем `olivares-license.key`; токен загрузки для смены бинарного файла или Docker отображается на странице
+**Downloads** в клиентском портале (не в письме), и устанавливается только файл лицензии.
 
 ## Проверить без установки
 
 Прочитайте учётные данные из файла, чтобы они не попали в аргументы процесса и историю оболочки:
 
 ```sh
-olivares license verify --file ./customer.license
+olivares license verify --file ./olivares-license.key
 ```
 
 Проверка выводит подписанные утверждения и текущее состояние, не устанавливая и не изменяя
 лицензию. Чтобы прочитать её из стандартного ввода:
 
 ```sh
-olivares license verify - < ./customer.license
+olivares license verify - < ./olivares-license.key
 ```
 
 ## 1 · Установить лицензию
 
 ```sh
-sudo olivares license install ./customer.license --data-dir /var/lib/olivares
+sudo olivares license install ./olivares-license.key --data-dir /var/lib/olivares
 ```
 
-При установке из deb или rpm каталог данных `/var/lib/olivares` принадлежит служебной учётной записи `olivares`, и никакая другая учётная запись не может его читать: выполняйте команды этой страницы через `sudo`. То, что они туда записывают, передаётся этой учётной записи, как и собственные файлы движка. Запущенные от любой другой учётной записи, они отказываются, прежде чем что-либо прочитать, и называют две команды, которые работают. Чтобы выполнить их от имени служебной учётной записи, передайте лицензию через стандартный ввод: `sudo -u olivares olivares license install - --data-dir /var/lib/olivares < ./customer.license`.
+При установке из deb или rpm каталог данных `/var/lib/olivares` принадлежит служебной учётной записи `olivares`, и никакая другая учётная запись не может его читать: выполняйте команды этой страницы через `sudo`. То, что они туда записывают, передаётся этой учётной записи, как и собственные файлы движка. Запущенные от любой другой учётной записи, они отказываются, прежде чем что-либо прочитать, и называют две команды, которые работают.
 
 Команда **проверяет blob до того, как что-либо записать**, по открытому ключу Ed25519,
 встроенному в вашу сборку. Поэтому усечённая копия из буфера обмена завершается ошибкой здесь,
@@ -74,13 +73,13 @@ pbpaste | sudo olivares license install - --data-dir /var/lib/olivares
 
 ### Применить к работающему движку — без перезапуска
 
-Работающий движок принимает новую лицензию на месте. Это можно сделать любым из следующих
-способов:
+Работающий движок принимает новую лицензию на месте. Используйте команду для вашего способа установки (пакет systemd, пакет Alpine OpenRC, запущенный вами бинарный файл или API):
 
 ```sh
-sudo systemctl reload olivares                # a package install: its unit signals the engine
-kill -HUP "$(pidof olivares)"                 # an engine you started yourself
-curl -X POST .../v1/console/runtime/reload    # the API half
+sudo systemctl kill --signal=HUP olivares
+sudo rc-service olivares restart
+kill -HUP "$(pidof olivares)"
+curl -X POST .../v1/console/runtime/reload
 ```
 
 …или собственным элементом перезагрузки в консоли. Перезапуск тоже работает, но он не нужен.
@@ -124,7 +123,7 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 Запускайте его после каждой установки и после удаления override.
 
-Активированная на сервере лицензия Olivares AI Business или Olivares AI Engineer выдаёт ему аренду на 72 часа. Аренда привязана к этой машине и этому развёртыванию. Пока сервер может связаться со службой лицензирования, он продлевает её каждые 12 часов и сохраняет редакцию до окончания удерживаемой аренды. Служба лицензирования может прекратить аренду сразу: если она отклоняет продление, потому что этот сервер больше не может удерживать аренду, редакция прекращается при этом продлении, а оставшиеся часы не учитываются.
+Активированная на сервере лицензия Olivares AI Business или Olivares AI Engineer выдаёт ему аренду на 72 часа. Аренда привязана к этой машине и этому развёртыванию. Пока сервер может связаться со службой лицензирования, он продлевает её каждые 12 часов и при каждом запуске (чтобы обновить сразу, перезапустите движок) и сохраняет редакцию до окончания удерживаемой аренды. Служба лицензирования может прекратить аренду сразу: если она отклоняет продление, потому что этот сервер больше не может удерживать аренду, редакция прекращается при этом продлении, а оставшиеся часы не учитываются. Лицензия активна только на одном сервере одновременно: освобождение с доступного прежнего сервера освобождает аренду сразу, тогда как восстановление утраченного ключа (`connect recover`) или освобождение через портал ожидает окончания оставшейся 72-часовой аренды прежнего сервера, после чего новый сервер начинает продлевать аренду автоматически.
 
 Если с арендой возникла проблема, `status` и **Настройки › Редакция** показывают одну из следующих фраз. `status` также указывает состояние в поле `renewal`.
 
@@ -156,7 +155,7 @@ AI Runtime Security, Compliance Packs и Identity & Scale в одну подпи
 Каждое семейство можно включить или отключить; отдельно они не продаются, а лицензия Olivares AI Engineer их не включает.
 :::
 
-Файл лицензии включает коммерческие возможности только в лицензированной сборке и не переводит установку на эту сборку. Установка бинарного файла или контейнера получает сборку по токену загрузки (ниже). Установка из пакета и образ Olivares AI Server получают её, когда сервер подключён к покупке. Подключённой установке токен тоже не нужен.
+Файл лицензии включает коммерческие возможности только в лицензированной сборке и не переводит установку на эту сборку. Каждый сервер Engineer или Business подключается к покупке (ниже). Установка бинарного файла или контейнера затем переключается с токеном загрузки со страницы **Downloads** портала (или без токена через это подключение). Установка пакета deb или rpm использует это подключение для получения лицензированного пакета из канала пакетов.
 
 ### Подключите этот сервер к покупке
 
@@ -171,21 +170,63 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
 переустанавливать, и данные никуда не перемещаются:
 
 ```sh
-export OLIVARES_UPGRADE_TOKEN=<TOKEN>   # not needed once this installation is connected
-olivares upgrade --edition engineer   # для лицензии Engineer; business — для лицензии Business
+export OLIVARES_UPGRADE_TOKEN=<TOKEN>
+olivares upgrade --edition engineer
 ```
 
-`olivares license install` и `olivares license status` выводят точную команду для того способа, которым установлена эта инсталляция, а представление **Настройки › Редакция** в консоли показывает тот же шаг одной кнопкой **Перейти на Olivares AI Business**, и с лицензией Olivares AI Engineer тоже (Olivares AI Engineer и Olivares AI Business — одна сборка): движок скачивает сборку, проверяет её, заменяет на месте и перезапускается на ней. Токен загрузки находится на странице **Downloads** лицензионного портала загрузок ([https://licenses.olivares.ai/portal/downloads](https://licenses.olivares.ai/portal/downloads)), рядом с этими командами, и в письме с лицензией; передавайте его по имени, как выше, чтобы он не попадал в список процессов. Подключённой инсталляции (`olivares license connect start`) токен не нужен. `--enterprise` — прежняя запись того же маршрута. Кнопке консоли нужно одно из двух: токен в собственном окружении движка или это подключение; если нет ни того, ни другого, представление показывает команду.
+Если движок установлен в `/usr/bin/olivares` (как в руководстве по одиночному узлу), укажите файл, сохраните токен и перезапустите службу:
+
+```sh
+export OLIVARES_UPGRADE_TOKEN=<TOKEN>
+sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition engineer --target /usr/bin/olivares --data-dir /var/lib/olivares
+sudo systemctl restart olivares
+```
+
+Для лицензии Olivares AI Business используйте `--edition business`.
+
+`olivares license install` и `olivares license status` выводят точную команду для того способа, которым установлена эта инсталляция. Для установки бинарного файла или Docker представление **Настройки › Редакция** в консоли показывает тот же шаг одной кнопкой с названием вашей лицензии (**Перейти на Olivares AI Engineer** или **Перейти на Olivares AI Business**; обе редакции используют одну лицензированную сборку): движок скачивает сборку, проверяет её, заменяет на месте и перезапускается на ней. При установке пакета deb или rpm переходите через канал пакетов командами ниже. Токен загрузки находится на странице **Downloads** клиентского портала ([https://licenses.olivares.ai/portal/downloads](https://licenses.olivares.ai/portal/downloads)), а не в письме с лицензией; передавайте его по имени, как выше, чтобы он не попадал в список процессов. Подключённой инсталляции (`olivares license connect start`) токен не нужен. `--enterprise` — прежняя запись того же маршрута. Кнопке консоли нужно одно из двух: токен в собственном окружении движка или это подключение; если нет ни того, ни другого, представление показывает команду. Последующие релизы устанавливаются так же через `olivares upgrade` или раздел **Операции → Обновления** (`/updates`) в консоли.
 
 :::caution[Установка из пакета]
-При установке deb, rpm, apk или AUR файлом `/usr/bin/olivares` владеет менеджер пакетов, поэтому эта команда отклоняется: она завершается с кодом 2 до какой-либо загрузки. Установка deb или rpm получает лицензированный пакет из канала пакетов с проверкой права доступа, когда подключение выше завершено:
+При установке пакета deb, rpm, Alpine (apk) или Arch Linux, а также любой установке, где движок находится в `/usr/bin/olivares`, эта команда отклоняется с кодом 2 до какой-либо загрузки. Установка deb или rpm получает лицензированный пакет из канала пакетов с проверкой права доступа, когда подключение выше завершено:
 
-1. От имени root запросите у службы лицензирования учётные данные загрузки канала и запишите репозиторий: `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares` в Debian и Ubuntu, `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares` в Fedora, RHEL и AlmaLinux. Открытый ключ репозитория пакетов уже должен лежать на месте (`/etc/apt/keyrings/olivares-package-repository.asc` или `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository`). Учётные данные действуют 24 часа: перед следующим обновлением пакета запустите команду снова. Без подключения она завершается с `not_bound`.
-2. Установите лицензированный пакет: `sudo apt-get install olivares-business` (он заменяет `olivares`) или `sudo dnf swap olivares olivares-business`. Одна сборка обслуживает лицензию Engineer и лицензию Business. Каталог данных и конфигурация сохраняются.
+1. Положите открытый ключ репозитория пакетов туда, где его указывает файл репозитория канала. Это ключ packages.olivares.ai, отпечаток `AE27 B5B8 18C9 BCFE 485B 4D8B 155E 5EC6 550A 6EF8` (`gpg --show-keys` для файла его показывает). В Debian и Ubuntu:
 
-Пока канал не отдаёт пакет по вашей лицензии, добавьте к команде выше `--target /usr/bin/olivares --data-dir /var/lib/olivares`, чтобы заменить этот файл самостоятельно; база данных пакетов после этого перестанет с ним совпадать. `--check` по-прежнему показывает план.
+   ```sh
+   (t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT; curl --proto '=https' --tlsv1.2 -fsSL -o "$t" https://packages.olivares.ai/olivares-packages.asc && { ! command -v gpg >/dev/null 2>&1 || gpg --show-keys --with-colons "$t" | grep -q '^fpr:.*:AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8:'; } && printf '%s  %s\n' 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3' "$t" | sha256sum -c - && sudo install -D -m 0644 "$t" /etc/apt/keyrings/olivares-package-repository.asc)
+   ```
 
-В образе Olivares AI Server достаточно подключения: его юнит редакции сам обновляет канал и заменяет пакет.
+   В AlmaLinux 10 на хосте, настроенном из репозитория packages.olivares.ai, файл уже есть; иначе:
+
+   ```sh
+   (t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT; curl --proto '=https' --tlsv1.2 -fsSL -o "$t" https://packages.olivares.ai/olivares-packages.asc && { ! command -v gpg >/dev/null 2>&1 || gpg --show-keys --with-colons "$t" | grep -q '^fpr:.*:AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8:'; } && printf '%s  %s\n' 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3' "$t" | sha256sum -c - && sudo install -D -m 0644 "$t" /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository)
+   ```
+
+2. От имени root запросите у службы лицензирования учётные данные загрузки канала и запишите репозиторий: `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares` в Debian и Ubuntu, `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares` в AlmaLinux 10. Учётные данные действуют 24 часа: перед следующим обновлением пакета запустите команду снова. Без подключения она завершается с `not_bound`.
+3. Установите лицензированный пакет: `sudo apt-get update && sudo apt-get install olivares-business` (он заменяет `olivares`) или `sudo dnf swap olivares olivares-business && sudo systemctl enable --now olivares` (запускает службу после замены и оставляет её включённой при перезагрузках). Одна сборка обслуживает лицензию Engineer и лицензию Business. Каталог данных и конфигурация сохраняются. Первый запуск после смены пакета может занять несколько минут, пока сервер выполняет миграцию хранилища; дождитесь готовности и не перезапускайте службу.
+4. Сохраните чистоту обычных обновлений ОС после переключения: учётные данные, записанные `apt-refresh` или `dnf-refresh`, истекают через 24 часа, поэтому оставленный файл канала вызовет ошибку HTTP `401` на следующий день в `apt-get update`, `unattended-upgrades` или `dnf upgrade`. Удалите его после установки `olivares-business`:
+
+   ```sh
+   sudo rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+   ```
+
+   В AlmaLinux 10:
+
+   ```sh
+   sudo rm -f /etc/yum.repos.d/olivares-entitled.repo
+   ```
+
+   Перед следующим платным обновлением пакета снова выполните `apt-refresh` или `dnf-refresh`, установите обновление и снова удалите файл канала.
+
+В Windows WSL 2 сначала выполните активацию из Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`, затем `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), после чего выполните блок переключения WSL 2 на странице **Downloads** портала (он проверяет ключ, запускает `apt-refresh`, устанавливает `olivares-business` и удаляет 24-часовые файлы канала).
+
+`zypper` не поддерживается для платного переключения в 1.0.0<!-- release-fixed -->; используйте команду с `--target /usr/bin/olivares` ниже.
+
+В Alpine (apk), Arch Linux или `zypper` (замените `business` на `engineer` для лицензии Engineer):
+`sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares`,
+затем перезапустите службу (`sudo systemctl restart olivares` или `sudo rc-service olivares restart` в Alpine OpenRC).
+База данных пакетов после этого перестанет совпадать с этим файлом, и последующее обновление пакета вернёт Community: выполните команду снова после него. `--check` по-прежнему показывает план.
+
+На Olivares AI Server 1.0.0<!-- release-fixed --> переключение редакции выполняется вместе с нами: напишите на `enterprise@olivares.ai` с номером заказа после подключения сервера выше.
 :::
 
 Команда получает подписанную коммерческую сборку для вашей платформы и **проверяет подпись
@@ -199,10 +240,10 @@ olivares upgrade --edition engineer   # для лицензии Engineer; busine
 olivares upgrade --edition business --check
 ```
 
-Перезапустите службу. С лицензией Olivares AI Business затем включите модули:
+Перезапустите службу. С лицензией Olivares AI Business затем включите модули (`starter`, `regulated` или `full`):
 
 ```sh
-olivares enterprise enable <preset>     # starter | regulated | full
+olivares enterprise enable <preset>
 ```
 
 Команда и имена пресетов — это то, что принимает коммерческий бинарный файл. Пресеты не являются редакциями и не соответствуют один к одному четырём семействам возможностей Olivares AI Business.
@@ -227,18 +268,49 @@ secret или проверка, переводится в подготовлен
 
 ### Docker и Compose
 
-Публичный образ `docker.io/olivaresai/olivares` — это Olivares AI Community. В контейнере
-`olivares upgrade` устанавливает релиз в том данных, а не в образ, поэтому пересозданный
+Публичный образ `docker.io/olivaresai/olivares` — это Olivares AI Community.
+
+Перед переключением установите лицензию и подключите контейнер внутри него. С Docker Compose, из корня вашего клона `olivaresai/olivares` (как настраивает `olivares.ai/download`):
+
+```sh
+cat olivares-license.key | docker compose -f deploy/compose/docker-compose.yml exec -T olivares olivares license install --data-dir /var/lib/olivares -
+docker compose -f deploy/compose/docker-compose.yml exec olivares olivares license connect start --data-dir /var/lib/olivares \
+  --business-id <id> --holder-id <id> --license-id <id>
+docker compose -f deploy/compose/docker-compose.yml kill -s HUP olivares
+```
+
+С автономным `docker run --name olivares` (если у вашего контейнера другое имя, используйте его или ID из `docker ps`):
+
+```sh
+cat olivares-license.key | docker exec -i olivares olivares license install --data-dir /var/lib/olivares -
+docker exec olivares olivares license connect start --data-dir /var/lib/olivares \
+  --business-id <id> --holder-id <id> --license-id <id>
+docker kill -s HUP olivares
+```
+
+Подтвердите отпечаток в клиентском портале, выполните `connect start` повторно для завершения привязки и снова отправьте `HUP` (как в разделе 1 и выше).
+
+В контейнере `olivares upgrade` устанавливает релиз в том данных, а не в образ, поэтому пересозданный
 контейнер запускает его снова. Это применяет лицензированный релиз, если он новее образа или той же версии
 (`--check` показывает смену как `edition: community -> enterprise`); собрать образ самостоятельно, как описано ниже, — альтернатива.
-Когда лицензия установлена (раздел 2), запустите обновление в работающем контейнере и
-перезапустите его. Токен приходит в письме с доставкой; передайте его по имени, чтобы он не
+Когда лицензия установлена (раздел 1) и контейнер подключён, запустите обновление в работающем контейнере и
+перезапустите его (укажите `--edition engineer` для Engineer или `--edition business` для Business). Токен находится на странице **Downloads** клиентского портала; передайте его по имени, чтобы он не
 попал в список процессов:
+
+Docker Compose (из корня вашего клона `olivaresai/olivares`, как настраивает `olivares.ai/download`):
 
 ```sh
 export OLIVARES_UPGRADE_TOKEN=<TOKEN>
-docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes
-docker compose restart olivares
+docker compose -f deploy/compose/docker-compose.yml exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes
+docker compose -f deploy/compose/docker-compose.yml restart olivares
+```
+
+Автономный Docker (`docker run --name olivares`):
+
+```sh
+export OLIVARES_UPGRADE_TOKEN=<TOKEN>
+docker exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes
+docker restart olivares
 ```
 
 Релиз хранится в `ota/` в каталоге данных (`/var/lib/olivares/ota` в поставляемом образе)
@@ -250,7 +322,7 @@ docker compose restart olivares
 контейнера (в поставляемом файле Compose там смонтирован `tmpfs`), а не в томе; пересоздание
 очищает его. Если образ новее применённого релиза, запускается образ, и журнал запуска сообщает
 об этом; снова запустите обновление. Данные, которые не проходят проверку, игнорируются с
-сообщением, и запускается образ. Том не хранит резервную копию предыдущего бинарного файла:
+сообщением, и запускается образ. Команды `docker compose -f deploy/compose/docker-compose.yml exec olivares olivares ...` и `docker exec olivares olivares ...` также выполняют применённый релиз. Том не хранит резервную копию предыдущего бинарного файла:
 чтобы вернуться к бинарному файлу образа, удалите `ota/`. Нужен том, допускающий выполнение
 файлов (именованный том допускает; на монтировании `noexec` `olivares serve` останавливается и
 объясняет причину, а не запускает молча бинарный файл образа).
@@ -264,7 +336,7 @@ docker compose restart olivares
 ```dockerfile
 ARG COMMUNITY_IMAGE
 FROM ${COMMUNITY_IMAGE}
-COPY --chmod=0755 olivares /usr/local/bin/olivares
+COPY olivares /usr/local/bin/olivares
 ```
 
 Собирайте с дайджестом образа Olivares AI Community для этой версии, проверенным так, как описано в
@@ -272,6 +344,7 @@ COPY --chmod=0755 olivares /usr/local/bin/olivares
 пользователя, entrypoint и порты этого образа, поэтому строка `USER` в `Dockerfile` не нужна:
 
 ```sh
+chmod 0755 olivares
 docker build --build-arg COMMUNITY_IMAGE=docker.io/olivaresai/olivares@sha256:<digest> \
   --tag olivares-business-local:X.Y .
 ```
@@ -279,11 +352,11 @@ docker build --build-arg COMMUNITY_IMAGE=docker.io/olivaresai/olivares@sha256:<d
 Держите этот образ закрытым и сохраните коммерческую лицензию и уведомления, поставляемые с
 загрузкой. Не помещайте файл лицензии или токен загрузки в контекст сборки. Укажите в поле `image`
 вашего сервиса Compose значение `olivares-business-local:X.Y`, затем пересоздайте этот сервис
-командой `docker compose up -d --no-deps --force-recreate olivares`. Для автономного Docker
+командой `docker compose -f deploy/compose/docker-compose.yml up -d --no-deps --force-recreate olivares`. Для автономного Docker
 пересоздайте контейнер с этим образом, тем же томом и теми же аргументами. Сохраните том данных:
 не используйте `down --volumes`.
 
-После перезапуска проверьте **Настройки › Редакция**: редакция должна показывать **Olivares AI Business** и с лицензией Olivares AI Engineer (одна сборка; лицензия, показанная отдельно, называет ваш план), а
+После перезапуска проверьте **Настройки › Редакция**: отображаются ваша лицензированная редакция (**Olivares AI Engineer** или **Olivares AI Business**) и **Active on this server**, а
 установленная лицензия остаётся в томе данных. Контракты Olivares AI Enterprise используют эту же коммерческую
 сборку; любой артефакт, специфичный для контракта, следует своим инструкциям по загрузке.
 
@@ -310,5 +383,3 @@ sudo olivares license uninstall --data-dir /var/lib/olivares --yes
 - **Состав каждого плана** приведён на страницах цен, а не здесь.
 - **Как работает модель** — почему подписка предоставляет доступ к артефактам, а не служит
   переключателем, — описано в разделе [Открытое ядро и лицензирование](/ru/explanation/open-core-and-licensing/).
-- **Репетиция «покупка → возврат»** (на фикстурах песочницы, а не на реальной карте) —
-  это [Репетиция коммерческого цикла](/how-to/rehearse-commercial-cycle/).

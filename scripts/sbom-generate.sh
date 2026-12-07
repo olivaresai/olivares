@@ -45,8 +45,8 @@ cleanup() {
 trap cleanup EXIT
 
 syft_args=("$artifact")
-if [ -f "$repo_root/.syft.yaml" ]; then
-  syft_args+=("--config" "$repo_root/.syft.yaml")
+if [ -f "$repo_root/.github/linters/syft.yaml" ]; then
+  syft_args+=("--config" "$repo_root/.github/linters/syft.yaml")
 fi
 syft_args+=("--output" "${format}=${tmp}")
 

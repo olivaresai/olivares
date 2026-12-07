@@ -14,10 +14,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 # The Community export withholds the edition policy and the licensed table. withheld_rows
-# reads and imports them only where ci/edition-paths.tsv exists; the export, marked by
+# reads and imports them only where .github/ci/edition-paths.tsv exists; the export, marked by
 # .olivares-public-export, takes the set recorded in the Community table and writes no licensed one.
 # export-closure: absent-by-design modules/registry/constructors_enterprise.gen.go — written and checked only where the edition policy is present
-# export-closure: absent-by-design ci/edition-export-debt.txt — read through the gate below only where the edition policy is present
+# export-closure: absent-by-design .github/ci/edition-export-debt.txt — read through the gate below only where the edition policy is present
 # export-closure: absent-by-design scripts/check-edition-export.py — imported only where the edition policy is present, never run as a program
 COMMUNITY_TABLE = "modules/registry/constructors.gen.go"
 LICENSED_TABLE = "modules/registry/constructors_enterprise.gen.go"
@@ -34,15 +34,15 @@ LICENSED_HEADER = (
 def withheld_rows(rows):
     """The rows whose package the Community export withholds, read from W1's two files.
 
-    A module is withheld when its whole package folder is paid in ci/edition-paths.tsv
+    A module is withheld when its whole package folder is paid in .github/ci/edition-paths.tsv
     (or by its modules.json edition) and no path under it is left in
-    ci/edition-export-debt.txt: the export then carries none of its files, so the
+    .github/ci/edition-export-debt.txt: the export then carries none of its files, so the
     Community table may not import it. The exported tree holds neither file; there the
     generated table records the set it was made with, and only that table is checked.
     """
-    if not (ROOT / "ci/edition-paths.tsv").exists():
+    if not (ROOT / ".github/ci/edition-paths.tsv").exists():
         if not (ROOT / ".olivares-public-export").exists():
-            raise SystemExit("module spec: ci/edition-paths.tsv is missing outside an export")
+            raise SystemExit("module spec: .github/ci/edition-paths.tsv is missing outside an export")
         recorded = re.search(
             r"^var withheldNamespaces = \[\]string\{(.*)\}$",
             (ROOT / COMMUNITY_TABLE).read_text(), re.M)
@@ -170,7 +170,7 @@ def generate_constructors(rows, withheld):
         "newDefault",
         "return withheld(namespace, built)",
         "\n// withheldNamespaces are the rows whose package the Community export withholds\n"
-        "// (ci/edition-paths.tsv, ci/edition-export-debt.txt). This table does not import\n"
+        "// (.github/ci/edition-paths.tsv, .github/ci/edition-export-debt.txt). This table does not import\n"
         "// them: a Community build answers each with its placeholder, the licensed build\n"
         "// with the module (constructors_enterprise.gen.go).\n"
         f"var withheldNamespaces = []string{{{recorded}}}\n",

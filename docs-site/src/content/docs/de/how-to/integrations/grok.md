@@ -143,7 +143,7 @@ Startmeldungen wurden ausgelassen.
 ### Lokale Quelle registrieren
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -169,7 +169,7 @@ ordnen die Änderung der Datenherkunft zu.
 Fügen Sie für vom Standard abweichende Pfade explizite Konfigurationswerte hinzu:
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -185,7 +185,7 @@ olivares sources set \
 Die reproduzierbare Messung auf dem Screenshot-Host am 30. August 2026 ergab folgendes Ergebnis:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

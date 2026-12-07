@@ -37,6 +37,9 @@ Linux on amd64 and arm64 is offered. macOS and Windows are not offered in this i
 
 ## 2. Managed configuration
 
+Policy file management (`olivares codex managed-config`) requires **Olivares AI
+Engineer** (on Olivares AI Community it exits `9`):
+
 ```sh
 olivares codex managed-config --policy policy.json \
   --requirements-out /etc/codex/requirements.toml \

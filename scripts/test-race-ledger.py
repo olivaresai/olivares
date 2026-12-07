@@ -2,8 +2,6 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 """The nightly budget and candidate dispatch select from the same missing keys."""
-# export-closure: absent-by-design .github/workflows/merge-gate-check.yml — named in fake API answers and written into temporary checkouts, never read from this checkout
-# export-closure: absent-by-design .github/workflows/main-suite.yml — named in fake API answers, never read from this checkout
 import base64
 import concurrent.futures
 import json
@@ -126,13 +124,6 @@ class BatteryAdmission(unittest.TestCase):
                      "path": ".github/workflows/merge-gate-check.yml"}] if (
                          "status=in_progress" in path and self.statuses is not None) else []
             return {"total_count": len(runs), "workflow_runs": runs}
-        if "/actions/workflows/main-suite.yml/runs?event=pull_request&status=" in path:
-            runs = [{"id": 7, "run_attempt": 2, "head_branch": "task/integration-batch",
-                     "event": "pull_request", "path": ".github/workflows/main-suite.yml"}] if (
-                         "status=in_progress" in path and self.train_jobs) else []
-            return {"total_count": len(runs), "workflow_runs": runs}
-        if path == "repos/org/project/actions/runs/7/attempts/2/jobs?per_page=25&page=1":
-            return {"total_count": len(self.train_jobs), "jobs": self.train_jobs}
         if path == "repos/org/project/actions/runs/6/attempts/1/jobs?per_page=25&page=1":
             jobs = [{"id": i+1, "name": f"battery-{i}", "status": v} for i, v in enumerate(self.statuses)]
             return {"total_count": len(jobs), "jobs": jobs}
@@ -160,18 +151,6 @@ class BatteryAdmission(unittest.TestCase):
         self.assertTrue(self.admit(self.repo, "schedule", self.sha, "", self.fetch, now=now, last_raced=None),
                         "an empty ledger has nothing recent to wait behind")
 
-    def test_train_battery_waiting_with_main_idle_then_acquires_a_slot(self):
-        self.statuses = None
-        self.train_jobs = [{"id": 9, "name": "ci-timeouts", "status": "queued"},
-                           {"id": 10, "name": "community-battery / functional (root-a)", "status": "queued"}]
-        self.assertFalse(self.admit(self.repo, "schedule", self.sha, "", self.fetch))
-        self.calls.clear()
-        self.assertTrue(self.admit(self.repo, "workflow_dispatch", self.sha, self.sha, self.fetch))
-        self.assertEqual(self.calls, [])
-        self.train_jobs[1]["status"] = "in_progress"
-        self.assertTrue(self.admit(self.repo, "schedule", self.sha, "", self.fetch))
-        self.assertFalse(any("cancel" in path for path in self.calls))
-
     def test_queued_run_with_no_reported_jobs_defers_new_work(self):
         def fetch(path):
             if "status=queued" in path:
@@ -182,13 +161,12 @@ class BatteryAdmission(unittest.TestCase):
         self.assertFalse(self.admit(self.repo, "schedule", self.sha, "", fetch))
 
     def test_a_run_github_never_started_does_not_defer_forever(self):
-        # 43097527559: main-suite on a train integration, queued since 2026-11-11 with no job; cancel 409, delete 403.
         now = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
         def fetch(created):
             def answer(path):
-                if "main-suite.yml" in path and "status=queued" in path:
-                    runs = [{"id": 43097527559, "run_attempt": 1, "head_branch": "task/4969-train-integration-1111g",
-                             "event": "pull_request", "path": ".github/workflows/main-suite.yml", "created_at": created}]
+                if "merge-gate-check.yml" in path and "status=queued" in path:
+                    runs = [{"id": 43097527559, "run_attempt": 1, "head_branch": "main",
+                             "event": "push", "path": ".github/workflows/merge-gate-check.yml", "created_at": created}]
                     return {"total_count": 1, "workflow_runs": runs}
                 if "/runs/43097527559/attempts/1/jobs?" in path:
                     return {"total_count": 0, "jobs": []}

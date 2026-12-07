@@ -2089,7 +2089,7 @@ const FORMS =
 
 // --- 4-ter. EDITIONS: a paid permission read by a paid view is not «undeclared» ----------
 //
-// The engine inventory (permsdump) is the COMMUNITY build's: the modules the paid lines of ci/edition-paths.tsv
+// The engine inventory (permsdump) is the COMMUNITY build's: the modules the paid lines of .github/ci/edition-paths.tsv
 // place above Community are not in it. The development tree's console also carries the paid views (their
 // `edition-views.tsx` register only in a tree that holds the folder), so a paid view's own permission reads as
 // «declared in NO form» although its module declares it in the paid build. The manifest the export already reads
@@ -2099,7 +2099,7 @@ const FORMS =
 // A read is fine only when the file that WRITES the permission string is placed at or above the permission's
 // edition; a file placed lower is the finding (`paid-ungated`): a Community file reading a Business
 // permission, and equally an Engineer file reading a Business one.
-// A file that is paid in the manifest but still in the export's debt (ci/edition-export-debt.txt, `path` lines) is shipped
+// A file that is paid in the manifest but still in the export's debt (.github/ci/edition-export-debt.txt, `path` lines) is shipped
 // in Community TODAY, so it is judged as Community and printed as «Community by export debt», which shows what changes
 // when the debt is paid. Without the manifest (the exported tree) every file is Community and nothing here applies.
 function loadEditionRank() {
@@ -2123,7 +2123,7 @@ function loadEditionRank() {
   }
   return rank
 }
-const editionManifestFile = path.join(REPO, 'ci', 'edition-paths.tsv')
+const editionManifestFile = path.join(REPO, '.github', 'ci', 'edition-paths.tsv')
 const EDITION_RANK = existsSync(editionManifestFile) ? loadEditionRank() : null
 const editionRules = (() => {
   if (!EDITION_RANK) return null
@@ -2142,7 +2142,7 @@ const editionRules = (() => {
   return rules
 })()
 const exportDebt = (() => {
-  const file = path.join(REPO, 'ci', 'edition-export-debt.txt')
+  const file = path.join(REPO, '.github', 'ci', 'edition-export-debt.txt')
   if (!existsSync(file)) return new Set()
   return new Set(readFileSync(file, 'utf8').split('\n').filter((l) => l.startsWith('path\t')).map((l) => l.slice(5)))
 })()
@@ -2560,12 +2560,12 @@ if (sinSuperficie.length > SIN_SUPERFICIE_TRINQUETE) {
 }
 
 // NAMED DEBT of paid-ungated reads: Community files that ask a permission only a paid module declares, listed one by one in a
-// COMMITTED data file (ci/console-perms-ungated-debt.tsv: file, permission, issue, why) with the issue that owns the product
+// COMMITTED data file (.github/ci/console-perms-ungated-debt.tsv: file, permission, issue, why) with the issue that owns the product
 // fix, like CONSOLE_DEBT above. The check is green with the debt VISIBLE; the list covers those files and no other, a line
 // without an issue is refused (debt without an owner is not debt), and an entry whose read stopped being ungated (the file reads
 // something else, the read was gated, the permission got declared) must LEAVE the file: it is only ever removed from. The
 // product fix empties the file; the check keeps its cases because they write their own.
-const UNGATED_READ_DEBT_FILE = 'ci/console-perms-ungated-debt.tsv'
+const UNGATED_READ_DEBT_FILE = '.github/ci/console-perms-ungated-debt.tsv'
 const UNGATED_READ_DEBT = new Map()
 {
   const debtPath = path.join(REPO, UNGATED_READ_DEBT_FILE)

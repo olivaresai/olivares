@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import tomllib
 import unittest
 import zipfile
 
@@ -486,21 +487,54 @@ class ArtifactSecrets(unittest.TestCase):
         leaked_elf = b'\x7fELF' + b'\x00' * 60 + b'token=' + CANARY.encode() + b'\x00'
         saved.write_bytes(tar_bytes({'ours/layer.tar': tar_bytes({'usr/local/bin/olivares': leaked_elf}),
                                      'config.json': '{}'}))
-        self.assertEqual(self.check('--image-dockerfile', ROOT / 'Dockerfile.release', saved).returncode, 1)
+        self.assertEqual(self.check('--image-dockerfile', ROOT / 'packaging' / 'container' / 'Dockerfile.release', saved).returncode, 1)
         result, pushed = self.push(saved)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(pushed, 'secret in image ELF binary reached Docker push')
         saved.write_bytes(tar_bytes({'ours/layer.tar': tar_bytes(owned),
                                      'config.json': '{"config":{"Env":["TOKEN=' + CANARY + '"]}}'}))
-        self.assertEqual(self.check('--image-dockerfile', ROOT / 'Dockerfile.release', saved).returncode, 1)
+        self.assertEqual(self.check('--image-dockerfile', ROOT / 'packaging' / 'container' / 'Dockerfile.release', saved).returncode, 1)
         result, pushed = self.push(saved)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(pushed, 'secret in image metadata reached Docker push')
         saved.write_bytes(tar_bytes({'base/layer.tar': tar_bytes({'usr/bin/env': 'clean'}), 'config.json': '{}'}))
-        self.assertEqual(self.check('--image-dockerfile', ROOT / 'Dockerfile.release', saved).returncode, 2)
+        self.assertEqual(self.check('--image-dockerfile', ROOT / 'packaging' / 'container' / 'Dockerfile.release', saved).returncode, 2)
         result, pushed = self.push(saved)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(pushed, 'an image without the copied paths is not a scanned image')
+
+    def test_installer_public_openpgp_fingerprint_allowlist_is_exact_and_pinned(self):
+        desc = json.loads((ROOT / 'packaging/repositories/production-key-descriptor.json').read_text(encoding='utf-8'))
+        fp = desc['openpgp_fingerprint']
+        self.assertRegex(fp, r'^[0-9A-F]{40}$')
+
+        cfg = tomllib.loads((ROOT / 'scripts/artifact-secrets.toml').read_text(encoding='utf-8'))
+        want_desc = 'Production package-repository public OpenPGP signing-key fingerprint (non-secret; pinned by production-key-descriptor.json)'
+        matches = [a for a in cfg.get('allowlists', []) if a.get('description') == want_desc]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].get('targetRules'), ['generic-api-key'])
+        self.assertEqual(matches[0].get('regexTarget'), 'secret')
+        self.assertNotIn('paths', matches[0])
+        self.assertEqual(matches[0].get('regexes'), [f'^{fp}$'])
+
+        installer_src = (ROOT / 'scripts/install.sh').read_text(encoding='utf-8')
+        self.assertIn(fp, installer_src)
+        clean_installer = self.scratch / 'olivares-install-1.0.0.sh'
+        clean_installer.write_text(installer_src, encoding='utf-8')
+        self.assertEqual(self.check(clean_installer).returncode, 0)
+
+        flipped = fp[:-1] + ('0' if fp[-1] != '0' else '1')
+        mutated_hex = self.scratch / 'olivares-install-flipped.sh'
+        mutated_hex.write_text(installer_src.replace(fp, flipped, 1), encoding='utf-8')
+        self.assertEqual(self.check(mutated_hex).returncode, 1)
+
+        mutated_cred = self.scratch / 'olivares-install-cred.sh'
+        mutated_cred.write_text(installer_src.replace(fp, GENERIC_CANARY, 1), encoding='utf-8')
+        self.assertEqual(self.check(mutated_cred).returncode, 1)
+
+        mutated_other_rule = self.scratch / 'olivares-install-pat.sh'
+        mutated_other_rule.write_text(installer_src + '\n# token=' + CANARY + '\n', encoding='utf-8')
+        self.assertEqual(self.check(mutated_other_rule).returncode, 1)
 
 
 if __name__ == '__main__':

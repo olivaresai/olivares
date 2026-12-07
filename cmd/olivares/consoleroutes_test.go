@@ -988,7 +988,7 @@ var withheldCountLine = regexp.MustCompile(`(?m)^edition-export withheld-count=(
 func consoleExportWithheld(t *testing.T, sources []string) map[string]bool {
 	t.Helper()
 	root := filepath.Join("..", "..")
-	if _, err := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv")); os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv")); os.IsNotExist(err) {
 		if held, _ := filepath.Glob(filepath.Join(root, "web", "src", "features", "*", "edition-views.tsx")); len(held) > 0 {
 			t.Fatal("this tree holds the edition folders but not ci/edition-paths.tsv: the census cannot tell what the export withholds")
 		}

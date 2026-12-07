@@ -83,7 +83,9 @@ installation without printing secrets
 `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \|
 `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`,
 `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`. Do not treat
-this table as extra help text; it is that generated command.
+this table as extra help text; it is that generated command. On a packaged
+install, run `sudo olivares doctor` so it checks the system installation rather
+than your personal user directory.
 
 ### `agentops-layout` check
 
@@ -279,7 +281,7 @@ exit 1 for a `recovered` incident; the default mode reports those two in the
 JSON report and exits 0, so automation should use `--strict`:
 
 ```bash
-olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
+sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
   --pubkey <BASE64-PINNED-OFF-BOX>
 ```
 

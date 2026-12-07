@@ -52,7 +52,7 @@ set -u
 
 REPO="${OLIVARES_RELEASE_REPO:-olivaresai/olivares}"
 ROOT="${OLIVARES_ANCHOR_ROOT:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)}"
-DIR="${OLIVARES_ANCHOR_DIR:-$ROOT/design/claves-o03}"
+DIR="${OLIVARES_ANCHOR_DIR:-$ROOT/.github/ci/trust-anchors}"
 
 # PROFILE AWARENESS (measured 2026-08-30). Previously this check ALWAYS compared
 # against `prod-*.pub` and the table's only row, which carries the PROD anchors. A release
@@ -302,7 +302,7 @@ done
 # is the O03 ceremony record (fingerprint 11a7693c), not the deployed sandbox Worker's
 # independent signing key (id 0e73e1a0), whose public half is absent from the tree.
 # measured license verify returning rc 1 “signature invalid” with the record,
-# but rc 0 with the actual key; see an internal design note (not shipped)
+# but rc 0 with the actual key; see .github/ci/trust-anchors/LEEME-SANDBOX-LICENSE.md.
 # Matching the record would certify a false anchor. Choosing a different ceremonial
 # record is outside this measurement, so report could-not-check rather than false success.
 # Defer this refusal until here: rejecting in the profile case above would skip the
@@ -312,7 +312,7 @@ if [ "$rc" -eq 0 ] && [ "$ANCHOR_PREFIX" != prod ]; then
 	echo "check-release-anchor-identity: ⛔ COULD NOT CHECK: '$PROFILE' anchors match the" >&2
 	echo "    O03 ceremony record ($DIR/${ANCHOR_PREFIX}-license.pub), which is not the key" >&2
 	echo "    used by the sandbox worker (key id 0e73e1a0). Matching the record does not prove" >&2
-	echo "    identity. See design/claves-o03/LEEME-SANDBOX-LICENSE.md; the ceremony determines" >&2
+	echo "    identity. See .github/ci/trust-anchors/LEEME-SANDBOX-LICENSE.md; the ceremony determines" >&2
 	echo "    which key is authoritative, not this check." >&2
 	exit 2
 fi

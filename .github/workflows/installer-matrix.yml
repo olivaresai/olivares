@@ -24,7 +24,6 @@ on:
   release:
     types: [published]
   pull_request:
-    types: [labeled]
     branches: [main]
     paths:
       - ".github/workflows/installer-matrix.yml"
@@ -47,7 +46,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event.action == 'labeled' && github.event.label.name != 'ci:ready' && format('irrelevant-label-{0}', github.run_id) || '' }}installer-matrix-${{ github.event.pull_request.number || github.ref }}
+  group: installer-matrix-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -57,15 +56,15 @@ defaults:
 jobs:
   linux-installer:
     # In the private repository a pull request never runs a job of this workflow, whatever the
-    # preprod variable says (75 minutes a leg, five userlands, and every ci:ready batch that
-    # touches cmd/olivares or core would start it), and only a maintainer dispatch runs the Linux
-    # legs there, without the variable. `release: published` and the public repository keep their
-    # conditions: the repository or the preprod profile, and on a pull request the ci:ready label.
+    # preprod variable says (75 minutes a leg and five userlands would run on every pull request
+    # that touches cmd/olivares or core), and only a maintainer dispatch runs the Linux legs there,
+    # without the variable. `release: published` and the public repository keep their conditions:
+    # the repository or the preprod profile (no label gate on public pull requests).
     # A dispatch qualifies the PUBLISHED release named by `release_version` (default: RELEASE-VERSION)
     # and then this commit's candidate. In the private repository a dispatch with `candidate: true`
     # installs from the archive this commit builds, as a pull request does, so a commit that is not
     # published (a release candidate) qualifies its own installers: see docs/RELEASE-INSTALLER.md.
-    if: (!github.event.repository.private || github.event_name != 'pull_request') && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || (github.event.repository.private && github.event_name == 'workflow_dispatch')) && (github.event_name != 'pull_request' || github.event.label.name == 'ci:ready')
+    if: (!github.event.repository.private || github.event_name != 'pull_request') && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || (github.event.repository.private && github.event_name == 'workflow_dispatch'))
     # A private repository (such as the preprod profile) runs this on our runners on every event:
     # no hosted minutes there. Outside olivaresai/olivares, honor a configured runner pool for the
     # MAINTAINER DISPATCH only, and keep the hosted default everywhere else. This job also carries a
@@ -80,7 +79,7 @@ jobs:
     # The five container userlands below are unchanged, and so is the macOS leg: a Linux
     # runner cannot qualify a macOS installer, and cross-compiling one would not be a native
     # test. Routing THIS job does not move that one — see docs/RELEASE-INSTALLER.md.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || (github.repository != 'olivaresai/olivares' && github.event_name == 'workflow_dispatch' && vars.CI_RUNNER || 'ubuntu-latest') }}
+    runs-on: ${{ (github.repository == 'olivaresai/olivares' || (!github.event.repository.private && github.event_name != 'workflow_dispatch')) && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
@@ -137,6 +136,16 @@ jobs:
           tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz" \
             -C "$RUNNER_TEMP/installer-candidate" olivares \
             -C "$GITHUB_WORKSPACE" scripts/install-service.sh packaging/service
+      # installer-matrix-ci.sh starts each family container under the session AppArmor profile
+      # (--security-opt apparmor=olivares-sessions), and Docker refuses a profile the host has not
+      # loaded. Our runners carry it; a GitHub-hosted runner does not, and every
+      # Linux leg there failed before the installer ran. This sets up the runner, outside the family
+      # container: the installer under test still runs without sudo (scripts/check-installer-matrix.sh).
+      - name: load the session AppArmor profile on a GitHub-hosted runner
+        if: runner.environment == 'github-hosted'
+        timeout-minutes: 2
+        run: |
+          sudo apparmor_parser --replace deploy/apparmor/olivares-sessions.conf
       - name: qualify installer payload — ${{ matrix.family }}
         timeout-minutes: 30
         env:
@@ -162,7 +171,7 @@ jobs:
     # Never in a private repository: no hosted minutes there, and our runners cannot run macOS
     # (the linux-installer job writes that reason to its job summary).
     if: github.event_name == 'workflow_dispatch' && !github.event.repository.private && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'macos-14' }}
+    runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

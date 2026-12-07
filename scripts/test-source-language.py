@@ -44,7 +44,7 @@ class SourceLanguageTests(unittest.TestCase):
     def tooling_tree(self):
         self.write("Taskfile.yml", "version: '3'\ntasks:\n  lint:\n    desc: Check source files\n    cmds: [true]\n")
         self.write(".github/workflows/check.yml", "name: Checks\njobs:\n  lint:\n    steps:\n      - name: Check source\n        run: echo Clean\n")
-        self.write(".githooks/pre-push", '#!/bin/sh\necho "Push checked"\n')
+        self.write("scripts/githooks/pre-push", '#!/bin/sh\necho "Push checked"\n')
         self.write("scripts/check-example.sh", '#!/bin/sh\necho "Clean"\n')
 
     def test_immutable_migration_exemption_requires_exact_path_and_bytes(self):
@@ -87,7 +87,7 @@ class SourceLanguageTests(unittest.TestCase):
         cases = {
             "Taskfile.yml": source_0,
             ".github/workflows/check.yml": source_1,
-            ".githooks/pre-push": source_2,
+            "scripts/githooks/pre-push": source_2,
             "scripts/check-example.sh": source_3,
         }
         for name, source in cases.items():
@@ -378,7 +378,7 @@ class SourceLanguageTests(unittest.TestCase):
         exporter.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
         result = self.check("--public-tooling", self.root)
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
-        required = ["Taskfile.yml", ".githooks/pre-push", ".github/workflows/check.yml", "scripts/check-example.sh"]
+        required = ["Taskfile.yml", "scripts/githooks/pre-push", ".github/workflows/check.yml", "scripts/check-example.sh"]
         for names in (required[1:], required + ["../outside.sh"], required):
             exporter.write_text("#!/bin/sh\nprintf '%s\\n' " + " ".join("'" + name + "'" for name in names) + "\n")
             result = self.check("--public-tooling", self.root)
@@ -449,9 +449,9 @@ class SourceLanguageTests(unittest.TestCase):
             # tooling-language check would read a literal one here as this file's own Spanish.
             self.write(f"core/spanish{n}.go", "// " + "Inform" + "es for the quarter.\n")
         self.write("core/english.go", "// The informer informs; the information is informal.\n")
-        self.write("ci/source-language-count.txt", f"# the full-file count\n{record}\n")
+        self.write(".github/ci/source-language-count.txt", f"# the full-file count\n{record}\n")
         self.git("add", "-A")
-        return self.check("--ratchet", "ci/source-language-count.txt")
+        return self.check("--ratchet", ".github/ci/source-language-count.txt")
 
     def test_the_ratchet_holds_at_the_recorded_count(self):
         result = self.ratchet_tree(1, 1)
@@ -469,7 +469,7 @@ class SourceLanguageTests(unittest.TestCase):
         result = self.ratchet_tree(1, 2)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("1 finding(s), 1 below the ceiling 2", result.stdout)
-        self.assertIn("\n2\n", (self.root / "ci/source-language-count.txt").read_text())
+        self.assertIn("\n2\n", (self.root / ".github/ci/source-language-count.txt").read_text())
 
     def test_the_ratchet_at_zero_passes_with_no_finding(self):
         result = self.ratchet_tree(0, 0)
@@ -478,11 +478,11 @@ class SourceLanguageTests(unittest.TestCase):
     def test_the_ratchet_needs_a_count(self):
         self.git("init", "-q")
         self.write("core/english.go", "// English.\n")
-        self.write("ci/source-language-count.txt", "many\n")
+        self.write(".github/ci/source-language-count.txt", "many\n")
         self.git("add", "-A")
-        self.assertEqual(self.check("--ratchet", "ci/source-language-count.txt").returncode, 2)
-        self.assertEqual(self.check("--ratchet", "ci/absent.txt").returncode, 2)
-        self.assertNotEqual(self.check("--ratchet", "ci/source-language-count.txt", "--base", "HEAD").returncode, 0)
+        self.assertEqual(self.check("--ratchet", ".github/ci/source-language-count.txt").returncode, 2)
+        self.assertEqual(self.check("--ratchet", ".github/ci/absent.txt").returncode, 2)
+        self.assertNotEqual(self.check("--ratchet", ".github/ci/source-language-count.txt", "--base", "HEAD").returncode, 0)
 
     def test_an_unaccented_spanish_plural_is_rejected_as_a_whole_word(self):
         # A pull request added the word next to an accented letter, and only the letter was

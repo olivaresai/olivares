@@ -46,11 +46,11 @@
 /LICENSES/                      @olivaresai/maintainers
 /NOTICE                         @olivaresai/maintainers
 /LICENSING.md                   @olivaresai/maintainers
-/CLA.md                         @olivaresai/maintainers
+/.github/CLA.md                 @olivaresai/maintainers
 /DCO                            @olivaresai/maintainers
 /REUSE.toml                     @olivaresai/maintainers
-/GOVERNANCE.md                  @olivaresai/maintainers
-/CODE_OF_CONDUCT.md             @olivaresai/maintainers
+/.github/GOVERNANCE.md          @olivaresai/maintainers
+/.github/CODE_OF_CONDUCT.md     @olivaresai/maintainers
 /SECURITY.md                    @olivaresai/maintainers
 /CHANGELOG.md                   @olivaresai/maintainers
 /.github/                       @olivaresai/maintainers

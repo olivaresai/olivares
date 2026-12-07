@@ -61,8 +61,8 @@ description: >-
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 
 # あるいは自分のシェルの環境変数から:
-ANTHROPIC_KEY=sk-ant-... olivares provider add \
-  --kind openai --name "Codex" --key-env ANTHROPIC_KEY
+OPENAI_KEY=sk-... olivares provider add \
+  --kind openai --name "Codex" --key-env OPENAI_KEY
 ```
 
 ## 2. 接続をテストする

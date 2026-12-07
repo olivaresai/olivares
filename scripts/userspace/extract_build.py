@@ -47,6 +47,6 @@ if __name__ == '__main__':
     if not build_attempt:
         parser.error('pr-build reported no attempt for the build artifact')
     event = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())
-    head = event['pull_request']['head']['sha']
+    head = ((event.get('pull_request') or {}).get('head') or {}).get('sha') or os.environ['GITHUB_SHA']
     extract(args.archive, args.destination, head, head,
             os.environ['GITHUB_RUN_ID'], build_attempt, os.environ['GITHUB_REPOSITORY'])

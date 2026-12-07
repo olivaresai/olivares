@@ -56,8 +56,11 @@ assert sorted(rows) == ["linux-amd64", "linux-arm64"], rows
 for platform, digest in rows.items():
     assert digest == approved[f"cosign-{platform}"], platform
 install = (root / "scripts/install.sh").read_text()
-assert "DEFAULT_CERT_IDENTITY='^https://github\\.com/olivaresai/olivares/\\.github/workflows/release\\.yml@refs/tags/(0\\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))$'" in install
-assert "DEFAULT_CERT_IDENTITY='^https://github\\.com/olivaresai/olivares/\\.github/workflows/release\\.yml@refs/tags/(0\\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*))$'" in text
+assert 'cert_id_flag="--certificate-identity"' in install
+assert 'cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$tag"' in install
+assert "cert_id_flag='--certificate-identity'" in text
+assert 'cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$version"' in text
+assert "DEFAULT_CERT_IDENTITY=" not in install and "DEFAULT_CERT_IDENTITY=" not in text
 PY
 ok "the recipe uses the approved cosign and the release identity of install.sh"
 for needle in "Set-StrictMode -Version 3" "\$ErrorActionPreference = 'Stop'" "Get-FileHash \$File -Algorithm SHA256" \
@@ -148,6 +151,24 @@ EOF
 cat >"$scratch/cosign" <<'EOF'
 #!/bin/sh
 printf 'cosign %s\n' "$*" >>"$FAKE_LOG"
+if [ -n "${FAKE_CERT_IDENTITY:-}" ]; then
+  exact=""
+  re=""
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      --certificate-identity) exact="$2"; shift 2 ;;
+      --certificate-identity-regexp) re="$2"; shift 2 ;;
+      *) shift ;;
+    esac
+  done
+  if [ -n "$exact" ]; then
+    [ "$exact" = "$FAKE_CERT_IDENTITY" ] || exit 1
+  elif [ -n "$re" ]; then
+    printf '%s\n' "$FAKE_CERT_IDENTITY" | grep -Eq -- "$re" || exit 1
+  else
+    exit 1
+  fi
+fi
 exit "${FAKE_COSIGN_RC:-0}"
 EOF
 cat >"$fakebin/systemctl" <<'EOF'
@@ -187,12 +208,12 @@ RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign"
 run_recipe 0 "installs" "${args[@]}"
 cmp -s "$scratch/log.installed" "$fix/olivares_1.0.0_linux_amd64.deb" || fail "the verified package was not the one installed"
 grep -Fq 'cosign verify-blob' "$scratch/log" || fail "cosign was not asked"
-# The identity the recipe declares (case 4 holds it equal to install.sh's), read from the recipe itself.
-identity="$(sed -n "s/^DEFAULT_CERT_IDENTITY='\(.*\)'\$/\1/p" "$recipe")"
-[[ "$identity" == '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/'* ]] ||
-  fail "the recipe declares no release identity"
-grep -Fq -- "--certificate-identity-regexp $identity" "$scratch/log" ||
-  fail "cosign was not given the release identity"
+# The recipe binds cosign to the exact workflow and exact requested tag by default.
+expected_identity='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0'
+grep -Fq -- "--certificate-identity $expected_identity" "$scratch/log" ||
+  fail "cosign was not given the exact tag-bound release identity"
+! grep -Fq -- '--certificate-identity-regexp' "$scratch/log" ||
+  fail "default verification must bind exact --certificate-identity, not a broad regexp"
 grep -qx 'OLIVARES_PUBLIC_URL=https://192.0.2.10:8443' "$scratch/root/etc/olivares/olivares.env" || fail "public URL not written"
 [[ "$(stat -c %a "$scratch/root/etc/olivares/olivares.env")" = 640 ]] || fail "a new env file is not 0640"
 for line in 'systemd=true' 'enabled=false' 'appendWindowsPath=false' 'default=root'; do
@@ -202,7 +223,20 @@ done
 grep -qx '1.0.0' "$scratch/root/etc/olivares/wsl-distribution" || fail "the distribution marker is missing"
 ! grep -q '^OLIVARES_EXTRA_ARGS=' "$scratch/root/etc/olivares/olivares.env" || fail "the default listen mode wrote OLIVARES_EXTRA_ARGS"
 grep -Fq 'systemctl enable olivares' "$scratch/log" || fail "the service was not enabled"
-ok "recipe: verifies with the release identity, installs that package, writes the address, wsl.conf and marker"
+ok "recipe: verifies with the exact tag-bound release identity, installs that package, writes the address, wsl.conf and marker"
+
+# Presenting a valid certificate from another release tag (1.1.0) while installing 1.0.0 must be refused.
+RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign FAKE_CERT_IDENTITY=https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.1.0" \
+  run_recipe 1 "cross-tag signature refused" "${args[@]}"
+not_installed "cross-tag signature"
+ok "recipe: refuses a valid signature from another release tag"
+
+# Explicit OLIVARES_CERT_IDENTITY override (candidate rehearsals) continues to work.
+RECIPE_ENV="OLIVARES_COSIGN=$scratch/cosign OLIVARES_CERT_IDENTITY=^https://github\.com/olivaresai/olivares/\.github/workflows/rc\.yml@refs/heads/main\$ FAKE_CERT_IDENTITY=https://github.com/olivaresai/olivares/.github/workflows/rc.yml@refs/heads/main" \
+  run_recipe 0 "candidate identity override" "${args[@]}"
+grep -Fq -- '--certificate-identity-regexp ^https://github\.com/olivaresai/olivares/\.github/workflows/rc\.yml@refs/heads/main$' "$scratch/log" ||
+  fail "OLIVARES_CERT_IDENTITY override was not passed to cosign"
+ok "recipe: OLIVARES_CERT_IDENTITY override remains supported"
 
 # Simulate the direct GitHub endpoint failing for every asset.
 api="$scratch/release/repos/olivaresai/olivares/releases"

@@ -271,6 +271,10 @@ run_case "helper covers every reached COPY (must not trigger)" 0 "$RUNTIME"'
 printf "FROM scratch\nCOPY olivares /bin/\nCOPY LICENSE NOTICE /doc/\nCOPY .license-notices/NOTICE-community /doc/NOTICE\n" > Dockerfile.release
 printf "cp Dockerfile.release \"\$ctx/Dockerfile\"\nbash scripts/assemble-runtime-context.sh \"\$ctx\" NOTICE\n" > scripts/qualify.sh'
 
+run_case "caller copying packaging/container/Dockerfile.* without helper is caught" 1 "$RUNTIME"'
+printf "FROM scratch\nCOPY olivares /bin/\nCOPY LICENSE /doc/\n" > Dockerfile.release
+printf "cp packaging/container/Dockerfile.release \"\$ctx/Dockerfile\"\ncp LICENSE \"\$ctx/\"\n" > scripts/qualify.sh'
+
 # --- 12-14 · MULTI-ARCH BASE SELECTOR (FROM --platform=... AS base-<arch>, TARGETARCH) -----
 run_case "multi-arch base selector with goarch resolves cleanly" 0 '
 cat > .goreleaser.yaml <<Y

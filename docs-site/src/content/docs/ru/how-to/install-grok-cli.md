@@ -33,6 +33,9 @@ olivares agent tool list -o json
 
 ## 2. Управляемая конфигурация
 
+Управление файлами политик (`olivares grok managed-config`) требует **Olivares AI
+Engineer** (в Olivares AI Community команда завершается с кодом `9`):
+
 ```sh
 olivares grok managed-config --policy policy.json \
   --requirements-out /etc/grok/requirements.toml

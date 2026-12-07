@@ -64,8 +64,8 @@ Olivares AI Business 包含 **Regulated Operations**、**AI Runtime Security**�
 
 ### 如果需要同时运行多个活跃实例，该怎么办？
 
-请联系 **enterprise@olivares.ai** 商议 Olivares AI Enterprise 范围。Olivares AI Engineer 或 Olivares AI Business 许可证同一时间只能在一个
-实例上生效；你可以在一个实例上释放它，并根据需要在另一个实例上激活。Olivares AI Enterprise 支持多个
+请联系 **enterprise@olivares.ai** 商议 Olivares AI Enterprise 范围。Olivares AI Engineer 或 Olivares AI Business 许可证同一时间只能在一台
+服务器上生效；你可以在客户门户中释放服务器，在旧服务器当前的 72 小时租约到期后将许可证迁移到另一台服务器上激活（参见[购买条款](https://olivares.ai/legal/terms-of-purchase)）。Olivares AI Enterprise 支持多个
 同时活跃的实例。
 
 
@@ -83,7 +83,7 @@ Olivares AI Business 包含 **Regulated Operations**、**AI Runtime Security**�
 
 ## 授权密钥从不对开放产品设限
 
-这一点重要且是有意为之：在开放（AGPL）二进制中，许可证校验**仅作证明（attestation）**。引擎只记录谁持有许可证及其状态；它**从不会因许可证检查而禁用、降级或阻止** 任何请求、任何模块或启动，并且**离线**运行（Ed25519 签名，无需许可证服务器），这正是开放产品能在气隙环境下工作的原因。许可证唯一*被消费*而非仅被显示的地方是带许可证的构建，并且只用于授权商业协议所涵盖的能力，按模块评估：这是带许可证构建内的本地决策，而不是开放二进制中的检查。它从不限制用户数：账户在每个版本中都不限量。因此开放构建不受许可证限制；带许可证的版本不同之处在于它在 Olivares AI Community 之外运行的能力，而不是一把在同一个二进制里关闭 Olivares AI Community 功能的许可证密钥。上文所述的 `403 edition_required` 响应并不是许可证检查：开放二进制按 Olivares AI Community 构建，不包含 Olivares AI Engineer 和 Olivares AI Business 的能力，在其上安装许可证也不会添加这些能力。
+这一点重要且是有意为之：在开放（AGPL）二进制中，许可证校验**仅作证明（attestation）**。引擎只记录谁持有许可证及其状态；它**从不会因许可证检查而禁用、降级或阻止** 任何请求、任何模块或启动，并且**离线**运行（Ed25519 签名，无需许可证服务器），这正是开放产品能在气隙环境下工作的原因。许可证唯一*被消费*而非仅被显示的地方是带许可证的构建，用于授权商业许可证所涵盖的能力：在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证在本地校验 Ed25519 签名，通过 `licenses.olivares.ai` 在线激活服务器（在客户门户批准一次），并每 12 小时续订一次 72 小时租约；而 Olivares AI Enterprise 离线合同许可证不会向许可证服务发起任何调用。这两者都不是开放二进制中的检查。它从不限制用户数：账户在每个版本中都不限量。因此开放构建不受许可证限制；带许可证的版本不同之处在于它在 Olivares AI Community 之外运行的能力，而不是一把在同一个二进制里关闭 Olivares AI Community 功能的许可证密钥。上文所述的 `403 edition_required` 响应并不是许可证检查：开放二进制按 Olivares AI Community 构建，不包含 Olivares AI Engineer 和 Olivares AI Business 的能力，在其上安装许可证也不会添加这些能力。
 
 ## 为何选择这一模式
 

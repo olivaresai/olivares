@@ -11,7 +11,7 @@
 // module maps, the next file's transitive imports (such as `use-privileged-mutation.ts`
 // under `bulk-action-bar.test.tsx`) receive the stale unmocked exports instead of
 // re-evaluating against the new file's `vi.mock('@/components/ui/toaster')`.
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { resetFileModules } from './isolate-reset'
 
 interface FakeModuleNode {
@@ -68,31 +68,33 @@ function createFakeEvaluatedModules(): FakeEvaluatedModules {
 }
 
 const g = globalThis as unknown as {
-  __vitest_worker__?: unknown
+  __vitest_worker__?: { rpc?: unknown }
   __vitest_mocker__?: unknown
 }
 
-let savedWorker: unknown
-let savedMocker: unknown
-let swapped = false
-
-function withFakeVitestGlobals(worker: unknown, mocker: unknown): void {
-  if (!swapped) {
-    savedWorker = g.__vitest_worker__
-    savedMocker = g.__vitest_mocker__
-    swapped = true
-  }
-  g.__vitest_worker__ = worker
+// Vitest reads its own worker state from globalThis.__vitest_worker__ whenever it reports
+// progress (`rpc().onTaskUpdate`), and it reports the start of the afterEach hooks before any
+// of them runs. A fake left in place past the call is read there whenever more than 100 ms
+// have passed since the last report (a loaded runner): an unhandled TypeError that turns the
+// run red with every test passing, repeated at the end of each later file of the same
+// worker. The fakes are installed for the synchronous call only, and restored before Vitest
+// can run again.
+function resetWithFakeVitestGlobals(
+  worker: unknown,
+  mocker: unknown,
+  options?: Parameters<typeof resetFileModules>[0],
+): void {
+  const savedWorker = g.__vitest_worker__
+  const savedMocker = g.__vitest_mocker__
+  g.__vitest_worker__ = worker as typeof savedWorker
   g.__vitest_mocker__ = mocker
-}
-
-afterEach(() => {
-  if (swapped) {
+  try {
+    resetFileModules(options)
+  } finally {
     g.__vitest_worker__ = savedWorker
     g.__vitest_mocker__ = savedMocker
-    swapped = false
   }
-})
+}
 
 describe('resetFileModules', () => {
   it('detaches reset src modules from all module maps so a late in-flight evaluation cannot poison the next file', () => {
@@ -111,12 +113,10 @@ describe('resetFileModules', () => {
     registerNode(evaluatedModules, vendorNode)
 
     const mockerReset = vi.fn()
-    withFakeVitestGlobals(
+    resetWithFakeVitestGlobals(
       { config: { root: ROOT, isolate: false }, evaluatedModules },
       { reset: mockerReset },
     )
-
-    resetFileModules()
 
     // In-place invalidation clears Vite's full node state (meta, map, imports, importers).
     expect(staleMutationNode.evaluated).toBe(false)
@@ -166,7 +166,7 @@ describe('resetFileModules', () => {
     registerNode(evaluatedModules, untouchedVendorNode)
 
     const mockerReset = vi.fn()
-    withFakeVitestGlobals(
+    resetWithFakeVitestGlobals(
       { config: { root: ROOT, isolate: false }, evaluatedModules },
       {
         registry: {
@@ -177,8 +177,6 @@ describe('resetFileModules', () => {
         reset: mockerReset,
       },
     )
-
-    resetFileModules()
 
     expect(mockedHotNode.evaluated).toBe(false)
     expect(evaluatedModules.idToModuleMap.get(mockedHotNode.id)).toBeUndefined()
@@ -206,12 +204,11 @@ describe('resetFileModules', () => {
     registerNode(evaluatedModules, leakedNode)
 
     const mockerReset = vi.fn()
-    withFakeVitestGlobals(
+    resetWithFakeVitestGlobals(
       { config: { root: ROOT, isolate: false }, evaluatedModules },
       { reset: mockerReset },
+      { preserveSetup: true },
     )
-
-    resetFileModules({ preserveSetup: true })
 
     expect(evaluatedModules.idToModuleMap.get(leakedNode.id)).toBeUndefined()
     expect(leakedNode.evaluated).toBe(false)
@@ -221,5 +218,18 @@ describe('resetFileModules', () => {
       fakeRouterNode,
     )
     expect(fakeRouterNode.evaluated).toBe(true)
+  })
+
+  it('gives Vitest its own worker state back before the test goes on', () => {
+    const own = g.__vitest_worker__
+    expect(own?.rpc).toBeDefined()
+    resetWithFakeVitestGlobals(
+      {
+        config: { root: ROOT, isolate: false },
+        evaluatedModules: createFakeEvaluatedModules(),
+      },
+      { reset: vi.fn() },
+    )
+    expect(g.__vitest_worker__).toBe(own)
   })
 })

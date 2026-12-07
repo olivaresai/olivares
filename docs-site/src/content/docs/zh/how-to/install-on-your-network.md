@@ -26,7 +26,26 @@ description: >-
 
 ## 2. 在服务器上安装
 
-按你的系统，遵循 [README](https://github.com/olivaresai/olivares#install) 的 Install 一节。在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，软件包会自行启动服务，并打印要打开的地址、服务器证书颁发机构的 SHA-256 和下面的命令；其他软件包不会启动任何内容，并打印启动命令。服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。浏览器只需要 8443。
+通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装：
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+其他系统请遵循 [README](https://github.com/olivaresai/olivares#install) 的 Install 一节。在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，软件包会自行启动服务，并打印要打开的地址、服务器证书颁发机构的 SHA-256 和下面的命令；其他软件包不会启动任何内容，并打印启动命令。服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。浏览器只需要 8443。
 
 在已安装软件包的主机上，确认服务正在运行（`systemctl status olivares`；如果软件包没有启动它，运行 `sudo systemctl enable --now olivares`），并以 root 身份在终端中生成一次性设置令牌（root 以外的账户也能读取的日志从不显示它）：
 
@@ -40,7 +59,7 @@ sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 面板会显示控制台地址、一次性设置令牌，以及服务器自己的证书颁发机构的 SHA-256 和 SHA-1 指纹。请保留面板，第 3 步要用。
 令牌只显示一次，服务器只保存它的哈希值。
 
-如果服务器运行 firewalld 或 ufw，请为其他机器开放端口。在 firewalld 上，`.deb` 和 `.rpm` 提供了名为 `olivares` 的服务：`sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`。在 ufw 上，`.deb` 提供了一个配置文件：`sudo ufw allow 'Olivares AI'`。当防火墙两个端口都不放行时，安装消息会打印相应的命令，`olivares doctor` 也会发出警告（检查项 `host-firewall`）。
+如果服务器运行 firewalld 或 ufw，请为其他机器开放端口。在 firewalld 上，`.deb` 和 `.rpm` 提供了名为 `olivares` 的服务：`sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`。在 ufw 上，`.deb` 提供了一个配置文件：`sudo ufw allow 'Olivares AI'`。当防火墙两个端口都不放行时，安装消息会打印相应的命令，`sudo olivares doctor` 也会发出警告（检查项 `host-firewall`）。
 
 ## 3. 从第二台机器信任服务器的证书颁发机构
 

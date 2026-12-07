@@ -35,89 +35,6 @@ class WebConsumerTests(unittest.TestCase):
         self.assertNotIn("        if:", steps[check])
         self.assertRegex(steps[check], r"(?m)^        timeout-minutes: [1-9][0-9]*$")
 
-    def test_control_plane_checks_history_before_embedding_console(self):
-        workflow = (ROOT / ".github/workflows/mainline-ci.yml").read_text()
-        job = workflow.split("  control-plane:\n", 1)[1]
-        job = re.split(r"(?m)^  [\w-]+:\n", job, maxsplit=1)[0]
-        steps = re.split(r"(?m)^      - ", job.split("    steps:\n", 1)[1])[1:]
-        checkout = next(i for i, step in enumerate(steps)
-                        if step.startswith("uses: actions/checkout@"))
-        guard = next(i for i, step in enumerate(steps) if "        id: checkout-history\n" in step)
-        embed = next(i for i, step in enumerate(steps)
-                     if step.startswith("name: embed the verified console output\n"))
-        env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-        for shallow in [False, True]:
-            with self.subTest(shallow=shallow), tempfile.TemporaryDirectory() as tmp:
-                top = Path(tmp)
-                source = top / "source"
-                subprocess.run(["git", "init", "-q", str(source)], env=env, check=True)
-                for message in ["first", "second"]:
-                    subprocess.run(["git", "-c", "user.name=Fixture",
-                                    "-c", "user.email=fixture@example.invalid",
-                                    "-c", "commit.gpgsign=false", "commit", "-q",
-                                    "--allow-empty", "-m", message],
-                                   cwd=source, env=env, check=True)
-                repo = top / "checkout"
-                subprocess.run(["git", "clone", "-q", *(["--depth", "1"] if shallow else []),
-                                source.as_uri(), str(repo)], env=env, check=True)
-                depth = subprocess.check_output(["git", "rev-parse", "--is-shallow-repository"],
-                                                cwd=repo, env=env, text=True).strip()
-                self.assertEqual(depth, "true" if shallow else "false")
-                scripts = repo / "scripts"
-                scripts.mkdir()
-                shutil.copyfile(ROOT / "scripts/ci-postgres-service.sh",
-                                scripts / "ci-postgres-service.sh")
-                # Stage a valid downloaded artifact; run the real shell steps in
-                # workflow order, each in its own shell just as Actions does.
-                head = subprocess.check_output(["git", "rev-parse", "HEAD"],
-                                               cwd=repo, env=env, text=True).strip()
-                artifact = top / "web-generation-artifact"
-                artifact.mkdir()
-                dist = source / "dist"
-                dist.mkdir()
-                (dist / "index.html").write_text("generated console")
-                subprocess.run(["tar", "-czf", str(artifact / "dist.tar.gz"), "dist"],
-                               cwd=source, check=True)
-                manifest = {"schema": "olivares.web-generation/v1", "checkout_sha": head,
-                            "pr_head_sha": head, "repository": "example-org/example-repo",
-                            "run_id": "1", "run_attempt": "1"}
-                (artifact / "manifest.json").write_text(json.dumps(manifest) + "\n")
-                (artifact / "SHA256SUMS").write_bytes(subprocess.check_output(
-                    ["sha256sum", "dist.tar.gz", "manifest.json"], cwd=artifact))
-                output = repo / "core/internal/webui"
-                output.mkdir(parents=True)
-                low_port, high_port = map(int, Path(
-                    "/proc/sys/net/ipv4/ip_local_port_range").read_text().split())
-                self.assertLess(low_port, high_port)
-                run_env = dict(env, RUNNER_TEMP=tmp, GITHUB_WORKSPACE=str(repo),
-                               GITHUB_ENV=str(top / "github-env"),
-                               PGPORT_HOST=str(low_port), PGPORT_OTHER=str(high_port),
-                               GITHUB_SHA=head, GITHUB_REPOSITORY="example-org/example-repo",
-                               GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", GENERATION_ATTEMPT="1")
-                for step in steps[checkout + 1:max(guard, embed) + 1]:
-                    if "        run: |\n" not in step:
-                        continue
-                    script = textwrap.dedent(step.split("        run: |\n", 1)[1])
-                    result = subprocess.run(["bash", "-euo", "pipefail", "-c", script],
-                                            cwd=repo, env=run_env, capture_output=True,
-                                            text=True, timeout=10)
-                    if result.returncode:
-                        break
-                    if "ci-postgres-service.sh resolve" in script:
-                        self.assertIn("resolved Postgres host port:", result.stdout)
-                self.assertEqual(result.returncode, 2 if shallow else 0,
-                                 result.stdout + result.stderr)
-                history = repo / "history-count"
-                if result.returncode == 0:
-                    with history.open("w") as count:
-                        subprocess.run(["git", "rev-list", "--count", "HEAD"],
-                                       cwd=repo, env=env, stdout=count, check=True)
-                self.assertEqual((output / "dist/index.html").exists(), not shallow,
-                                 "console extraction ran before shallow-checkout refusal")
-                self.assertEqual(history.exists(), not shallow)
-                if not shallow:
-                    self.assertEqual(history.read_text().strip(), "2")
-
     def test_race_consumers_receive_one_verified_bundle_and_require_csp(self):
         workflow = (ROOT / '.github/workflows/race-full.yml').read_text()
         jobs = dict(re.findall(r'^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)',
@@ -219,16 +136,15 @@ class WebConsumerTests(unittest.TestCase):
         job = workflow.split('  pr-build:\n', 1)[1].split('\n  pr-test-shard:\n', 1)[0]
         first_step = job.split('    steps:\n', 1)[1].split('\n      - ', 1)[0]
         self.assertNotIn('continue-on-error:', first_step)
+        self.assertIn('WEB_RESULT: ${{ needs.pr-web.result }}', first_step)
+        self.assertIn('LINT_RESULT: ${{ needs.pr-lint.result }}', first_step)
         command = re.search(r'^        run: (.+)$', first_step, re.M)
         self.assertIsNotNone(command, "check the producer result before checkout or download")
-        self.assertIn('${{ needs.pr-web.result }}', command[1])
-        self.assertIn('${{ needs.pr-lint.result }}', command[1])
         for web in ['success', 'failure', 'cancelled', 'skipped', '']:
             for lint in ['success', 'failure', 'cancelled', 'skipped', '']:
                 with self.subTest(web=web, lint=lint):
-                    script = command[1].replace('${{ needs.pr-web.result }}', web)
-                    script = script.replace('${{ needs.pr-lint.result }}', lint)
-                    run = subprocess.run(['bash', '-euo', 'pipefail', '-c', script],
+                    run = subprocess.run(['bash', '-euo', 'pipefail', '-c', command[1]],
+                                         env={**os.environ, 'WEB_RESULT': web, 'LINT_RESULT': lint},
                                          capture_output=True, text=True, timeout=5)
                     self.assertEqual(run.returncode, 0 if web == lint == 'success' else 1,
                                      run.stdout + run.stderr)
@@ -280,83 +196,6 @@ export -f task pnpm go
                 else:
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertTrue((Path(tmp) / "compiled").exists())
-
-    def test_mainline_consumers_receive_the_verified_bundle(self):
-        workflow = (ROOT / ".github/workflows/mainline-ci.yml").read_text()
-        jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
-                               workflow, re.M | re.S))
-        self.assertIn("actions/upload-artifact@", jobs["web-bundle"])
-        self.assertIn("capture-web-generation.py", jobs["web-bundle"])
-        for name in ["functional-shard", "control-plane", "race-rest", "race-hot-manifest"]:
-            with self.subTest(job=name):
-                job = jobs[name]
-                self.assertRegex(job, r"needs: \[[^\n]*\bweb-bundle\b")
-                self.assertIn("actions/download-artifact@", job)
-                self.assertIn("sha256sum -c SHA256SUMS", job)
-                self.assertIn('tar -xzf dist.tar.gz -C "$GITHUB_WORKSPACE/core/internal/webui"', job)
-                self.assertRegex(job, r'(?m)^    env:\n      OLIVARES_REQUIRE_WEB_BUNDLE: "1"$')
-                self.assertIn('name: ${{ needs.web-bundle.outputs.bundle-artifact }}', job)
-                self.assertLess(job.index('tar -xzf dist.tar.gz'), job.index('run: task test:')
-                                if 'run: task test:' in job else job.index('task test:functional:shard'))
-        self.assertRegex(jobs['web-bundle'], r'(?m)^    outputs:\n      bundle-artifact: web-generation-')
-        self.assertNotIn('bundle-artifact', jobs['web'])
-
-    def test_mainline_embed_refuses_foreign_manifest_before_extraction(self):
-        workflow = (ROOT / ".github/workflows/mainline-ci.yml").read_text()
-        jobs = dict(re.findall(r"^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)",
-                               workflow, re.M | re.S))
-        outputs = jobs['web-bundle'].split('    needs:', 1)[0]
-        self.assertIn('      bundle-attempt: ${{ github.run_attempt }}\n', outputs)
-        head, other = 'a' * 40, 'b' * 40
-        repository, run_id = 'example-org/example-repo', '1001'
-        manifest = {'schema': 'olivares.web-generation/v1', 'checkout_sha': head,
-                    'pr_head_sha': head, 'repository': repository, 'run_id': run_id,
-                    'run_attempt': '1'}
-        # (case, manifest overrides, producing attempt, GITHUB_RUN_ATTEMPT, embeds)
-        cases = [
-            ('valid manifest', {}, '1', '1', True),
-            ('re-run of a failed consumer', {}, '1', '2', True),
-            ('wrong head', {'checkout_sha': other, 'pr_head_sha': other}, '1', '1', False),
-            ('wrong checkout only', {'checkout_sha': other}, '1', '1', False),
-            ('wrong pr head only', {'pr_head_sha': other}, '1', '1', False),
-            ('wrong run', {'run_id': '1002'}, '1', '1', False),
-            ('wrong repository', {'repository': 'olivaresai/olivares'}, '1', '1', False),
-            ('wrong schema', {'schema': 'olivares.web-generation/v0'}, '1', '1', False),
-            ('foreign attempt', {'run_attempt': '2'}, '1', '1', False),
-            ('empty producing attempt', {}, '', '1', False),
-        ]
-        for name in ['control-plane', 'functional-shard', 'race-rest', 'race-hot-manifest']:
-            job = jobs[name]
-            step = job.split('      - name: embed the verified console output\n', 1)[1]
-            self.assertIn('GENERATION_ATTEMPT: ${{ needs.web-bundle.outputs.bundle-attempt }}',
-                          step.split('        run: |\n', 1)[0])
-            embed = step.split('        run: |\n', 1)[1].split('\n      - ', 1)[0]
-            for case, overrides, attempt, runner_attempt, embeds in cases:
-                with self.subTest(job=name, case=case), tempfile.TemporaryDirectory() as tmp:
-                    root = Path(tmp)
-                    artifact = root / 'web-generation-artifact'
-                    artifact.mkdir()
-                    dist = root / 'source/dist'
-                    dist.mkdir(parents=True)
-                    (dist / 'index.html').write_text('generated console')
-                    subprocess.run(['tar', '-czf', str(artifact / 'dist.tar.gz'), 'dist'],
-                                   cwd=dist.parent, check=True)
-                    (artifact / 'manifest.json').write_text(
-                        json.dumps(dict(manifest, **overrides)) + '\n')
-                    (artifact / 'SHA256SUMS').write_bytes(subprocess.check_output(
-                        ['sha256sum', 'dist.tar.gz', 'manifest.json'], cwd=artifact))
-                    output = root / 'core/internal/webui'
-                    output.mkdir(parents=True)
-                    env = dict(os.environ, RUNNER_TEMP=tmp, GITHUB_WORKSPACE=tmp,
-                               GITHUB_SHA=head, GITHUB_REPOSITORY=repository,
-                               GITHUB_RUN_ID=run_id, GITHUB_RUN_ATTEMPT=runner_attempt,
-                               GENERATION_ATTEMPT=attempt)
-                    result = subprocess.run(['bash', '-euo', 'pipefail', '-c', textwrap.dedent(embed)],
-                                            env=env, capture_output=True, text=True, timeout=10)
-                    self.assertEqual(result.returncode == 0, embeds, result.stdout + result.stderr)
-                    self.assertEqual((output / 'dist/index.html').exists(), embeds)
-                    if attempt == '':
-                        self.assertIn('::error::', result.stdout + result.stderr)
 
     def test_pr_tests_require_the_producers_bundle(self):
         workflow = (ROOT / ".github/workflows/pr-ci.yml").read_text()

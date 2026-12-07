@@ -29,6 +29,30 @@ dass der Server als Service läuft, der sich selbst neu startet.
 
 ## 1. Das Binary bauen und installieren
 
+Der schnellste Weg unter Linux ist das signierte Paket-Repository
+(`https://packages.olivares.ai`, OpenPGP-Fingerabdruck
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`), das `/usr/bin/olivares`, das Dienstkonto
+`olivares` und die gehärtete systemd-Unit in einem Schritt installiert (überspringen Sie
+Schritt 2 nach der Paketinstallation):
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Oder bauen und installieren Sie aus dem Quellcode:
+
 <Steps>
 
 1. Erstellen Sie das eine statische Artefakt (Engine, eingebettete Web-UI und

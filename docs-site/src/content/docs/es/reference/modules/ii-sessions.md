@@ -259,7 +259,7 @@ fallo, no un límite.
 
 ## Carpetas de sesión en recursos compartidos NFS o SMB
 
-Una carpeta de sesión es una ruta en el host del motor, así que un recurso compartido de red es una carpeta una vez que el host lo ha montado. `olivares netfolder add` lo hace con las unidades de montaje de systemd y registra el punto de montaje como carpeta; el montaje sigue siendo de systemd, y las unidades son ficheros normales que puedes leer y editar. Ejecútalo como root en el host del motor:
+Una carpeta de sesión es una ruta en el host del motor, así que un recurso compartido de red es una carpeta una vez que el host lo ha montado. `olivares netfolder add` lo hace con las unidades de montaje de systemd y registra el punto de montaje como carpeta; el montaje sigue siendo de systemd, y las unidades son ficheros normales que puedes leer y editar. La gestión de carpetas de red (`olivares netfolder`) requiere **Olivares AI Engineer** (en Olivares AI Community termina con código `9`). Ejecútalo como root en el host del motor:
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin

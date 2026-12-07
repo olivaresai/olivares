@@ -44,7 +44,7 @@ const SHIPPED = [
   'docs-site/src/assets',
   '.github/assets',
   'appliance/logos',
-  'email',
+  'packaging/email',
   'commercial/license-worker/src/portal',
 ]
 const SKIP_DIRS = new Set(['node_modules', 'dist', '.astro', 'coverage'])

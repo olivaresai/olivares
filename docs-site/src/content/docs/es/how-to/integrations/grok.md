@@ -138,7 +138,7 @@ omiten los mensajes generales de arranque.
 ### Registrar la fuente local
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -164,7 +164,7 @@ modificación de procedencia.
 Para rutas no predeterminadas, añada configuraciones explícitas:
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -180,7 +180,7 @@ olivares sources set \
 La medición reproducible del 30 de agosto de 2026 en el host de capturas registró:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

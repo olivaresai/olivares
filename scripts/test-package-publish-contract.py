@@ -54,16 +54,20 @@ class PublicationChildContractTest(unittest.TestCase):
             "#!/bin/sh\ncat <<'STDOUT'\n" + stdout + "STDOUT\n"
             "cat >&2 <<'STDERR'\n" + stderr + "STDERR\nexit " + str(rc) + "\n"
         )
+        # Each call runs the whole publication battery, every publisher run of its 14 controls: 20 s cut every call of
+        # this file on a loaded host, main's battery included. The limit only bounds a hang.
         return subprocess.run(
             ["bash", str(self.root / "scripts/test-package-publish.sh")],
-            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=20,
+            cwd=self.root, env=self.env, capture_output=True, text=True, timeout=120,
         )
 
     def test_current_nine_mutants_reach_parent_success(self):
         result = self.parent()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("ok 13 - real wrong-signing-key mutant", result.stdout)
-        self.assertIn("test-package-publish: OK — 13 controls", result.stdout)
+        self.assertIn("ok 10 - a failed read naming a 10007 key, a 502 whose body says not found, or another exit"
+                      " is could-not-look and overwrites nothing", result.stdout)
+        self.assertIn("ok 14 - real wrong-signing-key mutant", result.stdout)
+        self.assertIn("test-package-publish: OK — 14 controls", result.stdout)
 
     def test_legacy_four_mutants_are_refused(self):
         result = self.parent(WRONG_KEY + SUMMARY.replace("9/9", "4/4"))
