@@ -65,8 +65,8 @@ der ihn wiederherstellt.
 olivares provider add --kind anthropic --name "Anthropic (prod)" < key.txt
 
 # Oder aus einer Umgebungsvariablen Ihrer eigenen Shell:
-ANTHROPIC_KEY=sk-ant-... olivares provider add \
-  --kind openai --name "Codex" --key-env ANTHROPIC_KEY
+OPENAI_KEY=sk-... olivares provider add \
+  --kind openai --name "Codex" --key-env OPENAI_KEY
 ```
 
 ## 2. Verbindung testen

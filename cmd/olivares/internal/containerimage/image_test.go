@@ -50,7 +50,7 @@ import (
 // The inputs, as literal paths from this package's directory: the image recipe and the documents
 // whose blocks are run, and the recipe of the Debian image this one replaces.
 var (
-	releaseRecipe  = filepath.Join("..", "..", "..", "..", "Dockerfile.release")
+	releaseRecipe  = filepath.Join("..", "..", "..", "..", "packaging", "container", "Dockerfile.release")
 	installDoc     = filepath.Join("..", "..", "..", "..", "INSTALL.md")
 	contextScript  = filepath.Join("..", "..", "..", "..", "scripts", "assemble-runtime-context.sh")
 	repoRoot       = filepath.Join("..", "..", "..", "..")

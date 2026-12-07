@@ -18,10 +18,6 @@ description: >-
 
 ### Проверьте Helm-чарт офлайн
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### Зеркалируйте в свой приватный реестр по digest
 
 ### Устанавливайте по digest, никогда по тегу

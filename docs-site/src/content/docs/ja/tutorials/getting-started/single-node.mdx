@@ -27,6 +27,29 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 1. バイナリをビルドしてインストールする
 
+Linux で最も速い方法は、署名付きパッケージリポジトリ（`https://packages.olivares.ai`、
+OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）からのインストールです。
+`/usr/bin/olivares`、サービスアカウント `olivares`、硬化した systemd ユニットが一度に入ります
+（パッケージから入れた場合は手順 2 を飛ばします）。
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+ソースからビルドしてインストールする場合:
+
 <Steps>
 
 1. 1 つの静的アーティファクト（エンジン、組み込み web UI、ファーストパーティの

@@ -85,7 +85,7 @@ if [[ $scope == run && $event == schedule ]]; then
 fi
 # Only runs that are not completed, asked by status so the lists are short, and every page of each: a battery on a later
 # page is still a battery (review of: the first 50 runs of all statuses could miss one).
-for workflow in merge-gate-check.yml main-suite.yml; do
+for workflow in merge-gate-check.yml; do
   for status in in_progress queued waiting pending requested; do
     page=1
     while :; do
@@ -97,8 +97,7 @@ for workflow in merge-gate-check.yml main-suite.yml; do
       esac
       n=$(jq -r '.workflow_runs | length' "$tmp/body" 2>/dev/null) || n=unreadable
       [[ $n =~ ^[0-9]+$ ]] || yield "it could not parse the $workflow runs"
-      hit=$(jq -r --arg workflow "$workflow" '[.workflow_runs[] | select(.status != "completed")
-        | select($workflow == "merge-gate-check.yml" or (.event == "pull_request" and ((.head_branch // "") | test("-train-integration-"))))
+      hit=$(jq -r '[.workflow_runs[] | select(.status != "completed")
         | "run \(.id) (\(.status))"] | .[0] // empty' "$tmp/body") || yield "it could not parse the $workflow runs"
       [[ -z $hit ]] || yield "a battery is running or waiting: $workflow $hit"
       (( n == 100 )) || break

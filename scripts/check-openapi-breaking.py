@@ -18,7 +18,7 @@ users») keeps routes, fields and status codes. A break is:
   - a changed type of a parameter, a request property or a response property.
 
 An additive change (a new operation, an optional parameter or property, a new response property, a new status code)
-is green. A break that the release owner approved stays through ci/openapi-breaking-allowances.tsv: tab-separated snapshot path,
+is green. A break that the release owner approved stays through .github/ci/openapi-breaking-allowances.tsv: tab-separated snapshot path,
 the finding's exact text, and the reason; a line with no reason is refused.
 
   Usage: check-openapi-breaking.py --base-ref <commit> [--allowances FILE] SNAPSHOT...
@@ -243,7 +243,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--base-ref")
     ap.add_argument("--base-file")
     ap.add_argument("--head-file")
-    ap.add_argument("--allowances", default="ci/openapi-breaking-allowances.tsv")
+    ap.add_argument("--allowances", default=".github/ci/openapi-breaking-allowances.tsv")
     ap.add_argument("snapshots", nargs="*")
     args = ap.parse_args(argv)
     pairs: list[tuple[str, dict, dict]] = []
@@ -270,7 +270,7 @@ def main(argv: list[str]) -> int:
             print(f"BREAKING {snap}: {finding}")
     if breaks:
         print(f"check-openapi-breaking: {breaks} breaking change(s). Routes, fields and status codes are kept "
-              "(CHANGELOG.md); a removal the release owner approved is listed in ci/openapi-breaking-allowances.tsv with its reason.",
+              "(CHANGELOG.md); a removal the release owner approved is listed in .github/ci/openapi-breaking-allowances.tsv with its reason.",
               file=sys.stderr)
         return 1
     print(f"check-openapi-breaking: no breaking change in {len(pairs)} snapshot(s)")

@@ -12,7 +12,7 @@ Olivares AI Community 保留审批引擎、CRITICAL 操作至少由两名不同�
 `olivares governance breakglass` — Olivares AI Business.
 :::
 
-红队运行、预算编写和 FinOps 分析需要 Olivares AI Business。启用 FinOps 时，Olivares AI Community 继续执行已保存的预算，并允许读取和删除这些预算。评估和沙盒运行属于 Olivares AI Engineer 和 Olivares AI Business。
+红队运行、预算编写和 FinOps 分析需要 Olivares AI Business。启用 FinOps 时，Olivares AI Community 继续执行已保存的预算，并允许读取和删除这些预算。评估和沙盒运行属于 Olivares AI Engineer 和 Olivares AI Business。MCP 服务器管理（`olivares mcp`）、网络文件夹（`olivares netfolder`）和策略文件管理（`olivares codex managed-config`、`olivares grok managed-config`）也需要 Olivares AI Engineer（在 Olivares AI Community 上以退出码 9 退出）。
 
 Olivares AI 以一个名为 `olivares` 的静态 Go 二进制文件交付。同一份产物既是引擎、又是内嵌的 Web UI（从与 API 相同的来源提供服务），还是边缘采集器（edge collector）——角色由你所运行的子命令选定。本页记录 community（AGPL）构建的命令表面。下文先解释最先用到的命令；末尾的[完整命令参考](#complete-command-reference)由二进制生成，涵盖该构建中的每一条命令。该表面仍在变动中（参见末尾的[稳定性](#stability)）。
 
@@ -4640,7 +4640,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

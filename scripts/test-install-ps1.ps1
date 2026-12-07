@@ -129,9 +129,15 @@ foreach ($bad in 'http://plain.example.test', 'https://a b.example.test', "https
   Assert-Throws { Get-OlivaresRecipeEnv @{ OLIVARES_GITHUB_URL = $bad } } 'OLIVARES_GITHUB_URL' "bad origin '$bad'"
 }
 Assert-Throws { Get-OlivaresRecipeEnv @{ OLIVARES_CERT_IDENTITY = "a`nb" } } 'OLIVARES_CERT_IDENTITY' 'an identity on two lines'
-Assert ((Get-OlivaresLatestReleaseUrl @{}) -eq 'https://api.github.com/repos/olivaresai/olivares/releases/latest') 'the latest release from GitHub by default'
-Assert ((Get-OlivaresLatestReleaseUrl @{ OLIVARES_GITHUB_API_URL = 'https://api.example.test' }) -eq 'https://api.example.test/repos/olivaresai/olivares/releases/latest') 'the latest release from OLIVARES_GITHUB_API_URL, as install.sh'
-Pass 'a candidate origin and its signing identity reach the recipe inside WSL, and nothing else does'
+Assert ((Get-OlivaresLatestReleaseUrl @{}) -eq 'https://github.com/olivaresai/olivares/releases/latest') 'the latest release redirect from GitHub by default (no API call)'
+Assert ((Get-OlivaresLatestReleaseUrl @{ OLIVARES_GITHUB_URL = 'https://releases.example.test' }) -eq 'https://releases.example.test/olivaresai/olivares/releases/latest') 'the latest release redirect from OLIVARES_GITHUB_URL, as install.sh'
+Assert ((Get-OlivaresLatestReleaseUrl @{ OLIVARES_GITHUB_API_URL = 'https://api.example.test' }) -eq 'https://api.example.test/repos/olivaresai/olivares/releases/latest') 'OLIVARES_GITHUB_API_URL honored when explicitly set'
+Assert-Throws { Get-OlivaresLatestReleaseUrl @{ OLIVARES_GITHUB_URL = 'http://plain.example.test' } } 'OLIVARES_GITHUB_URL' 'plain http rejected for latest redirect'
+Assert-Throws { Get-OlivaresLatestReleaseUrl @{ OLIVARES_GITHUB_API_URL = 'http://plain.example.test' } } 'OLIVARES_GITHUB_API_URL' 'plain http rejected for API URL'
+Assert ((Get-OlivaresReleaseTagFromUrl 'https://github.com/olivaresai/olivares/releases/tag/1.2.3') -eq '1.2.3') 'extracts tag from redirect location'
+Assert ((Get-OlivaresReleaseTagFromUrl 'https://github.com/olivaresai/olivares/releases/tag/1.2.3/?utm=x') -eq '1.2.3') 'strips query and trailing slash'
+Assert ((Get-OlivaresReleaseTagFromUrl 'https://github.com/olivaresai/olivares/releases') -eq '') 'non-tag location returns empty'
+Pass 'a candidate origin and its signing identity reach the recipe inside WSL, and latest URL avoids the GitHub API by default while honoring OLIVARES_GITHUB_API_URL'
 
 Assert ((Get-OlivaresDefaultPublicHost 'WORKSTATION-01.corp.lan.') -eq 'workstation-01.corp.lan') 'resolved DNS host name normalized'
 # A single-label name, or one only qualified by localdomain, is declared at its mDNS name, as the
@@ -202,8 +208,29 @@ try {
   Assert-Throws { Save-OlivaresDebianImage @{ Url = 'https://d.example/d.wsl'; Sha256 = $payloadSha } $out $stub } 'does not match the SHA-256' 'a challenge page is refused by its hash'
   $env:STUB_BODY = ''; $env:STUB_RC = '22'
   Assert-Throws { Save-OlivaresDebianImage @{ Url = 'https://d.example/d.wsl'; Sha256 = $payloadSha } $out $stub } 'could not download the Debian image' 'a failed download is refused'
+
+  # Latest release resolution follows the releases/latest redirect by default, honors
+  # OLIVARES_GITHUB_API_URL when explicitly set, and gives the -Version hint when curl.exe is absent.
+  $latestStub = Join-Path $imgDir 'curl-latest-stub.ps1'
+  Set-Content $latestStub 'if ($env:STUB_LATEST_OUT) { Write-Output ($env:STUB_LATEST_OUT -split "`n") }; exit [int]$env:STUB_RC'
+  $env:STUB_RC = '0'
+  $env:STUB_LATEST_OUT = "HTTP/2 302`nlocation: https://github.com/olivaresai/olivares/releases/tag/1.4.0`nHTTP/2 200"
+  Assert ((Resolve-OlivaresLatestVersion @{} $latestStub) -eq '1.4.0') 'resolves latest tag from redirect location'
+  $env:STUB_LATEST_OUT = "HTTP/2 200"
+  Assert-Throws { Resolve-OlivaresLatestVersion @{} $latestStub } '-Version MAJOR.MINOR.PATCH' 'missing redirect location fails clearly'
+  $env:STUB_LATEST_OUT = ''; $env:STUB_RC = '22'
+  Assert-Throws { Resolve-OlivaresLatestVersion @{} $latestStub } '-Version MAJOR.MINOR.PATCH' 'curl failure resolving latest fails clearly'
+  Assert-Throws { Resolve-OlivaresLatestVersion @{} 'olivares-nonexistent-curl-exe' } '-Version MAJOR.MINOR.PATCH' 'missing curl.exe fails with -Version hint under StrictMode'
+  $seenApiUrl = ''
+  $apiTag = Resolve-OlivaresLatestVersion @{ OLIVARES_GITHUB_API_URL = 'https://api.example.test' } $latestStub {
+    param($u)
+    $script:seenApiUrl = $u
+    [pscustomobject]@{ tag_name = '1.5.0' }
+  }
+  Assert ($apiTag -eq '1.5.0' -and $script:seenApiUrl -eq 'https://api.example.test/repos/olivaresai/olivares/releases/latest') 'OLIVARES_GITHUB_API_URL resolves latest from API override'
+  Assert-Throws { Resolve-OlivaresLatestVersion @{ OLIVARES_GITHUB_API_URL = 'https://api.example.test' } $latestStub { throw 'boom' } } '-Version MAJOR.MINOR.PATCH' 'failed API override gives -Version hint'
 } finally {
-  Remove-Item Env:STUB_BODY, Env:STUB_RC -ErrorAction SilentlyContinue
+  Remove-Item Env:STUB_BODY, Env:STUB_RC, Env:STUB_LATEST_OUT -ErrorAction SilentlyContinue
   Remove-Item -Recurse -Force $imgDir
 }
 $downloads = [regex]::Matches((Get-Content -Raw $ps1), 'Invoke-WebRequest[^\r\n]*\$image\.Url')

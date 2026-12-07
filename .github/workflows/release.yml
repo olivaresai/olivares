@@ -196,7 +196,7 @@ jobs:
     # Use the validated release profile and destinations.
     if: github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
     # Build and sign on a GitHub-hosted runner to keep provenance isolated. In a private repository this job runs on our runners instead.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: write # create the DRAFT release + upload assets
       packages: write # push the image to ghcr.io
@@ -1100,7 +1100,7 @@ jobs:
   verify-assets:
     needs: [preflight, goreleaser, provenance-binaries, provenance-image]
     if: ${{ !failure() && !cancelled() && github.event_name == 'push' && needs.goreleaser.result == 'success' }}
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: write # draft visibility requires push access; checker only reads metadata
     steps:
@@ -1127,7 +1127,7 @@ jobs:
     # release (whatever the repository visibility) needs the provenance to have succeeded.
     if: ${{ !failure() && !cancelled() && needs.goreleaser.result == 'success' && (needs.provenance-image.result == 'success' || (github.event.repository.private && needs.preflight.outputs.release_mode != 'production')) && github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_latest == 'true' }}
     # Use a GitHub-hosted runner for mutations covered by provenance. In a private repository this job runs on our runners instead.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
       packages: write # push the latest* alias tags to ghcr.io
@@ -1228,7 +1228,7 @@ jobs:
     # failed promote-latest still stops it.
     if: needs.preflight.outputs.release_mode == 'production' && needs.preflight.outputs.publish_dockerhub != 'false' && !failure() && !cancelled() && needs.goreleaser.result == 'success' && needs.promote-latest.result == 'success'
     # Use a GitHub-hosted runner for mutations covered by provenance. In a private repository this job runs on our runners instead.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
       # Read GHCR packages to authenticate the source pull before copying to Docker Hub.
@@ -1362,7 +1362,7 @@ jobs:
   mirror-preprod:
     needs: [preflight, goreleaser, provenance-image, promote-latest]
     if: needs.preflight.outputs.release_mode == 'preprod' && needs.preflight.outputs.publish_dockerhub == 'true' && !failure() && !cancelled() && needs.goreleaser.result == 'success' && needs.promote-latest.result == 'success'
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
       packages: write
@@ -1409,7 +1409,7 @@ jobs:
     needs: [release-environment-policy]
     if: github.event_name == 'workflow_dispatch' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
     # Use a GitHub-hosted runner for signing and publication. In a private repository this job runs on our runners instead.
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     # Keep the protected ota-release-ceremony environment name. A new name may
     # create an environment without approval rules. Preprod uses its own environment.
     environment:
@@ -2428,7 +2428,7 @@ jobs:
 
   qualify-published-installer:
     needs: [publish-ota-manifest]
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
       contents: read
       actions: write

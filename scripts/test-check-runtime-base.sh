@@ -42,7 +42,8 @@ tree() {
 	n=$((n + 1))
 	root="$scratch/$n"
 	mkdir -p "$root"
-	[ "$1" = - ] || printf '# comment\n%s\nRUN dnf -y install git %s\n' "$1" "${3:-nodejs24 nodejs24-npm}" >"$root/Dockerfile.release"
+	mkdir -p "$root/packaging/container"
+	[ "$1" = - ] || printf '# comment\n%s\nRUN dnf -y install git %s\n' "$1" "${3:-nodejs24 nodejs24-npm}" >"$root/packaging/container/Dockerfile.release"
 	[ "$2" = - ] || printf 'FROM node:26-bookworm-slim AS web\nFROM golang:1.26.9-bookworm AS build\n%s\nRUN dnf -y install git %s\n' "$2" "${4:-${3:-nodejs24 nodejs24-npm}}" >"$root/Dockerfile"
 }
 # expect NAME RC [STDOUT]: run the gate on the last tree.

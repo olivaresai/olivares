@@ -322,7 +322,7 @@ fi
 
 # MUTANT: the SAME tree stops being public as soon as a hub-only path appears. If the rc
 # stayed at 0, the exception would be a wildcard instead of a bounded answer.
-mkdir -p "$PUB/design"
+mkdir -p "$PUB/cloud"
 out=$( cd "$PUB" && bash scripts/check-d1-migrations.sh 2>&1 ); rc=$?
 if [ "$rc" -eq 2 ]; then
 	PASS=$((PASS + 1)); printf 'ok   %-60s rc=%d\n' "classifier->hub mutant: returns 2 again" "$rc"
@@ -330,7 +330,7 @@ else
 	FAIL=$((FAIL + 1)); printf 'FAIL %-60s got rc=%d want rc=2\n' "classifier->hub mutant: returns 2 again" "$rc"
 	printf '     %s\n' "$out"
 fi
-rmdir "$PUB/design"
+rmdir "$PUB/cloud"
 
 # And the exception is ONLY for the DEFAULT subject, also inside the export.
 out=$( cd "$PUB" && bash scripts/check-d1-migrations.sh --dir no-such-dir 2>&1 ); rc=$?

@@ -60,15 +60,12 @@ MARKER_SIGNATURE='This repository is the public, curated export of Olivares AI C
 #   this script tests for its ABSENCE to classify the tree and never runs it. The export
 #   removing it is the whole point, and the export-closure gate proves that claim
 #   (in the full source tree, and never handed to an execution verb here).
-# export-closure: absent-by-design scripts/ai-state.sh — the same, for the internal-only
-#   measuring stick that no shipping surface calls.
 HUB_SENTINELS=(
 	scripts/export-public.sh
-	scripts/ai-state.sh
-	sessions
-	design
-	ESTADO-PROYECTO.md
-	CLAUDE.md
+	AGENTS.md
+	.claude/CLAUDE.md
+	commercial
+	cloud
 )
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

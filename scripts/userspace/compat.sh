@@ -32,11 +32,14 @@ if [[ -n "$tags_on_head" || "${GITHUB_REF:-}" == "refs/tags/$version" ]]; then
 	baseline_args+=(--release-cut)
 fi
 ensure_pg_client() {
-	# The PostgreSQL leg backs the estate up and restores it on a clean database: pg_dump and pg_restore must be
-	# at least as new as the server (16). The runner's own when they are, else the pinned PGDG client.
+	# The PostgreSQL leg backs the estate up and restores it on a clean PostgreSQL 16 server: pg_dump and
+	# pg_restore must be major 16. An older client refuses the server, and a newer one writes settings 16
+	# rejects (pg_dump 17 emits SET transaction_timeout = 0, as on GitHub-hosted Ubuntu runners). The
+	# runner's own client when it is major 16, else the SHA-256-pinned PGDG 16 client; a runner without
+	# pg_dump takes the pinned one too.
 	local pg_major pg_lines
-	pg_major="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p')"
-	if [[ ! "$pg_major" =~ ^[0-9]+$ ]] || ((pg_major < 16)); then
+	pg_major="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p' || true)"
+	if [[ "$pg_major" != 16 ]]; then
 		pg_lines="$(bash scripts/ensure-pitr-pg-binaries.sh --dest "$USERSPACE_OUT/pg-client")"
 		USERSPACE_PG_BINDIR="$(sed -n 's/^OLIVARES_TEST_PITR_BINDIRS=.*16=\([^,]*\).*/\1/p' <<<"$pg_lines")"
 		[[ -x "$USERSPACE_PG_BINDIR/pg_dump" ]] || { echo "compat.sh: no PostgreSQL 16 client for the restore leg" >&2; exit 1; }

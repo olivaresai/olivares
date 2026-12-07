@@ -21,12 +21,12 @@ const exists = async (p) => {
 }
 
 // The manifest overrides older module placements. The export ships its documentation
-// rows as ci/edition-docs-paths.tsv, so Community checks use the same edition boundary
+// rows as .github/ci/edition-docs-paths.tsv, so Community checks use the same edition boundary
 // as the exporter.
-const development = await exists(here('../../ci/edition-export-debt.txt'))
-const manifest = await exists(here('../../ci/edition-paths.tsv'))
-  ? here('../../ci/edition-paths.tsv')
-  : here('../../ci/edition-docs-paths.tsv')
+const development = await exists(here('../../.github/ci/edition-export-debt.txt'))
+const manifest = await exists(here('../../.github/ci/edition-paths.tsv'))
+  ? here('../../.github/ci/edition-paths.tsv')
+  : here('../../.github/ci/edition-docs-paths.tsv')
 const placements = await exists(manifest)
   ? (await readFile(manifest, 'utf8')).split('\n').filter(line => line && !line.startsWith('#')).slice(1)
     .map(line => line.split('\t'))

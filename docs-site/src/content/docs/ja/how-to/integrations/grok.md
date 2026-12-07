@@ -133,7 +133,7 @@ version では、次回の poll が span、session、drop count を含む aggreg
 ### ローカル source を登録する
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -159,7 +159,7 @@ PostgreSQL では command を engine と並行して実行できます。`--acto
 既定以外の path には明示的な設定値を追加します。
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -175,7 +175,7 @@ olivares sources set \
 2026 年 8 月 30 日にスクリーンショット用 host で行った再現可能な測定結果は次のとおりです。
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

@@ -18,10 +18,6 @@ description: >-
 
 ### Helm チャートをオフラインで検証する
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### ダイジェストでプライベートレジストリにミラーリングする
 
 ### タグではなく、必ずダイジェストでインストールする

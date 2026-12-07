@@ -3,8 +3,8 @@
 #
 # pg-majors evaluator (§2.6 of the PostgreSQL CI matrix specification): the
 # anti-empty-green net for .github/workflows/pg-majors.yml. Reads, from CWD:
-#   ci/pg-majors-packages.txt      the package list (source of truth for scope)
-#   ci/pg-majors-expectations.json PASS floor per package, all > 0
+#   .github/ci/pg-majors-packages.txt      the package list (source of truth for scope)
+#   .github/ci/pg-majors-expectations.json PASS floor per package, all > 0
 #   pg-majors-receipts.txt         PG_MAJOR_DSN_VERIFIED|major=N|... lines ×4
 #   pg-majors-exits.txt            "<major> <exit-status>" per pass
 #   gotest-{15,16,17,18}.json      `go test -json` stream per pass; each must
@@ -30,7 +30,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Evaluate the declared PostgreSQL qualification scope.")
     parser.add_argument("--skip-pattern", choices=MAJORS, help="Print the native Go selector before running tests.")
     args = parser.parse_args()
-    contract = json.load(open("ci/pg-majors-expectations.json"))
+    contract = json.load(open(".github/ci/pg-majors-expectations.json"))
     exclusions = contract.get("exclusions", [])
     for exclusion in exclusions:
         if (not re.fullmatch(r"Test[A-Za-z0-9_]+(?:/[A-Za-z0-9_ -]+)*", exclusion["test"])
@@ -61,7 +61,7 @@ def main() -> int:
     # core/engine/enginetest have no test files on main).
     listed = {
         line.strip()
-        for line in open("ci/pg-majors-packages.txt")
+        for line in open(".github/ci/pg-majors-packages.txt")
         if line.strip() and not line.startswith("#")
     }
     if listed != set(floors):

@@ -11,9 +11,9 @@ campaign runs on top of this scaffolding, starting from `task security:report`.
 
 ## What runs where
 
-The [mainline workflow](../../.github/workflows/mainline-ci.yml) has manual dispatch
-and push to `main`, with journal-path exclusions on the push trigger. The maintainer
-dispatches the merge candidate before integration; post-merge CI applies to the
+The [CI workflow](../../.github/workflows/pr-ci.yml) runs on pull requests and pushes;
+maintainers also dispatch full security qualification on the merge candidate before integration.
+Post-merge CI applies to the
 resulting commit. The table describes wiring, not a successful execution: record
 the exact SHA, run/job/step, result and omissions. A skipped or absent substantive
 check is not a pass.

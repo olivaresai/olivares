@@ -267,7 +267,7 @@ bekannte Grenze.
 
 ## Session-Ordner auf NFS- oder SMB-Freigaben
 
-Ein Session-Ordner ist ein Pfad auf dem Engine-Host, daher wird eine Netzwerkfreigabe zu einem Ordner, sobald der Host sie eingebunden hat. `olivares netfolder add` erledigt das mit den eigenen Mount-Units von systemd und registriert den Mount-Punkt als Ordner; das Einbinden bleibt Sache von systemd, und die Units sind einfache Dateien, die Sie lesen und bearbeiten können. Führen Sie den Befehl als root auf dem Engine-Host aus:
+Ein Session-Ordner ist ein Pfad auf dem Engine-Host, daher wird eine Netzwerkfreigabe zu einem Ordner, sobald der Host sie eingebunden hat. `olivares netfolder add` erledigt das mit den eigenen Mount-Units von systemd und registriert den Mount-Punkt als Ordner; das Einbinden bleibt Sache von systemd, und die Units sind einfache Dateien, die Sie lesen und bearbeiten können. Die Verwaltung von Netzwerkordnern (`olivares netfolder`) erfordert **Olivares AI Engineer** (in Olivares AI Community endet der Befehl mit Exit-Code `9`). Führen Sie den Befehl als root auf dem Engine-Host aus:
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin

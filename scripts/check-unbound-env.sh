@@ -257,7 +257,7 @@ if [ "${1:-}" = "--selftest" ]; then
 fi
 
 SCAN_ROOT="${1:-$ROOT/scripts}"
-EXTRA="${2:-$ROOT/.githooks}"
+EXTRA="${2:-}"
 [ -d "$SCAN_ROOT" ] || {
 	echo "check-unbound-env: COULD NOT CHECK — '$SCAN_ROOT' is not a directory; nothing was" >&2
 	echo "  examined, so the tree cannot be reported as clean." >&2

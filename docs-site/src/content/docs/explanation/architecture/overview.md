@@ -39,7 +39,7 @@ The engine (the core, "Layer 0") is the set of shared subsystems from which ever
 | **API (REST/gRPC) + manage-as-code** | All functionality over an API, plus a Terraform provider | The CLI and the web speak the same API; the panel is GitOps-able |
 | **AuthN/Z + multi-tenancy** | RBAC/ABAC, orgs and tenants, isolation | Retrofitting permissions and tenancy is ruinously expensive; so, day one |
 | **Audit + integrity** | Append-only, hash-chained ledger | Tamper-evidence is cross-cutting, never optional |
-| **License / entitlement** | Offline Ed25519 license validation | Self-serve commercial, works air-gapped |
+| **License / entitlement** | Ed25519 license verification (online 72-hour lease for self-serve Engineer/Business; offline under Enterprise contract) | Attestation-only in Community; air-gapped with Community or Enterprise |
 
 A few specifics worth calling out:
 
@@ -47,7 +47,7 @@ A few specifics worth calling out:
 - **Event bus.** In-process by default (Go channels). The distributed binding over **NATS is optional**, not required: single-node deployments never touch it.
 - **Manage-as-code.** The API is the contract of record; the manage-as-code surface adds a Terraform provider so the server itself can be declared and version-controlled.
 - **Audit + integrity.** The ledger is **append-only and hash-chained**, with **Ed25519-signed checkpoints**. Entries carry a sequence number, the previous hash, the current hash, and a signature, and never carry PII. The ledger travels off-box two ways: a **pull** export endpoint emits CEF, LEEF, syslog, OTLP (a complete, postable export request; `otlp_envelope` is an exact alias, and the bare-LogRecord projection is the separate `otlp_log_record` token), or OCSF, and a **push**, real when an `audit.recorded` eventing subscription is configured, delivers each sealed record at-least-once through the durable transport. See how to forward audit to Splunk (Olivares AI Business).
-- **License.** Validation is **offline**, using Ed25519, and the engine makes no license call, which is what makes air-gapped operation viable. The one command that reaches out is `olivares upgrade`: by default it fetches from the public repository's GitHub releases, or from the license worker (`licenses.olivares.ai`) with `--enterprise`, unless `--endpoint` points it at your own mirror or `--bundle` installs from a carried bundle.
+- **License.** Olivares AI Community needs no license and makes no license call. An Olivares AI Engineer or Olivares AI Business license bought online verifies its Ed25519 signature locally, activates online with `licenses.olivares.ai`, and renews a 72-hour lease every 12 hours; an offline Olivares AI Enterprise contract license is verified offline and makes no call. `olivares upgrade` fetches from the public repository's GitHub releases, or from `licenses.olivares.ai` with `--enterprise`, unless `--endpoint` points it at your own mirror or `--bundle` installs from a carried bundle.
 
 For the authentication and authorization details (opaque bearer tokens, first-boot setup token, the policy decision point) see the [security model](/explanation/security/security-model/); they are summarized below only where the architecture depends on them.
 
@@ -106,7 +106,7 @@ For multi-host, scale, and multi-tenant estates: collectors at the edge **push t
 
 ### Air-gapped
 
-In this topology everything runs locally with **zero egress**: the store is local and the license is validated **offline**. `olivares upgrade`, the one command that would otherwise reach us, installs from a carried bundle here (`--bundle`) instead of the update channel. See [air-gap install](/how-to/air-gap-install/).
+In this topology everything runs locally with **zero egress**: the store is local, and Olivares AI Community (no license) or an Olivares AI Enterprise air-gapped contract license (validated **offline**) makes no outbound call (self-serve Engineer and Business licenses require online activation and lease renewal). `olivares upgrade` installs from a carried bundle here (`--bundle`) instead of the update channel. See [air-gap install](/how-to/air-gap-install/).
 
 ### Managed (future)
 

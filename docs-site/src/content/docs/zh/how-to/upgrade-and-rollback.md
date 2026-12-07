@@ -86,7 +86,9 @@ olivares upgrade --channel security
 ```
 
 安全版本会在清单中标记，`--check` 会输出它修复的安全公告。如果使用 security 渠道，
-你会在正式发布线之外接收这些版本。
+你会在正式发布线之外接收这些版本。`--channel security` 不会回退到 `stable`：当最新版本
+没有单独发布安全清单时，该命令会以退出码 1 和 HTTP 404 失败。正式发布版本请使用
+`--channel stable`（默认值）。
 
 ## 执行升级
 

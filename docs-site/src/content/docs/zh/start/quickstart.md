@@ -13,15 +13,48 @@ Docker Compose 路径的详细说明见[你的第一个小时](/zh/how-to/first-
 
 ## 1. 安装
 
-在你网络中的一台 Linux 或 macOS 机器上，下载安装脚本，先阅读，再运行：
+在 Linux 服务器上，请通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装。
+
+**AlmaLinux、RHEL、Rocky Linux 与 Fedora（dnf）：**
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian 与 Ubuntu（apt）：**
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+通过软件包安装后，以 root 身份在服务器终端生成一次性设置令牌：
+`sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`（参见
+[从软件包安装](/zh/how-to/install-from-packages/)）。软件包已经启动了服务器（`systemctl status olivares`）：请使用此服务器的名称或地址直接进入步骤 2。
+
+如果要在单个终端中免 root 试用（或在 macOS 上试用），请下载安装脚本，先阅读，再运行。在 Alpine 上，请先以 root 身份运行 `apk add curl`。
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-启动服务器并让它保持运行。在第二个终端中运行后面各步骤的命令：
+安装脚本会将 `olivares` 放到 `~/.local/bin`（有写入权限时放到 `/usr/local/bin`）。如果
+`~/.local/bin` 不在你的 `PATH` 中（例如 Debian），请在第二个终端中也运行这行 `export`
+命令。在 Ubuntu 24.04 及更高版本上，安装脚本不会安装任何内容并会说明原因：请使用上面的
+apt 命令。
+
+运行安装脚本后，启动服务器并让它保持运行。在第二个终端中运行后面各步骤的命令：
 
 ```bash
 olivares quickstart
@@ -47,7 +80,7 @@ olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ## 2. 从另一台机器打开控制台
 
 在同一网络的第二台机器上，用浏览器打开 `https://<host>:8443`。`<host>` 是
-`olivares quickstart` 作为 `Console (LAN)` 打印的名称或地址。
+`olivares quickstart` 作为 `Console (LAN)` 打印的名称或地址，或者在通过软件包安装后，为此服务器的名称或地址。
 
 浏览器会对证书发出警告，因为证书是服务器自己生成的。若要一次性信任它，请下载服务器自己的
 证书颁发机构，并把它添加到浏览器或系统中：

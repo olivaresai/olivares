@@ -604,7 +604,7 @@ func (a *Authenticator) withdrawInvitedAccount(ctx context.Context, as store.Aut
 		return err
 	}
 	// Taking the membership back is a removal of a member, so it runs the guards
-	// every removal runs (docs/contracts-identity.md): workspace
+	// every removal runs (the admin identity contract): workspace
 	// confinement, the role ceiling, self-removal and the last active owner. A
 	// refusal refuses the whole revocation, with nothing written.
 	if err := checkMemberRemovable(ctx, as, actor, inv.TargetTenantID, u.ID); err != nil {

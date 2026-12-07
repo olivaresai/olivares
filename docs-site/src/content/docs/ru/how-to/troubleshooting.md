@@ -83,7 +83,8 @@ olivares status --server https://127.0.0.1:8443 \
 installation without printing secrets
 ([CLI](/reference/cli/#command-olivares-doctor)). Флаги включают `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
 Не считайте эту таблицу дополнительным текстом справки; это эта сгенерированная
-команда.
+команда. При установке из пакета запускайте `sudo olivares doctor`, чтобы
+проверялась системная установка, а не личный пользовательский каталог.
 
 ### `agentops-layout` check
 
@@ -278,7 +279,7 @@ ledger повреждённым (`corrupt`)**, с `--strict` или без не�
 JSON-отчёте и завершается с кодом 0 — автоматизации стоит использовать `--strict`:
 
 ```bash
-olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
+sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
   --pubkey <BASE64-PINNED-OFF-BOX>
 ```
 

@@ -196,10 +196,10 @@ const loginGuide = "docs/LOGIN-ENFORCEMENT-OPERATIONS.md"
 // An assembled tree (one with the licensed module, enterprise/go.mod) ships the
 // Business guide, so there it is checked as a shipped one.
 func loginGuideProblems(root string, paths map[string]bool) ([]string, error) {
-	placement, err := os.ReadFile(filepath.Join(root, "ci/edition-paths.tsv"))
+	placement, err := os.ReadFile(filepath.Join(root, ".github/ci/edition-paths.tsv"))
 	if errors.Is(err, fs.ErrNotExist) {
 		// The export carries only the documentation rows, under their own name.
-		placement, err = os.ReadFile(filepath.Join(root, "ci/edition-docs-paths.tsv"))
+		placement, err = os.ReadFile(filepath.Join(root, ".github/ci/edition-docs-paths.tsv"))
 	}
 	if err != nil {
 		return nil, err
@@ -246,10 +246,10 @@ func TestLoginGuideIsCheckedInTheTreeThatHoldsIt(t *testing.T) {
 	tree := func(t *testing.T, files ...string) string {
 		t.Helper()
 		root := t.TempDir()
-		for _, f := range append([]string{"ci/edition-paths.tsv"}, files...) {
+		for _, f := range append([]string{".github/ci/edition-paths.tsv"}, files...) {
 			body := "x\n"
 			switch f {
-			case "ci/edition-paths.tsv":
+			case ".github/ci/edition-paths.tsv":
 				body = loginGuide + "\tbusiness\tI6\tRequired SSO\n"
 			case loginGuide:
 				body = "See [the hardening guide](SECURITY-HARDENING.md#sso).\n"

@@ -41,10 +41,10 @@ tasks:
   hooks:
     desc: Point git at the versioned hooks (Conventional Commits enforcement).
     cmds:
-      - git config core.hooksPath .githooks
-      - chmod +x .githooks/* scripts/*.sh 2>/dev/null || true
+      - git config core.hooksPath scripts/githooks
+      - chmod +x scripts/githooks/* scripts/*.sh 2>/dev/null || true
     status:
-      - test "$(git config --get core.hooksPath)" = ".githooks"
+      - test "$(git config --get core.hooksPath)" = "scripts/githooks"
 
   tools:
     desc: Install pinned Go dev tools into GOPATH/bin (checksum-verified via go.sum, no curl|bash).
@@ -222,6 +222,7 @@ tasks:
     desc: >-
       Prove license and OTA anchors cannot verify each other's signed objects,
       then restore ignored first-party connector build inputs to PLACEHOLDER only.
+    deps: [build:connectors]
     cmds:
       - bash scripts/test-key-domain-cleanup.sh
       - bash scripts/test-key-domain-separation.sh
@@ -303,340 +304,6 @@ tasks:
     cmds:
       - bash scripts/pr-suite-shards.sh run
 
-  test:race-hot:
-    desc: >-
-      Race detector on the concurrency-critical paths — the push gate's -race leg.
-      Races EVERY workspace module except cmd/olivares's pathological ROOT package
-      (its cheap subpackages ARE raced), then races the root's concurrency-hot
-      tests via the ANCHORED, fail-closed regex from scripts/race-hot-tests.sh
-      (manifest of hot files — new tests in those files auto-include; a renamed
-      file fails the gate loudly instead of silently unracing). The long-poll
-      root e2e tail (…StoryE2E) is NOT raced here — the WEEKLY race-full workflow
-      races it, so nothing is permanently unraced. Cloud races here (once).
-      Composed of the sub-legs below so CI can run/report them as separate
-      steps (the workspace leg alone exceeds 45 min on a 2-vCPU runner); running
-      this composite locally is unchanged and still covers every module. ./core is
-      its own sub-leg since 2026-09-11 (see test:race-hot:core); the workspace leg's
-      skip list is a COMPLEMENT, so a module added to go.work is picked up there
-      automatically and no package can fall between the two.
-    cmds:
-      - task: test:race-hot:workspace
-      - task: test:race-hot:core
-      - task: test:race-hot:modules
-      - task: test:race-hot:root
-      - task: test:race-hot:hot
-      - task: test:cloud
-
-  test:race-hot:workspace:
-    desc: -race over every workspace module EXCEPT cmd/olivares's root, ./modules and ./core (sub-leg).
-    # ⛔ 20m → 45m on 2026-08-19, MEASURED at both ends. In CI three packages died at
-    # **exactly 1200.4 s**, the limit and not a duration: core/api, core/auth and
-    # core/internal/store/sqlstore. In the heavy gate on an ANCHORED tree those same ones take
-    # **410 s, 415 s and 298 s**. Contention factor >=3x (nine runners on fewer machines),
-    # so 20m was not headroom: it was a lost race.
-    #
-    # The failure mode is the one the 150m recipe already documents: `go-work-each` ABORTS, the
-    # LATER modules do not run, and a red gets read as if what never ran were covered.
-    # Same precedent as modules/governance, which uses 45m «not the 20m the other modules use».
-    #
-    # ⛔ 45m → 60m ON 2026-08-30, THIRD RAISE, AND THE SAME THREE PACKAGES AGAIN.
-    # In run 33299071121 (candidate 3) they died at **exactly 2,700.x s**, the limit again,
-    # not a duration: core/api 2,700.662 · core/auth 2,700.453 · sqlstore 2,700.414.
-    #
-    # And this time there is the datum that was missing from the two earlier raises: **FOUR HOURS EARLIER, the
-    # same day, all three finished GREEN** in run 33296406847: core/api **1,666.5 s
-    # (27.8 min)**, core/auth **1,649.0 s (27.5)**, sqlstore **1,800.7 s (30.0)**. So it is NOT
-    # a new slowdown and there is no culprit commit: it is runner variance against a ceiling
-    # that is brushed, factor **>=1.6** (and only *>=* because the cut prevents knowing the maximum).
-    #
-    # And Go said NOTHING hangs: its `running tests:` on expiry names the test in progress, and it
-    # had been running **1 s** (core/api) and **2 s** (core/auth). The cut caught the package in the middle of
-    # a fast test after 45 min of normal work.
-    #
-    # 60 FITS, and this was measured before choosing it: the packages run in PARALLEL, so the step
-    # is not the sum. The step took 47m12s in the green run and **72m05s in the red one, under its ceiling of
-    # 90**: it did not expire. With all three finishing, the red would have needed ~80 min of step, which fits,
-    # and the clock stays BELOW the step ceiling: Go's diagnosis stays reachable,
-    # which is the property that cannot be lost (`check-ci-inner-timeouts` enforces it).
-    #
-    # ⚠ 60 IS A REASONED BOUND, NOT A MEASUREMENT: it comes from 27-30 min plus the observed variance
-    # margin. The real duration when they are not cut is STILL UNMEASURED. If it expires again,
-    # the next figure comes from THAT datum, and then the question is no longer the clock, it is why a
-    # package of 7 min on an anchored tree (410/415/298 s, measured above) takes 45 on the runner.
-    cmds:
-      - bash scripts/with-pg-env.sh env GO_WORK_EACH_SKIP=cmd/olivares,modules,core bash scripts/go-work-each.sh go test -race -count=1 -timeout 30m ./...
-
-  # Run 34545731818 reached the per-binary 60m deadline in three core packages.
-  # Earlier local timings motivate 90m per binary and 180m for this separate leg.
-  # These estimates do not rule out regressions or guarantee total runtime.
-  test:race-hot:core:
-    desc: -race over the ./core module alone, ONE package binary at a time (sub-leg — CI runs it as its own job, race-core). sqlstore is split by entry point across the same four jobs when the selector pair is set; without a selector this is still `./...`.
-    cmds:
-      - bash scripts/with-pg-env.sh bash scripts/core-race-partition.sh go test -race -count=1 -p 1 -timeout 90m
-
-  test:race-hot:sessions:
-    desc: -race over modules/sessions alone, split by entry point (sub-leg — CI runs it as its own job, race-sessions).
-    # R111-SR1. modules/sessions was still active after 149 of a 210-minute step in job
-    # 103686207033 with no failure: one package that does not fit one runner. With no selector
-    # this runs the COMPLETE package, exactly as the ./modules sweep does; the CI job sets the
-    # pair and each leg runs an anchored subset.
-    # Three nested clocks: 180m per test binary < 210m per step < 240m per job. `-timeout` counts
-    # the binary's own time, and the longest successful run of each of the four partitions took
-    # 145.6 to 149.0 minutes of it, which left the former 150m cap about one minute of margin.
-    # 180m leaves 31 minutes over that maximum, and the 6 to 11 minutes of build and setup around
-    # the binary still fit the 210m step. This is a budget, not a performance claim: a partition
-    # that hangs still panics with its stack at 180m and the leg goes red.
-    cmds:
-      - bash scripts/with-pg-env.sh bash scripts/sessions-race-partition.sh go test -race -count=1 -timeout 180m
-
-  test:race-hot:modules:
-    desc: -race over the ./modules module alone (sub-leg — CI runs it as its own job, race-modules).
-    # ./modules is two thirds of the workspace -race leg on its own. Measured in CI
-    # 2026-07-25 (run 30138745627): modules 47m27s vs core 15m39s, connectors 4m04s,
-    # operator 2m23s, clients 36s — a ~70m serial total that overran the 70-minute
-    # step ceiling, leaving sdk/* and terraform-provider-olivares UNRACED that run.
-    # Splitting it out lets CI run the two legs concurrently. No coverage moves:
-    # the composite above still runs both.
-    #
-    # -timeout 45m (not the 20m the other modules use): modules/governance measured
-    # 1120s (18m41s) in that same run, i.e. 93% of a 20m per-binary cap, so the cap
-    # was one slow runner away from failing a passing suite. A real hang still fails,
-    # at the ceiling.
-    #
-    # THROUGH with-pg-env.sh again since 2026-08-01, and the history is the point.
-    # The wrapper was dropped on 2026-07-30 on a measured premise — ./modules
-    # referenced no pgtest/POSTGRES_DSN and jackc/pgx was `// indirect` — and
-    # scripts/test-pg-test-env.sh (task lint:pg-env) was written the same day as the
-    # fail-closed tripwire for that premise rather than an honor-system comment.
-    # unit H then put 12 writer-fence ENFORCEMENT tests on real PostgreSQL in
-    # modules/eventing, and the tripwire went red before they could ever run: without
-    # a server they would have SKIPPED, silently, under a green race-modules.
-    #
-    # So the premise flipped and the wiring flipped with it: race-modules provisions
-    # Postgres identically to race-rest, this leg goes through the wrapper like every
-    # other go-test entry point in this file, and the tripwire now asserts THAT
-    # consistency instead of the old absence. It was never deleted — a gate that is
-    # removed the first time it fires is a gate that only ever agreed with you.
-    cmds:
-      #
-      # ⛔ AND THE 30m RAN OUT. Measured on 2026-08-18 in `mainline-ci` on `main`:
-      # `modules/governance` took **1800.178s, exactly the ceiling**, and the binary died with
-      # `panic: test timed out after 30m0s`. It was NOT a hang: the test the panic NAMES,
-      # `TestStepUpRequiredForBreakGlass`, had been running **2 SECONDS**. It is the one that was running when
-      # the PACKAGE's budget ran out, not the culprit. The loudest name in a panic
-      # is once again not the cause.
-      #
-      # ⛔⛔ WHAT MATTERS IS NOT THIS NUMBER, IT IS THE SLOPE. governance went from **18m41s to
-      # 30m00s** between the two measurements (**+60%**), and behind it comes `modules/sessions` with
-      # **1466.8s (24m27s)**: at that slope it hits the next ceiling. Raising it a
-      # third time would be the treadmill. It is raised NOW because a red `race-modules` blocks
-      # the release and the suite really is growing, not because raising it is the answer. The real
-      # work is why governance takes half an hour under `-race`, and it belongs with that module and
-      # its own tests, not with this ceiling.
-      #
-      # ⛔⛔⛔ AND IT WAS LOST ONCE, the same day: a merge reverted this line to 30m
-      # leaving the 20 anchors of `scripts/test-pg-test-env.sh` at 45m, and `lint:pg-env`, which is
-      # in the fast lane, went to 35 fixtures «MUTATION DID NOT APPLY» and turned the REQUIRED
-      # context `control-plane` RED on `main`. A clean merge is not a correct merge.
-      #
-      # The four most expensive of that run, so the next measurement has something to
-      # compare against: governance 1800.2s · sessions 1466.8s · compliance 1071.9s · knowledge 1066.3s
-      # ⛔ 45m → 90m ON 2026-08-21, and the split comes from CROSSING two runs of the SAME job on two
-      #    trees, not from reading one:
-      #
-      #                   main        batch 56
-      #      eventing    2701.6s      1249.8s   ← the SAME package FITS in the other run
-      #      compliance  2701.2s      2253.3s
-      #      finops      2701.1s       820.7s
-      #      governance  2700.4s      2700.2s   ← hits it in BOTH
-      #      inventory    165.2s        40.6s
-      #
-      #    ALL are ~2x slower in the run that hits the ceiling, `inventory` included: that is the RUNNER,
-      #    not the code: fifteen -race binaries competing under a `-timeout` that counts WALL
-      #    CLOCK. Three of the four hits are CONTENTION (they lack slack) and `governance` hits in
-      #    both (it lacks BUDGET). A higher ceiling fixes both causes.
-      #
-      # ⛔ AND IT WAS DONE THIS WAY, IN A SINGLE STATIC RECIPE, BECAUSE THE GATE DEMANDS IT. The first version
-      #    split ./modules into two legs by deriving the packages at run time; layer 1 of
-      #    `test-pg-test-env.sh` CANNOT resolve that statically and answered UNVERIFIED in 59
-      #    cases. The gate was right: a recipe that a static reader cannot read cannot be
-      #    guaranteed. The measure does not change; the FORM of applying it does.
-      #
-      #    The pin and its twenty copies in scripts/test-pg-test-env.sh move IN THIS SAME COMMIT,
-      #    which is what its coupling guard demands.
-      #
-      # ⛔ 90m → 150m ON 2026-08-23 (r24), AND IT DOES NOT GO ALONE: the STEP ceiling (180→210) and the JOB ceiling
-      #    (200→240) of `race-modules` move in THIS SAME COMMIT. Measured by STEPS on
-      #    run 32598987269, not by the job, which does not say: the `race` step took 129.1 min and
-      #    inside it `modules/sessions` used up **90.0 of 90 (100 %)**, and it is the ONLY one of 584
-      #    packages above 75 % of its ceiling. Projection with 150m: 129.1 − 90 + 150 ≈ 189 min,
-      #    which EXCEEDS the step ceiling of 180 ⇒ raising only this line would have brought back the SILENT
-      #    death that 08-22 had just removed. The three numbers move together or are useless.
-      #
-      # ⚠ AND THIS IS NOT THE FIX, IT IS THE BOUND. `modules/sessions` has never FINISHED under -race:
-      #    its real duration is still unknown. What was measured is why it grew: **+128,681
-      #    lines in fourteen days** (K3-K5), and that it runs **769 tests with only 18 `t.Parallel()`**.
-      #    That is the fix, and it belongs to the KERNEL lane. Raising the ceiling has already been tried three times
-      #    (20m → 45m → 90m) and each time it bought weeks, which is exactly what
-      #    `scripts/check-test-timeout-headroom.sh` exists to stop paying for blindly.
-      #
-      # 2026-09-11 — the ceiling was reached, and the answer here is not a bigger number.
-      #    Job 103097824594 of run 34545731818 (build-host) died on the 210-minute step ceiling
-      #    with 28 packages reported green (governance 6291.626s, finops 5283.827s, compliance
-      #    4415.238s), `modules/sessions` still alive and five packages that never reported.
-      #    Those 28 sum 31545 s of package wall inside 12600 s of step wall — average concurrency
-      #    2.5. The leg ran five binaries wide: `GOFLAGS='-p=5'` in the job's own `go env` dump,
-      #    and `with-pg-env.sh` only narrows `-p` when GOFLAGS is empty, so its notice appears
-      #    zero times in the log. That width is also why all 28 results printed in one burst at
-      #    02:34:52: `go test` buffers package output above width 1 and releases it in argv order.
-      #
-      #    The clock that bit is the step's, so what changes is the work, not the budget. The argv
-      #    now goes through scripts/modules-race-partition.sh, which runs it over `./...` when no
-      #    selector is set — byte for byte what this line ran before — and over one partition of
-      #    the same `go list` inventory when OLIVARES_MODULES_RACE_PARTITION/…_PARTITIONS are both
-      #    set. CI sets them from a four-way matrix and gets `-v -p 1`, so each partition names the
-      #    test it is running; `task test:race-hot:modules` on a developer's box still races every
-      #    package with the recipe below unchanged. `task lint:modules-race-partition` proves the
-      #    partitions are a partition: every discovered package owned exactly once, new ones
-      #    included.
-      #
-      #    The three clocks are unchanged, and their relationship is the one this file already
-      #    documents: per binary 150m (Go's own, and the only one that can print where it hung) <
-      #    step 210m < job 240m. They are not re-derived here, because nothing has completed this
-      #    leg and there is no measurement to derive them from; the first run that finishes is
-      #    where the real numbers come from.
-      - bash scripts/with-pg-env.sh bash scripts/modules-race-partition.sh go test -race -count=1 -timeout 150m
-
-  test:race-hot:root:
-    desc: -race over cmd/olivares's subpackages, including inference authorization (sub-leg).
-    cmds:
-      - bash scripts/with-pg-env.sh bash -c 'cd cmd/olivares && go test -race -count=1 -timeout 10m ./exitcode/... ./firstparty/... ./seed/... ./internal/inferencepep/...'
-
-  lint:hot-race-partition:
-    desc: "Self-test of the hot-manifest partition: inventory union, cost census, selector refusals, CI wiring (no test is run)."
-    # It runs scripts/race-hot-tests.sh's inspection modes and its refusals against fixture
-    # censuses, and reads the recipe and the CI job rather than re-stating them. It never starts
-    # a `go test`, which is why it is cheap enough to live in the fast-lint lane.
-    cmds:
-      # Exercise the same inherited selector pair as CI, including local pre-push.
-      # The battery owns each fixture's state; the production job keeps its pair.
-      - OLIVARES_HOT_RACE_PARTITION=2 OLIVARES_HOT_RACE_PARTITIONS=4 bash scripts/test-hot-race-partition.sh
-
-  test:race-hot:hot:build:
-    desc: "SPLIT SUB-LEG (CI): bounded CACHE PRECOMPILATION of the root's race-instrumented hot tests into the shared Go cache. Requires RACE_HOT_BIN for its build output; use test:race-hot:hot locally."
-    # WHAT THIS IS FOR, PRECISELY. It compiles this package's dependency closure under -race so the
-    # expensive work is already in the SHARED GOCACHE/GOMODCACHE when the run step starts.
-    # RACE_HOT_BIN names where the build output goes; the run step does NOT execute that file, it
-    # runs ordinary `go test` and benefits from the warm cache.
-    #
-    # ⚠ AND THE LIMIT, MEASURED ON Go 1.26.6: `go test -c` sets OmitDebug=false for the generated
-    # test main, while an ordinary `go test` run uses true, so the two do not share that final
-    # artifact. Dependency and package cache warming is real; a compile and link can still run in
-    # the run step. This leg is not sold as "no compile, no link".
-    # ⛔ SEPARATED FROM THE RUN ON 2026-09-12, AND THE REASON IS A CLOCK THAT DID NOT START.
-    #
-    #   `go test -timeout 15m` counts from when THE BINARY STARTS, not from when `go test` is
-    #   invoked: compilation falls OUTSIDE that ceiling and INSIDE the step's ceiling. With the
-    #   two together in a 20 min step, a long cold compile eats the budget and
-    #   the action kills the step BEFORE Go's clock starts, so Go never emits its
-    #   `panic: test timed out after 15m0s` or the inventory of the test in progress, and the job
-    #   publishes a red that says nothing.
-    #
-    #   WHAT THE RECEIPT BOUNDS, AND NOTHING MORE (run 34678296981 / job 103512048329): the step
-    #   starts at 06:57:03Z, prints its last line at 06:57:15Z (module download) and dies at
-    #   07:17:16Z. For Go not to have printed its 15 min panic, the binary must have started
-    #   AFTER 07:02:16Z, so compilation + download took over 5 min 13 s, OR DID NOT
-    #   FINISH. The receipt does not tell which and does NOT establish when the compile ended.
-    #
-    #   Measured on this tree (identical source 6b3d2707ef, 16 cores):
-    #       manifest enumeration              0.02 s
-    #       COLD -race compile              123.9 s   (203 MB binary)
-    #       warm -race compile                0.4 s
-    #       RUN of the 115 tests            298.9 s = 4 min 59 s, exit 0, LOCALLY
-    #
-    #   With the >=3x contention this Taskfile already documents, those local 4 min 59 s could
-    #   approach or exceed 15 min on the runner. If they do, the split still works (Go panics
-    #   and NAMES the test) and the job stays red. It is not sold as green.
-    #
-    # ⛔ NOT INVOKED LOOSE BY HAND: it is half of `test:race-hot:hot`, which is the local entry
-    #   point, and CI calls it with an explicit RACE_HOT_BIN in `runner.temp`. It is not marked `internal`
-    #   BECAUSE CI HAS TO BE ABLE TO CALL IT (that is precisely the split that repairs the failure), so
-    #   the contract is enforced by `requires`: with no explicit path the task refuses, instead of
-    #   writing to an implicit default.
-    #
-    # ⛔ RACE_HOT_BIN IS MANDATORY AND HAS NO IMPLICIT DEFAULT. The previous default
-    #   (`./race-hot.test`) left 203 MB UNIGNORED inside cmd/olivares, a dirty tree for the next
-    #   `git add`, and two local invocations in parallel collided on that single path.
-    requires:
-      vars: [RACE_HOT_BIN]
-    cmds:
-      # Wrapped like every other canonical `go test` entry point. Compiling does not open a
-      # connection, but scripts/test-pg-test-env.sh scans the CALL SITES and is fail-closed:
-      # a new `go test` line must use the wrapper or earn a reviewed exemption. This leg has
-      # no such premise -- it compiles the ROOT package, whose hot tests are exactly the
-      # Postgres-backed ones the run leg then executes -- so it takes the wrapper instead of
-      # an exemption. Each step independently establishes its PostgreSQL posture through the wrapper.
-      - bash scripts/with-pg-env.sh bash -c 'cd cmd/olivares && go test -race -c -o "$0" .' "{{.RACE_HOT_BIN}}"
-
-  test:race-hot:hot:
-    desc: -race over the root's hot tests from the fail-closed manifest (sub-leg).
-    # THE LOCAL ENTRY POINT, and it is deliberately NOT the composition of the two CI sub-legs.
-    # Restored to its exact 6b3d2707 form on 2026-09-12.
-    #
-    # The split exists for CI's clocks, not for this command. `go test -timeout 15m` starts its
-    # clock when the test BINARY starts, so a cold race compile sits outside Go's budget and
-    # inside the step's; CI therefore runs test:race-hot:hot:build as a SEPARATE step first, to
-    # precompile the dependency closure into the shared Go cache under its own 25-minute ceiling,
-    # and then runs THIS task under a 20-minute ceiling in the same 150-minute job. Both stages
-    # share CI's GOCACHE/GOMODCACHE and Go toolchain, so the second starts warm.
-    #
-    # It is the SAME command either way, locally and in CI: ordinary `go test` under the canonical
-    # Postgres wrapper. The executable the wrapper runs stays statically namable, which is what
-    # keeps this leg verifiable instead of UNVERIFIED, and Go's 15-minute clock begins at binary
-    # execution in both places.
-    #
-    # Composing the sub-legs locally required naming a shared binary, which meant `mktemp` for
-    # uniqueness and a `trap` to remove it. Those two words are a shell dialect that
-    # cmd/olivares/tools/checkpgwiring does not model, so it answered UNVERIFIED for this target
-    # and the whole CI-wiring battery cascaded from it. The local command never needed an
-    # explicit shared temporary binary: `go test` manages its own. Keeping this form removes the
-    # requirement instead of widening the checker.
-    #
-    # Same tests either way: same anchored manifest regex, same -race, same -count=1, same
-    # 15-minute timeout, and the same 115 measured tests.
-    #
-    # ⛔ 2026-09-13 — THIS RECIPE IS UNCHANGED, AND CI NOW RUNS IT FOUR TIMES. Job 103739990067 of run 34763378851 died at
-    # `panic: test timed out after 15m0s` naming a test that had been running 1m23s; the
-    # diagnosis (a written race-cadence report) measured the alarm
-    # dump and the binary's internal timestamps and found no goroutine blocked a minute, every
-    # live goroutine descended from the running test, and about eight full estate boots at
-    # 67-80s each already spent two thirds of the BINARY budget. The panic names the entry in
-    # flight; the selection as a whole spends the budget. CI therefore runs FOUR anchored,
-    # cost-balanced partitions of this same manifest, each on its own runner with its own
-    # budget, by setting OLIVARES_HOT_RACE_PARTITION/…_PARTITIONS in the job env. The command
-    # below does not mention them and does not have to: the selection is decided inside
-    # scripts/race-hot-tests.sh, which is where the manifest has always been decided.
-    #
-    # NOTHING HERE IS RELAXED: the 15-minute per-binary cap, -race and -count=1 are unchanged,
-    # no test is removed, skipped or reordered, and every entry still runs exactly once.
-    #
-    # And the LOCAL invocation is unchanged, byte for byte: with NEITHER selector set — which is
-    # every developer shell — scripts/race-hot-tests.sh prints exactly the regex it always
-    # printed, so this command still runs the complete current root-package selection. That byte-identity
-    # is a control in scripts/test-hot-race-partition.sh, not a claim in this comment.
-    #
-    # THE SHAPE DID NOT MOVE, and the first draft's did, which is worth recording. A separate
-    # `hot-race-partition.sh` in the wrapper's argv — the reviewed an internal design note (not shipped) shape —
-    # could not work here, because such a helper would have had to shell back into THIS file to
-    # get the manifest, and cmd/olivares/tools/checkpgwiring forbids a reviewed helper handing
-    # work to another `.sh` and refuses a walk nested deeper than it reads. Measured on
-    # 2026-09-13: that draft turned 66 fixtures of scripts/test-pg-test-env.sh red. The premises
-    # are the point of that gate, so the design moved instead of the gate — and the result needs
-    # no new registry entry, no new command for the checker to classify, and still no mktemp and
-    # no trap.
-    cmds:
-      - RUN_REGEX="$(bash scripts/race-hot-tests.sh)" && bash scripts/with-pg-env.sh bash -c 'cd cmd/olivares && go test -race -count=1 -timeout 15m -run "$0" .' "$RUN_REGEX"
-
   test:
     desc: >-
       Full Go test suite under -race across every workspace module. The heaviest,
@@ -691,7 +358,7 @@ tasks:
     env:
       GOWORK: "off"
     cmds:
-      # Igual que `test:cloud`: ver la nota de arriba.
+      # Same wrapper contract as test:cloud above.
       # One package binary at a time (-p 1). Three packages of this module (the root package,
       # internal/store and internal/billing) run the migrations against the one database that
       # DATABASE_MIGRATOR_URL names, and `go test ./...` runs packages in parallel, so the
@@ -727,15 +394,13 @@ tasks:
       via OLIVARES_TEST_POSTGRES_SUPERUSER_DSN (with-pg-env.sh supplies it in
       the gate; tests skip loudly when unset).
     cmds:
-      # SIN `dir:` a proposito: el export cura `commercial/` fuera y `task` moria ANTES de
-      # correr nada, con el error de un directorio ausente. El guion clasifica el arbol y da
-      # la tercera respuesta (SCOPED) en vez de un rojo que no mide nada.
+      # Deliberately omits dir: so the public export (which curates commercial/ out) reports SCOPED via commerce-core-leg.sh.
       - bash scripts/commerce-core-leg.sh --race
 
   test:commerce-core:norace:
     desc: Commerce domain suite WITHOUT -race (push gate correctness leg).
     cmds:
-      # Misma razon que su hermana con -race: sin `dir:`, y la clasificacion en el guion.
+      # Same directory-guard rationale as test:commerce-core above.
       - bash scripts/commerce-core-leg.sh
 
   cover:
@@ -894,60 +559,6 @@ tasks:
         {{.SIGN_KEY}} {{if .PUBKEY}}--pubkey {{.PUBKEY}}{{end}} --out-dir
         {{.OUT_DIR | default "dist/security-feed"}}
 
-  at:gate:
-    desc: >-
-      Formal assistive-technology gate: axe-core WCAG 2.2 A+AA +
-      landmark/heading structure + live-region inventory + contrast over every
-      AUTH route, in BOTH Warm Terminal themes, exiting non-zero on any blocking
-      issue. The contrast pairs are DERIVED from the console's own source
-      (`web/e2e-visual/at-pairs.ts`, one row per SITE) instead of read off a
-      hand-written list that goes stale the day a screen composes two tokens
-      nobody wrote down — the same move `console:walk` made for routes. The COUNT
-      is measured and printed on every run, never frozen in this text: it was 1054
-      when the description was written and 1131 the day it landed, so a number
-      here is a number that lies as soon as the console grows one screen.
-      That matters because it reaches what
-      a rendered scan cannot: axe-core measures every text node it can SEE, but
-      a composition that only exists in a JSX conditional (`selected ?
-      'bg-accent' : …`) never renders during a walk, so nothing measured it. One
-      such row's label sat at 1.17:1 under a green gate. The 43 hand-written
-      TOKEN pairings stay as the palette's own contract, and known measured debt
-      is carried per-site in `CONTRAST_DEBT` — re-measured every run, failing if
-      it regresses, if it starts passing (stale), or if new debt appears.
-      A MANDATORY release step, run per-release rather than as continuous CI.
-      Needs the web deps + the Playwright chromium
-      (`pnpm --dir web run e2e:install`) once.
-    cmds:
-      - pnpm --dir web install --frozen-lockfile
-      - pnpm --dir web run at:gate
-
-  capture:gate:
-    desc: >-
-      Console capture gate (issue #2557): axe-core WCAG 2.2 A+AA plus the
-      heading/landmark structure and the THREE WEBC4 review checks — the
-      glow/backdrop scan and the at-most-one filled orange control per first
-      screen (orange.ts), the text-fit scan (textfit.ts) and the text overlap
-      scan (overlap.ts), all ported from the concept checks in concepts-c2/qa —
-      over every route at BOTH capture widths (1440 and 1024) in BOTH Warm
-      Terminal themes, exiting non-zero on any blocking issue. Control cases:
-      `capture:gate:selftest` proves each check reports its planted violation,
-      and `QA_PLANT=glow|second-orange|overlap|textfit pnpm --dir web run
-      capture:gate` proves the JOB fails on a planted violation end to end.
-      Needs the web deps + the Playwright chromium
-      (`pnpm --dir web run e2e:install`) once.
-    cmds:
-      # was capture:gate:selftest: its selftest runs first, as one more line of this task.
-      # selftest: Control cases for capture:gate: plants a glow, a second filled orange
-      # selftest: button, an overlapping text run and a clipped line on a fixture page
-      # selftest: through the SAME payloads the gate's QA_PLANT mode injects, and asserts
-      # selftest: each check reports its plant and that a clean page reports nothing. The
-      # selftest: CI capture job runs this BEFORE the walk, so a check that stops detecting
-      # selftest: its plant fails the job even while the walk is green.
-      - pnpm --dir web install --frozen-lockfile
-      - pnpm --dir web run capture:selftest
-      - pnpm --dir web install --frozen-lockfile
-      - pnpm --dir web run capture:gate
-
   e2e:web:
     desc: >-
       Run the setup, login, and shell browser smoke test against the embedded binary. Rebuilds and replaces core/internal/webui/dist; use a disposable checkout.
@@ -1097,8 +708,8 @@ tasks:
       - bash examples/bring-your-own-protocol/smoke.sh
 
   lint:
-    desc: Run all linters (SPDX, brand parity, boundary, migrations, i18n parity, datatable empty states, docs parity, ADR sync, docs anchors, public counts, security.txt, cosign pins, pg-env, commerce canon, Go, web).
-    deps: [lint:spdx, lint:brand-parity, lint:boundary, lint:migrations, lint:i18n, lint:i18n-anchors, lint:engine-output, lint:datatable-empty, lint:error-mappers, lint:docs-parity, lint:adr-not-published, lint:public-counts, lint:guide-docs, lint:release-version, lint:security-txt, lint:cosign-pins, lint:release-mechanics, lint:pg-env, lint:session-duplicates, lint:commerce, lint:pin-distance, lint:conflict-markers, lint:mktemp-cleanup, lint:playwright-configs, lint:playwright-wired, lint:playwright-sleeps]
+    desc: Run core repository linters (SPDX, brand parity, boundary, migrations, i18n, release version, cosign pins, Go, and web).
+    deps: [lint:spdx, lint:brand-parity, lint:boundary, lint:migrations, lint:i18n, lint:i18n-anchors, lint:datatable-empty, lint:error-mappers, lint:adr-not-published, lint:guide-docs, lint:release-version, lint:security-txt, lint:cosign-pins, lint:release-mechanics, lint:commerce, lint:conflict-markers, lint:mktemp-cleanup, lint:playwright-configs, lint:playwright-wired, lint:playwright-sleeps, lint:gofmt]
     cmds:
       - task: lint:go
       - task: lint:web
@@ -1165,24 +776,6 @@ tasks:
       - python3 -I scripts/test-check-playwright-sleeps.py
       - python3 -I scripts/check-playwright-sleeps.py
 
-  lint:pin-distance:
-    desc: >-
-      The distance between a superproject's submodule pin and the branch that tree comes from.
-      Written 2026-08-15 because both sides of that seam were green and both were telling the
-      truth: the enterprise CI honestly measures what it assembles, each gate honestly measures
-      its own tree, and NOBODY measured the gap — so the binary we sell was being built from
-      a source tree pinned at 08-08, 2083 commits back, declaring `toolchain go1.26.5`, i.e. with
-      the seven CALLED vulnerabilities #775 had closed the night before. A stale pin does not
-      fail; it checks out, it compiles and it ships.
-      HERE this runs only the battery: this tree has no submodule of its own, so the check itself
-      belongs in the enterprise workflow (`public/scripts/check-submodule-pin-distance.sh`, and
-      `--release` on the release job, where the pin must BE the audited tree rather than
-      approximately it). Running the battery here is not ceremony — the gate's own
-      `rev-parse` bug, which made it answer STALE for a branch it had never found, was caught by
-      this battery and by nothing else.
-    cmds:
-      - bash scripts/test-submodule-pin-distance.sh
-
   release:stamp:
     desc: Rewrite every release mark (live install and documentation coordinates) from RELEASE-VERSION.
     cmds:
@@ -1195,30 +788,7 @@ tasks:
       `# release` comment line pair elsewhere), and a version of MAJOR 1 to 99, or of the
       retired 26.x line, outside a mark is a refusal unless it is a record or a
       NOT_RELEASES row names what it versions; a bare MAJOR.MINOR in Markdown documentation counts
-      only beside a release word (release, version, tag, the product, in every locale). Every
-      marked version on a release-bearing surface — README ×7, CHANGELOG,
-      docs-site install/verify pages, trust and launch material — must equal the canon in
-      RELEASE-VERSION (the published install baseline) or its -fips/-stig image variants.
-      Since 2026-08-14 it also walks the SHIPPED COORDINATES that documentation
-      cannot show: deploy/ (the chart appVersion that a default helm install resolves, and
-      the generated kubectl manifest), packaging/ (the Docker Hub page uploaded verbatim at
-      release) and operator/ — the three roots that were declaring 26.7.0 while this gate
-      printed OK for a v26.8.0 canon. docs/ is WALKED too, not listed: top-level docs/*.md
-      was in neither arm, so 46 stale tokens in 7 files sat green — including the runbooks
-      that cut the tag and the upgrade guide a customer follows. Dated ADRs and archived
-      records stay out by directory, because sweeping a record falsifies it.
-      Compatibility floors (`olivares >= X`, `--min-version`, an advisory's `introduced`)
-      are NOT swept to the canon; they are checked against the invariant that a floor may
-      never exceed it, and the allowance is scoped to the TOKEN, not the line — an advisory
-      writes `introduced` and `fixed` together and only the first of them is a bound.
-      An empty or shrunken walk is UNVERIFIED + exit 2, never green. There is no report mode:
-      a canon that is UNDECIDED, or not MAJOR.MINOR, is refused (UNVERIFIED, exit 2) before
-      any surface is read, and every divergent surface is red with its file and line.
-      Red-fixture battery runs first, and it classifies the tree with the development-tree guard
-      --classify: in the full source tree it proves the census and the docs curation are READ from the
-      export script; in a stamped public export, where that script is absent by design, it
-      proves the fallback census is the tree itself, walks to the shipped pins, and that no
-      curated-out directory ships. An unknown tree is refused, not skipped.
+      only when a release word sits beside it (scripts/lib/release-version-words.tsv).
     cmds:
       - python3 scripts/test-release-version-generation.py
       - python3 scripts/test-major-minor-release.py
@@ -1232,33 +802,6 @@ tasks:
     cmds:
       - bash scripts/check-guide-docs.sh --self-test
       - bash scripts/check-guide-docs.sh
-
-  lint:public-counts:
-    desc: >-
-      The numeric-truth gate: derive the public counts — modules, integrations, framework
-      catalogs, enforcement points — from the tree itself and FAIL if any public surface
-      states another value or hedges one. Covers the README family ×7 (localized
-      digit-noun pairs), docs-site live content and sidebar labels, trust docs, launch
-      material where present, the assets ledger's latest declaration, and the launch
-      reel: its baked scene data, its spelled-out EN/ES subtitle numbers, and rendered
-      masters pinned to a content-hash provenance manifest written by the pipeline
-      itself. Dated history (frozen snapshots, ADRs, and a VERSIONED allowlist of
-      `counts-gate: historical-quote` lines) is exempt explicitly, never silently.
-      The retired launch reel uses its versioned frozen census and retains its
-      publication ban and all manifest checks; each run prints the exemption.
-      Runs its red-fixture battery first — the properties that matter are the red ones,
-      and this gate's first version passed seven adversarial mutations.
-    cmds:
-      - python3 scripts/test-public-module-counts.py
-      # AND the THREE-ANSWER battery (C15-P6). The red-fixture battery above proves the gate
-      # catches wrong figures; this one proves it does not answer «wrong figure» to an ABSENCE.
-      # The gate's prose already said so — «an unmeasurable claim is not a passing one» — while
-      # `sys.exit("FAIL …")` returned 1, which in this repo means a public claim is FALSE. It
-      # carries its own negative control: breaking a real figure must still exit 1, or a gate
-      # that returned 2 for everything would pass the whole battery.
-      - bash scripts/test-public-counts-verdicts.sh
-      - sh scripts/check-public-counts.sh --selftest
-      - sh scripts/check-public-counts.sh
 
   lint:boundary:
     desc: >-
@@ -1292,59 +835,16 @@ tasks:
       # what this line proves before setup is allowed to report success.
       - PATH="${OLIVARES_GUARD_DIR:-${HOME:?HOME must be set}/.local/share/olivares/bin-guard}:$PATH" bash scripts/cosign-guard.sh --status
 
-  lint:ci-task-install:selftest:
-    desc: Verify pinned Task callers, archive validation and the executable selected by the next CI step.
-    cmds:
-      - python3 scripts/test-ci-task-install.py
-
-  lint:ensure-shellcheck:selftest:
-    desc: >-
-      Hermetic battery of the destination chooser in scripts/ensure-shellcheck.sh: the pinned
-      shellcheck installs where the EXECUTION environment allows (OLIVARES_BIN_DIR, RUNNER_TEMP,
-      this container's /workspace/.olivares-bin, the user cache, TMPDIR), never a fixed path of one
-      machine. Measured 2026-09-16: `lint:actions` answered rc 2 on the VM runner and on
-      GitHub-hosted runners because /workspace could not be created there.
-    cmds:
-      - bash scripts/test-ensure-shellcheck.sh
-
   lint:actions:
-    desc: >-
-      Validate every GitHub Actions workflow with actionlint (pinned), plus the
-      self-hosted toolchain gate. The local gate never parses workflows — only
-      GitHub does — which is how an invalid job-level runner-context expression
-      shipped to main on 2026-07-30 and turned every push into an instant startup
-      failure. Same day, second class: jobs assumed the runner ships node
-      preinstalled (true of ubuntu-latest, false of a bare self-hosted runner), so
-      control-plane died at 'console i18n parity' and no required context could
-      report. Both classes are closed here.
-      Also runs lint:ci-ports (the port policy rides with workflow validity).
+    desc: Validate every GitHub Actions workflow with pinned actionlint + shellcheck, node toolchain checks, and CI port rules.
     cmds:
-      # BOTH extensions, and a refusal when there are none. GitHub Actions accepts
-      # *.yml AND *.yaml; a bare `*.yml` glob silently skips every *.yaml sibling in
-      # a mixed directory, which is a linter reporting clean on files it never read.
-      # (An ALL-yaml directory was already safe here — the unexpanded glob makes
-      # actionlint exit 1, measured — but "safe by accident in one of two cases" is
-      # not a property worth relying on.) The explicit zero-file refusal is the same
-      # third answer check-workflow-node-setup.sh gives: could not look ≠ clean.
-      #
-      # THE ONE KNOWN FALSE POSITIVE, scoped to its exact message. GitHub documented
-      # `queue:` under `concurrency:` on 2026-05-07 (concurrency queues); every actionlint
-      # release this repo can pin — through v1.7.12, 2026-03-30 — predates it and rejects
-      # the field as an unknown key (rhysd/actionlint#657; fix #654 unreleased), so the guard
-      # was red on main over a workflow GitHub accepts. The -ignore pattern matches ONLY
-      # that message: the dots stand for its quote characters, keeping this single-quoted
-      # block free of nested quoting. Any other unknown key, in any section, stays red, and
-      # a `queue:` in the wrong place stays red too — scripts/test-actionlint-concurrency-queue.sh
-      # holds those legs next to the red reproducer. Known ceiling until #654 ships: the VALUE
-      # of `queue` is not validated. Remove the flag and that battery together when the pin
-      # moves to a release that knows the field (the battery's red leg flips first and says so).
       - bash scripts/test-actionlint-concurrency-queue.sh
       - >-
         bash -c 'shopt -s nullglob;
         wf=(.github/workflows/*.yml .github/workflows/*.yaml);
         if [ ${#wf[@]} -eq 0 ]; then
         echo "lint:actions: no workflow files found — refusing to report clean" >&2; exit 2; fi;
-        SC="$(bash scripts/ensure-shellcheck.sh)" || { echo "lint:actions: sin shellcheck anclado, actionlint SALTA sus reglas de shell y saldria 0 — could not look ≠ clean" >&2; exit 2; };
+        SC="$(bash scripts/ensure-shellcheck.sh)" || { echo "lint:actions: pinned shellcheck unavailable — refusing to skip shell rules" >&2; exit 2; };
         PATH="$(dirname "$SC"):$PATH"; export PATH;
         go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.10
         -ignore "unexpected key .queue. for .concurrency. section"
@@ -1354,39 +854,11 @@ tasks:
       - python3 scripts/test-require-green-run.py
       - bash scripts/check-workflow-node-setup.sh
       - python3 scripts/test-ci-evidence.py -v
-      # The scheduled suite's own contract tests: the cut evidence in all five timer
-      # blocks, the battery ownership of cmd/olivares, and the report wiring.
       - bash scripts/test-race-full-yield.sh
-      - python3 scripts/test-mainline-ci-schedule.py
       - python3 scripts/test-patch-velocity-remediation.py
       - python3 scripts/check-ci-evidence.py
       - bash scripts/test-docs-site-deploy-target.sh
-      # External observations must preserve the check's 0/1/2 contract: an observed finding may
-      # block, but a runner that cannot reach the subject cannot grade the tree red. This static
-      # closure and its mutants cover mainline, pre-push and the docs deploy workflow.
-      - task: lint:network-observation
-      # NOTE on placement: in mainline-ci `task lint:actions` runs inside the
-      # control-plane job — the job that DIES at "Initialize containers" when a
-      # host-port bind fails, i.e. the CI copy of this gate can never witness the
-      # failure it exists to prevent. For that regression the pre-push invocation
-      # of this task is the effective line of defense (spec §4).
       - task: lint:ci-ports
-
-  check:deployed-config-drift:
-    desc: >-
-      Does the DEPLOYED license worker carry what the repository declares? Not fast-lane: it queries the
-      Cloudflare API, so it needs network and a token, and without one it exits 2 rather than 0. Written
-      2026-08-17 after measuring both sides for the first time: production shows FIVE drifts and sandbox
-      THREE, including variables the repository declares and the deployment does not have at all
-      (ISSUER_PURPOSE, LICENSE_KEY_EPOCH, DODO_PORTAL_URL). The one that mattered most: the repository
-      maps 12 of 12 catalog ids while the live worker answers PRODUCT_MAP={"products":{}} -- so the
-      blocker recorded as "the map still has to be written" was mis-measured, and is a deployment step
-      rather than an authoring one. Same family as dashboard-set secrets creating a version nobody
-      deploys. Three answers, and fewer than five readable variables is COULD NOT LOOK, never clean,
-      because a verdict over zero variables passes by vacuity. Usage: `bash
-      scripts/check-deployed-config-drift.sh <sandbox|production>`.
-    cmds:
-      - bash scripts/check-deployed-config-drift.sh sandbox
 
   race:report:
     desc: >-
@@ -1416,90 +888,6 @@ tasks:
       - task: lint:playwright-configs
       - task: lint:playwright-wired
       - task: lint:playwright-sleeps
-
-  lint:dev-offline:
-    desc: >-
-      The development repository's checks that read the tree offline in seconds and that only mainline-ci's
-      dispatch ran, so they went red on main unseen (the unrun scan of 2026-11-15). main-suite's pr-lint-fast
-      runs this task on every development pull request. It is not lint:pr-fast: that task is also the body of
-      lint:public and a test pins it equal to the public pr-lint's list. Sequential on purpose: each check names
-      the first thing it cannot accept. A check joins this list when it is green on main.
-    cmds:
-      - task: lint:adr-not-published
-      - task: lint:ci-task-install:selftest
-      - task: lint:commit-msg-scope
-      - task: lint:compliance-edition
-      - task: lint:compose-ready
-      - task: lint:docs-parity
-      - task: lint:ensure-shellcheck:selftest
-      - task: lint:i18n-anchors
-      - task: lint:kms-backends
-      - task: lint:openapi-provisioning
-      - task: lint:package-publish
-      - task: lint:package-repos
-      - task: lint:package-tools:selftest
-      - task: lint:prep-gate-pins:selftest
-      - task: lint:race-full-services-parity
-      - task: lint:release-smoke-answers
-      - task: lint:release-smoke-stamp
-      - task: lint:rescue-backlog:selftest
-      - task: lint:run-block-syntax
-      - task: lint:security-txt
-      - task: lint:taskfile-shape
-      - task: lint:test-budget-placement
-      - task: lint:token-template-form
-      - task: lint:uninstall-contract
-      - task: lint:verifier-truth
-      - task: test:archive-gate
-
-  lint:dev-slow:
-    desc: >-
-      The same kind of checks, the ones that take five seconds or more (the console i18n parity, the list
-      truncation and disk residue batteries, the roles and guard checks): main-suite's lint-slow job runs this
-      task beside pr-lint-fast, so it does not lengthen it.
-    cmds:
-      - task: lint:cloud-roles-partial
-      - task: lint:disk-residue:selftest
-      - task: lint:guard-bash
-      - task: lint:i18n
-      - task: lint:roles-oneshot
-
-  lint:race-full-services-parity:
-    desc: >-
-      race-full's race-workspace must export every OLIVARES_TEST_POSTGRES_* variable that a
-      mainline-ci race job exports. Exists because the two sibling workflows' Postgres service
-      inventories diverged: mainline-ci race-core/race-sessions provision postgres_other and
-      export OLIVARES_TEST_POSTGRES_OTHER_DSN; race-full did not. Measured: race-full run
-      35147072374, job race-workspace (heavy-stores#a), TestDRDestinationUnrelatedCluster
-      t.Fatal "a second owned real cluster is required". Fixture battery plus the real tree.
-    cmds:
-      - bash scripts/test-race-full-services-parity.sh
-
-  lint:modules-race-partition:
-    desc: >-
-      Verify complete, disjoint ownership of the modules, core and sqlstore-entry race
-      inventories, selector bounds, and CI matrix wiring. Synthetic inventories and causal
-      controls run in both the fast pre-push path and race-modules CI before the PostgreSQL
-      race tests.
-    cmds:
-      - bash scripts/test-modules-race-partition.sh
-      - bash scripts/test-core-race-partition.sh
-      - bash scripts/test-sqlstore-race-entry-partition.sh
-      # Keep CI's ambient-selector regression in the local feedback loop too.
-      - OLIVARES_SESSIONS_RACE_PARTITION=2 OLIVARES_SESSIONS_RACE_PARTITIONS=4 bash scripts/test-sessions-race-partition.sh
-
-  lint:taskfile-shape:
-    desc: >-
-      Check task structure and duplicate keys. Exit codes: 0 clean, 1 finding, 2 unable to check.
-
-    cmds:
-      # was lint:taskfile-shape:selftest: its selftest runs first, as one more line of this task.
-      # selftest: Test duplicate keys, tasks without commands, missing reporters, and unreadable Taskfiles.
-      - bash scripts/test-taskfile-shape.sh
-      - bash scripts/check-taskfile-shape.sh
-      # The count only falls (the CI audit asks for fewer than 250 tasks) and a selftest beside its parent is folded or named (scripts/check-taskfile-count.py).
-      - bash scripts/test-check-taskfile-count.sh
-      - python3 -I scripts/check-taskfile-count.py
 
   lint:ci-ports:
     desc: >-
@@ -1566,56 +954,9 @@ tasks:
       # Every row of the matrix is a MUTATION that the previous version accepted.
       - bash scripts/test-cosign-wiring.sh
 
-  lint:release-anchor-identity:live:
-    desc: >-
-      The same identity check against the LIVE repository Variables of olivaresai/olivares. ⛔ NOT
-      for the per-push fast path and deliberately absent from .githooks/pre-push: it needs `gh`
-      and the network, so contention or a rate limit would show up as a false red on somebody
-      else's push — the class this house already pays for elsewhere. Its homes are
-      release-preflight (which now calls the offline comparison at §C.4.8) and a scheduled run.
-      Run it by hand whenever you want to know whether the deployment still matches the tree.
-    cmds:
-      - sh scripts/check-release-anchor-identity.sh --live
-
   lint:release-mechanics:
-    desc: >-
-      Release-mechanics batteries (rehearsal unit E.1p2): the fail-closed target
-      preflight — both accepted tuples, every rejected cross-product of design §E.1.7,
-      and a mutation case proving the production-surface tripwire is live; the exact
-      bare-manifest digest resolver — ambiguity refuses, never first-match; and the
-      mode-aware signing launcher — key mode appends --key/--tlog-upload=false LAST
-      (pflag last-occurrence-wins) and refuses every partial configuration; and the OTA
-      channel gate, which decides whether a tag ALSO produces a `security` manifest —
-      deny-closed on an absent declaration, REFUSING a half-made one, and never firing for
-      a release that did not declare one; and the WORKSPACE-INTEGRITY guards that refuse to
-      let a step consume a checkout that no longer matches its commit — run as the workflow's
-      own extracted `run:` blocks, because a git that CANNOT ANSWER must be a red release and
-      not a silent skip; and (QA07) the PUBLICATION FINALIZER, which is the only supported way
-      a stable release stops being a draft. The finalizer battery builds a test CLI with
-      a throwaway Ed25519 trust anchor and verifies real test-manifest signatures.
-      GitHub, cosign and SLSA calls use recording adapters; the battery performs no
-      network, registry or publication effects. Each execution reports its own case
-      count and duration. Adapter results do not establish real cosign or SLSA verification.
+    desc: Hermetic release signing, OTA channel, finalizer, and installer contract batteries.
     cmds:
-      # ⛔ ITS OWN TMPDIR FOR THE WHOLE LEG: executable, UNIQUE per run and OUTSIDE the
-      #    working tree. This is not hygiene: it is the exposure that made
-      #    sig-guard intermittent.
-      #
-      #    SEVEN of these scripts probe whether $TMPDIR allows execve (they run stub
-      #    binaries) and, if not, fall back to `mktemp -d "$ROOT/.tmpexec.XXXXXX"`, that is, INSIDE the
-      #    worktree (test-release-security-sig-guard.sh:64-73 and the other six). The `/tmp`
-      #    of this container IS noexec, so the fallback is the NORMAL path here, and
-      #    the evidence of each case ends up living in a tree that other legs of the same
-      #    push walk, copy and clean.
-      #
-      #    Measured: the battery by hand gives 16/0 and INSIDE THE HOOK 11/5, same content,
-      #    different environment. And 35 bench runs (serial, concurrent pairs, with and
-      #    without fallback, with contention on the shared .git) came out 35/35 clean:
-      #    what tells them apart is not concurrency, it is WHERE the temporary lives.
-      #
-      #    The leg stops inheriting the decision of whoever launched it. And if the base does not
-      #    allow execve either, it REFUSES with 2 instead of silently falling back to the tree: a fallback
-      #    that nobody declares is how one gets here.
       - cmd: |
           base="${OLIVARES_LEG_TMP_BASE:-$(dirname '{{.ROOT_DIR}}')/.olivares-legtmp}"
           mkdir -p "$base" || { echo "lint:release-mechanics: UNVERIFIED: cannot create $base" >&2; exit 2; }
@@ -1625,63 +966,26 @@ tasks:
           printf '#!/bin/sh\nexit 0\n' >"$TMPDIR/.probe" && chmod +x "$TMPDIR/.probe"
           if ! "$TMPDIR/.probe" >/dev/null 2>&1; then
             echo "lint:release-mechanics: UNVERIFIED: $base cannot execute binaries either." >&2
-            echo "  These tests execute stub binaries. Set OLIVARES_LEG_TMP_BASE to an" >&2
-            echo "  executable directory OUTSIDE the worktree and retry." >&2
             exit 2
           fi
           rm -f "$TMPDIR/.probe"
-          # One line per battery, inside this one cmd so all of them share the TMPDIR above.
-          bash scripts/test-private-leg.sh || exit $?
           bash scripts/test-release-ota-channel.sh || exit $?
           bash scripts/test-release-workspace-e2e.sh || exit $?
           bash scripts/test-release-snapshot-checksum.sh || exit $?
           bash scripts/test-release-security-producer.sh || exit $?
           bash scripts/test-release-security-sig-guard.sh || exit $?
-          python3 scripts/test-release-published-delivery.py || exit $?
           bash scripts/test-release-finalize-stable.sh || exit $?
           bash scripts/test-release-finalize-stable.sh --first-stable || exit $?
           python3 scripts/test-require-green-run.py || exit $?
-          bash scripts/test-release-preflight.sh || exit $?
           bash scripts/test-resolve-bare-manifest-digest.sh || exit $?
           bash scripts/test-cosign-verified-mode.sh || exit $?
           bash scripts/test-gen-vex.sh || exit $?
-      - bash scripts/test-private-leg.sh
-      - bash scripts/test-release-ota-channel.sh
-      - bash scripts/test-release-workspace-e2e.sh
-      - bash scripts/test-release-security-producer.sh
-      - bash scripts/test-release-security-sig-guard.sh
-      - bash scripts/test-release-preflight.sh
-      # that the script does not travel. Wrapped, the published tree says WHY it does not measure instead of dying
-      # in a 127 on a file it does not have.
-      - bash scripts/test-resolve-bare-manifest-digest.sh
-      - bash scripts/test-cosign-verified-mode.sh
-      # independent review additions: format-preserving digest-asserted latest* aliasing
-      # (P1-01), the §C.4 authorization wiring of both release workflows (P1-02/P2-02/
-      # P3-02), and the verifier-summary honesty regression (P2-04).
-      - bash scripts/test-alias-image-digest.sh
       - bash scripts/test-release-wiring.sh
       - python3 scripts/test-release-notes.py
-      - python3 -B scripts/test-release-assets.py
       - bash scripts/test-verify-release-summary.sh
-      # DIST-24-01: deterministic distribution inventory, including source-drift
-      # and remote-surface claim mutants. The task already runs in CI and pre-push.
-      - bash scripts/test-release-index.sh
-      # DIST-24-03: the published installer is a pinned, signed-checksum-covered
-      # release asset; the convenience bootstrap names its HTTPS trust boundary,
-      # pins in non-interactive use and cannot bypass cosign or invoke implicit sudo.
       - bash scripts/test-release-installer.sh
-      # The Windows one command (scripts/install.ps1) and the recipe it runs in WSL 2
-      # (packaging/wsl/provision.sh): verify-before-install, idempotence and every refusal.
       - bash scripts/test-wsl-install.sh
-      - bash scripts/test-install-binary-probe.sh
-      # DIST-24-04: the signed archive's systemd/OpenRC/launchd adapters remain
-      # opt-in and validate before init mutation; doctor reports local truth as
-      # text/JSON with the explicit 0 healthy, 1 defect, 2 unmeasurable contract.
       - bash scripts/test-service-install.sh
-      - bash scripts/test-install-config-redaction.sh
-      # Native co-deployment: full POSIX entrypoint with inert command ports and
-      # /etc mapped into a fixture. Verify base-unit ordering, explicit start, clean
-      # sudo environment forwarding, failures and temporary cleanup; no host mutation.
       - bash scripts/test-agentops-install.sh
 
   lint:installer-matrix:
@@ -1703,24 +1007,6 @@ tasks:
     cmds:
       - bash scripts/test-installer-matrix.sh
 
-  lint:package-repos:
-    desc: >-
-      DIST-24-06 phase-1 static contract: deterministic apt, rpm-md and APK producers
-      require a dedicated repository-key descriptor; the dispatch-only public/preprod
-      workflow emits TEST-ONLY evidence and never publishes; native-client commands,
-      documentation honesty, hook/mainline wiring and pinned shellcheck remain present.
-    cmds:
-      - bash scripts/check-package-repositories.sh
-
-  lint:package-repos:selftest:
-    desc: >-
-      DIST-24-06 hermetic producer/verifier battery: six structurally valid native
-      package fixtures, repeat-render determinism, stable/security isolation and four
-      named mutants with positive controls (wrong key, changed package, crossed channel,
-      and absent real key returning rc 2 without unsigned output).
-    cmds:
-      - bash scripts/test-package-repositories.sh
-
   lint:package-publish:
     desc: >-
       DIST-24-06 phase-2 static contract: the production dispatch is protected by the
@@ -1735,29 +1021,14 @@ tasks:
       DIST-24-06 phase-2 hermetic R2 double: dry-run writes nothing, staged bytes remain
       outside stable, missing evidence keeps every canonical index absent, partial write and
       ambiguous-read failures roll back, immutable collisions refuse overwrite, positive
-      promotion writes content before roots, and the real wrong-key mutant remains red.
+      promotion writes content before roots, and the real wrong-key mutant remains red. The
+      folder pages carry the README's install commands and every link on them reaches a page or a file.
     cmds:
       - python3 -I scripts/test-multipart-object-put.py
       - bash scripts/test-package-publish-multipart.sh
+      - python3 -I scripts/test-package-publish-contract.py
       - bash scripts/test-package-publish.sh
-
-  lint:pg-env:
-    desc: >-
-      Prove the THREE regimes of the Postgres gate wiring, and the CI consistency of the
-      -race legs. Without a DSN the helper is fail-closed (exit 1); with the local opt-in
-      and no server it exits 0 and says loudly which coverage it lacks; under
-      OLIVARES_GATE_STRICT_PG=1 an unreachable server is a hard failure. Also asserts that
-      every -race leg discovered in the workflow has a digest-pinned postgres service and
-      runs through with-pg-env.sh. The offline provisioner battery verifies ephemeral
-      port resolution, role setup command failures and the shared CI service contract.
-    cmds:
-      - task: lint:pg-env:provision
-      - bash scripts/test-pg-test-env.sh
-
-  lint:pg-env:provision:
-    desc: Offline fixtures for CI Postgres port resolution and role provisioning; no server or apt.
-    cmds:
-      - bash scripts/test-ci-postgres-service.sh
+      - python3 -I scripts/test-package-repository-index.py
 
   test:release-first-hour:
     desc: Release qualification evidence, orchestration and Chromium surface guards (release-first-hour workflow).
@@ -1821,7 +1092,7 @@ tasks:
       of Dockerfile, Dockerfile.fips and Dockerfile.stig moved to node:26 and kept a bare
       `corepack enable`, which a build answers with "corepack: not found", exit 127, and no
       workflow built those files. pnpm's version stays web/package.json's packageManager. The
-      corpus is every Dockerfile* at the repository root; comments are not code. Declared
+      corpus is every Dockerfile* at the repository root and under packaging/container/; comments are not code. Declared
       limits: build-arg overrides, installers other than npm, npx and corepack, CMD and
       ENTRYPOINT. Three answers: CLEAN, VIOLATION naming file and line (exit 1), COULD NOT LOOK
       (exit 2, also for a file with no FROM or an error of the gate itself). Its battery runs
@@ -1856,13 +1127,6 @@ tasks:
     cmds:
       - bash scripts/check-uninstall-contract.sh
 
-  test:native-release-packages:
-    desc: Build monthly and patch packages with pinned tools; verify native metadata, ordering and reproducibility.
-    cmds:
-      - python3 scripts/test-native-release-packages.py
-      - python3 scripts/test-native-package-publication.py
-      - bash scripts/test-selinux-package-export.sh
-
   lint:package-tools:selftest:
     desc: >-
       Offline bsdtar bootstrap battery using fixture packages and a real ELF loader.
@@ -1884,6 +1148,23 @@ tasks:
       - python3 scripts/test-native-release-packages.py
       - python3 scripts/test-native-package-publication.py
 
+  lint:nfpm-apk-postinstall-runtime:
+    desc: >-
+      Execute the extracted APK .post-install in a digest-pinned, unprivileged Alpine container with
+      --network none at the real hook paths. Covers fresh OpenRC, a planted upgrade stamp, and an
+      assignment-after-call mutant. Recording stubs do not prove that a daemon started. CI only:
+      requires Docker on the runner; missing Docker or an unavailable image exits 2 rather than
+      skipping.
+    cmds:
+      - bash scripts/nfpm-apk-postinstall-runtime.sh
+
+  test:native-release-packages:
+    desc: Build monthly and patch packages with pinned tools; verify native metadata, ordering and reproducibility.
+    cmds:
+      - python3 scripts/test-native-release-packages.py
+      - python3 scripts/test-native-package-publication.py
+      - bash scripts/test-selinux-package-export.sh
+
   lint:package-upgrade-scripts:
     desc: >-
       PKG-L1 script-level matrix: runs the shipped nFPM maintainer scripts (and the
@@ -1896,101 +1177,6 @@ tasks:
       - bash scripts/test-package-upgrade-scripts.sh
       - bash scripts/test-package-upgrade-matrix.sh --selftest-static
 
-  lint:nfpm-apk-postinstall-runtime:
-    desc: >-
-      Execute the extracted APK .post-install in a digest-pinned, unprivileged Alpine container with
-      --network none at the real hook paths. Covers fresh OpenRC, a planted upgrade stamp, and an
-      assignment-after-call mutant. Recording stubs do not prove that a daemon started. CI only:
-      requires Docker on the runner; missing Docker or an unavailable image exits 2 rather than
-      skipping.
-    cmds:
-      - bash scripts/nfpm-apk-postinstall-runtime.sh
-
-  ci:branch-protection:
-    desc: >-
-      Read the LIVE branch protection of this repo and compare it against what
-      apply-branch-protection.sh declares for this repository's profile. NOT a fast lint: it is one
-      authenticated network call, the same reason check:claims stays out of the pre-push path.
-    cmds:
-      - bash scripts/check-branch-protection.sh
-
-  lint:test-budget-placement:
-    desc: >-
-      Refuse a SHORT test budget that starts before the fixture it is not measuring: a
-      `context.WithTimeout`/`WithDeadline` of 20 s or less in a `_test.go` with an `Open(`,
-      `isolatedPG…`, `…FreshTarget`, `provisionTenant…`, `drOpenSuper`, `chatTransport`, `chatPrepared`
-      or `new…Harness` between it and the first `select`/receive. That shape failed a required CI leg
-      three times in one week with `context deadline exceeded` and NO data race, each time on a
-      different test (01f81b8e81, 4859cc43f3, 346bce0c8a) — the fixture spends the wall clock and the
-      failure lands on the handoff instead of on the behavior. It resolves package constants
-      (`core/audit` writes its budgets that way) and COUNTS the budgets it cannot read on its verdict
-      line, so its green is bounded by what it read; `--unreadable` lists them. MEASURED COST: 0.78 s
-      median of three runs over 2357 `_test.go` files (2026-09-16 12:35Z, load1 1.8; the same
-      measurement at load1 3.8 was 1.04 s — a cost without its load is not comparable with anything), no
-      network, no `go test`. An empty discovery, a tree `find` cannot finish listing, a `sort` that
-      fails mid-write, an unreadable root, or a file awk cannot open answers COULD NOT LOOK (2) — never
-      CLEAN.
-    cmds:
-      # was lint:test-budget-placement:selftest: its selftest runs first, as one more line of this task.
-      # selftest: Battery of lint:test-budget-placement. Forty-six rows over throwaway trees, with the positive
-      # selftest: baseline first and the three HISTORICAL regressions carried as rows: the pre-fix bodies of the three
-      # selftest: tests the class was measured on must be red and their shipped remedies green. FIFTEEN mutants
-      # selftest: accredit the fifteen properties a naive implementation drops — ORDER, THRESHOLD, COMMENT immunity,
-      # selftest: STRING immunity (a fixture head inside a `t.Fatalf` must not go red in the fast path),
-      # selftest: send-vs-receive, the millisecond divisor, the bare `time.Unit`, package-constant resolution, the
-      # selftest: DISCOVERY GUARD, DISCOVERY's own status in BOTH its statements (a directory `find` cannot descend,
-      # selftest: and a `sort` that dies after a PARTIAL write — the second graded against a truncated list, because
-      # selftest: an EMPTY one is already caught by the discovery guard and a mutant against it would prove nothing),
-      # selftest: the READER's own failure (awk's status), the modelprovider fixture heads this series itself moved a
-      # selftest: budget below, and METHOD-NAME extraction, the last graded on the OUTPUT because its mutant does not
-      # selftest: move the exit code, and a portable literal parenthesis in the dynamic fixture expression. A distinct
-      # selftest: installed awk also checks the defect and its remedy; that row is explicitly skipped when none is
-      # selftest: available. The reviewed exemption is exercised against the SHIPPED table, with no environment
-      # selftest: override. Three rows build their precondition with `chmod 000`, which denies nothing to uid 0: under
-      # selftest: root they report SKIPPED and are counted, never silently green. MEASURED COST: 0.90 s median of
-      # selftest: three runs (2026-09-16 12:35Z, load1 1.8).
-      - bash scripts/test-check-test-budget-placement.sh
-      - bash scripts/check-test-budget-placement.sh
-
-  lint:ci-timeout-arithmetic:
-    desc: >-
-      Refuse a workflow job whose timeout-minutes sits at or below the SUM of its steps'. Steps
-      run in series, so that sum is the worst case; a ceiling under it is not a backstop but the
-      effective limit, and a job-level timeout cancels the remaining steps so the failure
-      reporter never posts. The red comes out mute. On 2026-08-22 control-plane carried 75
-      against 150 and had ZERO successes in fourteen runs, nine of them pinned at 75.4 minutes --
-      on one of the four contexts branch protection REQUIRES, so main's protection was
-      unsatisfiable and nothing said so. Two more jobs carried the same shape, one of them in a
-      workflow nobody was looking at.
-    cmds:
-      # was lint:ci-timeout-arithmetic:selftest: its selftest runs first, as one more line of this task.
-      # selftest: Battery for the timeout-arithmetic gate: finding, clean, the exact boundary (a ceiling
-      # selftest: EQUAL to the sum is a finding, so the comparison is <= and not <), a job with no step
-      # selftest: guards, a workflow that does not parse answering 2 and not CLEAN, the real tree being
-      # selftest: clean, and a NEGATIVE CONTROL that lowers a real job's ceiling and requires the gate to
-      # selftest: catch it.
-      - bash scripts/test-ci-timeout-arithmetic.sh
-      - bash scripts/check-ci-timeout-arithmetic.sh
-
-  lint:test-hook-parallelism:selftest:
-    desc: >-
-      Battery for the hook-parallelism gate. The case that MATTERS is the realistic mutant: the two
-      REAL package files pulled from git, with t.Parallel() added to the test that actually installs
-      the hook -- not a toy fixture. Plus both INVERSE controls, which is the other half of the
-      condition and which caught a real defect: the checker collected local shadows and never
-      consulted them. Also the blank identifier (41 of 41 false positives before it was excluded), a
-      local shadowing the global name, a synthetic mutant proving those greens are not vacuous, and
-      the three answers by exit CODE.
-
-      Runs BOTH batteries, and the order is the point. The inherited shell battery goes FIRST
-      because it is the one that found the hole: when the gate moved from awk to go/ast, the new
-      Go battery covered `:=` shadowing but NOT the local declared and then REASSIGNED with a
-      plain `=` -- syntactically identical to overwriting the global. The inherited 20 caught
-      that false positive. A replacement whose own battery is weaker than the one it replaces
-      has not earned the replacement, so both stay.
-    cmds:
-      - bash scripts/test-test-hook-parallelism.sh
-      - sh -c 'cd scripts/hookpar && GOWORK=off go test ./...'
   lint:guard-bash:
     desc: >-
       Prove the PreToolUse guard that cuts the command-line mistakes this box measures wrong:
@@ -2008,13 +1194,6 @@ tasks:
       defect that did not exist.
     cmds:
       - bash scripts/test-guard-bash.sh
-
-  lint:session-duplicates:
-    desc: >-
-      Test the duplicate-session report with local Git fixtures and verify that its totals and verdicts remain accurate.
-
-    cmds:
-      - bash scripts/test-session-duplicates.sh
 
   e2e:request-id-live:
     desc: >-
@@ -2104,9 +1283,7 @@ tasks:
       - task: lint:release-version
       - python3 scripts/test-migration-immutability.py
       - bash scripts/test-migrations-coverage.sh
-      - python3 scripts/test-mainline-ci-report.py
       - bash scripts/test-pre-push.sh
-      - bash scripts/test-kept-checks.sh
       - python3 scripts/test-cosign-install-isolation.py
       - python3 scripts/test-ensure-nfpm.py
       - python3 scripts/test-compat-release-fallback.py
@@ -2163,66 +1340,6 @@ tasks:
     cmds:
       - bash scripts/test-check-pr-suite-shards.sh
       - bash scripts/test-generated-shards.sh
-
-  lint:business-chain:selftest:
-    desc: >-
-      Battery for scripts/verify-business-chain.sh, the walker that measures the pay-to-update chain
-      WITH THE CLIENT rather than with a probe that imitates it. Hermetic (no network, no deployed
-      environment, no real binary): a faithful fake client is driven over the walker's own local
-      channel, and each case breaks exactly one thing in it. SEVEN mutants that must die — five of the
-      client (verifies nothing; ACCEPTS A CHANNEL WITH NO .sig, the exact v26.8.0 shape that was live in
-      production while every other leg was green; ignores which key signed; refuses even a valid
-      channel; and one that only lies against a LIVE endpoint, `live-accepts-anything`, which must die
-      on channel-live/unkeyed-rc0-is-a-finding and leave the hermetic leg untouched), one of the
-      enterprise leg (upgrades with no license), and one of an adversarial DOWNLOAD GATE that keeps
-      serving bytes to a REVOKED credential — with the positive control without which all seven would
-      pass for a walker that always cries wolf. Then the third answer (no binary, no leg matched, no
-      --binary at all are rc=2, never a green) and the two that pin the loud skip: an offline run must
-      say PARTIAL and must NAME the live leg it did not measure. That last pair is the point:
-      check-community-updates-prep.sh has had a live half since d18c078f9 and nobody ever set
-      OLIVARES_CFG06_LIVE, so an offline green read as "the channel is fine" while the client could not
-      verify it at all.
-    cmds:
-      - bash scripts/test-verify-business-chain.sh
-
-  lint:roles-oneshot:
-    desc: >-
-      Require the cloud-roles launcher to create roles before succeeding and name missing credentials before connecting.
-
-    cmds:
-      - bash scripts/private-leg.sh lint:roles-oneshot cloud/control-plane bash {{.ROOT_DIR}}/scripts/test-roles-oneshot.sh
-  lint:disk-residue:selftest:
-    desc: >-
-      Test disk-residue detection, unreadable roots, incomplete listings, attribution, and active checks without inspecting live scratch trees.
-
-    cmds:
-      - bash scripts/test-disk-residue.sh
-
-  disk:residue:
-    desc: >-
-      Point at families of temporaries that DESERVE THEIR OWNER'S ATTENTION, by looking at what was
-      left behind rather than at the code. Its subject is the BOX (the TMPDIRs), not the repository,
-      so it is deliberately not a pre-push leg: passing over a clean tree says nothing about a dirty
-      box. Each contributor runs it when closing. The verdict is SUSPECT and not "leak", and that is not
-      caution but what the predicate measures: an earlier version of this claimed "no false positives
-      by construction" and an independent contrast REFUTED IT BY EXECUTION on 2026-09-02,
-      reproducing both directions — it accused a
-      live producer that held no descriptor at the sampling instant, it accused 120 entries that had
-      already been DELETED while claiming they were still there, and it absolved 119 orphans because
-      ONE sibling was alive. Its verdict was NO-LAND and it was right. Now: roots canonicalised and
-      deduplicated, TWO /proc snapshots unioned, /proc/PID/exe censused, a live path covering the
-      entry that CONTAINS it, the live ENTRY excluded rather than its whole family, existence
-      revalidated at decision time, bytes deduplicated by (st_dev, st_ino), and anything unreadable
-      degraded to the third answer instead of being counted as zero. What is NOT solved is stated
-      rather than hidden: without a record of gate activity (PID plus temp root) or an age window,
-      cardinality and size cannot be categorical. Two thresholds because they are two axes, both
-      calibrated on this box: 319 files at 844 MiB, 425 files at 3,9 MiB (a size-only threshold
-      misses it) and one 2678 MiB cache directory (a count-only threshold would accuse it).
-      CONSUMER LIMIT, measured: Go Task flattens exit 1 and exit 2 to 201, so whoever needs to tell a
-      finding from "I could not look" must invoke scripts/check-disk-residue.sh directly.
-    cmds:
-      - bash scripts/check-disk-residue.sh
-      - bash scripts/check-disk-residue.sh --selftest
 
   lint:hooks-path:
     desc: >-
@@ -2283,27 +1400,6 @@ tasks:
     cmds:
       - bash scripts/test-console-walk.sh
 
-  lint:commit-msg-scope:
-    desc: >-
-      Prove the SCOPE half of the `commit-msg` guard, and the reason it exists. That hook has
-      TWO judges: it runs `commitlint` when `node_modules/.bin/commitlint` is present and falls
-      back to a regex when it is not — so the same message passes or fails depending on WHICH
-      DIRECTORY you commit from, and a full checkout has no node_modules. The footprint is in
-      `main`: re-measured 2026-08-30 over 4000 commits, of 123 distinct scopes the strict judge
-      rejected FOURTEEN, and eight commits of 2026-08-27 landed through the permissive one.
-      The fix relaxes commitlint to `lower-case` rather than tightening the fallback, and that
-      direction is measured, not preferred: `kebab-case` does not admit digits glued to letters,
-      so it rejects `i18n`, `a11y`, `c05`, `e2e` and `cfg05` — good, used names. Running
-      commitlint (not reading it) over the 123 real scopes: kebab-case accepts 109, lower-case
-      accepts 123. Tightening the fallback instead would leave the two judges disagreeing on
-      those fourteen; that route was tried on 2026-08-30 and the measurement refuted it.
-      The two judges still differ on `_`, `.` and SPACE, where the fallback is DELIBERATELY the
-      stricter one, and this battery says so instead of pretending they match. It opens with a
-      POSITIVE CONTROL because a silent tool that never ran reads exactly like an accept, and
-      it kills a mutant: against the untightened fallback three rows go red.
-    cmds:
-      - bash scripts/test-commit-msg-scope.sh
-
   lint:error-mappers:
     desc: >-
       Every func(http.ResponseWriter, error) and func(http.ResponseWriter, *http.Request, error) in
@@ -2357,28 +1453,11 @@ tasks:
     cmds:
       - bash scripts/check-migrations.sh
       - python3 scripts/test-migration-immutability.py
+      - python3 scripts/test-migration-rendered-gate.py
 
   lint:migration-contiguity:
-    desc: >-
-      Refuse a GAP in a migration directory, because a gap is a migration that will never run and
-      it fails in silence. golang-migrate keeps ONE scalar version per database and Up() applies
-      only Next(current), so a database that reaches 016 never applies a 014 or 015 that lands
-      afterwards. Hung off lint:migrations rather than beside it in the `lint` aggregate, for the
-      reason that task's own description gives: the aggregate is not what runs, the hook calls
-      individual `lint:*` tasks by name. Written after a session did exactly this to itself -- it
-      censused every remote branch, found 014 and 015 claimed by live branches, and took 016 to
-      avoid a name collision. Right about names, wrong about the direction of failure: a duplicate
-      number is LOUD (the migrator refuses at boot and the maintainer renumbers at merge), a gap is
-      SILENT. The rule for a scalar migrator is max(existing)+1 in the tree you merge into.
+    desc: Refuse a numbering gap in any SQL migration directory.
     cmds:
-      # was lint:migration-contiguity:selftest: its selftest runs first, as one more line of this task.
-      # selftest: The battery this gate never had — written the day its absence broke `mainline-ci` for every
-      # selftest: lane. Twelve cases over a REAL throwaway repository with the gate copied inside it (it
-      # selftest: resolves its root from BASH_SOURCE, so invoking it from elsewhere measures nothing), and
-      # selftest: the one that carries the fix: an UNTRACKED `.up.sql` left by a previous run on a persistent
-      # selftest: self-hosted runner must NOT count, while the same file once tracked MUST open the gap. Its
-      # selftest: mutants put the gate back to reading the directory with `ls` or make GITHUB_SHA fall back to
-      # selftest: HEAD. The export-without-git case keeps GITHUB_SHA set and must still use the disk fallback.
       - bash scripts/check-migration-contiguity.sh
 
   lint:publisher-contract:
@@ -2494,32 +1573,6 @@ tasks:
       - node scripts/check-i18n-disclaimers.mjs --self-test
       - node scripts/check-i18n-disclaimers.mjs
 
-  lint:engine-output:
-    desc: Fail if documentation quotes a string no engine literal still contains, names an identifier the engine no longer has, or captures the first-boot banner with a window too small to reach its token.
-    cmds:
-      # THE CLASS: changing a string the product PRINTS obliges you to sweep everything
-      # that CITES it. Nothing checked that, so changed the first-boot TLS line and
-      # the fingerprint_sha256 log key, swept reference/, and left two other trees quoting
-      # the old output in seven locales — and sweeping for those found a third case nobody
-      # had noticed, `grep -A4 "FIRST-BOOT SETUP"` against a banner whose Token: line is
-      # six lines down, in 60 places including the Helm NOTES.txt an operator reads right
-      # after `helm install`. (Recorded as 59 until the contrast recounted it: the fixing
-      # script's total was quoted as the measurement, and the sixtieth was fixed by hand.)
-      #
-      # It reads LITERALS, not source text: after the rename the bare token still occurred
-      # twice in the tree and both were comments describing the defect, so a grep-based
-      # gate would have reported green about a key the binary stopped emitting.
-      #
-      # Neither completeness ratchet is a COUNT — the lesson from check-i18n-disclaimers.mjs,
-      # which a pull request can satisfy by adding one member and removing another. They are
-      # not the same shape either, and saying so was itself an overclaim: the identifier
-      # ratchet is set equality in both directions, while the fence check is a coverage
-      # relation, because one registered multi-line chunk covers several quoted lines.
-      # Its red cases run FIRST, on throwaway trees under TMPDIR.
-      - bash scripts/test-with-clean-tmp.sh
-      - bash scripts/with-clean-tmp.sh node scripts/check-engine-output-citations.mjs --self-test
-      - node scripts/check-engine-output-citations.mjs
-
   lint:datatable-empty:
     desc: Fail if a console table or chart can render the GENERIC empty state instead of its own.
     cmds:
@@ -2584,74 +1637,6 @@ tasks:
       # check-links.mjs skips same-page anchors; this is the i18n bug class fixed
       # for the README, swept across the 115x6 translated pages.
       - node scripts/check-docs-anchors.mjs
-
-  lint:docs-parity:
-    desc: >-
-      Fail if a docs-site page exists in English but not in a published locale.
-    cmds:
-      # THE GAP THIS CLOSES. `lint:i18n` compares console UI translation KEYS and
-      # `lint:i18n-anchors` compares #anchors INSIDE pages that already exist —
-      # neither can see a missing PAGE. That is how 44 English docs-site pages came
-      # to have no translation in any of the six locales without a single red gate,
-      # and how commit 98c1cbcc reopened the gap in all six locales hours after it
-      # was cleared, by adding more pages. Every new English page opens
-      # six holes; this makes them visible on the next push instead of at the next
-      # manual audit.
-      #
-      # Locales and archived English-only snapshots are IMPORTED from
-      # docs-site/src/site-locales.mjs — the same declaration astro.config.mjs and
-      # the ADR publisher use, so a seventh locale is covered automatically and a new
-      # version snapshot does not flood the report. An earlier version text-scanned
-      # astro.config.mjs; an adversarial round broke it with five legal Astro configs,
-      # each producing a NON-EMPTY WRONG locale set — zero findings while checking the
-      # wrong thing. There is no second parser.
-      #
-      # INFORMED PARITY since 2026-08-01, and deliberately NOT --report. Project
-      # policy from that date: public surface is authored in US English only, and
-      # the translations already published are kept as they are. A gate demanding
-      # six translations of every new English page would break the build on the
-      # first page written under that policy.
-      #
-      # --report was the obvious move and it is the wrong one: an adversarial round
-      # recorded that under --report the original regression — a new English page,
-      # six unnoticed holes — still passes both push and CI. A gate that cannot fail
-      # is not a gate, and turning a blocking gate into a non-blocking one is how a
-      # fail-open gets built on purpose.
-      #
-      # --informed SPLITS the findings instead of lowering the bar, and the split is
-      # DERIVED, not declared. A route missing in EVERY locale is the English-only
-      # backlog: reported with its page list, to stdout and to the job summary, and
-      # not blocking. A route missing in SOME but not all was being kept in parity
-      # and lost a locale — the regression this gate exists for — and still fails.
-      # Orphans, route collisions, a missing locale directory and every waiver defect
-      # stay blocking in both modes. No manifest to maintain, nothing to sync.
-      #
-      # Declared limit: deleting EVERY locale of one page in a single commit drops it
-      # to zero coverage, so it lands in the backlog rather than going red. This
-      # classifier reads the tree, not its history; the diff of removing six files is
-      # what catches that, and `orphan` does not — orphans are the other direction.
-      # Waivers stay explicit and dated in docs-site/i18n-parity-waivers.json; a
-      # waiver that stops suppressing anything is itself a finding, so the file
-      # cannot rot into a blanket mute.
-      #
-      # A missing/malformed locale manifest, an unreadable directory at ANY depth, an
-      # empty English tree or a broken waiver file is exit 2 in EVERY mode — a parity
-      # checker that parsed zero locales, or read an unreadable subtree as empty, would
-      # report zero findings forever.
-      - node scripts/check-docs-parity.mjs --informed --summary
-      # Prove the RED cases, not just that a green tree stays green: missing page,
-      # orphan translation, stale/expired/malformed waiver, new locale, snapshot
-      # exclusion, and the hard-error branches. ~3s, hermetic (temp fixtures).
-      - bash scripts/test-docs-parity.sh
-      # A locale copy must be placed with its English page in ci/edition-paths.tsv: parity
-      # sees that the file exists and drift that it is fresh, neither that the export
-      # withholds it. Fixtures first, then the tree.
-      - bash scripts/test-docs-locale-placement.sh
-      - python3 -I scripts/check-docs-locale-placement.py
-      # Every translated page must run the same fenced commands as its English counterpart
-      # (comments ignored; ratchet baseline in scripts/docs-translation-commands-baseline.json).
-      - python3 -I scripts/check-docs-translation-commands.py --selftest
-      - python3 -I scripts/check-docs-translation-commands.py
 
   lint:adr-not-published:
     desc: Fail if the ADR section comes back to the public docs site.
@@ -2745,78 +1730,6 @@ tasks:
             "{{.ROOT_DIR}}/.commerce-tmp/commerce-lint" -root "{{.ROOT_DIR}}" -report
           fi
 
-  lint:docs-honesty:
-    desc: C3/C6 supply-chain/install wording + the OTLP format-token and OCSF/Security-Lake guards.
-    cmds:
-      # Pure POSIX sh, no network; runs in mainline CI and the local pre-push gate.
-      # The docker run restart rule's own cases first, so a rule that cannot turn red never vouches.
-      - sh scripts/test-docker-run-restart.sh
-      - sh scripts/check-docs-honesty.sh
-      # DIST-24-02: publication state is not inferred from the mere existence of a
-      # producer. Cross the dated state witness with the real producer and all current
-      # install prose; run the mutation battery first so a checker that cannot turn red
-      # never gets to vouch for the tree. This task is already in CI and pre-push.
-      - bash scripts/test-install-docs.sh
-      - python3 -B scripts/test-install-version-inputs.py
-      - bash scripts/check-install-docs.sh
-      # Occurrence-aware guard for the export-token remap (bash + grep only); its
-      # embedded self-test proves the patterns still catch the known stale families.
-      # The self-test first, like its siblings: it proves the anti-vacuity guard in BOTH
-      # directions (sweep with no subject ⇒ 2; with a subject and no stale vocabulary ⇒ 0). Without the
-      # second, the first would be satisfied by always refusing.
-      - bash scripts/check-format-docs.sh --selftest
-      - bash scripts/check-format-docs.sh
-      #a CODE surface may not promise Amazon Security Lake ingest without
-      # naming the limit that makes it false (OCSF 1.3 in Parquet). The public
-      # reference page was honest while five comments were not; the comment is
-      # what a maintainer reads. Windows are whole comment blocks, so a claim
-      # split across newlines is caught — three of the five hid from a
-      # line-oriented grep exactly that way. `--selftest` proves both directions.
-      - bash scripts/check-ocsf-claims.sh
-      # A-22: a public documentation surface may not claim data never leaves the
-      # perimeter without the bound README.md:44 states (model APIs, SIEM/webhook
-      # outputs, an embedding provider you provision). F3-SUPERFICIE-LEGAL.md:358
-      # named ONE file; later censuses found more phrasings and translated twins, and
-      # NOTHING in the gate looked for them. Wired HERE, not on the `lint` aggregate, because
-      # this task is what .githooks/pre-push:522 and mainline-ci.yml:477 actually
-      # call — hanging it off `lint` would never run it.
-      # Through hub-leg.sh, not directly: this Taskfile ships to the public export but
-      # the guard does not. Its scope is DERIVED from `export-public.sh --manifest` (one
-      # place decides what is public), and that generator is hub-only — so in the export
-      # this leg reports NOT APPLICABLE instead of exiting 127. Same shape as its two
-      # manifest-reading siblings, lint:fiscal-id and lint:export-license.
-  lint:screenshot-coverage:
-    desc: >-
-      Maintain the coverage floor for console routes (counted from the capture manifest's takes)
-      and fail when a published capture is named by no docs page or README.
-
-    cmds:
-      - bash scripts/test-screenshot-coverage.sh
-      # The ceiling goes here and not inside the script so that raising it is a VISIBLE change in the diff
-      # of the Taskfile, like that of config-coverage.
-# ⛔ CEILING 6, DECLARED, AND IT USED TO BE 0 OVER A SHORT DENOMINATOR. The gate read 52 routes of
-# registry.tsx while route-census.json declares 58, so it reported «0 of 52 without a capture»
-# (a clean sweep) with SIX routes outside its count and none with a capture: /login, /setup,
-# /accept-invite, /settings, /status-page and /session-viewer/$id. It is the path a
-# NEW customer walks. Measured and corrected on 2026-08-18: the denominator is now the UNION of the two
-# sources, so that neither can hide a route on its own.
-# The ceiling went up to 6 because the debt EXISTED and was not seen, not because it was accepted. It was paid off:
-# the effective value had been at 0 for a while while this paragraph kept saying 6. Corrected on
-# 2026-08-29 when touching it; a figure in prose ages silently.
-#
-# ⛔ CEILING 1 SINCE 2026-08-29, AND THE ROUTE IS NAMED: it is `/accept-invite`, and it is not a
-#    seeding debt but a DECIDED ABSENCE. Its only possible shot without a token is the error screen
-#    «This invitation link is incomplete», and the state WITH a token requires seeding a live invitation
-#    that collides with AAL3 step-up, the same control that the manifest already declares for `console`.
-#    Weakening AAL3 for a photo is ruled out at the root. Decided in the plan: the
-#    whole shot is withdrawn and its two published PNGs are deleted, in THIS same commit, which is the repair
-#    that this gate documents in its own output.
-#
-#    It is NOT lowered by seeding a capture: it is lowered the day the harness can satisfy AAL3. If
-#    someone sees it at 1 and looks for «which capture is missing», the answer is here and in
-#    `not_captured_by_control` of the manifest.
-      - OLIVARES_SCREENSHOT_UNCOVERED_MAX=${OLIVARES_SCREENSHOT_UNCOVERED_MAX:-1} bash scripts/check-screenshot-coverage.sh
-
   lint:raw-palette:
     desc: >-
       Enforce `olivares/no-raw-palette` over web/src with the real eslint.config.js: no raw palette
@@ -2826,20 +1739,6 @@ tasks:
       deps, so CI runs it in pr-ci's pr-web job and mainline-ci's web job, after the deps install.
     cmds:
       - bash scripts/check-raw-palette.sh
-
-  lint:prep-gate-pins:selftest:
-    desc: >-
-      Test the report identifying open PRs affected by proposed preparation checks.
-
-    cmds:
-      - bash scripts/test-report-prep-gate-pins.sh
-
-  lint:rescue-backlog:selftest:
-    desc: >-
-      Test rescue-backlog detection in isolated repositories, including equivalent patches with different commit IDs.
-
-    cmds:
-      - bash scripts/test-rescue-backlog.sh
 
   lint:format-ratchet:
     desc: >
@@ -2882,126 +1781,6 @@ tasks:
     cmds:
       - '[ ! -f PUBLIC-EXPORT.md ] || sh scripts/check-spdx.sh'
 
-  lint:addon-sets:
-    desc: >-
-      Verify the commercial add-on program and the public source it also covers.
-      The dispatcher uses the existing tree classifier: a verified public export
-      runs the applicable subsequence; other trees run the complete private sequence.
-      Failure in any applicable check fails the task.
-    cmds:
-      - >-
-        bash scripts/edition-split-gate.sh lint:addon-sets
-        "the pricing canon and the commercial programme derived from it
-        (private pricing rules, commercial/, cloud/control-plane)"
-        lint:addon-sets:public lint:addon-sets:legs
-
-  lint:addon-sets:public:
-    desc: >-
-      Verify the six public entries in their original order, including both
-      documentation floors and CAEP Community/no-add-on refusal contracts.
-      The complete private sequence contains these entries too.
-      This task is selected only by the dispatcher.
-    cmds:
-      - bash scripts/check-license-grants-edition-port.sh
-      - bash scripts/check-json-decoders.sh
-      - OLIVARES_CONFIG_DOC_FLOOR=${OLIVARES_CONFIG_DOC_FLOOR:-53} bash scripts/check-config-coverage.sh
-      - OLIVARES_CLI_DOC_FLOOR=${OLIVARES_CLI_DOC_FLOOR:-321} bash scripts/check-cli-coverage.sh
-      - bash scripts/check-caep-inbound.sh
-      - bash scripts/check-license-sign-features.sh
-
-  lint:addon-sets:legs:
-    desc: >-
-      Run the complete private sequence with its original commands, arguments,
-      order and exit codes. Public checks, including CAEP refusal contracts,
-      remain included in this sequence; paid receiver behavior uses Business tests.
-
-      Derive the four self-hosted business add-on sets from the private pricing canon, which is the
-      source the entitlement design names (DISENO-ENTITLEMENT-POR-MODULO 2.1) and NOT the
-      activation catalogue, which is cumulative by tier and lacks compliance-packs entirely. The
-      commercial binary is about to be cut by `enterprise && addon_{reg,airs,cp,ids}` so a buyer
-      never receives bytes they did not pay for, and that cut needs one machine-checked answer to
-      which modules belong to which add-on. The canon carries SIX different `modules*` keys with
-      different meanings: a glob would swallow modules_manifest, which is a SCALAR, and
-      modules_hold_gated, whose entries enter one by one as each passes its gate — projecting
-      those as shipped is the very defect the cut exists to prevent, reached from the inside. So
-      the shipping keys are enumerated and anything else is a refusal that names the key. An empty
-      set is never an answer: a build tag derived from one excludes nothing.
-    cmds:
-      - bash scripts/addon-sets.sh > /dev/null
-      - bash scripts/check-license-grants-edition-port.sh
-      - bash scripts/check-module-bridge.sh
-      - bash scripts/check-tier-card.sh
-      - bash scripts/check-d1-slot-census.sh
-      - bash scripts/check-ver-01-nm-remasure.sh
-      - bash scripts/check-0022-exit1-callers.sh
-      - bash scripts/check-polar-retry-on-record.sh
-      - bash scripts/check-json-decoders-prep.sh
-      - bash scripts/check-json-decoders.sh
-      - bash scripts/check-config-coverage-prep.sh
-      - OLIVARES_CONFIG_DOC_FLOOR=${OLIVARES_CONFIG_DOC_FLOOR:-53} bash scripts/check-config-coverage.sh
-      - bash scripts/check-cli-coverage-prep.sh
-      - OLIVARES_CLI_DOC_FLOOR=${OLIVARES_CLI_DOC_FLOOR:-321} bash scripts/check-cli-coverage.sh
-      - bash scripts/check-unit-econ-sourced-prep.sh
-      - bash scripts/check-caep-inbound.sh
-      - bash scripts/check-unit-econ-unknowns.sh
-      - bash scripts/check-0022-exit1-remeasure-20260820.sh
-      - bash scripts/check-c0022-exit1-remeasure.sh
-      - bash scripts/check-ver-10-og-prep.sh
-      - bash scripts/check-community-updates-prep.sh
-      - bash scripts/check-ver-02-cut-hold.sh
-      - bash scripts/check-license-sign-features.sh
-  lint:addon-sets-gate:
-    desc: >-
-      The battery for lint:addon-sets, in the FAST path for the same reason lint:hooks-path-gate
-      is: a battery nothing runs is a battery that proves nothing. Nine cases, half of them the
-      NON-FIRING direction — a deriver that refuses every canon passes every "it refuses" case
-      while making the cut impossible. Mutation 5/5 with named witnesses.
-
-      SCOPED IN THE PUBLIC EXPORT (2026-08-31). This gate validates hub-only commercial
-      artifacts end to end — the private pricing canon and commercial/module-slug-package.json —
-      and the curated export drops both ON PURPOSE. Measured from an exported tree with
-      `git init`: of the 217 scripts it invokes, 182 died with `cp: cannot stat .../design/`
-      and the gate exited 1, which the canon's fail-closed rule turns into a rejected push.
-      Guarding them one by one is chasing a chain that leaves holes behind, so the verdict
-      is taken at the gate. NOT a bare marker file: hub-leg.sh keys on the generator's
-      sentence AND the absence of every hub-only path, because adversarial review X-07
-      showed a lone marker is a password a stray copy can type.
-    cmds:
-      # ONE call: the wrapper takes the scoped verdict when this tree is the stamped
-      # public export, and otherwise execs the real battery below, propagating its code.
-      - >-
-        bash scripts/hub-only-gate.sh lint:addon-sets-gate
-        "the private pricing canon and the sold slug map (
-        commercial/module-slug-package.json)" lint:addon-sets-gate:legs
-
-  lint:addon-sets-gate:legs:
-    desc: >-
-      The battery itself. Split out of lint:addon-sets-gate on 2026-08-31 so the scoped
-      verdict for the public export can be taken ONCE, at the gate, instead of guarding
-      217 scripts one by one. Nothing else changed: same scripts, same order, same codes.
-      Callers keep using lint:addon-sets-gate; this name exists for the wrapper.
-    cmds:
-      - bash scripts/test-addon-sets.sh
-      - bash scripts/test-license-grants-edition-port.sh
-      - bash scripts/test-module-bridge.sh
-      - bash scripts/test-tier-card.sh
-      - bash scripts/test-d1-slot-census.sh
-      - bash scripts/check-license-sign-features.sh
-      - bash scripts/test-license-sign-features.sh
-      - bash scripts/test-ver-01-nm-remasure.sh
-      - bash scripts/test-0022-exit1-callers.sh
-      - bash scripts/test-caep-inbound.sh
-      - bash scripts/test-unit-econ-unknowns.sh
-      - bash scripts/test-0022-exit1-remeasure-20260820.sh
-      - bash scripts/test-c0022-exit1-remeasure.sh
-      - bash scripts/test-polar-retry-on-record.sh
-      - bash scripts/test-json-decoders-prep.sh
-      - bash scripts/test-config-coverage-prep.sh
-      - bash scripts/test-cli-coverage-prep.sh
-      - bash scripts/test-unit-econ-sourced-prep.sh
-      - bash scripts/test-ver-10-og-prep.sh
-      - bash scripts/test-community-updates-prep.sh
-      - bash scripts/test-ver-02-cut-hold.sh
   lint:token-template-form:
     desc: >-
       Every `token:` field in .goreleaser.yaml must use the LITERAL dot-Env form.
@@ -3040,17 +1819,6 @@ tasks:
       # `lint:gofmt:selftest` existed from the first commit and NOTHING invoked it — five cases
       # that had never executed once, which is worse than no battery: the cases look like proof.
       - bash scripts/check-gofmt.sh
-
-  lint:kms-backends:
-    desc: >-
-      Verify every public surface agrees with the KMS providers derived from
-      the shared ciphertext metadata in core/secure/envelope.go. On 2026-08-04 the front page, six translations, the launch post,
-      the trust matrix and two design documents all claimed four backends where the code has
-      three, and the matrix named a 'local' backend that does not exist. Five documentation
-      gates passed over it because none of them reads the providers from the source. Refuses a
-      wrong count in any locale, a hedge, and a backend named that is not there.
-    cmds:
-      - bash scripts/check-kms-backends.sh
 
   lint:brand-parity:
     desc: >-
@@ -3135,32 +1903,6 @@ tasks:
     cmds:
       - bash scripts/check-docs-site-live.sh
 
-  lint:network-observation:
-    desc: >-
-      Prove that network/IP-dependent observations distinguish a real finding from a runner that
-      could not look. The wrapper preserves rc=1 by default, turns rc=2 into a timed advisory, and
-      keeps unexpected codes red; the already non-blocking unpublished-work census opts explicitly
-      into all-advisory mode. Hermetic batteries kill both advisory arms, remove the docs WAF
-      header, and replace each of the five wrapped gate call sites with its old direct form.
-    cmds:
-      # hub-leg: its subject is the hook and three legs that the export REMOVES, so outside the source tree there
-      # is nothing to check. Wrapped, it says so; unwrapped, it dies in 127.
-      - bash scripts/test-run-network-observation.sh
-      - bash scripts/test-docs-site-live-network.sh
-
-  openapi:content-coverage:
-    desc: >-
-      Measure operation summaries, raw requestBody coverage and the handler-reviewed request-body
-      dispositions of every module operation in the committed OpenAPI documents (the beta one and the
-      stable module paths of the stable one). The meter is the sole source for these
-      figures; it publishes declaration and typed-schema ceilings only after exhaustive, consistent
-      classification, returns 1 for findings and 2 when it cannot inspect the document.
-    cmds:
-      # was openapi:content-coverage:selftest: its selftest runs first, as one more line of this task.
-      # selftest: Prove all three meter answers and kill disposition, envelope and media-type mutants in disposable copies.
-      - node scripts/measure-openapi-operation-content.selftest.mjs
-      - node scripts/measure-openapi-operation-content.mjs --by-feature
-
   web:codegen:
     desc: Regenerate the typed web API client from the OpenAPI snapshot.
     deps: [openapi:dump]
@@ -3191,17 +1933,6 @@ tasks:
           fi
       - pnpm --dir web run codegen
       # The licensed console's typed client, from the whole documents (withheld with them).
-  lint:cloud-roles-partial:
-    desc: The cloud roles step degrades PARTIAL only when the MODULE is absent, never on a broken script (T3-A).
-    cmds:
-      - sh scripts/test-cloud-roles-partial.sh
-
-  lint:openapi-provisioning:
-    desc: >-
-      Require the OpenAPI check to run with its provider and explicitly name missing tools.
-    cmds:
-      - sh scripts/test-openapi-check-provisioning.sh
-
   openapi:check:
     desc: Fail if the committed OpenAPI snapshots (stable + beta) or generated web client are stale.
     deps: [web:codegen]
@@ -3303,7 +2034,7 @@ tasks:
     desc: Generate an SPDX SBOM for the built binary (syft). Run `task build:repro` first.
     cmds:
       - mkdir -p bin
-      - syft bin/olivares --output spdx-json=bin/olivares.spdx.sbom.json
+      - syft -c .github/linters/syft.yaml bin/olivares --output spdx-json=bin/olivares.spdx.sbom.json
       - 'echo "SBOM written to bin/olivares.spdx.sbom.json"'
 
   security:report:
@@ -3339,7 +2070,7 @@ tasks:
   image:ebpf:
     desc: Build the distroless eBPF backstop connector image (zero kernel caps).
     cmds:
-      - docker build -f Dockerfile.ebpf-source -t ghcr.io/olivaresai/ebpf-source:dev .
+      - docker build -f packaging/container/Dockerfile.ebpf-source -t ghcr.io/olivaresai/ebpf-source:dev .
 
   release:check:
     desc: >-

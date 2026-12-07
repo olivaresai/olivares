@@ -90,7 +90,20 @@ ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || cannot_look "not inside a
 cd "$ROOT" || cannot_look "cannot enter the repository root '$ROOT'"
 
 command -v gitleaks >/dev/null 2>&1 || cannot_look "gitleaks is not on PATH"
-[ -f "$ROOT/.gitleaks.toml" ] || cannot_look "missing config $ROOT/.gitleaks.toml"
+has_canonical_cfg=0
+has_legacy_cfg=0
+[ -f "$ROOT/.github/linters/gitleaks.toml" ] && has_canonical_cfg=1
+[ -f "$ROOT/.gitleaks.toml" ] && has_legacy_cfg=1
+if [ "$has_canonical_cfg" -eq 1 ] && [ "$has_legacy_cfg" -eq 1 ]; then
+	cannot_look "ambiguous config: both $ROOT/.github/linters/gitleaks.toml and $ROOT/.gitleaks.toml exist"
+elif [ "$has_canonical_cfg" -eq 1 ]; then
+	CFG_REL=".github/linters/gitleaks.toml"
+elif [ "$has_legacy_cfg" -eq 1 ]; then
+	CFG_REL=".gitleaks.toml"
+else
+	cannot_look "missing config $ROOT/.github/linters/gitleaks.toml (and $ROOT/.gitleaks.toml)"
+fi
+CFG="$ROOT/$CFG_REL"
 command -v python3 >/dev/null 2>&1 || cannot_look "python3 is not on PATH (needed to read the report)"
 
 REPORT="$(mktemp -t gitleaks-report.XXXXXX.json)" || cannot_look "cannot create a temporary report file"
@@ -117,9 +130,8 @@ trap cleanup EXIT
 # so a branch is judged by the rules the branch carries — and an exception that landed on the
 # base branch does not exist for a branch that has not rebased. Same file name, different
 # content, opposite verdict, and nothing in the output ever said so.
-CFG="$ROOT/.gitleaks.toml"
 cfghash="$( { sha256sum "$CFG" 2>/dev/null || shasum -a 256 "$CFG" 2>/dev/null; } | cut -c1-12)"
-say "check-secrets: config .gitleaks.toml sha256=${cfghash:-?}"
+say "check-secrets: config $CFG_REL sha256=${cfghash:-?}"
 # The base to compare against: an explicit override, then the CI-provided base branch, then the
 # conventional one. An EXPLICIT request that does not resolve is NOT silently replaced by a
 # fallback — someone asked to be judged against a named base, and quietly comparing against a
@@ -144,16 +156,29 @@ if [ "$base" = "__unresolved__" ]; then
 	: # already reported above
 elif [ -z "$base" ]; then
 	say "check-secrets: base ref not resolvable — COULD NOT COMPARE this config against a base."
-elif ! git cat-file -e "$base:.gitleaks.toml" 2>/dev/null; then
-	say "check-secrets: '$base' carries no .gitleaks.toml — nothing to compare against."
 else
-	basehash="$(git show "$base:.gitleaks.toml" 2>/dev/null | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-12)"
-	if [ -n "$basehash" ] && [ "$basehash" != "$cfghash" ]; then
-		say "check-secrets: ⚠ this checkout's .gitleaks.toml DIFFERS from ${base}'s (${basehash})."
-		say "check-secrets:   You are being judged by THIS branch's rules. An exception added on ${base}"
-		say "check-secrets:   does not protect a branch that has not rebased — that red is a LAG, not a"
-		say "check-secrets:   finding. Look before you touch anything:"
-		say "check-secrets:     git diff ${base}:.gitleaks.toml -- .gitleaks.toml"
+	base_has_canonical=0
+	base_has_legacy=0
+	git cat-file -e "$base:.github/linters/gitleaks.toml" 2>/dev/null && base_has_canonical=1
+	git cat-file -e "$base:.gitleaks.toml" 2>/dev/null && base_has_legacy=1
+	if [ "$base_has_canonical" -eq 1 ] && [ "$base_has_legacy" -eq 1 ]; then
+		say "check-secrets: '$base' carries BOTH .github/linters/gitleaks.toml and .gitleaks.toml — COULD NOT COMPARE."
+	elif [ "$base_has_canonical" -eq 0 ] && [ "$base_has_legacy" -eq 0 ]; then
+		say "check-secrets: '$base' carries no gitleaks config (.github/linters/gitleaks.toml or .gitleaks.toml) — nothing to compare against."
+	else
+		if [ "$base_has_canonical" -eq 1 ]; then
+			base_cfg_rel=".github/linters/gitleaks.toml"
+		else
+			base_cfg_rel=".gitleaks.toml"
+		fi
+		basehash="$(git show "$base:$base_cfg_rel" 2>/dev/null | { sha256sum 2>/dev/null || shasum -a 256 2>/dev/null; } | cut -c1-12)"
+		if [ -n "$basehash" ] && [ "$basehash" != "$cfghash" ]; then
+			say "check-secrets: ⚠ this checkout's ${CFG_REL} DIFFERS from ${base}'s ${base_cfg_rel} (${basehash})."
+			say "check-secrets:   You are being judged by THIS branch's rules. An exception added on ${base}"
+			say "check-secrets:   does not protect a branch that has not rebased — that red is a LAG, not a"
+			say "check-secrets:   finding. Look before you touch anything:"
+			say "check-secrets:     git diff ${base}:${base_cfg_rel} -- ${CFG_REL}"
+		fi
 	fi
 fi
 
@@ -223,7 +248,7 @@ elif [ -n "$scan_range" ]; then
 else
 	say "check-secrets: admission scope=head — current HEAD history; refs HEAD does not reach are not observed."
 fi
-scan_args=(--no-banner --redact --verbose --no-color -c "$ROOT/.gitleaks.toml" --report-format json --report-path "$REPORT")
+scan_args=(--no-banner --redact --verbose --no-color -c "$CFG" --report-format json --report-path "$REPORT")
 
 # ⛔ ONE CAPTURED SUBJECT FOR THE SWEEP (SG4, 2026-09-11). SG3 reproduced it: the guard below
 # proved a claim about the refs, config and diff.renames it read, and gitleaks then re-read
@@ -491,10 +516,10 @@ fi
 # It is fail-loud about ITSELF, which is the same rule the rest of this script lives by: if a
 # pattern cannot be compiled here, the line says the count is PARTIAL instead of quietly
 # reporting a smaller exempt set and making the coverage look better than it is.
-scope="$(CHECK_SECRETS_CFG="${SNAP:+$SNAP/gitleaks.toml}" python3 - <<'PY' 2>/dev/null
+scope="$(CHECK_SECRETS_CFG="${SNAP:+$SNAP/gitleaks.toml}" CHECK_SECRETS_CFG_DEFAULT="$CFG" python3 - <<'PY' 2>/dev/null
 import os, re, subprocess, sys
 try:
-    toml = open(os.environ.get('CHECK_SECRETS_CFG') or '.gitleaks.toml', encoding='utf-8').read()
+    toml = open(os.environ.get('CHECK_SECRETS_CFG') or os.environ['CHECK_SECRETS_CFG_DEFAULT'], encoding='utf-8').read()
 except OSError:
     sys.exit(3)
 m = re.search(r"^paths\s*=\s*\[(.*?)^\]", toml, re.S | re.M)

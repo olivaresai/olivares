@@ -79,14 +79,14 @@ Speichern Sie die Zugangsdaten über die CLI außerhalb der Shell-History und re
 sie über ihren Namen:
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -137,7 +137,8 @@ Remote Control und MCP, während Schreibzugriffe auf den Workspace beschränkt b
 ```
 
 Validieren Sie die Policy vor der Verteilung und erzeugen Sie danach beide Artefakte mit
-demselben Befehl:
+demselben Befehl (`olivares codex managed-config` erfordert **Olivares AI Engineer**
+und endet in Olivares AI Community mit Exit-Code `9`):
 
 ```sh
 olivares codex managed-config \
@@ -212,7 +213,7 @@ ausgelassen, sodass nur die Befehlsantworten verbleiben.
 ### Reproduzierbare Offline-Registrierung
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -240,7 +241,7 @@ SQLite.
 Die reproduzierbare Messung auf dem Screenshot-Host am 30. August 2026 ergab folgendes Ergebnis:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

@@ -174,12 +174,17 @@ Ledger stillschweigend vergisst.
 ### Den Datensatz out of the box herausbekommen
 
 Für eine externe, unveränderliche Kopie — das, wonach ein Enterprise-Auditor fragt und das native
-Telemetrie nicht bereitstellt — wird das Ledger als **authentifizierter Pull-Export** bereitgestellt:
+Telemetrie nicht bereitstellt — stellt Olivares AI Business das Ledger als
+**authentifizierten Pull-Export** bereit (Olivares AI Community antwortet mit HTTP 501
+`audit_export_unavailable`). In Olivares AI Community prüfen Sie das eigene signierte
+Ledger lokal mit `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`.
+Übergeben Sie in Olivares AI Business beim eigenen TLS-Zertifikat des Servers `--cacert`
+und stellen Sie sicher, dass das Zielverzeichnis existiert:
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

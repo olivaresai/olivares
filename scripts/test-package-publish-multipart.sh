@@ -41,7 +41,7 @@ case "\$op" in
     if (( size >= 100 )); then echo "wrangler refused large put (\$size bytes)" >&2; exit 1; fi
     mkdir -p "\$(dirname "\$dest")"; cp "\$file" "\$dest" ;;
   get)
-    [[ -f "\$dest" ]] || { echo "10007: The specified key does not exist" >&2; exit 1; }
+    [[ -f "\$dest" ]] || { echo "✘ [ERROR] The specified key does not exist." >&2; exit 1; }
     cp "\$dest" "\$file" ;;
   delete) rm -f "\$dest" ;;
 esac

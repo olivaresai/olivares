@@ -80,7 +80,7 @@
 # - Verifies the copyright holder (the registered word mark, EUTM 019380363): every
 #   `SPDX-FileCopyrightText` header line in the first 30 lines of a file it walks names «Olivares AI»,
 #   and every source file it checks carries one. The only other holders are the exceptions named
-#   one path at a time in ci/spdx-holders.tsv (and, in the development tree, ci/spdx-holders-hub.tsv):
+#   one path at a time in .github/ci/spdx-holders.tsv (and, in the development tree, .github/ci/spdx-holders-hub.tsv):
 #   third-party files that keep their authors, and files whose bytes are frozen. See check_holders().
 # - Exits non-zero, listing every offender (MISSING / MISMATCH / ORPHAN / HOLDER).
 #
@@ -410,8 +410,8 @@ is_binary_name() {
 # scripts/spdx-sweep.py's. Each source file whose identifier is checked must carry one.
 #
 # THE EXCEPTIONS are files, one path each, never a pattern (a glob never expires; see D-2 below):
-#   ci/spdx-holders.tsv       ships with the public export: the exceptions of the files it ships.
-#   ci/spdx-holders-hub.tsv   the development tree's own (commercial/, cloud/): the export withholds
+#   .github/ci/spdx-holders.tsv       ships with the public export: the exceptions of the files it ships.
+#   .github/ci/spdx-holders-hub.tsv   the development tree's own (commercial/, cloud/): the export withholds
 #                             it with the files it names, so it names no path the export lacks.
 # A row is `path<TAB>holder<TAB>sha256|-<TAB>origin`. Two kinds, and only two:
 #   * THIRD PARTY (sha256 `-`): a file that carries its authors' notice (vendored or derived code),
@@ -432,7 +432,7 @@ is_binary_name() {
 #
 # An absent exceptions file excepts nothing: deleting it turns every exception red, never green.
 HOLDER='Olivares AI'
-HOLDER_FILES='ci/spdx-holders.tsv ci/spdx-holders-hub.tsv'
+HOLDER_FILES='.github/ci/spdx-holders.tsv .github/ci/spdx-holders-hub.tsv'
 # One awk over the walked files: `path<TAB>holder` for each header line of their first 30 lines. A REUSE.toml is read
 # whole, as REUSE reads it: its annotations name holders anywhere, one string or a one-line array of them.
 # shellcheck disable=SC2016
@@ -631,16 +631,9 @@ expected_id() {
     examples/*)                        echo "AGPL-3.0-only" ;;
     deploy/*|oscap/*|packaging/*)      echo "AGPL-3.0-only" ;;
     .github/*)                         echo "AGPL-3.0-only" ;;
-    # Added 2026-08-14 for the same reason and by the same method as the 2026-08-01 block
-    # above: these two directories became VISIBLE for the first time when the enumeration
-    # stopped being an extension allowlist, and without a rule the gate would have called
-    # seven correctly-licensed files orphans. Measured before writing, file by file:
-    # email/ 5/5 AGPL-3.0-only (it holds only .mjs and .json, which is exactly why no
-    # earlier enumeration ever reached it) and .githooks/ 2/2 AGPL-3.0-only (commit-msg and
-    # pre-push, extension-less shell programs found by their shebang). These entries record
-    # what the tree already says; they do not relicense anything.
-    email/*)                           echo "AGPL-3.0-only" ;;
-    .githooks/*)                       echo "AGPL-3.0-only" ;;
+    # packaging/email/* is covered by packaging/* and scripts/githooks/* by scripts/*.
+    packaging/email/*)                 echo "AGPL-3.0-only" ;;
+    scripts/githooks/*)                echo "AGPL-3.0-only" ;;
     # Added 2026-08-17, by the same method as the two blocks above: the agent hooks under .claude/
     # became the first licensed files in that directory, and without a rule the gate called them
     # orphans — meaning it could not check them AT ALL, which is the failure this map exists to
@@ -857,7 +850,7 @@ if [ "$bad" -ne 0 ]; then
   echo
   echo "SPDX check FAILED: ${missing} missing, ${mismatch} mismatched, ${orphan} orphan, ${holder_bad} holder, ${stale} stale exception (of ${checked} licensed files checked)."
   echo "Fix: add the correct header near the top of the file. Examples:"
-  echo "  Go/TS:  the AGPL-3.0-only or Apache-2.0 identifier per the module frontier (see CONTRIBUTING.md)"
+  echo "  Go/TS:  the AGPL-3.0-only or Apache-2.0 identifier per the module frontier (see .github/CONTRIBUTING.md)"
   echo "  Every header names the holder: SPDX-FileCopyrightText: 2026 ${HOLDER}"
   exit 1
 fi

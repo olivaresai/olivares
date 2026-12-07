@@ -55,7 +55,7 @@ class ReleaseGate(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('release_gate', path)
         guard = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(guard)
-        ci = [self.ci, yaml.safe_load((ROOT / '.github/workflows/mainline-ci.yml').read_text())]
+        ci = [self.ci]
         self.assertEqual(guard.check(self.release, ci), [])
         for command in ('task openapi:check', 'go test ./core/api', 'python3 scripts/test-artifact-secrets.py',
                         'env X=1 task openapi:check', 'timeout 60 go test ./core/api',

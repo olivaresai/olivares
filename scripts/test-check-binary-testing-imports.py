@@ -65,8 +65,8 @@ class Check(unittest.TestCase):
                     exit {go_rc}
                     """))
             os.chmod(os.path.join(bindir, "go"), 0o755)
-            os.makedirs(os.path.join(d, "root", "ci"))
-            with open(os.path.join(d, "root", "ci", "binary-testing-allow.tsv"), "w") as f:
+            os.makedirs(os.path.join(d, "root", ".github", "ci"))
+            with open(os.path.join(d, "root", ".github", "ci", "binary-testing-allow.tsv"), "w") as f:
                 f.write(allow)
             env = dict(os.environ, PATH=bindir + os.pathsep + os.environ["PATH"])
             r = subprocess.run([sys.executable, CHECK, "--root", os.path.join(d, "root")], env=env,

@@ -46,6 +46,29 @@ for disconnected sites, see
 | **License** | In the open (AGPL) binary: validated **offline** (Ed25519), attestation only: it never gates or degrades the open product, and that does not change. Olivares AI Business includes Regulated Operations, AI Runtime Security, Compliance Packs, and Identity & Scale in one subscription. Customers can enable or disable each family. Olivares AI Engineer and Olivares AI Business use the same licensed binary. The remaining commercial code is private. |
 | **Telemetry-home** | off. The engine makes no mandatory outbound calls at boot. |
 
+## Package repository (recommended)
+
+On a Linux server, install Olivares AI from the signed package repository (`https://packages.olivares.ai`,
+OpenPGP fingerprint `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`). See
+[Install from a package](/how-to/install-from-packages/) for Alpine, direct package downloads, and
+firewall rules.
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
 ## Option 1: single binary
 
 Build the one static artifact (pure-Go SQLite store, so no C toolchain) and run it:

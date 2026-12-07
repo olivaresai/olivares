@@ -20,6 +20,12 @@ KMS からの生の 32 バイト鍵（`--kek-key-file`）—— の下で暗号�
 
 ## バックアップ
 
+エンジンの稼働中、`olivares dr backup` はエンジン経由でバックアップを監査台帳に記録します。バックアップを実行するアカウントと同じアカウントで CLI に一度サインインするか（`sudo` は `root` として実行されるため、自分の非 root アカウントでのサインインでは足りません）、`--token-file <file>`（または `OLIVARES_TOKEN`）を渡します。
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite**（シングルノード）—— `serve` の実行中でも安全です（スナップショットは
 `VACUUM INTO` を使用し、WAL が並行読み取りを許可します）。
 
@@ -46,7 +52,7 @@ sudo olivares dr backup \
 （`deploy/postgres/backup/pitr-setup.md`）と組み合わさります。ラッパースクリプト
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` は同じフローをパッケージ化します。
 
-postgres-prod のインストールでは、`olivares setup` がサービス用に
+postgres-prod のインストールでは（`sudo olivares login --server https://127.0.0.1:8443` の後、またはエンジン稼働中に `--token-file <file>` を指定して）、`olivares setup` がサービス用に
 `/etc/olivares/secrets` に書き込んだ接続を使い、root で実行します。
 
 ```bash

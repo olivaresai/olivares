@@ -48,7 +48,7 @@ reads back from Compose; the gRPC port stays unpublished. Before anything is
 pulled, the run reads the effective Compose configuration and refuses a Compose
 that did not apply the layer, and after `up` it refuses any binding beyond
 loopback. The `:latest` cache and the candidate's release tag are daemon-wide, so
-a run holds a lock on one host path (`/tmp/olivares-first-hour.lock`, shared by
+a run holds a lock on one host path (`/tmp/olivares-first-hour.lock.d`, shared by
 runners that are processes of one host). A second run waits up to 60 minutes
 for the owner, then fails explicitly if the lock remains held. The journey step
 allows 105 minutes (60 waiting plus 45 executing); the job allows 120 minutes.

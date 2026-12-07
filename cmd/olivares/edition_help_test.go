@@ -213,7 +213,7 @@ func TestNoStringNamesTheEnterpriseBuild(t *testing.T) {
 		// licensed tree; the export withholds that manifest), and so does any other
 		// package in every tree.
 		if len(files) == 0 && (dir == "../../modules/capabilities" || dir == "../../modules/compliance" || dir == "../../modules/reporting") {
-			if _, manifest := os.Stat("../../ci/edition-paths.tsv"); errors.Is(manifest, fs.ErrNotExist) {
+			if _, manifest := os.Stat("../../.github/ci/edition-paths.tsv"); errors.Is(manifest, fs.ErrNotExist) {
 				continue
 			}
 		}

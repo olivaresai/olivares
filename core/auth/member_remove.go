@@ -93,7 +93,7 @@ func (a *Authenticator) RemoveMember(ctx context.Context, actor Principal, tenan
 // transaction, whichever route asks: the member route and the Business build's
 // directory (SCIM) DELETE and active=false, which an IdP sends with a bearer token
 // holding the same user:write permission. A caller that offboards a member for a
-// principal without it skips the guards (docs/contracts-identity.md).
+// principal without it skips the admin identity guards.
 func checkMemberRemovable(ctx context.Context, as store.AuthScope, actor Principal, tenant model.TenantID, id model.ID) error {
 	if _, confined := actor.ConfinedWorkspaceIn(tenant); confined {
 		return ErrWorkspaceConfined

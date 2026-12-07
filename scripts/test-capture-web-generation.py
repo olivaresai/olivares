@@ -212,7 +212,7 @@ else:
             body = workflow.read_text().split(f'  {job}:\n', 1)[1]
             body = re.split(r'\n  [a-z][a-z0-9-]*:', body, maxsplit=1)[0]
             checkout = body.split('- uses: actions/checkout@', 1)[1].split('      - ', 1)[0]
-            self.assertIn('ref: ${{ github.event.pull_request.head.sha }}', checkout, job)
+            self.assertIn('ref: ${{ github.event.pull_request.head.sha || github.sha }}', checkout, job)
 
     def consumer_script(self, job):
         workflow = SOURCE.parent.parent / '.github/workflows/pr-ci.yml'
@@ -220,7 +220,7 @@ else:
         body = re.split(r'\n  [a-z][a-z0-9-]*:', body, maxsplit=1)[0]
         step = body.split('      - name: embed the verified console output\n', 1)[1]
         step = step.split('      - ', 1)[0]
-        self.assertIn('PR_HEAD: ${{ github.event.pull_request.head.sha }}', step, job)
+        self.assertIn('PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}', step, job)
         return textwrap.dedent(step.split('        run: |\n', 1)[1])
 
     def test_self_hosted_development_rebuilds_without_console_transfer(self):
@@ -234,7 +234,7 @@ else:
                             if step.startswith('name: rebuild the console on the development runner\n')), None)
             self.assertIsNotNone(rebuild, job + ' still requires the Actions console artifact')
             self.assertIn('        if: ' + local + '\n', rebuild)
-            self.assertIn('PR_HEAD: ${{ github.event.pull_request.head.sha }}', rebuild)
+            self.assertIn('PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}', rebuild)
             self.assertNotIn('continue-on-error:', rebuild)
             self.assertEqual(rebuild.split('        run: ', 1)[1].strip(),
                              'python3 scripts/capture-web-generation.py')

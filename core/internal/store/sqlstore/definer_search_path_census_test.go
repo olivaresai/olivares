@@ -127,7 +127,7 @@ func TestEverySecurityDefinerPinsItsSearchPathWithPgTempLast(t *testing.T) {
 	// The Community export withholds the control plane (and the edition manifest, which marks
 	// the export as other tests read it): a frozen file the exported tree does not carry is not
 	// there to count. In the development tree a missing frozen file is still a change.
-	_, manifestErr := os.Stat(filepath.Join(root, "ci", "edition-paths.tsv"))
+	_, manifestErr := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv"))
 	exported := os.IsNotExist(manifestErr)
 	for rel, want := range definerPathFrozen {
 		if _, err := os.Stat(filepath.Join(root, filepath.FromSlash(rel))); exported && os.IsNotExist(err) {

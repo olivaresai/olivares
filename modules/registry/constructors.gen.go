@@ -20,7 +20,7 @@ import (
 )
 
 // withheldNamespaces are the rows whose package the Community export withholds
-// (ci/edition-paths.tsv, ci/edition-export-debt.txt). This table does not import
+// (.github/ci/edition-paths.tsv, .github/ci/edition-export-debt.txt). This table does not import
 // them: a Community build answers each with its placeholder, the licensed build
 // with the module (constructors_enterprise.gen.go).
 var withheldNamespaces = []string{"accessmap", "capabilities", "adoption", "sourcescope", "catalog", "skills", "compliance", "deploy", "evals", "eventing", "finops", "health", "inventory", "knowledge", "models", "inferenceproxy", "notify", "observability", "orchestration", "posture", "recording", "redteam", "reporting", "sandbox", "security", "siemforward", "voice"}

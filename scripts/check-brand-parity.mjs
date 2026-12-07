@@ -70,7 +70,7 @@ import { fileURLToPath } from 'node:url'
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url))
 const DEFAULT_ROOT = resolve(SCRIPT_DIR, '..')
-const MANIFEST_REL = 'brand.manifest.json'
+const MANIFEST_REL = 'packaging/brand/brand.manifest.json'
 // The stylesheet the console build EMITS and imports (web/src/index.css), not its sources.
 const CONSOLE_CSS_REL = 'web/src/styles/tokens.css'
 const WEB_CSS_REL = 'src/styles/global.css'
@@ -822,6 +822,7 @@ function selftest(root) {
     const hubCopy = (name) => {
       const d = join(base, name)
       mkdirSync(dirname(join(d, CONSOLE_CSS_REL)), { recursive: true })
+      mkdirSync(dirname(join(d, MANIFEST_REL)), { recursive: true })
       writeFileSync(join(d, CONSOLE_CSS_REL), readFileSync(join(root, CONSOLE_CSS_REL)))
       writeFileSync(join(d, MANIFEST_REL), stringifyManifest(manifest))
       return d

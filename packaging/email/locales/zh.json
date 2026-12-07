@@ -1,0 +1,150 @@
+{
+  "$locale": "zh",
+  "common": {
+    "wordmark": "Olivares AI",
+    "footerNote": "这是 Olivares AI 发送的事务性消息。",
+    "fallbackIntro": "如果按钮无法使用，可将此地址复制到浏览器中：",
+    "signoff": "Olivares AI"
+  },
+  "signin": {
+    "subject": "登录您的 Olivares AI 门户",
+    "preheader": "使用此一次性链接登录您的 Olivares AI 客户门户。此链接只能用于完成一次登录，并会将您带到 Olivares AI 客户门户。",
+    "heading": "登录您的客户门户",
+    "intro": "使用下方按钮登录您的 Olivares AI 客户门户。",
+    "cta": "登录门户",
+    "expiry": "此链接只能使用一次，并将在 {{MINUTES}} 分钟后过期。",
+    "sameBrowser": "请在请求该链接的地方打开它：使用同一浏览器、同一浏览器配置文件和同一浏览模式。该链接与存储在那里的一个 Cookie 绑定，因此更改其中任何一项或清除 Cookie 都会使其无法使用。",
+    "ignore": "此链接可用于访问您的门户。如果您没有请求此链接，可忽略此消息；只要未使用该链接，就不会发生任何操作。",
+    "textIntro": "使用此链接登录您的 Olivares AI 客户门户："
+  },
+  "license": {
+    "subject": "您的 Olivares AI 商业许可证",
+    "preheader": "您的许可证密钥已经过签名，商业版二进制文件下载详情也已准备完毕。您可以在这封邮件中获取许可证密钥，并查看 商业版二进制文件的下载信息。",
+    "preheaderNoDownload": "您的许可证密钥已经过签名并准备就绪。下载链接不在此消息中。",
+    "noDownloadNote": "您的许可证已随邮件附上并已生效，没有任何事项待处理。此消息不包含 商业版下载链接。",
+    "noDownloadPortalNote": "您的许可证已随邮件附上并已生效，没有任何事项待处理。此消息不包含 商业版下载链接；下载在您的客户门户中处理。",
+    "heading": "您的商业许可证",
+    "headingActivate": "您的 {{EDITION}} 许可证",
+    "greeting": "{{LICENSEE}}，您好：",
+    "intro": "您的许可证密钥已经过签名，并作为 olivares-license.key 附件发送。许可证密钥是一种凭据，任何读到它的人都可以安装它，因此本邮件正文不显示密钥。",
+    "installHeading": "安装许可证",
+    "installNote": "运行中的引擎无需重启。",
+    "installStdinNote": "选择粘贴密钥而不使用附件时，运行以下命令，并在粘贴完成后按 Ctrl-D。",
+    "verifyNote": "安装后，使用下方命令验证许可证。",
+    "serialUnknown": "此密钥中未记录",
+    "statusPerpetual": "此许可证永久有效。",
+    "statusUntil": "此许可证有效期至 {{DATE}}。每个新期限都有各自的许可证文件，我们会在续期时通过电子邮件发送。对于不通过 licenses.olivares.ai 续期许可证的服务器，请在此日期之前安装该文件，否则其商业功能将在该日停止。无需重启。",
+    "downloadHeading": "下载 商业版二进制文件",
+    "downloadNote": "此下载链接与您的购买记录绑定。",
+    "downloadCta": "下载 商业版二进制文件",
+    "portalHeading": "您的客户门户",
+    "portalNote": "随时可以使用此电子邮件地址登录：我们会发送一次性链接，因此无需记住任何密码。您的许可证、下载和账户信息都在其中。",
+    "portalCta": "打开客户门户",
+    "keyHeading": "您的许可证密钥",
+    "keySerial": "序列号：{{LICENSE_SERIAL}}",
+    "keyFingerprint": "指纹：{{KEY_FINGERPRINT}}",
+    "keyFingerprintNote": "指纹由密钥的前四个字符和其 SHA-256 的前十二位十六进制数字组成；sha256sum olivares-license.key 会显示相同的数字。序列号和指纹都无法用于安装许可证。",
+    "keyPortalNote": "如需复制密钥或重新下载其文件，请登录您的客户门户并打开“许可证”：那里显示相同的指纹，Copy 和 Download license file 会在不显示密钥的情况下提供密钥。",
+    "keyFileNote": "请妥善保管附件：它就是您的许可证密钥，任何持有它的人都可以安装它。",
+    "attestation": "此许可证仅作权利证明，记录您的商业许可例外，并赋予您使用商业功能的权利。它绝不限制用户数量（所有版本的自托管用户账户数量均不受限制），且校验时不会联系我们：校验完全离线完成，也不存在远程停用开关。但下载您已付费的内容确实会联系我们：本订阅就是获取商业功能及其更新和补丁的凭据。不存在强制遥测，默认也不会向 Olivares AI 发起出站调用。",
+    "preheaderActivate": "您的已签名许可证密钥已就绪：请安装它、激活您的服务器并保持激活。",
+    "noDownloadActivateNote": "您的许可证密钥已随邮件附上。在您的服务器上按下文所述激活后，其商业功能才会开放。此消息不包含 商业版下载链接。",
+    "noDownloadActivatePortalNote": "您的许可证密钥已随邮件附上。在您的服务器上按下文所述激活后，其商业功能才会开放。此消息不包含 商业版下载链接；下载在您的客户门户中处理。",
+    "statusPaidThrough": "您的订阅已付费至 {{DATE}}。其商业功能在您按下文激活的服务器上开放，并在该服务器保持激活期间持续开放。",
+    "activateHeading": "安装、激活服务器并保持激活",
+    "stepInstall": "1. 将密钥安装到正在运行的引擎的数据目录。",
+    "stepActivate": "2. 激活服务器。商业功能只在为此次购买激活的服务器上开放，且同一时间只限一台服务器。该命令会显示一个密钥指纹，并请求购买者批准：登录您的客户门户，打开“许可证”，在 Pending deployment approvals 下核对该指纹并批准，然后再次运行同一命令。其中的三个标识符属于此次购买，您门户的“下载”页面也显示相同的命令。",
+    "stepKeep": "3. 保持激活。运行中的服务器只要能连接 licenses.olivares.ai，就会每12小时以及每次启动时自动续期激活；每次激活租约最多有效72小时，且不超过已付款期限。如需立即续期，请重启引擎。如果 licenses.olivares.ai 因许可证退款、已付款期限结束或此服务器已被释放而拒绝续期，付费功能将立即停止；因另一台服务器持有租约而产生的冲突拒绝不会中止正在运行的租约。如果无法连接该服务，付费功能将在租约到期时停止。您的数据仍保留在您的服务器上。第三条命令用于按需刷新服务器的签名绑定（重启引擎才会续期租约）。",
+    "kindBinary": "您自行安装的二进制文件（请以拥有数据目录的用户运行；如果您的数据目录不在 /var/lib/olivares，请替换该路径）：",
+    "kindPackage": "deb、rpm、Alpine (apk) 或 Arch Linux 软件包（其服务以 olivares 用户运行；请先运行以下命令，然后再在门户的“下载”页面切换 Community 软件包。对于 deb 和 rpm 软件包，apt-refresh 或 dnf-refresh 写入的凭据有效期为24小时，切换后请删除 /etc/apt/sources.list.d/olivares-entitled.sources 和 /etc/apt/auth.conf.d/olivares-entitled.conf 或 /etc/yum.repos.d/olivares-entitled.repo 以保持系统更新正常，后续需要付费更新前请再次运行 apt-refresh 或 dnf-refresh。Alpine (apk) 和 Arch Linux 的 Community 安装无需 apt-refresh 或 dnf-refresh，直接从门户的“下载”页面原地切换二进制文件）：",
+    "kindContainer": "Docker Compose（在按 olivares.ai/download 说明克隆的 olivaresai/olivares 仓库根目录运行）：",
+    "kindDocker": "Docker（独立的 docker run --name olivares；如果您的容器名称不同，请使用该名称或 docker ps 显示的 ID）：",
+    "keepTimerNote": "每次安装后以及完成 connect start 后，都需要向运行中的引擎应用密钥。二进制安装：kill -HUP PID（替换为引擎进程ID）。systemd 软件包：sudo systemctl kill --signal=HUP olivares。OpenRC 软件包（Alpine）：sudo rc-service olivares restart。Docker Compose（仓库克隆根目录）：docker compose -f deploy/compose/docker-compose.yml kill -s HUP olivares。Docker（docker run --name olivares）：docker kill -s HUP olivares。也可以使用经过身份验证的 POST /v1/console/runtime/reload 或控制台。所有命令必须使用同一个数据目录。",
+    "attestationActivate": "此许可证记录您的商业例外。它从不限制用户数（自托管用户账户在所有版本中均不受限制），验证它也从不联系我们。其商业功能同一时间在一台已激活的服务器上运行，该服务器按上文所述通过 licenses.olivares.ai 续期激活；下载您已购买的内容也会联系我们。没有强制遥测。"
+  },
+  "licenseRenewed": {
+    "subject": "您的 Olivares AI 订阅已续订",
+    "preheader": "已付费至下一周期。您无需任何操作。",
+    "heading": "您的订阅已续订",
+    "paidThrough": "您的订阅现已付费至 {{PAID_THROUGH}}。",
+    "nothingToDo": "您无需任何操作。服务器上已安装的许可证继续有效：无需新的密钥文件，无需重新安装，也无需重新激活。",
+    "howItUpdates": "已激活的服务器下次通过 licenses.olivares.ai 续期激活时，会自动获取新的付费截止日期。"
+  },
+  "licenseV2": {
+    "intro": "您的 {{EDITION}} 激活密钥如下（仅显示一次）。您可通过 Web 控制台或一条终端命令激活；邮件中同时附带 olivares-license.key 以兼容 Olivares AI 1.0.0 服务器。",
+    "keyHeading": "您的激活密钥",
+    "keyOnceNote": "此密钥在此仅显示一次，请妥善保存在密码管理器中；您可以随时在客户门户中轮换密钥。",
+    "consoleHeading": "方式 1 — 从 Web 控制台激活（推荐）",
+    "consoleNote": "以管理员身份打开“设置 › 版本”，粘贴您的激活密钥并点击“激活并切换”。服务器将激活许可证、切换至授权版本并保留所有数据。",
+    "terminalHeading": "方式 2 — 从服务器终端激活",
+    "terminalNote": "运行下方对应的命令。该命令会以不回显的方式提示输入密钥，确保密钥不会进入命令历史或 sudo 日志（Linux 安装包/Server、仓库克隆根目录的 Docker Compose、独立 Docker 或独立二进制文件）：",
+    "stdinNote": "如需自动化，可传入 - 从标准输入读取密钥（例如：sudo olivares activate -）。旧版 1.0.0 服务器可继续使用附件中的 olivares-license.key 和下方命令。"
+  },
+  "licenseRefunded": {
+    "subject": "退款后您的 Olivares AI 许可证已终止",
+    "preheader": "您的商业许可证已随退款终止，服务器上的数据完好保留。",
+    "heading": "您的许可证已终止",
+    "ended": "您的 Olivares AI 商业许可证已随 {{REFUND_DATE}} 的退款而终止。商业功能将在下次续期检查时停止，软件包下载将立即停止。",
+    "dataIntact": "您服务器上保存的所有数据都将完好保留，Community 功能仍可继续使用。"
+  },
+  "v2ActivationAlert": {
+    "subject": "安全通知：一台服务器激活了您的 Olivares AI 许可证",
+    "preheader": "一台服务器激活了您的 Olivares AI 许可密钥。",
+    "heading": "服务器已激活",
+    "details": "您的 {{EDITION}} 许可证已于 {{ACTIVATED_AT}} 在服务器 {{HOSTNAME}} 上激活。",
+    "cta": "在门户中查看",
+    "notYou": "如果您未授权此服务器，请立即打开客户门户释放该服务器并轮换您的激活密钥。"
+  },
+  "v2TransferAlert": {
+    "subject": "安全通知：您的 Olivares AI 许可证已转移至另一台服务器",
+    "preheader": "您的 Olivares AI 许可证已迁移至另一台服务器。",
+    "heading": "许可证已转移至新服务器",
+    "details": "您的 {{EDITION}} 许可证已于 {{TRANSFERRED_AT}} 从 {{OLD_HOSTNAME}} 转移至 {{NEW_HOSTNAME}}。原服务器将在下次检查时停止商业功能。",
+    "cta": "在门户中查看",
+    "notYou": "如果您未授权此转移，请立即打开客户门户释放该服务器并轮换您的激活密钥。"
+  },
+  "invite": {
+    "subject": "设置您的 Olivares AI 账户",
+    "preheader": "接受此邀请并为您的 Olivares AI 账户选择一个密码。完成这些步骤后，您的 Olivares AI 账户即设置完毕。",
+    "heading": "设置您的 Olivares AI 账户",
+    "intro": "一位管理员已邀请您为其组织设置 Olivares AI 账户。",
+    "cta": "设置账户",
+    "expiry": "此邀请只能使用一次，并将于 {{EXPIRES_AT}} 过期。",
+    "setPassword": "您将自行选择密码；邀请您的管理员绝不会看到该密码。",
+    "ignore": "如果您并未预期收到此消息，请勿使用该链接，并联系邀请您的管理员。该账户已经存在；忽略此消息只会使该账户的密码保持未设置状态。",
+    "textIntro": "使用此邀请链接设置您的 Olivares AI 账户："
+  },
+  "portalInvite": {
+    "subject": "您受邀加入 Olivares AI 的一个组织",
+    "preheader": "接受此邀请，加入 Olivares AI 客户门户中的 {{ORG_NAME}}。",
+    "heading": "加入 {{ORG_NAME}}",
+    "intro": "{{INVITER}} 邀请您以 {{ROLE}} 的身份加入 Olivares AI 客户门户中的 {{ORG_NAME}}。",
+    "cta": "接受邀请",
+    "expiry": "此邀请只能使用一次，并将于 {{EXPIRES_AT}} 过期。",
+    "howYouSignIn": "登录通过发送至此地址的一次性链接完成，且必须从收到邀请的地址接受邀请。",
+    "ignore": "如果您并未预期收到此消息，请勿使用该链接，并联系邀请您的人。忽略此消息不会留下任何痕迹，也不会授予任何人任何权限。",
+    "textIntro": "{{INVITER}} 邀请您以 {{ROLE}} 的身份加入 Olivares AI 客户门户中的 {{ORG_NAME}}。请使用此链接："
+  },
+  "session": {
+    "approval": {
+      "subject": "Olivares AI：有会话需要您处理",
+      "preheader": "您的 Olivares AI 控制台中有一个会话正在等待您。",
+      "heading": "有会话需要您处理",
+      "line": "会话“{{SESSION_NAME}}”正在控制台中等待您。"
+    },
+    "finished": {
+      "subject": "Olivares AI：有会话已完成本轮",
+      "preheader": "您的 Olivares AI 控制台中有一个会话已完成本轮。",
+      "heading": "有会话已完成本轮",
+      "line": "会话“{{SESSION_NAME}}”已完成本轮。"
+    },
+    "failed": {
+      "subject": "Olivares AI：有会话已失败",
+      "preheader": "您的 Olivares AI 控制台中有一个会话已失败。",
+      "heading": "有会话已失败",
+      "line": "会话“{{SESSION_NAME}}”已失败。"
+    },
+    "cta": "打开会话",
+    "why": "您收到此邮件，是因为您在 Olivares AI 控制台的“设置 › 通知”中开启了它。该页面上的“邮件”列和免打扰时段决定发送哪些内容。"
+  }
+}

@@ -26,6 +26,16 @@ description: >-
 
 ## Резервное копирование
 
+Пока движок работает, `olivares dr backup` записывает резервную копию в журнал
+аудита через движок. Войдите в CLI один раз от той же учётной записи, от которой
+запускаете резервное копирование (`sudo` выполняется от `root`, поэтому входа под
+вашей обычной учётной записью недостаточно), или передайте `--token-file <file>`
+(либо `OLIVARES_TOKEN`):
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite** (один узел) — безопасно во время работы `serve` (снимок использует
 `VACUUM INTO`; WAL допускает параллельное чтение).
 
@@ -52,7 +62,7 @@ sudo olivares dr backup \
 (`deploy/postgres/backup/pitr-setup.md`); скрипты-обёртки
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` упаковывают тот же процесс.
 
-На установке postgres-prod запускайте её от root с подключениями, которые
+На установке postgres-prod запускайте её от root (после `sudo olivares login --server https://127.0.0.1:8443` либо с `--token-file <file>`, пока движок работает) с подключениями, которые
 `olivares setup` записал для службы в `/etc/olivares/secrets`:
 
 ```bash

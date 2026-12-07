@@ -188,7 +188,7 @@ func TestTheShippedSeccompProfileAllowsTheNamespacesOfAConfinedChild(t *testing.
 // profiles, drop capabilities, enable no-new-privileges, and leave /proc uncovered for session
 // PID namespaces.
 func TestTheShippedContainerFilesKeepNonRootAndSessionConfinementProfiles(t *testing.T) {
-	for _, df := range []string{"Dockerfile", "Dockerfile.release"} {
+	for _, df := range []string{"Dockerfile", "packaging/container/Dockerfile.release"} {
 		body := string(repoFile(t, df))
 		for _, want := range []string{
 			"USER 65532:65532",

@@ -12,7 +12,7 @@ Olivares AI Community conserve le moteur d’approbation, le minimum de deux per
 `olivares governance breakglass` — Olivares AI Business.
 :::
 
-L’exécution red team, la création de budgets et l’analyse FinOps nécessitent Olivares AI Business. Olivares AI Community continue d’appliquer les budgets enregistrés lorsque FinOps est actif et permet de les lire et de les supprimer. Les évaluations et l’exécution en sandbox font partie d’Olivares AI Engineer et Olivares AI Business.
+L’exécution red team, la création de budgets et l’analyse FinOps nécessitent Olivares AI Business. Olivares AI Community continue d’appliquer les budgets enregistrés lorsque FinOps est actif et permet de les lire et de les supprimer. Les évaluations et l’exécution en sandbox font partie d’Olivares AI Engineer et Olivares AI Business. La gestion des serveurs MCP (`olivares mcp`), les dossiers réseau (`olivares netfolder`) et la gestion des fichiers de politique (`olivares codex managed-config`, `olivares grok managed-config`) requièrent aussi Olivares AI Engineer (code de sortie 9 sur Olivares AI Community).
 
 Olivares AI est livré sous la forme d'un unique binaire Go statique nommé `olivares`. Le même artefact est le moteur, l'interface web embarquée (servie depuis la même origine que l'API) et le collecteur de périphérie — le rôle est sélectionné par la sous-commande que vous exécutez. Cette page documente la surface de commandes du build communautaire (AGPL). Les sections ci-dessous expliquent les commandes que vous rencontrerez d'abord ; la [Référence complète des commandes](#complete-command-reference) à la fin est générée à partir du binaire et couvre chaque commande de ce build. La surface bouge encore (voir [Stabilité](#stability) à la fin).
 
@@ -4655,7 +4655,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

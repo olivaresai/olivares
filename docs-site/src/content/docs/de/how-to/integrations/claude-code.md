@@ -149,7 +149,7 @@ Single-Writer-Profil verwendet. Bei PostgreSQL kann der Vorgang parallel zur Eng
 Verwenden Sie für Live-Änderungen an SQLite die Konsole.
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -176,11 +176,11 @@ Audit-Ledger aufgezeichnet wird.
 ### Connector validieren und öffnen
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

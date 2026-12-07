@@ -6,7 +6,7 @@
 
 **あらゆる AI ツールを、1 台のサーバーで、どのブラウザーからでも。**
 
-[インストール](#インストール) · [ドキュメント](https://docs.olivares.ai) · [リリース](https://github.com/olivaresai/olivares/releases) · [アーキテクチャ](../../ARCHITECTURE.md)
+[インストール](#インストール) · [ドキュメント](https://docs.olivares.ai) · [リリース](https://github.com/olivaresai/olivares/releases) · [アーキテクチャ](../ARCHITECTURE.md)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
 
@@ -27,7 +27,7 @@ Olivares AI は、公式の AI コーディングエージェントとローカ�
 - **独自のプロバイダーとローカルモデル。** ベンダーのサインイン、API キー、OpenAI 互換のエンドポイント、または Ollama、vLLM、llama.cpp を使えます。保存したキーはサーバーに残り、各セッションが受け取るのは専用のトークンで、キー自体は渡されません。
 - **ターミナル、ファイル、Git。** エージェントと同じ Linux ホスト上のターミナル、ファイルブラウザー、すべての変更の diff、そしてプルリクエストまで進められる Git。
 - **カーネルによって隔離されたセッション。** Linux では各セッションが隔離されて動作し、各人のセッション、トランスクリプト、アカウントは管理者を含め本人のものです。隔離の範囲はツールによって異なります: [対応ツール](https://docs.olivares.ai/ja/reference/supported-tools/)。
-- **承認、緊急停止、署名付き記録。** エージェントの質問には自分で答え、スイッチ 1 つで全セッションを停止できます。実行内容をハッシュチェーンでつなぎ Ed25519 で署名した記録は、`olivares audit verify` で検証できます。
+- **承認、緊急停止、署名付き記録。** エージェントの質問には自分で答え、スイッチ 1 つで全セッションを停止できます。実行内容をハッシュチェーンでつなぎ Ed25519 で署名した記録は、[`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) で検証できます。
 - **Deny-closed のチェック。** Olivares AI には、実行前に動作を確認する 4つの deny-closed エンフォースメントポイントがあります。Olivares AI Community に含まれるのは、Claude Code のフックと MCP のツール呼び出しゲートの 2 つです。
 - **人数の上限なし。** ローカルユーザーの席数は数えません。すべてのインストールは毎日自動でバックアップし、毎週リストアをテストします。
 - **1 つの Go バイナリ。** REST API、gRPC のサブセット、CLI の背後に 33 のモジュールと 136 件の統合があり、SQLite または行レベルセキュリティ付きの PostgreSQL で動きます。
@@ -50,16 +50,16 @@ Olivares AI は Linux サーバーで動作し、利用者はどのシステム�
 
 すべて [docs.olivares.ai](https://docs.olivares.ai) にあります: [Quickstart](https://docs.olivares.ai/ja/start/quickstart/) · [最初の1時間](https://docs.olivares.ai/ja/how-to/first-hour/) · [バックアップとリストア](https://docs.olivares.ai/ja/how-to/backup-and-restore/) · [アップグレードとロールバック](https://docs.olivares.ai/ja/how-to/upgrade-and-rollback/) · [ネットワーク接続先](https://docs.olivares.ai/reference/network-destinations/) · [すべてのモジュール](https://docs.olivares.ai/ja/reference/modules/overview/)。
 
-全体の構成: [`ARCHITECTURE.md`](../../ARCHITECTURE.md)。すべてのコネクター: [`connectors/README.md`](../../connectors/README.md)。変更内容: [`CHANGELOG.md`](../../CHANGELOG.md)。
+全体の構成: [`ARCHITECTURE.md`](../ARCHITECTURE.md)。すべてのコネクター: [`connectors/README.md`](../../connectors/README.md)。変更内容: [`CHANGELOG.md`](../../CHANGELOG.md)。
 
 ## セキュリティ
 
-脆弱性を見つけた場合は、[`SECURITY.md`](../../SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。Olivares AI Engineer または Olivares AI Business のライセンスでアクティベートしたサーバーは、ライセンスサービスでリースを更新します。ファイルでライセンスを適用したサーバーは通信を行いません。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
+脆弱性を見つけた場合は、[`SECURITY.md`](../../SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。オンラインで購入した Olivares AI Engineer または Olivares AI Business のライセンスはライセンスサービスでオンライン有効化され、72 時間のリースを 12 時間ごとに更新します。オフライン契約ファイルでライセンスされた Olivares AI Enterprise サーバーは通信を行いません。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
 
 ## コントリビュート
 
-貢献を歓迎します。[`CONTRIBUTING.md`](../../CONTRIBUTING.md) で、環境の準備、サインオフ、コネクターの構成を説明しています。[行動規範](../../CODE_OF_CONDUCT.md) · [ガバナンス](../../GOVERNANCE.md) · 質問とバグの送り先は [`SUPPORT.md`](../../SUPPORT.md) にあります。
+貢献を歓迎します。[`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) で、環境の準備、サインオフ、コネクターの構成を説明しています。[行動規範](../../.github/CODE_OF_CONDUCT.md) · [ガバナンス](../../.github/GOVERNANCE.md) · 質問とバグの送り先は [`SUPPORT.md`](../../.github/SUPPORT.md) にあります。
 
 ## ライセンス
 
-エンジン、モジュール、コンソールは **AGPL-3.0-only**、SDK、コネクター、クライアントは **Apache-2.0** です: [`LICENSING.md`](../../LICENSING.md)。コントリビューションには DCO の sign-off（`git commit -s`）と [CLA](../../CLA.md) が必要です。**現状のまま**提供され、いかなる保証もなく、データ損失、業務中断、逸失利益について責任を負いません: [`DISCLAIMER.md`](../../DISCLAIMER.md)。
+エンジン、モジュール、コンソールは **AGPL-3.0-only**、SDK、コネクター、クライアントは **Apache-2.0** です: [`LICENSING.md`](../../LICENSING.md)。コントリビューションには DCO の sign-off（`git commit -s`）と [CLA](../../.github/CLA.md) が必要です。**現状のまま**提供され、いかなる保証もなく、データ損失、業務中断、逸失利益について責任を負いません: [`DISCLAIMER.md`](../../DISCLAIMER.md)。

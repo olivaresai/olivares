@@ -37,6 +37,9 @@ Linux の amd64 と arm64 に対応しています。macOS と Windows は、こ
 
 ## 2. 管理対象の設定
 
+ポリシーファイル管理（`olivares codex managed-config`）には **Olivares AI Engineer** が必要です
+（Olivares AI Community では終了コード `9` を返します）。
+
 ```sh
 olivares codex managed-config --policy policy.json \
   --requirements-out /etc/codex/requirements.toml \

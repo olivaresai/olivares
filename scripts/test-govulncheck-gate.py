@@ -61,7 +61,8 @@ class Gate(unittest.TestCase):
         return {"osv": "GO-2026-6596", "trace": [frame]}
 
     def grade(self, findings, *, osv=OSV, raw=None, tool_rc=0):
-        (self.root / ".govulncheck-allow.yaml").write_text(self.allow)
+        (self.root / ".github" / "linters").mkdir(parents=True, exist_ok=True)
+        (self.root / ".github" / "linters" / "govulncheck-allow.yaml").write_text(self.allow)
         self.executable("go", "printf '%s\\n' " + "'" + json.dumps({"Use": [{"DiskPath": self.scan}]}) + "'")
         self.executable("date", "printf '%s\\n' '" + self.today + "'")
         objects = [{"config": {"scanner_version": "v1.3.0"}}, {"progress": {}}]

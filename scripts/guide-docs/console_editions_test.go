@@ -13,13 +13,13 @@ import (
 
 func TestConsoleReferenceEditionPlacement(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, "ci"), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, ".github", "ci"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	data := "pattern\tedition\trows\tnote\n" +
 		"docs-site/src/content/docs/reference/modules/skills.md\tengineer\tK1\tSkills\n" +
 		"docs-site/src/content/docs/reference/events.mdx\tbusiness\tR18\tEvents\n"
-	if err := os.WriteFile(filepath.Join(root, "ci", "edition-paths.tsv"), []byte(data), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, ".github", "ci", "edition-paths.tsv"), []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	placements, err := loadDocPlacements(root)
@@ -52,7 +52,7 @@ func TestConsolePaidPageRequiredOnlyInDevTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := write(f.dir, "ci/edition-paths.tsv", "pattern\tedition\trows\tnote\ndocs-site/src/content/docs/reference/fixture.md\tengineer\tK1\tFixture\n"); err != nil {
+	if err := write(f.dir, ".github/ci/edition-paths.tsv", "pattern\tedition\trows\tnote\ndocs-site/src/content/docs/reference/fixture.md\tengineer\tK1\tFixture\n"); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Remove(filepath.Join(f.dir, "docs-site/src/content/docs/reference/fixture.md")); err != nil {
@@ -65,7 +65,7 @@ func TestConsolePaidPageRequiredOnlyInDevTree(t *testing.T) {
 	if len(roster.preFindings) != 0 {
 		t.Fatalf("paid page is not shipped: %v", roster.preFindings)
 	}
-	if err := write(f.dir, "ci/edition-export-debt.txt", ""); err != nil {
+	if err := write(f.dir, ".github/ci/edition-export-debt.txt", ""); err != nil {
 		t.Fatal(err)
 	}
 	roster, err = loadConsole(f.dir, f.dumpPath)

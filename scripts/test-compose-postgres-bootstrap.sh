@@ -52,7 +52,6 @@ FILES=(
 	deploy/postgres/02-admin-role.sql
 	core/internal/store/sqlstore/dbsetup.go
 	Taskfile.yml
-	.github/workflows/mainline-ci.yml
 	scripts/check-compose-postgres-bootstrap.sh
 	scripts/test-compose-postgres-bootstrap.sh
 )

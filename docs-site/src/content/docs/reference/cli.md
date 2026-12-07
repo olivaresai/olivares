@@ -12,7 +12,7 @@ Olivares AI Community retains the approval engine, the two-distinct-human CRITIC
 `olivares governance breakglass`: Olivares AI Business.
 :::
 
-Red-team execution, budget authoring, and FinOps analysis require Olivares AI Business. Olivares AI Community keeps enforcing stored budgets while FinOps is on and can read and remove them. Evals and sandbox execution are in Olivares AI Engineer and Olivares AI Business.
+Red-team execution, budget authoring, and FinOps analysis require Olivares AI Business. Olivares AI Community keeps enforcing stored budgets while FinOps is on and can read and remove them. Evals and sandbox execution are in Olivares AI Engineer and Olivares AI Business. MCP server management (`olivares mcp`), network folders (`olivares netfolder`), and policy file management (`olivares codex managed-config`, `olivares grok managed-config`) also require Olivares AI Engineer (exit 9 on Olivares AI Community).
 
 Olivares AI ships as one static Go binary named `olivares`. The same artifact is the engine, the embedded web UI (served from the same origin as the API), and the edge collector: the role is selected by the subcommand you run. This page documents the command surface of the community (AGPL) build. The sections below explain the commands you meet first; the [Complete command reference](#complete-command-reference) at the end is generated from the binary and covers every command in that build. The surface is still moving (see [Stability](#stability) at the end).
 
@@ -66,14 +66,14 @@ olivares doctor
 | When | Exit | Remedy |
 | --- | --- | --- |
 | A command runs before any sign-in | `2` | `olivares login`. |
-| The setup token is used again, or a password is wrong | `3` | Sign in with `olivares login`; before any administrator exists, `olivares first-boot --new-token` mints a new token. |
+| The setup token is used again, or a password is wrong | `3` | Sign in with `olivares login`; before any administrator exists, `olivares first-boot --new-token` mints a new token (on a package install, `sudo olivares first-boot --data-dir /var/lib/olivares --new-token`). |
 | `tool install` names a tool it cannot install | `1` | Use one of the names the error lists. |
 | `tool login` ends without the code from the sign-in page | `2` | Run it again and paste the code. |
 | `users create` names an email that already has an account | `5` | `olivares members grant --user <id> --role <role>`. |
 | `vault get` names an item that does not exist | `4` | `olivares vault ls`. |
-| An MCP server does not start | `1` | It stays off; fix its command, then `olivares mcp test <name>`. |
-| `dr verify` or `dr restore` has no passphrase, or the bundle is not safe | `1` | Pass `--passphrase-file`; replacing an existing estate also needs `--operator` and `--reason`. |
-| `doctor` cannot measure a required check | `2` | Start the engine, or pass `--data-dir` for a data directory that is not the default. |
+| An MCP server does not start (`olivares mcp` requires Olivares AI Engineer; exits `9` on Community) | `1` | It stays off; fix its command, then `olivares mcp test <name>`. |
+| `dr backup`, `dr verify`, or `dr restore` cannot record on the ledger, has no passphrase, or finds an unsafe bundle | `1` | While the engine runs, sign in under the same account that runs `dr backup` (with `sudo`, run `sudo olivares login --server https://127.0.0.1:8443`, or pass `--token-file`); pass `--passphrase-file`; replacing an existing estate also needs `--operator` and `--reason`. |
+| `doctor` cannot measure a required check | `2` | Start the engine, or pass `--data-dir` for a data directory that is not the default (on a package install, run `sudo olivares doctor`). |
 
 ## Pipeline sessions
 
@@ -4720,7 +4720,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

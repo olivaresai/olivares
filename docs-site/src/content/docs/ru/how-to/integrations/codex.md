@@ -72,14 +72,14 @@ ChatGPT, сама по себе не даёт доступа к enterprise API.
 Из CLI сохраните учётные данные вне истории shell и ссылайтесь на них по имени:
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -128,7 +128,8 @@ Olivares AI разделяет два уровня:
 }
 ```
 
-Проверьте политику до распространения, затем создайте оба артефакта одной командой:
+Проверьте политику до распространения, затем создайте оба артефакта одной командой
+(`olivares codex managed-config` требует **Olivares AI Engineer** и в Olivares AI Community завершается с кодом `9`):
 
 ```sh
 olivares codex managed-config \
@@ -203,7 +204,7 @@ Codex читает проверенный хук из `$CODEX_HOME/hooks.json`. 
 ### Воспроизводимая офлайн-регистрация
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -230,7 +231,7 @@ created source "codex-demo" (kind "codex", tenant "11111111-1111-4111-8111-11111
 Воспроизводимое измерение на хосте снимков экрана 30 августа 2026 года дало такой результат:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

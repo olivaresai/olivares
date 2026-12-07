@@ -43,8 +43,27 @@ choose the name now.
 
 ## 2. Install on the server
 
-Follow the Install section of the
-[README](https://github.com/olivaresai/olivares#install) for your system. A new
+Install from the signed package repository (`https://packages.olivares.ai`, OpenPGP fingerprint
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+For other systems, follow the Install section of the
+[README](https://github.com/olivaresai/olivares#install). A new
 `.deb` or `.rpm` install on a running systemd host starts the service itself and prints the
 address to open, the SHA-256 of the server's certificate authority and the command below;
 the other packages start nothing and print the start command. The service listens on every
@@ -69,7 +88,7 @@ for step 3. The token is shown once and the server stores only a hash of it.
 If the server runs firewalld or ufw, open the ports for the other machines. On firewalld the
 `.deb` and `.rpm` ship a service named `olivares`: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`.
 On ufw the `.deb` ships a profile: `sudo ufw allow 'Olivares AI'`. The install message prints the
-matching command when the firewall admits neither port, and `olivares doctor` warns about it
+matching command when the firewall admits neither port, and `sudo olivares doctor` warns about it
 (check `host-firewall`).
 
 ## 3. Trust the server's authority from the second machine

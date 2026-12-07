@@ -6,7 +6,7 @@
 # pr-suite-shards.sh — READ the declared partition of the pull-request functional suite,
 # and run one shard of it.
 #
-# The partition itself lives in ci/pr-suite-shards.txt and nowhere else. This script is
+# The partition itself lives in .github/ci/pr-suite-shards.txt and nowhere else. This script is
 # the only reader: the workflow, the Taskfile leg and the gate all go through it, so
 # there is one parser to be right rather than three to agree.
 #
@@ -60,7 +60,7 @@ SCRIPT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="${OLIVARES_ROOT:-$SCRIPT_ROOT}"
 cd "$ROOT" || { echo "pr-suite-shards: COULD NOT LOOK — cannot enter $ROOT" >&2; exit 2; }
 
-SPEC="${OLIVARES_PR_SUITE_SHARDS:-ci/pr-suite-shards.txt}"
+SPEC="${OLIVARES_PR_SUITE_SHARDS:-.github/ci/pr-suite-shards.txt}"
 SHARDER="$SCRIPT_ROOT/scripts/lib/test_name_shard.py"
 SPEC_TESTS="${OLIVARES_PR_SUITE_TESTS:-}"
 # ⛔ ONE ARGUMENT, NOT ONE COMMAND LINE. Linux caps a SINGLE argv entry at MAX_ARG_STRLEN —
@@ -718,7 +718,7 @@ case "${1:-}" in
     PKGS="$(assign "$S" "$UNIVERSE_FILE" | cut -f2)" || exit 1
     # ⛔ THE SESSION-ISOLATION PROOFS RUN THE PRODUCT BINARY, AND NOTHING USED TO BUILD IT. TestArtifactBoundSessionNetwork,
     # TestArtifactBoundSessionForwardsOnlyItsKey and TestArtifactPrivilegedLoopbackStartsOrNamesCause (modules/sessions/egress)
-    # skip unless OLIVARES_TEST_ENGINE_BIN names the engine, and ci/test-skips.json no longer allows that skip. The shard that
+    # skip unless OLIVARES_TEST_ENGINE_BIN names the engine, and .github/ci/test-skips.json no longer allows that skip. The shard that
     # runs the package builds the engine here, before its first go test, through the script main-suite's go-changed leg calls
     # too; a failed build refuses the shard, and a skip of those tests is refused by scripts/ci-test-skips.py.
     ENGINE_DIR="$(mktemp -d)" || cannot "no scratch directory for the engine binary of the egress proofs"

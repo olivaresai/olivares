@@ -1,0 +1,150 @@
+{
+  "$locale": "fr",
+  "common": {
+    "wordmark": "Olivares AI",
+    "footerNote": "Ceci est un message transactionnel envoyé par Olivares AI.",
+    "fallbackIntro": "Si le bouton ne fonctionne pas, copiez cette adresse dans votre navigateur :",
+    "signoff": "Olivares AI"
+  },
+  "signin": {
+    "subject": "Connectez-vous à votre portail Olivares AI",
+    "preheader": "Utilisez ce lien à usage unique pour accéder à votre portail client Olivares AI.",
+    "heading": "Connectez-vous à votre portail client",
+    "intro": "Utilisez le bouton ci-dessous pour accéder à votre portail client Olivares AI.",
+    "cta": "Accéder au portail",
+    "expiry": "Ce lien ne fonctionne qu'une seule fois et expire dans {{MINUTES}} minutes.",
+    "sameBrowser": "Ouvrez-le là où vous l'avez demandé : dans le même navigateur, avec le même profil et dans le même mode de navigation. Le lien est lié à un cookie qui y est stocké ; il ne fonctionnera pas si vous changez l'un de ces éléments ou effacez les cookies.",
+    "ignore": "Ce lien donne accès à votre portail. Si vous ne l'avez pas demandé, ignorez ce message ; rien ne se passe tant que le lien n'est pas utilisé.",
+    "textIntro": "Utilisez ce lien pour accéder à votre portail client Olivares AI :"
+  },
+  "license": {
+    "subject": "Votre licence commerciale Olivares AI",
+    "preheader": "Votre clé de licence signée et les informations de téléchargement commercial sont prêtes.",
+    "preheaderNoDownload": "Votre clé de licence signée est prête. Le lien de téléchargement ne figure pas dans ce message.",
+    "noDownloadNote": "Votre licence est jointe et active : rien n'est en attente la concernant. Le lien de téléchargement commercial ne figure pas dans ce message.",
+    "noDownloadPortalNote": "Votre licence est jointe et active : rien n'est en attente la concernant. Le lien de téléchargement commercial ne figure pas dans ce message ; les téléchargements passent par votre portail client.",
+    "heading": "Votre licence commerciale",
+    "headingActivate": "Votre licence {{EDITION}}",
+    "greeting": "Bonjour {{LICENSEE}},",
+    "intro": "Votre clé de licence signée est jointe sous le nom olivares-license.key. Elle n'est pas reproduite dans ce message : une clé de licence est un identifiant d'accès, et quiconque la lit peut l'installer.",
+    "installHeading": "Installez-la",
+    "installNote": "Aucun redémarrage du moteur en cours d'exécution n'est nécessaire.",
+    "installStdinNote": "Pour coller la clé plutôt que d'utiliser le fichier joint, exécutez la commande ci-dessous et appuyez sur Ctrl-D lorsque vous avez terminé.",
+    "verifyNote": "Après l'installation, vérifiez la licence avec la commande ci-dessous.",
+    "serialUnknown": "non indiqué dans cette clé",
+    "statusPerpetual": "Cette licence est perpétuelle.",
+    "statusUntil": "Cette licence est valable jusqu'au {{DATE}}. Chaque nouvelle période a son propre fichier de licence, que nous envoyons par e-mail au renouvellement. Sur un serveur qui ne renouvelle pas sa licence auprès de licenses.olivares.ai, installez ce fichier avant cette date, sinon ses fonctions commerciales s'arrêtent à cette date. Aucun redémarrage n'est nécessaire.",
+    "downloadHeading": "Téléchargez le binaire commercial",
+    "downloadNote": "Ce lien de téléchargement est associé à votre achat.",
+    "downloadCta": "Télécharger le binaire",
+    "portalHeading": "Votre portail client",
+    "portalNote": "Connectez-vous à tout moment avec cette adresse e-mail : nous envoyons un lien à usage unique, il n'y a donc aucun mot de passe à retenir. Vos licences, vos téléchargements et les informations de votre compte s'y trouvent.",
+    "portalCta": "Ouvrir le portail",
+    "keyHeading": "Votre clé de licence",
+    "keySerial": "Numéro de série : {{LICENSE_SERIAL}}",
+    "keyFingerprint": "Empreinte : {{KEY_FINGERPRINT}}",
+    "keyFingerprintNote": "L'empreinte se compose des quatre premiers caractères de la clé et des douze premiers chiffres hexadécimaux de son SHA-256 ; sha256sum olivares-license.key affiche les mêmes chiffres. Ni le numéro de série ni l'empreinte ne permettent d'installer la licence.",
+    "keyPortalNote": "Pour copier la clé ou télécharger à nouveau son fichier, connectez-vous à votre portail client et ouvrez Licences : la même empreinte y figure, et Copy et Download license file fournissent la clé sans l'afficher.",
+    "keyFileNote": "Conservez le fichier joint : c'est votre clé de licence, et quiconque le possède peut l'installer.",
+    "attestation": "Cette licence fondée uniquement sur l'attestation consigne votre exception commerciale et vous donne droit aux fonctionnalités commerciales. Elle ne limite jamais le nombre d'utilisateurs (les comptes utilisateurs auto-hébergés sont illimités dans toutes les éditions), et sa vérification ne nous contacte jamais : elle se valide entièrement hors ligne, sans interrupteur d'arrêt à distance. Télécharger ce que vous avez payé, en revanche, nous contacte : cet abonnement est le justificatif d'accès aux fonctionnalités commerciales, à leurs mises à jour et à leurs correctifs. Il n'y a aucune télémétrie obligatoire ni aucun appel sortant vers Olivares AI par défaut.",
+    "preheaderActivate": "Votre clé de licence signée est prête : installez-la, activez votre serveur et gardez-le activé.",
+    "noDownloadActivateNote": "Votre clé de licence est jointe. Ses capacités commerciales s'ouvrent une fois que vous l'activez sur votre serveur, comme indiqué ci-dessous. Le lien de téléchargement commercial ne figure pas dans ce message.",
+    "noDownloadActivatePortalNote": "Votre clé de licence est jointe. Ses capacités commerciales s'ouvrent une fois que vous l'activez sur votre serveur, comme indiqué ci-dessous. Le lien de téléchargement commercial ne figure pas dans ce message ; les téléchargements passent par votre portail client.",
+    "statusPaidThrough": "Votre abonnement est payé jusqu'au {{DATE}}. Ses capacités commerciales s'ouvrent sur le serveur que vous activez ci-dessous et restent ouvertes tant que ce serveur garde son activation.",
+    "activateHeading": "Installez-la, activez votre serveur, gardez-le activé",
+    "stepInstall": "1. Installez la clé dans le répertoire de données du moteur en cours.",
+    "stepActivate": "2. Activez le serveur. Les capacités commerciales ne s'ouvrent que sur un serveur activé pour cet achat, un serveur à la fois. La commande affiche l'empreinte d'une clé et demande au titulaire de l'achat de l'approuver : connectez-vous à votre portail client, ouvrez Licences, vérifiez cette empreinte sous Pending deployment approvals et approuvez-la, puis relancez la même commande. Les trois identifiants qu'elle contient sont ceux de cet achat, et la page Téléchargements de votre portail affiche les mêmes commandes.",
+    "stepKeep": "3. Maintenir l’activation. Le serveur en cours d’exécution renouvelle son activation auprès de licenses.olivares.ai toutes les 12 heures et à chaque démarrage tant qu’il peut joindre ce service ; chaque bail d’activation dure au maximum 72 heures et ne dépasse jamais la période payée. Pour renouveler immédiatement, redémarrez le moteur. Si licenses.olivares.ai refuse un renouvellement parce que la licence a été remboursée, que sa période payée est terminée ou que ce serveur a été libéré, les fonctionnalités payantes s’arrêtent immédiatement ; un refus pour conflit parce qu’un autre serveur détient le bail n’interrompt pas un bail en cours. Si le service est injoignable, les fonctionnalités payantes s’arrêtent à la fin du bail. Vos données restent sur votre serveur. La troisième commande actualise la liaison signée du serveur à la demande (c’est le redémarrage du moteur qui renouvelle le bail).",
+    "kindBinary": "Un binaire que vous avez installé vous-même (exécutez-le avec l'utilisateur propriétaire du répertoire de données ; remplacez /var/lib/olivares si le vôtre est ailleurs) :",
+    "kindPackage": "Un paquet deb, rpm, Alpine (apk) ou Arch Linux (son service tourne sous l’utilisateur olivares ; exécutez d’abord ces commandes, puis changez un paquet Community depuis la page Téléchargements de votre portail. Pour les paquets deb et rpm, l’identifiant du canal écrit par apt-refresh ou dnf-refresh expire après 24 heures ; supprimez /etc/apt/sources.list.d/olivares-entitled.sources et /etc/apt/auth.conf.d/olivares-entitled.conf ou /etc/yum.repos.d/olivares-entitled.repo après le changement afin de garder les mises à jour système propres, puis relancez apt-refresh ou dnf-refresh avant toute mise à jour payante ultérieure. Les installations Community sur Alpine (apk) et Arch Linux remplacent le binaire sur place depuis la page Téléchargements sans apt-refresh ni dnf-refresh) :",
+    "kindContainer": "Docker Compose (depuis la racine de votre clone de olivaresai/olivares, tel que configuré par olivares.ai/download) :",
+    "kindDocker": "Docker (docker run --name olivares autonome ; si votre conteneur porte un autre nom, utilisez ce nom ou l’ID affiché par docker ps) :",
+    "keepTimerNote": "Appliquez la clé après chaque installation et après avoir terminé connect start. Binaire : kill -HUP PID (ID du processus du moteur). Paquet systemd : sudo systemctl kill --signal=HUP olivares. Paquet OpenRC (Alpine) : sudo rc-service olivares restart. Docker Compose (depuis la racine de votre clone) : docker compose -f deploy/compose/docker-compose.yml kill -s HUP olivares. Docker (docker run --name olivares) : docker kill -s HUP olivares. Autre possibilité : POST /v1/console/runtime/reload authentifié ou la console. Utilisez toujours le même répertoire de données.",
+    "attestationActivate": "Cette licence enregistre votre exception commerciale. Elle ne limite jamais le nombre d'utilisateurs (les comptes utilisateur auto-hébergés sont illimités dans toutes les éditions), et la vérifier ne nous contacte jamais. Ses capacités commerciales fonctionnent sur un seul serveur activé à la fois, qui renouvelle son activation auprès de licenses.olivares.ai comme décrit ci-dessus ; télécharger ce que vous avez payé nous contacte aussi. Il n'y a aucune télémétrie obligatoire."
+  },
+  "licenseRenewed": {
+    "subject": "Votre abonnement Olivares AI a été renouvelé",
+    "preheader": "Payé jusqu'à la prochaine période. Vous n'avez rien à faire.",
+    "heading": "Votre abonnement a été renouvelé",
+    "paidThrough": "Votre abonnement est désormais payé jusqu'au {{PAID_THROUGH}}.",
+    "nothingToDo": "Vous n'avez rien à faire. La licence installée sur votre serveur reste valide : aucun nouveau fichier de clé, aucune réinstallation et aucune nouvelle activation.",
+    "howItUpdates": "Votre serveur activé prend en compte de lui-même la nouvelle date de fin de période payée la prochaine fois qu'il renouvelle son activation auprès de licenses.olivares.ai."
+  },
+  "licenseV2": {
+    "intro": "Votre clé d’activation {{EDITION}} figure ci-dessous (affichée une seule fois). Activez-la depuis la console web ou en une seule commande de terminal ; le fichier olivares-license.key reste joint pour les serveurs Olivares AI 1.0.0.",
+    "keyHeading": "Votre clé d’activation",
+    "keyOnceNote": "Cette clé est affichée une seule fois ici. Conservez-la dans un gestionnaire de mots de passe ; vous pouvez la renouveler à tout moment dans votre portail client.",
+    "consoleHeading": "Option 1 — Activer depuis la console web (recommandé)",
+    "consoleNote": "Ouvrez Paramètres › Édition en tant qu’administrateur, collez votre clé d’activation et cliquez sur Activer et basculer. Votre serveur active la licence, bascule vers l’édition sous licence et conserve toutes vos données.",
+    "terminalHeading": "Option 2 — Activer depuis le terminal du serveur",
+    "terminalNote": "Exécutez la commande correspondante ci-dessous. Elle demande la clé sans affichage afin qu’elle n’apparaisse jamais dans l’historique ni dans les journaux sudo (paquets Linux/Server, Docker Compose depuis la racine du clone, Docker autonome ou binaire autonome) :",
+    "stdinNote": "Pour l’automatisation, passez - pour lire la clé depuis l’entrée standard (par exemple : sudo olivares activate -). Les serveurs 1.0.0 peuvent continuer à utiliser le fichier joint olivares-license.key avec les commandes plus bas."
+  },
+  "licenseRefunded": {
+    "subject": "Votre licence Olivares AI a pris fin suite à un remboursement",
+    "preheader": "Votre licence commerciale a pris fin avec votre remboursement. Les données de votre serveur restent intactes.",
+    "heading": "Votre licence a pris fin",
+    "ended": "Votre licence commerciale Olivares AI a pris fin suite à votre remboursement le {{REFUND_DATE}}. Les fonctionnalités commerciales s’arrêtent au prochain renouvellement et immédiatement pour les téléchargements de paquets.",
+    "dataIntact": "Toutes les données stockées sur votre serveur restent intactes et les fonctionnalités Community restent accessibles."
+  },
+  "v2ActivationAlert": {
+    "subject": "Alerte de sécurité : un serveur a activé votre licence Olivares AI",
+    "preheader": "Un serveur a activé votre clé de licence Olivares AI.",
+    "heading": "Serveur activé",
+    "details": "Votre licence {{EDITION}} a été activée sur le serveur {{HOSTNAME}} le {{ACTIVATED_AT}}.",
+    "cta": "Vérifier dans le portail",
+    "notYou": "Si vous n’avez pas autorisé ce serveur, ouvrez immédiatement votre portail client pour libérer le serveur et renouveler votre clé d’activation."
+  },
+  "v2TransferAlert": {
+    "subject": "Alerte de sécurité : votre licence Olivares AI a été transférée",
+    "preheader": "Votre licence Olivares AI a été transférée vers un autre serveur.",
+    "heading": "Licence transférée vers un nouveau serveur",
+    "details": "Votre licence {{EDITION}} a été transférée de {{OLD_HOSTNAME}} vers {{NEW_HOSTNAME}} le {{TRANSFERRED_AT}}. Le serveur précédent arrêtera les fonctionnalités commerciales lors de sa prochaine vérification.",
+    "cta": "Vérifier dans le portail",
+    "notYou": "Si vous n’avez pas autorisé ce transfert, ouvrez immédiatement votre portail client pour libérer le serveur et renouveler votre clé d’activation."
+  },
+  "invite": {
+    "subject": "Configurez votre compte Olivares AI",
+    "preheader": "Acceptez l'invitation et choisissez un mot de passe pour votre compte Olivares AI.",
+    "heading": "Configurez votre compte Olivares AI",
+    "intro": "Un administrateur vous a invité à configurer votre compte Olivares AI pour son organisation.",
+    "cta": "Configurer votre compte",
+    "expiry": "Cette invitation ne peut être utilisée qu'une seule fois et expire le {{EXPIRES_AT}}.",
+    "setPassword": "Vous choisirez votre propre mot de passe ; l'administrateur qui vous a invité ne le verra jamais.",
+    "ignore": "Si vous ne vous attendiez pas à recevoir ce message, n'utilisez pas le lien et contactez l'administrateur qui vous a invité. Le compte existe déjà ; si vous ignorez ce message, seul son mot de passe restera non défini.",
+    "textIntro": "Utilisez ce lien d'invitation pour configurer votre compte Olivares AI :"
+  },
+  "portalInvite": {
+    "subject": "Vous avez été invité à rejoindre une organisation sur Olivares AI",
+    "preheader": "Acceptez cette invitation pour rejoindre {{ORG_NAME}} dans le portail client Olivares AI.",
+    "heading": "Rejoindre {{ORG_NAME}}",
+    "intro": "{{INVITER}} vous a invité à rejoindre {{ORG_NAME}} dans le portail client Olivares AI en tant que {{ROLE}}.",
+    "cta": "Accepter l'invitation",
+    "expiry": "Cette invitation ne peut être utilisée qu'une seule fois et expire le {{EXPIRES_AT}}.",
+    "howYouSignIn": "La connexion se fait par un lien à usage unique envoyé à cette adresse, et l'invitation doit être acceptée depuis l'adresse à laquelle elle a été envoyée.",
+    "ignore": "Si vous n'attendiez pas ce message, n'utilisez pas le lien et adressez-vous à la personne qui vous a invité. L'ignorer ne laisse aucune trace et n'accorde rien à personne.",
+    "textIntro": "{{INVITER}} vous a invité à rejoindre {{ORG_NAME}} dans le portail client Olivares AI en tant que {{ROLE}}. Utilisez ce lien :"
+  },
+  "session": {
+    "approval": {
+      "subject": "Olivares AI : une session a besoin de vous",
+      "preheader": "Une session de votre console Olivares AI vous attend.",
+      "heading": "Une session a besoin de vous",
+      "line": "La session « {{SESSION_NAME}} » vous attend dans la console."
+    },
+    "finished": {
+      "subject": "Olivares AI : une session a terminé son tour",
+      "preheader": "Une session de votre console Olivares AI a terminé son tour.",
+      "heading": "Une session a terminé son tour",
+      "line": "La session « {{SESSION_NAME}} » a terminé son tour."
+    },
+    "failed": {
+      "subject": "Olivares AI : une session a échoué",
+      "preheader": "Une session de votre console Olivares AI a échoué.",
+      "heading": "Une session a échoué",
+      "line": "La session « {{SESSION_NAME}} » a échoué."
+    },
+    "cta": "Ouvrir la session",
+    "why": "Vous recevez cet e-mail parce que vous l'avez activé dans Paramètres › Notifications de votre console Olivares AI. La colonne E-mail et les heures calmes de cette page déterminent ce qui est envoyé."
+  }
+}

@@ -13,9 +13,12 @@ Standardmäßig lauscht der Server auf **Port 8443** und liefert ein Zertifikat
 Seite `/trust` des Servers vertraut. Sie können beides einzeln ändern: Ein
 neuer Port behält das Zertifikat, ein neues Zertifikat behält den Port.
 
-Beide Änderungen erfordern Systemadministration und, wenn Ihre Organisation es
-verlangt, die zusätzliche Prüfung für administrative Aktionen (Einstellungen ›
-Anmeldung). Jede Änderung wird im Audit-Protokoll festgehalten.
+Beide Änderungen erfordern Systemadministration und setzen voraus, dass
+**Einstellungen › Anmeldung › Zusätzliche Prüfung für administrative Aktionen**
+zuvor auf einen Authentifikator-Code oder einen Passkey gestellt ist; ohne diese
+Einstellung lehnt der Server die Änderung ab. Melden Sie sich vor den
+CLI-Befehlen unten mit `olivares login` an. Jede Änderung wird im
+Audit-Protokoll festgehalten.
 
 ## Den Port ändern
 
@@ -147,8 +150,8 @@ Argument des Befehls. `--directory` nennt die `https`-Adresse einer anderen
 ACME-Stelle; ohne sie verwendet der Server Let's Encrypt. Ohne `--token-file`
 bleibt das zuvor gespeicherte Token erhalten.
 
-- Das Speichern braucht Systemadministration und, wenn Ihre Organisation es
-  verlangt, die zusätzliche Prüfung für administrative Aktionen. Das Token geht
+- Das Speichern braucht Systemadministration und die zusätzliche Prüfung für
+  administrative Aktionen (Einstellungen › Anmeldung). Das Token geht
   in den versiegelten Geheimnisspeicher und wird nie ausgegeben, protokolliert
   oder auditiert.
 - Das Speichern bezieht sofort ein Zertifikat. Der Server liefert das neue erst

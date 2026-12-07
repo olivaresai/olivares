@@ -70,14 +70,14 @@ credential なしで `codex` を追加し、ローカル catalog inventory と�
 CLI では credential を shell history の外に保存し、名前で参照します。
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -125,7 +125,8 @@ remote control、MCP を既定で拒否します。
 }
 ```
 
-配布前に policy を validation し、同じ command で両方の artifact を生成します。
+配布前に policy を validation し、同じ command で両方の artifact を生成します
+（`olivares codex managed-config` には **Olivares AI Engineer** が必要で、Olivares AI Community では終了コード `9` を返します）。
 
 ```sh
 olivares codex managed-config \
@@ -199,7 +200,7 @@ enforcement evidence ではありません。
 ### 再現可能な offline 登録
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -226,7 +227,7 @@ SQLite では engine を停止して roster mutation を offline で実行しま
 2026 年 8 月 30 日にスクリーンショット用 host で行った再現可能な測定結果は次のとおりです。
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

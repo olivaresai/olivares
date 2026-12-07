@@ -28,7 +28,7 @@ def dnf_installs(runtime):
 
 class ContainerShellTests(unittest.TestCase):
     def test_runtime_tools_and_shell_startup(self):
-        for name in ("Dockerfile", "Dockerfile.release"):
+        for name in ("Dockerfile", "packaging/container/Dockerfile.release"):
             with self.subTest(dockerfile=name):
                 runtime = runtime_of(name)
                 install = " ".join(dnf_installs(runtime))
@@ -62,7 +62,7 @@ class ContainerShellTests(unittest.TestCase):
         # which also reaps as a subreaper when a runtime's own init (docker run --init) is PID 1.
         # The engine starts first only to check the processor (the userland needs x86-64-v2) and
         # replaces itself with catatonit, which stays PID 1.
-        for name in ("Dockerfile", "Dockerfile.release"):
+        for name in ("Dockerfile", "packaging/container/Dockerfile.release"):
             with self.subTest(dockerfile=name):
                 runtime = runtime_of(name)
                 install = " ".join(dnf_installs(runtime))
@@ -126,7 +126,7 @@ class ContainerShellTests(unittest.TestCase):
                 self.assertIn("git", olivares["overrides"][fmt].get("depends", []))
         arch = next(n for n in nfpms if n.get("id") == "olivares-nfpm-archlinux")
         self.assertIn("git", arch.get("depends", []))
-        for name in ("Dockerfile", "Dockerfile.release"):
+        for name in ("Dockerfile", "packaging/container/Dockerfile.release"):
             with self.subTest(dockerfile=name):
                 install = " ".join(dnf_installs(runtime_of(name)))
                 self.assertIn("git", install.split())
@@ -148,7 +148,7 @@ class ContainerShellTests(unittest.TestCase):
         # gh from GitHub's own repository (EPEL's is older than the floor), htop from EPEL, the RHEL
         # family's only source of it: each key checked by content, gpgcheck on, used for its one package.
         gh_key = "/etc/pki/rpm-gpg/githubcli-archive-keyring.asc"
-        for name in ("Dockerfile", "Dockerfile.release"):
+        for name in ("Dockerfile", "packaging/container/Dockerfile.release"):
             with self.subTest(dockerfile=name):
                 runtime = re.sub(r"\s*\\\n\s*", " ", runtime_of(name))
                 installs = dnf_installs(runtime_of(name))

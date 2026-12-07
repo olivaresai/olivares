@@ -64,7 +64,7 @@ called() {   # <label> <text the last case's API calls include>
   if grep -qF -- "$2" "$work/api/calls" 2>/dev/null; then pass=$((pass + 1)); echo "ok - $1"
   else fail=$((fail + 1)); echo "not ok - $1: no '$2' in: $(tr '\n' ' ' < "$work/api/calls" 2>/dev/null)"; fi
 }
-reset() { rm -f "$work/api"/*; runs "$done_run" > "$work/api/merge-gate-check.yml.json"; runs "$done_run" > "$work/api/main-suite.yml.json"; }
+reset() { rm -f "$work/api"/*; runs "$done_run" > "$work/api/merge-gate-check.yml.json"; }
 reset
 case_ 'nightly at 02:10 UTC, no battery: races' 0 no schedule "$night"
 line_ 'says it races' 'no battery running or waiting'
@@ -77,26 +77,16 @@ reset
 runs '{"id":8,"status":"pending","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
 case_ 'merge-gate-check pending behind race-full in the queue: yields' 1 yes schedule "$night"
 reset
-runs '{"id":9,"status":"queued","event":"pull_request","head_branch":"task/4969-train-integration-1113a"}' > "$work/api/main-suite.yml.json"
-case_ 'integration pull request battery queued: yields' 1 yes schedule "$night"
-reset
-runs '{"id":10,"status":"in_progress","event":"pull_request","head_branch":"task/5556-race-full-concurrency"}' > "$work/api/main-suite.yml.json"
-case_ 'an ordinary pull request main-suite run: races' 0 no schedule "$night"
-reset
-# 130 ordinary pull request runs in progress, then an integration battery: it is on the second page of in_progress runs.
-many='[range(130)] | map({id: (1000 + .), status: "in_progress", event: "pull_request", head_branch: "task/5556-race-full-concurrency"})'
-jq -n "{workflow_runs: ($many + [{id: 9999, status: \"in_progress\", event: \"pull_request\", head_branch: \"task/4969-train-integration-1113a\"}])}" > "$work/api/main-suite.yml.json"
-case_ 'integration battery beyond the first page of runs: yields' 1 yes schedule "$night"
-line_ 'names the battery on page 2' 'main-suite.yml run 9999 (in_progress)'
-called 'asked only for unfinished runs, and read page 2' 'get main-suite.yml status=in_progress page=2'
-jq -n "{workflow_runs: ($many)}" > "$work/api/main-suite.yml.json"
-case_ '130 ordinary pull request runs and no battery: races' 0 no schedule "$night"
+# 130 completed runs on page 1, then an in_progress battery on page 2 of in_progress runs:
+many='[range(130)] | map({id: (1000 + .), status: "completed", event: "push", head_branch: "main"})'
+jq -n "{workflow_runs: ($many)}" > "$work/api/merge-gate-check.yml.json"
+case_ '130 completed runs and no battery: races' 0 no schedule "$night"
 reset
 printf 500 > "$work/api/merge-gate-check.yml.code"
 case_ 'cannot read merge-gate-check (HTTP 500): yields, closed' 1 yes schedule "$night"
 reset
-printf 404 > "$work/api/merge-gate-check.yml.code"; printf 404 > "$work/api/main-suite.yml.code"; rm -f "$work/api"/*.json
-case_ 'neither workflow in this repository (public tree): races' 0 no schedule "$night"
+printf 404 > "$work/api/merge-gate-check.yml.code"; rm -f "$work/api"/*.json
+case_ 'workflow absent in this repository (public tree): races' 0 no schedule "$night"
 reset
 printf 403 > "$work/api/cancel.code"; runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
 case_ 'yield whose cancel is refused (HTTP 403): fails, never green' 1 yes schedule "$night"
@@ -113,9 +103,6 @@ SCOPE=job case_ 'race job of a dispatch, no battery: races (the commit is setup'
 runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
 SCOPE=job case_ 'race job while a battery that started after setup runs: yields' 1 yes schedule "$day"
 line_ 'names the battery run' 'merge-gate-check.yml run 7 (in_progress)'
-reset
-runs '{"id":9,"status":"queued","event":"pull_request","head_branch":"task/4969-train-integration-1113a"}' > "$work/api/main-suite.yml.json"
-SCOPE=job case_ 'race job while a batch battery waits: yields' 1 yes workflow_dispatch "$day" ""
 reset
 SCOPE=step case_ 'an unknown scope: refused, nothing cancelled' 1 no schedule "$night"
 # THE OWNER'S DISPATCH WITH yield=false (input `yield`, default true): race-full runs on purpose beside the batches,

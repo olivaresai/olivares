@@ -77,7 +77,7 @@ olivares status --server https://127.0.0.1:8443 \
 生成 CLI リファレンスは `olivares doctor` を次のように記述します: diagnose this host
 installation without printing secrets
 （[CLI](/reference/cli/#command-olivares-doctor)）。フラグは `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates` です。
-この表を追加のヘルプ文として扱わないでください。それが生成コマンドです。
+この表を追加のヘルプ文として扱わないでください。それが生成コマンドです。パッケージインストールでは、個人のユーザーディレクトリではなくシステムインストールを確認するため `sudo olivares doctor` を実行してください。
 
 ### `agentops-layout` check
 
@@ -270,7 +270,7 @@ olivares_eventbus_queue_depth / olivares_eventbus_queue_capacity > 0.9
 `--strict` を使ってください:
 
 ```bash
-olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
+sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
   --pubkey <BASE64-PINNED-OFF-BOX>
 ```
 

@@ -243,14 +243,14 @@ expect_says "F5f another template format stays unknown" "$R" "$GATE" "UNCLASSIFI
 
 # ------------------------------------------- F6 extension-less files: a CONTENT test
 R="$(mkrepo shebang)" || exit 2
-mkdir -p "$R/.githooks"
+mkdir -p "$R/scripts/githooks"
 {
 	printf '#!/bin/sh\n'
 	printf '# SPDX-FileCopyrightText: 2026 Olivares AI\n'
 	printf '# SPDX-License-Identifier: LicenseRef-Olivares-Commercial\n'
 	printf 'exit 0\n'
-} >"$R/.githooks/probe"
-expect_says "F6  an extension-less file WITH a shebang is source" "$R" "$GATE" "MISMATCH .githooks/probe"
+} >"$R/scripts/githooks/probe"
+expect_says "F6  an extension-less file WITH a shebang is source" "$R" "$GATE" "MISMATCH scripts/githooks/probe"
 printf 'v1.2.3\n' >"$R/RELEASE-VERSION"
 expect_silent "F6b an extension-less file WITHOUT a shebang is not" "$R" "$GATE" "RELEASE-VERSION"
 
@@ -348,18 +348,18 @@ expect_mutant no-floor \
 # M4 — the shebang sniff neutered, so extension-less programs go back to being invisible.
 # WITNESS: F6.
 R="$(mkrepo shebang)" || exit 2
-mkdir -p "$R/.githooks"
+mkdir -p "$R/scripts/githooks"
 {
 	printf '#!/bin/sh\n'
 	printf '# SPDX-FileCopyrightText: 2026 Olivares AI\n'
 	printf '# SPDX-License-Identifier: LicenseRef-Olivares-Commercial\n'
 	printf 'exit 0\n'
-} >"$R/.githooks/probe"
+} >"$R/scripts/githooks/probe"
 expect_mutant no-shebang \
 	"      if [ \"\$(head -n 1 \"\$1\" 2>/dev/null | cut -c1-2)\" = '#!' ]; then" \
 	"      if false; then" \
 	"M4  mutant (shebang sniff removed) stops checking the extension-less hook [witness F6]" \
-	"$R" silent "MISMATCH .githooks/probe"
+	"$R" silent "MISMATCH scripts/githooks/probe"
 
 # M5 — the ORDER: the licence verdict decided before the could-not-look verdict, which is
 # what the gate did until 2026-08-14. WITNESS: F9 — an empty tree starts answering with a
@@ -565,13 +565,13 @@ expect_rc "F15f a data file's header line is read too" "$R" "$GATE" 1 'HOLDER   
 printf '%s\n// SPDX-License-Identifier: AGPL-3.0-only\nconst s = "// SPDX-FileCopyrightText: 2026 Olivares.AI";\n' \
 	"$HOLDER_LINE" >"$R/web/fixture.ts"
 expect_rc "F15g a string in code that contains the tag is not a header" "$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/fixture.ts
-mkdir -p "$R/ci" "$R/deploy"
+mkdir -p "$R/.github/ci" "$R/deploy"
 printf '# SPDX-FileCopyrightText: Example Authors\n# SPDX-FileCopyrightText: 2026 Olivares AI\n# SPDX-License-Identifier: AGPL-3.0-only\nexit 0\n' \
 	>"$R/deploy/derived.sh"
 expect_rc "F15h an undeclared third-party holder fails" "$R" "$GATE" 1 'HOLDER   deploy/derived.sh  (found "Example Authors"' \
 	--files deploy/derived.sh
-printf 'deploy/derived.sh\tExample Authors\t-\texample/upstream v1.0 profiles/derived (Apache-2.0)\n' >"$R/ci/spdx-holders.tsv"
-expect_rc "F15i a third-party file declared in ci/spdx-holders.tsv passes" "$R" "$GATE" 0 "SPDX check OK: 1 source files" \
+printf 'deploy/derived.sh\tExample Authors\t-\texample/upstream v1.0 profiles/derived (Apache-2.0)\n' >"$R/.github/ci/spdx-holders.tsv"
+expect_rc "F15i a third-party file declared in .github/ci/spdx-holders.tsv passes" "$R" "$GATE" 0 "SPDX check OK: 1 source files" \
 	--files deploy/derived.sh
 cp "$R/deploy/derived.sh" "$R/deploy/other.sh"
 expect_rc "F15j the declaration excuses its own path, not the holder" "$R" "$GATE" 1 'HOLDER   deploy/other.sh  (found "Example Authors"' \
@@ -581,7 +581,7 @@ rm -f "$R/PUBLIC-EXPORT.md"
 printf -- '-- SPDX-FileCopyrightText: 2026 Olivares.AI\n-- SPDX-License-Identifier: AGPL-3.0-only\nCREATE TABLE t (id INTEGER);\n' \
 	>"$R/web/0001_init.sql"
 printf 'web/0001_init.sql\tOlivares.AI\t%s\tan applied migration: append-only\n' \
-	"$(sha256sum <"$R/web/0001_init.sql" | cut -c1-64)" >>"$R/ci/spdx-holders.tsv"
+	"$(sha256sum <"$R/web/0001_init.sql" | cut -c1-64)" >>"$R/.github/ci/spdx-holders.tsv"
 expect_rc "F15k a frozen file passes for its exact bytes" "$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/0001_init.sql
 printf -- '-- an edit\n' >>"$R/web/0001_init.sql"
 expect_rc "F15l an edit to a frozen file makes its holder an offender" "$R" "$GATE" 1 "its frozen bytes changed" --files web/0001_init.sql
@@ -589,27 +589,27 @@ printf 'curated-export marker fixture\n' >"$R/PUBLIC-EXPORT.md"
 expect_rc "F15l2 in the stamped export (whose comment scrub rewrites some frozen files) the row holds for path and holder" \
 	"$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/0001_init.sql
 rm -f "$R/PUBLIC-EXPORT.md"
-printf 'web/labs.ts\tOlivares Labs\t-\ta row of the development tree\n' >"$R/ci/spdx-holders-hub.tsv"
-expect_rc "F15m ci/spdx-holders-hub.tsv is read too" "$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/labs.ts
-printf 'web/ours.ts\tExample Authors\t-\tx\nweb/ours.ts\tExample Authors\t-\tx\n' >"$R/ci/spdx-holders-hub.tsv"
+printf 'web/labs.ts\tOlivares Labs\t-\ta row of the development tree\n' >"$R/.github/ci/spdx-holders-hub.tsv"
+expect_rc "F15m .github/ci/spdx-holders-hub.tsv is read too" "$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/labs.ts
+printf 'web/ours.ts\tExample Authors\t-\tx\nweb/ours.ts\tExample Authors\t-\tx\n' >"$R/.github/ci/spdx-holders-hub.tsv"
 expect_rc "F15n a row named twice is a refusal to rule" "$R" "$GATE" 2 "an exception is named twice" --files web/ours.ts
-printf 'web/ours.ts\tExample Authors\n' >"$R/ci/spdx-holders-hub.tsv"
+printf 'web/ours.ts\tExample Authors\n' >"$R/.github/ci/spdx-holders-hub.tsv"
 expect_rc "F15o a malformed row is a refusal to rule" "$R" "$GATE" 2 "expected path<TAB>holder<TAB>sha256|-<TAB>origin" --files web/ours.ts
-printf 'web/ours.ts\tOlivares AI\t-\tours\n' >"$R/ci/spdx-holders-hub.tsv"
+printf 'web/ours.ts\tOlivares AI\t-\tours\n' >"$R/.github/ci/spdx-holders-hub.tsv"
 expect_rc "F15p the holder itself is not an exception" "$R" "$GATE" 2 "Olivares AI is the holder, not an exception" --files web/ours.ts
 
 # F16 the ratchet: a row that excuses nothing is STALE (whole-tree runs: the floor makes them exit 2, the lines are the
 # verdict).
 R="$(mkrepo holder-ratchet)" || exit 2
 rm -f "$R/PUBLIC-EXPORT.md"   # a development tree: the ratchet is whole there
-mkdir -p "$R/ci"
+mkdir -p "$R/.github/ci"
 hdr_file "$R/web/vendored.ts" AGPL-3.0-only
 printf 'web/vendored.ts\tExample Authors\t-\texample/upstream v1.0\nweb/gone.ts\tExample Authors\t-\texample/upstream v1.0\n' \
-	>"$R/ci/spdx-holders.tsv"
+	>"$R/.github/ci/spdx-holders.tsv"
 expect_says "F16a a row whose file no longer names that holder is STALE" "$R" "$GATE" \
-	'STALE    web/vendored.ts  (holder exception "Example Authors" in ci/spdx-holders.tsv excuses nothing: the file no longer names that holder'
+	'STALE    web/vendored.ts  (holder exception "Example Authors" in .github/ci/spdx-holders.tsv excuses nothing: the file no longer names that holder'
 expect_says "F16b a row whose file is gone is STALE" "$R" "$GATE" \
-	'STALE    web/gone.ts  (holder exception "Example Authors" in ci/spdx-holders.tsv excuses nothing: the gate does not walk this path'
+	'STALE    web/gone.ts  (holder exception "Example Authors" in .github/ci/spdx-holders.tsv excuses nothing: the gate does not walk this path'
 expect_rc "F16c a --files run does not judge the ratchet" "$R" "$GATE" 0 "SPDX check OK: 1 source files" --files web/vendored.ts
 printf 'curated-export marker fixture\n' >"$R/PUBLIC-EXPORT.md"
 expect_silent "F16d in the stamped export a path it does not ship is absent by design" "$R" "$GATE" "STALE    web/gone.ts"
@@ -618,7 +618,7 @@ expect_says "F16e and a row whose file ships but no longer names the holder is s
 # M10..M14 — the holder rule's mutants, each with its witness.
 R="$(mkrepo holder-mutants)" || exit 2
 rm -f "$R/PUBLIC-EXPORT.md"   # a development tree, where frozen bytes are compared
-mkdir -p "$R/ci"
+mkdir -p "$R/.github/ci"
 hdr_file "$R/web/dotted.ts" AGPL-3.0-only
 sed -i 's/Olivares AI/Olivares.AI/' "$R/web/dotted.ts"
 printf '// SPDX-License-Identifier: AGPL-3.0-only\nexport const x = 1;\n' >"$R/web/none.ts"
@@ -626,7 +626,7 @@ printf '%s\n// SPDX-License-Identifier: AGPL-3.0-only\nconst s = "// SPDX-FileCo
 	"$HOLDER_LINE" >"$R/web/fixture.ts"
 printf -- '-- SPDX-FileCopyrightText: 2026 Olivares.AI\n-- SPDX-License-Identifier: AGPL-3.0-only\nSELECT 1;\n' >"$R/web/0001_init.sql"
 printf 'web/0001_init.sql\tOlivares.AI\t%s\tan applied migration\nweb/ok.ts\tExample Authors\t-\tx\n' \
-	"$(sha256sum <"$R/web/0001_init.sql" | cut -c1-64)" >"$R/ci/spdx-holders.tsv"
+	"$(sha256sum <"$R/web/0001_init.sql" | cut -c1-64)" >"$R/.github/ci/spdx-holders.tsv"
 printf -- '-- an edit\n' >>"$R/web/0001_init.sql"
 expect_says "F17 (the witnesses' control) the gate names all four" "$R" "$GATE" 'HOLDER   web/dotted.ts'
 expect_says "F17b" "$R" "$GATE" 'HOLDER   web/none.ts  (no SPDX-FileCopyrightText'

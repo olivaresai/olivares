@@ -125,9 +125,9 @@ class RemediationConditionTest(unittest.TestCase):
                 (Path(tmp) / name).write_text(json.dumps({"version": "2.1.0", "runs": runs}))
             out = Path(tmp) / "github_output"
             out.touch()
-            script = step["run"].replace("${{ steps.grype.outputs.sarif }}", "grype.sarif")
-            subprocess.run(["bash", "-c", script], cwd=tmp, check=True, capture_output=True,
-                           env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out)})
+            self.assertEqual(step["env"].get("GRYPE_SARIF"), "${{ steps.grype.outputs.sarif }}")
+            subprocess.run(["bash", "-c", step["run"]], cwd=tmp, check=True, capture_output=True,
+                           env={"PATH": os.environ["PATH"], "GITHUB_OUTPUT": str(out), "GRYPE_SARIF": "grype.sarif"})
             return out.read_text()
 
     def test_scanner_verdict_counts_only_high_and_critical(self) -> None:

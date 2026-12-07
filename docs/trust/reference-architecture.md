@@ -14,9 +14,13 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 ## 1. Components and trust zones
 
-One product, two planes, three trust zones: **all inside the customer perimeter; there are
-no mandatory outbound calls at boot and no telemetry-to-vendor channel** (license validation
-is offline Ed25519). Licensing and updates DO reach the vendor by design: `olivares
+One product, two planes, three trust zones: **all inside the customer perimeter; there is
+no telemetry-to-vendor channel, and Olivares AI Community makes no outbound calls at boot and
+needs no license**. An offline Olivares AI Enterprise contract license is verified locally with
+Ed25519 and makes no call to the license service; an Olivares AI Engineer or Olivares AI Business
+license bought online verifies its Ed25519 signature locally, activates online with
+`licenses.olivares.ai`, and renews a 72-hour lease every 12 hours. Updates and commercial
+downloads also reach the vendor by design: `olivares
 upgrade`, which fetches from the public repository's GitHub releases (or
 `licenses.olivares.ai` with `--enterprise`) unless `--endpoint` points it at your own
 mirror or `--bundle` installs from a carried bundle.

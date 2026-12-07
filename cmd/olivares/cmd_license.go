@@ -1042,7 +1042,7 @@ func licenseSignCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&licensee, "licensee", "", "the organization the exception is granted to")
 	cmd.Flags().StringVar(&plan, "plan", "commercial", "plan label")
-	cmd.Flags().StringVar(&supportTier, "support-tier", "", "attested support relationship label for display only, e.g. business|enterprise (empty = none; never gates; see SUPPORT.md)")
+	cmd.Flags().StringVar(&supportTier, "support-tier", "", "attested support relationship label for display only, e.g. business|enterprise (empty = none; never gates; see .github/SUPPORT.md)")
 	cmd.Flags().StringVar(&holder, "holder", "", "opaque holder id")
 	cmd.Flags().StringVar(&expires, "expires", "", "expiry (RFC3339). Empty signs a blob with NO expiry, which the wire format still accepts but commercial entitlements are term-only, so every real license gets a date")
 	cmd.Flags().StringVar(&keyB64, "key", "", "base64 Ed25519 private key (default: dev key)")

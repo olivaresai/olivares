@@ -7,12 +7,17 @@ on:
     types: [opened, synchronize, reopened, edited, ready_for_review]
 permissions:
   contents: read
+
+concurrency:
+  group: cla-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cla:
     # Outside contributors sign the CLA in the public repository.
     # Bot accounts (Dependabot) cannot sign a CLA; GitHub sets this type, a person cannot.
     if: github.repository == 'olivaresai/olivares' && github.event.pull_request.user.type != 'Bot'
-    runs-on: ${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 5
     steps:
       # The workflow itself also comes from the trusted base via pull_request_target.

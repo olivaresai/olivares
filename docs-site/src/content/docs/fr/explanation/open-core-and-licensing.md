@@ -80,8 +80,7 @@ Choisissez la facturation mensuelle ou annuelle sur [Tarifs](https://olivares.ai
 ### Et si j'ai besoin de plusieurs instances actives à la fois ?
 
 Contactez **enterprise@olivares.ai** pour un périmètre Olivares AI Enterprise. Une licence
-Olivares AI Engineer ou Olivares AI Business est active sur une instance à la fois ; vous la libérez sur une instance
-et l'activez sur une autre aussi souvent que nécessaire. Olivares AI Enterprise couvre
+Olivares AI Engineer ou Olivares AI Business est active sur un serveur à la fois ; vous pouvez libérer un serveur dans le portail client pour transférer la licence vers un autre serveur après l'expiration du bail actuel de 72 heures de l'ancien serveur (voir les [Conditions d'achat](https://olivares.ai/legal/terms-of-purchase)). Olivares AI Enterprise couvre
 plusieurs instances actives à la fois.
 
 
@@ -113,8 +112,7 @@ C'est important et délibéré : dans le binaire ouvert (AGPL), la validation de
 désactive, ne dégrade et ne bloque jamais** aucune requête, aucun module ni le démarrage sur la base d'un contrôle
 de licence, et il fonctionne **hors ligne** (une signature Ed25519, aucun serveur de licences), ce qui explique que le
 produit ouvert fonctionne en air-gap. Le seul endroit où la licence est *consommée* plutôt qu'affichée est la build sous licence,
-et uniquement pour habiliter les capacités couvertes par l'accord commercial, évaluées module par module : une décision locale
-dans la build sous licence, jamais un contrôle dans le binaire ouvert. Elle ne plafonne jamais les utilisateurs : les comptes
+pour habiliter les capacités couvertes par la licence commerciale : une licence Olivares AI Engineer ou Olivares AI Business achetée en ligne vérifie localement sa signature Ed25519, active le serveur en ligne auprès de `licenses.olivares.ai` (approuvé une fois dans le portail client) et renouvelle un bail de 72 heures toutes les 12 heures, tandis qu'une licence contractuelle hors ligne Olivares AI Enterprise n'effectue aucun appel au service de licences. Aucune des deux n'est jamais un contrôle dans le binaire ouvert. Elle ne plafonne jamais les utilisateurs : les comptes
 sont illimités dans toutes les éditions. La build ouverte n'est donc pas plafonnée par la licence ; ce qui diffère dans l'édition
 sous licence, ce sont les capacités qu'elle exécute en plus de Community, pas une clé de licence qui désactiverait des fonctions de Community
 dans le même binaire.

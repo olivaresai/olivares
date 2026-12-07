@@ -49,6 +49,29 @@ SIEM/webhook и внешний поставщик эмбеддингов, есл
 | **Лицензия** | В открытом (AGPL) бинарнике лицензия проверяется **офлайн** (Ed25519) и служит только для аттестации: она никогда не блокирует и не ухудшает открытый продукт, и это не изменится. Olivares AI Business включает Regulated Operations, AI Runtime Security, Compliance Packs и Identity & Scale в одну подписку. Клиенты могут включать или отключать каждое семейство. Olivares AI Engineer и Olivares AI Business используют один лицензированный исполняемый файл. Остальной коммерческий код закрыт. |
 | **Телеметрия-домой** | отключена. Движок не делает обязательных исходящих вызовов при загрузке. |
 
+## Репозиторий пакетов (рекомендуется)
+
+На Linux-сервере установите Olivares AI из подписанного репозитория пакетов
+(`https://packages.olivares.ai`, отпечаток OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`). Для Alpine, прямой загрузки пакетов и правил
+брандмауэра см. [Установка из пакета](/ru/how-to/install-from-packages/).
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
 ## Вариант 1 — единый бинарный файл
 
 Соберите один статический артефакт (хранилище SQLite на чистом Go, поэтому

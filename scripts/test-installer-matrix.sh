@@ -114,19 +114,31 @@ cat >"$fakebin/cosign" <<'FAKECOSIGN'
 #!/bin/sh
 set -eu
 certificate=""
-identity=""
+exact_identity=""
+regexp_identity=""
 issuer=""
 while [ "$#" -gt 0 ]; do
 	case "$1" in
 		--certificate) certificate="$2"; shift 2 ;;
-		--certificate-identity-regexp) identity="$2"; shift 2 ;;
+		--certificate-identity) exact_identity="$2"; shift 2 ;;
+		--certificate-identity-regexp) regexp_identity="$2"; shift 2 ;;
 		--certificate-oidc-issuer) issuer="$2"; shift 2 ;;
 		*) shift ;;
 	esac
 done
-[ -r "$certificate" ] && [ -n "$identity" ] && [ "$issuer" = 'https://token.actions.githubusercontent.com' ]
-if ! grep -Eq -- "$identity" "$certificate"; then
-	printf '%s\n' 'cosign fixture: certificate identity does not match' >&2
+[ -r "$certificate" ] && [ "$issuer" = 'https://token.actions.githubusercontent.com' ]
+if [ -n "$exact_identity" ]; then
+	if [ "$(cat "$certificate")" != "$exact_identity" ]; then
+		printf '%s\n' 'cosign fixture: certificate identity does not match' >&2
+		exit 1
+	fi
+elif [ -n "$regexp_identity" ]; then
+	if ! grep -Eq -- "$regexp_identity" "$certificate"; then
+		printf '%s\n' 'cosign fixture: certificate identity does not match' >&2
+		exit 1
+	fi
+else
+	printf '%s\n' 'cosign fixture: missing certificate identity constraint' >&2
 	exit 1
 fi
 FAKECOSIGN
@@ -187,6 +199,11 @@ printf '%s\n' 'https://github.com/example/fork/.github/workflows/release.yml@ref
 	>"$fixture/checksums.txt.pem"
 expect_rc 1 "mutant ii: production installer rejects another cosign identity" run_installer \
 	--bindir "$scratch/bin-identity-mutant"
+grep -Fq 'certificate identity does not match' "$scratch/err"
+printf '%s\n' 'https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.7.0' \
+	>"$fixture/checksums.txt.pem"
+expect_rc 1 "mutant ii-b: production installer rejects a valid signature from another release tag" run_installer \
+	--bindir "$scratch/bin-identity-other-tag"
 grep -Fq 'certificate identity does not match' "$scratch/err"
 
 # iii. Sign the checksum row for a readable archive that lacks top-level olivares.

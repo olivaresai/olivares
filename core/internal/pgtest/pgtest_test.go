@@ -241,8 +241,7 @@ func TestAppRole(t *testing.T) {
 
 // TestParseDSNNeverLeaksThePassword is the password-leak regression. url.Parse fails
 // with a *url.Error whose Error() embeds the RAW connection string, password and
-// all — and these errors are printed by tb.Fatalf, teed into a CI log and posted
-// verbatim as a PR comment by .github/actions/pr-failure-report.
+// all — and these errors are printed by tb.Fatalf and captured verbatim in CI logs.
 func TestParseDSNNeverLeaksThePassword(t *testing.T) {
 	const secret = "sup3rs3cr3t"
 	// A bare % is an invalid URL escape, which is what makes url.Parse fail.

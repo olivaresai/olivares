@@ -36,7 +36,7 @@ for variant in release; do
 	# Qualification images are never published: the project NOTICE stands in for the
 	# third-party notice that only the GoReleaser license hook generates.
 	bash scripts/assemble-runtime-context.sh "$dir" NOTICE
-	cp "Dockerfile.$variant" "$dir/Dockerfile"
+	cp "packaging/container/Dockerfile.$variant" "$dir/Dockerfile"
 	from="$source_image"
 	binary=olivares
 	args=()

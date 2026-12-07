@@ -27,6 +27,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: patch-velocity
+  cancel-in-progress: false
+
 env:
   GOVULNCHECK_VERSION: "v1.3.0"
   IMAGE_REF: ghcr.io/olivaresai/olivares:latest
@@ -184,13 +188,15 @@ jobs:
       # 41646803899 reported four Medium findings as HIGH by counting warnings too).
       - name: image scanner findings at or above HIGH
         id: scanners
+        env:
+          GRYPE_SARIF: ${{ steps.grype.outputs.sarif }}
         run: |
           set -uo pipefail
           count_sarif() { # count_sarif <file> -> results whose level is error (High/Critical)
             [ -f "$1" ] || { echo "MISSING"; return; }
             jq '[.runs[]?.results[]? | select(.level == "error")] | length' "$1" 2>/dev/null | grep -E '^[0-9]+$' || echo "UNREADABLE"
           }
-          g="$(count_sarif "${{ steps.grype.outputs.sarif }}")"
+          g="$(count_sarif "$GRYPE_SARIF")"
           t="$(count_sarif trivy.sarif)"
           echo "grype=$g trivy=$t"
           # THREE answers, not two: a scan that could not be READ is not a scan
@@ -223,7 +229,7 @@ jobs:
       - name: refresh SBOM + OpenVEX
         run: |
           set -euo pipefail
-          syft olivares:rescan -o spdx-json=refreshed.image.spdx.json -o cyclonedx-json@1.6=refreshed.image.cdx.json
+          syft -c .github/linters/syft.yaml olivares:rescan -o spdx-json=refreshed.image.spdx.json -o cyclonedx-json@1.6=refreshed.image.cdx.json
           # `|| true` on both: this job REFRESHES artifacts for a human to use, and
           # a CISA-conformance complaint about the refreshed SBOM must not stop the
           # VEX from being produced. The conformance verdict is not lost — it is in
@@ -260,18 +266,26 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          GOVULN_FOUND: ${{ steps.govuln.outputs.found }}
+          SCANNERS_FOUND: ${{ steps.scanners.outputs.found }}
+          SCANNERS_DETAIL: ${{ steps.scanners.outputs.detail }}
+          BASE_OUTCOME: ${{ steps.base.outcome }}
+          BASE_DRIFT: ${{ steps.base.outputs.drift }}
+          BASE_PINNED: ${{ steps.base.outputs.pinned }}
+          BASE_CURRENT: ${{ steps.base.outputs.current }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
           title="patch-velocity: remediation needed ($(date -u +%Y-%m-%d))"
           body=$(cat <<EOF
           Automated patch-velocity scan found work (SECURITY.md remediation targets apply):
 
-          - govulncheck reachable vulns: \`${{ steps.govuln.outputs.found }}\`
-          - image scanners (grype + trivy), fixable at/above HIGH: \`${{ steps.scanners.outputs.found }}\` — ${{ steps.scanners.outputs.detail }}
-          - agent runtime base check: \`${{ steps.base.outcome }}\`, drift: \`${{ steps.base.outputs.drift }}\` (pinned \`${{ steps.base.outputs.pinned }}\` vs current \`${{ steps.base.outputs.current }}\`)
+          - govulncheck reachable vulns: \`${GOVULN_FOUND}\`
+          - image scanners (grype + trivy), fixable at/above HIGH: \`${SCANNERS_FOUND}\` — ${SCANNERS_DETAIL}
+          - agent runtime base check: \`${BASE_OUTCOME}\`, drift: \`${BASE_DRIFT}\` (pinned \`${BASE_PINNED}\` vs current \`${BASE_CURRENT}\`)
 
           Next step (human): cut a patch tag \`vX.Y.Z\` to rebuild + re-sign + republish via release.yml. Refreshed SBOM/VEX are attached to this workflow run.
-          See the run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          See the run: ${RUN_URL}
           EOF
           )
           # python3 and the REST API, not the gh CLI: the self-hosted runner class has no gh.

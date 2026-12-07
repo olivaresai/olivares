@@ -72,6 +72,12 @@
         "description": "Opaque session (olvs_) or API (olvk_) token.",
         "scheme": "bearer",
         "type": "http"
+      },
+      "browserSession": {
+        "description": "HttpOnly browser session. Mutations require the per-session X-CSRF-Token header.",
+        "in": "cookie",
+        "name": "__Host-olivares-session",
+        "type": "apiKey"
       }
     }
   },

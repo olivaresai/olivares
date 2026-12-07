@@ -44,7 +44,7 @@ case "$MODE" in
 esac
 
 FLAG="-module-catalog=$MODE"
-SOURCE="design/PRICING-CANON.md"
+SOURCE="commercial/canon/PRICING-CANON.md"
 case "$MODE" in
   pack-*)
     [ -z "$OVERLAY" ] || { echo "module-catalog: pack modes do not accept --overlay" >&2; exit 2; }

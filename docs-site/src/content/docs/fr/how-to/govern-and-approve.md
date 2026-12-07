@@ -185,13 +185,17 @@ Vous ne pouvez pas faire un changement non gouverné que le ledger oublie silenc
 ### Obtenir l'enregistrement d'emblée
 
 Pour une copie externe et immuable — la chose qu'un auditeur d'entreprise demande et que
-la télémétrie native ne fournit pas — le ledger est exposé comme un **export pull
-authentifié** :
+la télémétrie native ne fournit pas — Olivares AI Business expose le ledger comme un
+**export pull authentifié** (Olivares AI Community renvoie HTTP 501
+`audit_export_unavailable`). Sous Olivares AI Community, vérifiez localement votre propre
+registre signé avec `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`.
+Sous Olivares AI Business, passez `--cacert` avec le certificat TLS propre du serveur et
+vérifiez que le répertoire de sortie existe :
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

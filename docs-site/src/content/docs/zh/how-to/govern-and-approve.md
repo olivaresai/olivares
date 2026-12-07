@@ -159,12 +159,16 @@ permitted-vs-observed 差异，模块 IX 产出发现项。**审批引擎是真�
 ### 开箱即用地获取记录
 
 为了获得一份外部的、不可变的副本——企业审计师会索取而原生遥测无法提供的东西——
-账本以**经认证的拉取导出**形式暴露：
+账本在 Olivares AI Business 中以**经认证的拉取导出**形式暴露（Olivares AI Community 返回 HTTP 501
+`audit_export_unavailable`）。在 Olivares AI Community 中，可使用
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`
+在本地验证自己的签名账本。在 Olivares AI Business 中，使用服务器自带 TLS 证书时请传入
+`--cacert`，并确保输出目录已存在：
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

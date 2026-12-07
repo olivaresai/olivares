@@ -32,13 +32,13 @@ func TestTutorialDocsEnableOptionalModulesBeforeUse(t *testing.T) {
 		} {
 			path := filepath.Join(root, "docs-site", "src", "content", "docs", locale, page)
 			data, err := os.ReadFile(path)
-			_, debtErr := os.Stat(filepath.Join(root, "ci", "edition-export-debt.txt"))
+			_, debtErr := os.Stat(filepath.Join(root, ".github", "ci", "edition-export-debt.txt"))
 			if errors.Is(err, os.ErrNotExist) && errors.Is(debtErr, os.ErrNotExist) {
 				// The Community export withholds a paid guide, so it holds no case for it: the
 				// development tree, which ships every guide, runs that case (main-suite's ./core
 				// module job). What the export does hold is the guide's placement, which must be paid;
 				// it carries only the documentation rows, under their own name.
-				placement, readErr := os.ReadFile(filepath.Join(root, "ci", "edition-docs-paths.tsv"))
+				placement, readErr := os.ReadFile(filepath.Join(root, ".github", "ci", "edition-docs-paths.tsv"))
 				if readErr != nil {
 					t.Fatal(readErr)
 				}

@@ -148,7 +148,7 @@ Avec SQLite, arrêtez le moteur avant de modifier le roster depuis la CLI, car i
 la console pour les modifications à chaud de SQLite.
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -175,11 +175,11 @@ et est enregistrée dans le ledger d'audit.
 ### Valider et ouvrir le connecteur
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

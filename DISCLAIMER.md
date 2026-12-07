@@ -1,9 +1,9 @@
 # Disclaimer of Warranty and Limitation of Liability
 
-**Olivares AI Community editions of Olivares AI: the free software published in this repository under
-`AGPL-3.0-only` and `Apache-2.0`.**
+**Olivares AI Community and Olivares AI Server: the free software published under `AGPL-3.0-only`,
+together with the `Apache-2.0` SDK, connectors and clients in `olivaresai/olivares`.**
 
-*Last updated: 2026-08-04.*
+*Last updated: 2026-12-06.*
 
 ---
 
@@ -41,8 +41,8 @@ Three regimes exist in this project and they are not interchangeable:
 | Regime | Identified by | Governed by |
 |---|---|---|
 | Free software, strong copyleft | SPDX `AGPL-3.0-only` | [`LICENSE`](LICENSE) / [`LICENSES/AGPL-3.0-only.txt`](LICENSES/AGPL-3.0-only.txt), plus this document |
-| Free software, permissive | SPDX `Apache-2.0` | [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt), plus this document |
-| Commercial (not free software) | SPDX `LicenseRef-Olivares-Commercial` | The commercial agreement executed at purchase, **not** this document |
+| Free software, permissive | SPDX `Apache-2.0` | [`LICENSES/Apache-2.0.txt`](https://github.com/olivaresai/olivares/blob/main/LICENSES/Apache-2.0.txt), plus this document |
+| Commercial (not free software) | SPDX `LicenseRef-Olivares-Commercial` | The published Terms of Purchase on [olivares.ai](https://olivares.ai/legal/terms-of-purchase) (or an executed Olivares AI Enterprise contract), **not** this document |
 
 **This document applies only to the first two.** It says nothing about commercial subscriptions,
 and it neither creates nor removes any term of a commercial agreement. Equally, no commercial
@@ -85,7 +85,7 @@ them at the lines cited.
   lines 598–608: no copyright holder or other party who modifies or conveys the Program is
   liable to you for damages, including any general, special, incidental or consequential
   damages arising out of the use or inability to use the Program, and section 16 names, at
-  lines 603–605, **"LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU
+  lines 604–606, **"LOSS OF DATA OR DATA BEING RENDERED INACCURATE OR LOSSES SUSTAINED BY YOU
   OR THIRD PARTIES OR A FAILURE OF THE PROGRAM TO OPERATE WITH ANY OTHER PROGRAMS"**, even if
   advised of the possibility of such damages.
 - **Apache-2.0, section 8 ("Limitation of Liability")**: `LICENSES/Apache-2.0.txt`, lines
@@ -112,7 +112,7 @@ warranty, support, indemnity or additional liability within the meaning of Apach
 
 This supplemental term applies **only to the material of which Francisco Olivares is the
 copyright holder, or for which he has been authorized by the copyright holder** (for example,
-through the Contributor License Agreement, [`CLA.md`](CLA.md)). It does **not** purport to
+through the Contributor License Agreement, [`CLA.md`](https://github.com/olivaresai/olivares/blob/main/.github/CLA.md)). It does **not** purport to
 supplement the license of any third-party material: that material carries its own license and
 its own disclaimers, and nothing here reaches it.
 
@@ -349,7 +349,7 @@ decompilation, error correction and security research.
 ## 16. Trademarks
 
 **"Olivares AI"** is a registered European Union trademark of Francisco Olivares (EUTM
-019380363, word mark, classes 9 and 42, registered 2026-09-25). **"Olivares.AI"** and the project logos are used as unregistered
+019380363, word mark, classes 9 and 42, registered 2026-09-25). The project logos of **Olivares AI** are used as unregistered
 signs of the same origin; no application is asserted for them here.
 
 The software licenses govern the code, not the marks, with one precision this document states

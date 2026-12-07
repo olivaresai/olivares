@@ -164,9 +164,13 @@ while IFS= read -r dir; do
 	missing=""
 	n="${first}"
 	while [ "${n}" -le "${last}" ]; do
-		if ! printf '%s\n' "${nums}" | command grep -qx "${n}"; then
-			missing="${missing} $(printf '%03d' "${n}")"
-		fi
+		# Avoid `printf | grep -q` under `set -o pipefail`: when `grep -q` matches mid-stream
+		# and closes the pipe early, `printf` can exit 141 (SIGPIPE) under load and falsely
+		# report a missing version.
+		case $'\n'"${nums}"$'\n' in
+			*$'\n'"${n}"$'\n'*) ;;
+			*) missing="${missing} $(printf '%03d' "${n}")" ;;
+		esac
 		n=$((n + 1))
 	done
 	if [ -n "${missing}" ]; then

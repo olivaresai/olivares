@@ -131,7 +131,7 @@ Olivares AI 启动时，如果 `OLIVARES_HOOK_PEP_CONFIG` 指定了一个文件�
 使用 PostgreSQL 时，该操作可以与 engine 并行运行。SQLite 的在线变更请使用控制台。
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -157,11 +157,11 @@ created source "claude-code-prod" (kind "claude", tenant "11111111-1111-4111-811
 ### 验证并打开连接器
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

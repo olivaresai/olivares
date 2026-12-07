@@ -79,8 +79,7 @@ Elige facturación mensual o anual en [Precios](https://olivares.ai/pricing).
 ### ¿Y si necesito más de una instancia activa a la vez?
 
 Contacta con **enterprise@olivares.ai** para un alcance Olivares AI Enterprise. Una licencia
-Olivares AI Engineer o Olivares AI Business está activa en una instancia a la vez; la liberas en una instancia y la
-activas en otra tantas veces como necesites. Olivares AI Enterprise cubre varias instancias
+Olivares AI Engineer o Olivares AI Business está activa en un servidor a la vez; puedes liberar un servidor en el portal de clientes para trasladar la licencia a otro servidor cuando expire el arrendamiento actual de 72 horas del servidor anterior (consulta las [Condiciones de compra](https://olivares.ai/legal/terms-of-purchase)). Olivares AI Enterprise cubre varias instancias
 activas a la vez.
 
 
@@ -111,9 +110,7 @@ Esto es importante y deliberado: en el binario abierto (AGPL), la validación de
 **solo atestación**. El motor registra quién tiene una licencia y su estado; **nunca desactiva,
 degrada ni bloquea** ninguna petición, ningún módulo ni el arranque por una comprobación de licencia, y se ejecuta
 **sin conexión** (una firma Ed25519, sin servidor de licencias), por lo que el producto abierto funciona
-air-gapped. El único lugar donde la licencia se *consume* en lugar de mostrarse es la compilación con licencia, y solo
-para habilitar las capacidades que cubre el acuerdo comercial, evaluadas por módulo: una decisión local en la compilación con licencia,
-nunca una comprobación en el binario abierto. Nunca limita usuarios: las cuentas son ilimitadas en todas las ediciones.
+air-gapped. El único lugar donde la licencia se *consume* en lugar de mostrarse es la compilación con licencia, para habilitar las capacidades que cubre la licencia comercial: una licencia de Olivares AI Engineer u Olivares AI Business comprada en línea verifica su firma Ed25519 localmente, activa el servidor en línea con `licenses.olivares.ai` (aprobado una vez en el portal de clientes) y renueva un arrendamiento de 72 horas cada 12 horas, mientras que una licencia de contrato sin conexión de Olivares AI Enterprise no hace ninguna llamada al servicio de licencias. Ninguna de las dos es nunca una comprobación en el binario abierto. Nunca limita usuarios: las cuentas son ilimitadas en todas las ediciones.
 Así, la compilación abierta no tiene tope por licencia; lo que cambia en la edición con licencia son las capacidades que ejecuta además de Community,
 no una clave de licencia que apague funciones de Community dentro del mismo binario.
 Las respuestas `403 edition_required` descritas arriba no son una comprobación de licencia: el binario abierto

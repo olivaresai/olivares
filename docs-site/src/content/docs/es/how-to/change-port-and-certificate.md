@@ -12,9 +12,12 @@ certificado de **su propia autoridad**, en la que cada dispositivo confía una
 vez desde la página `/trust` del servidor. Puedes cambiar uno solo: un puerto
 nuevo mantiene el certificado y un certificado nuevo mantiene el puerto.
 
-Los dos cambios necesitan administración del sistema y, cuando tu organización
-lo pide, la comprobación adicional para acciones administrativas (Ajustes ›
-Inicio de sesión). Cada cambio queda en el registro de auditoría.
+Los dos cambios necesitan administración del sistema y requieren activar antes
+**Ajustes › Inicio de sesión › Comprobación adicional para acciones
+administrativas** con un código de autenticador o una clave de acceso; sin ella
+el servidor rechaza el cambio. Inicia sesión con `olivares login` antes de
+ejecutar los comandos de la CLI que siguen. Cada cambio queda en el registro de
+auditoría.
 
 ## Cambiar el puerto
 
@@ -140,8 +143,8 @@ comando. `--directory` nombra la dirección `https` de otra autoridad ACME; sin
 él, el servidor usa Let's Encrypt. Sin `--token-file` se conserva el token
 guardado antes.
 
-- Guardar requiere administración del sistema y, cuando su organización lo
-  pide, la comprobación adicional para acciones administrativas. El token va al
+- Guardar requiere administración del sistema y la comprobación adicional para
+  acciones administrativas (Ajustes › Inicio de sesión). El token va al
   almacén de secretos sellado y nunca se devuelve, se registra ni se audita.
 - Guardar obtiene un certificado al instante. El servidor sirve el nuevo solo
   cuando la autoridad lo ha emitido y el servidor lo ha comprobado. `olivares certificate acme show` dice cómo fue el último

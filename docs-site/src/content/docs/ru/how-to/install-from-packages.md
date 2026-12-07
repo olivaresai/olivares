@@ -72,6 +72,27 @@ Init Alpine по умолчанию — **OpenRC**, не systemd. Для кон�
 угадывали по наличию `systemctl` на узле. Linux-архивы несут те же адаптеры службы:
 `scripts/install-service.sh` и `packaging/service/`.
 
+Установите из подписанного репозитория пакетов (`https://packages.olivares.ai`,
+отпечаток OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```bash
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Либо установите напрямую из проверенного файла пакета из релиза GitHub:
+
 <!-- release -->
 ```bash
 # Debian / Ubuntu
@@ -133,7 +154,7 @@ sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --relo
 sudo ufw allow 'Olivares AI'
 ```
 
-Сообщение об установке при новой установке печатает соответствующую команду, когда firewalld или ufw работает и не пропускает ни один из двух портов. В `olivares doctor` есть проверка `host-firewall` (необязательная): она предупреждает, когда брандмауэр хоста держит порты закрытыми, и называет команду, сообщает `unknown`, если без root не может прочитать брандмауэр (запустите `sudo olivares doctor`), и `not_applicable`, если слушатели только на loopback. Браузерам нужен только 8443.
+Сообщение об установке при новой установке печатает соответствующую команду, когда firewalld или ufw работает и не пропускает ни один из двух портов. При установке из пакета запускайте `sudo olivares doctor`, чтобы проверялась системная установка, а не личный пользовательский каталог; проверка `host-firewall` (необязательная) предупреждает, когда брандмауэр хоста держит порты закрытыми, и называет команду, сообщает `unknown`, если без root не может прочитать брандмауэр, и `not_applicable`, если слушатели только на loopback. Браузерам нужен только 8443.
 
 ## 3. Укреплённый systemd-юнит
 
@@ -367,22 +388,27 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 `olivares-packages-apk.rsa.pub` и добавляют URL `stable/apk`.
 
 ```bash
-# Debian / Ubuntu (apt 2.4 или новее)
-sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
-sudo apt-get update && sudo apt-get install olivares
-
-# AlmaLinux / RHEL / Fedora
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+# AlmaLinux / RHEL / Rocky Linux / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+sudo systemctl enable --now olivares
 
-# Alpine Linux
-sudo apk add --no-cache ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add olivares
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+
+# Alpine Linux (as root)
+apk add --no-cache ca-certificates curl
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
+  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
+apk update && apk add olivares
+rc-update add olivares default && rc-service olivares start
 ```
 
 **Чему вы доверяете.** Ключи загружаются с того же адреса, что и файлы репозитория, поэтому при
@@ -391,6 +417,7 @@ sudo apk update && sudo apk add olivares
 печатает отпечаток OpenPGP группами по четыре символа.
 
 ```bash
+sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 
@@ -398,8 +425,8 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
-В dnf вторая команда выводит отпечаток сохранённого ключа, а `dnf` показывает его повторно при
-импорте ключа во время первой установки: сверьте оба значения с отпечатком выше и не добавляйте
+В dnf `dnf` показывает отпечаток сохранённого ключа при импорте этого ключа во время первой
+установки: сверьте его с отпечатком выше и не добавляйте
 `-y` при этой первой установке. dnf хранит импортированные ключи в базе rpm — где ключ действует
 для всех репозиториев хоста, проверяющих подписи, — и в `/var/cache/dnf`; `dnf clean all` их не
 удаляет. Установленный файл репозитория указывает на сохранённый файл ключа, а не на сетевой
@@ -407,7 +434,7 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 запрашивают ключ у репозитория: метаданные, подписанные другим ключом, отклоняются. Чтобы
 перейти на новый ключ, сверьте его отпечаток и замените файл вручную. После этого
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` и
-`sudo apk upgrade olivares`
+`apk upgrade olivares`
 обновляют хост до последнего релиза, а `dnf-automatic` делает это по расписанию. Используйте
 именно эту команду apt, а не `apt-get upgrade`: когда релиз добавляет новую зависимость (git,
 начиная с 1.0), `apt-get upgrade` удерживает пакет, и хост остаётся на старой версии.
@@ -502,19 +529,21 @@ OpenRC-пакетах `.apk`, собранных из этого исходно�
   был только этот файл. Обновления запускаете вы — новым пакетом;
   `olivares upgrade` отказывается заменять двоичный файл, которым владеет пакет.
 - **Он запускает службу только при новой установке `.deb` или `.rpm` на работающем systemd-хосте.** Там он включает и запускает службу. Там, где systemd не работает (chroot, сборка контейнера, установщик), при замаскированном юните и с любым другим пакетом он ничего не запускает и печатает `systemctl enable --now olivares` (`rc-service olivares start` в OpenRC, без `rc-update add`; пакет Arch Linux никогда не включает и не запускает службу). Обновление перезапускает работавшую службу; неактивная остаётся неактивной.
-- **Проверка лицензии никому не звонит. Загрузка того, за что вы заплатили, — да.**
-  Проверка лицензии в открытой сборке — офлайн Ed25519, удалённого выключателя нет, и
-  никакой лицензионный ключ не ограничивает и не ухудшает эту сборку. Сборка AGPL — это Olivares AI Community.
+- **Olivares AI Community не требует лицензии и никогда не обращается к Olivares AI.**
+  Проверка лицензии в открытой сборке AGPL — только офлайн-аттестация Ed25519, удалённого выключателя нет, и
+  никакой лицензионный ключ не ограничивает и не ухудшает эту сборку. (Лицензия Olivares AI Engineer или
+  Olivares AI Business, приобретённая онлайн, активируется онлайн через `licenses.olivares.ai` и продлевает
+  72-часовую аренду каждые 12 часов; офлайн-лицензия по контракту Olivares AI Enterprise не обращается
+  к сервису лицензий.)
   **Нет обязательной телеметрии и исходящих обращений к Olivares AI по
-  умолчанию: границу пересекает то, что вы настроили пересекать** — вызовы ваших
+  умолчанию в Community: границу пересекает то, что вы настроили пересекать** — вызовы ваших
   API моделей, выходы SIEM/webhook, которые вы подключили, внешний поставщик
   эмбеддингов, если вы его подготовили, и любой источник, который опрашивает
   коннектор (его `addr`, `base_url` или `endpoint`) с заданным вами интервалом.
 - **Но `olivares upgrade` сознательно делает сетевой вызов, когда вы его
   запускаете** — в этом смысл проверки обновлений, и `--check` показывает план, пока
-  ничего не сдвинулось. Честная форма обещания: *проверка лицензии никому не звонит;
-  загрузка того, за что вы заплатили, — да.* Используйте `--bundle`, если путь
-  обновления тоже не должен делать вызовов.
+  ничего не сдвинулось. Загрузка обновлений или коммерческих пакетов обращается к Olivares AI;
+  используйте `--bundle`, если путь обновления тоже не должен делать вызовов.
 - **Он открывает порт в сеть.** Юнит слушает все интерфейсы, пока вы сами его не
   расширите.
 

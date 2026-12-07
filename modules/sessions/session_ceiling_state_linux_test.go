@@ -202,6 +202,70 @@ func TestCeilingsWithoutSystemdAreSharedOnlyInAContainer(t *testing.T) {
 	}
 }
 
+// A container image (such as AlmaLinux 10) can ship systemd-run on PATH even though systemd is not
+// PID 1 (/run/systemd/system does not exist). Without a running systemd, the engine must report
+// CeilingsShared for a container rather than failing doctor with an inapplicable enable-linger fix,
+// while still reporting CeilingsMissing when systemd IS booted and the user manager is absent.
+func TestContainerWithSystemdRunBinaryReportsCeilingsShared(t *testing.T) {
+	envBin, err := exec.LookPath("env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := t.TempDir()
+	if err := os.Symlink(envBin, filepath.Join(bin, "env")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "systemd-run"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("KUBERNETES_SERVICE_HOST", "")
+	root := hostRoot
+	origRuntimeDir := runtimeDirLookup
+	runtimeDirLookup = func() string { return "" }
+	t.Cleanup(func() { hostRoot = root; runtimeDirLookup = origRuntimeDir; lastCeilings.Store(nil) })
+
+	// 1. Docker container with systemd-run installed and no /run/systemd/system -> CeilingsShared.
+	hostRoot = t.TempDir()
+	writeHostFile(t, filepath.Join(hostRoot, ".dockerenv"), "")
+	lastCeilings.Store(nil)
+	note := applySessionScope(exec.Command("/bin/true"), "1G", "512", true)
+	got := New().Ceilings()
+	if got.State != CeilingsShared || !strings.Contains(got.Reason, "/.dockerenv") ||
+		!strings.Contains(got.Remedy, "--pids-limit") || strings.Contains(got.Remedy, "enable-linger") ||
+		!strings.Contains(note, "of its own") {
+		t.Fatalf("Docker container with systemd-run: state=%q reason=%q remedy=%q note=%q", got.State, got.Reason, got.Remedy, note)
+	}
+
+	// 2. Podman container with systemd-run installed and no /run/systemd/system -> CeilingsShared.
+	hostRoot = t.TempDir()
+	writeHostFile(t, filepath.Join(hostRoot, "run", ".containerenv"), "")
+	lastCeilings.Store(nil)
+	applySessionScope(exec.Command("/bin/true"), "1G", "512", true)
+	if got := New().Ceilings(); got.State != CeilingsShared || !strings.Contains(got.Reason, "/run/.containerenv") {
+		t.Fatalf("Podman container with systemd-run: %+v", got)
+	}
+
+	// 3. Real systemd host (/run/systemd/system exists) without user manager -> CeilingsMissing + enable-linger.
+	hostRoot = t.TempDir()
+	mkdirAll(t, filepath.Join(hostRoot, "run", "systemd", "system"))
+	lastCeilings.Store(nil)
+	applySessionScope(exec.Command("/bin/true"), "1G", "512", true)
+	if got := New().Ceilings(); got.State != CeilingsMissing || !strings.Contains(got.Reason, "no user manager") ||
+		!strings.Contains(got.Remedy, "enable-linger") {
+		t.Fatalf("booted systemd host without user manager: %+v", got)
+	}
+
+	// 4. Non-container host with systemd-run installed but systemd not running -> CeilingsMissing (not enable-linger).
+	hostRoot = t.TempDir()
+	lastCeilings.Store(nil)
+	applySessionScope(exec.Command("/bin/true"), "1G", "512", true)
+	if got := New().Ceilings(); got.State != CeilingsMissing || !strings.Contains(got.Reason, "systemd is not running") ||
+		!strings.Contains(got.Remedy, "host with systemd") {
+		t.Fatalf("non-container host with systemd-run but no booted systemd: %+v", got)
+	}
+}
+
 // Launches that record at once never leave doctor a torn record: each write has a temporary file of
 // its own and is renamed into place, and none is left behind.
 func TestCeilingsRecordIsNeverTorn(t *testing.T) {

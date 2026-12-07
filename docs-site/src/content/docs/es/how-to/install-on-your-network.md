@@ -39,8 +39,27 @@ debe volver a confiar en ella, así que elige el nombre ahora.
 
 ## 2. Instala en el servidor
 
-Sigue la sección Install del
-[README](https://github.com/olivaresai/olivares#install) para tu sistema. Una instalación nueva de `.deb` o `.rpm` en un host con systemd en ejecución arranca el servicio por sí sola e imprime la dirección que hay que abrir, el SHA-256 de la autoridad de certificación del servidor y el comando de abajo; los demás paquetes no arrancan nada e imprimen el comando de arranque. El servicio escucha en todas las interfaces: el puerto 8443 para la consola y la API, y el puerto 8444 para el listener gRPC que usan los colectores. Los navegadores solo necesitan el 8443.
+Instala desde el repositorio firmado de paquetes (`https://packages.olivares.ai`,
+huella OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Para otros sistemas, sigue la sección Install del
+[README](https://github.com/olivaresai/olivares#install). Una instalación nueva de `.deb` o `.rpm` en un host con systemd en ejecución arranca el servicio por sí sola e imprime la dirección que hay que abrir, el SHA-256 de la autoridad de certificación del servidor y el comando de abajo; los demás paquetes no arrancan nada e imprimen el comando de arranque. El servicio escucha en todas las interfaces: el puerto 8443 para la consola y la API, y el puerto 8444 para el listener gRPC que usan los colectores. Los navegadores solo necesitan el 8443.
 
 En un host con el paquete, comprueba que el servicio está en marcha (`systemctl status olivares`; si el paquete no lo arrancó, `sudo systemctl enable --now olivares`) y genera el token de configuración de un solo uso como root en tu terminal (el journal, que otras cuentas además de root pueden leer, nunca lo muestra):
 
@@ -56,7 +75,7 @@ uso y las huellas SHA-256 y SHA-1 de la autoridad certificadora propia del
 servidor. Conserva el panel para el paso 3. El token se muestra una sola vez y el
 servidor guarda solo un hash de él.
 
-Si el servidor ejecuta firewalld o ufw, abre los puertos para las otras máquinas. En firewalld, los paquetes `.deb` y `.rpm` incluyen un servicio llamado `olivares`: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. En ufw, el `.deb` incluye un perfil: `sudo ufw allow 'Olivares AI'`. El mensaje de instalación imprime el comando correspondiente cuando el cortafuegos no admite ninguno de los dos puertos, y `olivares doctor` lo avisa (comprobación `host-firewall`).
+Si el servidor ejecuta firewalld o ufw, abre los puertos para las otras máquinas. En firewalld, los paquetes `.deb` y `.rpm` incluyen un servicio llamado `olivares`: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. En ufw, el `.deb` incluye un perfil: `sudo ufw allow 'Olivares AI'`. El mensaje de instalación imprime el comando correspondiente cuando el cortafuegos no admite ninguno de los dos puertos, y `sudo olivares doctor` lo avisa (comprobación `host-firewall`).
 
 ## 3. Confía en la autoridad del servidor desde la segunda máquina
 

@@ -174,12 +174,17 @@ el ledger olvide en silencio.
 ### Saca el registro de serie
 
 Para una copia externa e inmutable — lo que un auditor de empresa pide y que la telemetría
-nativa no proporciona — el ledger se expone como un **pull export autenticado**:
+nativa no proporciona — Olivares AI Business expone el ledger como un **pull export
+autenticado** (Olivares AI Community devuelve HTTP 501 `audit_export_unavailable`).
+En Olivares AI Community, comprueba tu propio registro firmado en local con
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`.
+En Olivares AI Business, pasa `--cacert` cuando uses el certificado TLS propio del
+servidor y asegúrate de que el directorio de salida existe:
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

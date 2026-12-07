@@ -191,12 +191,17 @@ III, находки из модуля IX) → **уполномоченный о�
 
 Для внешней, неизменяемой копии — того, что просит корпоративный аудитор и чего
 нативная телеметрия не предоставляет — журнал выставляется как
-**аутентифицированный pull-экспорт**:
+**аутентифицированный pull-экспорт** в Olivares AI Business (Olivares AI Community
+возвращает HTTP 501 `audit_export_unavailable`). В Olivares AI Community проверяйте
+собственный подписанный журнал локально командой
+`sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>`.
+В Olivares AI Business передавайте `--cacert` при использовании собственного
+TLS-сертификата сервера и убедитесь, что выходной каталог существует:
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

@@ -97,7 +97,10 @@ olivares upgrade --channel security
 
 Une version de sécurité est signalée comme telle dans le manifeste et `--check` affiche les
 avis qu'elle corrige. Si vous utilisez le canal de sécurité, vous recevez ces correctifs hors
-bande par rapport à la ligne de disponibilité générale.
+bande par rapport à la ligne de disponibilité générale. `--channel security` ne se rabat pas
+sur `stable` : lorsque la dernière version ne publie pas de manifeste de sécurité distinct, la
+commande échoue avec le code 1 et HTTP 404. Utilisez `--channel stable` (par défaut) pour les
+versions générales.
 
 ## Effectuer la mise à niveau
 

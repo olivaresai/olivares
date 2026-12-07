@@ -12,7 +12,6 @@ import yaml
 
 # These outputs are delivered to operators, rather than another job in this run.
 DELIVERABLES = {
-    ('docs-site-artifact.yml', 'docs-site-dist-${{ github.sha }}'),
     ('appliance-image.yml', 'appliance-image-artifacts-${{ github.run_id }}-${{ github.run_attempt }}'),
     ('security-feed.yml', 'security-feed'),
     # The producer receipt that candidate-upgrade.sh and the install gate authenticate in a LATER run.
@@ -23,6 +22,8 @@ DELIVERABLES = {
     # The verified rows of a race run, which race-ledger.yml reads in a LATER run a person dispatches to append them
     # to the race ledger: without the upload nothing can reach the ledger, so it blocks.
     ('race-full.yml', 'race-rows-${{ github.run_id }}-${{ github.run_attempt }}'),
+    # The scrubber built from one commit, which the operator downloads by that commit for a later sync of it.
+    ('export-scrubber.yml', 'export-scrubber-${{ github.sha }}'),
 }
 # Downloaded in the same job by the planted-failure leg only, to prove the uploaded copy holds none of the
 # secrets file's values; that leg fails by itself when the upload is missing, so the upload stays evidence.
@@ -78,7 +79,8 @@ def helper_available(steps: list[dict], action: str) -> bool:
         if inputs.get('path', '').rstrip('/') != path:
             continue
         if inputs.get('ref') not in (None, '${{ github.sha }}', '${{ github.workflow_sha }}',
-                                     '${{ github.event.pull_request.head.sha }}'):
+                                     '${{ github.event.pull_request.head.sha }}',
+                                     '${{ github.event.pull_request.head.sha || github.sha }}'):
             continue
         sparse = inputs.get('sparse-checkout')
         if sparse and '.github/actions/ci-evidence' not in sparse.splitlines():

@@ -18,10 +18,6 @@ Die Installation ohne Netzwerkzugang ist im Rahmen eines Vertrags für Olivares 
 
 ### Das Helm-Chart offline verifizieren
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### Per Digest in Ihre private Registry spiegeln
 
 ### Per Digest installieren, niemals per Tag

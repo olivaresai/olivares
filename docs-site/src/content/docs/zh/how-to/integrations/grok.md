@@ -123,7 +123,7 @@ collection 会把 trace 缩减为 attribution、span 名称和 `session_id`，�
 ### 注册本地 source
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -148,7 +148,7 @@ command 可以与 engine 并行运行。`--actor` 和 `--reason` 会归属 prove
 对于非默认路径，请添加明确的配置值：
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -164,7 +164,7 @@ olivares sources set \
 2026 年 8 月 30 日在截图主机上完成的可复现测量得到以下结果：
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

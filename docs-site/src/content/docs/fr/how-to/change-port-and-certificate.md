@@ -12,9 +12,11 @@ Par défaut, le serveur écoute sur le **port 8443** et sert un certificat de
 depuis la page `/trust` du serveur. Vous pouvez changer l'un sans l'autre : un
 nouveau port conserve le certificat, un nouveau certificat conserve le port.
 
-Les deux changements exigent l'administration du système et, si votre
-organisation le demande, la vérification supplémentaire des actions
-administratives (Paramètres › Connexion). Chaque changement est inscrit au
+Les deux changements exigent l'administration du système et requièrent d'activer
+d'abord **Paramètres › Connexion › Vérification supplémentaire des actions
+administratives** avec un code d'authentificateur ou une clé d'accès ; sans
+cela, le serveur refuse le changement. Connectez-vous avec `olivares login`
+avant d'exécuter les commandes CLI ci-dessous. Chaque changement est inscrit au
 journal d'audit.
 
 ## Changer le port
@@ -145,9 +147,8 @@ argument de la commande. `--directory` donne l'adresse `https` d'une autre
 autorité ACME ; sans lui, le serveur utilise Let's Encrypt. Sans `--token-file`,
 le jeton enregistré auparavant est conservé.
 
-- L'enregistrement demande l'administration du système et, si votre
-  organisation l'exige, la vérification supplémentaire des actions
-  d'administration. Le jeton va dans le coffre de secrets scellé et n'est
+- L'enregistrement demande l'administration du système et la vérification
+  supplémentaire des actions d'administration (Paramètres › Connexion). Le jeton va dans le coffre de secrets scellé et n'est
   jamais renvoyé, journalisé ni audité.
 - L'enregistrement obtient un certificat tout de suite. Le serveur ne sert le
   nouveau qu'une fois émis par l'autorité et vérifié par le serveur. `olivares certificate acme show` dit comment la dernière

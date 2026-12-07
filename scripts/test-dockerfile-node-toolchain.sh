@@ -23,7 +23,7 @@ set -euo pipefail
 export LC_ALL=C
 
 GATE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/check-dockerfile-node-toolchain.sh"
-EXPECTED_CASES=61
+EXPECTED_CASES=62
 scratch="$(mktemp -d "${TMPDIR:-/tmp}/dockerfile-node-toolchain.XXXXXX")"
 trap 'rm -rf -- "$scratch"' EXIT
 pass=0
@@ -106,6 +106,8 @@ expect "corepack enable npm pnpm: npm is a manager name corepack accepts" 0 "CLE
 echo "test-dockerfile-node-toolchain: the oracle's mutations"
 new_case; pm pnpm@10.33.2; good_stage | df; good_stage | df Dockerfile.fips; bad_stage | df Dockerfile.stig
 expect "install line removed from one file of three" 1 "Dockerfile.stig:4:"
+new_case; pm pnpm@10.33.2; mkdir -p "$dir/packaging/container"; good_stage | df; bad_stage | df packaging/container/Dockerfile.fips
+expect "packaging/container/Dockerfile* is also judged" 1 "packaging/container/Dockerfile.fips:4:"
 new_case; pm pnpm@10.33.2; good_stage | sed 's/corepack@0\.34\.6/corepack@latest/' | df
 expect "pinned version replaced by latest" 1 "installs corepack without an exact version (corepack@latest)"
 new_case; pm pnpm@10.33.2; good_stage | sed 's/corepack@0\.34\.6/corepack/' | df

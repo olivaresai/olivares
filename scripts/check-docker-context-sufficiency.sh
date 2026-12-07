@@ -225,7 +225,7 @@ for e in entries:
 HELPER = 'scripts/assemble-runtime-context.sh'
 callers = [f for f in sorted(glob.glob('scripts/*.sh') + glob.glob('.github/workflows/*.yml'))
            if not os.path.basename(f).startswith('test-')
-           and re.search(r'cp\s+"?Dockerfile\.', open(f, encoding='utf-8').read())]
+           and re.search(r'cp\s+"?(?:packaging/container/)?Dockerfile\.', open(f, encoding='utf-8').read())]
 for f in callers:
     if HELPER not in open(f, encoding='utf-8').read():
         rc = 1

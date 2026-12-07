@@ -2,7 +2,7 @@
 
 <a href="https://olivares.ai"><picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-hero-dark.webp">
-  <img src=".github/assets/readme-hero-light.webp" width="840" alt="Olivares AI. Every AI tool. One server. Any browser. Where your AI comes together. A Claude Code session in the Olivares AI console at example.olivares.ai, and the tools it runs: Claude Code, Antigravity, OpenCode, Kimi Code, Codex, Grok Build, Qwen Code, Mistral Vibe and Ollama">
+  <img src=".github/assets/readme-hero-light.webp" width="840" alt="Olivares AI. Every AI tool. One server. Any browser. Where your AI comes together. The Olivares AI console Overview at example.olivares.ai showing inline approval, six concurrent sessions across workspaces, ready tools and a verified signed record, with Claude Code, Antigravity, OpenCode, Kimi Code, Codex, Grok Build, Qwen Code, Mistral Vibe and Ollama">
 </picture></a>
 
 Run the official AI coding agents and your local models on a Linux server you own, for one builder, an engineering team or every department, with nothing installed on anyone's desktop.
@@ -12,7 +12,7 @@ Run the official AI coding agents and your local models on a Linux server you ow
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](LICENSING.md)
 [![SDK & connectors: Apache-2.0](https://img.shields.io/badge/SDK%20%26%20connectors-Apache--2.0-blue)](LICENSING.md)
 [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](CODE_OF_CONDUCT.md)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa)](.github/CODE_OF_CONDUCT.md)
 
 **English** · [Español](docs/i18n/README.es.md) · [简体中文](docs/i18n/README.zh.md) · [Русский](docs/i18n/README.ru.md) · [日本語](docs/i18n/README.ja.md) · [Deutsch](docs/i18n/README.de.md) · [Français](docs/i18n/README.fr.md) · [Українська](docs/i18n/README.uk.md) · [한국어](docs/i18n/README.ko.md) · [Português](docs/i18n/README.pt.md)
 
@@ -23,9 +23,9 @@ This repository is **Olivares AI Community**: the open-source server, engine and
 <p align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-session-dark.webp">
-  <img src=".github/assets/readme-session-light.webp" width="840" alt="A Claude Code session in the Olivares AI Community console for Larkspur Freight: the conversation, the diff of the edit it made to the checkout component, the test it ran, and the Git pane with the two files it changed">
+  <img src=".github/assets/readme-session-light.webp" width="840" alt="An active Claude Code session in the Olivares AI console for Larkspur Freight: conversation with inline approval, native subagent lineage across four agents, an inline Go diff in internal/store/invoice.go with Commit and Create PR actions, and a split host terminal running go test and git diff">
 </picture>
-<br><sub><b>A session at work.</b> The conversation, the diff of each edit, the test it ran, and the changed files ready for Git and a pull request.</sub>
+<br><sub><b>A session at work.</b> Native subagent lineage, inline approvals, inline Go diffs ready for Commit and Create PR, and a split host terminal beside the agent.</sub>
 </p>
 
 <p align="center">
@@ -38,11 +38,11 @@ This repository is **Olivares AI Community**: the open-source server, engine and
 
 ## What you get
 
-- **Sessions in the browser.** Start, follow, steer, stop and resume sessions, and follow every tool call and subagent as it runs. A session keeps running on the server when a laptop closes.
+- **Sessions in the browser.** Start, follow, stop and resume sessions, and follow every tool call and subagent as it runs. A session keeps running on the server when a laptop closes.
 - **Your own providers and local models.** A vendor sign-in, an API key, an OpenAI-compatible endpoint, or a model on your own GPUs. A stored key stays on the server: each session gets a token of its own, never the key.
 - **A terminal, files and Git.** Several terminals on the Linux host beside the agent, a file browser, the diff of every change, and Git through to the pull request.
 - **Sessions confined by the kernel.** Each session runs confined on Linux, and each person's sessions, transcripts and accounts are their own, the administrator's included. How far the confinement reaches depends on the tool: [supported tools](https://docs.olivares.ai/reference/supported-tools/).
-- **Approvals, an emergency stop and a signed record.** You answer the questions your agent raises, one switch stops every session, and `olivares audit verify` checks the hash-chained, Ed25519-signed record of what ran.
+- **Approvals, an emergency stop and a signed record.** You answer the questions your agent raises, one switch stops every session, and [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) checks the hash-chained, Ed25519-signed record of what ran.
 - **Deny-closed checks.** Olivares AI checks an action before it runs at four deny-closed enforcement points. Olivares AI Community holds two of them: the Claude Code hook and the MCP tool-call gate.
 - **No limit on people.** Local users without seat counts. Every install backs itself up daily and tests a restore weekly.
 
@@ -103,7 +103,7 @@ The `.rpm` package adds a hardened `olivares` service with its SELinux policy, b
 sudo apt update && sudo apt install -y ca-certificates curl
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
   -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
+sudo apt update && sudo apt install -y olivares
 sudo systemctl enable --now olivares
 ```
 
@@ -381,7 +381,7 @@ git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
 task build && ./bin/olivares quickstart
 ```
 
-How the tree is laid out and how to build each part: [`CONTRIBUTING.md`](CONTRIBUTING.md).
+How the tree is laid out and how to build each part: [`CONTRIBUTING.md`](.github/CONTRIBUTING.md).
 
 </details>
 
@@ -424,6 +424,14 @@ No edition counts people. Each edition includes the one before it, and a license
 
 **Olivares AI Server** is the installable system: an AlmaLinux 10 image (an ISO, a qcow2 disk or an OVA) that installs Olivares AI Community and starts it at first boot. A license on it turns on Olivares AI Engineer or Olivares AI Business.
 
+<p align="center">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-cockpit-dark.webp">
+  <img src=".github/assets/readme-cockpit-light.webp" width="840" alt="Multi-agent cockpit and access map in the Olivares AI console for Larkspur Freight: concurrent sessions across tools in a cockpit grid with inline approval, an inline Go diff in internal/store/invoice.go, a host terminal running go test, and the Audit access map comparing permitted against observed access across folders, endpoints and MCP servers">
+</picture>
+<br><sub><b>Multi-agent cockpit and access map.</b> Parallel sessions across tools, inline diffs and host terminals, and permitted-against-observed access in Olivares AI Engineer and Olivares AI Business.</sub>
+</p>
+
 [Compare editions and buy](https://olivares.ai/pricing) · [Install a license](https://docs.olivares.ai/how-to/install-a-license/) · [What is open and what is commercial](LICENSING.md)
 
 ## Documentation
@@ -432,27 +440,27 @@ Everything is at [docs.olivares.ai](https://docs.olivares.ai):
 
 - **Start:** [What is Olivares AI](https://docs.olivares.ai/start/what-is-olivares-ai/) · [Quickstart](https://docs.olivares.ai/start/quickstart/) · [Your first hour](https://docs.olivares.ai/how-to/first-hour/)
 - **Run it:** [Reach it from other machines](INSTALL.md#the-address-a-browser-reaches-the-console-at) · [Back up and restore](https://docs.olivares.ai/how-to/backup-and-restore/) · [Upgrade and roll back](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/)
-- **Reference:** [Supported tools](https://docs.olivares.ai/reference/supported-tools/) · [Network destinations](https://docs.olivares.ai/reference/network-destinations/) · Olivares AI has 33 modules (37 selectable modules across editions) and 136 integrations: [every module](https://docs.olivares.ai/reference/modules/overview/) · [every connector](connectors/README.md) · How it fits together: [`ARCHITECTURE.md`](ARCHITECTURE.md)
+- **Reference:** [Supported tools](https://docs.olivares.ai/reference/supported-tools/) · [Network destinations](https://docs.olivares.ai/reference/network-destinations/) · Olivares AI has 33 modules (37 selectable modules across editions) and 136 integrations: [every module](https://docs.olivares.ai/reference/modules/overview/) · [every connector](connectors/README.md) · How it fits together: [`ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 - **Releases:** [GitHub](https://github.com/olivaresai/olivares/releases) · [`CHANGELOG.md`](CHANGELOG.md)
 
 ## Security
 
-Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI has no mandatory telemetry. Olivares AI Community never calls Olivares AI. A server activated with an Olivares AI Engineer or Olivares AI Business license renews its lease with the license service; a server licensed by file makes no call. When a check at one of the four deny-closed enforcement points cannot decide, the action does not run. [Security model](https://docs.olivares.ai/explanation/security/security-model/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/).
+Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI has no mandatory telemetry. Olivares AI Community never calls Olivares AI. An Olivares AI Engineer or Olivares AI Business license bought online is activated online with the license service and renews a 72-hour lease every 12 hours; an Olivares AI Enterprise server licensed by an offline contract file makes no call. When a check at one of the four deny-closed enforcement points cannot decide, the action does not run. [Security model](https://docs.olivares.ai/explanation/security/security-model/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/).
 
 ## Contribute
 
-Contributions are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) explains the setup, the sign-off and how connectors fit in. [Code of conduct](CODE_OF_CONDUCT.md) · [Governance](GOVERNANCE.md).
+Contributions are welcome. [`CONTRIBUTING.md`](.github/CONTRIBUTING.md) explains the setup, the sign-off and how connectors fit in. [Code of conduct](.github/CODE_OF_CONDUCT.md) · [Governance](.github/GOVERNANCE.md).
 
 ## Support
 
-Bugs and questions go to GitHub issues and discussions: [`SUPPORT.md`](SUPPORT.md) says which. Olivares AI is built in the open. If it helps you, support its development on GitHub Sponsors or tip us on Ko-fi. Sponsors who want to be named appear in [`SUPPORTERS.md`](SUPPORTERS.md). Sponsorship is not a support contract.
+Bugs and questions go to GitHub issues and discussions: [`SUPPORT.md`](.github/SUPPORT.md) says which. Olivares AI is built in the open. If it helps you, support its development on GitHub Sponsors or tip us on Ko-fi. Sponsors who want to be named appear in [`SUPPORTERS.md`](.github/SUPPORTERS.md). Sponsorship is not a support contract.
 
 [![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Sponsor-EA4AAA?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/olivaresai)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-Support-FF5E5B?logo=kofi&logoColor=white)](https://ko-fi.com/Z1R625SAD2)
 
 ## License
 
-The engine, modules and console are **AGPL-3.0-only**; the SDK, connectors and clients are **Apache-2.0**. Commercial code is built separately and is not in this repository; commercial licensing: `enterprise@olivares.ai`. Contributions need a DCO sign-off (`git commit -s`) and the [CLA](CLA.md).
+The engine, modules and console are **AGPL-3.0-only**; the SDK, connectors and clients are **Apache-2.0**. Commercial code is built separately and is not in this repository; commercial licensing: `enterprise@olivares.ai`. Contributions need a DCO sign-off (`git commit -s`) and the [CLA](.github/CLA.md).
 
 > Provided **as is**, without warranty of any kind and without liability for loss of data, business interruption or lost profits. See [`DISCLAIMER.md`](DISCLAIMER.md).
 

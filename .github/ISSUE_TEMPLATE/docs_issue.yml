@@ -11,7 +11,7 @@ body:
         the product does not deliver, that is a bug worth filing.
 
         Usage questions are not documentation bugs —
-        [`SUPPORT.md`](https://github.com/olivaresai/olivares/blob/main/SUPPORT.md)
+        [`SUPPORT.md`](https://github.com/olivaresai/olivares/blob/main/.github/SUPPORT.md)
         says where to ask; security reports follow
         [`SECURITY.md`](https://github.com/olivaresai/olivares/blob/main/SECURITY.md).
   - type: input

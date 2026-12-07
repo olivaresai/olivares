@@ -34,6 +34,11 @@ _olivares_git_env="${ROOT}/scripts/lib/git-env.sh"
 	exit 2
 }
 olivares_git_env_isolate
+# GitHub Actions exports GITHUB_SHA for the outer repository, which does not exist in
+# the throwaway repositories below. Unset it (and any ambient OLIVARES_MIGRATION_DIRS)
+# so local-index and public-export cases exercise their own mode; GITHUB_SHA cases pass
+# an explicit commit from the throwaway repository.
+unset GITHUB_SHA OLIVARES_MIGRATION_DIRS
 SCRIPT="${ROOT}/scripts/check-migration-contiguity.sh"
 pass=0
 fail=0
@@ -132,7 +137,7 @@ check "a migration in the INDEX counts (ls-tree HEAD would miss it)" "indexed" $
 : > "$repo/m/006_x.up.sql"
 ( cd "$repo" && git add -A >/dev/null 2>&1 )
 run_gate
-[ "$rc" -ne 0 ]
+[ "$rc" -eq 1 ] && grep -q 'has gaps: 004 005' "$WORK/err"
 check "a REAL gap still returns red" "missing 004..005" $?
 ( cd "$repo" && git rm -q --cached m/006_x.up.sql >/dev/null 2>&1; rm -f m/006_x.up.sql )
 
@@ -148,7 +153,7 @@ check "no repository + GITHUB_SHA: disk fallback is DECLARED" "export without gi
 
 # a directory that does not exist is COULD_NOT_LOOK, not a green
 ( cd "$repo" && env OLIVARES_MIGRATION_DIRS=does-not-exist bash "$GATE" ) >"$WORK/out" 2>"$WORK/err"; rc=$?
-[ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK' "$WORK/err"
+[ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK: missing does-not-exist' "$WORK/err"
 check "a missing directory returns 2, not 0" "third response" $?
 
 # ⛔ THE THIRD ANSWER, AND ITS TWO HALVES. In the published export the whole module is
@@ -168,17 +173,17 @@ check "public export without the module: SCOPED rc 0, not 2 that fails the job" 
 
 # MUTANT: the SAME tree stops being public as soon as a hub-only path appears. If the
 # rc kept being 0 here, the exception would be a wildcard and not a bounded answer.
-mkdir -p "$public_tree/design"
+mkdir -p "$public_tree/commercial"
 ( cd "$public_tree" && bash scripts/check-migration-contiguity.sh ) >"$WORK/out" 2>"$WORK/err"; rc=$?
-[ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK' "$WORK/err"
+[ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK: missing cloud/control-plane/migrations' "$WORK/err"
 check "classifier->hub mutant: returns 2 again" "third response" $?
-rmdir "$public_tree/design"
+rmdir "$public_tree/commercial"
 
 # And the exception is ONLY for the DEFAULT subject: pointing the leg elsewhere in the
 # same public tree is still a 2, because there the error belongs to whoever pointed it.
 ( cd "$public_tree" && env OLIVARES_MIGRATION_DIRS=does-not-exist bash scripts/check-migration-contiguity.sh ) \
 	>"$WORK/out" 2>"$WORK/err"; rc=$?
-[ "$rc" -eq 2 ]
+[ "$rc" -eq 2 ] && grep -q 'COULD NOT CHECK: missing does-not-exist' "$WORK/err"
 check "in the export, a NONDEFAULT subject still returns 2" "third response" $?
 
 # A partial, failed Git read must preserve diagnostics and refuse classification.

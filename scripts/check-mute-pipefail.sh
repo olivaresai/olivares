@@ -31,9 +31,9 @@ ROOT="${MUTE_PIPEFAIL_ROOT:-$(git rev-parse --show-toplevel 2>/dev/null || true)
 #      · under `design/`, it passes that check… and DOES NOT TRAVEL IN THE EXPORT (design/ publishes ZERO paths),
 #        so the published gate would exit rc 2 —«the baseline is missing»— for the public reader.
 #        Measured with `export-public.sh --manifest`: the script travels, the file does not.
-#    `ci/` travels and already hosts data (`ci/download-contract.txt`), just as the baseline of the
+#    `ci/` travels and already hosts data (`.github/ci/download-contract.txt`), just as the baseline of the
 #    format ratchet travels with its own. It satisfies both.
-BASE="${MUTE_PIPEFAIL_BASELINE:-$ROOT/ci/mute-pipefail-baseline.txt}"
+BASE="${MUTE_PIPEFAIL_BASELINE:-$ROOT/.github/ci/mute-pipefail-baseline.txt}"
 [ -f "$BASE" ] || { echo "check-mute-pipefail: COULD NOT CHECK: missing baseline $BASE" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "check-mute-pipefail: COULD NOT CHECK: python3 is not installed" >&2; exit 2; }
 

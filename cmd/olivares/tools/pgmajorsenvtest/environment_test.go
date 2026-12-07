@@ -337,8 +337,8 @@ func TestPGMajorsEvaluationAssemblesTheLegs(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		write("ci/pg-majors-packages.txt", "fixture/first\n")
-		write("ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1}}`)
+		write(".github/ci/pg-majors-packages.txt", "fixture/first\n")
+		write(".github/ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1}}`)
 		for _, name := range []string{"pg-majors-evaluate.py", "test-pg-majors-evaluate.sh"} {
 			raw, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", name))
 			if err != nil {
@@ -821,8 +821,8 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
-	for _, path := range []string{bin, filepath.Join(dir, "ci"), filepath.Join(dir, "calls"), filepath.Join(dir, "scripts")} {
-		if err := os.Mkdir(path, 0o700); err != nil {
+	for _, path := range []string{bin, filepath.Join(dir, ".github", "ci"), filepath.Join(dir, "calls"), filepath.Join(dir, "scripts")} {
+		if err := os.MkdirAll(path, 0o700); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -845,8 +845,8 @@ func executePasses(t *testing.T, script string, extraEnv ...string) passResult {
 			t.Fatal(err)
 		}
 	}
-	write("ci/pg-majors-packages.txt", "# Synthetic packages; no real Go execution.\nfixture/first\nfixture/second\n", 0o600)
-	write("ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1,"fixture/second":1}}`, 0o600)
+	write(".github/ci/pg-majors-packages.txt", "# Synthetic packages; no real Go execution.\nfixture/first\nfixture/second\n", 0o600)
+	write(".github/ci/pg-majors-expectations.json", `{"floors":{"fixture/first":1,"fixture/second":1}}`, 0o600)
 	evaluator, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "scripts", "pg-majors-evaluate.py"))
 	if err != nil {
 		t.Fatal(err)

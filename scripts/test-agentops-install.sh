@@ -1341,4 +1341,54 @@ path.write_text(''.join(line for line in lines if line not in removed))
 PY
   run_case 93 "removing explicit $knob forwarding is detected" "${assignments[@]}"
 done
+
+# Docker engine image verification binds explicit release tags to that exact tag identity.
+img_dir="$scratch/verify-engine-image"
+mkdir -p "$img_dir/bin"
+cat >"$img_dir/bin/docker" <<'FAKEDOCKER'
+#!/bin/sh
+case "$1" in
+  pull) exit 0 ;;
+  image) printf 'docker.io/olivaresai/olivares@sha256:1111111111111111111111111111111111111111111111111111111111111111\n'; exit 0 ;;
+esac
+exit 0
+FAKEDOCKER
+cat >"$img_dir/bin/cosign" <<'FAKECOSIGN'
+#!/bin/sh
+printf '%s\n' "$*" >"$COSIGN_LOG"
+exact=""; re=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --certificate-identity) exact="$2"; shift 2 ;;
+    --certificate-identity-regexp) re="$2"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+if [ -n "$exact" ]; then
+  [ "$exact" = "$FAKE_CERT_IDENTITY" ] || exit 1
+elif [ -n "$re" ]; then
+  printf '%s\n' "$FAKE_CERT_IDENTITY" | grep -Eq -- "$re" || exit 1
+else
+  exit 1
+fi
+FAKECOSIGN
+chmod 0755 "$img_dir/bin/docker" "$img_dir/bin/cosign"
+# Source only the function definitions from install-agentops.sh (before main execution).
+sed '/^# --- main /,$d' "$root/scripts/install-agentops.sh" >"$img_dir/lib.sh"
+if ! env PATH="$img_dir/bin:/usr/bin:/bin" COSIGN_LOG="$img_dir/ok.log" \
+  FAKE_CERT_IDENTITY='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0' \
+  /bin/sh -c ". '$img_dir/lib.sh'; verify_engine_image 'docker.io/olivaresai/olivares:1.0.0'" >/dev/null 2>&1; then
+  fail 'verify_engine_image did not accept exact 1.0.0 certificate identity'
+fi
+grep -Fq -- '--certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0' "$img_dir/ok.log" ||
+  fail 'verify_engine_image did not pass exact tag-bound --certificate-identity'
+! grep -Fq -- '--certificate-identity-regexp' "$img_dir/ok.log" ||
+  fail 'verify_engine_image used a regexp for an explicit release tag'
+if env PATH="$img_dir/bin:/usr/bin:/bin" COSIGN_LOG="$img_dir/bad.log" \
+  FAKE_CERT_IDENTITY='https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/0.9' \
+  /bin/sh -c ". '$img_dir/lib.sh'; verify_engine_image 'docker.io/olivaresai/olivares:1.0.0'" >/dev/null 2>&1; then
+  fail 'verify_engine_image accepted another release tag signature for 1.0.0'
+fi
+passes=$((passes + 1))
+printf 'ok %d - verify_engine_image binds explicit release tags and refuses cross-tag signatures\n' "$passes"
 printf '1..%d\n' "$passes"

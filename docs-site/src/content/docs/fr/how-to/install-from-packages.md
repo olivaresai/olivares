@@ -76,6 +76,27 @@ les crochets ne devinent pas d'après la présence de `systemctl` sur l'hôte. L
 Linux portent les mêmes adaptateurs de service : `scripts/install-service.sh` et
 `packaging/service/`.
 
+Installez depuis le dépôt de paquets signé (`https://packages.olivares.ai`,
+empreinte OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`) :
+
+```bash
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Ou installez directement depuis un fichier de paquet vérifié de la version GitHub :
+
 <!-- release -->
 ```bash
 # Debian / Ubuntu
@@ -139,7 +160,7 @@ Sur un hôte qui exécute ufw, le `.deb` fournit un profil d’application nomm�
 sudo ufw allow 'Olivares AI'
 ```
 
-Le message d’installation d’une nouvelle installation affiche la commande correspondante quand firewalld ou ufw tourne et n’admet aucun des deux ports. `olivares doctor` a un contrôle nommé `host-firewall` (non obligatoire) : il avertit quand le pare-feu de l’hôte garde les ports fermés et donne la commande, renvoie `unknown` quand il ne peut pas lire le pare-feu sans root (lancez `sudo olivares doctor`) et `not_applicable` quand les écouteurs sont sur la boucle locale seulement. Les navigateurs n’ont besoin que du 8443.
+Le message d’installation d’une nouvelle installation affiche la commande correspondante quand firewalld ou ufw tourne et n’admet aucun des deux ports. Sur une installation par paquet, lancez `sudo olivares doctor` afin qu’il inspecte l’installation système plutôt que votre répertoire utilisateur personnel ; son contrôle `host-firewall` (non obligatoire) avertit quand le pare-feu de l’hôte garde les ports fermés et donne la commande, renvoie `unknown` quand il ne peut pas lire le pare-feu sans root et `not_applicable` quand les écouteurs sont sur la boucle locale seulement. Les navigateurs n’ont besoin que du 8443.
 
 ## 3. L'unité systemd durcie
 
@@ -380,22 +401,27 @@ enregistrez d'abord la clé OpenPGP, puis téléchargez le fichier `.repo` qui l
 Alpine apk, vous enregistrez `olivares-packages-apk.rsa.pub` et ajoutez l'URL `stable/apk`.
 
 ```bash
-# Debian / Ubuntu (apt 2.4 ou ultérieur)
-sudo apt-get update && sudo apt-get install -y ca-certificates curl gnupg
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources
-sudo apt-get update && sudo apt-get install olivares
-
-# AlmaLinux / RHEL / Fedora
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo gpg --show-keys --fingerprint /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+# AlmaLinux / RHEL / Rocky Linux / Fedora
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
 sudo dnf install olivares
+sudo systemctl enable --now olivares
 
-# Alpine Linux
-sudo apk add --no-cache ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add olivares
+# Debian / Ubuntu
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+
+# Alpine Linux (as root)
+apk add --no-cache ca-certificates curl
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
+  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
+printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
+apk update && apk add olivares
+rc-update add olivares default && rc-service olivares start
 ```
 
 **Ce à quoi vous faites confiance.** Les clés proviennent de la même adresse que les fichiers du
@@ -405,6 +431,7 @@ pas de cette adresse. Comparez-les avant d'installer ; `gpg` affiche l'empreinte
 groupes de quatre caractères.
 
 ```bash
+sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 
@@ -412,9 +439,8 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
 
-Sous dnf, la deuxième commande affiche l'empreinte de la clé enregistrée, et `dnf` l'affiche de
-nouveau lorsqu'il importe cette clé à la première installation : comparez les deux à celle
-ci-dessus et n'ajoutez pas `-y` lors de cette première installation. dnf conserve les clés
+Sous dnf, `dnf` affiche l'empreinte de la clé enregistrée lorsqu'il importe cette clé à la
+première installation : comparez-la à celle ci-dessus et n'ajoutez pas `-y` lors de cette première installation. dnf conserve les clés
 importées dans la base rpm — où une clé vaut pour tous les dépôts de l'hôte qui vérifient les
 signatures — ainsi que sous `/var/cache/dnf` ; `dnf clean all` ne les supprime pas. Le fichier
 de dépôt installé désigne le fichier de clé enregistré et aucune adresse : un `dnf upgrade`
@@ -422,7 +448,7 @@ ultérieur (avec ou sans `-y`) et `dnf-automatic` ne demandent donc jamais de cl
 les métadonnées signées par une autre clé sont refusées. Pour passer à une nouvelle clé,
 comparez son empreinte et remplacez vous-même ce fichier. Ensuite,
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` et
-`sudo apk upgrade olivares`
+`apk upgrade olivares`
 font passer l'hôte à la dernière version, et `dnf-automatic` le fait de façon planifiée.
 Utilisez cette commande apt plutôt que `apt-get upgrade` : lorsqu'une version ajoute une
 dépendance (git, depuis la 1.0), `apt-get upgrade` retient le paquet et l'hôte reste sur
@@ -524,22 +550,24 @@ l'installation :
   un nouveau paquet ; `olivares upgrade` refuse de remplacer un binaire que possède le
   paquet.
 - **Il ne démarre le service que lors d'une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche.** Là, il active et démarre le service. Là où systemd ne tourne pas (chroot, construction de conteneur, installateur), quand l'unité est masquée et avec tout autre paquet, il ne démarre rien et imprime `systemctl enable --now olivares` (`rc-service olivares start` sous OpenRC, sans `rc-update add` ; le paquet Arch Linux n'active ni ne démarre jamais le service). Une mise à niveau redémarre un service qui tournait ; un service inactif reste inactif.
-- **Vérifier une licence n'appelle jamais personne. Télécharger ce que vous avez
-  payé, si.** La validation de licence dans la compilation ouverte est Ed25519 hors
-  ligne, il n'y a pas d'interrupteur distant, et aucune clé de licence ne bride ni
-  ne dégrade cette compilation. La compilation AGPL est Olivares AI Community.
+- **Olivares AI Community n'a besoin d'aucune licence et n'appelle jamais Olivares AI.**
+  La validation de licence dans la compilation ouverte AGPL est une simple attestation Ed25519
+  hors ligne, il n'y a pas d'interrupteur distant, et aucune clé de licence ne bride ni
+  ne dégrade cette compilation. (Une licence Olivares AI Engineer ou Olivares AI Business achetée
+  en ligne est activée en ligne auprès de `licenses.olivares.ai` et renouvelle un bail de 72 heures
+  toutes les 12 heures ; une licence contractuelle hors ligne Olivares AI Enterprise n'effectue aucun
+  appel au service de licences.)
   Il n'y a **pas de télémétrie obligatoire ni d'appel sortant vers Olivares AI par
-  défaut : ce qui traverse votre périmètre est ce que vous configurez pour le
+  défaut dans Community : ce qui traverse votre périmètre est ce que vous configurez pour le
   traverser** — appels à vos API de modèles, les sorties SIEM/webhook que vous
   câblez, un fournisseur d'embeddings externe si vous en provisionnez un, et toute
   source qu'un connecteur interroge (son `addr`, `base_url` ou `endpoint`) à
   l'intervalle que vous fixez.
 - **Mais `olivares upgrade` fait un appel réseau, délibérément, quand vous
   l'exécutez** — c'est le but d'une vérification de mise à jour, et `--check` vous
-  montre le plan avant que rien ne bouge. La forme honnête de la promesse est :
-  *vérifier une licence n'appelle jamais personne ; télécharger ce que vous avez
-  payé, si.* Utilisez `--bundle` si vous voulez que le chemin de mise à jour ne
-  fasse aucun appel non plus.
+  montre le plan avant que rien ne bouge. Le téléchargement des mises à jour ou des paquets
+  commerciaux se connecte à Olivares AI ; utilisez `--bundle` si vous voulez que le chemin de
+  mise à jour ne fasse aucun appel non plus.
 - **Il ouvre un port vers le réseau.** L'unité se lie à toutes les interfaces
   jusqu'à ce que vous l'élargissiez vous-même.
 

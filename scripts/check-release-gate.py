@@ -87,7 +87,7 @@ def check(release, ci):
 
 def main():
     try:
-        files = ['release.yml', 'pr-ci.yml', 'mainline-ci.yml']
+        files = ['release.yml', 'pr-ci.yml']
         workflows = [yaml.safe_load((ROOT / '.github/workflows' / name).read_text()) for name in files]
         errors = check(workflows[0], workflows[1:])
     except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError) as error:

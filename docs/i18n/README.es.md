@@ -6,7 +6,7 @@
 
 **Todas las herramientas de IA. Un servidor. Cualquier navegador.**
 
-[Instalar](#instalar) · [Documentación](https://docs.olivares.ai) · [Versiones](https://github.com/olivaresai/olivares/releases) · [Arquitectura](../../ARCHITECTURE.md)
+[Instalar](#instalar) · [Documentación](https://docs.olivares.ai) · [Versiones](https://github.com/olivaresai/olivares/releases) · [Arquitectura](../ARCHITECTURE.md)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
 
@@ -27,7 +27,7 @@ Olivares AI ejecuta los agentes oficiales de programación con IA y tus modelos 
 - **Tus propios proveedores y modelos locales.** Un inicio de sesión de un proveedor, una clave de API, un endpoint compatible con OpenAI, u Ollama, vLLM y llama.cpp. Una clave guardada se queda en el servidor: cada sesión recibe un token propio, nunca la clave.
 - **Una terminal, archivos y Git.** Terminales en el host Linux junto al agente, un explorador de archivos, el diff de cada cambio y Git hasta la pull request.
 - **Sesiones confinadas por el kernel.** Cada sesión se ejecuta confinada en Linux, y las sesiones, las transcripciones y las cuentas de cada persona son suyas, también frente al administrador. Hasta dónde llega el confinamiento depende de la herramienta: [herramientas compatibles](https://docs.olivares.ai/es/reference/supported-tools/).
-- **Aprobaciones, parada de emergencia y registro firmado.** Tú respondes a las preguntas que plantea tu agente, un interruptor detiene todas las sesiones y `olivares audit verify` comprueba el registro de lo que se ejecutó, encadenado por hash y firmado con Ed25519.
+- **Aprobaciones, parada de emergencia y registro firmado.** Tú respondes a las preguntas que plantea tu agente, un interruptor detiene todas las sesiones y [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) comprueba el registro de lo que se ejecutó, encadenado por hash y firmado con Ed25519.
 - **Comprobaciones deny-closed.** Olivares AI tiene cuatro puntos de aplicación deny-closed que comprueban una acción antes de que se ejecute. Olivares AI Community incluye dos: el hook de Claude Code y la puerta de las llamadas a herramientas MCP.
 - **Sin límite de personas.** Usuarios locales sin contar puestos. Cada instalación hace una copia de seguridad diaria y prueba una restauración cada semana.
 - **Un solo binario de Go.** 33 módulos y 136 integraciones detrás de una API REST, un subconjunto de gRPC y una CLI, sobre SQLite o sobre PostgreSQL con seguridad a nivel de fila.
@@ -50,16 +50,16 @@ El primer arranque, el token de configuración de un solo uso y el certificado d
 
 Todo está en [docs.olivares.ai](https://docs.olivares.ai): [Quickstart](https://docs.olivares.ai/es/start/quickstart/) · [Tu primera hora](https://docs.olivares.ai/es/how-to/first-hour/) · [Copia de seguridad y restauración](https://docs.olivares.ai/es/how-to/backup-and-restore/) · [Actualizar y revertir](https://docs.olivares.ai/es/how-to/upgrade-and-rollback/) · [Destinos de red](https://docs.olivares.ai/reference/network-destinations/) · [Todos los módulos](https://docs.olivares.ai/es/reference/modules/overview/).
 
-Cómo encaja todo: [`ARCHITECTURE.md`](../../ARCHITECTURE.md). Todos los conectores: [`connectors/README.md`](../../connectors/README.md). Qué ha cambiado: [`CHANGELOG.md`](../../CHANGELOG.md).
+Cómo encaja todo: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Todos los conectores: [`connectors/README.md`](../../connectors/README.md). Qué ha cambiado: [`CHANGELOG.md`](../../CHANGELOG.md).
 
 ## Seguridad
 
-¿Has encontrado una vulnerabilidad? Comunícala en privado siguiendo [`SECURITY.md`](../../SECURITY.md). Olivares AI no tiene telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI. Un servidor activado con una licencia de Olivares AI Engineer u Olivares AI Business renueva su arrendamiento con el servicio de licencias; un servidor con licencia por archivo no hace ninguna llamada. Cuando una comprobación de uno de los cuatro puntos de aplicación deny-closed no puede decidir, la acción no se ejecuta. [Modelo de seguridad](https://docs.olivares.ai/es/explanation/security/security-model/) · [Reforzar una instalación](https://docs.olivares.ai/es/how-to/security-hardening/).
+¿Has encontrado una vulnerabilidad? Comunícala en privado siguiendo [`SECURITY.md`](../../SECURITY.md). Olivares AI no tiene telemetría obligatoria. Olivares AI Community nunca llama a Olivares AI. Una licencia de Olivares AI Engineer u Olivares AI Business comprada en línea se activa en línea con el servicio de licencias y renueva un arrendamiento de 72 horas cada 12 horas; un servidor de Olivares AI Enterprise con licencia por archivo de contrato sin conexión no hace ninguna llamada. Cuando una comprobación de uno de los cuatro puntos de aplicación deny-closed no puede decidir, la acción no se ejecuta. [Modelo de seguridad](https://docs.olivares.ai/es/explanation/security/security-model/) · [Reforzar una instalación](https://docs.olivares.ai/es/how-to/security-hardening/).
 
 ## Contribuir
 
-Las contribuciones son bienvenidas. [`CONTRIBUTING.md`](../../CONTRIBUTING.md) explica la preparación del entorno, el sign-off y cómo encajan los conectores. [Código de conducta](../../CODE_OF_CONDUCT.md) · [Gobernanza](../../GOVERNANCE.md) · [`SUPPORT.md`](../../SUPPORT.md) indica adónde van las preguntas y los errores.
+Las contribuciones son bienvenidas. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) explica la preparación del entorno, el sign-off y cómo encajan los conectores. [Código de conducta](../../.github/CODE_OF_CONDUCT.md) · [Gobernanza](../../.github/GOVERNANCE.md) · [`SUPPORT.md`](../../.github/SUPPORT.md) indica adónde van las preguntas y los errores.
 
 ## Licencia
 
-El motor, los módulos y la consola son **AGPL-3.0-only**; el SDK, los conectores y los clientes son **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). Las contribuciones necesitan un sign-off DCO (`git commit -s`) y el [CLA](../../CLA.md). Se proporciona **tal cual**, sin garantía de ningún tipo ni responsabilidad por pérdida de datos, interrupción del negocio o lucro cesante: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+El motor, los módulos y la consola son **AGPL-3.0-only**; el SDK, los conectores y los clientes son **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). Las contribuciones necesitan un sign-off DCO (`git commit -s`) y el [CLA](../../.github/CLA.md). Se proporciona **tal cual**, sin garantía de ningún tipo ni responsabilidad por pérdida de datos, interrupción del negocio o lucro cesante: [`DISCLAIMER.md`](../../DISCLAIMER.md).

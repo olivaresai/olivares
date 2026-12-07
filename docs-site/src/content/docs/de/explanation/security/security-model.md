@@ -181,20 +181,20 @@ strengen Dateiberechtigungen auf dem Datenverzeichnis.
 
 ## Die Lizenz ist nur Attestierung — der offene Kern wird nie gegatet
 
-Die kommerzielle Lizenz wird **offline** mit einer Ed25519-Signatur verifiziert, und im
-**offenen (AGPL-)Kern** ist sie eine **Attestierung, kein Feature-Gate**: Nichts im offenen
-Produkt schaltet sich je aufgrund einer Lizenzprüfung ab. Kommerzielle Module werden für
-eine bezahlte Laufzeit lizenziert — ein Recht, das mit der Laufzeit endet — doch jede
-Konsequenz daraus ist eine lokale, offline getroffene Entscheidung im kommerziellen Build;
-es gibt keinen Remote-Kill-Switch, und die Prüfung der Lizenz nimmt keinen Kontakt zu uns
-auf. Der Bezug dessen, wofür bezahlt wurde, sehr wohl: Das Abonnement ist der
-Zugangsnachweis, mit dem die kommerziellen Module, ihre Updates und ihre Patches bezogen
-werden — das SUSE/Novell-Modell, beschrieben unter
-[Self-Hosting](/de/how-to/self-hosting/). Das zählt besonders für
-den Air-Gapped-Fall: Das Produkt muss seine Sicherheitsaufgabe weiter erfüllen — beobachten,
-aufzeichnen, auditieren — unabhängig vom Lizenzstatus, denn eine Sicherheitskontrolle, die bei
-einem Lizenzproblem stillschweigend degradiert, ist selbst eine Schwachstelle. Der Widerruf wird
-über den Abo-Ablauf gehandhabt, nicht durch Lahmlegen der laufenden Engine.
+Im **offenen (AGPL-)Kern** benötigt Olivares AI Community keinen Lizenzschlüssel, besitzt
+keinen Remote-Kill-Switch und behandelt eine installierte Lizenzdatei als Offline-Ed25519-**Attestierung,
+nicht als Feature-Gate**: Nichts im offenen Produkt schaltet sich je aufgrund einer Lizenzprüfung ab,
+und Olivares AI Community ruft Olivares AI niemals auf. Kommerzielle Module werden für eine bezahlte Laufzeit
+lizenziert. Eine online erworbene Lizenz für Olivares AI Engineer oder Olivares AI Business prüft ihre
+Ed25519-Signatur lokal, aktiviert den Server online über `licenses.olivares.ai` (einmalig im Kundenportal
+bestätigt) und erneuert alle 12 Stunden eine 72-Stunden-Lease (ist `licenses.olivares.ai` nicht erreichbar,
+laufen die kostenpflichtigen Fähigkeiten bis zum Ablauf der aktuellen 72-Stunden-Lease weiter; lehnt der
+Lizenzdienst eine Erneuerung für diesen Server ab, enden die kostenpflichtigen Fähigkeiten bei dieser
+Erneuerung, während Olivares AI Community und die gespeicherten Daten verfügbar bleiben). Stellt ein
+Olivares AI Enterprise-Vertrag eine Offline-Lizenzdatei bereit, prüft der Server diese lokal auf der
+Maschine und nimmt keinen Kontakt zum Lizenzdienst auf. Der Bezug kommerzieller Builds, Pakete und Updates
+verbindet sich ebenfalls mit Olivares AI (siehe [Self-Hosting](/de/how-to/self-hosting/)). Selbst wenn eine
+kommerzielle Lizenz oder Lease endet, läuft Olivares AI Community weiter und gespeicherte Daten bleiben lesbar.
 
 <a id="self-hosted-daten-bleiben-innerhalb-des-kundenperimeters"></a>
 
@@ -207,15 +207,16 @@ eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls
 bereitstellt. Olivares AI läuft auf den eigenen Hosts des Kunden; die Data
 Plane (die Collectoren) läuft **immer** auf Kundeninfrastruktur; und es gibt **kein
 Telemetry-Home** — im laufenden Betrieb wird nichts als Nebeneffekt an Olivares AI gesendet.
-Der Anbieter wird nur erreicht, wenn der Kunde etwas von ihm anfordert — `olivares upgrade`
-oder ein Abo-Download kommerzieller Module und ihrer Updates — und er sieht die Access Map des
+Der Anbieter wird nur für `olivares upgrade`, das Herunterladen kommerzieller Pakete oder Builds sowie
+die 12-stündliche Lease-Erneuerung eines mit einer Online-Lizenz für Olivares AI Engineer oder Olivares AI
+Business aktivierten Servers erreicht, und er sieht die Access Map des
 Kunden nicht.
 
 Das ist eine direkte, vertretbare Antwort auf **DSGVO- und Datenresidenz**-Anforderungen: Die
 einzelnen Datenübertragungen werden vom Kunden bereitgestellt; damit bestimmt und belegt er die
 Residenz selbst, statt sie vom Anbieter zugesichert zu bekommen. Und es macht
 die **Air-Gapped**-Topologie zu einem erstklassigen Deployment — alles lokal, **null Egress**,
-Offline-Lizenz — statt zu einem Nachgedanken, für Estates, die ganz ohne ausgehendes Netz laufen
+mit Olivares AI Community oder einer Offline-Vertragslizenz für Olivares AI Enterprise — statt zu einem Nachgedanken, für Estates, die ganz ohne ausgehendes Netz laufen
 müssen. Siehe die Leitfäden [Self-Hosting](/de/how-to/self-hosting/) und
 [Air-Gap-Installation](/de/how-to/air-gap-install/).
 

@@ -140,7 +140,7 @@ single-writer profile. With PostgreSQL, the operation can run alongside the engi
 console for live changes to SQLite.
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -167,11 +167,11 @@ in the audit ledger.
 ### Validate and open the connector
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

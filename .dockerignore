@@ -6,7 +6,7 @@
 # no accidental secret/material leak into an image layer).
 .git
 .github
-.githooks
+scripts/githooks
 **/node_modules
 bin/
 olivares

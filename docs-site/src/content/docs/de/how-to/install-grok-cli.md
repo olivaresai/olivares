@@ -34,6 +34,9 @@ angeboten.
 
 ## 2. Verwaltete Konfiguration
 
+Die Richtliniendatei-Verwaltung (`olivares grok managed-config`) erfordert
+**Olivares AI Engineer** (in Olivares AI Community endet der Befehl mit Exit-Code `9`):
+
 ```sh
 olivares grok managed-config --policy policy.json \
   --requirements-out /etc/grok/requirements.toml

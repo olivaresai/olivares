@@ -106,7 +106,7 @@ dr_api = read("core/api/dr_handler.go")
 dr_bundle = read("core/dr/bundle.go")
 dr_integrity = read("core/dr/integrity.go")
 taskfile = read("Taskfile.yml")
-mainline = read(".github/workflows/mainline-ci.yml")
+pr_check = read(".github/workflows/pr-check.yml")
 
 assert "newUninstallCmd()" in main
 for token in (
@@ -300,7 +300,7 @@ assert nfpm[0]["apk"]["scripts"]["postupgrade"] == "packaging/nfpm/postinstall.s
 assert "scripts/test-nfpm-openrc.sh" in taskfile
 assert "scripts/nfpm-apk-postinstall-runtime.sh" in taskfile
 assert "  lint:nfpm-apk-postinstall-runtime:" in taskfile
-assert "run: task lint:nfpm-apk-postinstall-runtime" in mainline
+assert "run: task lint:nfpm-apk-postinstall-runtime" in pr_check
 
 for token in (
     "AuthenticateBundle", "VerifyBundleIntegrity", "hmac-sha256-kek-v1",
@@ -378,7 +378,7 @@ for rel in go_census:
 
 for target in ("lint:uninstall-contract", "lint:uninstall-contract:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in mainline
+    assert f"run: task {target}" in pr_check
 
 docs = "\n".join(read(p) for p in (
     "INSTALL.md", "docs/RELEASE-INSTALLER.md", "docs/DR-RUNBOOK.md",

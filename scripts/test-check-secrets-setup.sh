@@ -151,7 +151,7 @@ if [ -n "$src" ]; then
 	base_src="$(basename -- "$src")"
 fi
 fire=0
-if [ "$op" = "copy-config" ] && [ "$base" = ".gitleaks.toml" ]; then
+if [ "$op" = "copy-config" ] && [ "$base" = "gitleaks.toml" ]; then
 	fire=1
 fi
 if [ "$op" = "classifier-copy" ] && [ "$base" = "access_evidence_migration.go" ]; then
@@ -330,7 +330,7 @@ make_min_root() {
 	# SG7: the gate sources its git-env sanitiser before any git call; a root without it is exit 2.
 	cp "$CALLER/scripts/lib/git-env.sh" "$dest/scripts/lib/" || return 2
 	cp "$CALLER/scripts/secrets-report-attribution.py" "$dest/scripts/" || return 2
-	cp "$CALLER/.gitleaks.toml" "$dest/" || return 2
+	mkdir -p "$dest/.github/linters" && cp "$CALLER/.github/linters/gitleaks.toml" "$dest/.github/linters/" || return 2
 	if [ "$with_classifier" = "with-classifier" ]; then
 		mkdir -p "$dest/core/internal/store/sqlstore" || return 2
 		cp "$CALLER/core/internal/store/sqlstore/access_evidence_migration.go" \
@@ -359,11 +359,11 @@ if ! env CFP1_INJECT_OP=copy-config CFP1_INJECT_RECEIPT="$rec" \
 elif [ -s "$rec" ]; then
 	fail "cp shim is specific" "non-matching copy wrote a fire receipt"
 elif env CFP1_INJECT_OP=copy-config CFP1_INJECT_RECEIPT="$rec" \
-	CFP1_REAL_CP="$REAL_CP" "$SHIMDIR/cp" "$specdir/src.toml" "$specdir/.gitleaks.toml"; then
+	CFP1_REAL_CP="$REAL_CP" "$SHIMDIR/cp" "$specdir/src.toml" "$specdir/gitleaks.toml"; then
 	fail "cp shim is specific" "matching .gitleaks.toml copy succeeded"
 elif ! receipt_fired "$rec" copy-config; then
 	fail "cp shim is specific" "matching copy did not record a fire receipt"
-elif ! grep -q '/.gitleaks.toml$' "$rec"; then
+elif ! grep -q '/gitleaks.toml$' "$rec"; then
 	fail "cp shim is specific" "receipt path is not the named destination"
 else
 	pass "cp shim fires only for .gitleaks.toml and records that path"
@@ -603,8 +603,8 @@ pos_rc=0
 		d="$(new_repo cfp1-positive)" || exit 2
 		[ -n "$d" ] || exit 3
 		[ -d "$d/.git" ] || exit 3
-		git -C "$d" cat-file blob HEAD:.gitleaks.toml >"$CFP1_GOT" || exit 3
-		cmp -s "$CFP1_CALLER/.gitleaks.toml" "$CFP1_GOT" || exit 3
+		git -C "$d" cat-file blob HEAD:.github/linters/gitleaks.toml >"$CFP1_GOT" || exit 3
+		cmp -s "$CFP1_CALLER/.github/linters/gitleaks.toml" "$CFP1_GOT" || exit 3
 		msg="$(git -C "$d" log -1 --format=%s)" || exit 3
 		[ "$msg" = "base" ] || exit 3
 		printf "CFP1_POSITIVE_OK\n"

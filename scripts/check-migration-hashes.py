@@ -121,7 +121,7 @@ PRE_SNAPSHOT_PUBLIC_BASE = '518cb3ac717c6a6c8d52bcaa47c7845bb0abba85'
 
 
 def is_exported_community():
-    return not (ROOT / 'ci/edition-paths.tsv').is_file()
+    return not (ROOT / '.github/ci/edition-paths.tsv').is_file()
 
 
 def rendered_plan_hashes(sha):

@@ -272,7 +272,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         journey.write_text(CHAT_LEG)
         journey.chmod(0o755)
         shutil.copytree(ROOT / 'scripts/userspace', root / 'scripts/userspace')
-        for name in ['.goreleaser.yaml', 'Dockerfile.release', 'LICENSE', 'NOTICE',
+        for name in ['.goreleaser.yaml', 'packaging/container/Dockerfile.release', 'LICENSE', 'NOTICE',
                      'LICENSING.md', 'DISCLAIMER.md']:
             shutil.copy(ROOT / name, root / name)
         for name in ['LICENSES', 'packaging/container', 'deploy/seccomp', 'deploy/apparmor',
@@ -577,6 +577,32 @@ class ReleaseFirstHourTest(unittest.TestCase):
                     self.assertTrue((root / 'browser-ran').exists())
             finally:
                 os.close(fd)
+
+    def test_read_only_lock_directory_serializes_without_write_permission(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root, env = self.prepare(tmp, '')
+            lock_dir = Path(tmp) / 'lock.d'
+            lock_dir.mkdir(mode=0o755)
+            lock_dir.chmod(0o555)
+            env['FIRST_HOUR_LOCK'] = str(lock_dir)
+            fd = os.open(str(lock_dir), os.O_RDONLY)
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+                with subprocess.Popen(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                      env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True) as child:
+                    try:
+                        with self.assertRaises(subprocess.TimeoutExpired):
+                            child.communicate(timeout=0.2)
+                        self.assertFalse((root / 'calls.jsonl').exists())
+                    finally:
+                        fcntl.flock(fd, fcntl.LOCK_UN)
+                    out, err = child.communicate(timeout=30)
+                    self.assertEqual(child.returncode, 0, out + err)
+                    self.assertTrue((root / 'browser-ran').exists())
+            finally:
+                os.close(fd)
+                lock_dir.chmod(0o755)
 
     def test_console_must_be_on_loopback(self) -> None:
         self.run_case('port-public', 1, message='console is not published on loopback')

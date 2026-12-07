@@ -6,17 +6,19 @@
 name: pr-ci
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
 
 permissions:
   contents: read
 
-# One live run per pull request. Cancelling a superseded run is right here and wrong in a
-# publisher: nothing in this workflow writes anything anywhere.
+# One live run per pull request or branch. Cancelling a superseded PR run is right here
+# and wrong on main or in a publisher: nothing in this workflow writes anything anywhere.
 concurrency:
   group: pr-ci-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -24,13 +26,7 @@ defaults:
 
 env:
   # Job conditions cannot read env, so they repeat the public repository literal.
-  # scripts/check-pr-ci-regime.sh checks those literals against this value.
-  # The release-profile condition names no private repository because this workflow
-  # is exported. Only a repository that declares the profile can select that condition.
   PUBLIC_REPO: olivaresai/olivares
-  # A repository that sets the variable OLIVARES_DEV_CI to 'true' runs EVERY job below, the
-  # functional shards included. The opt-in is all or nothing: scripts/check-pr-ci-regime.sh
-  # refuses a job that cannot be opted in, because a skipped job satisfies a required check.
 
 jobs:
   pr-lint:
@@ -51,13 +47,15 @@ jobs:
           python3 scripts/check-release-gate.py
           python3 scripts/test-release-gate.py
       - name: DCO required and attribution trailers refused
+        if: github.event_name == 'pull_request'
         env:
           PR_BASE: ${{ github.event.pull_request.base.sha }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: bash scripts/check-commit-trailers.sh --range "$PR_BASE..$PR_HEAD"
       - name: source text changes use US English
+        if: github.event_name == 'pull_request' || (github.event.before != '' && github.event.before != '0000000000000000000000000000000000000000')
         env:
-          SOURCE_LANGUAGE_BASE: ${{ github.event.pull_request.base.sha }}
+          SOURCE_LANGUAGE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: python3 scripts/check-source-language.py --base "$SOURCE_LANGUAGE_BASE"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -70,7 +68,7 @@ jobs:
           gitleaks: "true"
       - name: The shared public lint checks
         env:
-          OLIVARES_MIGRATION_BASE: ${{ github.event.pull_request.base.sha }}
+          OLIVARES_MIGRATION_BASE: ${{ github.event.pull_request.base.sha || (github.event.before != '' && github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'HEAD' }}
         run: python3 -I scripts/run-all-checks.py --task lint:public
       - name: release scanner canaries (pinned nfpm)
         run: |
@@ -85,13 +83,12 @@ jobs:
           task lint:public:tools
           python3 scripts/test-license-gate-integration.py
           EOF
-      - name: public PR job guards
-        run: python3 -I scripts/run-all-checks.py --cmd 'bash scripts/hub-leg.sh lint:pr-ci-regime scripts/check-pr-ci-regime.sh' --cmd 'bash scripts/hub-leg.sh lint:pr-ci-regime:selftest scripts/test-pr-ci-regime.sh'
 
       # Capture the existing generator's outputs on the hosted runner.
       - name: record the generation inputs
+        id: sdk-generation-inputs
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           receipt="$RUNNER_TEMP/sdk-generation"
@@ -141,14 +138,14 @@ jobs:
             exit 1
           fi
       - name: Preserve evidence on the runner
-        if: always()
+        if: always() && steps.sdk-generation-inputs.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/ci-evidence
         with:
           name: sdk-generation-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/sdk-generation/
       - name: retain generation evidence, including a stale-output patch
-        if: always()
+        if: always() && steps.sdk-generation-inputs.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -168,10 +165,13 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: require console and lint to succeed
-        run: test '${{ needs.pr-web.result }}' = success && test '${{ needs.pr-lint.result }}' = success
+        env:
+          WEB_RESULT: ${{ needs.pr-web.result }}
+          LINT_RESULT: ${{ needs.pr-lint.result }}
+        run: test "$WEB_RESULT" = success && test "$LINT_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -193,7 +193,7 @@ jobs:
       - name: rebuild the console on the development runner
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/capture-web-generation.py
       - name: download the console built by pr-web
         if: ${{ !(github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted') }}
@@ -203,7 +203,7 @@ jobs:
           path: ${{ runner.temp }}/web-generation-artifact
       - name: embed the verified console output
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           # The manifest's attempt is the PRODUCING job's, never this job's GITHUB_RUN_ATTEMPT:
           # "re-run failed jobs" re-runs a failed consumer at attempt 2 while pr-web's earlier
           # success keeps attempt 1's artifact, and requiring them equal made every such rerun
@@ -269,7 +269,7 @@ jobs:
           fi
       - name: verify and package the development CLI
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           bundle="$RUNNER_TEMP/cli-development-verification"
@@ -334,6 +334,7 @@ jobs:
       # Use this job's already-built candidate and the release's canonical payload.
       # Container package matrices stub systemd; this hosted runner starts the real unit.
       - name: package the candidate for the native service journey
+        id: package-service
         timeout-minutes: 5
         run: bash scripts/package-service-candidate.sh
       - uses: ./.github/actions/install-cosign
@@ -524,14 +525,14 @@ jobs:
             echo "PASS: $fmt fresh service, automatic $baseline upgrade restart and snapshot, edited drop-in retained, uninstall stops service"
           done
       - name: Preserve evidence on the runner
-        if: always() && runner.environment == 'github-hosted'
+        if: always() && runner.environment == 'github-hosted' && steps.package-service.outcome == 'success'
         continue-on-error: true
         uses: ./.github/actions/ci-evidence
         with:
           name: package-service-journey
           path: ${{ runner.temp }}/package-service/logs/
       - name: retain native package journey output
-        if: always() && runner.environment == 'github-hosted'
+        if: always() && runner.environment == 'github-hosted' && steps.package-service.outcome == 'success'
         continue-on-error: true
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -619,7 +620,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -641,7 +642,7 @@ jobs:
       - name: rebuild the console on the development runner
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/capture-web-generation.py
       - name: download the console built by pr-web
         if: ${{ !(github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted') }}
@@ -651,7 +652,7 @@ jobs:
           path: ${{ runner.temp }}/web-generation-artifact
       - name: embed the verified console output
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           # The manifest's attempt is the PRODUCING job's, never this job's GITHUB_RUN_ATTEMPT:
           # "re-run failed jobs" re-runs a failed consumer at attempt 2 while pr-web's earlier
           # success keeps attempt 1's artifact, and requiring them equal made every such rerun
@@ -727,7 +728,7 @@ jobs:
         # paths in the witness print COULD NOT LOOK and return zero; the test command owns its verdict.
         run: |
           set -euo pipefail
-          WITNESS="$RUNNER_TEMP/resource-witness-${{ matrix.shard }}.txt"
+          WITNESS="$RUNNER_TEMP/resource-witness-${OLIVARES_TEST_SHARD}.txt"
           bash scripts/ci-resource-witness.sh start "$WITNESS" >/dev/null
           witness_said=""
           witness() {
@@ -803,16 +804,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           persist-credentials: false
-      # NODE FIRST: pnpm/action-setup installs pnpm THROUGH npm, so it needs a node on PATH.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version-file: .node-version
+      # standalone: true fetches the pnpm binary without requiring node first, so
+      # actions/setup-node can cache the pnpm store on GitHub-hosted runners.
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
@@ -830,7 +834,7 @@ jobs:
       - name: generate and capture the complete console bundle
         id: web-generation
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
         run: python3 scripts/capture-web-generation.py
       # THE STARTUP BUDGET. What the built index.html loads before the first paint (the
       # entry and its modulepreload chunks, gzip -9) stays within STARTUP_GZIP_BUDGET, read from
@@ -955,7 +959,7 @@ jobs:
     needs: pr-build
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
-    timeout-minutes: 120
+    timeout-minutes: 125
     services:
       postgres:
         image: pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b
@@ -967,11 +971,13 @@ jobs:
           --health-interval 30s --health-start-period 60s --health-start-interval 1s --health-timeout 5s --health-retries 12
     steps:
       - name: require the existing PR build to succeed
-        run: test '${{ needs.pr-build.result }}' = success
+        env:
+          BUILD_RESULT: ${{ needs.pr-build.result }}
+        run: test "$BUILD_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        timeout-minutes: 5
+        timeout-minutes: 10
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -982,7 +988,7 @@ jobs:
       - name: bind the existing binary to this candidate
         timeout-minutes: 2
         env:
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           BUILD_ATTEMPT: ${{ needs.pr-build.outputs.build-attempt }}
         run: |
           set -euo pipefail
@@ -999,15 +1005,17 @@ jobs:
           go-version-file: go.work
           cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
           cache-dependency-path: go.work.sum
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        timeout-minutes: 5
-        with:
-          node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         timeout-minutes: 5
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
       - name: install the existing browser test tools
         timeout-minutes: 10
         run: |

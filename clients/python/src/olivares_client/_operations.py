@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "a0c2605950559ef23588085e935705672c4be9a0d4953ba1fdf7928d5b9767c4"
+SPEC_HASH = "ae4d401ec0420065951113b90eb0ebef05cb16fc55f15f04728b34adb0154a75"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):

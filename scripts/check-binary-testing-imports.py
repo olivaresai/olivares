@@ -15,7 +15,7 @@ once for each release target (linux and darwin on amd64 and arm64, CGO off, as .
 -tags release and without tags (a development build), and fails when:
 
   - a package of a workspace module (ours) imports testing;
-  - a package of a dependency imports testing and is not a row of the allowlist, ci/binary-testing-allow.tsv;
+  - a package of a dependency imports testing and is not a row of the allowlist, .github/ci/binary-testing-allow.tsv;
   - a row names a version other than the one the graph has, or a package that no longer imports testing, or has no
     reason: a row stays true or goes.
 
@@ -90,7 +90,7 @@ def main():
     ap.add_argument("--root", default=".")
     ap.add_argument("--allow", default=None)
     args = ap.parse_args()
-    allow_path = args.allow or os.path.join(args.root, "ci", "binary-testing-allow.tsv")
+    allow_path = args.allow or os.path.join(args.root, ".github", "ci", "binary-testing-allow.tsv")
     allow = read_allow(allow_path)
 
     ours = {}     # package -> targets where it imports testing

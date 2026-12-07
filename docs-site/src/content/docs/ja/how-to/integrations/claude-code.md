@@ -140,7 +140,7 @@ SQLite は single-writer profile を使用するため、CLI から roster を�
 PostgreSQL では engine と並行して実行できます。SQLite の稼働中の変更にはコンソールを使用してください。
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --kind claude \
@@ -167,11 +167,11 @@ created source "claude-code-prod" (kind "claude", tenant "11111111-1111-4111-811
 ### コネクターを validation して開く
 
 ```sh
-olivares sources validate \
+sudo -u olivares olivares sources validate \
   --data-dir /var/lib/olivares \
   --name claude-code-prod
 
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name claude-code-prod \
   --timeout 20s

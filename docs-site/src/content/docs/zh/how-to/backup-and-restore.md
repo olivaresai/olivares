@@ -21,6 +21,12 @@ Olivares AI 的备份比大多数备份的任务更艰巨：它必须带着其**
 
 ## 备份
 
+引擎运行期间，`olivares dr backup` 会通过引擎将此次备份记录到审计账本中。请先用运行备份的同一账号登录一次 CLI（`sudo` 以 `root` 身份运行，因此只用你自己的非 root 账号登录不够），或传入 `--token-file <file>`（或设置 `OLIVARES_TOKEN`）：
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite**（单节点）—— 在 `serve` 运行时也可安全执行（快照使用
 `VACUUM INTO`；WAL 允许并发读取）。
 
@@ -45,7 +51,7 @@ sudo olivares dr backup \
 PITR 配置（`deploy/postgres/backup/pitr-setup.md`）配对使用；包装脚本
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` 封装了相同的流程。
 
-在 postgres-prod 安装上，以 root 身份运行它，并使用 `olivares setup` 为服务写在
+在 postgres-prod 安装上，以 root 身份运行它（引擎运行期间需先执行 `sudo olivares login --server https://127.0.0.1:8443`，或传入 `--token-file <file>`），并使用 `olivares setup` 为服务写在
 `/etc/olivares/secrets` 中的连接：
 
 ```bash

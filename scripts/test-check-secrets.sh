@@ -237,7 +237,7 @@ new_repo() {
 	git -C "$d" init -q -b main || { setup_fail "git-init" "$1"; return 2; }
 	git -C "$d" config user.email 'battery@example.invalid' || { setup_fail "git-config" "$1"; return 2; }
 	git -C "$d" config user.name 'battery' || { setup_fail "git-config" "$1"; return 2; }
-	cp "$ROOT/.gitleaks.toml" "$d/.gitleaks.toml" || { setup_fail "copy-config" "$1"; return 2; }
+	mkdir -p "$d/.github/linters" && cp "$ROOT/.github/linters/gitleaks.toml" "$d/.github/linters/gitleaks.toml" || { setup_fail "copy-config" "$1"; return 2; }
 	echo "hello" >"$d/readme.md" || { setup_fail "write-base-file" "$1"; return 2; }
 	git -C "$d" add -A || { setup_fail "git-add" "$1"; return 2; }
 	git -C "$d" commit -qm "base" || { setup_fail "git-commit" "$1"; return 2; }
@@ -572,7 +572,7 @@ fi
 # ── 3 · a missing config is COULD NOT LOOK (2), never a finding (1) ───────────────────
 # This is the whole point of the wrapper: gitleaks answers 1 to BOTH, measured 2026-08-04.
 d="$(new_repo noconfig)" || exit 2
-rm -f "$d/.gitleaks.toml"
+rm -f "$d/.github/linters/gitleaks.toml"
 out="$WORK/3.out"
 rc="$(run_gate "$d" "$out")"
 if [ "$rc" = "1" ]; then
@@ -667,7 +667,7 @@ fi
 # branch's, and nothing in any output ever mentioned the config. This case is that line.
 d="$(new_repo config-lag)" || exit 2
 git -C "$d" checkout -q -b base-branch
-printf '\n[[allowlist.regexes]]\n# added on the base only\nregex = "does-not-matter"\n' >>"$d/.gitleaks.toml"
+printf '\n[[allowlist.regexes]]\n# added on the base only\nregex = "does-not-matter"\n' >>"$d/.github/linters/gitleaks.toml"
 git -C "$d" add -A
 git -C "$d" commit -qm "base gains an exception the branch never sees"
 git -C "$d" checkout -q main
@@ -807,7 +807,7 @@ fi
 d="$(new_repo fp-2026-09-06-nofire)" || exit 2
 plant_2026_09_06_exact "$d"
 cut_rc=0
-python3 - "$d/.gitleaks.toml" <<'PY' || cut_rc=$?
+python3 - "$d/.github/linters/gitleaks.toml" <<'PY' || cut_rc=$?
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); t = p.read_text(encoding='utf-8')
 i = t.find('# ── 2026-09-06 · FOUR historical generic-api-key findings')
@@ -922,7 +922,7 @@ printf 'package toolinstall\n\nconst %s = "%s"\n' 'claudeReleaseKeySHA256' "$(pu
 	>"$d/cmd/olivares/internal/toolinstall/other.go"
 report="$WORK/16.json"
 out="$WORK/16.out"
-rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.gitleaks.toml" \
+rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
 	--report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
 got="$(python3 - "$report" <<'PY' 2>/dev/null
 import json, sys
@@ -1009,10 +1009,10 @@ for mode in history dir; do
 	out="$WORK/18-$mode.out"
 	if [ "$mode" = history ]; then
 		rc="$( (cd "$d" && gitleaks detect --log-opts=HEAD --no-banner --redact --no-color \
-			-c "$d/.gitleaks.toml" --report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
+			-c "$d/.github/linters/gitleaks.toml" --report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
 	else
 		rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color \
-			-c "$d/.gitleaks.toml" --report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
+			-c "$d/.github/linters/gitleaks.toml" --report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
 	fi
 	if [ "$rc" != "1" ]; then
 		fail "18 $mode detector controls remain findings" "got exit $rc"
@@ -1101,7 +1101,7 @@ fi
 d="$(new_repo canary-nofire)" || exit 2
 plant_tanda "$d" "$fixture_tanda_rel" decoy_diag_line
 cut_rc=0
-python3 - "$d/.gitleaks.toml" <<'PY' || cut_rc=$?
+python3 - "$d/.github/linters/gitleaks.toml" <<'PY' || cut_rc=$?
 import pathlib, sys
 p = pathlib.Path(sys.argv[1]); t = p.read_text(encoding='utf-8')
 i = t.find('# ── 2026-09-08 · the pre-verify diagnostic canary')
@@ -1209,7 +1209,7 @@ cat "$WORK/canary-decoy" >>"$d/$fixture_tanda_rel"
 plant_tanda "$d" scripts/other-script.sh decoy_diag_line
 report="$WORK/24.json"
 out="$WORK/24.out"
-rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.gitleaks.toml" \
+rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
 	--report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
 verdict="$(python3 - "$report" "$fixture_tanda_rel" scripts/other-script.sh <<'PYCONTROL' 2>/dev/null
 import collections, json, sys
@@ -1916,7 +1916,7 @@ plant_route_digest_file() { # <repo> <relative-path> <line-producer>...
 	} >"$d/$rel"
 }
 mutate_route_digest_block() { # <repo> <drop|target-rules|condition|path|capture>
-	python3 - "$1/.gitleaks.toml" "$2" <<'PYDIGESTMUT'
+	python3 - "$1/.github/linters/gitleaks.toml" "$2" <<'PYDIGESTMUT'
 import pathlib, sys
 
 path = pathlib.Path(sys.argv[1])
@@ -1951,7 +1951,7 @@ PYDIGESTMUT
 }
 run_digest_dir() { # <repo> <report> <outfile> ; echoes the exit code
 	local d="$1" report="$2" out="$3"
-	(cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.gitleaks.toml" \
+	(cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
 		--report-format json --report-path "$report" >"$out" 2>&1)
 	echo $?
 }
@@ -2254,7 +2254,7 @@ fi
 
 # 57 · a config that no longer exempts the mailboxes -> full extraction, the mailbox is scanned
 d="$(new_repo narrow-config)" || exit 2
-python3 - "$d/.gitleaks.toml" <<'PY' || { setup_fail "mutate-config-57" "$d/.gitleaks.toml"; exit 2; }
+python3 - "$d/.github/linters/gitleaks.toml" <<'PY' || { setup_fail "mutate-config-57" "$d/.github/linters/gitleaks.toml"; exit 2; }
 import sys
 p = sys.argv[1]; t = open(p, encoding='utf-8').read(); old = "'''sessions/.*\\.md$'''"
 if t.count(old) != 1:
@@ -2316,8 +2316,8 @@ set -u
 unset GIT_DIR GIT_CONFIG_NOSYSTEM GIT_CONFIG_GLOBAL GIT_INDEX_FILE
 d="$2"; cd "$d" || exit 2
 if [ "$1" = before ]; then
-	cp .gitleaks.toml "$d.cfg-saved"
-	python3 -c "import sys; p='.gitleaks.toml'; t=open(p).read(); open(p,'w').write(t.replace(\"'''sessions/.*\\\\.md\$''',\", ''))"
+	cp .github/linters/gitleaks.toml "$d.cfg-saved"
+	python3 -c "import sys; p='.github/linters/gitleaks.toml'; t=open(p).read(); open(p,'w').write(t.replace(\"'''sessions/.*\\\\.md\$''',\", ''))"
 	git config diff.renames copies
 	key="$(mktemp)"; bash -c "$PLANT" _ "$key"
 	blob="$(git hash-object -w "$key")"; rm -f "$key"
@@ -2329,7 +2329,7 @@ d.md"
 	git update-ref refs/heads/late-side "$(git commit-tree "$(git write-tree)" -m side)"
 	rm -f "$GIT_INDEX_FILE"
 else
-	cp "$d.cfg-saved" .gitleaks.toml; git config --unset diff.renames; git update-ref -d refs/heads/late-side
+	cp "$d.cfg-saved" .github/linters/gitleaks.toml; git config --unset diff.renames; git update-ref -d refs/heads/late-side
 fi
 SH
 PLANT="$(declare -f plant_decoy); plant_decoy \"\$1\""
@@ -2378,7 +2378,7 @@ fi
 
 # 61 · an [extend] path is an input the snapshot does not freeze -> COULD NOT LOOK, never clean
 d="$(new_repo subject-extend)" || exit 2
-python3 - "$d/.gitleaks.toml" <<'PY' || { setup_fail "extend-61" "$d"; exit 2; }
+python3 - "$d/.github/linters/gitleaks.toml" <<'PY' || { setup_fail "extend-61" "$d"; exit 2; }
 import sys
 p = sys.argv[1]; t = open(p).read()
 if t.count('useDefault = true') != 1:
@@ -2706,7 +2706,7 @@ for r74_row in \
 	if [ -z "$bad" ]; then
 		d="$(new_repo "r74-$R74_BLOCK-nofire")" || exit 2
 		r74_plant "$d" "$rel" r74_line || { setup_fail "plant" "$n b"; exit 2; }
-		if ! r74_cut_block "$d/.gitleaks.toml" "$marker"; then
+		if ! r74_cut_block "$d/.github/linters/gitleaks.toml" "$marker"; then
 			bad="b: the block marker '$marker' is not in the config — the no-fire control cannot run, and that is not a pass"
 		else
 			git -C "$d" add -A && git -C "$d" commit -qm "the same specimen without the block" >/dev/null || { setup_fail "commit" "$n b"; exit 2; }
@@ -2762,14 +2762,14 @@ for r74_row in \
 		r74_plant "$d" "$other" r74_line || { setup_fail "plant" "$n g"; exit 2; }
 		# Cutting the block must expose the exact same-path capture as a fifth finding.
 		for directory_cut in 0 1; do
-			if [ "$directory_cut" = 1 ] && ! r74_cut_block "$d/.gitleaks.toml" "$marker"; then
+			if [ "$directory_cut" = 1 ] && ! r74_cut_block "$d/.github/linters/gitleaks.toml" "$marker"; then
 				bad="g: cannot remove the block for the directory sensitivity control"
 				break
 			fi
 			report="$WORK/$n-g-$directory_cut.json"
 			out="$WORK/$n-g-$directory_cut.out"
 			rm -f "$report"
-			rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.gitleaks.toml" \
+			rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
 				--report-format json --report-path "$report" >"$out" 2>&1); echo $?)"
 			verdict="$(python3 - "$report" "$rel" "$other" "$rule" "$directory_cut" <<'PYDIR' 2>/dev/null
 import collections, json, sys
@@ -3036,7 +3036,7 @@ if [ -z "$c77" ]; then
 fi
 if [ -z "$c77" ]; then
 	d="$(new_repo c77-inspect)" || exit 2
-	rm -f "$d/.gitleaks.toml"
+	rm -f "$d/.github/linters/gitleaks.toml"
 	rc_h="$(OLIVARES_SECRETS_SCOPE=head run_gate "$d" "$WORK/77d.head.out")"
 	rc_a="$(OLIVARES_SECRETS_SCOPE=all run_gate "$d" "$WORK/77d.all.out")"
 	if [ "$rc_h" != "2" ] || [ "$rc_a" != "2" ] ||
@@ -3074,60 +3074,10 @@ SH
 		c77="e argv/census: HEAD argv=${head_argv:-empty}; all argv=${all_argv:-empty}; HEAD must use --text --remerge-diff HEAD without --all and must not claim leftover-ref scan work"
 	fi
 fi
-if [ -z "$c77" ]; then
-	c77_wf="$(python3 - "$ROOT/.github/workflows/mainline-ci.yml" <<'PY'
-import re, sys
-path = sys.argv[1]
-try:
-    text = open(path, encoding="utf-8").read()
-except OSError as e:
-    print("cannot-read:%s" % e)
-    sys.exit(0)
-hits = []
-for m in re.finditer(r"^        id: gitleaks\n", text, re.M):
-    before = text[:m.start()]
-    after = text[m.end():m.end() + 1200]
-    name_m = None
-    for nm in re.finditer(r"^      - name: (.+)$", before, re.M):
-        name_m = nm
-    name = name_m.group(1).strip() if name_m else ""
-    block = after.split("\n      - name:")[0]
-    scope = None
-    for line in block.splitlines():
-        stripped = line.lstrip()
-        if stripped.startswith("#"):
-            continue
-        sm = re.search(r"OLIVARES_SECRETS_SCOPE:\s*(\S+)", line)
-        if sm:
-            scope = sm.group(1).strip().strip("'\"")
-    hits.append((name, scope))
-if not hits:
-    print("no-gitleaks-step")
-    sys.exit(0)
-name, scope = hits[-1]
-if not name:
-    print("no-step-name")
-    sys.exit(0)
-if "every ref" in name.lower():
-    print("step-name-claims-all-refs:%s" % name)
-    sys.exit(0)
-if scope == "all":
-    print("caller-requests-all-refs")
-    sys.exit(0)
-if scope not in (None, "head"):
-    print("unexpected-scope:%s" % scope)
-    sys.exit(0)
-print("ok")
-PY
-)"
-	if [ "$c77_wf" != "ok" ]; then
-		c77="f per-commit CI caller: $c77_wf (want HEAD admission, not all-refs, and no 'every ref' step name)"
-	fi
-fi
 if [ -n "$c77" ]; then
-	fail "77 HEAD vs all-refs: charged-finding equivalent; leftover observation differs; CI caller is HEAD admission" "$c77"
+	fail "77 HEAD vs all-refs: charged-finding equivalent; leftover observation differs" "$c77"
 else
-	pass "77 HEAD vs all-refs: charged findings equivalent on HEAD-history/unrelated/merge/inspect; leftover refs named only by all-refs; CI caller is HEAD admission"
+	pass "77 HEAD vs all-refs: charged findings equivalent on HEAD-history/unrelated/merge/inspect; leftover refs named only by all-refs"
 fi
 
 # Exact exceptions must work on the exported tree and preserve detection on
@@ -3138,9 +3088,189 @@ else
 	fail "78 exact fixture exceptions preserve real-secret detection" "fixture scanner controls failed"
 fi
 
+# ── 79 · legacy root .gitleaks.toml works; dual config refuses fail-closed ────────────
+# Sibling repositories (such as the enterprise overlay) invoke this gate before moving their
+# own root .gitleaks.toml. Either location alone must work in both HEAD and all-refs modes;
+# having both present at once must refuse (exit 2, COULD NOT LOOK) instead of silently picking one.
+c79=""
+d="$(new_repo c79-legacy)" || exit 2
+mv "$d/.github/linters/gitleaks.toml" "$d/.gitleaks.toml"
+git -C "$d" add -A && git -C "$d" commit -qm "use legacy root gitleaks.toml"
+rc_h="$(OLIVARES_SECRETS_SCOPE=head run_gate "$d" "$WORK/79a.head.out")"
+rc_a="$(OLIVARES_SECRETS_SCOPE=all run_gate "$d" "$WORK/79a.all.out")"
+if [ "$rc_h" != "0" ] || [ "$rc_a" != "0" ] ||
+	! grep -q "config .gitleaks.toml sha256=" "$WORK/79a.head.out" ||
+	! grep -q "config .gitleaks.toml sha256=" "$WORK/79a.all.out"; then
+	c79="a legacy root .gitleaks.toml: head=$rc_h all=$rc_a (want 0/0 naming .gitleaks.toml)"
+fi
+if [ -z "$c79" ]; then
+	mkdir -p "$d/.github/linters"
+	cp "$d/.gitleaks.toml" "$d/.github/linters/gitleaks.toml"
+	rc_h="$(OLIVARES_SECRETS_SCOPE=head run_gate "$d" "$WORK/79b.head.out")"
+	rc_a="$(OLIVARES_SECRETS_SCOPE=all run_gate "$d" "$WORK/79b.all.out")"
+	if [ "$rc_h" != "2" ] || [ "$rc_a" != "2" ] ||
+		! grep -q "COULD NOT LOOK" "$WORK/79b.head.out" ||
+		! grep -q "COULD NOT LOOK" "$WORK/79b.all.out"; then
+		c79="b dual config present: head=$rc_h all=$rc_a (want 2/2 COULD NOT LOOK)"
+	fi
+fi
+if [ -n "$c79" ]; then
+	fail "79 legacy root .gitleaks.toml works and dual config refuses fail-closed" "$c79"
+else
+	pass "79 legacy root .gitleaks.toml works and dual config refuses fail-closed"
+fi
+
+# ── 80 · production package-repository OpenPGP key fingerprint allowlist controls ─────
+# The allowlist entry for the public OpenPGP signing-key fingerprint in
+# .github/linters/gitleaks.toml (and scripts/artifact-secrets.toml) is acceptable across
+# the tree only because it names one exact public value pinned to
+# packaging/repositories/production-key-descriptor.json and only for generic-api-key.
+# Controls: (a) both configs match the descriptor exactly (drift fails); (b) the exact
+# scripts/install.sh fingerprint line passes in git and dir modes while removing the
+# block makes it fire (no-fire control); (c) changing one hexadecimal digit on the same
+# line is still a finding; (d) a credential-shaped value on the same line (and another
+# rule in the same file) is still a finding.
+c80=""
+c80_fp=""
+c80_fp="$(python3 - "$ROOT/packaging/repositories/production-key-descriptor.json" \
+	"$ROOT/.github/linters/gitleaks.toml" "$ROOT/scripts/artifact-secrets.toml" <<'PY80'
+import json, pathlib, re, sys, tomllib
+
+desc_path, gl_path, art_path = map(pathlib.Path, sys.argv[1:4])
+desc = json.loads(desc_path.read_text(encoding='utf-8'))
+fp = desc.get('openpgp_fingerprint', '')
+if not isinstance(fp, str) or not re.fullmatch(r'[0-9A-F]{40}', fp):
+    sys.stderr.write('descriptor openpgp_fingerprint is missing or malformed\n')
+    sys.exit(1)
+
+want_desc = 'Production package-repository public OpenPGP signing-key fingerprint (non-secret; pinned by production-key-descriptor.json)'
+want_regex = f'^{fp}$'
+
+for label, cfg_path in (('gitleaks.toml', gl_path), ('artifact-secrets.toml', art_path)):
+    cfg = tomllib.loads(cfg_path.read_text(encoding='utf-8'))
+    matches = [a for a in cfg.get('allowlists', []) if a.get('description') == want_desc]
+    if len(matches) != 1:
+        sys.stderr.write(f'{label}: expected 1 fingerprint allowlist block, found {len(matches)}\n')
+        sys.exit(1)
+    blk = matches[0]
+    if blk.get('targetRules') != ['generic-api-key']:
+        sys.stderr.write(f'{label}: targetRules must be ["generic-api-key"], got {blk.get("targetRules")!r}\n')
+        sys.exit(1)
+    if blk.get('regexTarget') != 'secret':
+        sys.stderr.write(f'{label}: regexTarget must be "secret", got {blk.get("regexTarget")!r}\n')
+        sys.exit(1)
+    if 'paths' in blk:
+        sys.stderr.write(f'{label}: fingerprint allowlist must not carry a path exemption\n')
+        sys.exit(1)
+    if blk.get('regexes') != [want_regex]:
+        sys.stderr.write(f'{label}: fingerprint allowlist drifted from production-key-descriptor.json\n')
+        sys.exit(1)
+
+print(fp)
+PY80
+)" || c80="a descriptor pin check failed (gitleaks.toml or artifact-secrets.toml drifted from production-key-descriptor.json)"
+
+c80_line() {
+	printf '        say "  (OpenPGP key fingerprint: %s; details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install)"\n' "$1"
+}
+
+if [ -z "$c80" ]; then
+	# b · exact fingerprint line on scripts/install.sh and a second doc path -> CLEAN (git + dir)
+	d="$(new_repo c80-exact)" || exit 2
+	mkdir -p "$d/scripts" "$d/docs" || { setup_fail "mkdir" "c80-exact"; exit 2; }
+	c80_line "$c80_fp" >"$d/scripts/install.sh"
+	c80_line "$c80_fp" >"$d/docs/verify-key.md"
+	git -C "$d" add -A && git -C "$d" commit -qm "exact public repository fingerprint line"
+	rc="$(run_gate "$d" "$WORK/80b.git.out")"
+	if [ "$rc" != "0" ] || ! grep -q "CLEAN" "$WORK/80b.git.out"; then
+		c80="b git exact line: expected exit 0 CLEAN, got rc=$rc; $(tr '\n' ' ' <"$WORK/80b.git.out" | head -c 260)"
+	fi
+	if [ -z "$c80" ]; then
+		rep="$WORK/80b.dir.json"; out="$WORK/80b.dir.out"
+		rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
+			--report-format json --report-path "$rep" >"$out" 2>&1); echo $?)"
+		if [ "$rc" != "0" ] || [ -n "$(scanner_errors "$out")" ] || [ "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$rep" 2>/dev/null)" != "0" ]; then
+			c80="b dir exact line: expected 0 findings (rc=0), got rc=$rc"
+		fi
+	fi
+	# b2 · no-fire control: removing the fingerprint allowlist block makes both lines fire
+	if [ -z "$c80" ]; then
+		d_nf="$(new_repo c80-nofire)" || exit 2
+		mkdir -p "$d_nf/scripts" "$d_nf/docs" || { setup_fail "mkdir" "c80-nofire"; exit 2; }
+		c80_line "$c80_fp" >"$d_nf/scripts/install.sh"
+		c80_line "$c80_fp" >"$d_nf/docs/verify-key.md"
+		python3 - "$d_nf/.github/linters/gitleaks.toml" <<'PY80CUT' || { setup_fail "cut" "c80-nofire"; exit 2; }
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+t = p.read_text(encoding='utf-8')
+marker = '# ── Production package-repository OpenPGP signing-key fingerprint'
+i = t.find(marker)
+if i < 0:
+    sys.exit(3)
+p.write_text(t[:i], encoding='utf-8')
+PY80CUT
+		git -C "$d_nf" add -A && git -C "$d_nf" commit -qm "exact fingerprint without allowlist block"
+		rc="$(run_gate "$d_nf" "$WORK/80b2.out")"
+		if [ "$rc" != "1" ] || ! grep -q " 2 finding(s)" "$WORK/80b2.out" || ! grep -q "generic-api-key" "$WORK/80b2.out"; then
+			c80="b2 no-fire control: expected exit 1 with 2 generic-api-key findings, got rc=$rc; $(tr '\n' ' ' <"$WORK/80b2.out" | head -c 260)"
+		fi
+	fi
+fi
+
+if [ -z "$c80" ]; then
+	# c · one hexadecimal digit changed on the exact same line -> still a generic-api-key finding (git + dir)
+	c80_flipped="$(python3 -c 'import sys; s=sys.argv[1]; print(s[:-1] + ("0" if s[-1] != "0" else "1"))' "$c80_fp")"
+	d="$(new_repo c80-flipped)" || exit 2
+	mkdir -p "$d/scripts" || { setup_fail "mkdir" "c80-flipped"; exit 2; }
+	c80_line "$c80_flipped" >"$d/scripts/install.sh"
+	git -C "$d" add -A && git -C "$d" commit -qm "one hex digit changed on fingerprint line"
+	rc="$(run_gate "$d" "$WORK/80c.git.out")"
+	if [ "$rc" != "1" ] || ! grep -q " 1 finding(s)" "$WORK/80c.git.out" || ! grep -q "generic-api-key" "$WORK/80c.git.out" || ! grep -q "scripts/install.sh" "$WORK/80c.git.out"; then
+		c80="c git one-hex-digit flip: expected exit 1 generic-api-key on scripts/install.sh, got rc=$rc; $(tr '\n' ' ' <"$WORK/80c.git.out" | head -c 260)"
+	fi
+	if [ -z "$c80" ]; then
+		rep="$WORK/80c.dir.json"; out="$WORK/80c.dir.out"
+		rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
+			--report-format json --report-path "$rep" >"$out" 2>&1); echo $?)"
+		got="$(python3 -c 'import json,sys; fs=json.load(open(sys.argv[1])); print(len(fs), fs[0]["RuleID"] if fs else "", fs[0]["File"] if fs else "")' "$rep" 2>/dev/null)"
+		if [ "$rc" != "1" ] || [ -n "$(scanner_errors "$out")" ] || [ "$got" != "1 generic-api-key scripts/install.sh" ]; then
+			c80="c dir one-hex-digit flip: expected 1 generic-api-key on scripts/install.sh, got rc=$rc ($got)"
+		fi
+	fi
+fi
+
+if [ -z "$c80" ]; then
+	# d · credential-shaped value on the exact same line (+ another rule in the same file) -> findings (git + dir)
+	c80_cred="$(python3 -c 'import hashlib; print("olvtok_" + hashlib.sha256(b"Olivares synthetic fingerprint-line credential witness").hexdigest()[:32])')"
+	d="$(new_repo c80-cred)" || exit 2
+	mkdir -p "$d/scripts" || { setup_fail "mkdir" "c80-cred"; exit 2; }
+	c80_line "$c80_cred" >"$d/scripts/install.sh"
+	plant_decoy "$WORK/80d.key" && cat "$WORK/80d.key" >>"$d/scripts/install.sh" || { setup_fail "plant-decoy" "c80-cred"; exit 2; }
+	git -C "$d" add -A && git -C "$d" commit -qm "credential-shaped value and private key on scripts/install.sh"
+	rc="$(run_gate "$d" "$WORK/80d.git.out")"
+	if [ "$rc" != "1" ] || ! grep -q "generic-api-key" "$WORK/80d.git.out" || ! grep -q "private-key" "$WORK/80d.git.out" || ! grep -q "scripts/install.sh" "$WORK/80d.git.out"; then
+		c80="d git credential-shaped value: expected exit 1 generic-api-key + private-key on scripts/install.sh, got rc=$rc; $(tr '\n' ' ' <"$WORK/80d.git.out" | head -c 260)"
+	fi
+	if [ -z "$c80" ]; then
+		rep="$WORK/80d.dir.json"; out="$WORK/80d.dir.out"
+		rc="$( (cd "$d" && gitleaks dir . --no-banner --redact --no-color -c "$d/.github/linters/gitleaks.toml" \
+			--report-format json --report-path "$rep" >"$out" 2>&1); echo $?)"
+		got="$(python3 -c 'import json,sys; fs=json.load(open(sys.argv[1])); print(",".join(sorted(f["RuleID"] for f in fs if f["File"]=="scripts/install.sh")))' "$rep" 2>/dev/null)"
+		if [ "$rc" != "1" ] || [ -n "$(scanner_errors "$out")" ] || [ "$got" != "generic-api-key,private-key" ]; then
+			c80="d dir credential-shaped value: expected generic-api-key,private-key on scripts/install.sh, got rc=$rc ($got)"
+		fi
+	fi
+fi
+
+if [ -n "$c80" ]; then
+	fail "80 production OpenPGP key fingerprint allowlist is descriptor-pinned and exact" "$c80"
+else
+	pass "80 production OpenPGP key fingerprint allowlist is descriptor-pinned and exact"
+fi
+
 echo ""
 if [ "$fails" -eq 0 ]; then
-	echo "test-check-secrets: OK — 78/78"
+	echo "test-check-secrets: OK — 80/80"
 	exit 0
 fi
 echo "test-check-secrets: $fails case(s) failed" >&2

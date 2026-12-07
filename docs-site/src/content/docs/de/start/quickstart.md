@@ -16,16 +16,51 @@ Die Seite ist ein Lernpfad auf einem Server. Alle Installationsoptionen finden S
 
 ## 1. Installieren
 
-Laden Sie auf einem Linux- oder macOS-Rechner Ihres Netzwerks das Installationsskript
-herunter, lesen Sie es und führen Sie es dann aus:
+Installieren Sie auf einem Linux-Server aus dem signierten Paket-Repository
+(`https://packages.olivares.ai`, OpenPGP-Fingerabdruck
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
+
+**AlmaLinux, RHEL, Rocky Linux und Fedora (dnf):**
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian und Ubuntu (apt):**
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Erzeugen Sie bei einer Paketinstallation das einmalige Setup-Token als root im
+Server-Terminal: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
+(siehe [Aus einem Paket installieren](/de/how-to/install-from-packages/)). Das Paket hat
+den Server bereits gestartet (`systemctl status olivares`): fahren Sie mit Schritt 2 und dem Namen oder der Adresse dieses Servers fort.
+
+Um Olivares AI ohne root in einem Terminal (oder auf macOS) auszuprobieren, laden Sie das
+Installationsskript herunter, lesen Sie es und führen Sie es dann aus. Unter Alpine führen Sie zuerst als root `apk add curl` aus.
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Starten Sie den Server und lassen Sie ihn laufen. Führen Sie die Befehle der nächsten
+Das Installationsskript legt `olivares` in `~/.local/bin` ab, oder in `/usr/local/bin`,
+wenn es dort schreiben kann. Wo `~/.local/bin` nicht in Ihrem `PATH` liegt (wie unter
+Debian), führen Sie die `export`-Zeile auch im zweiten Terminal aus. Unter Ubuntu 24.04 und
+neuer installiert das Skript nichts und nennt den Grund: verwenden Sie die apt-Befehle oben.
+
+Starten Sie den Server nach dem Installationsskript und lassen Sie ihn laufen. Führen Sie die Befehle der nächsten
 Schritte in einem zweiten Terminal aus:
 
 ```bash
@@ -56,7 +91,7 @@ Die Erste-Stunde-Prüfung eines Release läuft auf dem Docker-Compose-Weg.
 
 Öffnen Sie auf einem zweiten Rechner im selben Netzwerk `https://<host>:8443` in einem
 Browser. `<host>` ist der Name oder die Adresse, die `olivares quickstart` als
-`Console (LAN)` ausgegeben hat.
+`Console (LAN)` ausgegeben hat, oder nach einer Paketinstallation der Name oder die Adresse dieses Servers.
 
 Der Browser warnt vor dem Zertifikat, weil der Server es selbst erzeugt hat. Um ihm
 einmalig zu vertrauen, laden Sie die Zertifizierungsstelle des Servers herunter und

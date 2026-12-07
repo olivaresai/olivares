@@ -297,7 +297,7 @@ describe('the raw color gate covers the console source', () => {
     )
     // The step that runs the task, from its `- name:` to the next one: it must neither
     // swallow the exit code nor be allowed to fail.
-    for (const workflow of ['mainline-ci.yml', 'pr-ci.yml']) {
+    for (const workflow of ['pr-ci.yml']) {
       const text = read(`.github/workflows/${workflow}`)
       const at = text.search(/^\s+run: task lint:raw-palette\b/m)
       expect(at, workflow).toBeGreaterThan(-1)

@@ -95,6 +95,9 @@ olivares upgrade --channel security
 
 A security release is marked as such in the manifest and `--check` prints the advisories it
 fixes. If you run the security channel you receive those out of band from the GA line.
+`--channel security` does not fall back to `stable`: when the latest release has no
+separate security manifest, the command exits 1 with HTTP 404. Use `--channel stable`
+(the default) for general-availability releases.
 
 ## Take the upgrade
 

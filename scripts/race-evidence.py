@@ -175,7 +175,6 @@ def admit(repo, event, sha, candidate, fetch=fetch_json, *, checkout=HERE.parent
         raise ValueError("unexpected race admission event")
     sources = (
         ("merge-gate-check.yml", "branch=main", ""),
-        ("main-suite.yml", "event=pull_request", "community-battery / "),
     )
     try:
         admitted = battery_admits(repo, sources, fetch, checkout, now)

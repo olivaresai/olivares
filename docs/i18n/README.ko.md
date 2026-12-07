@@ -6,7 +6,7 @@
 
 **모든 AI 도구. 하나의 서버. 어떤 브라우저에서나.**
 
-[설치](#설치) · [문서](https://docs.olivares.ai) · [릴리스](https://github.com/olivaresai/olivares/releases) · [아키텍처](../../ARCHITECTURE.md)
+[설치](#설치) · [문서](https://docs.olivares.ai) · [릴리스](https://github.com/olivaresai/olivares/releases) · [아키텍처](../ARCHITECTURE.md)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
 
@@ -27,7 +27,7 @@ Olivares AI는 공식 AI 코딩 에이전트와 로컬 모델을 직접 소유�
 - **직접 선택한 프로바이더와 로컬 모델.** 벤더 로그인, API 키, OpenAI 호환 엔드포인트, 또는 Ollama, vLLM, llama.cpp를 쓸 수 있습니다. 저장된 키는 서버에 그대로 남고, 각 세션은 자신만의 토큰을 받으며 키는 받지 않습니다.
 - **터미널, 파일, Git.** 에이전트와 같은 Linux 호스트의 터미널, 파일 브라우저, 모든 변경 사항의 diff, 풀 리퀘스트까지 이어지는 Git.
 - **커널이 격리하는 세션.** Linux에서는 각 세션이 격리된 상태로 실행되고, 각 사람의 세션, 대화 기록, 계정은 관리자를 포함해 본인의 것입니다. 격리 범위는 도구에 따라 다릅니다: [지원 도구](https://docs.olivares.ai/reference/supported-tools/) (영어).
-- **승인, 긴급 중지, 서명된 기록.** 에이전트의 질문에 직접 답하고, 스위치 하나로 모든 세션을 멈추며, 실행된 내용을 해시 체인으로 잇고 Ed25519로 서명한 기록은 `olivares audit verify`로 검증합니다.
+- **승인, 긴급 중지, 서명된 기록.** 에이전트의 질문에 직접 답하고, 스위치 하나로 모든 세션을 멈추며, 실행된 내용을 해시 체인으로 잇고 Ed25519로 서명한 기록은 [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record)로 검증합니다.
 - **Deny-closed 검사.** Olivares AI에는 동작을 실행하기 전에 검사하는 4개의 deny-closed 시행 지점이 있습니다. Olivares AI Community에는 그중 두 곳이 들어 있습니다: Claude Code 훅과 MCP 도구 호출 게이트.
 - **인원 제한 없음.** 로컬 사용자의 좌석 수를 세지 않습니다. 모든 설치는 매일 스스로 백업하고 매주 복원을 테스트합니다.
 - **하나의 Go 바이너리.** REST API, gRPC 하위 집합, CLI 뒤에 33개 모듈과 136개 통합이 있으며, SQLite 또는 행 수준 보안을 갖춘 PostgreSQL에서 실행됩니다.
@@ -50,16 +50,16 @@ Olivares AI는 Linux 서버에서 실행되고, 사람들은 어떤 시스템에
 
 모든 문서는 [docs.olivares.ai](https://docs.olivares.ai)에 있습니다(영어): [Quickstart](https://docs.olivares.ai/start/quickstart/) · [첫 한 시간](https://docs.olivares.ai/how-to/first-hour/) · [백업과 복원](https://docs.olivares.ai/how-to/backup-and-restore/) · [업그레이드와 롤백](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [네트워크 대상](https://docs.olivares.ai/reference/network-destinations/) · [모든 모듈](https://docs.olivares.ai/reference/modules/overview/).
 
-전체 구성: [`ARCHITECTURE.md`](../../ARCHITECTURE.md). 모든 커넥터: [`connectors/README.md`](../../connectors/README.md). 변경 사항: [`CHANGELOG.md`](../../CHANGELOG.md).
+전체 구성: [`ARCHITECTURE.md`](../ARCHITECTURE.md). 모든 커넥터: [`connectors/README.md`](../../connectors/README.md). 변경 사항: [`CHANGELOG.md`](../../CHANGELOG.md).
 
 ## 보안
 
-취약점을 발견했나요? [`SECURITY.md`](../../SECURITY.md)에 따라 비공개로 신고해 주세요. Olivares AI에는 필수 텔레메트리가 없습니다. Olivares AI Community는 Olivares AI에 연결하지 않습니다. Olivares AI Engineer 또는 Olivares AI Business 라이선스로 활성화한 서버는 라이선스 서비스에서 리스를 갱신하며, 파일로 라이선스를 적용한 서버는 어떤 호출도 하지 않습니다. 4개의 deny-closed 시행 지점 중 어느 곳에서든 검사가 결정을 내리지 못하면 동작은 실행되지 않습니다. [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [설치 강화](https://docs.olivares.ai/how-to/security-hardening/) (영어).
+취약점을 발견했나요? [`SECURITY.md`](../../SECURITY.md)에 따라 비공개로 신고해 주세요. Olivares AI에는 필수 텔레메트리가 없습니다. Olivares AI Community는 Olivares AI에 연결하지 않습니다. 온라인으로 구매한 Olivares AI Engineer 또는 Olivares AI Business 라이선스는 라이선스 서비스에서 온라인으로 활성화되며 12시간마다 72시간 리스를 갱신하고, 오프라인 계약 파일로 라이선스를 적용한 Olivares AI Enterprise 서버는 어떤 호출도 하지 않습니다. 4개의 deny-closed 시행 지점 중 어느 곳에서든 검사가 결정을 내리지 못하면 동작은 실행되지 않습니다. [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [설치 강화](https://docs.olivares.ai/how-to/security-hardening/) (영어).
 
 ## 기여하기
 
-기여를 환영합니다. [`CONTRIBUTING.md`](../../CONTRIBUTING.md)에서 환경 설정, 서명(sign-off), 커넥터가 들어맞는 방식을 설명합니다. [행동 강령](../../CODE_OF_CONDUCT.md) · [거버넌스](../../GOVERNANCE.md) · 질문과 버그를 어디에 올릴지는 [`SUPPORT.md`](../../SUPPORT.md)에 있습니다.
+기여를 환영합니다. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md)에서 환경 설정, 서명(sign-off), 커넥터가 들어맞는 방식을 설명합니다. [행동 강령](../../.github/CODE_OF_CONDUCT.md) · [거버넌스](../../.github/GOVERNANCE.md) · 질문과 버그를 어디에 올릴지는 [`SUPPORT.md`](../../.github/SUPPORT.md)에 있습니다.
 
 ## 라이선스
 
-엔진, 모듈, 콘솔은 **AGPL-3.0-only**이고, SDK, 커넥터, 클라이언트는 **Apache-2.0**입니다: [`LICENSING.md`](../../LICENSING.md). 기여에는 DCO sign-off(`git commit -s`)와 [CLA](../../CLA.md)가 필요합니다. **있는 그대로** 제공되며, 어떠한 종류의 보증도 없고 데이터 손실, 영업 중단, 이익 손실에 대한 책임도 지지 않습니다: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+엔진, 모듈, 콘솔은 **AGPL-3.0-only**이고, SDK, 커넥터, 클라이언트는 **Apache-2.0**입니다: [`LICENSING.md`](../../LICENSING.md). 기여에는 DCO sign-off(`git commit -s`)와 [CLA](../../.github/CLA.md)가 필요합니다. **있는 그대로** 제공되며, 어떠한 종류의 보증도 없고 데이터 손실, 영업 중단, 이익 손실에 대한 책임도 지지 않습니다: [`DISCLAIMER.md`](../../DISCLAIMER.md).

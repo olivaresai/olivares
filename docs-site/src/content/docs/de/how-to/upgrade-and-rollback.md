@@ -101,7 +101,9 @@ olivares upgrade --channel security
 
 Ein Security-Release ist im Manifest entsprechend markiert, und `--check` gibt die
 behobenen Advisories aus. Auf dem Security-Channel erhalten Sie diese außerhalb der
-GA-Linie.
+GA-Linie. `--channel security` fällt nicht auf `stable` zurück: Wenn die neueste
+Version kein eigenes Security-Manifest hat, endet der Befehl mit Exit-Code 1 und
+HTTP 404. Verwenden Sie `--channel stable` (den Standard) für allgemeine Releases.
 
 ## Upgrade durchführen
 

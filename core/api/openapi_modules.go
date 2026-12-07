@@ -447,9 +447,13 @@ func buildModuleOpenAPI(routes []moduleRoute) map[string]any {
 		"servers", []any{oas.Obj("url", "/", "description", "this engine")},
 		"security", oaBearer(),
 		"components", oas.Obj(
-			"securitySchemes", oas.Obj("bearerAuth", oas.Obj(
-				"type", "http", "scheme", "bearer",
-				"description", "Opaque session (olvs_) or API (olvk_) token.")),
+			"securitySchemes", oas.Obj(
+				"bearerAuth", oas.Obj(
+					"type", "http", "scheme", "bearer",
+					"description", "Opaque session (olvs_) or API (olvk_) token."),
+				"browserSession", oas.Obj(
+					"type", "apiKey", "in", "cookie", "name", browserSessionCookie,
+					"description", "HttpOnly browser session. Mutations require the per-session X-CSRF-Token header.")),
 			"schemas", oas.Obj(
 				"Error", apiErrorSchema(),
 			)),

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# test-pre-push.sh — .githooks/pre-push on a throwaway repository with two bare remotes and a
+# test-pre-push.sh — scripts/githooks/pre-push on a throwaway repository with two bare remotes and a
 # one-module Go workspace under core/. The hook is fed the stdin git gives it. gitleaks and task are shims
 # that record what they were asked and fail on demand; go is the real toolchain behind a shim
 # that records each vet; the SPDX check is real (a scripts/*.sh file without a header is the
@@ -63,8 +63,8 @@ git init -q -b main "$R"
 cd "$R"
 git config user.email t@example.invalid
 git config user.name test
-mkdir -p .githooks scripts/lib core
-cp "$ROOT/.githooks/pre-push" .githooks/
+mkdir -p scripts/githooks scripts/lib core
+cp "$ROOT/scripts/githooks/pre-push" scripts/githooks/
 # Record the command label through the same task-call probe used below.
 mkdir -p "$R/scripts"
 cat >"$R/scripts/hub-leg.sh" <<'EOF'
@@ -76,7 +76,8 @@ EOF
 cp "$ROOT/scripts/check-spdx.sh" "$ROOT/scripts/changed-go-packages.sh" scripts/
 cp "$ROOT/scripts/check-web-bundle-freshness.sh" scripts/
 cp "$ROOT/scripts/lib/git-env.sh" scripts/lib/
-cp "$ROOT/.gitleaks.toml" .
+mkdir -p .github/linters
+cp "$ROOT/.github/linters/gitleaks.toml" .github/linters/gitleaks.toml
 gohdr='// SPDX-FileCopyrightText: 2026 Olivares AI\n// SPDX-License-Identifier: AGPL-3.0-only\n\n'
 printf 'go 1.26\n\nuse ./core\n' >go.work
 printf 'module example.invalid/core\n\ngo 1.26\n' >core/go.mod
@@ -107,7 +108,7 @@ push() {
 	while [ "$#" -gt 0 ]; do
 		printf 'refs/heads/t %s refs/heads/t %s\n' "$1" "$2"
 		shift 2
-	done | bash .githooks/pre-push "$remote" "${PRE_PUSH_TEST_URL:-url}" >"$WORK/out" 2>&1 || rc=$?
+	done | bash scripts/githooks/pre-push "$remote" "${PRE_PUSH_TEST_URL:-url}" >"$WORK/out" 2>&1 || rc=$?
 	echo "$rc"
 }
 calls() { paste -sd, "$PRE_PUSH_TEST_CALLS"; }
@@ -119,7 +120,7 @@ good scripts/good.sh
 clean="$(commit clean)"
 check "a clean push passes" "$(push origin "$clean" "$zero")" 0
 check "it scans what origin lacks" "$(cat "$PRE_PUSH_TEST_LOG")" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$base..$clean ."
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$base..$clean ."
 # The identity leg runs once per push, after the per-ref checks, whatever the trees look
 # like: the guard judges what the push INTRODUCES (authors, committers, taggers, trailers),
 # which is a property of the protocol, not of any one ref's tree. The 2026-10-05 rewrite of
@@ -132,7 +133,7 @@ check "a red identity verdict refuses the push" "$(PRE_PUSH_TEST_TASK_RC=1 push 
 check "a push to a URL with no remote checks everything" \
 	"$(PRE_PUSH_TEST_URL=https://example.invalid/x.git push https://example.invalid/x.git "$clean" "$zero")" 0
 check "it scans the whole pushed history" "$(cat "$PRE_PUSH_TEST_LOG")" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$clean ."
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$clean ."
 check "the identity leg receives the URL the push names, not a constant" "$(tail -1 "$PRE_PUSH_TEST_IDENTITY_ENV")" \
 	"refs=set remote=https://example.invalid/x.git url=https://example.invalid/x.git"
 # git always passes a URL, but a hook that crashed without one would turn a wiring detail
@@ -142,7 +143,7 @@ check "the identity leg receives the URL the push names, not a constant" "$(tail
 : >"$PRE_PUSH_TEST_IDENTITY_ENV"
 _nourl_rc=0
 printf 'refs/heads/t %s refs/heads/t %s\n' "$clean" "$zero" |
-	bash .githooks/pre-push origin >"$WORK/out" 2>&1 || _nourl_rc=$?
+	bash scripts/githooks/pre-push origin >"$WORK/out" 2>&1 || _nourl_rc=$?
 check "the hook with no URL argument at all still pushes" "$_nourl_rc/$(calls)" "0/task lint:commit-identity"
 check "and the leg records the absent URL as absent" "$(tail -1 "$PRE_PUSH_TEST_IDENTITY_ENV")" \
 	"refs=set remote=origin url=unset"
@@ -158,7 +159,7 @@ good scripts/next.sh
 next="$(commit next)"
 check "an update push passes" "$(push origin "$next" "$clean")" 0
 check "it scans only the update" "$(cat "$PRE_PUSH_TEST_LOG")" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$clean..$next ."
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$clean..$next ."
 
 # Generated console output belongs to the build, never to a source push; deleting it is how an
 # old tree migrates it out of Git, so a net deletion is not a finding.
@@ -272,20 +273,14 @@ check "a release export change passes" "$(push origin "$exportchange" "$zero")" 
 check "it runs the export tests and then the identity leg" "$(calls)" \
 	"task lint:export-release,task lint:commit-identity"
 check "a failing export test refuses the push" "$(PRE_PUSH_TEST_TASK_RC=1 push origin "$exportchange" "$zero")" 1
-# The closure scan is the exporter tests' input: its NUL probe began to need wc and tr, and the
-# fixture they run it under had neither, so main went red with no push check run.
-#
-# export-closure: absent-by-design scripts/check-export-closure.sh — fixture data, not a
-#   dependency: `good` writes an empty file of that name into this throwaway repository so the
-#   real hook sees a push that changes it, and nothing here executes it. The export removes the
-#   script on purpose; that is the fact under test, and the case runs unchanged in both trees.
+# The exported-path check is the exporter tests' input; a change to it runs the release export tests.
 git switch -qc closureChange "$base"
-good scripts/check-export-closure.sh
+good scripts/check-exported-paths.py
 closurechange="$(commit closure)"
-check "a closure scan change passes" "$(push origin "$closurechange" "$zero")" 0
+check "an exported-path check change passes" "$(push origin "$closurechange" "$zero")" 0
 check "it runs the export tests and then the identity leg" "$(calls)" \
 	"task lint:export-release,task lint:commit-identity"
-check "a failing export test refuses a closure scan push" "$(PRE_PUSH_TEST_TASK_RC=1 push origin "$closurechange" "$zero")" 1
+check "a failing export test refuses an exported-path check push" "$(PRE_PUSH_TEST_TASK_RC=1 push origin "$closurechange" "$zero")" 1
 
 # A deletion alone can break what used the deleted code.
 git switch -qc deleteOnly "$base"
@@ -308,7 +303,7 @@ blob="$(printf '# status\n' | git hash-object -w --stdin)"
 data="$(git commit-tree "$(printf '100644 blob %s\tstatus.md\n' "$blob" | git mktree)" -m data)"
 check "a ref without the scripts in its tree is checked with this checkout's" "$(push origin "$data" "$zero")" 0
 check "it scans the data ref's history" "$(cat "$PRE_PUSH_TEST_LOG")" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$data ."
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$data ."
 
 # The defect only another remote holds is still new to origin.
 git switch -qc twoRemotes "$base"
@@ -361,7 +356,7 @@ git rebase -q main
 rebased="$(git rev-parse HEAD)"
 check "a rebased branch passes" "$(push origin "$rebased" "$topic")" 0
 check "it is checked from the newest commit the destination holds" "$(cat "$PRE_PUSH_TEST_LOG")/$(calls)" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$moved..$rebased ./task lint:commit-identity"
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$moved..$rebased ./task lint:commit-identity"
 
 # After a merge of main, the newest commit the destination holds is main's, so the push is
 # checked for the branch's own change. Commit dates are fixed: newest means by commit time.
@@ -379,7 +374,7 @@ GIT_COMMITTER_DATE=2026-01-03T00:00:00Z git merge -q --no-edit main
 mergetip="$(git rev-parse HEAD)"
 check "a branch that merged main passes" "$(push origin "$mergetip" "$own")" 0
 check "it is checked from main, the newest commit the destination holds" "$(cat "$PRE_PUSH_TEST_LOG")/$(calls)" \
-	"git --no-banner --redact --config $R/.gitleaks.toml --log-opts=$again..$mergetip ./task lint:commit-identity"
+	"git --no-banner --redact --config $R/.github/linters/gitleaks.toml --log-opts=$again..$mergetip ./task lint:commit-identity"
 
 echo "test-pre-push: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -152,7 +152,7 @@ SPDX-License-Identifier = "AGPL-3.0-only"
 # embedded by the root README. Binary/SVG images cannot carry inline headers;
 # they are product brand assets under the repo license.
 [[annotations]]
-path = [".github/assets/**"]
+path = [".github/assets/**", "packaging/brand/**"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
@@ -307,8 +307,8 @@ path = [
   "LICENSE",
   "**/LICENSE",
   "NOTICE",
-  "CLA.md",
-  "DCO",
+  ".github/CLA.md",
+  ".github/DCO",
   "LICENSING.md",
 ]
 precedence = "override"
@@ -334,29 +334,31 @@ precedence = "override"
 SPDX-FileCopyrightText = ["The Moby Authors (https://github.com/moby/moby)", "2026 Olivares AI"]
 SPDX-License-Identifier = "Apache-2.0"
 
-# Extracted egress vocabulary retains its source script's license.
-[[annotations]]
-path = ["scripts/testdata/egress-claims-patterns.tsv"]
-precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "AGPL-3.0-only"
-
 [[annotations]]
 path = ["modules/skills/builtin/olivares-wiki.tar.gz"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
 
-# Data extracted from the internal design instruments and synthetic legal tests.
+# Public trust anchors (Ed25519 .pub keys) used by release anchor identity verification.
+[[annotations]]
+path = [".github/ci/trust-anchors/*.pub"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Olivares AI"
+SPDX-License-Identifier = "AGPL-3.0-only"
+
+# Withheld hub/commercial records and assets that cannot carry inline headers
+# (attestation wordings are SHA-256 bound; PNGs and trust-anchor/edition notes are withheld).
 [[annotations]]
 path = [
-  "design/utillaje-mutacion-export-closure/testdata/legacy-tool-inputs.json",
-  "design/utillaje-mutacion-export-closure/testdata/integration-claim-refs.txt",
-  "design/legal/F2/admission/testdata/synthetic-documents.json",
+  ".github/ci/trust-anchors/*.md",
+  ".github/ci/EDITIONS.md",
+  "commercial/canon/**",
+  "commercial/licenses/product-art/**",
 ]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "LicenseRef-Olivares-Internal"
+SPDX-License-Identifier = "LicenseRef-Olivares-Commercial"
 
 # pnpm patch of a third-party dev dependency (web/package.json pnpm.patchedDependencies): a diff of MIT
 # code that pnpm applies byte for byte, so it carries no inline header.

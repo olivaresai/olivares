@@ -23,7 +23,7 @@ import { describe, expect, it } from 'vitest'
  */
 const WEB = resolve(__dirname, '../../..')
 const ROOT = resolve(WEB, '..')
-const MANIFEST = join(ROOT, 'ci/edition-paths.tsv')
+const MANIFEST = join(ROOT, '.github/ci/edition-paths.tsv')
 const HAS_MANIFEST = existsSync(MANIFEST)
 const FOLDERS = ['console', 'settings', 'navigation']
 

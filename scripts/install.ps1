@@ -75,12 +75,76 @@ function Get-OlivaresRecipeEnv([System.Collections.IDictionary]$Environment) {
   return @('/usr/bin/env') + $pairs
 }
 
-# Where the latest release is asked for: GitHub's API, or OLIVARES_GITHUB_API_URL as in scripts/install.sh.
+# Where the latest release is asked for: GitHub's releases/latest redirect by default (no API
+# call), or OLIVARES_GITHUB_API_URL when explicitly set, as in scripts/install.sh.
 function Get-OlivaresLatestReleaseUrl([System.Collections.IDictionary]$Environment) {
   $api = [string]$Environment['OLIVARES_GITHUB_API_URL']
-  if (-not $api) { $api = 'https://api.github.com' }
-  if ($api -notmatch '^https://[^\s/?#]+(/[^\s?#]*)?$') { Stop-OlivaresInstall "OLIVARES_GITHUB_API_URL must be an https address: '$api'" }
-  return "$($api.TrimEnd('/'))/repos/$OlivaresRepo/releases/latest"
+  if ($api) {
+    if ($api -notmatch '^https://[^\s/?#]+(/[^\s?#]*)?$') { Stop-OlivaresInstall "OLIVARES_GITHUB_API_URL must be an https address: '$api'" }
+    return "$($api.TrimEnd('/'))/repos/$OlivaresRepo/releases/latest"
+  }
+  $github = [string]$Environment['OLIVARES_GITHUB_URL']
+  if (-not $github) { $github = 'https://github.com' }
+  if ($github -notmatch '^https://[^\s/?#]+(/[^\s?#]*)?$') { Stop-OlivaresInstall "OLIVARES_GITHUB_URL must be an https address: '$github'" }
+  return "$($github.TrimEnd('/'))/$OlivaresRepo/releases/latest"
+}
+
+# Extract a release tag from a /releases/tag/<tag> redirect target, or '' if absent.
+function Get-OlivaresReleaseTagFromUrl([string]$Url) {
+  if (-not $Url) { return '' }
+  $clean = ($Url.Trim() -replace '[?#].*$', '').TrimEnd('/')
+  $m = [regex]::Match($clean, '/releases/tag/([^/]+)$')
+  if (-not $m.Success) { return '' }
+  return $m.Groups[1].Value
+}
+
+# Resolve the latest release: honor OLIVARES_GITHUB_API_URL when set, otherwise follow the
+# releases/latest redirect (without the GitHub API). $Curl and $ApiFetch stand in for tests.
+function Resolve-OlivaresLatestVersion([System.Collections.IDictionary]$Environment, [string]$Curl = 'curl.exe', [scriptblock]$ApiFetch = $null) {
+  $latestUrl = Get-OlivaresLatestReleaseUrl $Environment
+  if ([string]$Environment['OLIVARES_GITHUB_API_URL']) {
+    $tag = ''
+    try {
+      $resp = if ($ApiFetch) { & $ApiFetch $latestUrl } else { Invoke-RestMethod -UseBasicParsing $latestUrl }
+      if ($resp -and $resp.PSObject.Properties.Name -contains 'tag_name') { $tag = [string]$resp.tag_name }
+    } catch {
+      $tag = ''
+    }
+    if (-not $tag) {
+      Stop-OlivaresInstall "could not resolve the latest release from $latestUrl; pass -Version MAJOR.MINOR.PATCH"
+    }
+    return $tag
+  }
+  $curlCmd = Get-Command $Curl -ErrorAction SilentlyContinue
+  if (-not $curlCmd) {
+    Stop-OlivaresInstall "could not resolve the latest release from $latestUrl; pass -Version MAJOR.MINOR.PATCH"
+  }
+  $prevPref = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  $code = 1
+  $lines = @()
+  try {
+    $lines = @(& $Curl -fsSLI --proto '=https' --tlsv1.2 --max-redirs 5 $latestUrl 2>&1)
+    $exitVar = Get-Variable -Name LASTEXITCODE -ErrorAction SilentlyContinue
+    if ($null -ne $exitVar -and $null -ne $exitVar.Value) { $code = [int]$exitVar.Value }
+  } catch {
+    $code = 1
+  } finally {
+    $ErrorActionPreference = $prevPref
+  }
+  if ($code -ne 0) {
+    Stop-OlivaresInstall "could not resolve the latest release from $latestUrl; pass -Version MAJOR.MINOR.PATCH"
+  }
+  $target = ''
+  foreach ($line in $lines) {
+    $m = [regex]::Match([string]$line, '(?i)^\s*location:\s*(\S+)')
+    if ($m.Success) { $target = $m.Groups[1].Value }
+  }
+  $tag = Get-OlivaresReleaseTagFromUrl $target
+  if (-not $tag) {
+    Stop-OlivaresInstall "could not resolve the latest release from $latestUrl; pass -Version MAJOR.MINOR.PATCH"
+  }
+  return $tag
 }
 
 # A release is its bare MAJOR.MINOR.PATCH tag, from 1.0.0 on.
@@ -259,8 +323,11 @@ set -eu
 
 REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
-CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
+GITHUB="${GITHUB%/}"
+# By default cosign binds the certificate identity to the exact release workflow and tag requested.
+# OLIVARES_CERT_IDENTITY overrides that (e.g. for candidate rehearsals): a leading '^' selects
+# --certificate-identity-regexp; any other value selects exact --certificate-identity.
+CERT_IDENTITY_OVERRIDE="${OLIVARES_CERT_IDENTITY:-}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # The same cosign and the same digests as scripts/install.sh (scripts/check-release-installer.sh
 # keeps them equal to scripts/assert-cosign-binary.sh).
@@ -348,16 +415,27 @@ else
   fi
 
   base="$GITHUB/$REPO/releases/download/$version"
-  say "downloading $deb and the signed checksums of release $version"
-  for f in "$deb" checksums.txt checksums.txt.sig checksums.txt.pem; do dl "$base/$f" "$tmp/$f" "$REPO" "$version" "$f"; done
+  say "downloading the signed checksums of release $version"
+  for f in checksums.txt checksums.txt.sig checksums.txt.pem; do dl "$base/$f" "$tmp/$f" "$REPO" "$version" "$f"; done
   say "verifying the release identity and the signed checksums"
+  if [ -n "$CERT_IDENTITY_OVERRIDE" ]; then
+    case "$CERT_IDENTITY_OVERRIDE" in
+      ^*) cert_id_flag='--certificate-identity-regexp'; cert_id_value="$CERT_IDENTITY_OVERRIDE" ;;
+      *) cert_id_flag='--certificate-identity'; cert_id_value="$CERT_IDENTITY_OVERRIDE" ;;
+    esac
+  else
+    cert_id_flag='--certificate-identity'
+    cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$version"
+  fi
   "$cosign_bin" verify-blob \
     --certificate "$tmp/checksums.txt.pem" \
     --signature "$tmp/checksums.txt.sig" \
-    --certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+    "$cert_id_flag" "$cert_id_value" \
     --certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
     "$tmp/checksums.txt" >/dev/null 2>&1 ||
     err "checksums.txt of release $version is not signed by the release workflow: nothing was installed"
+  say "downloading $deb"
+  dl "$base/$deb" "$tmp/$deb" "$REPO" "$version" "$deb"
   if ! want="$(awk -v name="$deb" '
     $2 == name && length($1) == 64 && $1 !~ /[^0-9a-fA-F]/ { count++; value=tolower($1) }
     END { if (count == 1) print value; else exit 1 }
@@ -487,7 +565,7 @@ function Install-Olivares {
   $olivaresDir = if ($Dir) { $Dir } else { Join-Path $env:LOCALAPPDATA 'Olivares' }
   $release = $Version
   if (-not $release) {
-    $release = [string](Invoke-RestMethod -UseBasicParsing (Get-OlivaresLatestReleaseUrl ([Environment]::GetEnvironmentVariables()))).tag_name
+    $release = Resolve-OlivaresLatestVersion ([Environment]::GetEnvironmentVariables())
   }
   if (-not (Test-OlivaresVersion $release)) { Stop-OlivaresInstall "the release must be MAJOR.MINOR.PATCH, for example 1.0.0: '$release'" }
   $recipeEnv = @(Get-OlivaresRecipeEnv ([Environment]::GetEnvironmentVariables()))

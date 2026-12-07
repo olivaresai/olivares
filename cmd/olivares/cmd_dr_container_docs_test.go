@@ -163,7 +163,7 @@ func TestContainerBackupAndRestoreAreDocumentedAndRunAsWritten(t *testing.T) {
 
 	// The directories and files belong to the user the image runs as, and the volume is the
 	// one INSTALL.md's docker run mounts.
-	for _, name := range []string{"../../Dockerfile", "../../Dockerfile.release"} {
+	for _, name := range []string{"../../Dockerfile", "../../packaging/container/Dockerfile.release"} {
 		body, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

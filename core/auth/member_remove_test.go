@@ -16,7 +16,7 @@ import (
 )
 
 // leaverAction is the action the tenant's Identity leaver card reads
-// (GET /v1/audit?action=scim.user.deprovision; docs/contracts-identity.md).
+// (GET /v1/audit?action=scim.user.deprovision; the admin identity contract).
 const leaverAction = "scim.user.deprovision"
 
 // tenantEventsNamed returns, in chain order, the tenant's own ledger events with

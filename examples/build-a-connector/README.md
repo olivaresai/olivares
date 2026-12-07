@@ -89,4 +89,4 @@ signature it has verified against a pinned identity. See
 - The SDK contract: `sdk/` (`go doc ./sdk`), versioning policy: `sdk/VERSIONING.md`
 - The first-party reference connector: `connectors/example/`
 - The connector contract: `docs/contracts/external-connector-sdk.md`
-- Contributing a *first-party* connector: [`CONTRIBUTING.md`](../../CONTRIBUTING.md#adding-a-connector)
+- Contributing a *first-party* connector: [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md#adding-a-connector)

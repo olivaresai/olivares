@@ -44,7 +44,8 @@ begin() { # begin <module-dir-name>  -> echoes the case root
 	case_dir="$(mktemp -d "$WORK/case.XXXXXX")"
 	mkdir -p "$case_dir/scripts" "$case_dir/$mod" "$case_dir/cloud/control-plane"
 	cp "$ROOT/scripts/sast.sh" "$case_dir/scripts/sast.sh"
-	cp "$ROOT/.gosec.json" "$case_dir/.gosec.json"
+	mkdir -p "$case_dir/.github/linters"
+	cp "$ROOT/.github/linters/gosec.json" "$case_dir/.github/linters/gosec.json"
 	cat >"$case_dir/$mod/go.mod" <<EOF
 module example.com/$mod
 

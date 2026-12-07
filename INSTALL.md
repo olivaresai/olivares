@@ -6,10 +6,13 @@ gate qualifies; the [README](README.md#install) has the short version.
 
 For server and browser destinations, see [Network destinations per tool](docs-site/src/content/docs/reference/network-destinations.md).
 
-Everything is self-hosted: the engine makes no mandatory outbound calls at boot and verifying a
-license never calls us. The one command that reaches us is `olivares upgrade`, which fetches from
-the update channel unless `--endpoint` or `--bundle` points it elsewhere; commercial add-ons,
-updates and patches are downloaded with your subscription as the credential ([`LICENSING.md`](LICENSING.md#what-the-subscription-does-and-does-not-call-home-for)).
+Everything is self-hosted, with no mandatory telemetry and no mandatory outbound calls at boot in
+Olivares AI Community: Olivares AI Community needs no license key and never calls us. An Olivares AI
+Engineer or Olivares AI Business license bought online is activated online with `licenses.olivares.ai`
+and renews a 72-hour lease every 12 hours; an offline Olivares AI Enterprise contract license makes no
+call to the license service. `olivares upgrade` fetches from the update channel unless `--endpoint` or
+`--bundle` points it elsewhere, and commercial packages and updates are downloaded with your
+subscription as the credential ([`LICENSING.md`](LICENSING.md#what-the-subscription-does-and-does-not-call-home-for)).
 
 **Verify before you run.** The software runs on your hosts, so the supply chain is part of the trust
 model. A cosign-signed checksum manifest covers the native packages; container images are signed
@@ -133,7 +136,18 @@ Git publication is on by default on a fresh installation, and it runs the `git` 
 <!-- install-methods -->
 ### Native package: `.rpm` (AlmaLinux 10)
 
-The release install gate qualifies the `.rpm` on AlmaLinux 10. Download it, verify it
+Install from the signed package repository (`https://packages.olivares.ai`, OpenPGP fingerprint
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `dnf`, which brings its
 dependencies:
 
@@ -165,7 +179,18 @@ off with `sudo setsebool -P <boolean> off`. Erasing `olivares-selinux` removes i
 
 ### Native package: `.deb` (Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS)
 
-The release install gate qualifies the `.deb` on Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS. Download it, verify it
+Install from the signed package repository (`https://packages.olivares.ai`, OpenPGP fingerprint
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+Or download the release `.deb` directly (qualified by the release install gate on Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `apt-get` after
 `apt-get update`: a machine whose package lists are empty cannot resolve the package's
 dependencies.
@@ -194,7 +219,7 @@ not start it.
 The packages open nothing in a host firewall. The `.rpm` and `.deb` ship the firewalld service `olivares` (8443/tcp and
 8444/tcp): `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. The `.deb` also ships the
 ufw application profile «Olivares AI»: `sudo ufw allow 'Olivares AI'`. The install message prints the matching command when
-firewalld or ufw is running and admits neither port, and `olivares doctor` warns about it (check `host-firewall`).
+firewalld or ufw is running and admits neither port, and `sudo olivares doctor` warns about it (check `host-firewall`; on a packaged install, run `olivares doctor` with `sudo` so it checks the system install rather than a user-mode directory).
 
 Each package also installs the command documentation, written from the same text as
 `--help`: a section 1 man page per command (`man olivares`, `man olivares-session-start`)
@@ -439,8 +464,8 @@ switch the host to `ghcr.io`, if a CI node or a large fleet hits the ceiling. Ta
 (STIG-profiled UBI base): see [SCP-09](docs/SCP-09-FIPS-STIG.md). The base and `:latest` tags
 are multi-arch (amd64/arm64); Olivares AI Business FIPS/STIG images are amd64-only. **For production, pin by digest**
 (`docker.io/olivaresai/olivares@sha256:…`); the mutable tags above are for evaluation only. Verify
-the image: <!-- release -->`cosign verify docker.io/olivaresai/olivares:1.0.0 --certificate-identity-regexp
-'^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
+the image: <!-- release -->`cosign verify docker.io/olivaresai/olivares:1.0.0 --certificate-identity
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0
 --certificate-oidc-issuer
 https://token.actions.githubusercontent.com`<!-- /release --> (the same verification works identically against the <!-- release -->
 `ghcr.io/olivaresai/olivares:1.0.0`<!-- /release --> fallback: same digest, signatures and attestations).
@@ -485,7 +510,7 @@ Schema migrations apply **automatically and idempotently on boot** (the online
 expand-contract model), so an upgrade is just a new binary/image over the same data
 directory. The full procedure (verifying the new image, the per-path steps, **rolling
 back safely** (roll back the binary, not the schema), inspecting migration state with
-`olivares migrate status`, and which config changes need a restart) is the
+`sudo -u olivares olivares migrate status --data-dir /var/lib/olivares`, and which config changes need a restart) is the
 [Upgrade & rollback runbook](docs/UPGRADE-AND-ROLLBACK.md). The short version:
 
 - **Packages:** `sudo apt-get update`, then `apt-get install ./…deb` / `dnf install ./…rpm` the new version, then `systemctl restart
@@ -505,7 +530,7 @@ your own passphrase file. An upgrade never replaces a schedule you changed or tu
 and an install that already holds bundles in `backups/` keeps every one: its retention
 stays off until you set it (on an active-passive pair, see the runbook). The bundles share free space with the live data, so watch
 that disk on a large install.
-Before upgrading, run `olivares dr status` and check that the last backup completed. That
+Before upgrading, run `sudo -u olivares olivares dr status` (or `olivares dr status` after `olivares login`) and check that the last backup completed. That
 copy and its key are on the same disk as the data, so keep one of each off the host
 ([`docs/DR-RUNBOOK.md`](docs/DR-RUNBOOK.md)), and re-verify the new artifact before you
 switch to it.
@@ -522,9 +547,9 @@ keeps configuration, data, logs and keys. Purge requires a TTY confirmation or `
 and removes only indexed paths:
 
 ```sh
-olivares uninstall --plan --data-dir /var/lib/olivares
-olivares uninstall --preserve --data-dir /var/lib/olivares
-olivares uninstall --purge --data-dir /var/lib/olivares --yes
+sudo olivares uninstall --plan --data-dir /var/lib/olivares
+sudo olivares uninstall --preserve --data-dir /var/lib/olivares
+sudo olivares uninstall --purge --data-dir /var/lib/olivares --yes
 ```
 
 A quickstart or `serve` installation writes no ownership manifest: `olivares

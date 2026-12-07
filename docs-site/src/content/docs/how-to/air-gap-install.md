@@ -18,10 +18,6 @@ Air-gapped installation is available under an Olivares AI Enterprise contract. [
 
 ### Verify the Helm chart offline
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### Mirror into your private registry by digest
 
 ### Install by digest, never by tag

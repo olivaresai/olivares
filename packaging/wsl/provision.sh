@@ -17,8 +17,11 @@ set -eu
 
 REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
-CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
+GITHUB="${GITHUB%/}"
+# By default cosign binds the certificate identity to the exact release workflow and tag requested.
+# OLIVARES_CERT_IDENTITY overrides that (e.g. for candidate rehearsals): a leading '^' selects
+# --certificate-identity-regexp; any other value selects exact --certificate-identity.
+CERT_IDENTITY_OVERRIDE="${OLIVARES_CERT_IDENTITY:-}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # The same cosign and the same digests as scripts/install.sh (scripts/check-release-installer.sh
 # keeps them equal to scripts/assert-cosign-binary.sh).
@@ -106,16 +109,27 @@ else
   fi
 
   base="$GITHUB/$REPO/releases/download/$version"
-  say "downloading $deb and the signed checksums of release $version"
-  for f in "$deb" checksums.txt checksums.txt.sig checksums.txt.pem; do dl "$base/$f" "$tmp/$f" "$REPO" "$version" "$f"; done
+  say "downloading the signed checksums of release $version"
+  for f in checksums.txt checksums.txt.sig checksums.txt.pem; do dl "$base/$f" "$tmp/$f" "$REPO" "$version" "$f"; done
   say "verifying the release identity and the signed checksums"
+  if [ -n "$CERT_IDENTITY_OVERRIDE" ]; then
+    case "$CERT_IDENTITY_OVERRIDE" in
+      ^*) cert_id_flag='--certificate-identity-regexp'; cert_id_value="$CERT_IDENTITY_OVERRIDE" ;;
+      *) cert_id_flag='--certificate-identity'; cert_id_value="$CERT_IDENTITY_OVERRIDE" ;;
+    esac
+  else
+    cert_id_flag='--certificate-identity'
+    cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$version"
+  fi
   "$cosign_bin" verify-blob \
     --certificate "$tmp/checksums.txt.pem" \
     --signature "$tmp/checksums.txt.sig" \
-    --certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+    "$cert_id_flag" "$cert_id_value" \
     --certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
     "$tmp/checksums.txt" >/dev/null 2>&1 ||
     err "checksums.txt of release $version is not signed by the release workflow: nothing was installed"
+  say "downloading $deb"
+  dl "$base/$deb" "$tmp/$deb" "$REPO" "$version" "$deb"
   if ! want="$(awk -v name="$deb" '
     $2 == name && length($1) == 64 && $1 !~ /[^0-9a-fA-F]/ { count++; value=tolower($1) }
     END { if (count == 1) print value; else exit 1 }

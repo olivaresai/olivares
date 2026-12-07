@@ -167,12 +167,15 @@ attested で、監査され、発行されたトークンを決して永続化�
 ### 記録をそのまま取り出す
 
 外部の不変なコピー ── ネイティブテレメトリが提供しない、エンタープライズ監査人が求めるもの ──
-のために、台帳は **認証付きのプル方式エクスポート** として公開されます:
+のために、Olivares AI Business では台帳を **認証付きのプル方式エクスポート** として公開します
+（Olivares AI Community は HTTP 501 `audit_export_unavailable` を返します）。Olivares AI
+Community では、自ホストの署名付き台帳を `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <tenant-id>` でローカル検証します。Olivares AI Business でサーバー独自の
+TLS 証明書を使う場合は `--cacert` を指定し、出力先ディレクトリが存在することを確認してください:
 
 ```bash
-# Pull the signed, hash-chained ledger for offline re-verification.
+# Pull the signed, hash-chained ledger for offline re-verification (Olivares AI Business).
 # Requires a token whose role can read the audit trail (admin and up).
-curl -fsS "https://localhost:8443/v1/audit/export?format=cef" \
+curl -fsS --cacert olivares-ca.crt "https://localhost:8443/v1/audit/export?format=cef" \
   -H "Authorization: Bearer $OLVK_TOKEN" \
   -H "X-Olivares-Tenant: $TENANT" >> /var/log/olivares/audit.cef
 ```

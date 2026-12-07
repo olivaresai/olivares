@@ -31,7 +31,26 @@ description: >-
 
 ## 2. サーバーにインストールする
 
-お使いのシステム向けに、[README](https://github.com/olivaresai/olivares#install) の Install セクションに従ってください。稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールは、サービスを自分で起動し、開くアドレス、サーバーの認証局の SHA-256、そして次のコマンドを表示します。それ以外のパッケージは何も起動せず、起動コマンドを表示します。サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。ブラウザーに必要なのは 8443 だけです。
+署名付きパッケージリポジトリ（`https://packages.olivares.ai`、OpenPGP フィンガープリント
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）からインストールします。
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+その他のシステムについては、[README](https://github.com/olivaresai/olivares#install) の Install セクションに従ってください。稼働中の systemd ホストへの新規の `.deb` または `.rpm` のインストールは、サービスを自分で起動し、開くアドレス、サーバーの認証局の SHA-256、そして次のコマンドを表示します。それ以外のパッケージは何も起動せず、起動コマンドを表示します。サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。ブラウザーに必要なのは 8443 だけです。
 
 パッケージを入れたホストで、サービスが動いていることを確認し（`systemctl status olivares`。パッケージが起動していなければ `sudo systemctl enable --now olivares`）、1 回限りのセットアップトークンを端末で root として発行します（root 以外のアカウントも読めるジャーナルには、決して表示されません）。
 
@@ -46,7 +65,7 @@ README のコンテナでは、同じパネルを
 フィンガープリントが表示されます。ステップ 3 のためにパネルを保管してください。トークンは 1 回だけ表示され、
 サーバーにはそのハッシュだけが保存されます。
 
-サーバーで firewalld または ufw が動いている場合は、ほかのマシン向けにポートを開けます。firewalld では、`.deb` と `.rpm` が `olivares` というサービスを同梱します: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`。ufw では、`.deb` がプロファイルを同梱します: `sudo ufw allow 'Olivares AI'`。ファイアウォールがどちらのポートも許可していない場合、インストールメッセージが対応するコマンドを表示し、`olivares doctor` も警告します（チェック `host-firewall`）。
+サーバーで firewalld または ufw が動いている場合は、ほかのマシン向けにポートを開けます。firewalld では、`.deb` と `.rpm` が `olivares` というサービスを同梱します: `sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`。ufw では、`.deb` がプロファイルを同梱します: `sudo ufw allow 'Olivares AI'`。ファイアウォールがどちらのポートも許可していない場合、インストールメッセージが対応するコマンドを表示し、`sudo olivares doctor` も警告します（チェック `host-firewall`）。
 
 ## 3. 2 台目のマシンからサーバーの認証局を信頼する
 

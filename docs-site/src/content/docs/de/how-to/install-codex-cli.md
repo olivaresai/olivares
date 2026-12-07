@@ -39,6 +39,9 @@ angeboten.
 
 ## 2. Verwaltete Konfiguration
 
+Die Richtliniendatei-Verwaltung (`olivares codex managed-config`) erfordert
+**Olivares AI Engineer** (in Olivares AI Community endet der Befehl mit Exit-Code `9`):
+
 ```sh
 olivares codex managed-config --policy policy.json \
   --requirements-out /etc/codex/requirements.toml \

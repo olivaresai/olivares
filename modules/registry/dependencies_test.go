@@ -178,7 +178,7 @@ func TestModuleSpecRequiresDerivedDependencies(t *testing.T) {
 // ci/edition-paths.tsv, the placement manifest every development and licensed tree
 // carries, so its absence is the export and nothing else.
 func exportedTree() bool {
-	_, err := os.Stat(filepath.Join("..", "..", "ci", "edition-paths.tsv"))
+	_, err := os.Stat(filepath.Join("..", "..", ".github", "ci", "edition-paths.tsv"))
 	return errors.Is(err, fs.ErrNotExist)
 }
 

@@ -12,7 +12,7 @@ Olivares AI Community は承認エンジン、CRITICAL 操作に対する異な�
 `olivares governance breakglass` — Olivares AI Business.
 :::
 
-レッドチーム実行、予算の作成、FinOps 分析には Olivares AI Business が必要です。Olivares AI Community は FinOps が有効な間、保存済み予算を引き続き適用し、読み取りと削除を許可します。評価とサンドボックス実行は Olivares AI Engineer と Olivares AI Business に含まれます。
+レッドチーム実行、予算の作成、FinOps 分析には Olivares AI Business が必要です。Olivares AI Community は FinOps が有効な間、保存済み予算を引き続き適用し、読み取りと削除を許可します。評価とサンドボックス実行は Olivares AI Engineer と Olivares AI Business に含まれます。MCP サーバー管理（`olivares mcp`）、ネットワークフォルダー（`olivares netfolder`）、ポリシーファイル管理（`olivares codex managed-config`、`olivares grok managed-config`）にも Olivares AI Engineer が必要です（Olivares AI Community では終了コード 9 を返します）。
 
 Olivares AI は `olivares` という名前の 1 つの静的 Go バイナリとして出荷されます。同じ成果物がエンジン、組み込み Web UI（API と同じオリジンから提供されます）、そしてエッジコレクタを兼ねます — 役割は実行するサブコマンドによって選択されます。このページは community（AGPL）build のコマンドサーフェスを文書化します。以下では最初に使うコマンドを説明し、末尾のバイナリから生成された [完全なコマンドリファレンス](#complete-command-reference) がその build の全コマンドを網羅します。サーフェスはまだ動いています（末尾の [安定性](#stability) を参照）。
 
@@ -4623,7 +4623,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

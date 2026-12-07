@@ -25,8 +25,8 @@ async function check(t, { missingPage, missingLink, count = names.length, extraS
     await writeFile(target, content)
   }
   await put('docs-site/scripts/check-module-coverage.mjs', script)
-  if (placements) await put('ci/edition-paths.tsv', 'pattern\tedition\trows\tnote\n' + placements)
-  if (development) await put('ci/edition-export-debt.txt', '')
+  if (placements) await put('.github/ci/edition-paths.tsv', 'pattern\tedition\trows\tnote\n' + placements)
+  if (development) await put('.github/ci/edition-export-debt.txt', '')
   await put('core/modulespec/modules.json', JSON.stringify([
     ...names.map(namespace => ({ namespace, selectable: true, edition: 'community',
       package: namespace === 'skills' ? 'skills' : 'governance' })),

@@ -158,7 +158,7 @@ standby = read("deploy/compose/docker-compose.standby-not-ready.ci.yml")
 postgres_overlay = read("deploy/compose/docker-compose.postgres.yml")
 workflow = read(".github/workflows/compose-ready.yml")
 taskfile = read("Taskfile.yml")
-mainline = read(".github/workflows/mainline-ci.yml")
+pr_ci = read(".github/workflows/pr-ci.yml")
 battery = read("scripts/test-compose-ready.sh")
 goreleaser = read(".goreleaser.yaml")
 
@@ -251,7 +251,6 @@ assert all(m in base_service for m in (trust_mount, data_mount)) and all(
 )
 supported = json.loads(read("packaging/supported-systems.json"))
 compose_qualified = any(item.get("route") == "compose" for item in supported.get("systems", []))
-install_record = root / "docs/install-record"
 readme_langs = (
     ("README.md", "en"), ("docs/i18n/README.de.md", "de"), ("docs/i18n/README.es.md", "es"),
     ("docs/i18n/README.fr.md", "fr"), ("docs/i18n/README.ja.md", "ja"), ("docs/i18n/README.ru.md", "ru"),
@@ -261,13 +260,6 @@ readme_langs = (
 if compose_qualified:
     compose_readmes = [(name, read(name)) for name, _ in readme_langs]
     compose_install = ("INSTALL.md", read("INSTALL.md"))
-# export-closure: absent-by-design docs/install-record/install/050-compose.md — read only where docs/install-record is present (this branch); the export withholds the record
-elif install_record.is_dir():
-    compose_readmes = [
-        (f"docs/install-record/readme/{lang}/050-compose.md", read(f"docs/install-record/readme/{lang}/050-compose.md"))
-        for _, lang in readme_langs
-    ]
-    compose_install = ("docs/install-record/install/050-compose.md", read("docs/install-record/install/050-compose.md"))
 else:
     compose_readmes = []
     compose_install = None
@@ -523,11 +515,11 @@ assert len(steps) >= 8, f"compose-ready.yml step split found {len(steps)} steps"
 task_pin = re.compile(
     r"(?m)^[ \t]*go install github\.com/go-task/task/v3/cmd/task@(v\d+\.\d+\.\d+)[ \t]*$"
 )
-mainline_pins = set(task_pin.findall(mainline))
-# Mainline installs Task through the reviewed local cache action. Resolve its
+pr_ci_pins = set(task_pin.findall(pr_ci))
+# pr-ci installs Task through the reviewed local cache action. Resolve its
 # declared default and each literal override so every caller shares the same pin.
 cache_uses = re.compile(r"(?m)^        uses: \./\.github/actions/olivares-tool-cache[ \t]*$")
-cache_steps = [block for block in re.split(r"(?m)^      - ", mainline) if cache_uses.search(block)]
+cache_steps = [block for block in re.split(r"(?m)^      - ", pr_ci) if cache_uses.search(block)]
 if cache_steps:
     action = read(".github/actions/olivares-tool-cache/action.yml")
     fields = re.findall(r"(?m)^  task_version:\n((?:    [^\n]*\n|\n)+)", action)
@@ -545,8 +537,8 @@ if cache_steps:
         overrides = re.findall(r"(?m)^          task_version:[ \t]*(.*)$", block)
         declarations = re.findall(r"(?m)^[ \t]*task_version:", block)
         assert len(overrides) == len(declarations) and len(overrides) <= 1, "Task cache version override has an unsupported form"
-        mainline_pins.add(literal_task_version(overrides[0]) if overrides else default)
-assert len(mainline_pins) == 1, f"mainline-ci.yml Task pins are not one version: {sorted(mainline_pins)}"
+        pr_ci_pins.add(literal_task_version(overrides[0]) if overrides else default)
+assert len(pr_ci_pins) == 1, f"pr-ci.yml Task pins are not one version: {sorted(pr_ci_pins)}"
 installs = [i for i, block in enumerate(steps) if cache_uses.search(block)]
 users = [
     i for i, block in enumerate(steps)
@@ -559,7 +551,7 @@ assert len(installs) == 1 and installs[0] < users[0], (
 install = steps[installs[0]]
 versions = re.findall(r"(?m)^          task_version:[ \t]*(.*)$", install)
 assert len(versions) == 1, "compose-ready.yml must declare its Task version explicitly"
-assert {literal_task_version(versions[0])} == mainline_pins, "compose-ready.yml Task pin differs from mainline-ci.yml"
+assert {literal_task_version(versions[0])} == pr_ci_pins, "compose-ready.yml Task pin differs from pr-ci.yml"
 assert "command -v task" in action, "the shared Task action lacks its following-step PATH check"
 assert 'echo "$job_dir" >> "${GITHUB_PATH:?GITHUB_PATH is not set}"' in read(
     ".github/actions/olivares-tool-cache/install.sh"
@@ -783,7 +775,7 @@ for token in (
 ):
     assert token in removal, f"the image cleanup step lacks {token!r}"
 
-dockerfiles = ["Dockerfile", "Dockerfile.release"] + [p for p in ("Dockerfile.fips", "Dockerfile.stig") if (root / p).is_file()]
+dockerfiles = ["Dockerfile", "packaging/container/Dockerfile.release"] + [p for p in ("Dockerfile.fips", "Dockerfile.stig") if (root / p).is_file()]
 for dockerfile in dockerfiles:
     text = read(dockerfile)
     assert "--chown=65532:65532 --chmod=0700 packaging/container/data-dir/ /var/lib/olivares/" in text
@@ -832,7 +824,7 @@ for dockerfile in dockerfiles:
 
 for target in ("lint:compose-ready", "lint:compose-ready:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in mainline
+    assert f"task {target}" in workflow
 assert "sed 's/if response.StatusCode == http.StatusOK {/if true {/'" in battery
 assert "TestCheckRejectsReadyzDown" in battery
 
@@ -879,14 +871,8 @@ for path in \
 	packaging/container/data-dir/.volume-owner.txt \
 	scripts/check-compose-ready.sh scripts/test-compose-ready.sh \
 	INSTALL.md deploy/compose/README.md \
-	docs-site/src/content/docs/tutorials/getting-started/docker-compose.mdx \
-	design/DIST-24-12-COMPOSE-READY-2026-09-02-CODEX.md; do
+	docs-site/src/content/docs/tutorials/getting-started/docker-compose.mdx; do
 	if [[ -f "$root/$path" ]]; then
-		continue
-	fi
-	# export-closure: hub-only design/DIST-24-12-COMPOSE-READY-2026-09-02-CODEX.md — design/ publishes zero paths; the contract still grades the shipped Compose/probe/docs
-	if [[ "$path" == design/* ]] && [ "$_cls" = "public" ]; then
-		printf 'compose-ready contract: SCOPED — %s is hub-only design material curated out of the published tree\n' "$path"
 		continue
 	fi
 	printf 'compose-ready contract: FAIL — missing %s\n' "$path" >&2

@@ -16,16 +16,51 @@ Docker Compose en detalle, consulta [tu primera hora](/es/how-to/first-hour/).
 
 ## 1. Instalar
 
-En una máquina Linux o macOS de tu red, descarga el instalador, léelo y después
-ejecútalo:
+En un servidor Linux, instala desde el repositorio firmado de paquetes
+(`https://packages.olivares.ai`, huella OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
+
+**AlmaLinux, RHEL, Rocky Linux y Fedora (dnf):**
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian y Ubuntu (apt):**
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+En una instalación por paquete, genera el token de configuración de un solo uso como root
+en el terminal del servidor: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
+(consulta [Instalar desde un paquete](/es/how-to/install-from-packages/)). El paquete ya ha
+iniciado el servidor (`systemctl status olivares`): pasa al paso 2 con el nombre o la dirección de este servidor.
+
+Para probar Olivares AI en un solo terminal sin root (o en macOS), descarga el instalador,
+léelo y después ejecútalo. En Alpine, ejecuta antes `apk add curl` como root.
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Arranca el servidor y déjalo en ejecución. Ejecuta los comandos de los pasos
+El instalador coloca `olivares` en `~/.local/bin`, o en `/usr/local/bin` cuando puede
+escribir allí. Donde `~/.local/bin` no está en tu `PATH` (como en Debian), ejecuta la línea
+`export` también en el segundo terminal. En Ubuntu 24.04 y posteriores el instalador no
+instala nada y explica por qué: usa los comandos apt de arriba.
+
+Después del instalador, arranca el servidor y déjalo en ejecución. Ejecuta los comandos de los pasos
 siguientes en un segundo terminal:
 
 ```bash
@@ -57,7 +92,7 @@ Compose.
 
 En una segunda máquina de la misma red, abre `https://<host>:8443` en un navegador.
 `<host>` es el nombre o la dirección que `olivares quickstart` imprimió como
-`Console (LAN)`.
+`Console (LAN)`, o, tras instalar un paquete, el nombre o la dirección de este servidor.
 
 El navegador avisa del certificado, porque el servidor lo generó él mismo. Para
 confiar en él una vez, descarga la autoridad de certificación del propio servidor y

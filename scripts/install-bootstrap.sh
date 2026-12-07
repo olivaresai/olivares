@@ -10,10 +10,13 @@ set -eu
 
 REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
-API="${OLIVARES_GITHUB_API_URL:-https://api.github.com}"
-# Release signatures name the exact bare MAJOR.MINOR tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
-CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
+GITHUB="${GITHUB%/}"
+API="${OLIVARES_GITHUB_API_URL:-}"
+API="${API%/}"
+# By default cosign binds the certificate identity to the exact release workflow and tag requested.
+# OLIVARES_CERT_IDENTITY overrides that (e.g. for candidate rehearsals): a leading '^' selects
+# --certificate-identity-regexp; any other value selects exact --certificate-identity.
+CERT_IDENTITY_OVERRIDE="${OLIVARES_CERT_IDENTITY:-}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # cosign is the verifier and is never optional. Without cosign on PATH the bootstrap fetches
 # the pinned cosign release below into its temporary directory, accepts it only if its SHA-256
@@ -145,6 +148,28 @@ dl_stdout() {
   elif have wget; then wget -qO- "$1"
   else err "curl or wget is required"; fi
 }
+resolve_latest_tag() { # resolve_latest_tag <url> -> tag from /releases/tag/<tag> redirect
+  latest_url="$1"
+  effective=""
+  if have curl; then
+    effective="$(curl -fsSLI --max-redirs 5 -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
+  elif have wget; then
+    effective="$(wget -S --spider "$latest_url" 2>&1 | tr -d '\r' |
+      sed -n \
+        -e 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*\([^[:space:]]*\).*/\1/p' \
+        -e 's/^[[:space:]]*HTTP response 200[[:space:]]*\[\([^]]*\)\].*/\1/p' |
+      tail -n 1 || true)"
+  else
+    err "curl or wget is required"
+  fi
+  effective="${effective%%\?*}"
+  effective="${effective%%#*}"
+  effective="${effective%/}"
+  case "$effective" in
+    */releases/tag/*) printf '%s' "${effective##*/releases/tag/}" ;;
+    *) return 1 ;;
+  esac
+}
 sha256_of() { # sha256_of <file> -> lowercase hex digest
   if have sha256sum; then sha256sum "$1" | awk '{print tolower($1)}'
   elif have shasum; then shasum -a 256 "$1" | awk '{print tolower($1)}'
@@ -183,8 +208,14 @@ resolve_cosign() {
 }
 
 if [ -z "$tag" ]; then
-  tag="$(dl_stdout "$API/repos/$REPO/releases/latest" |
-    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')"
+  if [ -n "$API" ]; then
+    tag="$(dl_stdout "$API/repos/$REPO/releases/latest" 2>/dev/null |
+      sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p' || true)"
+    [ -n "$tag" ] || err "could not resolve the latest release from $API/repos/$REPO/releases/latest; pass --version MAJOR.MINOR.PATCH"
+  else
+    tag="$(resolve_latest_tag "$GITHUB/$REPO/releases/latest" || true)"
+    [ -n "$tag" ] || err "could not resolve the latest release from $GITHUB/$REPO/releases/latest; pass --version MAJOR.MINOR.PATCH"
+  fi
 else
   tag="$(release_tag "$tag")"
 fi
@@ -238,16 +269,24 @@ cleanup() { rm -rf "$tmp"; [ -z "$exedir" ] || rm -rf "$exedir"; }
 trap cleanup EXIT HUP INT TERM
 
 resolve_cosign
-dl "$base/$name" "$tmp/$name"
 dl "$base/checksums.txt" "$tmp/checksums.txt"
 dl "$base/checksums.txt.sig" "$tmp/checksums.txt.sig"
 dl "$base/checksums.txt.pem" "$tmp/checksums.txt.pem"
+cert_id_flag="--certificate-identity"
+cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$tag"
+if [ -n "$CERT_IDENTITY_OVERRIDE" ]; then
+  cert_id_value="$CERT_IDENTITY_OVERRIDE"
+  case "$CERT_IDENTITY_OVERRIDE" in
+    ^*) cert_id_flag="--certificate-identity-regexp" ;;
+  esac
+fi
 "$cosign_bin" verify-blob \
   --certificate "$tmp/checksums.txt.pem" \
   --signature "$tmp/checksums.txt.sig" \
-  --certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+  "$cert_id_flag" "$cert_id_value" \
   --certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
   "$tmp/checksums.txt" >/dev/null
+dl "$base/$name" "$tmp/$name"
 
 if ! want="$(awk -v name="$name" '
   $2 == name && length($1) == 64 && $1 !~ /[^0-9a-fA-F]/ {

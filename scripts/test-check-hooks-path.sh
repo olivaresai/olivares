@@ -77,17 +77,17 @@ fail() {
 }
 
 # mkrepo <name> — a repository in the shape the gate calls clean: relative hooksPath, a
-# .githooks directory, both hooks present and executable. Every case starts from here and
+# scripts/githooks directory, both hooks present and executable. Every case starts from here and
 # breaks exactly one property, so a red is attributable to that property and nothing else.
 mkrepo() {
 	local d="$WORK/$1"
 	rm -rf "$d"
-	mkdir -p "$d/.githooks"
+	mkdir -p "$d/scripts/githooks"
 	git init -q "$d" 2>/dev/null || return 1
-	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/.githooks/pre-push"
-	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/.githooks/commit-msg"
-	chmod +x "$d/.githooks/pre-push" "$d/.githooks/commit-msg"
-	git -C "$d" config core.hooksPath .githooks
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/scripts/githooks/pre-push"
+	printf '#!/usr/bin/env bash\nexit 0\n' >"$d/scripts/githooks/commit-msg"
+	chmod +x "$d/scripts/githooks/pre-push" "$d/scripts/githooks/commit-msg"
+	git -C "$d" config core.hooksPath scripts/githooks
 	printf '%s' "$d"
 }
 
@@ -157,7 +157,7 @@ expect "1 clean: relative + both hooks executable -> exit 0" "$R" "$GATE" 0 "CLE
 #
 # The fixture puts EXECUTABLE pre-push and commit-msg at the repository ROOT as well. That
 # is not decoration: it is the shape the hazard actually takes. With hooksPath unset git
-# uses $GIT_COMMON_DIR/hooks and this repository's .githooks never runs, while everything a
+# uses $GIT_COMMON_DIR/hooks and this repository's scripts/githooks never runs, while everything a
 # careless check would look at is present and correct. It is what lets the mutant leg below
 # reach a full CLEAN — i.e. prove the guard is the ONLY thing standing between this state
 # and a green verdict, rather than being backstopped by some later check.
@@ -172,7 +172,7 @@ expect_mutant unset 's/if \[ -z "\$value" \]; then/if false; then/' \
 
 # ---------------------------------------------------------------- 3. absolute
 R="$(mkrepo absolute)" || exit 2
-git -C "$R" config core.hooksPath "$R/.githooks"
+git -C "$R" config core.hooksPath "$R/scripts/githooks"
 expect "3 hooksPath ABSOLUTE -> exit 1, named" "$R" "$GATE" 1 "ABSOLUTE"
 # The mutant does NOT go green here, and that is the finding rather than a defect in the
 # leg: with the ABSOLUTE arm defanged, the value falls through to `resolved="$TOP/$value"`,
@@ -197,19 +197,19 @@ expect_mutant missingdir '/if \[ ! -d "\$resolved" \]; then/,/^fi$/d' "5m mutant
 
 # ---------------------------------------------------------------- 6. pre-push missing
 R="$(mkrepo nohook)" || exit 2
-rm -f "$R/.githooks/pre-push"
+rm -f "$R/scripts/githooks/pre-push"
 expect "6 pre-push MISSING -> exit 1, named" "$R" "$GATE" 1 "pre-push is MISSING"
 
 # ---------------------------------------------------------- 7. pre-push not executable
 R="$(mkrepo noexecbit)" || exit 2
-chmod -x "$R/.githooks/pre-push"
+chmod -x "$R/scripts/githooks/pre-push"
 expect "7 pre-push NOT EXECUTABLE -> exit 1, named" "$R" "$GATE" 1 "pre-push is NOT EXECUTABLE"
 expect_mutant noexecbit 's/if \[ ! -x "\$h" \]; then/if false; then/' \
 	"7m mutant (exec-bit guard defanged) calls a silently-skipped hook CLEAN" "$R" 0 "CLEAN"
 
 # --------------------------------------------------------- 8. commit-msg not executable
 R="$(mkrepo noexecmsg)" || exit 2
-chmod -x "$R/.githooks/commit-msg"
+chmod -x "$R/scripts/githooks/commit-msg"
 expect "8 commit-msg NOT EXECUTABLE -> exit 1, named" "$R" "$GATE" 1 "commit-msg is NOT EXECUTABLE"
 
 # ------------------------------------------------------ 9. not a repository -> exit 2

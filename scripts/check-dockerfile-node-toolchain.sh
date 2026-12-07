@@ -29,7 +29,7 @@
 #     stage's state at its end.
 # A stage on node 24 or earlier still has its bundled corepack and is not judged for installs.
 #
-# WHAT IT READS. Every Dockerfile* at the repository root, as instructions: a leading byte order
+# WHAT IT READS. Every Dockerfile* at the repository root and under packaging/container/, as instructions: a leading byte order
 # mark is dropped, comment lines are dropped (also between continuation lines), escape-newline is
 # joined, heredoc bodies belong to their RUN or ONBUILD RUN. Shell text is split into simple
 # commands on operators, newlines, `(`, `)`, `$(` and backticks; `sh -c` / `bash -c` strings and
@@ -543,11 +543,19 @@ def main():
     if not os.path.isdir(ROOT):
         raise CannotLook(f"{ROOT} is not a directory")
     try:
-        names = sorted(n for n in os.listdir(ROOT) if n.startswith("Dockerfile") and os.path.isfile(os.path.join(ROOT, n)))
+        names = [n for n in os.listdir(ROOT) if n.startswith("Dockerfile") and os.path.isfile(os.path.join(ROOT, n))]
+        pkg_container = os.path.join(ROOT, "packaging", "container")
+        if os.path.isdir(pkg_container):
+            names += [
+                os.path.join("packaging", "container", n)
+                for n in os.listdir(pkg_container)
+                if n.startswith("Dockerfile") and os.path.isfile(os.path.join(pkg_container, n))
+            ]
+        names.sort()
     except OSError as e:
         raise CannotLook(f"cannot list {ROOT}: {e}")
     if not names:
-        raise CannotLook(f"no Dockerfile* at {ROOT}; the root is wrong or the enumeration failed")
+        raise CannotLook(f"no Dockerfile* at {ROOT} or {ROOT}/packaging/container; the root is wrong or the enumeration failed")
     stages = []
     for n in names:
         stages += judge(n)

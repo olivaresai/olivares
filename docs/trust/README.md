@@ -79,7 +79,7 @@ Two facts keep this from being evasive:
 | Security-questionnaire answer bank (SIG-2026-aligned, AI-CAIQ-ready) | [questionnaire-answer-bank.md](./questionnaire-answer-bank.md) |
 | Third-party pen-test program: cadence, scope, remediation | [penetration-testing.md](./penetration-testing.md) |
 | Reference architecture (topologies, trust zones, HA/DR, sizing, integrations) | [reference-architecture.md](./reference-architecture.md) |
-| Support & response-target model (best-effort, non-binding) | [`SUPPORT.md`](../../SUPPORT.md) §Support by edition and response targets |
+| Support & response-target model (best-effort, non-binding) | [`SUPPORT.md`](../../.github/SUPPORT.md) §Support by edition and response targets |
 | Accessibility conformance report (VPAT 2.5Rev INT) | `docs/accessibility/VPAT-olivares-admin.md` |
 | i18n posture & roadmap (11-locale console, docs-site in EN + 6 locales) | [i18n-roadmap.md](./i18n-roadmap.md) |
 | EU AI Act Annex IV technical-documentation template | [eu-ai-act-annex-iv.md](./eu-ai-act-annex-iv.md) |
@@ -103,7 +103,7 @@ Two facts keep this from being evasive:
 
 Olivares AI Business includes business-hours email support, best effort with no response target.
 Olivares AI Enterprise support terms are agreed in the contract, with non-binding first-response
-targets unless the contract says otherwise. See [SUPPORT.md](../../SUPPORT.md),
+targets unless the contract says otherwise. See [SUPPORT.md](../../.github/SUPPORT.md),
 [editions.md](../editions.md) and the [current offer](https://olivares.ai/pricing).
 
 ## What this package does NOT do

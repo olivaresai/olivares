@@ -41,7 +41,7 @@ if ! command -v "${GOVC}" >/dev/null 2>&1; then
 	fi
 fi
 
-ALLOW="${ROOT}/.govulncheck-allow.yaml"
+ALLOW="${ROOT}/.github/linters/govulncheck-allow.yaml"
 TODAY="$(date -u +%Y-%m-%d)"
 
 mapfile -t MODULES < <(go work edit -json | sed -n 's/.*"DiskPath": "\(.*\)".*/\1/p')

@@ -18,12 +18,12 @@ from extract_build import extract
 
 
 class BuildIdentity(unittest.TestCase):
-    def bundle(self, root, *, checkout='candidate', digest=None, member='olivares', link=False, attempt='1',
-               repository='olivaresai/olivares'):
+    def bundle(self, root, *, checkout='candidate', pr_head='pr-head', digest=None, member='olivares', link=False,
+               attempt='1', repository='olivaresai/olivares'):
         binary = b'the existing candidate executable'
         manifest = {'schema': 'olivares.cli-development-verification/v1',
                     'repository': repository, 'checkout_sha': checkout,
-                    'pr_head_sha': 'pr-head', 'run_id': '123', 'run_attempt': attempt,
+                    'pr_head_sha': pr_head, 'run_id': '123', 'run_attempt': attempt,
                     'binary': {'path': 'olivares', 'sha256': digest or hashlib.sha256(binary).hexdigest()}}
         files = {member: binary, 'manifest.json': json.dumps(manifest).encode(),
                  'version.json': b'{}', 'toolchain.txt': b'go', 'buildinfo.txt': b'go', 'SHA256SUMS': b'sums'}
@@ -37,10 +37,13 @@ class BuildIdentity(unittest.TestCase):
                 bundle.addfile(entry, io.BytesIO(value))
         return archive
 
-    def run_cli(self, root, archive, repository='olivaresai/olivares', run_attempt='1', build_attempt='1'):
+    def run_cli(self, root, archive, repository='olivaresai/olivares', run_attempt='1', build_attempt='1',
+                event_payload=None, github_sha='merge-candidate'):
         event = root / 'event.json'
-        event.write_text(json.dumps({'pull_request': {'head': {'sha': 'pr-head'}}}))
-        env = dict(os.environ, GITHUB_REPOSITORY=repository, GITHUB_SHA='merge-candidate',
+        if event_payload is None:
+            event_payload = {'pull_request': {'head': {'sha': 'pr-head'}}}
+        event.write_text(json.dumps(event_payload))
+        env = dict(os.environ, GITHUB_REPOSITORY=repository, GITHUB_SHA=github_sha,
                    GITHUB_EVENT_PATH=str(event), GITHUB_RUN_ID='123', GITHUB_RUN_ATTEMPT=run_attempt)
         env.pop('BUILD_ATTEMPT', None)
         if build_attempt is not None:
@@ -64,6 +67,22 @@ class BuildIdentity(unittest.TestCase):
                         if succeeds:
                             self.assertEqual((root / 'out/olivares').read_bytes(),
                                              b'the existing candidate executable')
+
+    def test_cli_binds_push_event_sha_and_refuses_other_head(self):
+        push_event = {'ref': 'refs/heads/main', 'before': 'previous-sha', 'after': 'push-head'}
+        for label, artifact_repo, checkout, pr_head, succeeds in (
+                ('push binds matching pushed sha', 'olivaresai/olivares', 'push-head', 'push-head', True),
+                ('push refuses manifest with another head sha', 'olivaresai/olivares', 'push-head', 'other-head', False),
+                ('push refuses manifest with another checkout sha', 'olivaresai/olivares', 'other-head', 'push-head', False),
+                ('push refuses manifest from another repository', 'someone/other', 'push-head', 'push-head', False)):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                archive = self.bundle(root, repository=artifact_repo, checkout=checkout, pr_head=pr_head)
+                result = self.run_cli(root, archive, event_payload=push_event, github_sha='push-head')
+                self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+                if succeeds:
+                    self.assertEqual((root / 'out/olivares').read_bytes(),
+                                     b'the existing candidate executable')
 
     def test_cli_binds_the_attempt_pr_build_reported_not_the_consumers_own(self):
         #: "re-run failed jobs" re-runs a failed userspace-compat at attempt 2 while

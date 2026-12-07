@@ -81,7 +81,9 @@ con relleno.
 La referencia CLI generada describe `olivares doctor` así: diagnose this host
 installation without printing secrets
 ([CLI](/reference/cli/#command-olivares-doctor)). Los flags incluyen `--data-dir`, `--mode` (`auto` \| `user` \| `system`), `--init` (`auto` \| `systemd` \| `openrc` \| `launchd`), `--config`, `--unit`, `--binary`, `--server`, `--timeout`, `--ca-cert`, `--audit-tenant`, `--check-updates`.
-No trates esta tabla como texto de ayuda extra; es ese comando generado.
+No trates esta tabla como texto de ayuda extra; es ese comando generado. En una
+instalación por paquete, ejecuta `sudo olivares doctor` para que compruebe la
+instalación del sistema en lugar de tu directorio personal de usuario.
 
 ### `agentops-layout` check
 
@@ -278,7 +280,7 @@ con 1 ante un incidente recuperado (`recovered`); el modo por defecto informa de
 informe JSON y sale con 0 — la automatización debería usar `--strict`:
 
 ```bash
-olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
+sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/olivares --strict \
   --pubkey <BASE64-PINNED-OFF-BOX>
 ```
 

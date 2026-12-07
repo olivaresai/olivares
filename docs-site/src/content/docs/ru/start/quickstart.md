@@ -17,16 +17,51 @@ Olivares AI Engineer, собраны в [отдельном разделе](#oli
 
 ## 1. Установка
 
-На машине с Linux или macOS в вашей сети скачайте установщик, прочитайте его и только
-потом запустите:
+На Linux-сервере установите пакет из подписанного репозитория пакетов
+(`https://packages.olivares.ai`, отпечаток OpenPGP
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
+
+**AlmaLinux, RHEL, Rocky Linux и Fedora (dnf):**
+
+```sh
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+```
+
+**Debian и Ubuntu (apt):**
+
+```sh
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
+При установке из пакета выпустите одноразовый токен первоначальной настройки от имени root
+в терминале сервера: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
+(см. [Установка из пакета](/ru/how-to/install-from-packages/)). Пакет уже запустил сервер
+(`systemctl status olivares`): переходите к шагу 2 с именем или адресом этого сервера.
+
+Чтобы попробовать Olivares AI в одном терминале без root (или на macOS), скачайте
+установщик, прочитайте его и только потом запустите. В Alpine сначала выполните `apk add curl` от имени root.
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
 less install.sh
 sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
 ```
 
-Запустите сервер и оставьте его работать. Команды следующих шагов выполняйте во втором
+Установщик помещает `olivares` в `~/.local/bin` или в `/usr/local/bin`, если может туда
+писать. Там, где `~/.local/bin` нет в `PATH` (как в Debian), выполните строку `export` и
+во втором терминале. В Ubuntu 24.04 и новее установщик ничего не устанавливает и объясняет
+почему: используйте команды apt выше.
+
+После установщика запустите сервер и оставьте его работать. Команды следующих шагов выполняйте во втором
 терминале:
 
 ```bash
@@ -55,7 +90,7 @@ olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ## 2. Откройте консоль с другой машины
 
 На второй машине в той же сети откройте в браузере `https://<host>:8443`. `<host>`
-это имя или адрес, который `olivares quickstart` вывел как `Console (LAN)`.
+это имя или адрес, который `olivares quickstart` вывел как `Console (LAN)`, либо, после установки из пакета, имя или адрес этого сервера.
 
 Браузер предупредит о сертификате, потому что сервер создал его сам. Чтобы один раз
 довериться ему, скачайте собственный центр сертификации сервера и добавьте его в

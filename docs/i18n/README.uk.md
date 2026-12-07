@@ -6,7 +6,7 @@
 
 **Кожен ШІ-інструмент. Один сервер. Будь-який браузер.**
 
-[Встановлення](#встановлення) · [Документація](https://docs.olivares.ai) · [Релізи](https://github.com/olivaresai/olivares/releases) · [Архітектура](../../ARCHITECTURE.md)
+[Встановлення](#встановлення) · [Документація](https://docs.olivares.ai) · [Релізи](https://github.com/olivaresai/olivares/releases) · [Архітектура](../ARCHITECTURE.md)
 
 [![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue)](../../LICENSING.md) [![Latest release](https://img.shields.io/github/v/release/olivaresai/olivares?color=28282B&label=release)](https://github.com/olivaresai/olivares/releases/latest)
 
@@ -27,7 +27,7 @@ Olivares AI запускає офіційних ШІ-агентів для пр�
 - **Власні постачальники та локальні моделі.** Вхід у постачальника, API-ключ, OpenAI-сумісний ендпоінт або Ollama, vLLM і llama.cpp. Збережений ключ залишається на сервері: кожна сесія отримує власний токен, а не сам ключ.
 - **Термінал, файли та Git.** Термінали на хості Linux поруч з агентом, файловий браузер, diff кожної зміни та Git аж до pull request.
 - **Сесії, ізольовані ядром.** У Linux кожна сесія працює в ізоляції, а сесії, транскрипти й облікові записи кожної людини, зокрема адміністратора, належать лише їй. Наскільки далеко сягає ізоляція, залежить від інструмента: [підтримувані інструменти](https://docs.olivares.ai/reference/supported-tools/).
-- **Підтвердження, аварійна зупинка та підписаний запис.** Ви відповідаєте на запитання вашого агента, один перемикач зупиняє всі сесії, а `olivares audit verify` перевіряє запис виконаного, пов'язаний ланцюжком гешів і підписаний Ed25519.
+- **Підтвердження, аварійна зупинка та підписаний запис.** Ви відповідаєте на запитання вашого агента, один перемикач зупиняє всі сесії, а [`olivares audit verify`](https://docs.olivares.ai/start/quickstart/#7-check-the-signed-record) перевіряє запис виконаного, пов'язаний ланцюжком гешів і підписаний Ed25519.
 - **Перевірки deny-closed.** В Olivares AI є чотири deny-closed точки застосування, які перевіряють дію до її виконання. До Olivares AI Community входять дві з них: хук Claude Code і шлюз викликів інструментів MCP.
 - **Без обмеження кількості людей.** Локальні користувачі без підрахунку місць. Кожне встановлення саме щодня робить резервну копію й раз на тиждень перевіряє відновлення.
 - **Один бінарний файл Go.** 33 модулі та 136 інтеграцій за REST API, підмножиною gRPC та CLI, на SQLite або на PostgreSQL із захистом на рівні рядків.
@@ -50,16 +50,16 @@ Olivares AI працює на сервері Linux, а люди користую
 
 Уся документація на [docs.olivares.ai](https://docs.olivares.ai) (англійською): [Швидкий старт](https://docs.olivares.ai/start/quickstart/) · [Ваша перша година](https://docs.olivares.ai/how-to/first-hour/) · [Резервне копіювання та відновлення](https://docs.olivares.ai/how-to/backup-and-restore/) · [Оновлення та відкат](https://docs.olivares.ai/how-to/upgrade-and-rollback/) · [Мережеві адреси призначення](https://docs.olivares.ai/reference/network-destinations/) · [Усі модулі](https://docs.olivares.ai/reference/modules/overview/).
 
-Як усе влаштовано: [`ARCHITECTURE.md`](../../ARCHITECTURE.md). Усі конектори: [`connectors/README.md`](../../connectors/README.md). Що змінилося: [`CHANGELOG.md`](../../CHANGELOG.md).
+Як усе влаштовано: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Усі конектори: [`connectors/README.md`](../../connectors/README.md). Що змінилося: [`CHANGELOG.md`](../../CHANGELOG.md).
 
 ## Безпека
 
-Знайшли вразливість? Повідомте про неї конфіденційно за інструкцією в [`SECURITY.md`](../../SECURITY.md). В Olivares AI немає обов'язкової телеметрії. Olivares AI Community ніколи не звертається до Olivares AI. Сервер, активований ліцензією Olivares AI Engineer або Olivares AI Business, подовжує свою оренду в сервісі ліцензій; сервер, ліцензований файлом, не робить жодних звернень. Дії перевіряють чотири deny-closed точки застосування: коли перевірка в одній із них не може ухвалити рішення, дія не виконується. [Модель безпеки](https://docs.olivares.ai/explanation/security/security-model/) · [Захист встановлення](https://docs.olivares.ai/how-to/security-hardening/).
+Знайшли вразливість? Повідомте про неї конфіденційно за інструкцією в [`SECURITY.md`](../../SECURITY.md). В Olivares AI немає обов'язкової телеметрії. Olivares AI Community ніколи не звертається до Olivares AI. Ліцензія Olivares AI Engineer або Olivares AI Business, придбана онлайн, активується онлайн у сервісі ліцензій і подовжує 72-годинну оренду кожні 12 годин; сервер Olivares AI Enterprise з офлайн-файлом контрактної ліцензії не робить жодних звернень. Дії перевіряють чотири deny-closed точки застосування: коли перевірка в одній із них не може ухвалити рішення, дія не виконується. [Модель безпеки](https://docs.olivares.ai/explanation/security/security-model/) · [Захист встановлення](https://docs.olivares.ai/how-to/security-hardening/).
 
 ## Участь
 
-Внески вітаються. [`CONTRIBUTING.md`](../../CONTRIBUTING.md) описує налаштування середовища, sign-off і влаштування конекторів. [Кодекс поведінки](../../CODE_OF_CONDUCT.md) · [Керування проєктом](../../GOVERNANCE.md) · [`SUPPORT.md`](../../SUPPORT.md) підкаже, куди надсилати запитання й помилки.
+Внески вітаються. [`CONTRIBUTING.md`](../../.github/CONTRIBUTING.md) описує налаштування середовища, sign-off і влаштування конекторів. [Кодекс поведінки](../../.github/CODE_OF_CONDUCT.md) · [Керування проєктом](../../.github/GOVERNANCE.md) · [`SUPPORT.md`](../../.github/SUPPORT.md) підкаже, куди надсилати запитання й помилки.
 
 ## Ліцензія
 
-Рушій, модулі та консоль поширюються під **AGPL-3.0-only**, а SDK, конектори та клієнти під **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). Внески потребують підтвердження DCO (`git commit -s`) і [CLA](../../CLA.md). Надається **«як є»**, без жодних гарантій і без відповідальності за втрату даних, переривання діяльності чи втрачений прибуток: [`DISCLAIMER.md`](../../DISCLAIMER.md).
+Рушій, модулі та консоль поширюються під **AGPL-3.0-only**, а SDK, конектори та клієнти під **Apache-2.0**: [`LICENSING.md`](../../LICENSING.md). Внески потребують підтвердження DCO (`git commit -s`) і [CLA](../../.github/CLA.md). Надається **«як є»**, без жодних гарантій і без відповідальності за втрату даних, переривання діяльності чи втрачений прибуток: [`DISCLAIMER.md`](../../DISCLAIMER.md).

@@ -138,7 +138,7 @@ PEP монтируется, когда при запуске Olivares AI `OLIVAR
 ### Регистрация локального источника
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --kind grok \
@@ -164,7 +164,7 @@ PostgreSQL команда может выполняться параллельн
 Для нестандартных путей добавьте явные значения конфигурации:
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --config config_path=/srv/grok-home/.grok/config.toml \
@@ -180,7 +180,7 @@ olivares sources set \
 Воспроизводимое измерение на хосте снимков экрана 30 августа 2026 года дало такой результат:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name grok-demo \
   --timeout 20s

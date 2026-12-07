@@ -28,6 +28,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: drills-nightly
+  cancel-in-progress: false
+
 jobs:
   drills:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true. The public

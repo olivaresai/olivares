@@ -71,14 +71,14 @@ session plane; enabling OTLP in this version does not replace that installation.
 From the CLI, store the credential outside shell history and reference it by name:
 
 ```sh
-olivares secrets put \
+sudo -u olivares olivares secrets put \
   --data-dir /var/lib/olivares \
   --name codex/enterprise \
   --value-file /run/secrets/codex-enterprise-token \
   --actor platform-operator \
   --reason codex-enterprise-onboarding
 
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-enterprise \
   --kind codex \
@@ -127,7 +127,8 @@ MCP by default while limiting writes to the workspace:
 }
 ```
 
-Validate the policy before distribution, then generate both artifacts with the same command:
+Validate the policy before distribution, then generate both artifacts with the same command
+(`olivares codex managed-config` requires **Olivares AI Engineer** and exits `9` on Olivares AI Community):
 
 ```sh
 olivares codex managed-config \
@@ -201,7 +202,7 @@ only command responses remain.
 ### Reproducible offline registration
 
 ```sh
-olivares sources set \
+sudo -u olivares olivares sources set \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --kind codex \
@@ -228,7 +229,7 @@ run alongside the engine. The console is the recommended path for live changes t
 The reproducible measurement taken on the screenshot host on August 30, 2026 produced this result:
 
 ```sh
-olivares sources test \
+sudo -u olivares olivares sources test \
   --data-dir /var/lib/olivares \
   --name codex-demo \
   --timeout 20s

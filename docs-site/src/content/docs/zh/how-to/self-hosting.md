@@ -35,6 +35,28 @@ Kubernetes 路径则用于多节点和生产环境。每条路径都共享相同
 | **许可证** | 在开放（AGPL）二进制文件中，许可证采用 **离线**校验（Ed25519），且仅用于证明，它绝不对开放产品设门槛或使其降级，这一点不会改变。Olivares AI Business 在一个订阅中包含 Regulated Operations、AI Runtime Security、Compliance Packs 和 Identity & Scale。客户可以启用或禁用每个产品系列。Olivares AI Engineer 和 Olivares AI Business 使用同一份授权二进制文件。其余商业代码不公开。 |
 | **遥测回传（Telemetry-home）** | 关闭。引擎在启动时不发起任何强制的出站调用。 |
 
+## 软件包仓库（推荐）
+
+在 Linux 服务器上，请通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
+`AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装 Olivares AI。Alpine、直接下载软件包及
+防火墙规则见[从软件包安装](/zh/how-to/install-from-packages/)。
+
+```sh
+# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
+  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
+sudo dnf install olivares
+sudo systemctl enable --now olivares
+
+# Debian / Ubuntu (apt)
+sudo apt update && sudo apt install -y ca-certificates curl
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
+  -o /etc/apt/sources.list.d/olivares.sources
+sudo apt update && sudo apt install olivares
+sudo systemctl enable --now olivares
+```
+
 ## 选项 1 — 单一二进制文件
 
 构建这个唯一的静态产物（纯 Go 的 SQLite 存储，因此无需 C 工具链）并运行它：

@@ -3,19 +3,35 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
-# Verified second-stage installer. Release builds replace the marker below and publish
-# olivares-install-<version>.sh as an asset covered by the cosign-signed checksums.txt.
-# The tracked source can also install an explicitly pinned release. It never bypasses
-# cosign and never invokes sudo; privilege changes remain an operator decision.
+# Universal verified installer. On Linux as root (uid 0) with no binary-only or pinned
+# flags, it detects the host package manager (apt, dnf, yum or apk) and installs from the
+# signed Olivares AI package repository (https://packages.olivares.ai), bringing the
+# distribution service unit and SELinux/AppArmor confinement. Elsewhere (macOS, other
+# Linux distributions, unprivileged users, pinned versions, custom --bindir, or
+# --method binary), it downloads the release archive and verifies it with cosign.
+# Release builds replace the marker below and publish olivares-install-<version>.sh as an
+# asset covered by the cosign-signed checksums.txt. It never bypasses verification and
+# never invokes sudo; privilege changes remain an operator decision.
 set -eu
 
 REPO="olivaresai/olivares"
 GITHUB="${OLIVARES_GITHUB_URL:-https://github.com}"
-API="${OLIVARES_GITHUB_API_URL:-https://api.github.com}"
+GITHUB="${GITHUB%/}"
+API="${OLIVARES_GITHUB_API_URL:-}"
+API="${API%/}"
+PKG_REPO="${OLIVARES_PACKAGE_REPO_URL:-https://packages.olivares.ai}"
+PKG_REPO="${PKG_REPO%/}"
+# Production package-repository signing anchors (openpgp_fingerprint and apk_public_key_sha256
+# match packaging/repositories/production-key-descriptor.json; repo_asc_digest matches the
+# published olivares-packages.asc SHA-256 in commercial/license-worker and docs-site).
+REPO_KEY_FINGERPRINT='AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8'
+repo_asc_digest() { printf '%s' d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3; }
+apk_pub_digest() { printf '%s' 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0; }
 EMBEDDED_VERSION='@OLIVARES_INSTALLER_VERSION@'
-# Release signatures name the exact bare MAJOR.MINOR.PATCH tag.
-DEFAULT_CERT_IDENTITY='^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$'
-CERT_IDENTITY_REGEXP="${OLIVARES_CERT_IDENTITY:-$DEFAULT_CERT_IDENTITY}"
+# By default cosign binds the certificate identity to the exact release workflow and tag requested.
+# OLIVARES_CERT_IDENTITY overrides that (e.g. for candidate rehearsals): a leading '^' selects
+# --certificate-identity-regexp; any other value selects exact --certificate-identity.
+CERT_IDENTITY_OVERRIDE="${OLIVARES_CERT_IDENTITY:-}"
 CERT_OIDC_ISSUER="${OLIVARES_CERT_OIDC_ISSUER:-https://token.actions.githubusercontent.com}"
 # cosign is the verifier and is never optional. When it is not on PATH the installer fetches
 # the pinned cosign release below into its own temporary directory, checks the binary against
@@ -121,6 +137,13 @@ userns_allowed() { # userns_allowed <binary path>: its profile is installed and,
   loaded="$(cat "$OLIVARES_SYSROOT/sys/kernel/security/apparmor/profiles" 2>/dev/null)" || return 0
   printf '%s\n' "$loaded" | grep -Fq "olivares-engine-$slug "
 }
+deb_installed() { # deb_installed: the .deb binary and its AppArmor userns profile are present
+  [ -x "$OLIVARES_SYSROOT/usr/bin/olivares" ] &&
+    [ -f "$OLIVARES_SYSROOT/etc/apparmor.d/usr.bin.olivares" ] &&
+    grep -Fq 'profile olivares-engine /usr/bin/olivares flags=(unconfined) {' \
+      "$OLIVARES_SYSROOT/etc/apparmor.d/usr.bin.olivares" &&
+    grep -Fqx '  userns,' "$OLIVARES_SYSROOT/etc/apparmor.d/usr.bin.olivares"
+}
 
 # A release version is already its tag. Never normalize an invalid input.
 release_tag() {
@@ -130,35 +153,49 @@ release_tag() {
 }
 usage() {
   cat <<'EOF'
-Usage: olivares-install-<version>.sh [--version MAJOR.MINOR.PATCH] [--bindir DIR]
+Usage: olivares-install-<version>.sh [--method auto|package|binary]
+       [--version MAJOR.MINOR.PATCH] [--bindir DIR]
        [--user|--system] [--init auto|systemd|openrc|launchd]
        [--data-dir PATH] [--config PATH] [--start] [--install-cosign] [--dry-run]
        olivares-install-<version>.sh --uninstall (--plan|--preserve|--purge)
        [--data-dir PATH] [--bindir DIR] [--yes]
        olivares-install-<version>.sh --apparmor-step PATH
 
-The release asset is pinned to its embedded version. The tracked source requires
---version/OLIVARES_VERSION or resolves the latest release. cosign verifies every
-download and is never bypassed: cosign on PATH is used; otherwise a pinned copy is
-fetched into a temporary directory, checked against the SHA-256 embedded in this
-script, and removed afterwards (--install-cosign keeps it in the install directory;
-OLIVARES_COSIGN=/path/to/cosign uses your own). sudo is never invoked. Service
-installation is opt-in; --start requires --user or --system and runs only after
-configuration validation.
+The tracked source adapts to the host automatically (--method auto, the default):
+- On a qualified Linux host as root (uid 0) with a supported package manager
+  (apt, dnf, yum or apk) and no prior non-package install or binary-only/version-pin
+  flags, it verifies the pinned repository signing key, writes a fixed local
+  repository configuration for https://packages.olivares.ai, and installs the native
+  package with its service definition and SELinux/AppArmor confinement.
+- On macOS, other Linux distributions, prior non-package installs, unprivileged
+  installs, pinned releases, or explicit --bindir/--user/--system/--method binary
+  installs, it verifies the release archive with cosign and installs the static binary.
+
+The release asset is pinned to its embedded version and always uses the verified
+archive path. cosign verifies every archive download and is never bypassed: cosign
+on PATH is used; otherwise a pinned copy is fetched into a temporary directory,
+checked against the SHA-256 embedded in this script, and removed afterwards
+(--install-cosign keeps it in the install directory; OLIVARES_COSIGN=/path/to/cosign
+uses your own). sudo is never invoked. Service installation for archive installs is
+opt-in; --start requires --user or --system and runs only after configuration
+validation.
 
 On a Linux host whose AppArmor restricts unprivileged user namespaces (Ubuntu
 24.04 and later), the server cannot confine a session, so it cannot start one,
-unless an AppArmor profile lets its binary create them. The installer stops
-before installing there and names the ways: the .deb, which brings its profile,
-or, for a binary only root can change (an install as root into a directory only
-root can write, such as /usr/local/bin), one root command that installs a
-profile for its path. A path an ordinary account can write is never offered
-one. --apparmor-step PATH prints that command for the binary at PATH.
+unless an AppArmor profile lets its binary create them. Running this installer as
+root installs the .deb automatically with its AppArmor profile. For an unprivileged
+or binary install, the installer stops before installing there and names the ways:
+the .deb, or, for a binary only root can change (an install as root into a directory
+only root can write, such as /usr/local/bin), one root command that installs a
+profile for its path. A path an ordinary account can write is never offered one.
+--apparmor-step PATH prints that command for the binary at PATH.
 EOF
 }
 
 requested="${OLIVARES_VERSION:-}"
-bindir="${OLIVARES_BINDIR:-}"
+requested_bindir="${OLIVARES_BINDIR:-}"
+bindir="$requested_bindir"
+install_method="${OLIVARES_INSTALL_METHOD:-auto}"
 cosign_bin="${OLIVARES_COSIGN:-}"
 cosign_temporary=0
 exedir=""
@@ -173,10 +210,12 @@ uninstall=0
 uninstall_action=""
 uninstall_yes=0
 uninstall_version_arg=0
+uninstall_method_arg=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --method) [ "$#" -ge 2 ] || err "--method needs a value"; install_method="$2"; uninstall_method_arg=1; shift 2 ;;
     --version) [ "$#" -ge 2 ] || err "--version needs a value"; requested="$2"; uninstall_version_arg=1; shift 2 ;;
-    --bindir) [ "$#" -ge 2 ] || err "--bindir needs a value"; bindir="$2"; shift 2 ;;
+    --bindir) [ "$#" -ge 2 ] || err "--bindir needs a value"; bindir="$2"; requested_bindir="$2"; shift 2 ;;
     --user) [ -z "$service_mode" ] || err "choose exactly one of --user or --system"; service_mode=user; shift ;;
     --system) [ -z "$service_mode" ] || err "choose exactly one of --user or --system"; service_mode=system; shift ;;
     --init) [ "$#" -ge 2 ] || err "--init needs a value"; service_init="$2"; shift 2 ;;
@@ -198,7 +237,7 @@ done
 if [ "$uninstall" -eq 1 ]; then
   [ -n "$uninstall_action" ] || err "--uninstall requires exactly one of --plan, --preserve or --purge"
   [ -z "$service_mode$service_config" ] && [ "$service_init" = auto ] && [ "$service_start" -eq 0 ] &&
-    [ "$dry_run" -eq 0 ] && [ "$uninstall_version_arg" -eq 0 ] && [ "$install_cosign" -eq 0 ] ||
+    [ "$dry_run" -eq 0 ] && [ "$uninstall_version_arg" -eq 0 ] && [ "$uninstall_method_arg" -eq 0 ] && [ "$install_cosign" -eq 0 ] ||
     err "--uninstall accepts only its action, --data-dir, --bindir and --yes"
   [ "$uninstall_yes" -eq 0 ] || [ "$uninstall_action" = purge ] || err "--yes is valid only with --uninstall --purge"
   if [ -n "$bindir" ]; then
@@ -219,6 +258,10 @@ if [ "$uninstall" -eq 1 ]; then
   exec "$@"
 fi
 [ -z "$uninstall_action" ] && [ "$uninstall_yes" -eq 0 ] || err "--plan/--preserve/--purge/--yes require --uninstall"
+case "$install_method" in
+  auto|package|binary) ;;
+  *) err "unsupported --method: $install_method (auto, package or binary)" ;;
+esac
 [ "$service_start" -eq 0 ] || [ -n "$service_mode" ] || err "--start requires --user or --system"
 if [ -z "$service_mode" ] &&
   { [ "$service_init" != auto ] || [ -n "$service_data_dir" ] || [ -n "$service_config" ]; }; then
@@ -248,15 +291,373 @@ dl() { # dl <url> <destination>
   elif have wget; then wget -qO "$2" "$1"
   else err "curl or wget is required"; fi
 }
-dl_stdout() {
+dl_https() { # dl_https <https-url> <destination>
+  case "$1" in
+    https://*) ;;
+    *) err "refusing non-HTTPS package repository URL: $1" ;;
+  esac
+  if have curl; then
+    curl --proto '=https' --proto-redir '=https' --tlsv1.2 -fsSL "$1" -o "$2"
+  elif have wget; then
+    if wget --help 2>&1 | grep -Fq -- '--secure-protocol'; then
+      wget --secure-protocol=TLSv1_2 -qO "$2" "$1"
+    else
+      wget -qO "$2" "$1"
+    fi
+  else
+    err "curl or wget is required"
+  fi
+}
+dl_stdout() { # dl_stdout <url>
   if have curl; then curl -fsSL "$1"
   elif have wget; then wget -qO- "$1"
   else err "curl or wget is required"; fi
 }
+detect_pkg_manager() { # detect_pkg_manager -> apt|dnf|yum|apk when a signed packages.olivares.ai repo exists
+  [ "$os" = linux ] || return 1
+  if have apt-get && have dpkg && [ -d "$OLIVARES_SYSROOT/etc/apt" ]; then
+    printf 'apt'
+  elif have dnf && have rpm && ! have zypper && [ -d "$OLIVARES_SYSROOT/etc/yum.repos.d" ]; then
+    printf 'dnf'
+  elif have yum && have rpm && ! have zypper && [ -d "$OLIVARES_SYSROOT/etc/yum.repos.d" ]; then
+    printf 'yum'
+  elif have apk && [ -d "$OLIVARES_SYSROOT/etc/apk" ]; then
+    printf 'apk'
+  else
+    return 1
+  fi
+}
+# qualified_package_system: return 0 when /etc/os-release matches a system whose
+# native package route is qualified for automatic selection in --method auto
+# (Debian 12/13, Ubuntu 24.04/26.04, AlmaLinux/RHEL/Rocky 10, Alpine).
+qualified_package_system() {
+  osrel=""
+  if [ -r "$OLIVARES_SYSROOT/etc/os-release" ]; then
+    osrel="$OLIVARES_SYSROOT/etc/os-release"
+  elif [ -r "$OLIVARES_SYSROOT/usr/lib/os-release" ]; then
+    osrel="$OLIVARES_SYSROOT/usr/lib/os-release"
+  else
+    return 1
+  fi
+  os_id="$(sed -n 's/^ID=//p' "$osrel" | sed -n '1p' | tr -d "\"'" | tr '[:upper:]' '[:lower:]')"
+  os_ver="$(sed -n 's/^VERSION_ID=//p' "$osrel" | sed -n '1p' | tr -d "\"'")"
+  case "$os_id:$os_ver" in
+    debian:12|debian:12.*|debian:13|debian:13.*) return 0 ;;
+    ubuntu:24.04|ubuntu:26.04) return 0 ;;
+    almalinux:10|almalinux:10.*|rhel:10|rhel:10.*|rocky:10|rocky:10.*) return 0 ;;
+    alpine:*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+# is_devnull_link <path>: return 0 when <path> is a symbolic link targeting /dev/null (masked unit).
+is_devnull_link() {
+  [ -L "$1" ] || return 1
+  if have readlink; then
+    [ "$(readlink "$1" 2>/dev/null || true)" = /dev/null ]
+  else
+    LC_ALL=C ls -ld -- "$1" 2>/dev/null | grep -Fq ' -> /dev/null'
+  fi
+}
+# pkg_owns_path <path>: return 0 when the detected native package manager owns <path>
+# (resolving directory symlinks such as usr-merge /bin -> /usr/bin via physical_binary).
+pkg_owns_path() {
+  raw="$1"
+  real="$(physical_binary "$raw")"
+  if [ -n "$OLIVARES_SYSROOT" ]; then
+    case "$raw" in "$OLIVARES_SYSROOT"/*) raw="${raw#"$OLIVARES_SYSROOT"}" ;; esac
+    case "$real" in "$OLIVARES_SYSROOT"/*) real="${real#"$OLIVARES_SYSROOT"}" ;; esac
+  fi
+  case "$pkg_manager" in
+    apt)
+      dpkg -S "$real" </dev/null >/dev/null 2>&1 ||
+        { [ "$raw" != "$real" ] && dpkg -S "$raw" </dev/null >/dev/null 2>&1; }
+      ;;
+    dnf|yum)
+      rpm -qf "$real" </dev/null >/dev/null 2>&1 ||
+        { [ "$raw" != "$real" ] && rpm -qf "$raw" </dev/null >/dev/null 2>&1; }
+      ;;
+    apk)
+      apk info --who-owns "$real" </dev/null >/dev/null 2>&1 ||
+        { [ "$raw" != "$real" ] && apk info --who-owns "$raw" </dev/null >/dev/null 2>&1; }
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+# existing_archive_install: print the conflicting path and return 0 when a
+# non-package (archive/adapter) installation is present that a native package
+# would conflict with or be shadowed by.
+existing_archive_install() {
+  if [ -e "$OLIVARES_SYSROOT/usr/local/bin/olivares" ] || [ -L "$OLIVARES_SYSROOT/usr/local/bin/olivares" ]; then
+    if ! pkg_owns_path "$OLIVARES_SYSROOT/usr/local/bin/olivares"; then
+      printf '%s' /usr/local/bin/olivares
+      return 0
+    fi
+  fi
+  if [ -e "$OLIVARES_SYSROOT/usr/bin/olivares" ] || [ -L "$OLIVARES_SYSROOT/usr/bin/olivares" ]; then
+    if ! pkg_owns_path "$OLIVARES_SYSROOT/usr/bin/olivares"; then
+      printf '%s' /usr/bin/olivares
+      return 0
+    fi
+  fi
+  etc_unit="$OLIVARES_SYSROOT/etc/systemd/system/olivares.service"
+  if { [ -e "$etc_unit" ] || [ -L "$etc_unit" ]; } && ! is_devnull_link "$etc_unit"; then
+    has_pkg_unit=0
+    if [ -f "$OLIVARES_SYSROOT/usr/lib/systemd/system/olivares.service" ] ||
+      [ -f "$OLIVARES_SYSROOT/lib/systemd/system/olivares.service" ] ||
+      { [ -e "$OLIVARES_SYSROOT/usr/bin/olivares" ] && pkg_owns_path "$OLIVARES_SYSROOT/usr/bin/olivares"; }; then
+      has_pkg_unit=1
+    fi
+    if [ "$has_pkg_unit" -eq 0 ]; then
+      printf '%s' /etc/systemd/system/olivares.service
+      return 0
+    fi
+    unit_exec="$(sed -n 's/^[[:space:]]*ExecStart=[[:space:]]*[-+@:!]*[[:space:]]*\([^[:space:]].*\)$/\1/p' "$etc_unit" 2>/dev/null | tail -n 1)"
+    case "$unit_exec" in
+      \"*) unit_exec="${unit_exec#\"}"; unit_exec="${unit_exec%%\"*}" ;;
+      \'*) unit_exec="${unit_exec#\'}"; unit_exec="${unit_exec%%\'*}" ;;
+      *) unit_exec="${unit_exec%%[[:space:]]*}" ;;
+    esac
+    if [ -n "$unit_exec" ]; then
+      unit_exec_real="$(physical_binary "$OLIVARES_SYSROOT$unit_exec")"
+      if [ -n "$OLIVARES_SYSROOT" ]; then
+        case "$unit_exec_real" in "$OLIVARES_SYSROOT"/*) unit_exec_real="${unit_exec_real#"$OLIVARES_SYSROOT"}" ;; esac
+      fi
+      if [ "$unit_exec_real" != /usr/bin/olivares ] && ! pkg_owns_path "$OLIVARES_SYSROOT$unit_exec"; then
+        printf '%s' /etc/systemd/system/olivares.service
+        return 0
+      fi
+    fi
+  fi
+  if [ "$pkg_manager" = apk ] && { [ -e "$OLIVARES_SYSROOT/etc/init.d/olivares" ] || [ -L "$OLIVARES_SYSROOT/etc/init.d/olivares" ]; }; then
+    if ! apk info -e olivares </dev/null >/dev/null 2>&1 && ! pkg_owns_path "$OLIVARES_SYSROOT/etc/init.d/olivares"; then
+      printf '%s' /etc/init.d/olivares
+      return 0
+    fi
+  fi
+  if [ -z "$OLIVARES_SYSROOT" ]; then
+    found_bin="$(command -v olivares 2>/dev/null || true)"
+    if [ -n "$found_bin" ]; then
+      found_real="$(physical_binary "$found_bin")"
+      if [ "$found_real" != /usr/bin/olivares ] && ! pkg_owns_path "$found_bin"; then
+        printf '%s' "$found_bin"
+        return 0
+      fi
+    fi
+  fi
+  return 1
+}
+verify_pgp_key() { # verify_pgp_key <armored-key-file>
+  grep -Fq -- '-----BEGIN PGP PUBLIC KEY BLOCK-----' "$1" &&
+    grep -Fq -- '-----END PGP PUBLIC KEY BLOCK-----' "$1" ||
+    err "downloaded OpenPGP repository key is malformed"
+  want_asc="$(repo_asc_digest)"
+  got_asc="$(sha256_of "$1")"
+  [ "$want_asc" = "$got_asc" ] ||
+    err "downloaded OpenPGP repository key does not match its pinned SHA-256 (pinned $want_asc, obtained $got_asc)"
+  if have gpg; then
+    gpg_out="$(gpg --batch --show-keys --with-colons "$1" </dev/null 2>/dev/null)" ||
+      err "gpg could not parse the downloaded OpenPGP repository key"
+    printf '%s\n' "$gpg_out" | awk -F: -v want="$REPO_KEY_FINGERPRINT" '
+      $1 == "pub" { pubs++ }
+      $1 == "sub" { subs++ }
+      $1 == "fpr" { fprs++; if (toupper($10) != want) bad++ }
+      END { exit !(pubs == 1 && subs == 0 && fprs == 1 && bad == 0) }
+    ' || err "downloaded OpenPGP repository key failed fingerprint check (expected single key $REPO_KEY_FINGERPRINT)"
+  elif have sq; then
+    sq_out="$(sq inspect "$1" </dev/null 2>/dev/null)" ||
+      err "sq could not parse the downloaded OpenPGP repository key"
+    printf '%s\n' "$sq_out" | awk -v want="$REPO_KEY_FINGERPRINT" '
+      /Fingerprint:/ {
+        fprs++
+        if (index(toupper($0), want) == 0) bad++
+      }
+      END { exit !(fprs == 1 && bad == 0) }
+    ' || err "downloaded OpenPGP repository key failed fingerprint check (expected single key $REPO_KEY_FINGERPRINT)"
+  fi
+}
+install_native_package() {
+  case "$PKG_REPO" in
+    https://*[!A-Za-z0-9._:/~-]*) err "OLIVARES_PACKAGE_REPO_URL contains an unsafe character: $PKG_REPO" ;;
+    https://?*) ;;
+    *) err "OLIVARES_PACKAGE_REPO_URL must use https://: $PKG_REPO" ;;
+  esac
+  say "Olivares AI universal installer plan"
+  say "  method: package ($pkg_manager)"
+  say "  platform: $os/$arch"
+  say "  repository: $PKG_REPO"
+  if [ "$pkg_manager" = apk ]; then
+    say "  trust: signed APK repository (pinned RSA public key SHA-256 $(apk_pub_digest))"
+  else
+    say "  trust: signed $pkg_manager repository (pinned OpenPGP key SHA-256 $(repo_asc_digest); fingerprint $REPO_KEY_FINGERPRINT; local template)"
+  fi
+  if [ "$(id -u)" -eq 0 ]; then
+    say "  privilege: root (this process); sudo is never invoked"
+  else
+    say "  privilege: non-root (dry-run only; root is required to install; sudo is never invoked)"
+  fi
+  if [ "$dry_run" -eq 1 ]; then
+    say "  action: dry-run; no downloads or filesystem changes"
+    exit 0
+  fi
+
+  have install || err "the POSIX install utility is required"
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/olivares-install.XXXXXX")"
+  cleanup_native_package() { rm -rf "$tmp"; }
+  trap cleanup_native_package EXIT HUP INT TERM
+
+  case "$pkg_manager" in
+    apt)
+      if [ ! -f "$OLIVARES_SYSROOT/etc/ssl/certs/ca-certificates.crt" ] || { ! have curl && ! have wget; }; then
+        say "==> ensuring ca-certificates and curl are installed"
+        DEBIAN_FRONTEND=noninteractive apt-get update -qq </dev/null
+        DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ca-certificates curl </dev/null
+      fi
+      say "==> configuring signed APT repository ($PKG_REPO/stable/apt)"
+      dl_https "$PKG_REPO/olivares-packages.asc" "$tmp/olivares-packages.asc"
+      verify_pgp_key "$tmp/olivares-packages.asc"
+      mkdir -p "$OLIVARES_SYSROOT/etc/apt/keyrings" "$OLIVARES_SYSROOT/etc/apt/sources.list.d"
+      install -m 0644 "$tmp/olivares-packages.asc" \
+        "$OLIVARES_SYSROOT/etc/apt/keyrings/olivares-package-repository.asc"
+      cat >"$tmp/olivares.sources" <<EOF
+Types: deb
+URIs: $PKG_REPO/stable/apt
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/olivares-package-repository.asc
+EOF
+      install -m 0644 "$tmp/olivares.sources" "$OLIVARES_SYSROOT/etc/apt/sources.list.d/olivares.sources"
+      say "==> installing olivares via apt-get"
+      DEBIAN_FRONTEND=noninteractive apt-get update -qq </dev/null
+      DEBIAN_FRONTEND=noninteractive apt-get install -y \
+        -o Dpkg::Options::=--force-confdef \
+        -o Dpkg::Options::=--force-confold \
+        olivares </dev/null
+      if [ -d "$OLIVARES_SYSROOT/run/systemd/system" ] && have systemctl; then
+        if ! systemctl is-enabled olivares </dev/null 2>/dev/null | grep -Fqx masked; then
+          systemctl is-active --quiet olivares </dev/null || systemctl enable --now olivares </dev/null
+        fi
+      fi
+      ;;
+    dnf|yum)
+      say "==> configuring signed RPM repository ($PKG_REPO/stable/rpm/\$basearch)"
+      dl_https "$PKG_REPO/olivares-packages.asc" "$tmp/olivares-packages.asc"
+      verify_pgp_key "$tmp/olivares-packages.asc"
+      mkdir -p "$OLIVARES_SYSROOT/etc/pki/rpm-gpg" "$OLIVARES_SYSROOT/etc/yum.repos.d"
+      install -m 0644 "$tmp/olivares-packages.asc" \
+        "$OLIVARES_SYSROOT/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository"
+      cat >"$tmp/olivares.repo" <<EOF
+[olivares]
+name=Olivares AI
+baseurl=$PKG_REPO/stable/rpm/\$basearch
+enabled=1
+gpgcheck=1
+pkg_gpgcheck=1
+repo_gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
+metadata_expire=0
+type=rpm-md
+EOF
+      install -m 0644 "$tmp/olivares.repo" "$OLIVARES_SYSROOT/etc/yum.repos.d/olivares.repo"
+      say "==> installing olivares via $pkg_manager"
+      if rpm -q olivares </dev/null >/dev/null 2>&1; then
+        "$pkg_manager" upgrade -y olivares </dev/null
+      else
+        "$pkg_manager" install -y olivares </dev/null
+      fi
+      if [ -d "$OLIVARES_SYSROOT/run/systemd/system" ] && have systemctl; then
+        if ! systemctl is-enabled olivares </dev/null 2>/dev/null | grep -Fqx masked; then
+          systemctl is-active --quiet olivares </dev/null || systemctl enable --now olivares </dev/null
+        fi
+      fi
+      ;;
+    apk)
+      if [ ! -f "$OLIVARES_SYSROOT/etc/ssl/certs/ca-certificates.crt" ] || { ! have curl && ! have wget; }; then
+        say "==> ensuring ca-certificates and curl are installed"
+        apk add --no-cache ca-certificates curl </dev/null
+      fi
+      say "==> configuring signed APK repository ($PKG_REPO/stable/apk)"
+      dl_https "$PKG_REPO/olivares-packages-apk.rsa.pub" "$tmp/olivares-packages-apk.rsa.pub"
+      want_apk_key="$(apk_pub_digest)"
+      got_apk_key="$(sha256_of "$tmp/olivares-packages-apk.rsa.pub")"
+      [ "$want_apk_key" = "$got_apk_key" ] ||
+        err "downloaded APK repository key does not match its pinned SHA-256 (pinned $want_apk_key, obtained $got_apk_key)"
+      mkdir -p "$OLIVARES_SYSROOT/etc/apk/keys"
+      install -m 0644 "$tmp/olivares-packages-apk.rsa.pub" \
+        "$OLIVARES_SYSROOT/etc/apk/keys/olivares-packages-apk.rsa.pub"
+      apk_repo_line="$PKG_REPO/stable/apk"
+      if [ ! -f "$OLIVARES_SYSROOT/etc/apk/repositories" ] ||
+        ! grep -Fqx -- "$apk_repo_line" "$OLIVARES_SYSROOT/etc/apk/repositories"; then
+        [ ! -s "$OLIVARES_SYSROOT/etc/apk/repositories" ] ||
+          [ -z "$(tail -c 1 "$OLIVARES_SYSROOT/etc/apk/repositories" 2>/dev/null)" ] ||
+          printf '\n' >>"$OLIVARES_SYSROOT/etc/apk/repositories"
+        printf '%s\n' "$apk_repo_line" >>"$OLIVARES_SYSROOT/etc/apk/repositories"
+      fi
+      say "==> installing olivares via apk"
+      apk update </dev/null
+      apk add --upgrade olivares </dev/null
+      if [ -d "$OLIVARES_SYSROOT/run/openrc" ] && have rc-update && have rc-service; then
+        rc-update add olivares default </dev/null >/dev/null 2>&1 || true
+        if ! rc-service olivares status </dev/null >/dev/null 2>&1; then
+          rc-service olivares start </dev/null
+        fi
+      fi
+      ;;
+    *)
+      err "unsupported package manager: $pkg_manager"
+      ;;
+  esac
+
+  installed_bin="$OLIVARES_SYSROOT/usr/bin/olivares"
+  if [ -x "$installed_bin" ]; then
+    say "==> installed package binary: /usr/bin/olivares"
+    "$installed_bin" version </dev/null || err "the installed binary did not report its version"
+  fi
+  if [ "$pkg_manager" = apk ] && [ ! -d "$OLIVARES_SYSROOT/run/openrc" ]; then
+    if [ -n "${SUDO_USER:-}" ]; then
+      say "Next: sudo rc-update add olivares default && sudo rc-service olivares start"
+    elif [ -n "${DOAS_USER:-}" ]; then
+      say "Next: doas rc-update add olivares default && doas rc-service olivares start"
+    else
+      say "Next: rc-update add olivares default && rc-service olivares start"
+    fi
+  elif [ -n "${SUDO_USER:-}" ]; then
+    say "Next: sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
+  elif [ -n "${DOAS_USER:-}" ]; then
+    say "Next: doas /usr/bin/olivares doctor --data-dir /var/lib/olivares"
+  else
+    say "Next: /usr/bin/olivares doctor --data-dir /var/lib/olivares"
+  fi
+  exit 0
+}
+resolve_latest_tag() { # resolve_latest_tag <url> -> tag from /releases/tag/<tag> redirect
+  latest_url="$1"
+  effective=""
+  if have curl; then
+    effective="$(curl -fsSLI --max-redirs 5 -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
+  elif have wget; then
+    effective="$(wget -S --spider "$latest_url" 2>&1 | tr -d '\r' |
+      sed -n \
+        -e 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*\([^[:space:]]*\).*/\1/p' \
+        -e 's/^[[:space:]]*HTTP response 200[[:space:]]*\[\([^]]*\)\].*/\1/p' |
+      tail -n 1 || true)"
+  else
+    err "curl or wget is required"
+  fi
+  effective="${effective%%\?*}"
+  effective="${effective%%#*}"
+  effective="${effective%/}"
+  case "$effective" in
+    */releases/tag/*) printf '%s' "${effective##*/releases/tag/}" ;;
+    *) return 1 ;;
+  esac
+}
 sha256_of() { # sha256_of <file> -> lowercase hex digest
   if have sha256sum; then sha256sum "$1" | awk '{print tolower($1)}'
   elif have shasum; then shasum -a 256 "$1" | awk '{print tolower($1)}'
-  else err "sha256sum or shasum is required"; fi
+  elif have openssl; then openssl dgst -sha256 "$1" | awk '{print tolower($NF)}'
+  else err "sha256sum, shasum or openssl is required"; fi
 }
 # resolve_cosign sets cosign_bin: OLIVARES_COSIGN, then PATH, then a pinned copy fetched
 # into $tmp and used only if its SHA-256 equals the digest embedded in this script.
@@ -282,23 +683,14 @@ resolve_cosign() {
     cosign_bin="$tmp/cosign"
   else
     # ${TMPDIR:-/tmp} may be mounted noexec: stage the verified copy where binaries can run.
-    exedir="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/olivares-install.$$"
-    mkdir -p "$exedir" && mv "$tmp/cosign" "$exedir/cosign" && "$exedir/cosign" version >/dev/null 2>&1 ||
-      err "the verified cosign cannot execute from $tmp or $exedir (noexec mount?); set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+    exebase="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}"
+    mkdir -p "$exebase" && exedir="$(mktemp -d "$exebase/olivares-install.XXXXXX")" &&
+      mv "$tmp/cosign" "$exedir/cosign" && "$exedir/cosign" version >/dev/null 2>&1 ||
+      err "the verified cosign cannot execute from $tmp or ${exedir:-$exebase} (noexec mount?); set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
     cosign_bin="$exedir/cosign"
   fi
   cosign_temporary=1
 }
-
-if [ -z "$tag" ]; then
-  say "==> resolving the latest release of $REPO"
-  tag="$(dl_stdout "$API/repos/$REPO/releases/latest" |
-    sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p')"
-  [ -n "$tag" ] || err "could not resolve a release; pass --version MAJOR.MINOR.PATCH"
-fi
-case "$tag" in ''|*[!0-9.]*) err "invalid release version: $tag" ;; esac
-printf '%s\n' "$tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' ||
-  err "invalid release version: $tag"
 
 os="${OLIVARES_OS:-$(uname -s | tr '[:upper:]' '[:lower:]')}"
 case "$os" in
@@ -312,6 +704,57 @@ case "$arch" in
   aarch64|arm64) arch=arm64 ;;
   *) err "unsupported architecture: $arch (amd64 and arm64 only)" ;;
 esac
+
+pkg_manager="$(detect_pkg_manager || true)"
+resolved_method=binary
+if [ "$install_method" = package ]; then
+  [ "$os" = linux ] || err "--method package is supported only on Linux"
+  [ -z "$pinned" ] && [ -z "$requested" ] ||
+    err "--method package installs the latest signed package from $PKG_REPO and cannot be combined with --version or a version-pinned installer"
+  [ -z "$requested_bindir" ] && [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ] ||
+    err "--method package cannot be combined with --bindir, --user, --system or --install-cosign"
+  [ -n "$pkg_manager" ] ||
+    err "no supported native package manager (apt, dnf, yum or apk) was detected on this host; rerun with --method binary"
+  if [ "$dry_run" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
+    err "--method package requires uid 0 (run as root or pipe to sudo sh); this installer never invokes sudo. Use --method binary for an unprivileged user install"
+  fi
+  if conflict="$(existing_archive_install)"; then
+    err "refusing --method package because an existing non-package installation was found at $conflict (it would shadow or conflict with /usr/bin/olivares); remove it first (for example: --uninstall --preserve) and rerun with --method package"
+  fi
+  resolved_method=package
+elif [ "$install_method" = auto ]; then
+  if [ "$os" = linux ] && [ -n "$pkg_manager" ] &&
+    [ -z "$pinned" ] && [ -z "$requested" ] && [ -z "$requested_bindir" ] &&
+    [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ] &&
+    [ -z "${OLIVARES_GITHUB_URL:-}" ] && [ -z "${OLIVARES_GITHUB_API_URL:-}" ] &&
+    [ "$(id -u)" -eq 0 ]; then
+    if conflict="$(existing_archive_install)"; then
+      say "note: keeping binary installation because an existing non-package install was found at $conflict (to migrate to the $pkg_manager package: run --uninstall --preserve first, then rerun with --method package)"
+    elif qualified_package_system; then
+      resolved_method=package
+    else
+      say "note: using verified binary archive because this host is outside the qualified automatic package list (pass --method package to opt in explicitly)"
+    fi
+  fi
+fi
+if [ "$resolved_method" = package ]; then
+  install_native_package
+fi
+
+if [ -z "$tag" ]; then
+  say "==> resolving the latest release of $REPO"
+  if [ -n "$API" ]; then
+    tag="$(dl_stdout "$API/repos/$REPO/releases/latest" 2>/dev/null |
+      sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | sed -n '1p' || true)"
+    [ -n "$tag" ] || err "could not resolve the latest release from $API/repos/$REPO/releases/latest; pass --version MAJOR.MINOR.PATCH"
+  else
+    tag="$(resolve_latest_tag "$GITHUB/$REPO/releases/latest" || true)"
+    [ -n "$tag" ] || err "could not resolve the latest release from $GITHUB/$REPO/releases/latest; pass --version MAJOR.MINOR.PATCH"
+  fi
+fi
+case "$tag" in ''|*[!0-9.]*) err "invalid release version: $tag" ;; esac
+printf '%s\n' "$tag" | grep -Eq '^(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' ||
+  err "invalid release version: $tag"
 
 if [ -z "$bindir" ]; then
   if [ -d /usr/local/bin ] && [ -w /usr/local/bin ]; then
@@ -357,16 +800,35 @@ fi
 target="$(physical_binary "$bindir/olivares")"
 if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
   {
-    say "error: this host restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, as Ubuntu 24.04 and later do), and no AppArmor profile lets $target create the user and mount namespaces that confine each session. The server it would install could not start a session, so nothing was installed."
-    say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
-    if apparmor_unnamable "$target"; then
-      say "or run this installer as root with --bindir /usr/local/bin: $target holds a character an AppArmor profile cannot name exactly."
-    elif why="$(userns_grantable "$target")"; then
-      say "or allow this binary path once, as root, then run this installer again:"
-      say "  $(apparmor_step "$target")"
+    if deb_installed; then
+      say "error: Olivares AI is already installed from the .deb package at /usr/bin/olivares with its AppArmor userns profile; nothing was installed to $target."
+      say "Use /usr/bin/olivares, or upgrade it through apt:"
+      say "  sudo apt update && sudo apt install -y olivares"
+      say "Check the service with:"
+      say "  sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
     else
-      say "or run this installer as root with --bindir /usr/local/bin, a directory only root can write; it then names the one root command that allows that path."
-      say "No AppArmor profile is offered for $target: $why, and any program written there would run with the user namespaces this host keeps from ordinary programs."
+      say "error: this host restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, as Ubuntu 24.04 and later do), and no AppArmor profile lets $target create the user and mount namespaces that confine each session. The server it would install could not start a session, so nothing was installed."
+      if have apt-get; then
+        say "Run this installer as root to configure the signed APT repository and install the .deb automatically:"
+        say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+        say "Either install the .deb, which brings its profile (recommended):"
+        say "  sudo apt update && sudo apt install -y ca-certificates curl"
+        say "  sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources"
+        say "  sudo apt update && sudo apt install -y olivares"
+        say "  sudo systemctl enable --now olivares"
+        say "  (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT; details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install)"
+      else
+        say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
+      fi
+      if apparmor_unnamable "$target"; then
+        say "or run this installer as root with --bindir /usr/local/bin: $target holds a character an AppArmor profile cannot name exactly."
+      elif why="$(userns_grantable "$target")"; then
+        say "or allow this binary path once, as root, then run this installer again:"
+        say "  $(apparmor_step "$target")"
+      else
+        say "or run this installer as root with --bindir /usr/local/bin, a directory only root can write; it then names the one root command that allows that path."
+        say "No AppArmor profile is offered for $target: $why, and any program written there would run with the user namespaces this host keeps from ordinary programs."
+      fi
     fi
   } >&2
   exit 1
@@ -384,18 +846,27 @@ cleanup() { [ -z "$stage" ] || rm -f "$stage"; rm -rf "$tmp"; [ -z "$exedir" ] |
 trap cleanup EXIT HUP INT TERM
 
 resolve_cosign
-dl "$base/$archive" "$tmp/$archive"
 dl "$base/checksums.txt" "$tmp/checksums.txt"
 dl "$base/checksums.txt.sig" "$tmp/checksums.txt.sig"
 dl "$base/checksums.txt.pem" "$tmp/checksums.txt.pem"
 
 say "==> verifying the release identity and signed checksum manifest"
+cert_id_flag="--certificate-identity"
+cert_id_value="https://github.com/$REPO/.github/workflows/release.yml@refs/tags/$tag"
+if [ -n "$CERT_IDENTITY_OVERRIDE" ]; then
+  cert_id_value="$CERT_IDENTITY_OVERRIDE"
+  case "$CERT_IDENTITY_OVERRIDE" in
+    ^*) cert_id_flag="--certificate-identity-regexp" ;;
+  esac
+fi
 "$cosign_bin" verify-blob \
   --certificate "$tmp/checksums.txt.pem" \
   --signature "$tmp/checksums.txt.sig" \
-  --certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+  "$cert_id_flag" "$cert_id_value" \
   --certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
   "$tmp/checksums.txt" >/dev/null
+
+dl "$base/$archive" "$tmp/$archive"
 
 if ! want="$(awk -v name="$archive" '
   $2 == name && length($1) == 64 && $1 !~ /[^0-9a-fA-F]/ {
@@ -416,10 +887,32 @@ if ! tar -xOf "$tmp/$archive" olivares >"$tmp/olivares"; then
 fi
 [ -s "$tmp/olivares" ] || err "the verified olivares binary is empty"
 
+resolved_service_data_dir=""
 if [ -n "$service_mode" ]; then
   mkdir -p "$tmp/service-assets"
-  tar -xzf "$tmp/$archive" -C "$tmp/service-assets" \
-    scripts/install-service.sh packaging/service ||
+  # GNU and BSD tar accept the packaging/service directory prefix; BusyBox tar
+  # (Alpine) requires explicit member names when the archive omits directory entries.
+  if ! tar -xzf "$tmp/$archive" -C "$tmp/service-assets" \
+    scripts/install-service.sh packaging/service 2>/dev/null; then
+    set --
+    while IFS= read -r member; do
+      case "$member" in
+        scripts/install-service.sh|packaging/service/[!.]*)
+          case "$member" in
+            packaging/service/*/*|*'..'*) continue ;;
+          esac
+          set -- "$@" "$member"
+          ;;
+      esac
+    done <<SERVICE_MEMBERS
+$(tar -tzf "$tmp/$archive" 2>/dev/null || true)
+SERVICE_MEMBERS
+    [ "$#" -gt 0 ] &&
+      tar -xzf "$tmp/$archive" -C "$tmp/service-assets" "$@" ||
+      err "the verified archive does not contain its service adapter and templates"
+  fi
+  [ -f "$tmp/service-assets/scripts/install-service.sh" ] &&
+    [ -f "$tmp/service-assets/packaging/service/systemd.service" ] ||
     err "the verified archive does not contain its service adapter and templates"
   /bin/sh -n "$tmp/service-assets/scripts/install-service.sh" ||
     err "the verified service adapter does not parse as POSIX shell"
@@ -429,7 +922,20 @@ if [ -n "$service_mode" ]; then
     --binary "$bindir/olivares" --init "$service_init" --managed-binary --dry-run
   [ -z "$service_data_dir" ] || set -- "$@" --data-dir "$service_data_dir"
   [ -z "$service_config" ] || set -- "$@" --config "$service_config"
-  OLIVARES_ASSET_ROOT="$tmp/service-assets" "$@"
+  if ! OLIVARES_ASSET_ROOT="$tmp/service-assets" "$@" >"$tmp/service-plan.out"; then
+    cat "$tmp/service-plan.out"
+    exit 1
+  fi
+  cat "$tmp/service-plan.out"
+  resolved_service_data_dir="$service_data_dir"
+  if [ -z "$resolved_service_data_dir" ]; then
+    resolved_service_data_dir="$(sed -n \
+      -e 's/^  data: \(.*\) (default layout)$/\1/p' \
+      -e 's/^  data: \(.*\) (custom layout)$/\1/p' \
+      "$tmp/service-plan.out" | sed -n '1p')"
+  fi
+  [ -n "$resolved_service_data_dir" ] ||
+    err "could not determine the service data directory from the service installation plan"
 fi
 mkdir -p "$bindir" || err "cannot create $bindir; create it with the intended owner and retry"
 stage="$(mktemp "$bindir/.olivares-install.XXXXXX")" &&
@@ -478,7 +984,22 @@ case ":$PATH:" in
     ;;
 esac
 if [ -n "$service_mode" ]; then
-  say "Next: $bindir/olivares doctor --data-dir ${service_data_dir:-<resolved-by-service-mode>}"
+  next_data_dir="$(shell_quote "$resolved_service_data_dir")"
+  if [ "$service_mode" = system ]; then
+    next_sys_binary="$(shell_quote "$bindir/olivares")"
+    if [ -n "${SUDO_USER:-}" ]; then
+      say "Next: sudo $next_sys_binary doctor --data-dir $next_data_dir"
+    elif [ -n "${DOAS_USER:-}" ]; then
+      say "Next: doas $next_sys_binary doctor --data-dir $next_data_dir"
+    else
+      say "Next: $next_sys_binary doctor --data-dir $next_data_dir"
+    fi
+  else
+    say "Next: $next_binary doctor --data-dir $next_data_dir"
+  fi
 else
+  if [ "$install_method" = auto ] && [ -z "$requested_bindir" ] && [ -n "$pkg_manager" ] && [ "$(id -u)" -ne 0 ]; then
+    say "note: installed for the current user only; for a system-wide $pkg_manager package with a service and automatic updates, rerun as root (curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh)"
+  fi
   say "Next: $next_binary quickstart"
 fi

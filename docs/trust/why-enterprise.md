@@ -10,8 +10,8 @@ SPDX-License-Identifier: AGPL-3.0-only
 
 Use [Edition scope and licensing](../../LICENSING.md) for the current edition boundary and terms.
 [Editions](../editions.md) describes Olivares AI Community, Olivares AI Engineer and Olivares AI Business and identifies additional capabilities available under an Olivares AI Enterprise contract.
-[Architecture](../../ARCHITECTURE.md), [installation](../../INSTALL.md) and
-[support](../../SUPPORT.md) describe deployment and operation.
+[Architecture](../ARCHITECTURE.md), [installation](../../INSTALL.md) and
+[support](../../.github/SUPPORT.md) describe deployment and operation.
 [Evaluation guide](./evaluation-guide.md)
 
 <a id="the-three-promises"></a>

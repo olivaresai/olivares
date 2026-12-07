@@ -10,6 +10,7 @@ import { localizeSidebar } from './src/sidebar-i18n.mjs'
 import { ARCHIVED_SLUGS, LOCALES, OPENAPI_BASES } from './src/site-locales.mjs'
 import { satteri } from '@astrojs/markdown-satteri'
 import { corePathsPlugin } from './src/core-paths-plugin.mjs'
+import { noPlaceholderAutolinksPlugin } from './src/no-placeholder-autolinks-plugin.mjs'
 
 // The REST reference is generated at build time DIRECTLY from the product's own
 // OpenAPI 3.1 contract (web/openapi/openapi.json, authored by core/api).
@@ -38,7 +39,8 @@ export default defineConfig({
   trailingSlash: 'ignore',
   // The core REST path count is written as {{core-paths}} in every locale and filled in here
   // from web/openapi/openapi.json, the file the REST reference is rendered from.
-  markdown: { processor: satteri({ mdastPlugins: [corePathsPlugin()] }) },
+  // Placeholder, example, and loopback bare autolinks are converted back to plain text.
+  markdown: { processor: satteri({ mdastPlugins: [corePathsPlugin(), noPlaceholderAutolinksPlugin()] }) },
   // Astro 7 default is compressHTML:'jsx', which strips the space between
   // adjacent inline tags. Keep the v6 HTML-aware compressor so existing
   // markup does not need a site-wide rewrite.
@@ -205,6 +207,8 @@ export default defineConfig({
         // Starlight builds its own <head> and never renders Astro's <Font>, so the fonts
         // pipeline emits no @font-face without this override. See src/components/Head.astro.
         Head: './src/components/Head.astro',
+        // Avoid WCAG 2.5.3 label-content-name-mismatch on the desktop Search trigger button.
+        Search: './src/components/Search.astro',
       },
       // Pagefind: local, client-side search built into Starlight. No external
       // search service — consistent with the self-hosted / data-stays-home ADN.

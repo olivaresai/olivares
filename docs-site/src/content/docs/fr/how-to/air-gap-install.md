@@ -18,10 +18,6 @@ L’installation en réseau isolé est proposée dans le cadre d’un contrat Ol
 
 ### Vérifier le chart Helm hors ligne
 
-# If a Helm-native .prov is present, additionally: helm verify chart/*.tgz
-
-# (needs the signer's GPG public key in your keyring)
-
 ### Mettre en miroir dans votre registre privé par digest
 
 ### Installer par digest, jamais par tag

@@ -12,7 +12,7 @@ Olivares AI Community behält die Genehmigungsengine, mindestens zwei verschiede
 `olivares governance breakglass` — Olivares AI Business.
 :::
 
-Red-Team-Ausführung, Budgeterstellung und FinOps-Analyse erfordern Olivares AI Business. Olivares AI Community setzt gespeicherte Budgets bei aktiviertem FinOps weiterhin durch und erlaubt das Lesen und Entfernen. Evals und Sandbox-Ausführung gehören zu Olivares AI Engineer und Olivares AI Business.
+Red-Team-Ausführung, Budgeterstellung und FinOps-Analyse erfordern Olivares AI Business. Olivares AI Community setzt gespeicherte Budgets bei aktiviertem FinOps weiterhin durch und erlaubt das Lesen und Entfernen. Evals und Sandbox-Ausführung gehören zu Olivares AI Engineer und Olivares AI Business. Die Verwaltung von MCP-Servern (`olivares mcp`), Netzwerkordnern (`olivares netfolder`) und Richtliniendateien (`olivares codex managed-config`, `olivares grok managed-config`) erfordert ebenfalls Olivares AI Engineer (Exit-Code 9 in Olivares AI Community).
 
 Olivares AI wird als ein einziges statisches Go-Binary namens `olivares` ausgeliefert. Dasselbe Artefakt ist die Engine, die eingebettete Web-UI (vom selben Origin wie die API ausgeliefert) und der Edge-Collector — die Rolle wird durch den ausgeführten Subcommand ausgewählt. Diese Seite dokumentiert die Befehlsschnittstelle des Olivares AI Community-Builds (AGPL). Die folgenden Abschnitte erläutern die Befehle, denen Sie zuerst begegnen; die am Ende aus dem Binary generierte [vollständige Befehlsreferenz](#complete-command-reference) deckt jeden Befehl dieses Builds ab. Die Schnittstelle ist noch in Bewegung (siehe [Stabilität](#stability) am Ende).
 
@@ -4627,7 +4627,7 @@ olivares license sign
 | `--licensee` | `string` | none | the organization the exception is granted to |
 | `--max-users` | `int` | `0` | attested seat figure, DISPLAY-ONLY since B10; no build caps users on it; leave 0 (unlimited), which is what every self-hosted tier gets |
 | `--plan` | `string` | `commercial` | plan label |
-| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see SUPPORT.md) |
+| `--support-tier` | `string` | none | attested support relationship label for display only, e.g. business\|enterprise (empty = none; never gates; see .github/SUPPORT.md) |
 
 #### Command: olivares license status
 

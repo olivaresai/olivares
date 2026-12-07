@@ -31,6 +31,15 @@ A certificate the deployment names outside the data directory (`--tls-cert`,
 
 ## Back up
 
+While the engine is running, `olivares dr backup` records the backup on the
+audit ledger through the engine. Sign the CLI in once under the same account
+that runs the backup (`sudo` runs as `root`, so signing in as your own non-root
+account is not enough), or pass `--token-file <file>` (or `OLIVARES_TOKEN`):
+
+```bash
+sudo olivares login --server https://127.0.0.1:8443
+```
+
 **SQLite** (single node): safe while `serve` is running (the snapshot uses
 `VACUUM INTO`; WAL allows the concurrent read). On a package install the data
 directory and its keys belong to the `olivares` service account, so run the
@@ -58,7 +67,7 @@ companion bundle that pairs with your WAL-archiving PITR setup
 (`deploy/postgres/backup/pitr-setup.md`); the wrapper scripts
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` package the same flow.
 
-On a postgres-prod install, run it as root with the connections `olivares setup`
+On a postgres-prod install, run it as root (after `sudo olivares login --server https://127.0.0.1:8443`, or with `--token-file <file>` while the engine is running) with the connections `olivares setup`
 wrote for the service in `/etc/olivares/secrets`:
 
 ```bash

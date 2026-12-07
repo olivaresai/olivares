@@ -14,7 +14,6 @@ signer="${root}/scripts/rpm-payload-sign.py"
 renderer="${root}/scripts/render-rpm-repodata.py"
 client="${root}/scripts/dnf-repository-client.sh"
 template="${root}/packaging/repositories/dnf-repo.template"
-workflow="${root}/.github/workflows/rpm-repository.yml"
 publish_workflow="${root}/.github/workflows/publish-packages.yml"
 
 fail() {
@@ -826,9 +825,9 @@ PY
 		fail "online client no longer verifies the installed package came from olivares"
 	printf 'test-rpm-repository: HTTPS rpm client pins its key, binds evidence to the staging id\n'
 
-	check_workflows "$workflow" "$publish_workflow"
+	check_workflows "$publish_workflow"
 	local broken_workflow="$rendered_dir/column-one.yml"
-	write_column_one_workflow "$workflow" "$broken_workflow"
+	write_column_one_workflow "$publish_workflow" "$broken_workflow"
 	rc=0
 	check_workflows "$broken_workflow" >/dev/null 2>"$rendered_dir/column-one.err" || rc=$?
 	[[ "$rc" -eq 1 ]] || fail "a workflow with a run line at column 1 exited ${rc}, want 1"
@@ -1544,8 +1543,8 @@ if 'createrepo_c", "--checksum", "sha256", "--general-compress-type", "gz"' not 
 print("test-rpm-repository: documented commands are unchanged")
 PY
 
-	local owned digest client_digest
-	owned=("$signer" "$renderer" "$client" "$template" "$workflow")
+	local owned
+	owned=("$signer" "$renderer" "$client" "$template" "$publish_workflow")
 	for path in "${owned[@]}"; do
 		[[ -f "$path" ]] || blind "owned file is absent: $path"
 		if grep -n -E 'gpgcheck=0|fedora:latest|rpm -U --nodeps|--privileged' "$path" >/dev/null; then
@@ -1555,19 +1554,9 @@ PY
 	grep -qx 'gpgcheck=1' "$template" || fail "template missing gpgcheck=1 (the only package check DNF 4 reads)"
 	grep -q 'pkg_gpgcheck=1' "$template" || fail "template missing pkg_gpgcheck=1"
 	grep -q 'repo_gpgcheck=1' "$template" || fail "template missing repo_gpgcheck=1"
-	grep -qF "runs-on: \${{ github.event.repository.private && (vars.CI_RUNNER || 'hetzner') || 'ubuntu-latest' }}" "$workflow" ||
-		fail "workflow is not pinned to ubuntu-latest in the public repository (and to our runners when private)"
-	grep -q 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' "$workflow" || fail "checkout action is not pinned"
+	grep -q 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1' "$publish_workflow" || fail "checkout action is not pinned"
 	grep -q -- '--rm' "$client" || fail "client container is not removed"
 	grep -q -- '--network none' "$client" || fail "client container is not network-none"
-	grep -q 'OLIVARES_PACKAGE_REPO_TEST_ONLY' "$workflow" || fail "workflow does not set the test-only latch"
-	grep -q 'scripts/test-rpm-repository.sh --fetch-release' "$workflow" || fail "workflow does not fetch through fetch_release"
-	if grep -q -E '(^|[[:space:]])curl[[:space:]]' "$workflow"; then
-		fail "workflow downloads outside fetch_release"
-	fi
-	digest=$(grep -o 'sha256:[0-9a-f]\{64\}' "$workflow" | head -n 1 || true)
-	client_digest=$(grep -o 'sha256:[0-9a-f]\{64\}' "$client" | head -n 1 || true)
-	[[ -n "$digest" && "$digest" == "$client_digest" ]] || fail "workflow image digest does not match the client"
 	printf 'test-rpm-repository: static self-test passed\n'
 	cleanup_key_anchors
 	rm -rf "$rendered_dir" "$stub" "$bin" "$tools" "$keys" "$paths_repo" "$curl_bin" "$fetched" "$docker_bin" \

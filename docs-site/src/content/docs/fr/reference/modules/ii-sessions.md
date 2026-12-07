@@ -262,7 +262,7 @@ défaillance, non une limite.
 
 ## Dossiers de session sur des partages NFS ou SMB
 
-Un dossier de session est un chemin sur l'hôte du moteur : un partage réseau devient donc un dossier une fois que l'hôte l'a monté. `olivares netfolder add` le fait avec les unités de montage systemd elles-mêmes ; le montage reste celui de systemd, et les unités sont des fichiers ordinaires que vous pouvez lire et modifier. Exécutez-le en root sur l'hôte du moteur :
+Un dossier de session est un chemin sur l'hôte du moteur : un partage réseau devient donc un dossier une fois que l'hôte l'a monté. `olivares netfolder add` le fait avec les unités de montage systemd elles-mêmes ; le montage reste celui de systemd, et les unités sont des fichiers ordinaires que vous pouvez lire et modifier. La gestion des dossiers réseau (`olivares netfolder`) requiert **Olivares AI Engineer** (sur Olivares AI Community, la commande renvoie le code `9`). Exécutez-le en root sur l'hôte du moteur :
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin

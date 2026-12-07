@@ -249,7 +249,8 @@ and does not is a failure, not a limit.
 A session folder is a path on the engine host, so a network share is a folder once the host has
 mounted it. `olivares netfolder add` does that with systemd's own mount units and registers the mount
 point as a folder; the mounting stays systemd's, and the units are plain files you can read and edit.
-Run it as root on the engine host:
+Network folder management (`olivares netfolder`) requires **Olivares AI Engineer** (on Olivares AI
+Community it exits `9`). Run it as root on the engine host:
 
 ```sh
 printf '%s\n' "$SMB_PASSWORD" | sudo olivares netfolder add files //fileserver/projects --user svc --password-stdin
