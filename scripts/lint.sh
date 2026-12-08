@@ -28,11 +28,33 @@ mapfile -t MODULES < <(go work edit -json | sed -n 's/.*"DiskPath": "\(.*\)".*/\
 
 CFG="${ROOT}/.github/linters/golangci.yml"
 mode="${1:-run}"
+# Bound Go heap growth during SSA analysis of large modules (cmd/olivares
+# reaches ~7-11 GiB RSS without a soft memory limit on 16 GiB hosted runners).
+export GOGC="${GOGC:-50}"
+export GOMEMLIMIT="${GOMEMLIMIT:-10GiB}"
+
+# In the Community export (.github/ci/edition-paths.tsv is absent), files placed
+# above Community are withheld while shared unexported seam helpers and test
+# fixtures remain in cmd/olivares and modules/governance. The full tree carries
+# every caller and enforces `unused` across every module; the Community
+# export keeps `unused` enabled on the other seven modules and runs every other
+# configured linter on cmd/olivares and modules.
+community_export=false
+if [ ! -f "${ROOT}/.github/ci/edition-paths.tsv" ]; then
+  community_export=true
+fi
+
 rc=0
 for m in "${MODULES[@]}"; do
   echo "==> ${m}"
   case "${mode}" in
-    run)     ( cd "${m}" && golangci-lint run -c "${CFG}" ./... ) || rc=1 ;;
+    run)
+      if [ "${community_export}" = true ] && { [ "${m}" = "./cmd/olivares" ] || [ "${m}" = "cmd/olivares" ] || [ "${m}" = "./modules" ] || [ "${m}" = "modules" ]; }; then
+        ( cd "${m}" && golangci-lint run -c "${CFG}" --disable=unused ./... ) || rc=1
+      else
+        ( cd "${m}" && golangci-lint run -c "${CFG}" ./... ) || rc=1
+      fi
+      ;;
     fmt)     ( cd "${m}" && golangci-lint fmt -c "${CFG}" --diff ./... ) || rc=1 ;;
     fmt-fix) ( cd "${m}" && golangci-lint fmt -c "${CFG}" ./... ) || rc=1 ;;
     *)       echo "unknown mode: ${mode}" >&2; exit 2 ;;

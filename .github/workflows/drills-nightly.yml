@@ -306,7 +306,7 @@ jobs:
   profile-egress:
     # A real profile launch requires a user namespace. Only run trusted main on this runner.
     if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule == '0 4 * * 0'))
-    runs-on: main-suite-userns
+    runs-on: ${{ vars.CI_RUNNER_USERNS }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
