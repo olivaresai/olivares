@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-使用前请依据已签名的 `checksums.txt` 清单、SBOM、OpenVEX 和 SLSA 来源证明校验每个 Olivares AI <!-- release -->`1.0.0`<!-- /release --> 归档、软件包与容器镜像。
+使用前请依据已签名的 `checksums.txt` 清单、SBOM、OpenVEX 和 SLSA 来源证明校验每个 Olivares AI <!-- release -->`1.0.1`<!-- /release --> 归档、软件包与容器镜像。
 
 Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首先应做的，就是 **证明它确实是项目所发布的那一个**。Olivares AI 的发布会随附你做加密验证所需的一切：对校验和的签名、一份 SLSA 来源证明，以及各一份对容器镜像做了证明的 SBOM（SPDX）和 OpenVEX 文档 — 全部 **按 digest 引用，绝不按标签**。
 
@@ -44,7 +44,7 @@ Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首�
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -122,7 +122,7 @@ slsa-verifier verify-image "$REF" \
 
 ## 验证 Server 镜像
 
-从 <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release --> 下载**同一版本**的 ISO 以及 `SHA256SUMS-server`、`SHA256SUMS-server.sig` 和 `SHA256SUMS-server.pem`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含相同的校验和文件、发布说明以及指向每个镜像的链接。Server 镜像使用不同于 Olivares AI Community 归档包的签名工作流。检查镜像文件之前，请先验证校验和表：
+从 <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release --> 下载**同一版本**的 ISO 以及 `SHA256SUMS-server`、`SHA256SUMS-server.sig` 和 `SHA256SUMS-server.pem`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含相同的校验和文件、发布说明以及指向每个镜像的链接。Server 镜像使用不同于 Olivares AI Community 归档包的签名工作流。检查镜像文件之前，请先验证校验和表：
 
 ```bash
 set -euo pipefail

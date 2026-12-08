@@ -290,20 +290,30 @@ describe('the census of AAL3-gated writes is DERIVED from the engine', () => {
     //
     // 3. Where the tree withholds a paid caller, its gated route is an expected orphan that must
     //    still be an orphan there so the exception cannot outlive its cause:
-    //    - In the Community export (`!HOLDS_EDITION_FOLDERS`), the session MCP tools switch
-    //      (EDITIONS R14, Engineer; `features/console/edition-mcp-gateway-api.ts`).
+    //    - In the Community tree (`!HOLDS_EDITION_FOLDERS`), paid console callers (SSO config,
+    //      notification destinations, and MCP gateway management) are omitted while the engine
+    //      still registers those routes to answer 403; each route stays asserted as an orphan
+    //      below so the entry fails immediately once its route leaves the Community engine.
     //    - Outside an assembled licensed tree (`!HOLDS_ACCESS_REVIEW_EXPORT_CALLER`), the sealed
-    //      access-review export (EDITIONS R23, Business;
-    //      `features/authorization/access-review-api.ts` in the licensed overlay,
-    //      `ci/edition-paths.tsv`).
-    //    The notification destinations are not excepted: they are Engineer's (R19) and leave the
-    //    Community engine with their module; until then this census names them there.
+    //      access-review export caller is omitted.
     const COMPUESTAS_NO_LITERALES = ['/v1/console/sso/idps']
     const SIN_INTERFAZ = ['/v1/console/sources']
     const CALLER_WITHHELD = [
       ...(HOLDS_EDITION_FOLDERS
         ? []
-        : ['/v1/console/mcp-gateway/session-tools']),
+        : [
+            'DELETE /v1/console/sso (',
+            'DELETE /v1/console/sso/require-sso (',
+            'PUT /v1/console/notify-destinations (',
+            'DELETE /v1/console/notify-destinations (',
+            'POST /v1/console/notify-destinations/test (',
+            'GET /v1/console/mcp-gateway (',
+            'POST /v1/console/mcp-gateway/servers (',
+            'PUT /v1/console/mcp-gateway/servers/{id} (',
+            'DELETE /v1/console/mcp-gateway/servers/{id} (',
+            'POST /v1/console/mcp-gateway/servers/{id}/test (',
+            '/v1/console/mcp-gateway/session-tools',
+          ]),
       ...(HOLDS_ACCESS_REVIEW_EXPORT_CALLER
         ? []
         : ['/access/v1/access-review/export']),
@@ -328,6 +338,7 @@ describe('the census of AAL3-gated writes is DERIVED from the engine', () => {
     //    sso-api.ts (Business, EDITIONS I4), which the Community export withholds with the
     //    routes themselves. The exception is held to it wherever it is used.
     if (
+      HOLDS_EDITION_FOLDERS &&
       huerfanas.some((h) => COMPUESTAS_NO_LITERALES.some((s) => h.includes(s)))
     ) {
       const compositores = ['api.ts', 'sso-api.ts']

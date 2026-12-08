@@ -7,9 +7,11 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -205,18 +207,344 @@ func (m *Module) agentSender(ctx context.Context, tenant model.TenantID, session
 // the admission once the start is recorded (RecordAgentStart) or abandoned: two starts of
 // one session are admitted one at a time, so the bound on live children holds.
 type AgentStartGrant struct {
-	Depth          int
-	Root           string
-	ParentRunRef   string
-	ParentSID      string
-	WorkspaceRef   string
-	ProfileRef     string
+	Depth        int
+	Root         string
+	ParentRunRef string
+	ParentSID    string
+	WorkspaceRef string
+	ProfileRef   string
+	// PermissionMode is the starting session's mode as its row stores it, which bounds the mode
+	// of what it starts (StartTerms).
 	PermissionMode string
-	Isolation      string
-	Transport      string
-	Branch         string
-	RunOn          string
-	Release        func()
+	// TemplateID is the starting session's template, carried to a start in the session's own
+	// mode so the started session runs under the same terms (agentStartTemplate); "" when the
+	// session runs under none or it cannot be carried. TemplateVersion is the revision the
+	// start was admitted under (0 for the engine's own edits-and-commands rules), which the
+	// launch holds it to (WithAgentStart). TemplateHeld says why the session's template
+	// cannot be carried: a start in the session's own mode is refused with it, rather than
+	// started without the template's terms or under terms the session does not run.
+	TemplateID      string
+	TemplateVersion int64
+	TemplateHeld    error
+	Isolation       string
+	Transport       string
+	Branch          string
+	RunOn           string
+	Release         func()
+	// secretEnv are the vault secrets the starting session holds, the most the started
+	// session may receive (agentBound).
+	secretEnv []SecretEnvRef
+}
+
+// StartTerms are the permission mode and template of a start that asks for the mode asked ("" for
+// the starting session's own). The started session runs in a mode at most the starting
+// session's; a stored mode that is not exactly one of the product's modes (none, padded, in
+// another case, unknown) starts sessions read only at most, and the refusal says so. The
+// starting session's template goes only with a start in its own mode: a narrower mode starts
+// without it, since a resume would take the started session back to the template's own mode.
+func (g AgentStartGrant) StartTerms(asked string) (mode, template string, err error) {
+	bound := agentBound{mode: g.PermissionMode}
+	ceiling, known := bound.ceiling()
+	if asked == "" {
+		if !known {
+			return permissionModes[0], "", nil
+		}
+		asked = g.PermissionMode
+	}
+	rank, ok := permissionModeRank(asked)
+	switch {
+	case !ok:
+		return "", "", badRequest("permission_mode must be one of " + strings.Join(permissionModes, ", "))
+	case rank > ceiling:
+		return "", "", bound.startRefusal()
+	case known && asked == g.PermissionMode:
+		if g.TemplateHeld != nil {
+			return "", "", g.TemplateHeld
+		}
+		return asked, g.TemplateID, nil
+	}
+	return asked, "", nil
+}
+
+// AgentStartModes are the permission modes a session whose row stores mode may start others in,
+// least to most: the modes at most its own, or read only alone when its mode is none of the
+// product's.
+func AgentStartModes(mode string) []string {
+	ceiling, _ := agentBound{mode: mode}.ceiling()
+	return slices.Clone(permissionModes[:ceiling+1])
+}
+
+// agentBound is the most a session an agent starts or resumes may hold, read from the session
+// that asks at that moment: no permission mode wider than its own, and no vault secret it does
+// not hold. Only what its row holds now counts, whatever its history: a resume that took a
+// later revision of its template, a department's default, a grant made since.
+type agentBound struct {
+	// mode is the asking session's mode as its row stores it.
+	mode string
+	// secretEnv are the vault secrets the asking session holds, each variable with its secret.
+	secretEnv []SecretEnvRef
+	// resume says the bound is a resume's: the resumed session's stored mode (resumes) bounds
+	// it as well, so a resume widens it no more than it ran.
+	resume  bool
+	resumes string
+}
+
+// agentBoundOf reads the bound of the session rec. A record of its secrets that cannot be read
+// gives no bound: nothing is started on it.
+func agentBoundOf(rec model.Record) (agentBound, error) {
+	secrets, err := decodeSecretEnv(rec.String(colRunSecretEnv))
+	if err != nil {
+		return agentBound{}, err
+	}
+	return agentBound{mode: rec.String(colPermissionMode), secretEnv: secrets}, nil
+}
+
+// ceiling is the rank of the widest mode under the bound. known is false when the asking
+// session's stored mode is not exactly one of permissionModes: the bound is then the narrowest
+// mode, read only, never the widest.
+func (b agentBound) ceiling() (rank int, known bool) {
+	rank, known = permissionModeRank(b.mode)
+	if !known {
+		rank = 0
+	}
+	return rank, known
+}
+
+// unknownMode says why a session whose stored mode is none of the product's starts and resumes
+// only read-only sessions.
+func (b agentBound) unknownMode() string {
+	return "this session's permission mode (" + storedMode(b.mode) + ") is not one of " + strings.Join(permissionModes, ", ") +
+		", so a session it starts or resumes runs read only (plan) at most"
+}
+
+// storedMode quotes a stored permission mode for a refusal: "none" when the row holds none.
+func storedMode(mode string) string {
+	if strings.TrimSpace(mode) == "" {
+		return "none"
+	}
+	return strconv.Quote(mode)
+}
+
+// startRefusal refuses a start in a mode wider than the bound.
+func (b agentBound) startRefusal() error {
+	if _, known := b.ceiling(); !known {
+		return forbiddenErr(b.unknownMode() + "; start a wider session from the console")
+	}
+	return forbiddenErr("a session starts others in a permission mode at most its own (" + b.mode + ")")
+}
+
+// refuseMode refuses the settled mode of a launch an agent asked for when it is wider than the
+// bound: the asking session's mode, and for a resume the resumed session's own as well. An
+// empty mode runs the engine's default; any other value that is none of the product's modes is
+// refused.
+func (b agentBound) refuseMode(mode string) error {
+	if mode == "" {
+		mode = engineDefaultPermissionMode
+	}
+	rank, ok := permissionModeRank(mode)
+	ceiling, known := b.ceiling()
+	if ok && rank <= ceiling && !b.resume {
+		return nil
+	}
+	if b.resume {
+		own, ownKnown := permissionModeRank(b.resumes)
+		if ok && ownKnown && rank <= ceiling && rank <= own {
+			return nil
+		}
+		if !ownKnown {
+			return forbiddenErr("that session's permission mode (" + storedMode(b.resumes) + ") is not one of " + strings.Join(permissionModes, ", ") +
+				": a session does not resume it; ask its person to resume it, or send with mode queue to leave the message until it runs")
+		}
+		return forbiddenErr("that session would resume in " + strconv.Quote(mode) + ", wider than it ran (" + storedMode(b.resumes) +
+			") or than this session's own permission mode (" + storedMode(b.mode) + "): a session resumes others only within both; ask its person to resume it, or send with mode queue to leave the message until it runs")
+	}
+	if !known {
+		return forbiddenErr(b.unknownMode() + ", and this one would run " + storedMode(mode) + "; start it from the console")
+	}
+	return forbiddenErr("the session would run " + storedMode(mode) + ", wider than the session that starts it (" + b.mode + "); start it from the console")
+}
+
+// refuseSecrets refuses a launch an agent asked for that would give the session a vault secret
+// the asking session does not hold. A binding the launch withholds gives nothing.
+func (b agentBound) refuseSecrets(lists ...[]SecretEnvRef) error {
+	for _, refs := range lists {
+		for _, ref := range refs {
+			if ref.Withheld != "" {
+				continue
+			}
+			held := slices.ContainsFunc(b.secretEnv, func(h SecretEnvRef) bool {
+				return strings.TrimSpace(h.Env) == strings.TrimSpace(ref.Env) && strings.TrimSpace(h.Secret) == strings.TrimSpace(ref.Secret)
+			})
+			if !held {
+				return forbiddenErr("the session would receive the vault secret set as " + strings.TrimSpace(ref.Env) +
+					", which the session that asks does not hold: a session gives others no secret it does not hold; start it from the console")
+			}
+		}
+	}
+	return nil
+}
+
+// admitsResumeOf refuses, before anything is queued, the resume of target by the session the
+// bound is read from: a session wider than it, or than none of the product's modes, or holding
+// a vault secret it does not hold, is resumed by its person, not by an agent.
+func (b agentBound) admitsResumeOf(target model.Record) (agentBound, error) {
+	resumed := b
+	resumed.resume, resumed.resumes = true, target.String(colPermissionMode)
+	rank, known := permissionModeRank(resumed.resumes)
+	ceiling, _ := b.ceiling()
+	if !known || rank > ceiling {
+		return agentBound{}, resumed.refuseMode(resumed.resumes)
+	}
+	secrets, err := decodeSecretEnv(target.String(colRunSecretEnv))
+	if err != nil {
+		return agentBound{}, err
+	}
+	return resumed, b.refuseSecrets(secrets)
+}
+
+// agentTemplateUnreadable is the refusal to carry a template that no longer exists.
+func agentTemplateUnreadable(err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return &runErr{http.StatusConflict, "this session's template no longer exists: a session it starts in its own permission mode would run without the terms this one runs under; name a narrower permission_mode, or start it from the console"}
+	}
+	return err
+}
+
+// agentStartTemplate is the template a session an agent starts in the starting session's own
+// mode runs under: the starting session's, and only on the terms that session runs under. A
+// session whose stored mode is none of the product's modes carries none: it starts sessions
+// read only. The engine's own edits-and-commands rules are fixed; a stored template is judged by
+// the edition that holds session templates (agentStartStoredTemplate).
+func (m *Module) agentStartTemplate(ctx context.Context, tenant model.TenantID, sender model.Record) (string, int64, error) {
+	ref := strings.TrimSpace(sender.String(colTemplateID))
+	mode := sender.String(colPermissionMode)
+	if _, known := permissionModeRank(mode); ref == "" || !known {
+		return "", 0, nil
+	}
+	if ref == EditsAndCommandsRef {
+		return editsAndCommandsCarried(mode)
+	}
+	return m.agentStartStoredTemplate(ctx, tenant, sender, mode)
+}
+
+// editsAndCommandsCarried carries the engine's own edits-and-commands rules to a start in mode,
+// the starting session's. They run dontAsk with their allowlist: a session narrower than that
+// would start one wider than itself.
+func editsAndCommandsCarried(mode string) (string, int64, error) {
+	if permissionRank(permModeDontAsk) > permissionRank(mode) {
+		return "", 0, forbiddenErr("this session runs " + mode + ", narrower than edits and commands, its template: a session it starts in its own permission mode would run wider; " + narrowerOrConsole(mode))
+	}
+	return EditsAndCommandsRef, 0, nil
+}
+
+// narrowerOrConsole is what a session refused a start in its own mode can do instead.
+func narrowerOrConsole(mode string) string {
+	if rank, ok := permissionModeRank(mode); ok && rank > 0 {
+		return "name a narrower permission_mode, or start it from the console"
+	}
+	return "start it from the console"
+}
+
+// agentLaunchKey keys, on the server's own request for a session an agent starts or resumes,
+// what that launch is held to (agentLaunch).
+type agentLaunchKey struct{}
+
+// agentLaunch is what the launch of a session an agent starts or resumes is held to: the bound
+// of the session that asks, and for a start the template revision it was admitted under. own
+// marks the resume of a session that asked to be woken itself: its bound is its own row's.
+type agentLaunch struct {
+	bound           agentBound
+	templateID      string
+	templateVersion int64
+	own             bool
+}
+
+// WithAgentStart holds the server's own launch request for an admitted agent start to its
+// grant: the launch refuses settled terms wider than the starting session holds (agentBound),
+// whatever gave them (a department's default template, a grant), and a template edited between
+// the admission and the launch (409), as it refuses one edited after a governed approval
+// (ExpectedTemplateVersion). Only the server sets it; no request on the wire can.
+func WithAgentStart(ctx context.Context, grant AgentStartGrant) context.Context {
+	launch := agentLaunch{bound: agentBound{mode: grant.PermissionMode, secretEnv: grant.secretEnv}}
+	if grant.TemplateID != "" && grant.TemplateVersion > 0 {
+		launch.templateID, launch.templateVersion = grant.TemplateID, grant.TemplateVersion
+	}
+	return context.WithValue(ctx, agentLaunchKey{}, launch)
+}
+
+// WithAgentResume holds the server's own resume request for the session a delivery resumes
+// (AgentDeliver) to the bound of the session that sent it: the resume refuses settled terms
+// wider than either session's mode or giving a secret the sender does not hold, and a template
+// edited since the resumed session last ran (409). Only the server sets it.
+func WithAgentResume(ctx context.Context, delivery AgentDelivery) context.Context {
+	return context.WithValue(ctx, agentLaunchKey{}, agentLaunch{bound: delivery.bound})
+}
+
+// WithOwnResume holds the server's own resume of a session that asked to be woken (a watch, a
+// schedule bound to it) to the terms it ran under: no mode wider than it ran, no vault secret it
+// did not hold, no template edited since it last ran (409). A department's default or a
+// template's own mode does not widen a session that ran narrower by waking it. Only the server
+// sets it.
+func WithOwnResume(ctx context.Context) context.Context {
+	return context.WithValue(ctx, agentLaunchKey{}, agentLaunch{own: true})
+}
+
+// agentLaunchOf is what the launch ctx carries is held to, if an agent asked for it.
+func agentLaunchOf(ctx context.Context) (agentLaunch, bool) {
+	launch, ok := ctx.Value(agentLaunchKey{}).(agentLaunch)
+	return launch, ok
+}
+
+// AgentStartTemplateVersion is the revision WithAgentStart pinned for template id, 0 when none
+// is pinned for it.
+func AgentStartTemplateVersion(ctx context.Context, id string) int64 {
+	if launch, ok := agentLaunchOf(ctx); ok && launch.templateID != "" && launch.templateID == strings.TrimSpace(id) {
+		return launch.templateVersion
+	}
+	return 0
+}
+
+// refuseBeyondAgentStart refuses a session an agent starts whose settled terms (the template
+// and the department's default, the profile, the grants on the launcher) exceed what the
+// starting session holds. A launch no agent asked for is not judged here.
+func refuseBeyondAgentStart(ctx context.Context, p *CreateRunParams) error {
+	launch, ok := agentLaunchOf(ctx)
+	if !ok {
+		return nil
+	}
+	if err := launch.bound.refuseMode(p.PermissionMode); err != nil {
+		return err
+	}
+	return launch.bound.refuseSecrets(p.SecretEnv, p.grantedSecretEnv)
+}
+
+// refuseBeyondAgentResume refuses the resume an agent asked for of the session rec (another
+// session's message, or its own wake) on terms it did not run under: a template edited since it
+// last ran (or whose revision it never recorded), a mode wider than it ran or than the sending
+// session's, a secret the sending session does not hold. A built-in template's terms are the product's and no person edits them: they are not
+// pinned. A resume no agent asked for is not judged here.
+func refuseBeyondAgentResume(ctx context.Context, rec model.Record, tpl templateDTO, p *CreateRunParams) error {
+	launch, ok := agentLaunchOf(ctx)
+	if !ok {
+		return nil
+	}
+	bound := launch.bound
+	if launch.own {
+		var err error
+		if bound, err = agentBoundOf(rec); err != nil {
+			return err
+		}
+	}
+	bound.resume, bound.resumes = true, rec.String(colPermissionMode)
+	if id := strings.TrimSpace(rec.String(colTemplateID)); id != "" && id != EditsAndCommandsRef && !tpl.Builtin {
+		if ran := rec.Int(colTemplateVersion); ran <= 0 || tpl.Version != ran {
+			return &runErr{http.StatusConflict, "that session's template changed since it last ran, or its revision was never recorded: a session resumes others only on the terms they ran under; ask its person to resume it"}
+		}
+	}
+	if err := bound.refuseMode(p.PermissionMode); err != nil {
+		return err
+	}
+	return bound.refuseSecrets(p.SecretEnv, p.grantedSecretEnv)
 }
 
 // AdmitAgentStart admits one session start by the calling session, before anything is
@@ -242,6 +570,11 @@ func (m *Module) AdmitAgentStart(ctx context.Context, tenant model.TenantID, ses
 		Transport: sender.String(colTransport), Branch: sender.String(colRunWorktreeBranch), RunOn: sender.String(colRunOn),
 		Depth: 1, Release: release,
 	}
+	if grant.secretEnv, err = decodeSecretEnv(sender.String(colRunSecretEnv)); err != nil {
+		release()
+		return AgentStartGrant{}, err
+	}
+	grant.TemplateID, grant.TemplateVersion, grant.TemplateHeld = m.agentStartTemplate(ctx, tenant, sender)
 	var live int
 	err = m.Data.View(ctx, tenant, func(sc store.Scope) error {
 		own, found, err := lineageFor(ctx, sc, sender.String(colRunRef))
@@ -673,7 +1006,7 @@ func agentWaitersOn(tenant model.TenantID, runRef string) bool {
 // agentSummary is the last answer of the session's tool, redacted as its transcript is,
 // cut to agentNoticeMax: what the parent reads first.
 func (m *Module) agentSummary(ctx context.Context, tenant model.TenantID, rec model.Record) string {
-	out, err := m.runMessages(ctx, tenant, rec.String(colRunRef), messageQuery{assistant: true, desc: true, limit: 1, text: true})
+	out, err := m.agentRunMessages(ctx, tenant, rec, messageQuery{assistant: true, desc: true, limit: 1, text: true})
 	if err != nil || len(out.Items) == 0 {
 		return ""
 	}

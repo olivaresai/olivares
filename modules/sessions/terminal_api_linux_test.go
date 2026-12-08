@@ -30,6 +30,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/governance/testsupport"
 )
 
 // terminalAPI is a harness with confinement wired, one registered folder and a real
@@ -684,6 +685,14 @@ func TestTerminalDetachedShellEndsWhenItsPersonLosesStanding(t *testing.T) {
 		{"folder disabled", "access_revoked", func(t *testing.T, _, folderRef string) {
 			setSnapshotRegistration(t, f.m, tenant, folderRef, colWsState, wsDisabled)
 		}},
+		{"folder content denied", "access_revoked", func(t *testing.T, token, _ string) {
+			p, err := f.authr.Authenticate(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testsupport.SeedCedar(t, f.st, tenant,
+				`forbid(principal in User::"`+p.UserID.String()+`", action == Action::"sessions:workspace-content:read", resource);`+"\n", f.gov)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			token := f.member(t, admin, tenant, fmt.Sprintf("term-person-%d@test.io", i), model.ID(""))
@@ -881,5 +890,97 @@ func TestTerminalAPIEndedRestoredTerminalReleasesItsExpiry(t *testing.T) {
 		if timer == nil || timer.Stop() {
 			t.Errorf("the terminal %s still has a live expiry timer", name)
 		}
+	}
+}
+
+// A person's terminal cannot even chdir into another person's personal folder: the
+// mount namespace hides every sibling under the personal files root, both from a
+// personal folder terminal and from a shared folder terminal.
+func TestTerminalCannotChdirIntoAnotherPersonsPersonalFolder(t *testing.T) {
+	f, admin, tenant := detachedTerminalFixture(t)
+	alice := f.member(t, admin, tenant, "alice@test.io", model.ID(""))
+	bob := f.member(t, admin, tenant, "bob@test.io", model.ID(""))
+
+	aliceList := f.do(http.MethodGet, "/v1/m/sessions/workspaces", alice, tenantHdr(tenant))
+	if aliceList.code != http.StatusOK {
+		t.Fatalf("alice list folders = %d %s", aliceList.code, aliceList.raw)
+	}
+	bobList := f.do(http.MethodGet, "/v1/m/sessions/workspaces", bob, tenantHdr(tenant))
+	bobItems, _ := bobList.body["items"].([]any)
+	if bobList.code != http.StatusOK || len(bobItems) != 1 {
+		t.Fatalf("bob list folders = %d %s", bobList.code, bobList.raw)
+	}
+	bobFolder := bobItems[0].(map[string]any)
+	bobRef := bobFolder["workspace_ref"].(string)
+
+	alicePrincipal, err := f.authr.Authenticate(context.Background(), alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobPrincipal, err := f.authr.Authenticate(context.Background(), bob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	canonicalRoot, err := filepath.EvalSymlinks(f.m.rt.personalFilesRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	aliceDir := filepath.Join(personalTenantDir(canonicalRoot, tenant), alicePrincipal.UserID.String())
+	bobDir := filepath.Join(personalTenantDir(canonicalRoot, tenant), bobPrincipal.UserID.String())
+	if _, err := os.Stat(aliceDir); err != nil {
+		t.Fatalf("alice personal folder missing: %v", err)
+	}
+
+	base := "/v1/m/sessions/workspaces/" + bobRef + "/terminals"
+	started := f.doJSON(http.MethodPost, base, bob, map[string]any{"rows": 24, "cols": 80}, tenantHdr(tenant))
+	if started.code != http.StatusCreated {
+		t.Fatalf("bob start terminal = %d %s", started.code, started.raw)
+	}
+	id := started.body["terminal"].(string)
+	t.Cleanup(func() { _ = f.do(http.MethodDelete, base+"/"+id, bob, tenantHdr(tenant)) })
+	out, cancel := runTerminalStream(t, f, tenant, bob, base+"/"+id+"/stream?from=0")
+	defer cancel()
+
+	cmd := fmt.Sprintf("if cd %q 2>/dev/null; then echo \"CD\"\"_REACHED\"; else echo \"CD\"\"_BLOCKED\"; fi; pwd; (echo ok > %q/bob.txt) 2>/dev/null && echo \"WROTE\"\"_OK\"; echo \"PROBE\"\"_DONE\"\r", aliceDir, bobDir)
+	if in := f.doJSON(http.MethodPost, base+"/"+id+"/input", bob, map[string]any{"data": cmd}, tenantHdr(tenant)); in.code != http.StatusOK {
+		t.Fatalf("input = %d %s", in.code, in.raw)
+	}
+	seen := collect(t, out, "PROBE_DONE")
+	if strings.Contains(seen, "CD_REACHED") || !strings.Contains(seen, "CD_BLOCKED") {
+		t.Fatalf("bob's terminal reached alice's personal folder: %q", seen)
+	}
+	if !strings.Contains(seen, "WROTE_OK") {
+		t.Fatalf("bob's terminal could not write to his own personal folder %q: %q", bobDir, seen)
+	}
+	if !strings.Contains(seen, bobDir) {
+		t.Fatalf("bob's terminal pwd did not keep canonical path %q: %q", bobDir, seen)
+	}
+
+	sharedDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	shared := f.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": sharedDir}, tenantHdr(tenant))
+	if shared.code != http.StatusCreated {
+		t.Fatalf("register shared folder = %d %s", shared.code, shared.raw)
+	}
+	sharedRef := shared.body["workspace_ref"].(string)
+	sharedBase := "/v1/m/sessions/workspaces/" + sharedRef + "/terminals"
+	startedShared := f.doJSON(http.MethodPost, sharedBase, admin, map[string]any{"rows": 24, "cols": 80}, tenantHdr(tenant))
+	if startedShared.code != http.StatusCreated {
+		t.Fatalf("admin start shared terminal = %d %s", startedShared.code, startedShared.raw)
+	}
+	sharedID := startedShared.body["terminal"].(string)
+	t.Cleanup(func() { _ = f.do(http.MethodDelete, sharedBase+"/"+sharedID, admin, tenantHdr(tenant)) })
+	sharedOut, sharedCancel := runTerminalStream(t, f, tenant, admin, sharedBase+"/"+sharedID+"/stream?from=0")
+	defer sharedCancel()
+
+	sharedCmd := fmt.Sprintf("if cd %q 2>/dev/null; then echo \"SHARED\"\"_REACHED\"; else echo \"SHARED\"\"_BLOCKED\"; fi; echo \"SHARED\"\"_DONE\"\r", aliceDir)
+	if in := f.doJSON(http.MethodPost, sharedBase+"/"+sharedID+"/input", admin, map[string]any{"data": sharedCmd}, tenantHdr(tenant)); in.code != http.StatusOK {
+		t.Fatalf("shared input = %d %s", in.code, in.raw)
+	}
+	sharedSeen := collect(t, sharedOut, "SHARED_DONE")
+	if strings.Contains(sharedSeen, "SHARED_REACHED") || !strings.Contains(sharedSeen, "SHARED_BLOCKED") {
+		t.Fatalf("shared folder terminal reached alice's personal folder: %q", sharedSeen)
 	}
 }

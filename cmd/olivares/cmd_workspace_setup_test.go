@@ -101,10 +101,12 @@ func TestWorkspaceSetupCLIEmptyCommandClearsInsteadOfReading(t *testing.T) {
 func TestWorkspaceSetupCLIShowsApprovalOnlyWhileTheServerSaysItCoversTheText(t *testing.T) {
 	for _, tc := range []struct {
 		approved bool
+		notice   string
 		want     string
 	}{
-		{true, "Approval: approved by fran at 2026-10-14T10:00:00Z"},
-		{false, "Approval: required"},
+		{true, "", "Approval: approved by fran at 2026-10-14T10:00:00Z"},
+		{false, "", "Approval: required"},
+		{false, "not approved, set by admin before the upgrade", "Approval: not approved, set by admin before the upgrade"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,6 +114,7 @@ func TestWorkspaceSetupCLIShowsApprovalOnlyWhileTheServerSaysItCoversTheText(t *
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"workspace_ref": "ws-project", "setup_command": "npm ci", "setup_command_sha256": "00",
 					"setup_approved": tc.approved,
+					"setup_notice":   tc.notice,
 					"setup_approval": map[string]any{"sha256": "00", "actor": "fran", "at": "2026-10-14T10:00:00Z"},
 				})
 			}))

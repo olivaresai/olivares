@@ -15,9 +15,19 @@ import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const auth = vi.hoisted(() => ({ canWrite: true, tenant: 't1' }))
+const auth = vi.hoisted(() => ({
+  canWrite: true,
+  canReadContent: true,
+  tenant: 't1',
+}))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: auth.tenant, can: () => auth.canWrite }),
+  useAuth: () => ({
+    activeTenant: auth.tenant,
+    can: (permission: string) =>
+      permission === 'sessions:workspace-content:read'
+        ? auth.canReadContent
+        : auth.canWrite,
+  }),
 }))
 vi.mock('@/lib/api/sessions/api', async (orig) => {
   const real = (await orig()) as Record<string, unknown>
@@ -87,6 +97,7 @@ const written = (at: string) => ({
 beforeEach(() => {
   vi.clearAllMocks()
   auth.canWrite = true
+  auth.canReadContent = true
   auth.tenant = 't1'
   useReviewedStore.setState({ marks: [] })
   vi.mocked(agentOpsApi.changes).mockResolvedValue(
@@ -867,5 +878,19 @@ describe('LineCounts accessibility', () => {
       rules: { 'color-contrast': { enabled: false } },
     })
     expect(results.violations.map((v) => v.id)).toEqual([])
+  })
+
+  it('lists branch changes without offering file open or diff when folder content read is denied', async () => {
+    auth.canReadContent = false
+    vi.mocked(agentOpsApi.worktreeDiff).mockResolvedValue(listing())
+    const user = userEvent.setup()
+    mount({ ...run, workspace_ref: 'ws_1' })
+    const list = await screen.findByTestId('branch-changes-list')
+    expect(within(list).getByText('README')).toBeInTheDocument()
+    expect(within(list).queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'View diff' })).toBeNull()
+    await user.click(within(list).getByText('README'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(agentOpsApi.worktreeDiffFile).not.toHaveBeenCalled()
   })
 })

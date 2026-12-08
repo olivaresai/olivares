@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -53,8 +52,7 @@ func (m *Module) OwnSignInStatus(w http.ResponseWriter, r *http.Request, mc api.
 		return
 	}
 	st.Pending = m.pendingSignIn(mc.Tenant, driver, accountRef, ownerKey(mc.Tenant, accountRef, owner))
-	facts, _ := driverfacts.Lookup(driver)
-	st.Methods = facts.LoginMethodList()
+	st.Methods = m.facts(r.Context(), driver, m.program(driver)).LoginMethodList()
 	write(w, 200, m.withSignedInAt(r.Context(), mc.Tenant, accountRef, st))
 }
 
@@ -80,7 +78,7 @@ func (m *Module) OwnSignInStart(w http.ResponseWriter, r *http.Request, mc api.M
 		fail(w, 400, "bad_request", chooseSignInTool())
 		return
 	}
-	facts, _ := driverfacts.Lookup(driver)
+	facts := m.facts(r.Context(), driver, m.program(driver))
 	args, known := facts.LoginArgsFor(in.Method)
 	if !known {
 		fail(w, 400, "bad_request", signInMethodRefusal(facts, in.Method))

@@ -20,7 +20,7 @@ The page is a learning path on one server. For the full install choices, see
 On a Linux server, install from the signed package repository (`https://packages.olivares.ai`,
 OpenPGP fingerprint `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
 
-**AlmaLinux, RHEL, Rocky Linux and Fedora (dnf):**
+**AlmaLinux 10 (dnf):**
 
 <!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
 ```sh
@@ -31,7 +31,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian and Ubuntu (apt):**
+**Debian 12 and 13, Ubuntu 24.04 and 26.04 (apt):**
 
 <!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
 ```sh
@@ -58,10 +58,7 @@ sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-The installer puts `olivares` in `~/.local/bin`, or in `/usr/local/bin` when it can write
-there. Where `~/.local/bin` is not on your `PATH` (as on Debian), run the `export` line in
-the second terminal too. On Ubuntu 24.04 and later the installer installs nothing and says
-why: use the apt commands above.
+The installer puts `olivares` in `~/.local/bin`, or in `/usr/local/bin` when it can write there. Where `~/.local/bin` is not on your `PATH` (as on Debian, Arch and Alpine), run the `export` line in the second terminal too. On hosts whose kernel restricts unprivileged user namespaces through AppArmor (the default on Ubuntu 24.04 and 26.04 hosts), the installer installs nothing and says why: install from the [APT repository](/how-to/install-from-packages/) instead.
 
 After the installer, start the server and leave it running. Run the commands of the next steps in a second
 terminal:

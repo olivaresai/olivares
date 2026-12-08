@@ -134,6 +134,7 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	if err := probedIsLaunched(probed, p.resolvedProgram, p.resolvedIdentity); err != nil {
 		return LaunchSpec{}, nil, "tool version selection", err
 	}
+	p.resolvedVersion = m.launchRelease(ctx, launchDriverKey(*p), p.resolvedProgram, p.resolvedIdentity, probed)
 	d.networkModel, d.networkModelSet = launchNetworkModel(launchDriverKey(*p), *p, d), true
 	spec := m.childSpec(*p, d)
 	spec.RunOn, spec.RunRef, spec.WorkspaceDirOwned = p.RunOn, runRef, p.WorkspaceDirOwned
@@ -322,6 +323,11 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		netModel = launchNetworkModel(driverKey, p, d)
 	}
 	network := childNetworkPolicy(p, m.rt.baseURL, driverKey, d.cred.bound, netModel, d.gateEnv, d.providerEnv)
+	if network != nil && driverKey == providerDriverOpenCode && openCode2(p.resolvedVersion) {
+		// OpenCode 2's private server takes a loopback port it picks at start, which no
+		// pinned port names; 2.2.0 sends its own calls to it through the proxy otherwise.
+		network.LoopbackPorts, network.Loopback = nil, true
+	}
 	if network != nil && len(d.cred.heldKey) > 0 {
 		// The child holds the session token; its proxy, in this process, holds the key and
 		// puts it in place of the token on the bound endpoint (provider_key_held.go).
@@ -343,7 +349,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		if program == "" {
 			program = m.driverProgram(drv)
 		}
-		driverLaunch = DriverLaunch{WorkDir: dir, Model: netModel, Effort: p.Effort, Preset: launchPreset(p), CodexSandboxFallback: p.codexSandboxFallback, LocalModelEndpoint: d.cred.localModelEndpoint, LocalModels: d.cred.localModels, BoundProvider: d.cred.bound, OwnNetwork: network != nil}
+		driverLaunch = DriverLaunch{WorkDir: dir, Model: netModel, Effort: p.Effort, Preset: launchPreset(p), CodexSandboxFallback: p.codexSandboxFallback, LocalModelEndpoint: d.cred.localModelEndpoint, LocalModels: d.cred.localModels, BoundProvider: d.cred.bound, OwnNetwork: network != nil, ToolVersion: p.resolvedVersion}
 		if p.ProviderHome != nil {
 			driverLaunch.ConfigHome = p.ProviderHome.ConfigHome
 			driverLaunch.UserHome = p.ProviderHome.UserHome
@@ -498,9 +504,11 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	// than resolved by order.
 	if p.ProviderHome != nil {
 		configHome := p.ProviderHome.ConfigHome
-		if p.ProviderHome.Driver == providerDriverGemini {
+		if p.ProviderHome.Driver == providerDriverGemini || p.ProviderHome.Driver == providerDriverMuse {
 			// Gemini CLI's variable names the home that holds .gemini, not .gemini
-			// itself: the parent of the configuration home the profile validated.
+			// itself: the parent of the configuration home the profile validated. So does
+			// Muse Code's XDG_DATA_HOME, an XDG base directory to which it appends "muse",
+			// as its sign-in has it (agenttoolsapi toolEnv).
 			configHome = filepath.Dir(p.ProviderHome.ConfigHome)
 		}
 		env = append(env,
@@ -613,6 +621,17 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		if policy != nil && preset != PresetReadOnly && dir != "" {
 			// A read-only session cannot write its folder at all.
 			mounts, mountsNote = m.gitMounts(d.ws, dir)
+		}
+		if policy != nil {
+			// Keep the registered workspace folder when running in a session worktree of it:
+			// the worktree itself lives under session-worktrees outside the personal files
+			// root, while its Git directories (.git, .git/worktrees/<name>, hooks, config)
+			// live inside the person's own personal folder.
+			keepDir := dir
+			if d.ws != nil && d.ws.rootReal != "" {
+				keepDir = d.ws.rootReal
+			}
+			mounts.Isolate = append(mounts.Isolate, m.personalFilesIsolation(keepDir)...)
 		}
 	}
 	return LaunchSpec{

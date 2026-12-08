@@ -3,4 +3,4 @@
 # Compatible fixes increment PATCH; features increment MINOR; breaking changes increment MAJOR.
 # After editing, run:  task release:stamp
 
-1.0.0
+1.0.1

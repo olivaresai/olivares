@@ -24917,6 +24917,8 @@
                 "gemini-cli",
                 "cursor",
                 "antigravity",
+                "muse-code",
+                "kimi-code",
                 "github-copilot"
               ],
               "type": "string"
@@ -25176,6 +25178,8 @@
                       "gemini-cli",
                       "cursor",
                       "antigravity",
+                      "muse-code",
+                      "kimi-code",
                       "github-copilot"
                     ],
                     "type": "string"
@@ -44532,7 +44536,7 @@
     },
     "/v1/m/sessions/provider-profiles/{ref}/configuration": {
       "get": {
-        "description": "Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.",
+        "description": "Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -44676,8 +44680,8 @@
             "browserSession": []
           }
         ],
-        "summary": "Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.",
-        "x-required-permission": "sessions:profile:admin",
+        "summary": "Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.",
+        "x-required-permission": "sessions:profile:read",
         "x-stability": "stable"
       }
     },
@@ -73539,6 +73543,10 @@
                           "setup_command_sha256": {
                             "type": "string"
                           },
+                          "setup_notice": {
+                            "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
+                            "type": "string"
+                          },
                           "state": {
                             "type": "string"
                           },
@@ -73966,6 +73974,10 @@
                     "setup_command_sha256": {
                       "type": "string"
                     },
+                    "setup_notice": {
+                      "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
+                      "type": "string"
+                    },
                     "state": {
                       "type": "string"
                     },
@@ -74343,6 +74355,10 @@
                       "type": "string"
                     },
                     "setup_command_sha256": {
+                      "type": "string"
+                    },
+                    "setup_notice": {
+                      "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
                       "type": "string"
                     },
                     "state": {
@@ -74728,6 +74744,10 @@
                       "type": "string"
                     },
                     "setup_command_sha256": {
+                      "type": "string"
+                    },
+                    "setup_notice": {
+                      "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
                       "type": "string"
                     },
                     "state": {
@@ -76352,7 +76372,7 @@
     },
     "/v1/m/sessions/workspaces/{ref}/project-config": {
       "get": {
-        "description": "Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.",
+        "description": "Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -76427,6 +76447,10 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "notice": {
+                      "description": "Set after an upgrade when a previous approval on a person's own folder was not given by its owner and no longer counts.",
+                      "type": "string"
                     },
                     "sha256": {
                       "description": "Empty when nothing is flagged.",
@@ -76521,8 +76545,8 @@
             "browserSession": []
           }
         ],
-        "summary": "Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.",
-        "x-required-permission": "sessions:workspace:admin",
+        "summary": "Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.",
+        "x-required-permission": "sessions:workspace:read",
         "x-stability": "stable"
       }
     },
@@ -76682,13 +76706,13 @@
         ],
         "summary": "Records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes.",
         "x-olivares-request-body-disposition": "schema-published",
-        "x-required-permission": "sessions:workspace:admin",
+        "x-required-permission": "sessions:workspace:write",
         "x-stability": "stable"
       }
     },
     "/v1/m/sessions/workspaces/{ref}/remote": {
       "delete": {
-        "description": "Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.",
+        "description": "Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -76831,13 +76855,13 @@
             "browserSession": []
           }
         ],
-        "summary": "Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.",
+        "summary": "Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».",
         "x-olivares-request-body-disposition": "bodyless",
         "x-required-permission": "sessions:workspace:read",
         "x-stability": "stable"
       },
       "get": {
-        "description": "Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.",
+        "description": "Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -76980,7 +77004,7 @@
             "browserSession": []
           }
         ],
-        "summary": "Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.",
+        "summary": "Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.",
         "x-required-permission": "sessions:workspace:read",
         "x-stability": "stable"
       },
@@ -77345,6 +77369,10 @@
                     "setup_command_sha256": {
                       "type": "string"
                     },
+                    "setup_notice": {
+                      "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
+                      "type": "string"
+                    },
                     "state": {
                       "type": "string"
                     },
@@ -77459,7 +77487,7 @@
         ],
         "summary": "Stores the exact setup command text of one folder, or clears it when the text is empty.",
         "x-olivares-request-body-disposition": "schema-published",
-        "x-required-permission": "sessions:workspace:admin",
+        "x-required-permission": "sessions:workspace:write",
         "x-stability": "stable"
       }
     },
@@ -77619,6 +77647,10 @@
                     "setup_command_sha256": {
                       "type": "string"
                     },
+                    "setup_notice": {
+                      "description": "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it.",
+                      "type": "string"
+                    },
                     "state": {
                       "type": "string"
                     },
@@ -77733,7 +77765,7 @@
         ],
         "summary": "Records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash.",
         "x-olivares-request-body-disposition": "schema-published",
-        "x-required-permission": "sessions:workspace:admin",
+        "x-required-permission": "sessions:workspace:write",
         "x-stability": "stable"
       }
     },

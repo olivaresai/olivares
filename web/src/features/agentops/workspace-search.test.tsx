@@ -91,7 +91,11 @@ async function typeQuery(
 }
 
 beforeEach(() => {
-  auth.granted = new Set(['sessions:workspace:read', 'sessions:run:read'])
+  auth.granted = new Set([
+    'sessions:workspace:read',
+    'sessions:workspace-content:read',
+    'sessions:run:read',
+  ])
   route = { pathname: '/home', search: {} }
   list = vi
     .spyOn(agentOpsApi, 'listWorkspaces')
@@ -186,6 +190,22 @@ describe('the two chords', () => {
     mount()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(list).not.toHaveBeenCalled()
+  })
+
+  it('keeps content search closed without folder content read while name search stays open', async () => {
+    auth.granted.delete('sessions:workspace-content:read')
+    mount()
+    fireEvent.keyDown(window, searchFiles)
+    expect(useWorkspaceSearchStore.getState().open).toBe(false)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    act(() => useWorkspaceSearchStore.getState().show('content'))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(search).not.toHaveBeenCalled()
+    act(() => useWorkspaceSearchStore.getState().close())
+    fireEvent.keyDown(window, goToFile)
+    expect(
+      await screen.findByRole('dialog', { name: 'Go to file' }),
+    ).toBeInTheDocument()
   })
 
   it('does nothing while a modal is open', () => {

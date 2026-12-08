@@ -274,7 +274,7 @@ PY
 STUB_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567
 # The olivares package the fixture repositories hold, named for the release this tree builds.
 # release
-FIXTURE_RPM=olivares-1.0.0-1.x86_64.rpm
+FIXTURE_RPM=olivares-1.0.1-1.x86_64.rpm
 # /release
 
 # Stub gpg, rpm, rpmkeys, rpmsign and createrepo_c for the path tests. Every call
@@ -309,15 +309,56 @@ def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def stub_nevra(file_name):
-    """NAME-VERSION-RELEASE.ARCH.rpm, or a release asset NAME_VERSION_linux_ARCH.rpm (ARCH noarch too)."""
-    match = re.fullmatch(r"(?P<name>.+)-(?P<ver>[^-]+)-(?P<rel>[^-]+)\.(?P<arch>[^.]+)\.rpm", file_name)
+def _read_real_rpm_nevra(path):
+    try:
+        data = Path(path).read_bytes()
+    except OSError:
+        return None
+    if len(data) < 112 or data[:4] != b"\xed\xab\xee\xdb" or data[96:100] != b"\x8e\xad\xe8\x01":
+        return None
+    import struct
+    def parse_hdr(off):
+        if off + 16 > len(data) or data[off : off + 4] != b"\x8e\xad\xe8\x01":
+            return None, 0
+        cnt, store_sz = struct.unpack_from(">II", data, off + 8)
+        idx = off + 16
+        store = idx + cnt * 16
+        end = store + store_sz
+        if end > len(data):
+            return None, 0
+        vals = {}
+        for i in range(cnt):
+            tag, kind, rel, items = struct.unpack_from(">IIII", data, idx + i * 16)
+            pos = store + rel
+            if kind in (6, 8, 9) and items >= 1:
+                term = data.index(0, pos, end)
+                vals[tag] = data[pos:term].decode("utf-8", "replace")
+            elif kind == 4 and items >= 1:
+                vals[tag] = struct.unpack_from(">I", data, pos)[0]
+        return vals, end
+    _, sig_end = parse_hdr(96)
+    if not sig_end:
+        return None
+    hdr_start = (sig_end + 7) & ~7
+    tags, _ = parse_hdr(hdr_start)
+    if not tags or 1000 not in tags or 1001 not in tags or 1002 not in tags or 1022 not in tags:
+        return None
+    return str(tags[1000]), str(tags[1001]), str(tags[1002]), str(tags[1022])
+
+
+def stub_nevra(file_path):
+    """Read real RPM header if present, else parse NAME-VER-REL.ARCH.rpm or NAME_VER_linux_ARCH.rpm."""
+    real = _read_real_rpm_nevra(file_path)
+    if real is not None:
+        return real
+    file_name = Path(file_path).name
+    match = re.fullmatch(r"(?P<name>[a-z-]+)_(?P<ver>[0-9.A-Za-z~-]+)_linux_(?P<asset>amd64|arm64|noarch)\.rpm", file_name)
     if match is not None:
-        return match["name"], match["ver"], match["rel"], match["arch"]
-    match = re.fullmatch(r"(?P<name>[a-z-]+)_(?P<ver>[0-9.]+)_linux_(?P<asset>amd64|arm64|noarch)\.rpm", file_name)
+        return match["name"], match["ver"], "1", {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"}[match["asset"]]
+    match = re.fullmatch(r"(?P<name>.+)-(?P<ver>[^-]+)-(?P<rel>[^-]+)\.(?P<arch>[^.]+)\.rpm", file_name)
     if match is None:
         raise SystemExit(f"stub cannot name {file_name}")
-    return match["name"], match["ver"], "1", {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"}[match["asset"]]
+    return match["name"], match["ver"], match["rel"], match["arch"]
 
 
 if tool == "gpg":
@@ -348,9 +389,13 @@ elif tool == "rpm" and "--querytags" in args:
     elif os.environ.get("STUB_RPM_OPENPGP", "1") == "1":
         tags.append("OPENPGP")
     sys.stdout.write("\n".join(tags) + "\n")
-elif tool == "rpm" and any("%{NAME}" in arg for arg in args):
-    name, ver, rel, arch = stub_nevra(Path(args[-1]).name)
-    sys.stdout.write(f"{name} {ver} {arch}\n")
+elif tool == "rpm" and any("%{NAME}" in arg or "%{RELEASE}" in arg for arg in args):
+    name, ver, rel, arch = stub_nevra(args[-1])
+    qf = value("--qf") or ""
+    if "%{RELEASE}" in qf and "%{NAME}" not in qf:
+        sys.stdout.write(f"0:{ver}-{rel}\n")
+    else:
+        sys.stdout.write(f"{name} {ver} {arch}\n")
 elif tool == "rpm" and "--qf" in args:
     # One answer per query line, keyed on the --qf flag so an EMPTY query prints nothing,
     # the way a real rpm does. Debian 13's rpm 4.20.1 does not know the OPENPGP tag: it
@@ -378,7 +423,7 @@ elif tool == "createrepo_c":
     repo = Path(args[-1])
     packages = []
     for path in sorted(repo.glob("*.rpm")):
-        name, ver, rel, arch = stub_nevra(path.name)
+        name, ver, rel, arch = stub_nevra(path)
         packages.append(
             f'<package type="rpm"><name>{name}</name><arch>{arch}</arch>'
             f'<version epoch="0" ver="{ver}" rel="{rel}"/>'
@@ -1141,7 +1186,7 @@ import sys
 document = json.load(open(sys.argv[1], encoding="utf-8"))
 want_packages = [
     # release
-    ["olivares", "olivares-1.0.0-1.x86_64", "x86_64", "olivares-1.0.0-1.x86_64.rpm"],
+    ["olivares", "olivares-1.0.1-1.x86_64", "x86_64", "olivares-1.0.1-1.x86_64.rpm"],
     # /release
     ["olivares-appliance-base", "olivares-appliance-base-1.9.0-1.noarch", "noarch",
      "olivares-appliance-base-1.9.0-1.noarch.rpm"],
@@ -1278,8 +1323,11 @@ PY
 	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares_1.9.0_linux_arm64.rpm"
 	write_fixture_rpm "$publish_dir/assets/olivares-selinux_1.9.0_linux_noarch.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares-appliance-base_1.9.0_linux_amd64.rpm"
+	write_fixture_rpm "$publish_dir/assets/olivares-appliance-selinux_1.9.0_linux_noarch.rpm"
 	(cd "$publish_dir/assets" && sha256sum olivares_1.9.0_linux_amd64.rpm olivares_1.9.0_linux_arm64.rpm \
-		olivares-selinux_1.9.0_linux_noarch.rpm >checksums.txt)
+		olivares-selinux_1.9.0_linux_noarch.rpm olivares-appliance-base_1.9.0_linux_amd64.rpm \
+		olivares-appliance-selinux_1.9.0_linux_noarch.rpm >checksums.txt)
 	check_release_sha256 "$publish_dir/assets/checksums.txt" "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" \
 		olivares_1.9.0_linux_amd64.rpm || fail "an authenticated release rpm was refused"
 	cp "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" "$publish_dir/changed.rpm"
@@ -1306,24 +1354,83 @@ PY
 			[[ -s "$publish_dir/tree/$channel/rpm/$arch_dir/delivery.json" &&
 				-s "$publish_dir/tree/$channel/rpm/$arch_dir/repodata/repomd.xml.asc" ]] ||
 				fail "the publish tree lacks ${channel}/rpm/${arch_dir} delivery.json or repomd.xml.asc"
-			# Each arch tree serves its olivares rpm and the noarch policy rpm, in one delivery.json.
+			# x86_64 serves all four RPMs (product, appliance base, both policy modules); aarch64 serves olivares + olivares-selinux.
 			python3 - "$publish_dir/tree/$channel/rpm/$arch_dir/delivery.json" "$arch_dir" <<'PY' ||
 import json
 import sys
 
 packages = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
 got = [(item["name"], item["arch"], item["file"]) for item in packages]
-want = [
-    ("olivares", sys.argv[2], f"olivares_1.9.0_linux_{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[sys.argv[2]] }.rpm"),
-    ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
-]
+if sys.argv[2] == "x86_64":
+    want = [
+        ("olivares", "x86_64", "olivares_1.9.0_linux_amd64.rpm"),
+        ("olivares-appliance-base", "x86_64", "olivares-appliance-base_1.9.0_linux_amd64.rpm"),
+        ("olivares-appliance-selinux", "noarch", "olivares-appliance-selinux_1.9.0_linux_noarch.rpm"),
+        ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
+    ]
+else:
+    want = [
+        ("olivares", "aarch64", "olivares_1.9.0_linux_arm64.rpm"),
+        ("olivares-selinux", "noarch", "olivares-selinux_1.9.0_linux_noarch.rpm"),
+    ]
 if got != want:
     print(f"{got} != {want}", file=sys.stderr)
     raise SystemExit(1)
 PY
-				fail "the ${channel}/rpm/${arch_dir} delivery.json does not name olivares and olivares-selinux"
+				fail "the ${channel}/rpm/${arch_dir} delivery.json package set is not exact"
 		done
 	done
+	# Red cases for SRV-D8:
+	# (a) olivares-selinux alone without olivares-appliance-selinux is refused before anything is signed.
+	local no_app_policy
+	no_app_policy=$(scratch_dir)
+	cp "$publish_dir/assets/olivares_1.9.0_linux_amd64.rpm" "$publish_dir/assets/olivares_1.9.0_linux_arm64.rpm" \
+		"$publish_dir/assets/olivares-selinux_1.9.0_linux_noarch.rpm" "$publish_dir/assets/olivares-appliance-base_1.9.0_linux_amd64.rpm" \
+		"$no_app_policy/"
+	(cd "$no_app_policy" && sha256sum ./*.rpm >checksums.txt)
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --assets "$no_app_policy" --version 1.9.0 --key-dir "$anchors/approved" \
+			--out "$publish_dir/no-app-policy-tree"
+	) >/dev/null 2>"$publish_dir/no-app-policy.err" || rc=$?
+	[[ "$rc" -ne 0 && ! -e "$publish_dir/no-app-policy-tree/stable" ]] ||
+		fail "a release with olivares-selinux alone published an rpm tree (exit ${rc})"
+	rm -rf -- "$no_app_policy"
+
+	# (b) EVR mismatch between olivares-selinux and olivares-appliance-selinux is refused.
+	local evr_drift
+	evr_drift=$(scratch_dir)
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$evr_drift/assets" --variant stable \
+		--version 1.9.0 --policy-release 53.el10 --appliance-policy-release 52.el10 >/dev/null
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --assets "$evr_drift/assets" --version 1.9.0 --key-dir "$anchors/approved" \
+			--out "$evr_drift/tree"
+	) >/dev/null 2>"$evr_drift/evr.err" || rc=$?
+	[[ "$rc" -eq 1 ]] || fail "policy EVR drift exited ${rc}, want 1"
+	grep -qi "EVR\|differs" "$evr_drift/evr.err" || fail "policy EVR drift did not state its cause: $(cat "$evr_drift/evr.err")"
+	rm -rf -- "$evr_drift"
+
+	# (c) olivares-logos or any package providing/obsoleting/conflicting distro logos is refused in --shared-repo.
+	local logos_repo
+	logos_repo=$(scratch_dir)
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$logos_repo/assets" --variant stable \
+		--version 1.9.0 --with-logos >/dev/null
+	mkdir -p "$logos_repo/repo"
+	cp "$logos_repo/assets/olivares_1.9.0_linux_amd64.rpm" \
+		"$logos_repo/assets/olivares-selinux_1.9.0_linux_noarch.rpm" \
+		"$logos_repo/assets/olivares-appliance-base_1.9.0_linux_amd64.rpm" \
+		"$logos_repo/assets/olivares-appliance-selinux_1.9.0_linux_noarch.rpm" \
+		"$logos_repo/assets/olivares-logos_1.9.0_linux_noarch.rpm" "$logos_repo/repo/"
+	rc=0
+	run_with_stubs "$tools" "$keys" python3 "$renderer" render --repo "$logos_repo/repo" --shared-repo \
+		>/dev/null 2>"$logos_repo/logos.err" || rc=$?
+	[[ "$rc" -eq 1 ]] || fail "shared repo with olivares-logos exited ${rc}, want 1"
+	grep -qi "olivares-logos\|forbidden" "$logos_repo/logos.err" || fail "logos refusal did not state cause: $(cat "$logos_repo/logos.err")"
+	rm -rf -- "$logos_repo"
+	printf 'test-rpm-repository: SRV-D8 shared-repo gates refuse solo policy, EVR drift, and distro-logos\n'
 	# A release without its policy rpm is refused before anything is signed.
 	local no_policy
 	no_policy=$(scratch_dir)
@@ -1448,8 +1555,12 @@ PY
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_amd64.rpm"
 		write_fixture_rpm "$version_assets/olivares_${release_version}_linux_arm64.rpm"
 		write_fixture_rpm "$version_assets/olivares-selinux_${release_version}_linux_noarch.rpm"
+		write_fixture_rpm "$version_assets/olivares-appliance-base_${release_version}_linux_amd64.rpm"
+		write_fixture_rpm "$version_assets/olivares-appliance-selinux_${release_version}_linux_noarch.rpm"
 		(cd "$version_assets" && sha256sum "olivares_${release_version}_linux_amd64.rpm" \
-			"olivares_${release_version}_linux_arm64.rpm" "olivares-selinux_${release_version}_linux_noarch.rpm" >checksums.txt)
+			"olivares_${release_version}_linux_arm64.rpm" "olivares-selinux_${release_version}_linux_noarch.rpm" \
+			"olivares-appliance-base_${release_version}_linux_amd64.rpm" \
+			"olivares-appliance-selinux_${release_version}_linux_noarch.rpm" >checksums.txt)
 		rc=0
 		(
 			export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
@@ -2003,10 +2114,20 @@ RPM_ARCHES=(amd64:x86_64 arm64:aarch64)
 RPM_CHANNELS=(stable security)
 # The product's SELinux policy package, served in every arch tree (package_repository_lib.POLICY_PACKAGE).
 POLICY_PACKAGE=olivares-selinux
+APPLIANCE_BASE_PACKAGE=olivares-appliance-base
+APPLIANCE_POLICY_PACKAGE=olivares-appliance-selinux
 
 # policy_asset VERSION: the release file name of the policy package.
 policy_asset() {
 	printf '%s_%s_linux_noarch.rpm\n' "$POLICY_PACKAGE" "$1"
+}
+
+appliance_base_asset() {
+	printf '%s_%s_linux_amd64.rpm\n' "$APPLIANCE_BASE_PACKAGE" "$1"
+}
+
+appliance_policy_asset() {
+	printf '%s_%s_linux_noarch.rpm\n' "$APPLIANCE_POLICY_PACKAGE" "$1"
 }
 
 # use_inventory NAME: the rpm arches of package_repository_lib.INVENTORIES[NAME]. The candidate
@@ -2025,7 +2146,7 @@ use_inventory() {
 }
 
 publish_rpm() {
-	local assets="" version="" out="" public_key="" image="" work="" inventory=release
+	local assets="" server_assets="" server_checksums="" version="" out="" public_key="" image="" work="" inventory=release
 	# shellcheck disable=SC1090
 	source "$client"
 	image="$FEDORA_44_IMAGE"
@@ -2033,6 +2154,8 @@ publish_rpm() {
 		case "$1" in
 		--inventory) inventory="${2:-}"; shift 2 ;;
 		--assets) assets="${2:-}"; shift 2 ;;
+		--server-assets) server_assets="${2:-}"; shift 2 ;;
+		--server-checksums) server_checksums="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
 		--public-key) public_key="${2:-}"; shift 2 ;;
@@ -2044,6 +2167,14 @@ publish_rpm() {
 	use_inventory "$inventory"
 	release_tag "$version" >/dev/null || exit 2
 	[[ "$assets" == /* && -d "$assets" && -f "$assets/checksums.txt" ]] || blind "--assets must hold checksums.txt"
+	if [[ -n "$server_assets" ]]; then
+		[[ "$server_assets" == /* && -d "$server_assets" ]] || blind "--server-assets must be an absolute directory"
+		[[ -n "$server_checksums" ]] || server_checksums="$server_assets/SHA256SUMS-server"
+		[[ "$server_checksums" == /* && -f "$server_checksums" ]] || blind "--server-checksums must be an existing absolute file"
+	else
+		server_assets="$assets"
+		server_checksums="$assets/checksums.txt"
+	fi
 	[[ "$out" == /* && ! -e "$out" && -d "$(dirname -- "$out")" ]] || blind "--out must be a new absolute path"
 	local descriptor="${OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE:-}"
 	local secret="${OLIVARES_PACKAGE_REPO_OPENPGP_SECRET_KEY_FILE:-}"
@@ -2070,6 +2201,12 @@ publish_rpm() {
 		check_release_sha256 "$assets/checksums.txt" "$assets/$asset" "$asset"
 		cp -- "$assets/$asset" "$work/input/"
 	done
+	if [[ "$inventory" == release ]]; then
+		for asset in "$(appliance_base_asset "$version")" "$(appliance_policy_asset "$version")"; do
+			check_release_sha256 "$server_checksums" "$server_assets/$asset" "$asset"
+			cp -- "$server_assets/$asset" "$work/input/"
+		done
+	fi
 	timeout 300 docker pull "$image"
 	local image_id
 	image_id=$(prepare_tools_image "$image" "$work/tools.iid")
@@ -2155,15 +2292,39 @@ inside_publish_rpm() {
 	local fingerprint
 	fingerprint=$(python3 -c 'import json, os; print(json.load(open(os.environ["OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE"]))["openpgp_fingerprint"])') ||
 		blind "the key descriptor has no fingerprint"
-	local pair asset arch identity rc channel dir policy
+	local pair asset arch identity rc channel dir policy app_base app_policy policy_evr app_policy_evr
 	local signed="$input/signed" served=() to_sign=()
+	local render_flags=(--shared-repo)
+	[[ "$inventory" == candidate ]] && render_flags+=(--allow-candidate)
 	mkdir -p "$signed"
 	policy=$(policy_asset "$version")
 	[[ -f "$input/$policy" ]] || blind "policy rpm is absent: ${policy}"
 	cp -- "$input/$policy" "$signed/$policy"
 	identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$policy") || blind "rpm cannot read ${policy}"
 	[[ "$identity" == "${POLICY_PACKAGE} "*" noarch" ]] || fail "${policy} is '${identity}', want '${POLICY_PACKAGE} VERSION noarch'"
+	policy_evr=$(rpm -qp --qf '%{EPOCH}:%{VERSION}-%{RELEASE}\n' "$signed/$policy") || blind "rpm cannot read EVR of ${policy}"
 	to_sign+=(--rpm "$signed/$policy")
+	app_base=""
+	app_policy=""
+	if [[ "$inventory" == release ]]; then
+		app_base=$(appliance_base_asset "$version")
+		app_policy=$(appliance_policy_asset "$version")
+		[[ -f "$input/$app_base" ]] || fail "appliance base rpm is absent: ${app_base}"
+		[[ -f "$input/$app_policy" ]] || fail "appliance policy rpm is absent: ${app_policy}"
+		cp -- "$input/$app_base" "$signed/$app_base"
+		cp -- "$input/$app_policy" "$signed/$app_policy"
+		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$app_base") || blind "rpm cannot read ${app_base}"
+		[[ "$identity" == "${APPLIANCE_BASE_PACKAGE} ${version} x86_64" ]] ||
+			fail "${app_base} is '${identity}', want '${APPLIANCE_BASE_PACKAGE} ${version} x86_64'"
+		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$app_policy") || blind "rpm cannot read ${app_policy}"
+		[[ "$identity" == "${APPLIANCE_POLICY_PACKAGE} "*" noarch" ]] ||
+			fail "${app_policy} is '${identity}', want '${APPLIANCE_POLICY_PACKAGE} VERSION noarch'"
+		app_policy_evr=$(rpm -qp --qf '%{EPOCH}:%{VERSION}-%{RELEASE}\n' "$signed/$app_policy") ||
+			blind "rpm cannot read EVR of ${app_policy}"
+		[[ "$policy_evr" == "$app_policy_evr" ]] ||
+			fail "${APPLIANCE_POLICY_PACKAGE} EVR (${app_policy_evr}) differs from ${POLICY_PACKAGE} EVR (${policy_evr})"
+		to_sign+=(--rpm "$signed/$app_base" --rpm "$signed/$app_policy")
+	fi
 	for pair in "${RPM_ARCHES[@]}"; do
 		asset="olivares_${version}_linux_${pair%%:*}.rpm"
 		arch="${pair##*:}"
@@ -2179,14 +2340,23 @@ inside_publish_rpm() {
 	for channel in "${RPM_CHANNELS[@]}"; do
 		for pair in "${RPM_ARCHES[@]}"; do
 			asset="olivares_${version}_linux_${pair%%:*}.rpm"
-			dir="$out/$channel/rpm/${pair##*:}"
+			arch="${pair##*:}"
+			dir="$out/$channel/rpm/${arch}"
 			mkdir -p "$dir"
 			cp -- "$signed/$asset" "$dir/$asset"
 			cp -- "$signed/$policy" "$dir/$policy"
-			python3 "$renderer" render --repo "$dir" --expect-package olivares --expect-package "$POLICY_PACKAGE"
+			local expect_flags=(--expect-package olivares --expect-package "$POLICY_PACKAGE")
+			local tree_rpms=("$dir/$asset" "$dir/$policy")
+			if [[ "$inventory" == release && "$arch" == x86_64 ]]; then
+				cp -- "$signed/$app_base" "$dir/$app_base"
+				cp -- "$signed/$app_policy" "$dir/$app_policy"
+				expect_flags+=(--expect-package "$APPLIANCE_BASE_PACKAGE" --expect-package "$APPLIANCE_POLICY_PACKAGE")
+				tree_rpms+=("$dir/$app_base" "$dir/$app_policy")
+			fi
+			python3 "$renderer" render --repo "$dir" "${render_flags[@]}" "${expect_flags[@]}"
 			python3 "$renderer" verify-delivery --repo "$dir" --fingerprint "$fingerprint" \
-				--public-key "$public_key" --expect-package olivares --expect-package "$POLICY_PACKAGE"
-			served+=("$dir/$asset" "$dir/$policy")
+				--public-key "$public_key" "${render_flags[@]}" "${expect_flags[@]}"
+			served+=("${tree_rpms[@]}")
 		done
 	done
 	# R3-m1: every served rpm's header signature, checked with the reviewed
@@ -2227,6 +2397,13 @@ fixture_publish_tree() {
 		cp -- "$assets/olivares_${version}_linux_${pair%%:*}.rpm" "$work/input/"
 	done
 	cp -- "$assets/$(policy_asset "$version")" "$work/input/"
+	if [[ "$inventory" == release ]]; then
+		local app_base app_policy
+		app_base=$(appliance_base_asset "$version")
+		app_policy=$(appliance_policy_asset "$version")
+		[[ -f "$assets/$app_base" ]] && cp -- "$assets/$app_base" "$work/input/"
+		[[ -f "$assets/$app_policy" ]] && cp -- "$assets/$app_policy" "$work/input/"
+	fi
 	# A child process, so errexit holds inside it whatever the caller's context.
 	local rc=0
 	STUB_LOG="$bin/calls.jsonl" PATH="$bin" \

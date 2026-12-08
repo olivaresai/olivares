@@ -34,6 +34,7 @@ import {
 } from '@/lib/api/sessions/engine-tools'
 import { useNewSessionDialog } from '@/features/first-hour/new-session-store'
 import { useStepUpStore } from '@/stores/step-up'
+import { useClientSettings } from '@/features/settings/preferences'
 import {
   HOLDS_EDITION_FOLDERS,
   serverInfoWithLicense,
@@ -1451,6 +1452,45 @@ describe('Overview: the accounts a person makes their own', () => {
     expect(within(list).queryByRole('button', { name: /Sign in/ })).toBeNull()
   })
 
+  it('the notice never offers an account of a default tool no account can be made for', async () => {
+    const before = useClientSettings.getState().sessionDefaults
+    try {
+      for (const tool of ['gemini-cli', 'qwen-code']) {
+        ana()
+        quiet()
+        useClientSettings.setState({
+          sessionDefaults: {
+            tool,
+            account: '',
+            model: '',
+            effort: '',
+            folder: '',
+          },
+        })
+        vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+          page([account({ account_ref: 'ppf_team' })]),
+        )
+        const create = vi
+          .spyOn(http, 'post')
+          .mockResolvedValue(account({ owner_id: 'u-ana' }))
+        const view = renderIntel(<HomeView />)
+        expect(await screen.findByText(NOTICE)).toBeInTheDocument()
+        await userEvent.click(
+          screen.getByRole('button', { name: 'Create my account' }),
+        )
+        expect(create).toHaveBeenCalledWith(
+          '/v1/m/sessions/provider-accounts/mine',
+          { driver: 'claude' },
+          expect.objectContaining({ tenant: 'demo' }),
+        )
+        view.unmount()
+        vi.restoreAllMocks()
+      }
+    } finally {
+      useClientSettings.setState({ sessionDefaults: before })
+    }
+  })
+
   // Every person signs in their own account, whoever else they are: one who may also add
   // the organization's accounts (an editor, an administrator) meets theirs on Overview too.
   it('a person who may also add accounts still meets their own and makes it', async () => {
@@ -1577,8 +1617,11 @@ describe('Overview: the accounts a person makes their own', () => {
   // Kimi Code, Qwen Code and Mistral Vibe have no login the engine runs (no `sign_in` in its
   // tool table): their sign-in routes answer 400, three console errors on every Overview, and
   // the rows drew no line under the name. Their rows ask nothing and say they are not signed in.
-  it.each(['kimi-code', 'qwen-code', 'mistral-vibe'])(
-    'an own %s account, a tool whose login the engine does not run, asks no sign-in and says it is not signed in',
+  // Qwen Code, Mistral Vibe and GLM Agent run on an API key their vendor issues, not on a
+  // login the engine runs: their row offers the person's own key on Providers, never a
+  // sign-in that cannot happen ("Signing in to your own account is not available").
+  it.each(['qwen-code', 'mistral-vibe', 'glm-agent'])(
+    'an own %s account, a tool that runs on an API key, offers Add an API key and asks no sign-in',
     async (driver) => {
       ana()
       quiet()
@@ -1598,8 +1641,20 @@ describe('Overview: the accounts a person makes their own', () => {
       const row = within(list).getByRole('listitem')
       const name = toolName(driver)
       expect(row).toHaveTextContent(`${name}Not signed in`)
-      expect(within(row).getByText(WAITING)).toHaveClass('sr-only')
+      expect(
+        within(row).getByText(`${name} runs on an API key, not a sign-in.`),
+      ).toHaveClass('sr-only')
+      expect(row).not.toHaveTextContent(WAITING)
       expect(within(row).queryByRole('button', { name: /Sign in/ })).toBeNull()
+      const add = within(row).getByRole('link', {
+        name: `Add an API key for ${name}`,
+      })
+      const kind = engineToolsFixture.tools.find((t) => t.key === driver)
+        ?.bindings[0]?.kind
+      const href = new URL(add.getAttribute('href') ?? '', 'https://x')
+      expect(href.pathname).toBe('/providers')
+      expect(href.searchParams.get('add')).toBe(kind)
+      expect(href.searchParams.get('returnTo')).toBeTruthy()
       expect(
         within(row).getByRole('button', { name: `Settings for ${name}` }),
       ).toBeInTheDocument()
@@ -2237,5 +2292,70 @@ describe('Overview: the accounts a person makes their own', () => {
       '/v1/m/sessions/provider-accounts/mine',
       { driver: others[0] },
     ])
+  })
+
+  // On 1.0.0: «Create my account», then the person's API key bound to it; sessions ran
+  // on it while the row said «Not signed in. Signing in to your own account is not available».
+  it("an own account that runs on the person's API key says so, never not signed in", async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([
+        account({
+          account_ref: 'ppf_luka',
+          owner_id: 'u-ana',
+          auth_source: 'managed_injection',
+          provider_record_ref: 'prv_luka',
+          provider_kind: 'anthropic',
+          provider_name: 'Luka key',
+        }),
+      ]),
+    )
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your accounts' })
+    const row = within(list).getByRole('listitem')
+    expect(row).toHaveTextContent('Claude CodeAPI key · Luka key')
+    expect(within(row).getByText('Runs on your API key Luka key.')).toHaveClass(
+      'sr-only',
+    )
+    expect(row).not.toHaveTextContent('Not signed in')
+    expect(within(row).queryByRole('button', { name: /Sign in/ })).toBeNull()
+    expect(
+      within(row).queryByRole('link', { name: /Add an API key/ }),
+    ).toBeNull()
+    expectNoRawI18nKeys(row)
+  })
+
+  it('a tool that runs on an API key is offered as Add an API key among the other tools, and makes no account', async () => {
+    ana()
+    quiet()
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account({ owner_id: 'u-ana' })]),
+    )
+    const post = vi.spyOn(http, 'post')
+    renderIntel(<HomeView />)
+    const list = await screen.findByRole('list', { name: 'Your other tools' })
+    for (const driver of ['qwen-code', 'mistral-vibe', 'glm-agent']) {
+      const name = toolName(driver)
+      const row = within(list)
+        .getAllByRole('listitem')
+        .find((r) => within(r).queryByText(name, { exact: true }))
+      expect(row, name).toBeDefined()
+      expect(
+        within(row!).queryByRole('button', { name: `Sign in to ${name}` }),
+      ).toBeNull()
+      expect(
+        within(row!).getByRole('link', { name: `Add an API key for ${name}` }),
+      ).toBeInTheDocument()
+    }
+    // Kimi Code and Muse Code sign in with their own device login.
+    for (const driver of ['kimi-code', 'muse-code']) {
+      expect(
+        within(list).getByRole('button', {
+          name: `Sign in to ${toolName(driver)}`,
+        }),
+      ).toBeInTheDocument()
+    }
+    expect(post).not.toHaveBeenCalled()
   })
 })

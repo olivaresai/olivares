@@ -1,0 +1,290 @@
+# Purpose: Moves a tagged release from stage to stage once each stage's run succeeds: qualifies the draft, requests its protected publication, publishes the packages, and deploys the docs once the channels are verified.
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# THE RELEASE TRAIN. A release starts when the release tag is pushed (by the release App only; the tag ruleset
+# refuses everyone else). From there every stage is a run of a workflow that already exists, run as itself, and this
+# workflow starts the next one when the previous one has finished green:
+#
+#   tag push ─► release.yml phase 1 (build, sign, verify the draft; unchanged)
+#            ─► qualify: the draft's signed assets installed on every supported system (installer-matrix.yml)
+#            ─► release.yml phase 2, dispatched on the tag: its publishing job waits for the ota-release-ceremony
+#               approval, THE ONE HUMAN APPROVAL, and publishes only what phase 1 built (unchanged)
+#            ─► packages: publish-packages.yml on the tag (its clean apt, rpm and APK clients verify the staged
+#               channels before it promotes them, and its run is green only if they do)
+#            ─► verify, only after that run is green: the documentation from main (docs-site-deploy.yml, which
+#               deploys only from main), once per verified run; then release-first-hour.yml, which builds
+#               candidate bytes from main and replays the README's Compose first use: a report on main that holds
+#               nothing, not a test of the published artifacts
+#
+# The «latest» surfaces move only after the artifacts are verified: GitHub's latest release, the container tags and
+# the Homebrew tap in release.yml phase 2 (after phase 1 verified the draft, this workflow installed it on every
+# supported system, and a person approved it), each job checking for itself that the release is the latest
+# published one and that this workflow qualified its draft after its last build (scripts/release-train.py latest
+# and qualified); the website reads GitHub's latest release; the package channels are promoted by
+# publish-packages.yml only after its clean clients pass; the documentation in the verify stage.
+#
+# release.yml's phase 2 binds what it publishes to a COMPLETED, successful tag-push run of release.yml itself, and
+# users verify the documented identity .github/workflows/release.yml@refs/tags/<version>: so the train never builds,
+# signs or publishes in its own run. scripts/release-train.py reads each finished run by its id (never the event
+# payload) and says which stage comes next; every act here is a visible `gh api` dispatch.
+#
+# Off unless the repository variable RELEASE_TRAIN is 'true': unset, every job is skipped and the present route is
+# untouched. It runs in olivaresai/olivares or, to rehearse a release, in a private repository with release.yml's preprod profile.
+# A failed stage stops the train: re-run the failed jobs of the failed run, or dispatch this workflow with the stage.
+name: release-train
+
+on:
+  workflow_run:
+    workflows: [release, publish-packages]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type exactly «train <stage> <version>»."
+        required: true
+        type: string
+      stage:
+        description: "qualify (install the draft, then request its publication), packages, or verify"
+        required: true
+        type: choice
+        options: [qualify, packages, verify]
+      version:
+        description: "Release version (bare MAJOR.MINOR.PATCH)"
+        required: true
+        type: string
+      macos:
+        description: "Private (rehearsal) repository only: qualify on macOS too, on a hosted runner. The public repository always does."
+        required: false
+        type: boolean
+        default: false
+
+permissions: {}
+
+# One train at a time, never cancelled: two releases cannot interleave their stages.
+concurrency:
+  group: release-train
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  train:
+    if: vars.RELEASE_TRAIN == 'true' && (github.repository == 'olivaresai/olivares' || (github.event.repository.private && vars.OLIVARES_RELEASE_PROFILE == 'preprod'))
+    # GitHub-hosted runners in olivaresai/olivares; anywhere else (the private rehearsal) the label its runner variables
+    # name, a hosted one included, and no runner at all when they are unset: nothing picks a runner for it.
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      stage: ${{ steps.stage.outputs.stage }}
+      version: ${{ steps.stage.outputs.version }}
+      commit: ${{ steps.stage.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: the next stage, read from GitHub by the finished run's id (or the person's dispatch)
+        id: stage
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          STAGE: ${{ inputs.stage }}
+          VERSION: ${{ inputs.version }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/release-train.py stage --repository "$GITHUB_REPOSITORY" --event "$EVENT" \
+            --run-id "$RUN_ID" --stage "$STAGE" --version "$VERSION" --confirm "$CONFIRM" | tee -a "$GITHUB_OUTPUT"
+
+  draft:
+    needs: train
+    if: needs.train.outputs.stage == 'qualify'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 32
+    permissions:
+      # GitHub lists a draft release only to a token that can write the repository's contents. This job runs no
+      # code of the tag: it downloads by asset id, checks digests and the signature, and uploads an artifact.
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/install-cosign
+        timeout-minutes: 5
+        with:
+          cosign-release: 'v2.6.4'
+      - name: assert reviewed cosign bytes
+        timeout-minutes: 2
+        run: bash scripts/assert-cosign-binary.sh --isolate
+      # How phase 1 signed the draft: in a private repository (the preprod rehearsal) with the test key of its preprod
+      # environment, nothing in a public log; in olivaresai/olivares keyless, by this workflow's identity. A key-signed
+      # draft has no certificate, and the train brings its linux amd64 native packages for the installer matrix,
+      # which installs them there in place of install.sh's keyless check.
+      - name: fetch the draft's assets by exact asset id and check them against its checksums
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.train.outputs.version }}
+          COMMIT: ${{ needs.train.outputs.commit }}
+          SIGNING: ${{ github.event.repository.private && 'key' || 'keyless' }}
+        run: |
+          set -euo pipefail
+          extra=()
+          [ "$SIGNING" = keyless ] || extra=(--packages)
+          python3 -I scripts/release-train.py draft-assets --repository "$GITHUB_REPOSITORY" --version "$VERSION" \
+            --commit "$COMMIT" --dir "$RUNNER_TEMP/draft" --signing "$SIGNING" "${extra[@]}" \
+            "olivares_${VERSION}_linux_amd64.tar.gz" "olivares_${VERSION}_darwin_arm64.tar.gz"
+      - name: checksums.txt carries this repository's release signature (the workflow identity at this tag and commit, or the preprod test key)
+        timeout-minutes: 3
+        env:
+          VERSION: ${{ needs.train.outputs.version }}
+          COMMIT: ${{ needs.train.outputs.commit }}
+          SIGNING: ${{ github.event.repository.private && 'key' || 'keyless' }}
+          COSIGN_PREPROD_PUBLIC_KEY: ${{ github.event.repository.private && vars.COSIGN_PREPROD_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/draft"
+          if [ "$SIGNING" = key ]; then
+            [ -n "$COSIGN_PREPROD_PUBLIC_KEY" ] || { echo "::error::a key-signed draft needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+            pub="$RUNNER_TEMP/cosign-preprod.pub"
+            printf '%s\n' "$COSIGN_PREPROD_PUBLIC_KEY" > "$pub"
+            bash scripts/cosign-verified.sh verify-blob --key "$pub" --insecure-ignore-tlog=true \
+              --signature "$dir/checksums.txt.sig" "$dir/checksums.txt"
+          else
+            bash scripts/cosign-verified.sh verify-blob \
+              --certificate "$dir/checksums.txt.pem" --signature "$dir/checksums.txt.sig" \
+              --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${VERSION}" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-github-workflow-sha "$COMMIT" \
+              "$dir/checksums.txt"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          # No run attempt in the name: a re-run of the failed qualification finds the same artifact.
+          name: release-train-draft-${{ needs.train.outputs.version }}
+          path: ${{ runner.temp }}/draft
+          if-no-files-found: error
+          retention-days: 7
+          # "Re-run all jobs" uploads the same name again.
+          overwrite: true
+
+  qualify:
+    needs: [train, draft]
+    if: needs.train.outputs.stage == 'qualify'
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/installer-matrix.yml
+    with:
+      draft_release: ${{ needs.train.outputs.version }}
+      # Only a dispatch asks for it, and only a private repository reads it; workflow_run carries no input.
+      macos: ${{ inputs.macos == true }}
+
+  publication:
+    needs: [train, qualify]
+    if: needs.train.outputs.stage == 'qualify'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: request phase 2 on the tag (its publishing job waits for the ota-release-ceremony approval)
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.train.outputs.version }}
+          COMMIT: ${{ needs.train.outputs.commit }}
+        run: |
+          set -euo pipefail
+          answer=$(python3 -I scripts/release-train.py publication --repository "$GITHUB_REPOSITORY" --version "$VERSION" --commit "$COMMIT")
+          if [ "$answer" = request=yes ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/dispatches" -f "ref=${VERSION}" -f "inputs[release_tag]=${VERSION}" -f "inputs[release_commit]=${COMMIT}"
+            echo "Phase 2 of ${VERSION} requested: approve its publish-ota-manifest job (environment ota-release-ceremony) to publish it." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Phase 2 of ${VERSION} runs or ran already; nothing requested." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  packages:
+    needs: train
+    if: needs.train.outputs.stage == 'packages'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: publish the packages of the published release (publish-packages.yml, on the tag)
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.train.outputs.version }}
+        run: |
+          set -euo pipefail
+          answer=$(python3 -I scripts/release-train.py packages --repository "$GITHUB_REPOSITORY" --version "$VERSION")
+          if [ "$answer" = request=yes ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/publish-packages.yml/dispatches" -f "ref=${VERSION}" -f "inputs[confirm]=publish packages ${VERSION}" -f "inputs[release_tag]=${VERSION}"
+            echo "Packages of ${VERSION} requested (publish-packages.yml on the tag)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Packages of ${VERSION} run or ran already; nothing requested." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  verify:
+    needs: train
+    # The stage is verify only after a publish-packages run of this version completed with success on the tag's
+    # commit (release-train.py stage), and the docs step reads that again before it deploys.
+    if: needs.train.outputs.stage == 'verify'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      - name: deploy the documentation from main once the channels are verified (docs-site-deploy.yml)
+        if: github.repository == 'olivaresai/olivares'
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.train.outputs.version }}
+          COMMIT: ${{ needs.train.outputs.commit }}
+        run: |
+          set -euo pipefail
+          answer=$(python3 -I scripts/release-train.py docs --repository "$GITHUB_REPOSITORY" --version "$VERSION" --commit "$COMMIT")
+          if [ "$answer" = request=yes ]; then
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/docs-site-deploy.yml/dispatches" -f "ref=main" -f "inputs[confirm]=PUBLISH"
+            echo "Documentation deploy from main requested, after the verified packages of ${VERSION}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "A documentation deploy runs or ran after the packages of ${VERSION} were verified; nothing requested." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: the documentation is not deployed from a rehearsal
+        if: github.repository != 'olivaresai/olivares'
+        timeout-minutes: 1
+        run: |
+          echo "docs-site-deploy skipped: a rehearsal has no documentation host of its own." >> "$GITHUB_STEP_SUMMARY"
+      - name: start the first-hour report on main (it builds candidate bytes from main; holds nothing)
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release-first-hour.yml/dispatches" -f "ref=main"

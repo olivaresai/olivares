@@ -30,7 +30,10 @@ import { urlCredential } from '@/security/url-credential'
 import { addressStepApplies, needsName } from './setup-address'
 import { HostAccountStep, hostStepOpen } from './setup-host'
 import '@/features/server-trust/i18n'
-import { PasskeyAddressNotice } from '@/features/identity/passkey-address'
+import {
+  classifyConsoleHost,
+  PasskeyAddressNotice,
+} from '@/features/identity/passkey-address'
 
 const schema = z.object({
   token: z.string().min(1),
@@ -321,6 +324,13 @@ export function SetupPage() {
     principal?.admin_step_up ??
     'none'
 
+  const currentHost =
+    typeof window !== 'undefined'
+      ? classifyConsoleHost(window.location.hostname)
+      : null
+  const hostCannotHoldPasskey =
+    currentHost !== null && !currentHost.relyingParty
+
   return (
     <AuthShell>
       <AuthSheet>
@@ -332,9 +342,12 @@ export function SetupPage() {
             {t('setup.subtitle')}
           </p>
         </div>
-        {/* Where this server's passkeys work, when step-up policy is active and this is
-         *  another of the server's addresses. Suppressed under StepUpNone (Day-1 default). */}
-        {stepUpPolicy !== 'none' ? (
+        {/* When opened by an IP literal or single-label host that cannot hold passkeys, always
+         *  warn the administrator before setup completes. On a valid relying-party host
+         *  (such as localhost), keep the elsewhere-origin notice gated on step-up policy. */}
+        {hostCannotHoldPasskey ? (
+          <PasskeyAddressNotice />
+        ) : stepUpPolicy !== 'none' ? (
           <PasskeyAddressNotice onlyElsewhere />
         ) : null}
         <form

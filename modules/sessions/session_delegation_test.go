@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -114,6 +116,408 @@ func TestASessionListsItsLaunchersOwnSessionsAndNoOneElses(t *testing.T) {
 	}
 }
 
+// The console's Copy reference gives the tool's conversation id. A session pasting it to an
+// agent tool reaches that session as by its run_ref, the newest run of the conversation, and
+// another person's conversation answers as one that is not there.
+func TestASessionReachesItsLaunchersSessionByTheCopiedReference(t *testing.T) {
+	x := newPeerOwnerFixture(t, false)
+	luis, _ := x.people(t)
+	m, tenant := x.f.h.m, x.f.tenant
+	luisConversation, anaConversation := "996e898c-f331-455d-81da-f7c3c115c03e", "5b0c2a4e-77d1-4f0e-9d1c-0a8e5f1b2c3d"
+	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: luisConversation})
+	setRunColumns(t, m, tenant, x.anaRun, model.Record{colClaudeSessionID: anaConversation})
+	s, err := m.AgentSession(t.Context(), tenant, x.session, luis, luisConversation, false)
+	if err != nil || s.RunRef != x.luisPeer {
+		t.Fatalf("Luis's session by its copied reference = %+v, %v", s, err)
+	}
+	if _, err := m.AgentSession(t.Context(), tenant, x.session, luis, strings.ToUpper(anaConversation), false); agentStatus(err) != http.StatusNotFound {
+		t.Fatalf("Ana's session by its copied reference = %v, want the concealed 404", err)
+	}
+	if _, err := m.AgentSession(t.Context(), tenant, x.session, luis, anaConversation, false); agentStatus(err) != http.StatusNotFound {
+		t.Fatalf("Ana's session by its copied reference = %v, want the concealed 404", err)
+	}
+	if _, err := m.AgentDeliver(t.Context(), tenant, x.session, luis, anaConversation, "hello", AgentSendQueue, false); agentStatus(err) != http.StatusNotFound {
+		t.Fatalf("a send to Ana's session by its copied reference = %v, want the concealed 404", err)
+	}
+}
+
+// authorizeSpy records whom the work authorizer is asked for, and about which resource.
+type authorizeSpy struct {
+	WorkAuthorizer
+	mu    sync.Mutex
+	asked []string
+}
+
+func (s *authorizeSpy) Authorize(ctx context.Context, req auth.Request) auth.Decision {
+	s.mu.Lock()
+	s.asked = append(s.asked, req.Principal.UserID.String()+" "+req.Resource.ID)
+	s.mu.Unlock()
+	return s.WorkAuthorizer.Authorize(ctx, req)
+}
+
+func (s *authorizeSpy) askedFor(who auth.Principal, id string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Contains(s.asked, who.UserID.String()+" "+id)
+}
+
+// startAs starts one more session in the sender's folder, recorded as who's and as the
+// tool's conversation id (newSessionPeer reads the sender as the administrator, whose it
+// no longer is here).
+func (x *peerOwnerFixture) startAs(t *testing.T, who auth.Principal, conversation string) string {
+	t.Helper()
+	m, tenant := x.f.h.m, x.f.tenant
+	sender, err := m.loadRun(t.Context(), tenant, x.f.run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	actor, err := auth.NewSystemOperator("test:peer-runtime", "start sessions of named people in the sender's folder")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile := x.f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", x.f.admin, map[string]any{
+		"driver": "claude", "config_home": t.TempDir(), "user_home": t.TempDir(),
+	}, tenantHdr(tenant))
+	if profile.code != http.StatusCreated {
+		t.Fatalf("profile = %d %s", profile.code, profile.raw)
+	}
+	run, err := m.createRun(t.Context(), tenant, CreateRunParams{
+		Transport: TransportStreamJSON, Isolation: IsolationNative, Actor: actor.Actor(), ActorKind: model.ActorSystem,
+		WorkspaceRef: sender.String(colWorkspaceRef), ProviderProfileRef: profile.body["profile_ref"].(string),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRunColumns(t, m, tenant, run.RunRef, model.Record{colRunLauncherUserID: who.UserID.String(), colClaudeSessionID: conversation})
+	return run.RunRef
+}
+
+// A tool's conversation id is the tool's, and another person's run may record the same one.
+// A copied reference is looked up among the launcher's own sessions only: another person's
+// newer run with that id neither hides the launcher's session nor is asked about (no
+// authorization is asked of another person's session, by any reference), the newest of
+// the launcher's own runs of the conversation is the one named, and every tool's id shape
+// is taken, OpenCode's ses_ ids too.
+func TestACopiedReferenceIsLookedUpAmongTheLaunchersOwnSessions(t *testing.T) {
+	x := newPeerOwnerFixture(t, false)
+	luis, ana := x.people(t)
+	m, tenant := x.f.h.m, x.f.tenant
+	rowID := func(runRef string) string {
+		t.Helper()
+		rec, err := m.loadRun(t.Context(), tenant, runRef)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rec.String(model.ColID)
+	}
+	shared := "996e898c-f331-455d-81da-f7c3c115c03e"
+	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: shared})
+	anaNewer := x.startAs(t, ana, shared)
+	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, shared, false); err != nil || s.RunRef != x.luisPeer {
+		t.Fatalf("Luis's session by its copied reference, beside Ana's newer run of the same id = %+v, %v; want %s", s, err, x.luisPeer)
+	}
+
+	spy := &authorizeSpy{WorkAuthorizer: m.WorkAuthorizer}
+	m.WorkAuthorizer = spy
+	t.Cleanup(func() { m.WorkAuthorizer = spy.WorkAuthorizer })
+	anaOnly := "5b0c2a4e-77d1-4f0e-9d1c-0a8e5f1b2c3d"
+	setRunColumns(t, m, tenant, x.anaRun, model.Record{colClaudeSessionID: anaOnly})
+	for _, ref := range []string{anaOnly, x.anaRun, x.anaSID} {
+		if _, err := m.AgentSession(t.Context(), tenant, x.session, luis, ref, false); agentStatus(err) != http.StatusNotFound {
+			t.Fatalf("Ana's session by %s = %v, want the concealed 404", ref, err)
+		}
+		if _, err := m.AgentDeliver(t.Context(), tenant, x.session, luis, ref, "hello", AgentSendQueue, false); agentStatus(err) != http.StatusNotFound {
+			t.Fatalf("a send to Ana's session by %s = %v, want the concealed 404", ref, err)
+		}
+	}
+	for _, run := range []string{x.anaRun, anaNewer} {
+		if spy.askedFor(luis, rowID(run)) {
+			t.Fatalf("the authorizer was asked about Ana's run %s on Luis's behalf", run)
+		}
+	}
+
+	luisNewer := x.startAs(t, luis, shared)
+	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, shared, false); err != nil || s.RunRef != luisNewer {
+		t.Fatalf("Luis's session by its copied reference = %+v, %v; want his newest run of it, %s", s, err, luisNewer)
+	}
+	openCode := x.startAs(t, luis, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e")
+	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e", false); err != nil || s.RunRef != openCode {
+		t.Fatalf("Luis's OpenCode session by its copied reference = %+v, %v; want %s", s, err, openCode)
+	}
+	for ref, want := range map[string]bool{
+		shared: true, "ses_2c8f9a1b2c3d4e5f6a7b8c9d0e": true, "thread-01HZX": true,
+		"": false, "ses 2c8f": false, "ses_\t1": false, "osn_" + shared: false, "ses_\u00e9": false, strings.Repeat("a", 129): false,
+	} {
+		if got := conversationRef(ref); got != want {
+			t.Fatalf("conversationRef(%q) = %v, want %v", ref, got, want)
+		}
+	}
+}
+
+// dataSpy records what a call does in the store under a context that carries dataSpyCall:
+// each transaction it opens and each list it reads, by kind and filtered columns. The
+// module's own work on other contexts is not recorded.
+type dataSpy struct {
+	api.ModuleData
+	mu  sync.Mutex
+	log []string
+}
+
+type dataSpyCall struct{}
+
+func (d *dataSpy) note(ctx context.Context, what string) {
+	if ctx.Value(dataSpyCall{}) == nil {
+		return
+	}
+	d.mu.Lock()
+	d.log = append(d.log, what)
+	d.mu.Unlock()
+}
+
+// record runs call under a recorded context and returns what it did in the store.
+func (d *dataSpy) record(call func(ctx context.Context)) []string {
+	d.mu.Lock()
+	d.log = nil
+	d.mu.Unlock()
+	call(context.WithValue(context.Background(), dataSpyCall{}, true))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.log)
+}
+
+func (d *dataSpy) View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	d.note(ctx, "view")
+	return d.ModuleData.View(ctx, tenant, func(sc store.Scope) error { return fn(spyScope{sc, d}) })
+}
+
+func (d *dataSpy) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	d.note(ctx, "mutate")
+	return d.ModuleData.Mutate(ctx, tenant, fn)
+}
+
+type spyScope struct {
+	store.Scope
+	d *dataSpy
+}
+
+func (s spyScope) Ext(kind model.Kind) (store.GenericRepo, error) {
+	repo, err := s.Scope.Ext(kind)
+	if err != nil {
+		return repo, err
+	}
+	return spyRepo{repo, s.d}, nil
+}
+
+type spyRepo struct {
+	store.GenericRepo
+	d *dataSpy
+}
+
+func (r spyRepo) List(ctx context.Context, q model.Query) ([]model.Record, model.Page, error) {
+	columns := make([]string, 0, len(q.Filters))
+	for _, f := range q.Filters {
+		columns = append(columns, f.Column)
+	}
+	r.d.note(ctx, "list "+string(r.Descriptor().Kind)+" by "+strings.Join(columns, ","))
+	return r.GenericRepo.List(ctx, q)
+}
+
+func (r spyRepo) Get(ctx context.Context, id model.ID) (model.Record, error) {
+	r.d.note(ctx, "get "+string(r.Descriptor().Kind))
+	return r.GenericRepo.Get(ctx, id)
+}
+
+// Another person's run_ref is looked up beside the launcher's own conversation ids, never
+// instead of them. A session of Luis's whose tool recorded Ana's
+// run_ref as its conversation id is the session that reference names for Luis, read and sent
+// to; and Ana's run_ref costs Luis's session the same store work as a run_ref no run has,
+// so no answer tells the two apart.
+func TestAnotherPersonsRunRefNeitherHidesNorTellsApartTheLaunchersSession(t *testing.T) {
+	x := newPeerOwnerFixture(t, false)
+	luis, _ := x.people(t)
+	m, tenant := x.f.h.m, x.f.tenant
+
+	// Installed after the fixture's sessions started; only calls under dataSpyCall are recorded.
+	spy := &dataSpy{ModuleData: m.Data}
+	m.Data = spy
+	t.Cleanup(func() { m.Data = spy.ModuleData })
+	missing := string(model.NewID())
+	work := func(ref string) map[string][]string {
+		out := map[string][]string{}
+		out["session"] = spy.record(func(ctx context.Context) {
+			if _, err := m.AgentSession(ctx, tenant, x.session, luis, ref, false); agentStatus(err) != http.StatusNotFound {
+				t.Fatalf("Luis reading %s = %v, want the concealed 404", ref, err)
+			}
+		})
+		out["send"] = spy.record(func(ctx context.Context) {
+			if _, err := m.AgentDeliver(ctx, tenant, x.session, luis, ref, "hello", AgentSendQueue, false); agentStatus(err) != http.StatusNotFound {
+				t.Fatalf("Luis sending to %s = %v, want the concealed 404", ref, err)
+			}
+		})
+		return out
+	}
+	foreign, none := work(x.anaRun), work(missing)
+	for _, call := range []string{"session", "send"} {
+		if !slices.Equal(foreign[call], none[call]) {
+			t.Fatalf("%s: store work for Ana's run_ref %q differs from a missing run_ref's %q", call, foreign[call], none[call])
+		}
+		conversation := "list " + string(runKind) + " by " + colRunLauncherUserID + "," + colClaudeSessionID
+		if !slices.Contains(none[call], conversation) {
+			t.Fatalf("%s: the launcher's own conversation ids were not looked up: %q", call, none[call])
+		}
+	}
+
+	setRunColumns(t, m, tenant, x.luisPeer, model.Record{colClaudeSessionID: x.anaRun})
+	if s, err := m.AgentSession(t.Context(), tenant, x.session, luis, x.anaRun, false); err != nil || s.RunRef != x.luisPeer {
+		t.Fatalf("Luis's session whose conversation id is Ana's run_ref = %+v, %v; want %s", s, err, x.luisPeer)
+	}
+	if d, err := m.AgentDeliver(t.Context(), tenant, x.session, luis, x.anaRun, "hello", AgentSendQueue, false); err != nil || d.RunRef != x.luisPeer {
+		t.Fatalf("a send by Ana's run_ref that is Luis's conversation id = %+v, %v; want it in %s", d, err, x.luisPeer)
+	}
+}
+
+// launcherConversationIndex is the index a copied reference is looked up through.
+const launcherConversationIndex = "sessions_run_launcher_conversation_idx"
+
+// beforeLauncherConversationIndex registers the schema as 1.0.0 declared it: the run table
+// without launcherConversationIndex.
+type beforeLauncherConversationIndex struct{ store.ExtensionRegistry }
+
+func (r beforeLauncherConversationIndex) Register(d model.EntityDescriptor) error {
+	if d.Kind == runKind {
+		d.Indexes = slices.DeleteFunc(slices.Clone(d.Indexes), func(ix model.IndexSpec) bool { return ix.Name == launcherConversationIndex })
+	}
+	return r.ExtensionRegistry.Register(d)
+}
+
+func runIndexes(t *testing.T, be profileBackend) map[string]bool {
+	t.Helper()
+	return acctCatalog(t, be,
+		"SELECT name FROM sqlite_schema WHERE type='index' AND tbl_name='sessions_run'",
+		"SELECT indexname FROM pg_indexes WHERE tablename='sessions_run'")
+}
+
+// A store from before the index (1.0.0) gains it at its next boot on both engines, its runs
+// as they were and found by launcher and conversation id.
+func TestAStoreFromBeforeTheConversationIndexGainsItAtBoot(t *testing.T) {
+	for _, be := range profileBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			ctx := context.Background()
+			old := New()
+			m, st := openProfileModule(t, be, func(reg store.ExtensionRegistry) error {
+				return old.RegisterSchema(beforeLauncherConversationIndex{reg})
+			})
+			if runIndexes(t, be)[launcherConversationIndex] {
+				t.Fatalf("the 1.0.0 schema has %s", launcherConversationIndex)
+			}
+			tenant := ensureTenant(t, st, "run-conversation-index-upgrade")
+			ref, launcher, conversation := string(model.NewID()), string(model.NewID()), "996e898c-f331-455d-81da-f7c3c115c03e"
+			if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+				repo, err := sc.Ext(runKind)
+				if err != nil {
+					return err
+				}
+				_, err = repo.Create(ctx, model.Record{colRunRef: ref, colTransport: string(TransportStreamJSON), colPermissionMode: "default",
+					colIsolation: string(IsolationNative), colState: stateStopped, colLastEventSeq: int64(0),
+					colRunLauncherUserID: launcher, colClaudeSessionID: conversation})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := st.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			m, st = openProfileModule(t, be, nil)
+			defer st.Close() //nolint:errcheck
+			if !runIndexes(t, be)[launcherConversationIndex] {
+				t.Fatalf("the upgraded store has no %s: %v", launcherConversationIndex, runIndexes(t, be))
+			}
+			if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+				repo, err := sc.Ext(runKind)
+				if err != nil {
+					return err
+				}
+				recs, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colRunLauncherUserID, launcher), eq(colClaudeSessionID, conversation)}, Limit: 2})
+				if err == nil && (len(recs) != 1 || recs[0].String(colRunRef) != ref) {
+					t.Errorf("the launcher's runs of the conversation on the upgraded store = %v, want only %s", recs, ref)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// The launcher's runs of a conversation are read through launcherConversationIndex in the
+// order the lookup asks (newest first), on both engines: the index ends with the run's id, so
+// the store's query (genericRepo.List: the tenant, the two columns, id descending) reads only
+// those runs and sorts nothing, however many other runs the tenant holds. Without the id,
+// SQLite, which keeps no statistics here, read the tenant's runs through (tenant_id, id).
+func TestTheLaunchersConversationIsReadThroughItsIndexNewestFirst(t *testing.T) {
+	want := strings.Join([]string{model.ColTenantID, colRunLauncherUserID, colClaudeSessionID, model.ColID}, ", ")
+	for _, be := range profileBackends(t) {
+		t.Run(be.name, func(t *testing.T) {
+			_, st := openProfileModule(t, be, nil)
+			defer st.Close() //nolint:errcheck
+			db := be.rawOpen(t)
+			defer db.Close() //nolint:errcheck
+			var columns string
+			if be.engine == store.EnginePostgres {
+				var def string
+				if err := db.QueryRow("SELECT indexdef FROM pg_indexes WHERE indexname = $1", launcherConversationIndex).Scan(&def); err != nil {
+					t.Fatal(err)
+				}
+				columns = strings.TrimSuffix(def[strings.LastIndex(def, "(")+1:], ")")
+			} else {
+				var names []string
+				rows, err := db.Query("SELECT name FROM pragma_index_info('" + launcherConversationIndex + "') ORDER BY seqno")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for rows.Next() {
+					var n string
+					if err := rows.Scan(&n); err != nil {
+						t.Fatal(err)
+					}
+					names = append(names, n)
+				}
+				if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+					t.Fatal(err)
+				}
+				columns = strings.Join(names, ", ")
+			}
+			if columns != want {
+				t.Fatalf("%s columns = %q, want %q", launcherConversationIndex, columns, want)
+			}
+			if be.engine != store.EngineSQLite {
+				return
+			}
+			rows, err := db.Query("EXPLAIN QUERY PLAN SELECT id, "+colRunRef+", "+colState+" FROM "+runTable+
+				" WHERE tenant_id = ? AND "+colRunLauncherUserID+" = ? AND "+colClaudeSessionID+" = ? ORDER BY id DESC LIMIT 2", "t", "l", "c")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var plan []string
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				plan = append(plan, detail)
+			}
+			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+				t.Fatal(err)
+			}
+			if len(plan) != 1 || !strings.Contains(plan[0], " INDEX "+launcherConversationIndex+" ") {
+				t.Fatalf("SQLite reads the launcher's runs of a conversation by %q, want %s alone, with no sort", plan, launcherConversationIndex)
+			}
+		})
+	}
+}
+
 func TestASessionReadsAndMessagesItsLaunchersSessionsOnlyAndIsAudited(t *testing.T) {
 	x := newPeerOwnerFixture(t, false)
 	luis, _ := x.people(t)
@@ -208,6 +612,96 @@ func TestOwnSessionsIsTheDefaultPeerRuleAndNeverReachesAnotherPerson(t *testing.
 	}
 	if got := x.choose(x.luis, map[string]any{"peers_rule": "everyone"}); got.code != http.StatusBadRequest {
 		t.Fatalf("an unknown rule = %d %s, want 400", got.code, got.raw)
+	}
+}
+
+// A start carries the calling session's permission template with its mode, so the started
+// session runs under the same terms (sessionmcp_autonomy.go startBody sends both).
+func TestAnAgentStartCarriesTheCallingSessionsTemplate(t *testing.T) {
+	f, session, _ := newSessionPeersFixture(t, false)
+	admin, err := auth.NewAuthenticator(f.h.st, nil).Authenticate(t.Context(), f.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The calling session runs under edits and commands, as a person's default launch does.
+	setRunColumns(t, f.h.m, f.tenant, f.run, model.Record{colTemplateID: EditsAndCommandsRef, colPermissionMode: permModeDontAsk})
+	grant, err := f.h.m.AdmitAgentStart(t.Context(), f.tenant, session, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer grant.Release()
+	if grant.TemplateID != EditsAndCommandsRef || grant.PermissionMode != permModeDontAsk {
+		t.Fatalf("grant template %q mode %q, want the calling session's %q with %q", grant.TemplateID, grant.PermissionMode, EditsAndCommandsRef, permModeDontAsk)
+	}
+}
+
+// editTemplateRow changes a stored template as an edit through the catalog does, and returns
+// its new revision.
+func editTemplateRow(t *testing.T, m *Module, tenant model.TenantID, id string, edit func(model.Record)) int64 {
+	t.Helper()
+	ctx := context.Background()
+	if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(templateKind)
+		if err != nil {
+			return err
+		}
+		rec, err := repo.Get(ctx, model.ID(id))
+		if err != nil {
+			return err
+		}
+		edit(rec)
+		_, err = repo.Update(ctx, rec)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return templateRevision(t, m, tenant, id)
+}
+
+func templateRevision(t *testing.T, m *Module, tenant model.TenantID, id string) int64 {
+	t.Helper()
+	tpl, err := m.loadTemplate(launchConfig(context.Background()), tenant, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tpl.Version
+}
+
+// admitStart admits one agent start of the fixture's sending session and releases it.
+func admitStart(t *testing.T, f *orchestrationFixture, session auth.Principal) AgentStartGrant {
+	t.Helper()
+	admin, err := auth.NewAuthenticator(f.h.st, nil).Authenticate(t.Context(), f.admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant, err := f.h.m.AdmitAgentStart(t.Context(), f.tenant, session, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant.Release()
+	return grant
+}
+
+// The engine's own edits-and-commands rules run commands without asking (dontAsk): a session
+// that runs narrower does not pass them on to a start in its own mode, which would run wider
+// than itself; the start is refused rather than started bare.
+func TestAnAgentStartRefusesEditsAndCommandsToANarrowerSession(t *testing.T) {
+	f, session, _ := newSessionPeersFixture(t, false)
+	for _, mode := range []string{"plan", "default", "acceptEdits"} {
+		setRunColumns(t, f.h.m, f.tenant, f.run, model.Record{colTemplateID: EditsAndCommandsRef, colTemplateVersion: nil, colPermissionMode: mode})
+		grant := admitStart(t, f, session)
+		if grant.TemplateID != "" || agentStatus(grant.TemplateHeld) != http.StatusForbidden {
+			t.Fatalf("a session in mode %q under edits and commands carries %q, held %v; want nothing carried and 403", mode, grant.TemplateID, grant.TemplateHeld)
+		}
+		if mode == "plan" && strings.Contains(grant.TemplateHeld.Error(), "narrower permission_mode") {
+			t.Fatalf("a read-only session is told to name a narrower mode, and none is: %v", grant.TemplateHeld)
+		}
+	}
+	for _, mode := range []string{permModeDontAsk, "auto", permModeBypass} {
+		setRunColumns(t, f.h.m, f.tenant, f.run, model.Record{colPermissionMode: mode})
+		if grant := admitStart(t, f, session); grant.TemplateID != EditsAndCommandsRef || grant.TemplateVersion != 0 || grant.TemplateHeld != nil {
+			t.Fatalf("a %s session under edits and commands carries %q at %d, held %v", mode, grant.TemplateID, grant.TemplateVersion, grant.TemplateHeld)
+		}
 	}
 }
 

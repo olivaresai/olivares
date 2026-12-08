@@ -22,7 +22,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -559,21 +558,7 @@ var antigravityProbeModels = []ProviderModel{
 
 func (p *prober) antigravity() error {
 	p.sources = append(p.sources, "antigravity-acp/settings.json")
-	if inv, err := p.m.engine.List(p.ctx, p.m.root); err == nil {
-		for _, row := range inv.Installed {
-			if row.Driver == "antigravity" && row.State == toolinstall.StateInstalled && row.Version != "" {
-				p.snap.Version = row.Version
-				break
-			}
-		}
-	}
-	if p.snap.Version == "" {
-		if facts, ok := driverfacts.Lookup("antigravity"); ok && facts.Registry != "" {
-			if reg, ok := driverfacts.Registry(facts.Registry); ok && reg.Version != "" {
-				p.snap.Version = reg.Version
-			}
-		}
-	}
+	p.snap.Version = p.installedVersion("antigravity")
 	st, err := inspectAntigravityHome(SignInStatus{}, p.cfgDir)
 	if err != nil {
 		return err

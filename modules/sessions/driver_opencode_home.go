@@ -12,7 +12,7 @@ import (
 	"syscall"
 )
 
-// OpenCode (pinned 1.19.6, driverfacts SupportedNewest) installs its own plugin SDK,
+// OpenCode 1 (read in 1.19.6) installs its own plugin SDK,
 // @opencode-ai/plugin, into each configuration folder it reads (OPENCODE_CONFIG_DIR and
 // <XDG_CONFIG_HOME>/opencode) whenever node_modules is absent there or a dependency of
 // package.json, or @opencode-ai/plugin itself, is not in package-lock.json's root
@@ -21,6 +21,8 @@ import (
 // tool: 124 MB from the registry, about 2 GiB resident and its one event loop busy for
 // one to two minutes. An approval answered in that window is lost and the turn never
 // continues. These three entries are the state that decision reads as installed.
+// OpenCode 2 (2.4.5, driverfacts SupportedNewest) installs nothing there, and the
+// entries change nothing for it: the folder is prepared for whichever release runs.
 const (
 	openCodeConfigPackage = "{}\n"
 	openCodeConfigLock    = `{"lockfileVersion":3,"packages":{"":{"dependencies":{"@opencode-ai/plugin":"*"}}}}` + "\n"

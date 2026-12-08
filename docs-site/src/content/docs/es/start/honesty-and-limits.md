@@ -38,7 +38,7 @@ cubre algo, la página lo dice en lugar de dar a entender que sí lo hace.
   append-only y hash-chained con checkpoints firmados con Ed25519, y puede exportarse
   en varios formatos SIEM.
 - **Las releases están firmadas y son verificables.** Firma, procedencia SLSA, SBOM y OpenVEX pueden todos
-  [verificarse](/es/how-to/verify-a-release/). Las comprobaciones sin clave verifican el material de raíz de confianza de Sigstore en línea, mientras que los bundles air-gap ofrecen verificación sin conexión para actualizaciones aisladas. La release actual es **<!-- release -->1.0.0<!-- /release -->**.
+  [verificarse](/es/how-to/verify-a-release/). Las comprobaciones sin clave verifican el material de raíz de confianza de Sigstore en línea, mientras que los bundles air-gap ofrecen verificación sin conexión para actualizaciones aisladas. La release actual es **<!-- release -->1.0.1<!-- /release -->**.
 
 ## Open core — qué es abierto vs comercial
 

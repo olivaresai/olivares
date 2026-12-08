@@ -225,7 +225,7 @@ func licenseTrustStatusCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir, err := resolveCommandDataDir(dataDir)
+			dir, err := resolveLicenseDataDir(cmd, dataDir, "")
 			if err != nil {
 				return err
 			}
@@ -249,7 +249,7 @@ func licenseTrustStatusCmd() *cobra.Command {
 			})
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory whose license trust to show (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory whose license trust to show ("+licenseDataDirHelp+")")
 	return cmd
 }
 
@@ -271,7 +271,7 @@ func licenseTrustSetCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir, err := resolveCommandDataDir(dataDir)
+			dir, err := resolveLicenseDataDir(cmd, dataDir, "")
 			if err != nil {
 				return err
 			}
@@ -332,7 +332,7 @@ func licenseTrustSetCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&dataDir, "data-dir", "", "data directory whose license trust to change (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	f.StringVar(&dataDir, "data-dir", "", "data directory whose license trust to change ("+licenseDataDirHelp+")")
 	f.StringVar(&publicKey, "public-key", "", "base64 Ed25519 license public key, or @file (public material only)")
 	f.StringVar(&kid, "kid", "", "key id (sha256:<hex>) of a key that is already trusted")
 	f.StringVar(&state, "state", "", "current | verify_only | revoked")
@@ -358,7 +358,7 @@ func licenseTrustFenceCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir, err := resolveCommandDataDir(dataDir)
+			dir, err := resolveLicenseDataDir(cmd, dataDir, "")
 			if err != nil {
 				return err
 			}
@@ -381,7 +381,7 @@ func licenseTrustFenceCmd() *cobra.Command {
 			return renderReportOut(cmd, map[string]any{"path": path, "min_key_epoch": minEpoch})
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory whose license trust to change (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory whose license trust to change ("+licenseDataDirHelp+")")
 	cmd.Flags().IntVar(&minEpoch, "min-key-epoch", 0, "minimum accepted key_epoch (0 = no fence)")
 	_ = cmd.MarkFlagRequired("min-key-epoch")
 	return cmd

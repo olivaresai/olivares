@@ -30,10 +30,22 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", "'\\''")}'`
 }
 
+/**
+ * The container the engine's own step names (`docker exec -i … <container> olivares …`): its ID
+ * when the engine could read it, else the documented name, olivares.
+ */
+function containerOf(command: string | undefined): string {
+  return (
+    /^docker exec -i (?:-e \S+ )*(\S+) olivares /.exec(command ?? '')?.[1] ??
+    'olivares'
+  )
+}
+
 /** Builds a copy-ready `olivares license connect start` command for the host's install kind. */
 function buildConnectCommand(
   installKind: string,
   ids: { businessId: string; holderId: string; licenseId: string },
+  stepCommand?: string,
 ): string {
   const b = ids.businessId.trim() ? shellQuote(ids.businessId.trim()) : '<id>'
   const h = ids.holderId.trim() ? shellQuote(ids.holderId.trim()) : '<id>'
@@ -41,7 +53,8 @@ function buildConnectCommand(
   const flags = `--business-id ${b} --holder-id ${h} --license-id ${l}`
   switch (installKind) {
     case 'container':
-      return `docker compose exec olivares olivares license connect start --data-dir /var/lib/olivares ${flags}`
+      // docker exec runs as written for a docker run and a Compose container, from any folder.
+      return `docker exec -i ${containerOf(stepCommand)} olivares license connect start --data-dir /var/lib/olivares ${flags}`
     case 'wsl':
       return `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares ${flags}`
     case 'appliance':
@@ -112,11 +125,15 @@ export function EditionSwitchView({
     trimmedToken && step.command
       ? `export OLIVARES_UPGRADE_TOKEN=${shellQuote(trimmedToken)} && ${step.command}`
       : ''
-  const connectCommand = buildConnectCommand(installKind, {
-    businessId,
-    holderId,
-    licenseId,
-  })
+  const connectCommand = buildConnectCommand(
+    installKind,
+    {
+      businessId,
+      holderId,
+      licenseId,
+    },
+    step.command,
+  )
 
   return (
     <section
@@ -146,7 +163,7 @@ export function EditionSwitchView({
         />
       ) : null}
       {/* The engine's own sentence, in the words the CLI prints after the command. */}
-      <p lang="en" className="text-caption text-text-2">
+      <p lang="en" className="whitespace-pre-line text-caption text-text-2">
         {step.then}
       </p>
       {!step.console_action && step.command ? (

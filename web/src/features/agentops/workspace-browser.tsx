@@ -469,6 +469,7 @@ function Browser({
               onOpen={openEntry}
               checked={checked}
               onToggle={toggle}
+              canReadContent={canReadContent}
             />
           </div>
         </div>
@@ -633,6 +634,7 @@ interface TreeShared {
   onOpen: (e: Pick<FileEntry, 'path' | 'type'>) => void
   checked: string[]
   onToggle: (path: string) => void
+  canReadContent: boolean
 }
 
 /**
@@ -651,6 +653,7 @@ function FileTree({
   onOpen,
   checked,
   onToggle,
+  canReadContent,
 }: {
   wref: string
   changes?: ReadonlyMap<string, string>
@@ -662,6 +665,7 @@ function FileTree({
   onOpen: (e: Pick<FileEntry, 'path' | 'type'>) => void
   checked: string[]
   onToggle: (path: string) => void
+  canReadContent: boolean
 }) {
   const { t } = useTranslation('agentops')
   const treeId = useId()
@@ -680,6 +684,7 @@ function FileTree({
     onOpen,
     checked,
     onToggle,
+    canReadContent,
   }
 
   if (rootQuery.isLoading) return <StateBlock state="loading" />
@@ -918,7 +923,7 @@ function TreeRow({
   const isFolder = entry.type === 'dir'
   const isOpen = isFolder && open.has(entry.path)
   const isSelected = selected === entry.path
-  const tickable = parentOf(entry.path) === dir
+  const tickable = shared.canReadContent && parentOf(entry.path) === dir
   const rowRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (isSelected) rowRef.current?.scrollIntoView({ block: 'nearest' })

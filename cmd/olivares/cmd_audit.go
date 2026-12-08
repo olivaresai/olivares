@@ -97,7 +97,11 @@ func auditVerifyCmd() *cobra.Command {
 			"signed checkpoint attests yet and 1 for a recovered incident. Without pinned keys the\n" +
 			"check is advisory; pass off-box public keys and --strict for an attacker-resistant\n" +
 			"automation gate.",
-		Example: `  # Advisory verification against the engine's own keys
+		Example: `  # Advisory verification of the only organization of a SQLite installation
+  # (a PostgreSQL installation needs --tenant)
+  olivares audit verify
+
+  # Advisory verification of one organization against the engine's own keys
   olivares audit verify --tenant t_abc123
 
   # Attacker-resistant verification with a pinned off-box public key
@@ -115,7 +119,7 @@ func auditVerifyCmd() *cobra.Command {
 	}
 	addStoreFlags(cmd, &dataDir, &engine, &dsn)
 	cmd.Flags().StringVar(&ownerDSN, "owner-dsn", "", "Postgres owner-role DSN for topology verification (accepts file:/env: references; never runs DDL)")
-	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id to verify (default $OLIVARES_TENANT)")
+	cmd.Flags().StringVar(&tenant, "tenant", "", "tenant id to verify (default $OLIVARES_TENANT, else the only organization of a SQLite installation; required on PostgreSQL)")
 	cmd.Flags().Int64Var(&fromSeq, "from", 1, "first sequence of the structural walk (a recovered epoch begins at its recover_seq; genesis remains the default)")
 	cmd.Flags().BoolVar(&strict, "strict", false, "also exit non-zero when the ledger is not attested yet (8: no signed checkpoint) or carries a recovered incident (1); for on-call cron/CI. A corrupt ledger exits 1 with or without --strict")
 	cmd.Flags().StringArrayVar(&pubB64s, "pubkey", nil, "checkpoint public key pin, repeatable (key rotation): raw base64 Ed25519, or \"<alg>:<base64 DER SPKI>\" for an off-box key (default: the engine's own keys, advisory only; pin OFF-BOX keys for an attacker-resistant check, docs/SECURITY-HARDENING.md §5)")

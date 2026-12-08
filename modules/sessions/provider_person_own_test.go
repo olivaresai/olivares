@@ -455,3 +455,157 @@ func TestOnlyAnAdministratorAddsAnOrganizationKey(t *testing.T) {
 		t.Fatal("the refused organization key was stored")
 	}
 }
+
+// Another person's profile on their own API key stays concealed on the configuration route
+// too: an organization owner and a superadmin alike get 404 without paths, while the profile's
+// owner (even as an editor) reads their own configuration with homes.
+func TestASuperadminDoesNotReadAnotherPersonsKeyProfileConfiguration(t *testing.T) {
+	k := ivanAddsHisOwnKey(t)
+	hdr := tenantHdr(k.tenant)
+	// Editor Ivan reads his own key-backed profile configuration (200 with homes).
+	ivanOwn := k.h.do("GET", "/v1/m/sessions/provider-profiles/"+k.profile+"/configuration", k.ivan, hdr)
+	if ivanOwn.code != http.StatusOK || ivanOwn.body["config_home"] == "" || ivanOwn.body["user_home"] == "" {
+		t.Fatalf("editor Ivan reading his own key-backed profile configuration = %d %s, want 200 with homes", ivanOwn.code, ivanOwn.raw)
+	}
+	for who, token := range map[string]string{"the organization's owner": k.marta, "the deployment administrator": k.root} {
+		got := k.h.do("GET", "/v1/m/sessions/provider-profiles/"+k.profile+"/configuration", token, hdr)
+		if got.code != http.StatusNotFound {
+			t.Errorf("%s reading Ivan's key-backed profile configuration = %d %s, want 404", who, got.code, got.raw)
+		}
+		if strings.Contains(got.raw, "config_home") || strings.Contains(got.raw, "user_home") {
+			t.Errorf("%s leaked paths for Ivan's key-backed profile: %s", who, got.raw)
+		}
+	}
+	// Marta adds her own key-backed profile: she reads her own configuration, while root
+	// (a superadmin who does not own Marta's key) still gets 404 without paths.
+	martaRec := k.h.doJSON("POST", "/v1/m/sessions/providers", k.marta, map[string]any{
+		"kind": "openai", "display_name": "Marta's key", "api_key": testProviderKey,
+	}, hdr)
+	if martaRec.code != http.StatusCreated {
+		t.Fatalf("Marta adds her key = %d %s", martaRec.code, martaRec.raw)
+	}
+	martaProf := k.h.doJSON("POST", "/v1/m/sessions/provider-profiles", k.marta, map[string]any{
+		"driver": "codex", "auth_source": AuthSourceManagedInjection, "provider_record_ref": martaRec.body["provider_ref"],
+	}, hdr)
+	if martaProf.code != http.StatusCreated {
+		t.Fatalf("Marta creates her profile = %d %s", martaProf.code, martaProf.raw)
+	}
+	martaRef := martaProf.body["profile_ref"].(string)
+	own := k.h.do("GET", "/v1/m/sessions/provider-profiles/"+martaRef+"/configuration", k.marta, hdr)
+	if own.code != http.StatusOK || own.body["config_home"] == "" || own.body["user_home"] == "" {
+		t.Fatalf("Marta reading her own key-backed profile configuration = %d %s, want 200 with homes", own.code, own.raw)
+	}
+	if rootRead := k.h.do("GET", "/v1/m/sessions/provider-profiles/"+martaRef+"/configuration", k.root, hdr); rootRead.code != http.StatusNotFound {
+		t.Errorf("superadmin reading Marta's key-backed profile configuration = %d %s, want 404", rootRead.code, rootRead.raw)
+	}
+	// Superadmin still reads their own personal key-backed profile configuration (200 with homes).
+	rootRec := k.h.doJSON("POST", "/v1/m/sessions/providers", k.root, map[string]any{
+		"kind": "openai", "display_name": "Admin's key", "api_key": testProviderKey,
+	}, hdr)
+	if rootRec.code != http.StatusCreated {
+		t.Fatalf("root adds their key = %d %s", rootRec.code, rootRec.raw)
+	}
+	rootProf := k.h.doJSON("POST", "/v1/m/sessions/provider-profiles", k.root, map[string]any{
+		"driver": "codex", "auth_source": AuthSourceManagedInjection, "provider_record_ref": rootRec.body["provider_ref"],
+	}, hdr)
+	if rootProf.code != http.StatusCreated {
+		t.Fatalf("root creates their profile = %d %s", rootProf.code, rootProf.raw)
+	}
+	rootOwn := k.h.do("GET", "/v1/m/sessions/provider-profiles/"+rootProf.body["profile_ref"].(string)+"/configuration", k.root, hdr)
+	if rootOwn.code != http.StatusOK || rootOwn.body["config_home"] == "" || rootOwn.body["user_home"] == "" {
+		t.Fatalf("superadmin reading their own key-backed profile configuration = %d %s, want 200 with homes", rootOwn.code, rootOwn.raw)
+	}
+}
+
+// A non-administrator who adds their own API key and has not yet created a profile still sees
+// the tools that key runs in readiness, previews them, and resolves a profile on their own
+// key when no organization tool assignments exist. An explicit tool forbid still refuses them,
+// and nobody else sees or defaults to their key.
+func TestAMemberWithOwnKeyAndNoProfileYetResolvesAndSeesToolReadiness(t *testing.T) {
+	f := newLaunchPeople(t)
+	access := new(fakeProfileAccess)
+	f.m.rt.ProfileAccess = access
+
+	rec := f.h.doJSON("POST", "/v1/m/sessions/providers", f.ivan, map[string]any{
+		"kind": "openai_compatible", "display_name": "Ivan Lab Key",
+		"base_url": "http://127.0.0.1:11434/v1", "api_key": testProviderKey, "default_model": "lab-model",
+	}, f.hdr)
+	if rec.code != http.StatusCreated {
+		t.Fatalf("Ivan adds his key = %d %s", rec.code, rec.raw)
+	}
+	keyRef := rec.body["provider_ref"].(string)
+
+	ready := f.h.do("GET", "/v1/m/sessions/provider-profiles/readiness", f.ivan, f.hdr)
+	if ready.code != http.StatusOK {
+		t.Fatalf("Ivan readiness = %d %s", ready.code, ready.raw)
+	}
+	tools, _ := ready.body["tools"].([]any)
+	var opencodeReady map[string]any
+	for _, raw := range tools {
+		entry, _ := raw.(map[string]any)
+		if entry["driver"] == providerDriverOpenCode {
+			opencodeReady = entry
+		}
+	}
+	if opencodeReady == nil || opencodeReady["ready"] != true || opencodeReady["reason"] != ResolveAPIKey {
+		t.Errorf("Ivan readiness for opencode with own key and no profile = %v (all=%s), want ready api_key", opencodeReady, ready.raw)
+	}
+	if prov, _ := opencodeReady["provider"].(map[string]any); prov == nil || prov["provider_ref"] != keyRef {
+		t.Errorf("Ivan readiness provider = %v, want %s", opencodeReady, keyRef)
+	}
+
+	preview := f.h.do("GET", "/v1/m/sessions/provider-profiles/resolve?driver=opencode", f.ivan, f.hdr)
+	if preview.code != http.StatusOK || preview.body["reason"] != ResolveAPIKey {
+		t.Errorf("Ivan preview for opencode = %d %s, want 200 api_key", preview.code, preview.raw)
+	}
+	if prov, _ := preview.body["provider"].(map[string]any); prov == nil || prov["provider_ref"] != keyRef {
+		t.Errorf("Ivan preview provider = %s, want %s", preview.raw, keyRef)
+	}
+
+	resolved := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles/resolve", f.ivan, map[string]any{"driver": "opencode"}, f.hdr)
+	if resolved.code != http.StatusOK || resolved.body["reason"] != ResolveAPIKey {
+		t.Fatalf("Ivan resolve for opencode = %d %s, want 200 api_key", resolved.code, resolved.raw)
+	}
+	profileObj, _ := resolved.body["profile"].(map[string]any)
+	profileRef, _ := profileObj["profile_ref"].(string)
+	if profileRef == "" || resolved.body["created"] != true {
+		t.Fatalf("Ivan resolve did not create his own profile: %s", resolved.raw)
+	}
+
+	// Nobody else sees or defaults to Ivan's key or newly created profile.
+	for who, token := range map[string]string{"owner": f.marta, "superadmin": f.root, "another member": f.luis} {
+		r := f.h.do("GET", "/v1/m/sessions/provider-profiles/readiness", token, f.hdr)
+		if strings.Contains(r.raw, keyRef) || strings.Contains(r.raw, "Ivan Lab Key") {
+			t.Errorf("%s readiness leaked Ivan's key: %s", who, r.raw)
+		}
+		if g := f.h.do("GET", "/v1/m/sessions/provider-profiles/"+profileRef, token, f.hdr); g.code != http.StatusNotFound {
+			t.Errorf("%s reading Ivan's resolved profile = %d %s, want 404", who, g.code, g.raw)
+		}
+	}
+
+	// An explicit tool forbid still refuses Ivan even with his own key.
+	access.deny("tool:opencode")
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		body   map[string]any
+	}{
+		{"preview", "GET", "/v1/m/sessions/provider-profiles/resolve?driver=opencode", nil},
+		{"resolve", "POST", "/v1/m/sessions/provider-profiles/resolve", map[string]any{"driver": "opencode"}},
+	} {
+		var r resp
+		if tc.body != nil {
+			r = f.h.doJSON(tc.method, tc.path, f.ivan, tc.body, f.hdr)
+		} else {
+			r = f.h.do(tc.method, tc.path, f.ivan, f.hdr)
+		}
+		if r.code != http.StatusForbidden {
+			t.Errorf("forbidden tool %s = %d %s, want 403", tc.name, r.code, r.raw)
+		}
+	}
+	forbiddenReady := f.h.do("GET", "/v1/m/sessions/provider-profiles/readiness", f.ivan, f.hdr)
+	if strings.Contains(forbiddenReady.raw, `"driver":"opencode"`) {
+		t.Errorf("forbidden tool still appeared in Ivan's readiness: %s", forbiddenReady.raw)
+	}
+}

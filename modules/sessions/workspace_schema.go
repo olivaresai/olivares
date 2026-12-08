@@ -29,6 +29,8 @@ const (
 	colWsSetupHash       = "setup_approved_sha256"
 	colWsSetupActor      = "setup_approved_by"
 	colWsSetupAt         = "setup_approved_at"
+	colWsSetupSetBy      = "setup_set_by"
+	colWsSetupNotice     = "setup_notice"
 	colWsRef             = "workspace_ref"
 	colWsName            = "name"
 	colWsRootPath        = "root_path"
@@ -93,6 +95,8 @@ func (m *Module) registerWorkspaceSchema(reg store.ExtensionRegistry) error {
 			{Name: colWsSetupHash, Kind: model.KindText, Nullable: true, Principal: model.None("SHA-256 of the approved setup command text: workspace_setup.go:32-36")},
 			{Name: colWsSetupActor, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
 			{Name: colWsSetupAt, Kind: model.KindText, Nullable: true, Principal: model.None("time the operator approved the setup command: workspace_setup.go:32-36")},
+			{Name: colWsSetupSetBy, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
+			{Name: colWsSetupNotice, Kind: model.KindText, Nullable: true, Principal: model.None("upgrade notice shown to the folder owner when a pre-upgrade setup command was not set or approved by them: workspace_approval_upgrade.go:204-206, workspace_approval_upgrade.go:277, workspace_dto.go:68")},
 			{Name: colWsRef, Kind: model.KindText, Principal: model.None("an opaque workspace registry id (a UUID) minted by this module: workspace.go:82, workspace_dto.go:27")},
 			{Name: colWsName, Kind: model.KindText, Nullable: true, Principal: model.None("an operator-chosen workspace label, shown only: workspace_dto.go:28")},
 			{Name: colWsRootPath, Kind: model.KindText, Principal: model.None("the canonical host root path of the workspace: workspace.go:73, workspace_dto.go:29")},
@@ -113,6 +117,7 @@ func (m *Module) registerWorkspaceSchema(reg store.ExtensionRegistry) error {
 			{Name: colWsProjectConfigHash, Kind: model.KindText, Nullable: true, Principal: model.None("SHA-256 of the approved project agent configuration: workspace_project_config.go:482-487")},
 			{Name: colWsProjectConfigActor, Kind: model.KindText, Nullable: true, Principal: pdeclActorRef},
 			{Name: colWsProjectConfigAt, Kind: model.KindText, Nullable: true, Principal: model.None("time the operator approved the project agent configuration: workspace_project_config.go:482-487")},
+			{Name: colWsProjectConfigNotice, Kind: model.KindText, Nullable: true, Principal: model.None("upgrade notice shown to the folder owner when a pre-upgrade project configuration approval was not given by them: workspace_approval_upgrade.go:204-206, workspace_approval_upgrade.go:298, workspace_project_config.go:1144")},
 			{Name: colWsRemote, Kind: model.KindText, Nullable: true, Principal: model.None("the https address of the folder's remote repository, set by its registrar: workspace_remote.go:168, workspace_remote.go:446")},
 			{Name: colWsRemoteKind, Kind: model.KindText, Nullable: true, Principal: model.None("the kind of the folder's remote, a closed set: workspace_remote.go:168")},
 			{Name: colWsRemoteBase, Kind: model.KindText, Nullable: true, Principal: model.None("the branch a pull request goes into: workspace_remote.go:168")},

@@ -13,13 +13,14 @@
 // else can. A server that cannot keep the login apart from other people's says so.
 import { useId, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ChevronDown, Plus, Settings, UserRound } from 'lucide-react'
+import { ChevronDown, KeySquare, Plus, Settings, UserRound } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import {
   EditionRefusalNote,
   QueryErrorState,
 } from '@/components/layout/query-error-state'
 import { BoxedList, BoxedListRow } from '@/components/ui/boxed-list'
+import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
 import { Meter } from '@/components/ui/meter'
 import { ToolMark } from '@/features/agentops/tool-mark'
@@ -41,12 +42,14 @@ import {
   useAccountSignInStatus,
 } from '@/features/agentops/provider-account-signin'
 import {
+  engineTool,
   sessionTools,
   toolName,
   toolSignsIn,
 } from '@/lib/api/sessions/engine-tools'
 import type { paths } from '@/lib/api/openapi.gen'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
+import { NOT_OFFERED_TOOLS } from '@/features/first-hour/api'
 import { useClientSettings } from '@/features/settings/preferences'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
@@ -73,24 +76,47 @@ const CREATE_REFUSED: Record<number, string> = {
   409: 'accounts.createExists',
 }
 
-/** The tools Overview offers no new account of: Google's official tool is Antigravity,
- * so Gemini CLI stays installable from AI tools and an account of it someone already
- * has stays listed, but no new one is offered here. */
-const NOT_OFFERED: ReadonlySet<string> = new Set(['gemini-cli'])
-
 /** A limit the tool reported, as a meter from this share up. */
 const LIMIT_WARN = 80
 
 /** The vendor's sign-in is the owner's to run for an active account on the tool's own
  * login; an account on a managed credential has none, and neither has a tool whose login the
- * engine does not run (no `sign_in` in its tool table: Kimi Code, Qwen Code and Mistral Vibe
- * today), whose sign-in routes refuse it (400): its row says it is not signed in and asks
- * nothing. */
+ * engine does not run (runsOnKeyOnly), whose sign-in routes refuse it (400): its row offers
+ * the person's own API key instead. */
 const signsInHere = (a: ProviderAccountDTO) =>
   toolSignsIn(a.driver) !== false &&
   a.state === 'active' &&
   a.auth_source === 'provider_account_home' &&
   !a.provider_record_ref
+
+/** A tool whose own login the engine does not run (no `sign_in` in its tool table: Qwen
+ * Code, Mistral Vibe and GLM Agent run on an API key their vendor issues) is used with a key
+ * of the person's own, added on Providers: its row offers that, never a sign-in that cannot
+ * happen. */
+const runsOnKeyOnly = (driver: string) => toolSignsIn(driver) === false
+
+/** Add an API key for a tool that runs on one: Providers' form opened on the provider kind
+ * the tool runs on, and back to this page once the key passes its test. */
+function AddKeyLink({ driver }: { driver: string }) {
+  const { t } = useTranslation('home')
+  const returnTo = window.location.pathname + window.location.search
+  const kind = engineTool(driver)?.bindings[0]?.kind
+  const query = new URLSearchParams({
+    ...(kind ? { add: kind } : {}),
+    returnTo,
+  })
+  return (
+    <Button asChild variant="ghost" size="sm">
+      <AppLink
+        href={`/providers?${query}`}
+        aria-label={t('accounts.addKeyFor', { tool: toolName(driver) })}
+      >
+        <KeySquare aria-hidden />
+        {t('accounts.addKey')}
+      </AppLink>
+    </Button>
+  )
+}
 
 function AccountRow({
   account,
@@ -139,6 +165,11 @@ function AccountRow({
       : signOut.error
         ? t('accounts.signOutFailed')
         : ''
+  // An account that runs on an API key the person bound to it (provider_record_ref) has no
+  // vendor sign-in: it is usable on that key, and says so (on 1.0.0 it read «Not
+  // signed in. Signing in to your own account is not available» while sessions ran on it).
+  const keyName = account.provider_name || account.provider_kind || ''
+  const onKey = account.state === 'active' && !!account.provider_record_ref
   const state =
     account.state === 'disabled'
       ? t('accounts.disabled')
@@ -146,7 +177,11 @@ function AccountRow({
         ? t('accounts.retired')
         : account.identity
           ? t('accounts.signedIn', { identity: account.identity })
-          : t('accounts.signInWaits')
+          : onKey
+            ? t('accounts.onKey', { name: keyName })
+            : runsOnKeyOnly(account.driver)
+              ? t('accounts.keyOnly', { tool: toolName(account.driver) })
+              : t('accounts.signInWaits')
   // The limits the tool reported, as the share of each window used; a credit
   // balance is money, and a member is shown none.
   const limits = (account.usage ?? []).flatMap((u) =>
@@ -175,6 +210,12 @@ function AccountRow({
     : t('firstHour:status.signedIn')
   const settingsOffered =
     account.state === 'active' && !notAssigned && !cannotIsolate
+  // A tool that runs on a key is used with the person's own key: the row offers it.
+  const addKey =
+    account.state === 'active' &&
+    !account.identity &&
+    !onKey &&
+    runsOnKeyOnly(account.driver)
   return (
     <BoxedListRow
       role="listitem"
@@ -200,6 +241,15 @@ function AccountRow({
           <span className="truncate text-caption text-text-2" title={state}>
             {state}
           </span>
+        ) : onKey ? (
+          // Usable on the person's key: the key's name under the tool's, the sentence for
+          // the pointer and the reader.
+          <span className="text-caption text-text-2" title={state}>
+            <span aria-hidden className="block truncate">
+              {t('accounts.onKeyShort', { name: keyName })}
+            </span>
+            <span className="sr-only">{state}</span>
+          </span>
         ) : (
           // An account whose login is not signed in here: one short word on the row, the
           // whole sentence (why it cannot be signed in yet) for the pointer and the reader.
@@ -211,8 +261,9 @@ function AccountRow({
           </span>
         )}
       </span>
-      {signedIn || settingsOffered ? (
+      {signedIn || settingsOffered || addKey ? (
         <span className="flex shrink-0 items-center gap-1 whitespace-nowrap">
+          {addKey ? <AddKeyLink driver={account.driver} /> : null}
           {signedIn ? (
             <Button
               type="button"
@@ -340,6 +391,23 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
   const refused = createRefusalKey(
     create.error instanceof ApiError ? create.error : undefined,
   )
+  // A tool that runs on a key: the person adds their own; no account is made for it.
+  if (runsOnKeyOnly(driver))
+    return (
+      <div
+        role="listitem"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-line px-2.5 py-2"
+      >
+        <ToolMark driver={driver} />
+        <span className="min-w-0 flex-1 truncate text-body font-medium text-text">
+          {toolName(driver)}
+        </span>
+        <span className="sr-only">
+          {t('accounts.keyOnly', { tool: toolName(driver) })}
+        </span>
+        <AddKeyLink driver={driver} />
+      </div>
+    )
   return (
     <div
       role="listitem"
@@ -383,8 +451,13 @@ export function YourAccounts() {
   // A membership confined to one department has no account
   // of its own; the engine refuses both doors (403 workspace confined), so nothing is asked.
   const list = useProfileList(!confinedWorkspace)
+  // The notice offers an account of the default tool only when one can be made for it: not
+  // a tool the console does not offer (Gemini CLI) nor one that runs on a key only.
+  const accountTool = (d: string): boolean =>
+    !NOT_OFFERED_TOOLS.has(d) && !runsOnKeyOnly(d)
   const tool =
-    sessionTools().find((d) => d === defaultTool) ?? sessionTools()[0]
+    sessionTools().find((d) => d === defaultTool && accountTool(d)) ??
+    sessionTools().find(accountTool)
   const report = useFailedActionReporter('providers')
   // The tenant of the click travels in the variables: a resume after the session left it is
   // refused, never sent (`askedIn`).
@@ -452,7 +525,7 @@ export function YourAccounts() {
   const missing = list.isSuccess
     ? sessionTools().filter(
         (d) =>
-          !NOT_OFFERED.has(d) &&
+          !NOT_OFFERED_TOOLS.has(d) &&
           !own.some((a) => a.driver === d && a.state !== 'retired') &&
           !(none && d === tool),
       )

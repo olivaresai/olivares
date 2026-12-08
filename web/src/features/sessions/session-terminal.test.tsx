@@ -36,6 +36,7 @@ const xterm = vi.hoisted(() => {
     lines: string[]
     allSelected: boolean
     scrolled: string
+    focused: number
     linkProviders: {
       provideLinks: (
         y: number,
@@ -76,6 +77,7 @@ vi.mock('@xterm/xterm', () => {
     opened = false
     allSelected = false
     scrolled = ''
+    focused = 0
     selectAll() {
       this.allSelected = true
     }
@@ -109,7 +111,9 @@ vi.mock('@xterm/xterm', () => {
         },
       }
     }
-    focus() {}
+    focus() {
+      this.focused++
+    }
     // A screen parses later, and answers a device query (ESC [ c) as typed input.
     write(bytes: Uint8Array, done?: () => void) {
       const text = new TextDecoder().decode(bytes)
@@ -2110,5 +2114,34 @@ describe('the look of a terminal', () => {
     expect(bar).not.toContainElement(
       screen.getByRole('button', { name: 'Open terminal' }),
     )
+  })
+
+  it('brings a newly opened terminal panel and screen into view before focusing', async () => {
+    const scrolled: { target: Element; options: unknown }[] = []
+    const orig = Element.prototype.scrollIntoView
+    Element.prototype.scrollIntoView = function (
+      this: Element,
+      options?: boolean | ScrollIntoViewOptions,
+    ) {
+      scrolled.push({ target: this, options })
+    }
+    try {
+      await openIt()
+      const panel = screen.getByTestId('session-terminal')
+      const host = screen.getByTestId('terminal-screen')
+      await waitFor(() =>
+        expect(scrolled).toContainEqual({
+          target: host,
+          options: { block: 'nearest' },
+        }),
+      )
+      expect(scrolled).toContainEqual({
+        target: panel,
+        options: { block: 'nearest' },
+      })
+      expect(xterm.terms[0]!.focused).toBeGreaterThan(0)
+    } finally {
+      Element.prototype.scrollIntoView = orig
+    }
   })
 })

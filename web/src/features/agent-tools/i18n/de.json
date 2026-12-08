@@ -229,6 +229,7 @@
     "keyNotSet": "Das Profil wurde erstellt, aber der Schlüssel wurde nicht gesetzt: {{error}} Öffnen Sie das Profil, um einen Schlüssel zu wählen.",
     "close": "Schließen",
     "keyNeedsAccess": "Das Wählen eines Schlüssels erfordert die Berechtigung, Profile zu ändern.",
+    "keyOnly": "{{name}} läuft mit einem API-Schlüssel, nicht mit einer Anmeldung.",
     "whose": "Wem",
     "mine": "Meins",
     "shared": "Geteilt",

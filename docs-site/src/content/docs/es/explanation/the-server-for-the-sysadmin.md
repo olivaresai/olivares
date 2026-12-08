@@ -212,7 +212,7 @@ los dos. Cuando `/dev/net/tun` es visible para el motor (binario en primer plano
 OpenRC o un contenedor con `--device /dev/net/tun`), sale cualquier protocolo: Git por SSH,
 una base de datos de tu red, cualquier TCP o UDP. El loopback propio del servidor (su API,
 una base de datos local) queda fuera del alcance de una sesión, y nada del servidor se
-reenvía a una sesión. Sin `/dev/net/tun` (incluidas las instalaciones systemd empaquetadas de <!-- release -->`1.0.0`<!-- /release -->
+reenvía a una sesión. Sin `/dev/net/tun` (incluidas las instalaciones systemd empaquetadas de <!-- release -->`1.0.1`<!-- /release -->
 en `.deb`, `.rpm`, Arch y Olivares AI Server, donde `olivares.service`
 define `PrivateDevices=true`), las sesiones nativas y los terminales de carpeta llegan solo a
 HTTP y HTTPS a través del proxy de sesión.

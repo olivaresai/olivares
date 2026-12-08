@@ -285,13 +285,20 @@ esac
 exit 2
 `
 
+// providerLoginFile stands in for Kimi Code and Muse Code, which have no status command:
+// a read never runs them, so any run is logged and fires the canary.
+const providerLoginFile = `#!/bin/sh
+` + providerStubGuard + `
+fire "a read ran a tool that has no status command"
+`
+
 // newProvidersServer serves the module with the provider stubs. The engine user's own
 // logins (the decoy home of newSignInServer) are signed in for every tool.
 func newProvidersServer(t *testing.T) (call func(method, path string, body any) (int, map[string]any), m *Module, tenantHome string) {
 	t.Helper()
 	call, home := newSignInServer(t, func(mod *Module, bin string) {
 		m = mod
-		for name, script := range map[string]string{"claude": providerClaude, "codex": providerCodex, "grok": providerGrok, "opencode": providerOpenCode, "gemini-cli": providerGemini, "antigravity": providerAntigravity, "cursor": providerCursor, "github-copilot": providerCopilot} {
+		for name, script := range map[string]string{"claude": providerClaude, "codex": providerCodex, "grok": providerGrok, "opencode": providerOpenCode, "gemini-cli": providerGemini, "antigravity": providerAntigravity, "cursor": providerCursor, "github-copilot": providerCopilot, "kimi-code": providerLoginFile, "muse-code": providerLoginFile} {
 			if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
@@ -606,6 +613,48 @@ func TestProvidersListALoginMadeThroughOlivaresAsAnExtraInstance(t *testing.T) {
 	}
 }
 
+// Kimi Code and Muse Code have no status command: AI tools reads the presence of their login
+// file and runs neither. Before, every installed one showed "the tool's sign-in status could
+// not be read" (its probe asked for a status command it does not have).
+func TestProvidersReadKimiAndMuseFromTheirLoginFile(t *testing.T) {
+	call, m, home := newProvidersServer(t)
+	tenant := "?tenant_id=" + url.QueryEscape(filepath.Base(home))
+	bin := filepath.Dir(m.program("kimi-code"))
+	all := providers(t, call, tenant)
+	for _, d := range []string{"kimi-code", "muse-code"} {
+		if p := all[d]; p == nil || p["state"] != stateNotSignedIn || p["installed"] != true || p["version"] == nil {
+			t.Fatalf("%s with no login = %v, want installed, its version, not signed in", d, p)
+		}
+	}
+	logins := map[string]string{"kimi-code": "kimi-code/.kimi-code/credentials/kimi-code.json", "muse-code": "muse-code/.config/muse/auth.json"}
+	for _, f := range logins {
+		p := filepath.Join(home, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(`{"access_token":"decoy"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ageProviders(m)
+	all = providers(t, call, tenant)
+	for d, method := range map[string]string{"kimi-code": "Kimi account", "muse-code": "Meta account"} {
+		p := all[d+"/olivares"]
+		if p == nil || p["state"] != stateUnknown || p["auth_method"] != method || p["version"] == nil || p["notes"] == nil {
+			t.Fatalf("%s/olivares signed in = %v, want its login method, its version and a note that it reports nothing more", d, p)
+		}
+		if code, body := call("GET", "/v1/m/agenttools/sign-in?driver="+d, nil); code != 200 || body["signed_in"] != true {
+			t.Fatalf("GET sign-in for %s = %d %v, want signed in, as AI tools says", d, code, body)
+		}
+		if raw, err := os.ReadFile(filepath.Join(bin, d+".runs")); err == nil {
+			t.Fatalf("%s ran %q; a read runs nothing of it", d, raw)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(bin, "canary.log")); err == nil {
+		t.Fatalf("a read started something it must not:\n%s", b)
+	}
+}
+
 func TestProvidersRefuseABadTenant(t *testing.T) {
 	call, _, _ := newProvidersServer(t)
 	if code, _ := call("GET", "/v1/m/agenttools/providers?tenant_id=nope", nil); code != 400 {
@@ -657,9 +706,13 @@ esac
 					t.Fatal(err)
 				}
 				if phase == "auth" {
-					// No login file: a status read skips auth list, even if it would fail.
+					// No login file: a status read skips auth list, even if it would fail. The one
+					// --version read of the program (tool_release.go) is not a status read.
 					previous := toolCommand
 					toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+						if c, ok := versionRead(ctx, args); ok {
+							return c
+						}
 						t.Error("status without credentials started a child")
 						return previous(ctx, program, args...)
 					}

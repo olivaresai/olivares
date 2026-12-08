@@ -40,7 +40,7 @@ Olivares AI は Linux サーバーで動作し、利用者はどのシステム�
 
 **Debian 12、Debian 13、Ubuntu 24.04 LTS、Ubuntu 26.04 LTS。** `.deb` パッケージは堅牢化された `olivares` サービスを追加し、稼働中の systemd ホストではサービスを自動で起動します。Ubuntu 24.04 以降では、セッションに必要な AppArmor プロファイルも読み込みます。
 
-`INSTALL.md` のパッケージの手順では、インストールの前に署名付きチェックサムを `cosign` で、パッケージを `sha256sum` で検証し、ファイアウォールの開け方も示します。リリースのすべてのファイル: <!-- release -->[リリースページ](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->。
+`INSTALL.md` のパッケージの手順では、インストールの前に署名付きチェックサムを `cosign` で、パッケージを `sha256sum` で検証し、ファイアウォールの開け方も示します。リリースのすべてのファイル: [リリースページ](https://github.com/olivaresai/olivares/releases/latest)。
 
 **Docker。** AlmaLinux 10 をベースにしたマルチアーキテクチャのイメージで、非 root ユーザーで動作します。[Docker の手順](../../INSTALL.md#docker)では、イメージの署名を `cosign` で検証し、セッションのプロファイルを読み込み、検証済みのダイジェストで実行します。Windows では、`OlivaresAI-Setup-<version>-x64.exe` インストーラー、`install.ps1`（WSL 2）、Docker Desktop が使えます: [Windows へのインストール](https://docs.olivares.ai/how-to/install-on-windows/)。
 

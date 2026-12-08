@@ -537,7 +537,7 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	}
 	child.Env = os.Environ()
 	if !req.Policy.OwnNetwork {
-		child.Env = proxyEnvironment(child.Env, "http://"+proxyListener.Addr().String(), caFile, req.Policy.LoopbackPorts)
+		child.Env = proxyEnvironment(child.Env, "http://"+proxyListener.Addr().String(), caFile, req.Policy.LoopbackPorts, req.Policy.Loopback)
 	}
 	child.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
 	// Pdeathsig fires when the starting thread exits, not the process; keep
@@ -577,7 +577,7 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 // certificate under the variables driverfacts.TrustEnv names.
 const gitCAInfoEnv = "GIT_SSL_CAINFO"
 
-func proxyEnvironment(env []string, address, caFile string, loopbackPorts []int) []string {
+func proxyEnvironment(env []string, address, caFile string, loopbackPorts []int, loopback bool) []string {
 	var out []string
 	for _, value := range env {
 		key, _, _ := strings.Cut(value, "=")
@@ -588,11 +588,15 @@ func proxyEnvironment(env []string, address, caFile string, loopbackPorts []int)
 	for _, name := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"} {
 		out = append(out, name+"="+address)
 	}
-	if len(loopbackPorts) > 0 {
-		direct := make([]string, len(loopbackPorts))
-		for i, port := range loopbackPorts {
-			direct[i] = "127.0.0.1:" + strconv.Itoa(port)
+	var direct []string
+	if loopback {
+		direct = append(direct, "127.0.0.1", "localhost", "::1")
+	} else {
+		for _, port := range loopbackPorts {
+			direct = append(direct, "127.0.0.1:"+strconv.Itoa(port))
 		}
+	}
+	if len(direct) > 0 {
 		value := strings.Join(direct, ",")
 		out = append(out, "NO_PROXY="+value, "no_proxy="+value)
 	}

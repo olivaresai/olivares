@@ -22,12 +22,12 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// installedPackageBinary is the path the packages (deb, rpm, apk, AUR) install the
-// binary at: the file the package manager's database owns. Both readers of "this is the
-// installed package's binary" decide from it — installedPackageSnapshotRequest
-// (the serve path's snapshot request) and `olivares upgrade`'s refusal to swap
-// it in place. A variable so a test can stand a fake path in for the
-// package-owned binary, the way runningBinary stands in for the image binary.
+// installedPackageBinary is the path the packages (deb, rpm, apk, AUR) install the binary at.
+// Only installedPackageSnapshotRequest reads it: a snapshot request exists only after the
+// package's own upgrade script wrote it, and the engine confined by SELinux may not ask rpm,
+// so the serve path keeps its check of the path (a development binary elsewhere must not
+// consume the request). Whether a package OWNS a binary is the package manager's answer
+// (packageowner.go). A variable so a test can stand a fake path in.
 var installedPackageBinary = "/usr/bin/olivares"
 
 // packageManagerRoute is how the package-owned binary is upgraded. The appliance unit

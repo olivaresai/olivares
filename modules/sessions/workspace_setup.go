@@ -17,7 +17,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -37,9 +36,9 @@ func storedSetupApproval(rec model.Record) *workspaceSetupApproval {
 	return &workspaceSetupApproval{SHA256: rec.String(colWsSetupHash), Actor: rec.String(colWsSetupActor), At: rec.String(colWsSetupAt)}
 }
 
-// handleSetWorkspaceSetup stores the exact setup command text of one folder, or clears it when the text is empty. The text is stored and never run by this operation, and an approval is bound to the SHA-256 of the exact text, so changing the text leaves the earlier approval unable to authorize it.
+// handleSetWorkspaceSetup stores the exact setup command text of one folder, or clears it when the text is empty. On a person's own folder only its owner may change or clear it; on a shared folder folder administration is required. The text is stored and never run by this operation, and an approval is bound to the SHA-256 of the exact text, so changing the text leaves the earlier approval unable to authorize it.
 func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
+	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
 		return
 	}
 	var body struct {
@@ -61,9 +60,9 @@ func (m *Module) handleSetWorkspaceSetup(w http.ResponseWriter, r *http.Request,
 	writeJSON(w, http.StatusOK, dto)
 }
 
-// handleApproveWorkspaceSetup records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash. An agent identity cannot approve, and the approval commits together with its audit entry.
+// handleApproveWorkspaceSetup records a person's approval of the setup command text whose SHA-256 is posted, and refuses with 409 when the stored text no longer has that hash. On a person's own folder only its owner may approve; on a shared folder folder administration is required. An agent identity cannot approve, and the approval commits together with its audit entry.
 func (m *Module) handleApproveWorkspaceSetup(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
+	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
 		return
 	}
 	var body struct {
@@ -107,9 +106,19 @@ func (m *Module) configureWorkspaceSetup(ctx context.Context, tenant model.Tenan
 		if err != nil {
 			return err
 		}
+		owner := ""
+		if res, rerr := sc.Resources().Get(ctx, model.ID(rec.String(model.ColID))); rerr == nil {
+			owner = res.Owner
+		}
 		op := "configure-setup"
 		if command != nil {
 			rec[colWsSetupCommand] = *command
+			if *command == "" {
+				rec[colWsSetupSetBy] = nil
+			} else {
+				rec[colWsSetupSetBy] = actor
+			}
+			rec[colWsSetupNotice] = nil
 		} else {
 			if rec.String(colWsSetupCommand) == "" || sha256Hex([]byte(rec.String(colWsSetupCommand))) != approveHash {
 				return conflictErr("the setup command changed or is empty; read its text and approve its current SHA-256")
@@ -117,6 +126,7 @@ func (m *Module) configureWorkspaceSetup(ctx context.Context, tenant model.Tenan
 			rec[colWsSetupHash] = approveHash
 			rec[colWsSetupActor] = actor
 			rec[colWsSetupAt] = model.NewTimestamp(m.now()).String()
+			rec[colWsSetupNotice] = nil
 			op = "approve-setup"
 		}
 		updated, err := repo.Update(ctx, rec)
@@ -126,7 +136,7 @@ func (m *Module) configureWorkspaceSetup(ctx context.Context, tenant model.Tenan
 		if err := appendWorkspaceAudit(ctx, sc, wsMutationInput{workspaceID: model.ID(rec.String(model.ColID)), workspaceRef: ref, op: op, path: rec.String(colWsRootPath), contentHash: sha256Hex([]byte(rec.String(colWsSetupCommand))), actor: actor, actorKind: actorKind}); err != nil {
 			return err
 		}
-		out, err = toWorkspaceDTO(updated)
+		out, err = toWorkspaceDTOForOwner(updated, owner)
 		return err
 	})
 	return out, err
@@ -134,9 +144,21 @@ func (m *Module) configureWorkspaceSetup(ctx context.Context, tenant model.Tenan
 
 // covers reports whether this approval names a person and a time and was given
 // to exactly this command text. The start gate and the API's setup_approved
-// share it, so a client never re-derives the rule.
+// share coversFor, so a client never re-derives the rule.
 func (a *workspaceSetupApproval) covers(command string) bool {
 	return a != nil && a.Actor != "" && a.At != "" && a.SHA256 == sha256Hex([]byte(command))
+}
+
+// coversFor enforces that on a folder owned by a person (user:<id>), only the
+// owner's own approval counts.
+func (a *workspaceSetupApproval) coversFor(command, owner string) bool {
+	if !a.covers(command) {
+		return false
+	}
+	if strings.HasPrefix(owner, personalOwnerPrefix) && a.Actor != owner {
+		return false
+	}
+	return true
 }
 
 // This part only checks consent. Command execution belongs to the worktree
@@ -145,7 +167,7 @@ func workspaceSetupStartError(ws *resolvedWorkspace, skip bool) error {
 	if ws == nil || skip || ws.setupCommand == "" {
 		return nil
 	}
-	if !ws.setupApproval.covers(ws.setupCommand) {
+	if !ws.setupApproval.coversFor(ws.setupCommand, ws.owner) {
 		return conflictErr(fmt.Sprintf("Setup command %q needs approval; run olivares agent workspace approve-setup %s --sha256 %s, or start once with --no-setup.", ws.setupCommand, ws.ref, sha256Hex([]byte(ws.setupCommand))))
 	}
 	return nil

@@ -40,7 +40,7 @@ O Olivares AI é executado num servidor Linux, e as pessoas usam-no a partir de 
 
 **Debian 12, Debian 13, Ubuntu 24.04 LTS e Ubuntu 26.04 LTS.** O pacote `.deb` acrescenta um serviço `olivares` reforçado e, num anfitrião com systemd em execução, inicia-o. No Ubuntu 24.04 e posteriores também carrega o perfil AppArmor de que as sessões precisam.
 
-Os passos dos pacotes em `INSTALL.md` verificam as somas de controlo assinadas com `cosign` e o pacote com `sha256sum` antes de o instalar, e mostram como abrir a firewall. Todos os ficheiros da versão: a <!-- release -->[página da versão](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+Os passos dos pacotes em `INSTALL.md` verificam as somas de controlo assinadas com `cosign` e o pacote com `sha256sum` antes de o instalar, e mostram como abrir a firewall. Todos os ficheiros da versão: a [página da versão](https://github.com/olivaresai/olivares/releases/latest).
 
 **Docker.** Uma imagem multiarquitetura baseada no AlmaLinux 10 que é executada como utilizador sem privilégios. Os [passos do Docker](../../INSTALL.md#docker) verificam a assinatura da imagem com `cosign`, carregam os perfis das sessões e executam o digest verificado. No Windows: o instalador `OlivaresAI-Setup-<version>-x64.exe`, o `install.ps1` (WSL 2) ou o Docker Desktop, em [instalar no Windows](https://docs.olivares.ai/how-to/install-on-windows/).
 

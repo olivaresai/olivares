@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-Проверяйте каждый архив, пакет и контейнерный образ Olivares AI <!-- release -->`1.0.0`<!-- /release --> по подписанному манифесту `checksums.txt`, SBOM, OpenVEX и SLSA provenance перед использованием.
+Проверяйте каждый архив, пакет и контейнерный образ Olivares AI <!-- release -->`1.0.1`<!-- /release --> по подписанному манифесту `checksums.txt`, SBOM, OpenVEX и SLSA provenance перед использованием.
 
 Olivares AI работает на ваших хостах, поэтому первое, что вам следует сделать с
 релизом, — это **доказать, что это именно тот релиз, который опубликовал проект**.
@@ -53,7 +53,7 @@ Olivares AI работает на ваших хостах, поэтому пер
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -143,7 +143,7 @@ slsa-verifier verify-image "$REF" \
 ## Проверка образа Server
 
 Скачайте ISO, а также `SHA256SUMS-server`, `SHA256SUMS-server.sig` и
-`SHA256SUMS-server.pem` **одного и того же релиза** с <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release -->
+`SHA256SUMS-server.pem` **одного и того же релиза** с <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release -->
 и поместите их в один каталог. Файл релиза GitHub не может быть больше 2 ГиБ, поэтому образы
 раздаются оттуда. Страница релиза среди [релизов Olivares AI Server](https://github.com/olivaresai/olivares-server/releases)
 содержит те же файлы контрольных сумм, примечания к выпуску и ссылку на каждый образ. Для образов Server используется отдельный рабочий процесс

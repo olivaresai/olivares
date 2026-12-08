@@ -11,7 +11,13 @@ import (
 	"os"
 )
 
-const maxReceiptBytes = 256 << 10
+// MaxReceiptBytes bounds a receipt document; an install job's record, which carries the
+// receipt, is sized from it (agenttoolsapi). It holds the inventory of every placed file,
+// and an install may place as many as an ACP Registry npm agent's locked tree
+// (registryMaxMembers, deep node_modules paths): 256 KiB refused Qwen Code, Kimi Code and
+// GLM Agent ("receipt inventory exceeds its bounded document size") once Node.js was no
+// longer what stopped them.
+const MaxReceiptBytes = 8 << 20
 
 // readReceipt loads one receipt strictly: a regular file (never a symlink),
 // bounded, with no unknown fields, owned by the caller, recording the directory
@@ -25,8 +31,8 @@ func readReceipt(root *os.Root, rel, wantReleaseDir string) (*Receipt, error) {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("receipt must be a regular file, not a link")
 	}
-	if fi.Size() > maxReceiptBytes {
-		return nil, fmt.Errorf("receipt is larger than %d bytes", maxReceiptBytes)
+	if fi.Size() > MaxReceiptBytes {
+		return nil, fmt.Errorf("receipt is larger than %d bytes", MaxReceiptBytes)
 	}
 	if err := ownedByCaller(fi); err != nil {
 		return nil, fmt.Errorf("receipt %v", err)
@@ -43,7 +49,7 @@ func readReceipt(root *os.Root, rel, wantReleaseDir string) (*Receipt, error) {
 	if !os.SameFile(fi, opened) {
 		return nil, fmt.Errorf("receipt changed while it was being opened")
 	}
-	dec := json.NewDecoder(io.LimitReader(f, maxReceiptBytes+1))
+	dec := json.NewDecoder(io.LimitReader(f, MaxReceiptBytes+1))
 	dec.DisallowUnknownFields()
 	var rec Receipt
 	if err := dec.Decode(&rec); err != nil {

@@ -71,21 +71,15 @@ Olivares AI runs on Linux, macOS, Windows and Docker, and as its own Server imag
 
 <p>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/almalinux-dark.png"><img src=".github/assets/systems/almalinux-light.png" height="34" alt="AlmaLinux"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/redhat-dark.png"><img src=".github/assets/systems/redhat-light.png" height="34" alt="RHEL"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/rocky-dark.png"><img src=".github/assets/systems/rocky-light.png" height="34" alt="Rocky Linux"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/fedora-dark.png"><img src=".github/assets/systems/fedora-light.png" height="34" alt="Fedora"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/opensuse-dark.png"><img src=".github/assets/systems/opensuse-light.png" height="34" alt="openSUSE"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/debian-dark.png"><img src=".github/assets/systems/debian-light.png" height="34" alt="Debian"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/ubuntu-dark.png"><img src=".github/assets/systems/ubuntu-light.png" height="34" alt="Ubuntu"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/arch-dark.png"><img src=".github/assets/systems/arch-light.png" height="34" alt="Arch Linux"></picture>
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/alpine-dark.png"><img src=".github/assets/systems/alpine-light.png" height="34" alt="Alpine"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/macos-dark.png"><img src=".github/assets/systems/macos-light.png" height="34" alt="macOS"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/windows-dark.png"><img src=".github/assets/systems/windows-light.png" height="34" alt="Windows"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/docker-dark.png"><img src=".github/assets/systems/docker-light.png" height="34" alt="Docker"></picture>
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/server-dark.png"><img src=".github/assets/systems/server-light.png" height="34" alt="Olivares AI Server"></picture>
 </p>
 
-<img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/redhat.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/rocky.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/fedora.svg" width="20" height="20" align="absmiddle" alt=""> **AlmaLinux, RHEL, Rocky Linux and Fedora**, from the signed package repository:
+<img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> **AlmaLinux 10**, from the signed package repository:
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -95,9 +89,9 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-The `.rpm` package adds a hardened `olivares` service with its SELinux policy, brings `git`, and on a running systemd host it starts the service.
+The `.rpm` package adds a hardened `olivares` service with its SELinux policy, brings `git`, and on a running systemd host it starts the service. Its SELinux policy needs the policy of version 10, so version 9 cannot install it.
 
-<img src=".github/assets/marks/debian.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/ubuntu.svg" width="20" height="20" align="absmiddle" alt=""> **Debian and Ubuntu**, from the signed package repository:
+<img src=".github/assets/marks/debian.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/ubuntu.svg" width="20" height="20" align="absmiddle" alt=""> **Debian 12 and 13, Ubuntu 24.04 and 26.04**, from the signed package repository:
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -109,27 +103,27 @@ sudo systemctl enable --now olivares
 
 The `.deb` package adds a hardened `olivares` service, and on a running systemd host it starts it. On Ubuntu 24.04 and later it also loads the AppArmor profile that sessions need.
 
-<img src=".github/assets/marks/alpine.svg" width="20" height="20" align="absmiddle" alt=""> **Alpine Linux**, from the signed package repository:
+<img src=".github/assets/marks/alpine.svg" width="20" height="20" align="absmiddle" alt=""> **Alpine Linux** (published release package outside the qualified host list in `packaging/supported-systems.json`), from the signed package repository, as root (a new Alpine has no `sudo`):
 
 ```sh
-sudo apk add --no-cache ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
+apk add --no-cache ca-certificates curl
+curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
   -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' | sudo tee -a /etc/apk/repositories
-sudo apk update && sudo apk add olivares
-sudo rc-update add olivares default && sudo rc-service olivares start
+printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
+apk update && apk add olivares
+rc-update add olivares default && rc-service olivares start
 ```
 
 The OpenPGP repository key's fingerprint is `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`, and the APK public key `olivares-packages-apk.rsa.pub` has SHA-256 `467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0`. Each release then arrives with the system's own updates.
 
-<img src=".github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine:
+<img src=".github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> **Docker**, on any host with Docker Engine and `cosign`:
 
 <!-- release -->
 ```sh
-docker pull docker.io/olivaresai/olivares:1.0.0
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0)
+docker pull docker.io/olivaresai/olivares:1.0.1
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1)
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json > olivares-sessions.json
 apparmor=
@@ -150,14 +144,17 @@ docker run -d --name olivares --hostname olivares --restart unless-stopped -p 84
 ```
 <!-- /release -->
 
-The block verifies the image signature with `cosign`, runs the verified digest as non-root uid 65532, and loads the session seccomp and AppArmor profiles from it. On hosts where AppArmor mediates user namespaces (Ubuntu 24.04 and later, Debian 13), the block loads `olivares-sessions` into the kernel first: [full Docker steps](INSTALL.md#docker). The same multi-arch image is at <!-- release -->`ghcr.io/olivaresai/olivares:1.0.0`<!-- /release -->.
+The block verifies the image signature with `cosign`, runs the verified digest as non-root uid 65532, and loads the session seccomp and AppArmor profiles from it. On hosts where AppArmor mediates user namespaces (Ubuntu 24.04 and later, Debian 13), the block loads `olivares-sessions` into the kernel first: [full Docker steps](INSTALL.md#docker). The same multi-arch image is at <!-- release -->`ghcr.io/olivaresai/olivares:1.0.1`<!-- /release -->.
 
-<img src=".github/assets/marks/macos.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/windows.svg" width="20" height="20" align="absmiddle" alt=""> **Everything else**, in one command. On Linux and macOS it finds your system, checks the release with `cosign` and installs the binary; `olivares quickstart` then starts the server:
+<img src=".github/assets/marks/macos.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/windows.svg" width="20" height="20" align="absmiddle" alt=""> **Everything else**, in one command. On Linux and macOS it finds your system, checks the release with `cosign` and installs the binary in `~/.local/bin` (in `/usr/local/bin` when it can write there); `olivares quickstart` then starts the server:
 
 ```sh
 curl -fsSL https://olivares.ai/olivares/install.sh | sh
+export PATH="$HOME/.local/bin:$PATH"
 olivares quickstart
 ```
+
+On hosts whose kernel restricts unprivileged user namespaces through AppArmor (the default on Ubuntu 24.04 and 26.04 hosts), it installs nothing and says why: the server needs the AppArmor profile that the `.deb` brings, so use the APT repository above. On Alpine, run `apk add curl` as root first.
 
 On Windows, in PowerShell run as administrator, it installs the Linux build in a WSL 2 distribution of its own, starts it with Windows and opens the console:
 
@@ -168,62 +165,41 @@ irm https://olivares.ai/olivares/install.ps1 | iex
 Every other route:
 
 <details>
-<summary><img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/fedora.svg" width="20" height="20" align="absmiddle" alt=""> <b>The <code>.rpm</code> file</b> · AlmaLinux, RHEL, Rocky Linux and Fedora, with its SELinux policy</summary>
+<summary><img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> <b>The <code>.rpm</code> file</b> · AlmaLinux 10, with its SELinux policy</summary>
 
-<!-- release -->
 ```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.rpm" \
-  -fsSLO "$base/olivares-selinux_1.0.0_linux_noarch.rpm" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep -E ' olivares(-selinux)?_1\.0\.0_linux_(amd64|noarch)\.rpm$' checksums.txt | sha256sum -c &&
-sudo dnf install -y "./olivares-selinux_1.0.0_linux_noarch.rpm" "./olivares_1.0.0_linux_amd64.rpm" &&
-sudo systemctl enable --now olivares
+grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 On a running systemd host the package starts the service itself. On ARM servers, use the `arm64` file.
 
 </details>
 
 <details>
-<summary><img src=".github/assets/marks/opensuse.svg" width="20" height="20" align="absmiddle" alt=""> <b>openSUSE and SUSE</b> · the <code>.rpm</code> file with <code>zypper</code></summary>
-
-<!-- release -->
-```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.rpm" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1\.0\.0_linux_amd64\.rpm$' checksums.txt | sha256sum -c &&
-sudo zypper install "./olivares_1.0.0_linux_amd64.rpm" &&
-sudo systemctl enable --now olivares
-```
-<!-- /release -->
-
-</details>
-
-<details>
 <summary><img src=".github/assets/marks/debian.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/ubuntu.svg" width="20" height="20" align="absmiddle" alt=""> <b>The <code>.deb</code> file</b> · Debian, Ubuntu and their derivatives</summary>
 
-<!-- release -->
 ```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.deb" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1\.0\.0_linux_amd64\.deb$' checksums.txt | sha256sum -c &&
-sudo apt-get update && sudo apt-get install -y "./olivares_1.0.0_linux_amd64.deb" &&
-sudo systemctl enable --now olivares
+grep " olivares_${tag}_linux_amd64.deb\$" checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_${tag}_linux_amd64.deb && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 On a running systemd host the package starts the service itself, and on Ubuntu 24.04 and later it loads the AppArmor profile that sessions need. On ARM servers, use the `arm64` file.
 
@@ -232,19 +208,18 @@ On a running systemd host the package starts the service itself, and on Ubuntu 2
 <details>
 <summary><img src=".github/assets/marks/arch.svg" width="20" height="20" align="absmiddle" alt=""> <b>Arch Linux</b> · <code>.pkg.tar.zst</code></summary>
 
-<!-- release -->
 ```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.pkg.tar.zst" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.pkg.tar.zst" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1\.0\.0_linux_amd64\.pkg\.tar\.zst$' checksums.txt | sha256sum -c &&
-sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst &&
-sudo systemctl enable --now olivares
+grep " olivares_${tag}_linux_amd64.pkg.tar.zst\$" checksums.txt | sha256sum -c &&
+sudo pacman -U ./olivares_${tag}_linux_amd64.pkg.tar.zst && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 Our own package, for amd64. It never starts the service; the last command does.
 
@@ -253,21 +228,24 @@ Our own package, for amd64. It never starts the service; the last command does.
 <details>
 <summary><img src=".github/assets/marks/alpine.svg" width="20" height="20" align="absmiddle" alt=""> <b>Alpine Linux</b> · the <code>.apk</code> file</summary>
 
-<!-- release -->
-```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.apk" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
-cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1\.0\.0_linux_amd64\.apk$' checksums.txt | sha256sum -c &&
-sudo apk add --allow-untrusted ./olivares_1.0.0_linux_amd64.apk &&
-sudo rc-update add olivares default && sudo rc-service olivares start
-```
-<!-- /release -->
+As root:
 
-The package adds an OpenRC service. On ARM servers, use the `arm64` file.
+```sh
+apk add curl cosign
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.apk" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_amd64.apk\$" checksums.txt | sha256sum -c &&
+apk add --allow-untrusted ./olivares_${tag}_linux_amd64.apk &&
+rc-update add olivares default && rc-service olivares start
+```
+
+The package adds an OpenRC service. `--allow-untrusted` only skips the package's own signature: the lines before it check the file against the signed `checksums.txt`. On ARM servers, use the `arm64` file.
 
 </details>
 
@@ -290,26 +268,27 @@ The one-command installer above and the `darwin` archive below install the same 
 
 Each way runs the Linux build ([install on Windows](https://docs.olivares.ai/how-to/install-on-windows/)). **The setup program** turns on WSL 2, installs Olivares AI in an environment of its own, starts it with Windows and opens the console. It needs 64-bit Windows 11 version 22H2 or later, 4 GB of memory and 10 GB free. In PowerShell:
 
-<!-- release -->
 ```powershell
-$base = "https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl.exe -fsSLO "$base/OlivaresAI-Setup-1.0.0-x64.exe"
-curl.exe -fsSLO "$base/checksums.txt"
-curl.exe -fsSLO "$base/checksums.txt.sig"
-curl.exe -fsSLO "$base/checksums.txt.pem"
+$tag = (curl.exe -fsSI -o NUL -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) -replace '.*/'
+if (-not $tag) { throw "could not read the latest release" }
+$rel = "https://github.com/olivaresai/olivares/releases/download/$tag"
+$exe = "OlivaresAI-Setup-$tag-x64.exe"
+curl.exe --fail-early -fsSLO "$rel/$exe" -fsSLO "$rel/checksums.txt" -fsSLO "$rel/checksums.txt.sig" -fsSLO "$rel/checksums.txt.pem"
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig `
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 `
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" `
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
-$expected = (Select-String -Path checksums.txt -Pattern 'OlivaresAI-Setup-1.0.0-x64\.exe$').Line.Split()[0]
-if ((Get-FileHash .\OlivaresAI-Setup-1.0.0-x64.exe -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "SHA-256 mismatch" }
-& ".\OlivaresAI-Setup-1.0.0-x64.exe"
+if ($LASTEXITCODE -ne 0) { throw "cosign verification failed" }
+$expected = ((Get-Content checksums.txt | Where-Object { $_ -like "* $exe" }) -split '\s+')[0]
+if ((Get-FileHash $exe -Algorithm SHA256).Hash -ine $expected) { throw "SHA-256 mismatch" }
+& ".\$exe"
 ```
-<!-- /release -->
 
 **WSL 2 in one command** is the `install.ps1` line above. **Docker Desktop**, from a clone of this repository:
 
 ```powershell
-git clone --depth 1 https://github.com/olivaresai/olivares.git
+$tag = (curl.exe -fsSI -o NUL -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) -replace '.*/'
+if (-not $tag) { throw "could not read the latest release" }
+git clone --depth 1 --branch $tag https://github.com/olivaresai/olivares.git
 cd olivares
 $name = [string][System.Net.Dns]::GetHostEntry('').HostName
 if (-not ((Test-Path deploy/compose/.env) -and (Select-String -Quiet -Pattern '^OLIVARES_PUBLIC_URL=' -Path deploy/compose/.env))) {
@@ -324,7 +303,8 @@ docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 <summary><img src=".github/assets/marks/docker.svg" width="20" height="20" align="absmiddle" alt=""> <b>Docker Compose</b> · one node, SQLite, optional PostgreSQL and backups</summary>
 
 ```sh
-git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+git clone --depth 1 --branch "$tag" https://github.com/olivaresai/olivares.git && cd olivares &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
   sudo install -m 0644 deploy/apparmor/olivares-sessions.conf /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
@@ -356,25 +336,25 @@ The other images are `olivares-appliance-server-gnome-amd64.iso`, `olivares-appl
 <details>
 <summary><img src=".github/assets/marks/archive.svg" width="20" height="20" align="absmiddle" alt=""> <b>The binary alone</b> · <code>.tar.gz</code> for Linux and macOS, amd64 and arm64</summary>
 
-<!-- release -->
 ```sh
-base="https://github.com/olivaresai/olivares/releases/download/1.0.0"
-curl --fail-early -fsSLO "$base/olivares_1.0.0_linux_amd64.tar.gz" \
-  -fsSLO "$base/checksums.txt" -fsSLO "$base/checksums.txt.sig" -fsSLO "$base/checksums.txt.pem" &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.tar.gz" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1\.0\.0_linux_amd64\.tar\.gz$' checksums.txt | sha256sum -c &&
-tar -xzf "olivares_1.0.0_linux_amd64.tar.gz" olivares && ./olivares quickstart
+grep " olivares_${tag}_linux_amd64.tar.gz\$" checksums.txt | sha256sum -c &&
+tar -xzf "olivares_${tag}_linux_amd64.tar.gz" olivares && ./olivares quickstart
 ```
-<!-- /release -->
 
 For the other three, put `linux_arm64`, `darwin_amd64` or `darwin_arm64` in the file name.
 
 </details>
 
 <details>
-<summary><img src=".github/assets/marks/source.svg" width="20" height="20" align="absmiddle" alt=""> <b>From source</b> · Go 1.26 or later, Task and pnpm</summary>
+<summary><img src=".github/assets/marks/source.svg" width="20" height="20" align="absmiddle" alt=""> <b>From source</b> · Go 1.26 or later, Node.js 24, Task and pnpm</summary>
 
 ```sh
 git clone --depth 1 https://github.com/olivaresai/olivares.git && cd olivares
@@ -385,7 +365,7 @@ How the tree is laid out and how to build each part: [`CONTRIBUTING.md`](.github
 
 </details>
 
-Every release is signed with Sigstore. To check a file you download by hand with `cosign` and `sha256sum`: [verifying a release](INSTALL.md#verifying-a-release). Every file of the release: the <!-- release -->[release page](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+Every release is signed with Sigstore. To check a file you download by hand with `cosign` and `sha256sum`: [verifying a release](INSTALL.md#verifying-a-release). Every file of the release: the [latest release page](https://github.com/olivaresai/olivares/releases/latest).
 
 ### First start
 

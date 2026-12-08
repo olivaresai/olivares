@@ -34,7 +34,7 @@ Olivares AI 管理运行在你的主机上的 AI 工具。如果它夸大其所�
   append-only（仅追加）且哈希链式（hash-chained）的，并带有 Ed25519 签名的检查点，
   可导出为多种 SIEM 格式。
 - **发布版本经过签名且可验证。** 签名、SLSA 来源、SBOM 和 OpenVEX 都可[验证](/zh/how-to/verify-a-release/)。
-  无密钥验证会在线核验 Sigstore 信任根材料，气隙（air-gap）包支持隔离环境的离线更新验证。当前发布版本为 **<!-- release -->1.0.0<!-- /release -->**。
+  无密钥验证会在线核验 Sigstore 信任根材料，气隙（air-gap）包支持隔离环境的离线更新验证。当前发布版本为 **<!-- release -->1.0.1<!-- /release -->**。
 
 ## 开放内核 —— 哪些开放、哪些属于 Olivares AI Business
 

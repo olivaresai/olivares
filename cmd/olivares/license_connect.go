@@ -403,7 +403,11 @@ func (r *connectRun) report(status string) connectReport {
 		out["deployment_id"], out["binding_epoch"], out["binding_status"] = b.DeploymentID, b.BindingEpoch, b.Status
 	}
 	if q := r.st.Request; q != nil {
-		out["request"] = map[string]any{"operation": q.Operation, "request_id": q.RequestID, "approval_url": q.ApprovalURL}
+		req := map[string]any{"operation": q.Operation, "request_id": q.RequestID, "approval_url": q.ApprovalURL}
+		if fp := r.requestFingerprint(q); fp != "" {
+			req["fingerprint"] = fp
+		}
+		out["request"] = req
 	}
 	if p := r.st.Pending; p != nil {
 		out["pending"] = map[string]any{"intent": p.Intent, "phase": p.Phase, "attempts": p.Attempts, "created_at": p.CreatedAt}
@@ -430,6 +434,29 @@ func (r *connectRun) report(status string) connectReport {
 		out["last"] = last
 	}
 	return out
+}
+
+// requestFingerprint is the fingerprint the approval page shows for q: that of the key that made
+// the request, which the service echoes as pop_fingerprint and runRequest checks. For recover and
+// reactivate it is the proposed key's, not the current one's, and a recover after a lost data
+// directory has no current key at all (RECOVER-NO-FP). "" when that identity cannot be read.
+func (r *connectRun) requestFingerprint(q *connectApprovalRequest) string {
+	role := q.SignerRole
+	if role == "" && r.st.Pending != nil {
+		role = r.st.Pending.SignerRole
+	}
+	if role == "" {
+		return ""
+	}
+	id, ok, err := r.store.loadIdentity(role)
+	if err != nil || !ok {
+		return ""
+	}
+	fp, err := connectv1.Fingerprint(id.Public)
+	if err != nil {
+		return ""
+	}
+	return fp
 }
 
 // ---- approval requests (bind, recover, reactivate, delete) --------------------------------

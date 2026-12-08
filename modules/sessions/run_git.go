@@ -715,6 +715,11 @@ func (g sessionGit) run(ctx context.Context, repo []string, repoEnv []EnvVar, ar
 			spec.ConfinementFolder = g.workspace.folder
 		}
 	}
+	keepDir := g.dir
+	if g.workspace != nil && g.workspace.rootReal != "" {
+		keepDir = g.workspace.rootReal
+	}
+	spec.ConfinementMounts.Isolate = g.module.personalFilesIsolation(keepDir)
 	cmd, childEnv, state, release, err := (&procRunner{}).command(ctx, &spec)
 	if err != nil {
 		return "", err

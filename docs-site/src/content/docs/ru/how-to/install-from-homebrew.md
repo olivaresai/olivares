@@ -10,10 +10,10 @@ draft: false
 В macOS отсутствует изоляция сессий на уровне ядра Linux (`cgroup`, ограничения памяти и процессов). Нативный сервер в macOS отклоняет запуск интерактивных сессий агентов с ошибкой **`HTTP 502`**, хотя CLI, веб-клиент и режим `--seed-demo` доступны. Чтобы запускать реальные сессии агентов на Mac, используйте [Docker Desktop](/how-to/docker-deployment/) или подключитесь к [серверу Linux](/how-to/install-from-packages/).
 :::
 
-Cask Homebrew для выпуска <!-- release -->`1.0.0`<!-- /release --> — это путь macOS, который `INSTALL.md` рекомендует для CLI и клиентского интерфейса. Он ставит подписанный двоичный файл `olivares` и снимает карантин Gatekeeper. Для серверов Linux используйте [Установка из пакета](/how-to/install-from-packages/) или [Развёртывание с Docker](/how-to/docker-deployment/).
+Cask Homebrew для выпуска <!-- release -->`1.0.1`<!-- /release --> — это путь macOS, который `INSTALL.md` рекомендует для CLI и клиентского интерфейса. Он ставит подписанный двоичный файл `olivares` и снимает карантин Gatekeeper. Для серверов Linux используйте [Установка из пакета](/how-to/install-from-packages/) или [Развёртывание с Docker](/how-to/docker-deployment/).
 
 :::note[Как cask соответствует релизу]
-Задание выпуска обновляет `Casks/olivares.rb` в tap из `.goreleaser.yaml` `homebrew_casks:` для выпуска <!-- release -->`1.0.0`<!-- /release -->, указывая четыре архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt`. Проверяйте артефакты по инструкции [Проверить выпуск](/how-to/verify-a-release/), а манифест поверхностей см. в <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->.
+Задание выпуска обновляет `Casks/olivares.rb` в tap из `.goreleaser.yaml` `homebrew_casks:` для выпуска <!-- release -->`1.0.1`<!-- /release -->, указывая четыре архива платформ, чьи SHA-256 совпадают с подписанным `checksums.txt`. Проверяйте артефакты по инструкции [Проверить выпуск](/how-to/verify-a-release/), а манифест поверхностей см. в <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Установить cask

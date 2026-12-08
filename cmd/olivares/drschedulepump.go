@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/runtime"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -35,19 +34,22 @@ const (
 // configured gate plus the due evaluation. *api.Server satisfies it; a test
 // supplies its own.
 type drScheduleProbe interface {
+	SeedDefaultBackupSchedule(context.Context) error
 	ScheduledBackupConfigured(context.Context) (bool, error)
 	RunDueScheduledBackup(context.Context, time.Time) (bool, error)
 }
 
 type drSchedulePump struct {
-	// lastEval is when the due evaluation last ran (C2 item 3 throttle). The
-	// scheduler calls runOnce serially, so a plain timestamp suffices.
-	lastEval time.Time
-	st       store.Store
-	api      drScheduleProbe
-	interval time.Duration
-	clock    func() time.Time
-	log      *slog.Logger
+	// lastEval is when the due evaluation last ran (throttle for the
+	// unconfigured cadence). The scheduler calls runPass serially, so plain
+	// fields suffice.
+	lastEval      time.Time
+	startPassDone bool
+	st            store.Store
+	api           drScheduleProbe
+	interval      time.Duration
+	clock         func() time.Time
+	log           *slog.Logger
 }
 
 // newDRSchedulePump builds the pump. nil when the API server has no DR surface
@@ -83,14 +85,34 @@ func drScheduleInterval(raw string, log *slog.Logger) (time.Duration, bool) {
 	return d, true
 }
 
-// register schedules the pump on the runtime's own scheduler (before Start).
 // drScheduleSafetyInterval is the unconfigured cadence (C2 item 3): with no
 // enabled schedule anywhere, the pump evaluates at most this often (and picks
 // up a schedule written meanwhile at the same safety tick).
 const drScheduleSafetyInterval = time.Hour
 
-func (p *drSchedulePump) register(rt *runtime.Runtime) error {
-	return rt.SchedulePeriodic(drScheduleJobName, p.interval, false, p.runOnce)
+// register schedules the pump on the runtime's own scheduler (before Start).
+// The first pass runs at Start and only seeds the default schedule on an
+// unseeded leader so `olivares dr status` and the console report protection
+// immediately without starting an unattended backup during startup. Periodic
+// ticks evaluate and run due backups and restore tests.
+func (p *drSchedulePump) register(rt periodicScheduler) error {
+	return rt.SchedulePeriodic(drScheduleJobName, p.interval, true, p.runPass)
+}
+
+// runPass runs the one-time Start seeding pass on the first invocation and
+// delegates every periodic tick to runOnce.
+func (p *drSchedulePump) runPass(ctx context.Context) error {
+	if !p.startPassDone {
+		p.startPassDone = true
+		if !p.st.Leader().Active() {
+			return nil
+		}
+		if err := p.api.SeedDefaultBackupSchedule(ctx); err != nil {
+			p.log.Warn("dr-schedule: could not seed default backup schedule at start; will retry on the next tick", "err", err)
+		}
+		return nil
+	}
+	return p.runOnce(ctx)
 }
 
 // runOnce evaluates the schedule once. Leader-gated (only the active writer

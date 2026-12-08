@@ -222,7 +222,7 @@ Alpine OpenRC oder ein Container mit `--device /dev/net/tun`), geht jedes Protok
 über SSH, eine Datenbank in Ihrem Netzwerk, beliebiges TCP oder UDP. Das eigene Loopback des
 Servers (seine API, eine lokale Datenbank) ist für eine Sitzung unerreichbar, und nichts vom
 Server wird in eine Sitzung weitergeleitet. Ohne `/dev/net/tun` (einschließlich auf paketierten
-systemd-Installationen von <!-- release -->`1.0.0`<!-- /release --> wie `.deb`, `.rpm`, Arch und Olivares AI Server, bei
+systemd-Installationen von <!-- release -->`1.0.1`<!-- /release --> wie `.deb`, `.rpm`, Arch und Olivares AI Server, bei
 denen `olivares.service` `PrivateDevices=true` setzt) erreichen native Sitzungen und
 Ordner-Terminals nur HTTP und HTTPS über ihren Sitzungs-Proxy.
 

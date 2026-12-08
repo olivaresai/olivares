@@ -7,7 +7,9 @@ package main
 import (
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,19 +22,32 @@ import (
 )
 
 func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, pubAlg string, pubB64s, eventPubB64s []string, fromSeq int64, strict bool) error {
-	resolvedTenant, err := resolveTenant(tenant)
-	if err != nil {
-		return err
-	}
-	t, err := model.ParseTenantID(resolvedTenant)
-	if err != nil {
-		return fmt.Errorf("--tenant: %w", err)
+	var t model.TenantID
+	named := configuredTenant(tenant)
+	if named != "" {
+		parsed, err := model.ParseTenantID(named)
+		if err != nil {
+			return fmt.Errorf("--tenant: %w", err)
+		}
+		t = parsed
 	}
 	eng, err := auditVerifyBoot(cmd, dataDir, engine, dsn, ownerDSN)
 	if err != nil {
+		if named == "" && errors.Is(err, errNoOfflineStore) {
+			// With no tenant named and nothing installed at the data directory, there
+			// is no organization to choose from: the refusal a missing tenant always
+			// had (exit 2, same text). Every other refusal (an edition, a permission,
+			// the data directory's owner, a signing key, a store flag) is its own.
+			return errTenantRequired()
+		}
 		return err
 	}
 	defer func() { _ = eng.Close() }()
+	if named == "" {
+		if t, err = auditVerifyOnlyTenant(cmd, eng.ledger); err != nil {
+			return err
+		}
+	}
 
 	// Per-event signatures are ALWAYS on-box Ed25519 (the hot path is never
 	// routed off-box). The ADVISORY default verifies them against
@@ -270,6 +285,52 @@ func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, 
 }
 
 const auditVerificationAvailable = true
+
+// auditVerifyOnlyTenant is the tenant `audit verify` checks when none is named: the
+// installation's only organization, said on stderr so the report on stdout is unchanged.
+// With no organization, or several, it asks for --tenant and names them. Only a SQLite
+// store lists its organizations to this offline reader; a PostgreSQL store never does
+// (store.ErrEnumerationNotAuthoritative), so there --tenant stays required and the
+// refusal says why.
+func auditVerifyOnlyTenant(cmd *cobra.Command, ledger store.AuditReader) (model.TenantID, error) {
+	lister, ok := ledger.(store.DRReader)
+	if !ok {
+		return "", errTenantRequired()
+	}
+	orgs, err := lister.ListOrgs(cmd.Context())
+	if errors.Is(err, store.ErrEnumerationNotAuthoritative) {
+		return "", exitcode.New(exitcode.Usage, errors.New(
+			"tenant required: a PostgreSQL installation cannot list its organizations offline; pass --tenant or set $OLIVARES_TENANT"))
+	}
+	if err != nil {
+		return "", err
+	}
+	var found []model.Org
+	for _, o := range orgs {
+		if o.TenantID.IsZero() || o.TenantID.IsSystem() ||
+			slices.ContainsFunc(found, func(f model.Org) bool { return f.TenantID == o.TenantID }) {
+			continue
+		}
+		found = append(found, o)
+	}
+	switch len(found) {
+	case 1:
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "Verifying %s (%s), the only organization on this installation.\n",
+			termSafe(found[0].Name), found[0].TenantID)
+		return found[0].TenantID, nil
+	case 0:
+		return "", exitcode.New(exitcode.Usage, errors.New(
+			"tenant required: this installation has no organization yet; pass --tenant or set $OLIVARES_TENANT"))
+	default:
+		names := make([]string, len(found))
+		for i, o := range found {
+			names[i] = fmt.Sprintf("%s (%s)", o.TenantID, termSafe(o.Name))
+		}
+		return "", exitcode.New(exitcode.Usage, fmt.Errorf(
+			"tenant required: this installation has %d organizations; pass --tenant with one of: %s",
+			len(found), strings.Join(names, ", ")))
+	}
+}
 
 // parseEventPubKeySpec parses one --event-pubkey occurrence into an epoch-fenced
 // key (E2). The forms are:

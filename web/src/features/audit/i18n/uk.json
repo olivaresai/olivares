@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Створено знімок теки",
     "sessions_workspace_source-item": "Елемент джерела збережено в теці",
     "sessions_workspace_stat": "Переглянуто відомості про файл у теці",
+    "sessions_workspace_upgrade-approval-reset": "Затвердження теки скинуто під час оновлення",
     "sessions_workspace_use-refused": "Використання теки відхилено",
     "sessions_workspace_write": "Файл у теці записано",
     "gitpublish_push_admitted": "Надсилання (push): запит прийнято",

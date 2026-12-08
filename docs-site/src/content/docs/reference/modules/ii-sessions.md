@@ -15,7 +15,7 @@ and a reconstructable timeline. Where module I (inventory) materializes the dura
 estate, module II keeps a **live operational overlay** per session over the same
 observation stream, and shows only what that stream carries.
 
-Olivares AI <!-- release -->1.0.0<!-- /release --> also **launches** official provider CLIs as owned children under a
+Olivares AI <!-- release -->1.0.1<!-- /release --> also **launches** official provider CLIs as owned children under a
 [provider profile](/how-to/operate-provider-sessions/). That managed path is
 the same module. It does not replace the overlay, and it does not merge two
 homes that announce the same provider session id.

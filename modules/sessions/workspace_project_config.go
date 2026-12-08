@@ -29,7 +29,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -42,9 +41,10 @@ import (
 // SHA-256 of exactly the flagged part (an exact-hash consent, like a reviewed
 // commit id).
 const (
-	colWsProjectConfigHash  = "project_config_approved_sha256"
-	colWsProjectConfigActor = "project_config_approved_by"
-	colWsProjectConfigAt    = "project_config_approved_at"
+	colWsProjectConfigHash   = "project_config_approved_sha256"
+	colWsProjectConfigActor  = "project_config_approved_by"
+	colWsProjectConfigAt     = "project_config_approved_at"
+	colWsProjectConfigNotice = "project_config_notice"
 
 	// maxProjectConfigBytes bounds the file that is parsed; a larger one is
 	// flagged and bound by the hash of its whole content.
@@ -1086,17 +1086,31 @@ func (a *projectConfigApproval) covers(hash string) bool {
 	return a != nil && hash != "" && a.SHA256 == hash && a.Actor != "" && a.At != ""
 }
 
+// coversFor enforces that on a folder owned by a person (user:<id>), only the
+// owner's own approval counts.
+func (a *projectConfigApproval) coversFor(hash, owner string) bool {
+	if !a.covers(hash) {
+		return false
+	}
+	if strings.HasPrefix(owner, personalOwnerPrefix) && a.Actor != owner {
+		return false
+	}
+	return true
+}
+
 type projectConfigDTO struct {
 	WorkspaceRef string                 `json:"workspace_ref"`
 	Files        []projectConfigEntry   `json:"files"`
 	SHA256       string                 `json:"sha256"`
 	Approved     bool                   `json:"approved"`
 	Approval     *projectConfigApproval `json:"approval,omitempty"`
+	Notice       string                 `json:"notice,omitempty"`
 }
 
-// handleGetProjectConfig lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
+// handleGetProjectConfig lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required. The files are read and never executed.
 func (m *Module) handleGetProjectConfig(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeRead) {
+	owner, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, true)
+	if !ok {
 		return
 	}
 	ref := chi.URLParam(r, "ref")
@@ -1124,12 +1138,16 @@ func (m *Module) handleGetProjectConfig(w http.ResponseWriter, r *http.Request, 
 			shown[i].Flagged = redactedForDisplay(e.Flagged).(map[string]any)
 		}
 	}
-	writeJSON(w, http.StatusOK, projectConfigDTO{WorkspaceRef: ref, Files: shown, SHA256: hash, Approved: approval.covers(hash), Approval: approval})
+	writeJSON(w, http.StatusOK, projectConfigDTO{
+		WorkspaceRef: ref, Files: shown, SHA256: hash,
+		Approved: approval.coversFor(hash, owner), Approval: approval,
+		Notice: rec.String(colWsProjectConfigNotice),
+	})
 }
 
-// handleApproveProjectConfig records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes.
+// handleApproveProjectConfig records that a person approved the SHA-256 of a folder's flagged agent configuration, so sessions of the tools that read it may start until one character of it changes. On a person's own folder only its owner may approve; on a shared folder folder administration is required.
 func (m *Module) handleApproveProjectConfig(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
+	if _, ok := m.workspaceSetupOrConfigAllowed(w, r, mc, false); !ok {
 		return
 	}
 	var body struct {
@@ -1183,6 +1201,7 @@ func (m *Module) approveProjectConfig(ctx context.Context, tenant model.TenantID
 		}
 		out = projectConfigApproval{SHA256: hash, Actor: actor, At: model.NewTimestamp(m.now()).String()}
 		rec[colWsProjectConfigHash], rec[colWsProjectConfigActor], rec[colWsProjectConfigAt] = out.SHA256, out.Actor, out.At
+		rec[colWsProjectConfigNotice] = nil
 		if _, err = repo.Update(ctx, rec); err != nil {
 			return err
 		}
@@ -1262,7 +1281,7 @@ func (m *Module) checkProjectConfig(ctx context.Context, tenant model.TenantID, 
 	if err != nil {
 		return projectConfigVerdict{refusal: denyClosedErr("project configuration approval could not be read", err)}
 	}
-	if storedProjectConfigApproval(rec).covers(hash) {
+	if storedProjectConfigApproval(rec).coversFor(hash, ws.owner) {
 		return projectConfigVerdict{}
 	}
 	v.refusal = conflictErr(fmt.Sprintf("This folder carries %s configuration (%s) that can run programs or redirect traffic and no one approved it; review it with olivares agent workspace project-config %s, then run olivares agent workspace approve-project-config %s --sha256 %s.", driver, strings.Join(v.files, "; "), ws.ref, ws.ref, hash))

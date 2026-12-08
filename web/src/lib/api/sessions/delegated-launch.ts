@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { http } from '@/lib/api/client'
 import type { paths } from '@/lib/api/openapi.gen'
+import { runCreateIntentKey, withRunIdempotencyKey } from './api'
 import type { CreateRunRequest } from './types'
 
 /** The session POST /v1/m/sessions/runs starts, as the contract publishes it. */
@@ -20,18 +21,29 @@ export async function launchRunWithDelegatedBearer(
   body: CreateRunRequest,
   bearer: string,
   tenant: string,
-  authority: { dispatchGuard: () => void; signal?: AbortSignal },
+  authority: {
+    dispatchGuard: () => void
+    signal?: AbortSignal
+    actor?: string
+  },
 ): Promise<LaunchedRunDTO> {
   const { dispatchGuard } = authority
   let launched: LaunchedRunDTO
   try {
-    launched = await http.post<LaunchedRunDTO>('/v1/m/sessions/runs', body, {
-      tenant,
-      delegatedBearer: bearer,
-      cache: 'no-store',
-      signal: authority.signal,
-      dispatchGuard,
-    })
+    launched = await withRunIdempotencyKey(
+      runCreateIntentKey(tenant, authority.actor ?? 'delegated', body),
+      (key) =>
+        http.post<LaunchedRunDTO>('/v1/m/sessions/runs', body, {
+          tenant,
+          delegatedBearer: bearer,
+          cache: 'no-store',
+          signal: authority.signal,
+          dispatchGuard,
+          ...(key === undefined
+            ? {}
+            : { idempotent: true, headers: { 'Idempotency-Key': key } }),
+        }),
+    )
   } catch (error) {
     dispatchGuard()
     throw error

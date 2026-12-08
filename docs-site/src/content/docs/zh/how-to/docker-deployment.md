@@ -23,8 +23,8 @@ x86-64-v2。在不支持的 CPU 上启动时，容器会说明原因并停止。
 以及默认启用的 TLS。主机端口默认发布在所有网络接口上，因为这是一台服务器——请按下文有意识地加以限制。
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Olivares AI `1.0.0` 容器镜像及其签名和校验证明已发布至 Docker Hub 与 GHCR。生产使用前请校验所拉取镜像的摘要（digest）。
+:::note[Olivares AI 1.0.1]
+Olivares AI `1.0.1` 容器镜像及其签名和校验证明已发布至 Docker Hub 与 GHCR。生产使用前请校验所拉取镜像的摘要（digest）。
 :::
 <!-- /release -->
 
@@ -39,7 +39,7 @@ Olivares AI `1.0.0` 容器镜像及其签名和校验证明已发布至 Docker H
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -47,7 +47,7 @@ docker pull docker.io/olivaresai/olivares:1.0.0
 用作备份和构建 registry。Docker Hub 对**匿名**拉取施加速率限制；ghcr.io 不对公共镜像的匿名拉取
 限速——因此当 CI 节点或大规模集群触及上限时，可以先 `docker login`，或改用 ghcr.io 坐标。
 Tag **不带前导 `v`**： <!-- release -->
-`:1.0.0`<!-- /release --> 固定一个版本，`:latest` 浮动，而 <!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release -->
+`:1.0.1`<!-- /release --> 固定一个版本，`:latest` 浮动，而 <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release -->
 是加固变体。基础 tag 和 `:latest` 是多架构的
 （`linux/amd64`、`linux/arm64`）；`fips`/`stig` 仅有 `amd64`。
 
@@ -59,7 +59,7 @@ Olivares AI 运行在你自己的主机上，所以运行前先验证。签名�
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -87,10 +87,10 @@ capabilities 的方式运行：
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -182,7 +182,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 `printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
-基础文件将镜像默认设为 <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release -->（Docker Hub）；
+基础文件将镜像默认设为 <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release -->（Docker Hub）；
 若要进行可验证的生产部署，请在 `deploy/compose/.env` 中将 `OLIVARES_IMAGE`
 设为一个 digest 固定的引用（参见 [§8](#8-生产环境按-digest-固定)）。
 数据持久化在 `olivares-data` 卷中。
@@ -348,7 +348,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 生产环境按 digest 固定
 
-可变 tag（<!-- release -->`:1.0.0`<!-- /release -->、`:latest`）用于评估。在生产环境中，请固定你所验证的
+可变 tag（<!-- release -->`:1.0.1`<!-- /release -->、`:latest`）用于评估。在生产环境中，请固定你所验证的
 **digest**——digest 不可变，且正是你签字确认过的东西：
 
 ```bash

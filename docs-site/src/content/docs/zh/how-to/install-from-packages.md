@@ -7,25 +7,26 @@ description: >-
 draft: false
 ---
 
-Olivares AI <!-- release -->`1.0.0`<!-- /release --> 提供面向 `linux/amd64` 和 `linux/arm64` 的 `.deb`、`.rpm` 与 `.apk` 软件包。安装前请使用已签名的 `checksums.txt` 校验每个软件包。
+Olivares AI 提供面向 `linux/amd64` 和 `linux/arm64` 的 `.deb`、`.rpm` 与 `.apk` 软件包。安装前请使用已签名的 `checksums.txt` 校验每个软件包。
 
 :::note[已发布的软件包名称]
-GitHub 的 Olivares AI <!-- release -->1.0.0<!-- /release --> 发行发布 `amd64` 与 `arm64` 的 `.deb`、`.rpm` 和 `.apk`，并附带
-`checksums.txt`、`checksums.txt.sig` 和 `checksums.txt.pem`。下面的命令使用该发行的字面
-`amd64` 名称；在 64 位 ARM 主机上将 `amd64` 换成 `arm64`。
+GitHub 上 Olivares AI 的每个发行都发布 `amd64` 与 `arm64` 的 `.deb`、`.rpm` 和 `.apk`，并附带
+`checksums.txt`、`checksums.txt.sig` 和 `checksums.txt.pem`。下面的命令使用 `amd64`
+文件名；在 64 位 ARM 主机上将 `amd64` 换成 `arm64`。
 
 **安装程序认证。** 每个发行发布时，CI 使用经验证的 shell 安装程序（`install.sh`）安装它，并在
 Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap 和 Alpine 的容器用户空间以及 macOS 14 上运行其服务与 doctor 检查。
-该认证不保证通过原生软件包管理器安装：像本指南这样用 `apt`、`dnf`、`zypper`、`pacman` 或 `apk` 安装软件包文件，不在其范围内。
+该认证不保证通过原生软件包管理器安装：像本指南这样用 `apt`、`dnf`、`pacman` 或 `apk` 安装软件包文件，不在其范围内。
 
 **软件包仓库。** 已签名的 APT（`deb822`）、DNF（`rpm-md`）和 APK 软件包仓库已在
 `https://packages.olivares.ai` 上线（OpenPGP 指纹 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`；
 APK 密钥 `olivares-packages-apk.rsa.pub`），第 6 节说明如何将其添加到主机。下面经验证的 GitHub Release
 发行产物仍可作为直接备选方式。
+
+**通过验证的主机系统。** 发布安装门禁仅验证 `packaging/supported-systems.json` 中列出的主机系统：AlmaLinux 10、Debian 12 与 13、Ubuntu 24.04 与 26.04。下方的 `.apk`（Alpine）与 `.pkg.tar.zst`（Arch）属于已发布的发行软件包，不在该验证列表内。
 :::
 
-这是普通 Linux 主机上把引擎作为服务（而不是容器）运行的路径。Debian/Ubuntu 与
-RHEL/Fedora/SUSE 默认使用 **systemd**。Alpine 的默认 init 是 **OpenRC**，不是 systemd。
+这是普通 Linux 主机上把引擎作为服务（而不是容器）运行的路径。Debian、Ubuntu 与 AlmaLinux 10 默认使用 **systemd**。Alpine 的默认 init 是 **OpenRC**，不是 systemd。
 容器见 [使用 Docker 部署](/zh/how-to/docker-deployment/)；完全没有出站路由的主机见
 [在隔离环境中安装](/zh/how-to/air-gap-install/)，本页在升级步骤会链回该文。
 
@@ -61,7 +62,7 @@ Sigstore 信任根材料，尚未缓存时由 cosign 获取。`--offline` 只去
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装：
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+# AlmaLinux 10 (dnf)
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -76,25 +77,23 @@ sudo apt update && sudo apt install olivares
 sudo systemctl enable --now olivares
 ```
 
-或者直接从已验证的 GitHub Release 软件包文件安装：
+或者直接从第 1 步验证过的软件包文件安装，请在不含其他发行软件包文件的目录中运行：
 
-<!-- release -->
 ```bash
 # Debian / Ubuntu
 sudo apt-get update
-sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
+sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# AlmaLinux 10
 # 连同在使用 SELinux targeted 策略的主机上 rpm 所需的 SELinux 策略软件包
-sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux（仅 amd64；按下文所示启动服务）
-sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
+sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 
-# Alpine
-sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
+# Alpine (以 root 身份)
+apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
-<!-- /release -->
 
 Arch Linux 软件包仅为 `amd64` 发布，不在 Arch 软件仓库中，也不在 AUR 上。它携带同样的二进制文件和位于
 `/usr/lib/systemd/system/olivares.service` 的 systemd 单元，在不存在 `/etc/olivares/olivares.env` 时根据随包的
@@ -106,7 +105,7 @@ Arch Linux 软件包仅为 `amd64` 发布，不在 Arch 软件仓库中，也不
 
 ### 启动引擎
 
-在 Debian/Ubuntu 与 RHEL/Fedora/SUSE 上：
+在 Debian、Ubuntu 与 AlmaLinux 10 上：
 
 ```bash
 sudo systemctl enable --now olivares
@@ -115,17 +114,15 @@ sudo systemctl enable --now olivares
 在 **OpenRC**（本源码树的 `.apk`）上：
 
 ```bash
-sudo rc-service olivares start
-# 可选；软件包不会这样做：
-sudo rc-update add olivares default
+rc-update add olivares default && rc-service olivares start
 ```
 
-在 systemd 软件包上，一次性设置令牌不在任何日志中，也不在 journal 中：请在你的终端以 root 身份用 `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` 生成。在尚无管理员时，同一条命令会生成新的令牌。在 OpenRC 上，首次启动会把令牌写入 `/var/log/olivares.log`（只有 root 和 `olivares` 账户可读，权限 0640）：`sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` 中的额外参数在禁用 globbing 的情况下按空格拆分后追加；不解释嵌套引号，
+在 systemd 软件包上，一次性设置令牌不在任何日志中，也不在 journal 中：请在你的终端以 root 身份用 `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` 生成。在尚无管理员时，同一条命令会生成新的令牌。在 OpenRC 上，首次启动会把令牌写入 `/var/log/olivares.log`（只有 root 和 `olivares` 账户可读，权限 0640）；以 root 身份运行：`sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` 中的额外参数在禁用 globbing 的情况下按空格拆分后追加；不解释嵌套引号，
 env 文件也不会作为 shell 执行。
 
 ### 在主机防火墙中开放端口
 
-服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。软件包不会在主机防火墙中开放任何端口。在运行 firewalld 的主机上（AlmaLinux、RHEL 和 Fedora Server 安装的默认配置），在你开放端口之前，其他机器无法访问控制台。`.deb` 和 `.rpm` 提供了名为 `olivares` 的 firewalld 服务（`/usr/lib/firewalld/services/olivares.xml`，8443/tcp 和 8444/tcp）：
+服务监听所有网络接口：端口 8443 用于控制台和 API，端口 8444 用于采集器使用的 gRPC 监听器。软件包不会在主机防火墙中开放任何端口。在运行 firewalld 的主机上（AlmaLinux 10 Server 安装的默认配置），在你开放端口之前，其他机器无法访问控制台。`.deb` 和 `.rpm` 提供了名为 `olivares` 的 firewalld 服务（`/usr/lib/firewalld/services/olivares.xml`，8443/tcp 和 8444/tcp）：
 
 ```bash
 sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
@@ -151,6 +148,10 @@ sudo ufw allow 'Olivares AI'
 `RestrictSUIDSGID=true`、`RestrictRealtime=true`、`LockPersonality=true`、
 `SystemCallArchitectures=native`、先去掉 `@privileged` 和 `@resources`、再按名称放行会话辅助进程和个人工具所需调用的
 `@system-service` 系统调用过滤器（`capset`、`mount`、`setpriority`、`chown` 和 `setuid` 系列、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`；凡需要 capability 的用法内核仍然拒绝，该单元从不授予 capability），以及 `UMask=0027`。
+
+:::note[已知限制：`PrivateDevices=true` 与非 HTTP 的会话流量]
+由于随附的单元设置了 `PrivateDevices=true`，在 `1.0.0`<!-- release-fixed --> 的 `.deb`、`.rpm` 和 Olivares AI Server 安装中，引擎看不到 `/dev/net/tun`。原生会话和文件夹终端通过各会话的代理访问 HTTP 和 HTTPS，不承载非 HTTP 的 TCP/UDP 流量，例如经 SSH 的 Git 或直接的数据库连接。如需非 HTTP 会话流量，请使用带 `--device /dev/net/tun` 的 [Docker 部署](/zh/how-to/docker-deployment/)。
+:::
 
 该单元既不设置 `ProtectKernelTunables=`，也不设置 `ProtectKernelLogs=`。两者都会覆盖 `/proc`
 中的条目，此时内核拒绝为会话挂载它自己的 `/proc`，因此在有两人或更多人的服务器上没有会话
@@ -333,7 +334,7 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 引用该密钥的 `.repo` 文件；在 Alpine apk 上，保存 `olivares-packages-apk.rsa.pub` 并添加 `stable/apk` URL。
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora
+# AlmaLinux 10
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -360,10 +361,14 @@ rc-update add olivares default && rc-service olivares start
 OpenPGP 指纹和 APK 密钥 SHA-256 是不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
 
 ```bash
-sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
+sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
 
+在 Alpine 上，待 Alpine 代码块中的 `curl` 行保存 APK 密钥后，以 root 身份运行：
+
+```bash
 sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
@@ -374,7 +379,7 @@ sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 引用本地密钥文件而不写网络地址，因此后续 `dnf upgrade`（无论是否带 `-y`）和 `dnf-automatic` 都不会向
 仓库请求密钥：由其他密钥签名的元数据会被拒绝。更换新密钥时，请先核对指纹再手动替换该密钥文件。此后，
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade` 和
-`apk upgrade olivares` 可将
+（以 root 身份）`apk upgrade olivares` 可将
 主机更新到最新版本，`dnf-automatic` 可按计划自动执行。请使用上述 apt 命令而不要用 `apt-get upgrade`：
 当新版本新增依赖（如 1.0 起的 git）时，`apt-get upgrade` 会保留旧包不升级。`unattended-upgrades`
 只处理显式允许的来源；可通过 drop-in 添加绑定到该地址的 Olivares AI 规则：

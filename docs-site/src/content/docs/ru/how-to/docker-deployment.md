@@ -28,8 +28,8 @@ Node.js 24 для инструментов агентов), и запускаю�
 потому что это сервер — ограничивайте его осознанно, как показано ниже.
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Образы контейнеров Olivares AI `1.0.0`, контрольные суммы и подписи опубликованы в Docker Hub и GHCR. Проверяйте каждый digest перед использованием.
+:::note[Olivares AI 1.0.1]
+Образы контейнеров Olivares AI `1.0.1`, контрольные суммы и подписи опубликованы в Docker Hub и GHCR. Проверяйте каждый digest перед использованием.
 :::
 <!-- /release -->
 
@@ -44,7 +44,7 @@ Node.js 24 для инструментов агентов), и запускаю�
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -53,8 +53,8 @@ docker pull docker.io/olivaresai/olivares:1.0.0
 **анонимных** пулов; ghcr.io не ограничивает анонимные пулы публичных образов — поэтому
 `docker login` или координата ghcr.io и есть выход, если узел CI или большой парк упирается
 в лимит. Теги несут **без
-ведущего `v`**: <!-- release -->`:1.0.0`<!-- /release --> закрепляет релиз, `:latest` плавает, а <!-- release -->
-`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> — усиленные варианты. Базовый тег и `:latest`
+ведущего `v`**: <!-- release -->`:1.0.1`<!-- /release --> закрепляет релиз, `:latest` плавает, а <!-- release -->
+`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> — усиленные варианты. Базовый тег и `:latest`
 мультиархитектурные (`linux/amd64`, `linux/arm64`); `fips`/`stig` — только
 `amd64`.
 
@@ -66,7 +66,7 @@ Docker Hub через `cosign copy`, поэтому digest тот же:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -96,10 +96,10 @@ cosign verify-attestation "$REF" --type spdxjson \
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -193,7 +193,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
-Базовый файл по умолчанию задаёт образ <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release --> (Docker
+Базовый файл по умолчанию задаёт образ <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker
 Hub); для проверяемого продакшен-развёртывания задайте `OLIVARES_IMAGE` в
 `deploy/compose/.env` на ссылку, закреплённую по digest (см.
 [§8](#8-закрепление-по-digest-для-продакшена)). Данные сохраняются в томе
@@ -373,7 +373,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. Закрепление по digest для продакшена
 
-Изменяемые теги (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) — для оценки. В продакшене закрепляйте
+Изменяемые теги (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) — для оценки. В продакшене закрепляйте
 **digest**, который вы проверили — digest неизменяем и есть ровно то, что вы
 утвердили:
 

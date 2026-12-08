@@ -72,7 +72,9 @@ export function SessionChanges({
   openRequest?: DiffRequest | null
 }) {
   const { t } = useTranslation('sessions')
-  const { activeTenant } = useAuth()
+  const { activeTenant, can } = useAuth()
+  const canReadFiles =
+    !run.workspace_ref || can('sessions:workspace-content:read')
   const boundary = useAuthBoundary()
   const client = useQueryClient()
   const folderDiffKey = agentOpsKeys.runWorktreeDiff(activeTenant, run.run_ref)
@@ -180,6 +182,7 @@ export function SessionChanges({
   const workingOffered = scopes.some((s) => s.value === 'working')
   const [handledRequest, setHandledRequest] = useState<DiffRequest | null>(null)
   if (
+    canReadFiles &&
     openRequest &&
     openRequest.run === run.run_ref &&
     handledRequest !== openRequest
@@ -234,7 +237,7 @@ export function SessionChanges({
             return emptyFile
           throw error
         }),
-    enabled: open !== null,
+    enabled: canReadFiles && open !== null,
     refetchInterval: working ? WORKING_REFRESH_MS : false,
   })
   // Compare the selected snapshot range; older sessions without checkpoints use HEAD.
@@ -269,6 +272,7 @@ export function SessionChanges({
           throw error
         }),
     enabled:
+      canReadFiles &&
       open !== null &&
       (baseline !== undefined ||
         (!notRepository && (!run.workspace_path || git.isSuccess))) &&
@@ -562,7 +566,7 @@ export function SessionChanges({
               files={files}
               hidden={open !== null}
               testId="changes-list"
-              onOpen={openFile}
+              onOpen={canReadFiles ? openFile : undefined}
               trailing={(f) => (
                 <>
                   <ReviewedMark
@@ -585,7 +589,8 @@ export function SessionChanges({
               }
             />
           )}
-          {data?.folder &&
+          {canReadFiles &&
+          data?.folder &&
           !changes.isPending &&
           !checkpoints.isPending &&
           !changes.isError &&

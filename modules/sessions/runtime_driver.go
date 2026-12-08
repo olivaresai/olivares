@@ -98,6 +98,9 @@ type DriverLaunch struct {
 	// OwnNetwork is set when the session runs in its own network namespace behind
 	// the egress proxy (a NetworkPolicy), where a fixed loopback port is free.
 	OwnNetwork bool
+	// ToolVersion is the program's --version line, read for a tool whose releases take
+	// different command lines (launchRelease); "" when not read.
+	ToolVersion string
 }
 
 // cliRuntimeRequest is the same launch context in the vocabulary of the ONE

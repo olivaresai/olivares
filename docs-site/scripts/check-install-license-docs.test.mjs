@@ -79,3 +79,20 @@ test('fails on alternate run-as, alternate reload, rehearsal link, Compose witho
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE + '\nRun `docker compose restart olivares`.\n' })).some((e) => e.includes('-f deploy/compose/docker-compose.yml')))
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE.replace('COPY olivares', 'COPY --chmod=0755 olivares') })).some((e) => e.includes('COPY --chmod')))
 })
+
+test('fails when a WSL 2 shell runs through "wsl.exe -- sh -c" or fetches with curl inside WSL 2', () => {
+  const dash = CLEAN_PAGE + "\n```powershell\nwsl.exe -d Olivares -u root -- sh -c 'curl --version; rc=$?; exit $rc'\n```\n"
+  const errs = checkInstallLicenseDocs(allLocales({ en: dash, de: dash, es: dash, fr: dash, ja: dash, ru: dash, zh: dash }))
+  assert.ok(errs.some((e) => e.startsWith('en:') && e.includes('--exec sh -c')), `got: ${errs}`)
+  const inner = CLEAN_PAGE + "\n```powershell\nwsl.exe -d Olivares -u root --exec sh -c 'curl -fsSL -o /tmp/k https://packages.olivares.ai/olivares-packages.asc'\n```\n"
+  const errs2 = checkInstallLicenseDocs(allLocales({ en: inner, de: inner, es: inner, fr: inner, ja: inner, ru: inner, zh: inner }))
+  assert.ok(errs2.some((e) => e.startsWith('en:') && e.includes('no curl or wget')), `got: ${errs2}`)
+  const good = CLEAN_PAGE + "\n```powershell\ncurl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d x >$t; rc=$?; rm -f $t; exit $rc'\n```\n"
+  assert.deepEqual(checkInstallLicenseDocs(allLocales({ en: good, de: good, es: good, fr: good, ja: good, ru: good, zh: good })), [])
+})
+
+test('fails when a translation alters a PowerShell command block', () => {
+  const ps = CLEAN_PAGE + "\n```powershell\nwsl.exe -d Olivares -u root --exec rm -f /etc/apt/auth.conf.d/olivares-entitled.conf\n```\n"
+  const errs = checkInstallLicenseDocs(allLocales({ en: ps, de: ps, es: ps, fr: ps, ja: ps, ru: ps, zh: ps.replace('rm -f', 'rm -rf') }))
+  assert.ok(errs.some((e) => e.startsWith('zh: block #4') && e.includes('differs from en')), `got: ${errs}`)
+})

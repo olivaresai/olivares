@@ -119,9 +119,9 @@ func TestOnlyAFoldersRegistrarSetsItsRemote(t *testing.T) {
 		t.Fatalf("setting the remote again = %d %s, sealed %d, want one", r.code, r.raw, vault.count())
 	}
 
-	// A person's own folder: its person sets the remote; the administrator cannot set it
-	// on their behalf, and reads and removes it.
-	// The developer's own folder: the one their own listing marks personal.
+	// A person's own «My files»: while they work in the organization, only they read,
+	// set, or remove its remote; an administrator gets 404. Once they leave, an
+	// administrator can read and remove the leaver's remote.
 	var personal string
 	list := h.do(http.MethodGet, "/v1/m/sessions/workspaces?pagination=cursor", dev, tenantHdr(tenant))
 	for _, item := range list.body["items"].([]any) {
@@ -134,22 +134,95 @@ func TestOnlyAFoldersRegistrarSetsItsRemote(t *testing.T) {
 	}
 	mine := map[string]any{"remote": "https://github.com/ivan/notes", "kind": "github", "credential": "github_pat_IVAN_CANARY"}
 	if r := h.doJSON(http.MethodPut, remote(personal), admin, mine, tenantHdr(tenant)); r.code != http.StatusNotFound {
-		t.Fatalf("the administrator setting a person's own folder's remote = %d %s, want 404", r.code, r.raw)
+		t.Fatalf("the administrator setting an active person's «My files» remote = %d %s, want 404", r.code, r.raw)
 	}
 	if r := h.doJSON(http.MethodPut, remote(personal), dev, mine, tenantHdr(tenant)); r.code != http.StatusOK || r.body["base"] != "main" || r.body["can_set"] != true {
 		t.Fatalf("the person setting their own folder's remote = %d %s", r.code, r.raw)
 	}
-	if r := h.do(http.MethodGet, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != "https://github.com/ivan/notes.git" || r.body["can_set"] != false {
-		t.Fatalf("the administrator reading a person's own folder's remote = %d %s", r.code, r.raw)
+	if r := h.do(http.MethodGet, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Fatalf("the administrator reading an active person's «My files» remote = %d %s, want 404", r.code, r.raw)
 	}
-	if r := h.do(http.MethodDelete, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != nil {
-		t.Fatalf("the administrator removing a person's own folder's remote = %d %s", r.code, r.raw)
+	if r := h.do(http.MethodDelete, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusNotFound {
+		t.Fatalf("the administrator removing an active person's «My files» remote = %d %s, want 404", r.code, r.raw)
+	}
+	if vault.count() != 2 {
+		t.Fatalf("refused admin remote removal left %d sealed credentials, want 2", vault.count())
+	}
+	// The owner reads and removes their own remote.
+	if r := h.do(http.MethodGet, remote(personal), dev, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != "https://github.com/ivan/notes.git" || r.body["can_set"] != true {
+		t.Fatalf("the person reading their own folder's remote = %d %s", r.code, r.raw)
+	}
+	if r := h.do(http.MethodDelete, remote(personal), dev, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != nil {
+		t.Fatalf("the person removing their own folder's remote = %d %s", r.code, r.raw)
 	}
 	if !strings.HasPrefix(hooks.last(), "removed ") || vault.count() != 1 {
 		t.Fatalf("removal told %q and left %d sealed credentials, want the shared folder's only", hooks.last(), vault.count())
 	}
-	if r := h.do(http.MethodDelete, remote(shared), dev, tenantHdr(tenant)); r.code != http.StatusForbidden && r.code != http.StatusNotFound {
+	// Once the person leaves the organization, an administrator can read and remove their remote.
+	if r := h.doJSON(http.MethodPut, remote(personal), dev, mine, tenantHdr(tenant)); r.code != http.StatusOK {
+		t.Fatalf("the person re-setting their remote = %d %s", r.code, r.raw)
+	}
+	devWho := h.do(http.MethodGet, "/v1/auth/whoami", dev, tenantHdr(tenant))
+	devID, _ := devWho.body["user_id"].(string)
+	if devID == "" {
+		t.Fatalf("dev whoami = %d %s", devWho.code, devWho.raw)
+	}
+	if r := h.do(http.MethodDelete, "/v1/members/"+devID, admin, tenantHdr(tenant)); r.code != http.StatusOK && r.code != http.StatusNoContent {
+		t.Fatalf("remove dev from org = %d %s", r.code, r.raw)
+	}
+	if r := h.do(http.MethodGet, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != "https://github.com/ivan/notes.git" || r.body["can_set"] != false {
+		t.Fatalf("the administrator reading a leaver's «My files» remote = %d %s", r.code, r.raw)
+	}
+	if r := h.do(http.MethodDelete, remote(personal), admin, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != nil {
+		t.Fatalf("the administrator removing a leaver's «My files» remote = %d %s", r.code, r.raw)
+	}
+	if vault.count() != 1 {
+		t.Fatalf("leaver remote removal left %d sealed credentials, want the shared folder's only", vault.count())
+	}
+	if r := h.do(http.MethodDelete, remote(shared), dev, tenantHdr(tenant)); r.code != http.StatusForbidden && r.code != http.StatusNotFound && r.code != http.StatusUnauthorized {
 		t.Fatalf("a developer removing the shared folder's remote = %d %s", r.code, r.raw)
+	}
+	// An onboarded human user (whose login carries a tenant custody SessionScope) can still
+	// set, read, and remove the remote on their own «My files», while an agent identity cannot.
+	ob := h.doJSON(http.MethodPost, "/v1/onboard", admin, map[string]any{
+		"email": "onboarded-remote@brezo.test", "display_name": "Onboarded Dev",
+		"role": auth.RoleEditor, "mode": "password", "password": "TempOnboardPass123!",
+	}, tenantHdr(tenant))
+	if ob.code != http.StatusOK && ob.code != http.StatusCreated {
+		t.Fatalf("onboard dev = %d %s", ob.code, ob.raw)
+	}
+	fl := h.doJSON(http.MethodPost, "/v1/auth/login", "", map[string]any{"email": "onboarded-remote@brezo.test", "password": "TempOnboardPass123!"}, nil)
+	if fl.code != http.StatusOK {
+		t.Fatalf("first login onboarded dev = %d %s", fl.code, fl.raw)
+	}
+	if chg := h.doJSON(http.MethodPost, "/v1/account/password", fl.body["token"].(string), map[string]any{
+		"current_password": "TempOnboardPass123!", "new_password": "OwnOnboardPass456!",
+	}, nil); chg.code != http.StatusOK && chg.code != http.StatusNoContent {
+		t.Fatalf("password change onboarded dev = %d %s", chg.code, chg.raw)
+	}
+	obLogin := h.doJSON(http.MethodPost, "/v1/auth/login", "", map[string]any{"email": "onboarded-remote@brezo.test", "password": "OwnOnboardPass456!"}, nil)
+	if obLogin.code != http.StatusOK {
+		t.Fatalf("relogin onboarded dev = %d %s", obLogin.code, obLogin.raw)
+	}
+	obTok := obLogin.body["token"].(string)
+	var obPersonal string
+	for _, item := range h.do(http.MethodGet, "/v1/m/sessions/workspaces?pagination=cursor", obTok, tenantHdr(tenant)).body["items"].([]any) {
+		if folder := item.(map[string]any); folder["name"] == "My files" {
+			obPersonal = folder["workspace_ref"].(string)
+		}
+	}
+	if obPersonal == "" {
+		t.Fatal("onboarded developer has no personal folder")
+	}
+	if r := h.doJSON(http.MethodPut, remote(obPersonal), obTok, mine, tenantHdr(tenant)); r.code != http.StatusOK || r.body["can_set"] != true {
+		t.Fatalf("onboarded developer setting own remote = %d %s, want 200", r.code, r.raw)
+	}
+	if r := h.do(http.MethodDelete, remote(obPersonal), obTok, tenantHdr(tenant)); r.code != http.StatusOK || r.body["remote"] != nil {
+		t.Fatalf("onboarded developer removing own remote = %d %s, want 200", r.code, r.raw)
+	}
+	agentTok := k2AgentToken(t, h, tenant, "remote-agent", "", auth.RoleOwner)
+	if r := h.doJSON(http.MethodPut, remote(shared), agentTok, body, tenantHdr(tenant)); r.code != http.StatusForbidden {
+		t.Fatalf("agent setting shared remote = %d %s, want 403", r.code, r.raw)
 	}
 }
 

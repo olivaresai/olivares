@@ -24,6 +24,7 @@ permissions:
 
 jobs:
   e2e-claude-real:
+    # secret without an environment: ANTHROPIC_API_KEY — the test spends it on model calls; it signs and publishes nothing
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true. The public
     # repository changes only at a release, so a schedule there re-tests unchanged code
     # (manual `gh workflow run <file>` always works).

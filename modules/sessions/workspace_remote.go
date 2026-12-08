@@ -186,16 +186,22 @@ func (r FolderRemote) dto(canSet bool) folderRemoteDTO {
 // person, else an administrator of folders. nil when the caller is it; otherwise the
 // refusal, 404 where the folder is another person's and so not the caller's to know.
 func (m *Module) folderRegistrar(ctx context.Context, mc api.ModuleContext, owner string) error {
-	if mc.Principal.AgentIdentity != "" || !mc.Principal.SessionScope().IsZero() {
+	if isSessionOrAgentPrincipal(mc.Principal) {
 		return forbiddenErr("a person sets a folder's remote, not a session or an agent")
 	}
 	if strings.HasPrefix(owner, personalOwnerPrefix) {
 		if personalFolderOwner(mc.Principal) != owner {
-			return &runErr{http.StatusNotFound, "not found"}
+			return errWorkspaceNotFound
 		}
 		return nil
 	}
 	return m.authorizeWorkspaceRight(ctx, mc, permWsAdmin, auth.TrusteeModify, mc.Resource)
+}
+
+// isSessionOrAgentPrincipal reports a non-human agent identity or a coding-agent work
+// session credential (distinct from a human user's tenant-scoped login session).
+func isSessionOrAgentPrincipal(p auth.Principal) bool {
+	return p.AgentIdentity != "" || p.SessionIdentity != "" || p.IsWorkSessionCredential()
 }
 
 // folderOwner reads the person a folder belongs to ("" for none) and its department.
@@ -212,18 +218,23 @@ func (m *Module) folderOwner(ctx context.Context, tenant model.TenantID, resourc
 }
 
 // handleGetWorkspaceRemote answers the folder's remote, never its credential, to whoever
-// may read the folder and to an administrator of folders; can_set says whether the
-// caller may set it.
+// may read the folder and to an administrator of folders (excluding another active person's
+// «My files»); can_set says whether the caller may set it.
 func (m *Module) handleGetWorkspaceRemote(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	// An administrator of folders reads any folder's remote, a person's own folder's
-	// included, whose content stays that person's; anyone else reads it with the folder.
-	if m.authorizeWorkspaceRight(r.Context(), mc, permWsAdmin, auth.TrusteeModify, mc.Resource) != nil &&
-		!m.workspaceAllowed(w, r, mc, permWsRead, auth.TrusteeRead) {
-		return
-	}
 	rec, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
 		writeRunErr(w, r, err)
+		return
+	}
+	if err := m.activePersonalHomeRefusal(r.Context(), mc, rec); err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	// An administrator of folders reads a shared folder's, an admin-registered owned
+	// folder's, or a leaver's remote (not an active person's «My files»); anyone else
+	// reads it with the folder.
+	if m.authorizeWorkspaceRight(r.Context(), mc, permWsAdmin, auth.TrusteeModify, mc.Resource) != nil &&
+		!m.workspaceAllowed(w, r, mc, permWsRead, auth.TrusteeRead) {
 		return
 	}
 	owner, department, err := m.folderOwner(r.Context(), mc.Tenant, model.ID(rec.String(model.ColID)))
@@ -252,7 +263,7 @@ func (m *Module) handleSetWorkspaceRemote(w http.ResponseWriter, r *http.Request
 }
 
 // handleDeleteWorkspaceRemote removes the folder's remote and destroys its credential:
-// its registrar, or an administrator of folders for any folder.
+// its registrar, or an administrator of folders except on another active person's «My files».
 func (m *Module) handleDeleteWorkspaceRemote(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	out, err := m.removeWorkspaceRemote(r.Context(), mc, chi.URLParam(r, "ref"))
 	if err != nil {
@@ -263,8 +274,8 @@ func (m *Module) handleDeleteWorkspaceRemote(w http.ResponseWriter, r *http.Requ
 }
 
 func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, ref string, in folderRemoteInput) (folderRemoteDTO, error) {
-	if m.Data == nil || m.rt.ProviderVault == nil {
-		return folderRemoteDTO{}, &runErr{http.StatusServiceUnavailable, "the server has no sealed store to keep the remote's credential; a folder's remote cannot be set"}
+	if m.Data == nil {
+		return folderRemoteDTO{}, &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
 	}
 	rec, err := m.loadWorkspaceRec(ctx, mc.Tenant, ref)
 	if err != nil {
@@ -277,6 +288,9 @@ func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, r
 	}
 	if err := m.folderRegistrar(ctx, mc, owner); err != nil {
 		return folderRemoteDTO{}, err
+	}
+	if m.rt.ProviderVault == nil {
+		return folderRemoteDTO{}, &runErr{http.StatusServiceUnavailable, "the server has no sealed store to keep the remote's credential; a folder's remote cannot be set"}
 	}
 	remote, err := parseFolderRemote(in)
 	if err != nil {
@@ -403,13 +417,16 @@ func (m *Module) removeWorkspaceRemote(ctx context.Context, mc api.ModuleContext
 	if err != nil {
 		return folderRemoteDTO{}, err
 	}
+	if err := m.activePersonalHomeRefusal(ctx, mc, rec); err != nil {
+		return folderRemoteDTO{}, err
+	}
 	owner, department, err := m.folderOwner(ctx, mc.Tenant, model.ID(rec.String(model.ColID)))
 	if err != nil {
 		return folderRemoteDTO{}, err
 	}
-	// The registrar, or an administrator of folders for any folder, a personal one included.
+	// The registrar, or an administrator of folders (not on another active person's «My files»).
 	if err := m.folderRegistrar(ctx, mc, owner); err != nil {
-		if aerr := m.authorizeWorkspaceRight(ctx, mc, permWsAdmin, auth.TrusteeModify, mc.Resource); aerr != nil || mc.Principal.AgentIdentity != "" || !mc.Principal.SessionScope().IsZero() {
+		if aerr := m.authorizeWorkspaceRight(ctx, mc, permWsAdmin, auth.TrusteeModify, mc.Resource); aerr != nil || isSessionOrAgentPrincipal(mc.Principal) {
 			return folderRemoteDTO{}, err
 		}
 	}

@@ -271,7 +271,11 @@ func (s *SelectionV2) validate() error {
 	if err := closedToken(s.PackagePolicyID, "package_policy_id", PackagePolicyCodexMixedV1, PackagePolicyOriginOnlyV1, PackagePolicyReleaseArchiveV1, PackagePolicyOriginTarballV1, PackagePolicyRegistryArchiveV1, PackagePolicyRegistryNPMV1); err != nil {
 		return err
 	}
-	if err := s.Source.validate(); err != nil {
+	// An ACP Registry archive is fetched from the URL the registry states, which may carry a
+	// query (Muse Code's download is ?channel=…&version=…&file=…): its bytes are bound by
+	// the exact SHA-256 the registry states, so the query selects nothing the digest has not.
+	packageQuery := s.PackagePolicyID == PackagePolicyRegistryArchiveV1 && s.FetchedObject.DigestState == DigestStateExact
+	if err := s.Source.validate(packageQuery); err != nil {
 		return err
 	}
 	if s.Driver == DriverOllama {
@@ -343,7 +347,9 @@ func (p PlatformV2) validate(driver string) error {
 	return nil
 }
 
-func (s SourcePolicyV2) validate() error {
+// validate checks the source policy. packageQuery lets source.package carry a query (never
+// a fragment): only for a package whose bytes an exact digest binds.
+func (s SourcePolicyV2) validate(packageQuery bool) error {
 	if err := closedToken(s.Kind, "source.kind", SourceOfficial, SourceMirror); err != nil {
 		return err
 	}
@@ -353,7 +359,7 @@ func (s SourcePolicyV2) validate() error {
 	if err := s.Checksums.validate("source.checksums"); err != nil {
 		return err
 	}
-	if err := s.Package.validate("source.package"); err != nil {
+	if err := s.Package.validateURL("source.package", packageQuery); err != nil {
 		return err
 	}
 	if s.Proofs == nil {
@@ -402,6 +408,11 @@ func (r RedirectPolicyV2) validate() error {
 }
 
 func (u URLRef) validate(name string) error {
+	return u.validateURL(name, false)
+}
+
+// validateURL checks the reference; query lets a present URL carry a query string.
+func (u URLRef) validateURL(name string, query bool) error {
 	if err := closedToken(u.State, name+".state", URLStatePresent, URLStateAbsent); err != nil {
 		return err
 	}
@@ -411,7 +422,11 @@ func (u URLRef) validate(name string) error {
 			return refuse(KindInvalidRequest, "%s.url must be empty when state is absent", name)
 		}
 	case URLStatePresent:
-		if err := requireHTTPSURL(u.URL, name+".url"); err != nil {
+		check := requireHTTPSURL
+		if query {
+			check = requireHTTPSURLWithQuery
+		}
+		if err := check(u.URL, name+".url"); err != nil {
 			return err
 		}
 	}
@@ -956,6 +971,16 @@ func layoutPath(p, name string, allowEmpty bool) error {
 }
 
 func requireHTTPSURL(raw, name string) error {
+	return checkHTTPSURL(raw, name, false)
+}
+
+// requireHTTPSURLWithQuery is requireHTTPSURL for a URL that may carry a query, still never
+// a fragment, credentials or a non-canonical form.
+func requireHTTPSURLWithQuery(raw, name string) error {
+	return checkHTTPSURL(raw, name, true)
+}
+
+func checkHTTPSURL(raw, name string, query bool) error {
 	if err := boundedToken(raw, name, maxV2URLBytes, false); err != nil {
 		return err
 	}
@@ -963,7 +988,7 @@ func requireHTTPSURL(raw, name string) error {
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.Opaque != "" {
 		return refuse(KindInvalidRequest, "%s %q is not an absolute https URL", name, raw)
 	}
-	if u.RawQuery != "" || u.Fragment != "" {
+	if (!query && u.RawQuery != "") || u.Fragment != "" {
 		return refuse(KindInvalidRequest, "%s %q must not carry a query or fragment", name, raw)
 	}
 	if u.Host != strings.ToLower(u.Host) {

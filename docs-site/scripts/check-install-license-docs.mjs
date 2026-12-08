@@ -8,13 +8,16 @@
 //    (catches regressions like referencing ./customer.license when the steps only create olivares-license.key).
 // 3. One reload form (no systemctl reload), one run-as form (no sudo -u olivares), explicit Compose -f,
 //    BuildKit-free Dockerfile (no COPY --chmod), and no vendor sandbox rehearsal link.
+// 4. A Windows PowerShell command runs a shell in WSL 2 only through `wsl.exe ... --exec sh -c '...'`: with `--` instead,
+//    the distribution's login shell expands `$t` and `$rc` before `sh -c` runs and a failure exits 0, and the WSL 2
+//    Linux environment of an earlier setup has no curl or wget (fetch with Windows' own curl.exe and pipe the bytes in).
 
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
 
 export const LOCALES = ['en', 'de', 'es', 'fr', 'ja', 'ru', 'zh']
-const COMMAND_LANGS = new Set(['sh', 'bash', 'shell', 'dockerfile'])
+const COMMAND_LANGS = new Set(['sh', 'bash', 'shell', 'dockerfile', 'powershell'])
 
 export function localePagePath(locale) {
   return locale === 'en'
@@ -204,6 +207,12 @@ export function checkInstallLicenseDocs(pagesByLocale) {
     }
     if (/COPY\s+--chmod/.test(md)) {
       errors.push(`${locale}: uses BuildKit-only COPY --chmod`)
+    }
+    for (const m of md.matchAll(/wsl\.exe\b[^\n`]*?\s--\s+sh\s+-c\b/g)) {
+      errors.push(`${locale}: runs a shell through "wsl.exe ... -- sh -c", which expands its variables in the outer shell and exits 0 on failure; use "wsl.exe ... --exec sh -c": ${m[0]}`)
+    }
+    for (const m of md.matchAll(/wsl\.exe\b[^\n`]*?--exec\s+sh\s+-c\s+'[^'\n]*\b(?:curl|wget)\b/g)) {
+      errors.push(`${locale}: fetches inside the WSL 2 Linux environment, which has no curl or wget; fetch with Windows' curl.exe and pipe it in: ${m[0]}`)
     }
     for (const m of md.matchAll(/docker compose[^\n`"]*/g)) {
       if (!m[0].includes('-f deploy/compose/docker-compose.yml')) {

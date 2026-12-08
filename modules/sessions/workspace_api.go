@@ -49,6 +49,14 @@ func workspacePermissions() []auth.Permission {
 	return []auth.Permission{permWsRead, permWsContent, permWsWrite, permWsAdmin, permTerminal}
 }
 
+// errWorkspaceNotFound is the single 404 answer across the folder route family,
+// matching core/api's response for store.ErrNotFound byte for byte so a concealed
+// folder cannot be distinguished from a nonexistent ref.
+var errWorkspaceNotFound = &codedRunErr{
+	runErr: &runErr{status: http.StatusNotFound, msg: store.ErrNotFound.Error()},
+	code:   "not_found",
+}
+
 // workspaceRoutes mounts the workspace registry + governed file endpoints under
 // /v1/m/sessions/. The relative file path travels as ?path=<rel> (never a URL
 // segment) so the jail is unambiguous and a slash cannot break routing.
@@ -56,8 +64,11 @@ func (m *Module) workspaceRoutes(reg api.RouteRegistrar) {
 	folder := api.EntityRef{Kind: workspaceKind, IDParam: "ref", LookupColumn: colWsRef, ResourceKind: "resource"}
 	concealedFolder := folder
 	concealedFolder.ConcealDeniedAsNotFound = true
-	reg.HandleEntity("PUT", "/workspaces/{ref}/setup-command", permWsAdmin, concealedFolder, m.handleSetWorkspaceSetup)
-	reg.HandleEntity("POST", "/workspaces/{ref}/setup-command/approve", permWsAdmin, concealedFolder, m.handleApproveWorkspaceSetup)
+	// Setup commands and project configuration: a person's own folder is managed by its
+	// owner under the folder's read/write tier, while a shared folder requires folder
+	// administration (workspaceSetupOrConfigAllowed).
+	reg.HandleEntity("PUT", "/workspaces/{ref}/setup-command", permWsWrite, concealedFolder, m.handleSetWorkspaceSetup)
+	reg.HandleEntity("POST", "/workspaces/{ref}/setup-command/approve", permWsWrite, concealedFolder, m.handleApproveWorkspaceSetup)
 	reg.HandleEntity("POST", "/workspaces/{ref}/wiki", permWsAdmin, concealedFolder, m.handleInitWikiRoute)
 	// A folder's remote: read by whoever reads the folder; set by its registrar (the
 	// person of a personal folder, else an administrator of folders), which the handler
@@ -89,8 +100,8 @@ func (m *Module) workspaceRoutes(reg api.RouteRegistrar) {
 	reg.HandleEntity("POST", "/workspaces/{ref}/files/dir", permWsWrite, folder, m.workspaceRight(permWsWrite, auth.TrusteeCreate, m.handleMkdir))
 	reg.HandleEntity("POST", "/workspaces/{ref}/files/move", permWsWrite, folder, m.workspaceRight(permWsWrite, auth.TrusteeErase, m.handleMoveFile))
 	reg.HandleEntity("DELETE", "/workspaces/{ref}/files", permWsWrite, folder, m.workspaceRight(permWsWrite, auth.TrusteeErase, m.handleDeleteFile))
-	reg.HandleEntity("GET", "/workspaces/{ref}/project-config", permWsAdmin, concealedFolder, m.handleGetProjectConfig)
-	reg.HandleEntity("POST", "/workspaces/{ref}/project-config/approve", permWsAdmin, concealedFolder, m.handleApproveProjectConfig)
+	reg.HandleEntity("GET", "/workspaces/{ref}/project-config", permWsRead, concealedFolder, m.handleGetProjectConfig)
+	reg.HandleEntity("POST", "/workspaces/{ref}/project-config/approve", permWsWrite, concealedFolder, m.handleApproveProjectConfig)
 	m.terminalRoutes(reg, folder)
 	m.sftpRoutes(reg, folder)
 }
@@ -108,19 +119,95 @@ func (m *Module) workspaceRight(permission auth.Permission, right auth.TrusteeRi
 // workspaceAllowed is the HTTP door shared by named administration handlers and
 // file-route wrappers. Named handlers retain their published operation prose.
 func (m *Module) workspaceAllowed(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, permission auth.Permission, right auth.TrusteeRight) bool {
-	if _, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, chi.URLParam(r, "ref")); err != nil {
+	rec, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	if err != nil {
 		writeRunErr(w, r, err)
 		return false
+	}
+	if right == auth.TrusteeModify {
+		if err := m.activePersonalHomeRefusal(r.Context(), mc, rec); err != nil {
+			writeRunErr(w, r, err)
+			return false
+		}
 	}
 	if err := m.authorizeWorkspaceRight(r.Context(), mc, permission, right, mc.Resource); err != nil {
 		var denied *runErr
 		if errors.As(err, &denied) && denied.status == http.StatusForbidden && (permission == permWsAdmin || m.folderConcealed(r.Context(), mc, right, err)) {
-			err = &runErr{http.StatusNotFound, "not found"}
+			err = errWorkspaceNotFound
 		}
 		writeRunErr(w, r, err)
 		return false
 	}
 	return true
+}
+
+// workspaceSetupOrConfigAllowed gates setup-command and project-config routes: on any
+// folder owned by a person (user:<id>), only its owner is admitted (under the folder's
+// read or write tier, so non-admin owners can inspect, set, approve and clear their own
+// folder); on a folder nobody owns, folder administration (permWsAdmin) is required.
+// Every denial conceals the folder as errWorkspaceNotFound.
+func (m *Module) workspaceSetupOrConfigAllowed(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, readOnly bool) (string, bool) {
+	rec, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
+	if err != nil {
+		writeRunErr(w, r, err)
+		return "", false
+	}
+	owner, _, err := m.folderOwner(r.Context(), mc.Tenant, model.ID(rec.String(model.ColID)))
+	if err != nil {
+		writeRunErr(w, r, errors.Join(&runErr{http.StatusServiceUnavailable, "folder resource is unavailable"}, err))
+		return "", false
+	}
+	perm, right := permWsWrite, auth.TrusteeWrite
+	if readOnly {
+		perm, right = permWsRead, auth.TrusteeRead
+	}
+	if strings.HasPrefix(owner, personalOwnerPrefix) {
+		if personalFolderOwner(mc.Principal) != owner {
+			writeRunErr(w, r, errWorkspaceNotFound)
+			return "", false
+		}
+	} else {
+		perm = permWsAdmin
+	}
+	if err := m.authorizeWorkspaceRight(r.Context(), mc, perm, right, mc.Resource); err != nil {
+		var denied *runErr
+		if errors.As(err, &denied) && denied.status == http.StatusForbidden {
+			err = errWorkspaceNotFound
+		}
+		writeRunErr(w, r, err)
+		return "", false
+	}
+	return owner, true
+}
+
+// activePersonalHomeRefusal conceals another active person's «My files» from folder
+// administration, matching visibleWorkspaces: a person's own home does not exist for
+// anyone else while they work in the organization; an administrator finds and
+// administers only a leaver's home.
+func (m *Module) activePersonalHomeRefusal(ctx context.Context, mc api.ModuleContext, rec model.Record) error {
+	if rec.String(colWsPersonalRoot) == "" || m.Data == nil {
+		return nil
+	}
+	owner, _, err := m.folderOwner(ctx, mc.Tenant, model.ID(rec.String(model.ColID)))
+	if err != nil {
+		return errors.Join(&runErr{http.StatusServiceUnavailable, "folder resource is unavailable"}, err)
+	}
+	if !strings.HasPrefix(owner, personalOwnerPrefix) || owner == personalFolderOwner(mc.Principal) {
+		return nil
+	}
+	ownerID := model.ID(strings.TrimPrefix(owner, personalOwnerPrefix))
+	if ownerID.IsZero() || m.peopleWhoLeft == nil {
+		return errWorkspaceNotFound
+	}
+	left, err := m.peopleWhoLeft(ctx, mc.Tenant, []model.ID{ownerID})
+	if err != nil {
+		m.warnf("sessions: could not read who left the organization; another person's «My files» stays concealed", "err", redactErr(err))
+		return errWorkspaceNotFound
+	}
+	if !left[ownerID] {
+		return errWorkspaceNotFound
+	}
+	return nil
 }
 
 // folderConcealed reports whether a refusal err of right is one of a folder the caller

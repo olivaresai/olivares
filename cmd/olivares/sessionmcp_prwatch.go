@@ -24,6 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/gitpublish"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // OwnSessionPRWatchMinEdition is the minimum edition required for a session to link,
@@ -604,7 +605,8 @@ func (e *engine) wakeSessionWithPREvents(ctx context.Context, tenant model.Tenan
 }
 
 // deliverOrWakeSessionRun sends text directly into an idle live session run, or queues it
-// and resumes a stopped session run when launcher carries live launch authority.
+// and resumes a stopped session run when launcher carries live launch authority, on the terms
+// the run ran under: a resume that would run it wider is refused and the text stays queued.
 func (e *engine) deliverOrWakeSessionRun(ctx context.Context, tenant model.TenantID, launcher auth.Principal, sessionRun, text, commandID string) error {
 	if e != nil && e.sessionDeliveryOverride != nil {
 		return e.sessionDeliveryOverride(ctx, launcher, sessionRun, text, commandID)
@@ -663,7 +665,9 @@ func (e *engine) deliverOrWakeSessionRun(ctx context.Context, tenant model.Tenan
 			State string `json:"state"`
 		}
 		if json.Unmarshal(getResp.body.Bytes(), &dto) == nil && (dto.State == "stopped" || dto.State == "failed") {
-			resReq, rerr := http.NewRequestWithContext(ctx, http.MethodPost, "/v1/m/sessions/runs/"+escapedRun+"/resume", strings.NewReader(`{}`))
+			// The session asked for this wake: it resumes on the terms it ran under, never wider
+			// (sessions.WithOwnResume).
+			resReq, rerr := http.NewRequestWithContext(sessions.WithOwnResume(ctx), http.MethodPost, "/v1/m/sessions/runs/"+escapedRun+"/resume", strings.NewReader(`{}`))
 			if rerr == nil {
 				resReq.Header.Set("Content-Type", "application/json")
 				resResp := &sessionAPIResponse{header: make(http.Header)}

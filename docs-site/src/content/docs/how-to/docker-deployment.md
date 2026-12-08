@@ -26,8 +26,8 @@ a one-time setup token and TLS on by default. The host port is published on ever
 interface, because this is a server: restrict it deliberately, as shown below.
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Olivares AI `1.0.0` container images and checksum/signature attestations are published on Docker Hub and GHCR. Verify each pulled digest before running it in production.
+:::note[Olivares AI 1.0.1]
+Olivares AI `1.0.1` container images and checksum/signature attestations are published on Docker Hub and GHCR. Verify each pulled digest before running it in production.
 :::
 <!-- /release -->
 
@@ -42,7 +42,7 @@ The official container pull is **Docker Hub**:
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -51,7 +51,7 @@ and used as the build registry and the fallback. Docker Hub rate-limits **anonym
 pulls; ghcr.io does not rate-limit anonymous pulls of public images, so `docker login`
 or the ghcr.io coordinate is the way out if a CI node or a large fleet hits the ceiling.
 Tags carry **no leading `v`**: <!-- release -->
-`:1.0.0`<!-- /release --> pins a release, `:latest` floats, and <!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> are
+`:1.0.1`<!-- /release --> pins a release, `:latest` floats, and <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> are
 the hardened variants. The base and `:latest` tags are multi-arch
 (`linux/amd64`, `linux/arm64`); `fips`/`stig` are `amd64`-only.
 
@@ -63,7 +63,7 @@ Docker Hub by `cosign copy`, so the digest is the same:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -91,10 +91,10 @@ host itself. Run it non-root, read-only, with all capabilities dropped:
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -187,7 +187,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 The `printf` line records the address people open from other machines in `deploy/compose/.env`, once: this host's full name from `hostname -f`, the one the packages print. Inside the container the server sees only the container's own name, so its certificate, the address it prints and its passkeys follow `OLIVARES_PUBLIC_URL`. If people reach the server by another name, edit that line in `deploy/compose/.env` before `up`.
 
-The base file defaults the image to <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release -->; for a
+The base file defaults the image to <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release -->; for a
 verifiable production deploy set `OLIVARES_IMAGE` in `deploy/compose/.env` to a
 digest-pinned reference (see [§8](#8-pin-by-digest-for-production)). Data persists in
 the `olivares-data` volume.
@@ -375,7 +375,7 @@ image before recreating.
 
 ## 8. Pin by digest for production
 
-Mutable tags (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) are for evaluation. In production, pin the
+Mutable tags (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) are for evaluation. In production, pin the
 **digest** you verified: a digest is immutable and is exactly what you signed off on:
 
 ```bash

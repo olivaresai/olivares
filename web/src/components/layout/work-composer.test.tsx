@@ -2712,7 +2712,9 @@ describe('typed approval feedback', () => {
     expect(
       screen.queryByRole('button', { name: 'Decline and send this' }),
     ).not.toBeInTheDocument()
-    expect(screen.getByTestId('composer-send')).toBeDisabled()
+    // The turn waits on someone else's decision: its one control is Stop, never a decline.
+    expect(screen.queryByTestId('composer-send')).toBeNull()
+    expect(screen.getByTestId('composer-stop')).toBeEnabled()
     expect(screen.getByTestId('launcher-input')).toBeEnabled()
   })
 
@@ -3232,7 +3234,7 @@ describe('WorkComposer: complete to the spec', () => {
     expect(within(pill).getByText('· Medium').className).not.toMatch(/hidden/)
   })
 
-  it('orders the row: attach, commands and skills, model, access, Plan, then context, the voice, Stop and Send', async () => {
+  it('orders the row: attach, commands and skills, model, access, Plan, then context, the voice, and Send or Stop in one place', async () => {
     dictation.drawn = true
     const user = userEvent.setup()
     renderIntel(<WorkComposer attached={{ run: RUNNING, group: 'active' }} />)
@@ -3245,7 +3247,6 @@ describe('WorkComposer: complete to the spec', () => {
       screen.getByTestId('composer-plan'),
       screen.getByRole('button', { name: 'Context' }),
       screen.getByTestId('composer-dictate'),
-      screen.getByRole('button', { name: 'Interrupt turn' }),
       screen.getByTestId('composer-send'),
     ]
     row.reduce((before, after) => {
@@ -3263,6 +3264,13 @@ describe('WorkComposer: complete to the spec', () => {
       .filter((el) => !el.closest('details'))
       .map(named)
     expect(controls).toEqual(row.map(named))
+    // The turn runs: with the field empty the same button is Stop, so nothing beside it moves.
+    const send = screen.getByTestId('composer-send')
+    await user.clear(field())
+    const stop = screen.getByRole('button', { name: 'Interrupt turn' })
+    expect(stop).toBe(send)
+    expect(stop).toHaveAttribute('data-testid', 'composer-stop')
+    expect(screen.queryByTestId('composer-send')).toBeNull()
   })
 
   // Typing one character put an archive icon beside Send, and the row broke into two.

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -748,12 +747,7 @@ func (x *Executor) Fetch(ctx context.Context, repo, source, commit string) error
 	if !ok || strings.ContainsAny(layout.CommonDir, "\r\n") {
 		return ErrSource
 	}
-	common, err := os.OpenRoot(layout.CommonDir)
-	if err != nil {
-		return ErrSource
-	}
-	defer common.Close()
-	return x.fetchHeld(ctx, repo, common, commit)
+	return x.fetchCommonPath(ctx, repo, layout.CommonDir, commit)
 }
 
 // FetchHeld is Fetch for a session repository the caller holds: common is the repository's
@@ -795,6 +789,10 @@ func (x *Executor) fetchHeld(ctx context.Context, repo string, common *os.Root, 
 		return err
 	}
 	defer objects.Close()
+	return x.fetchFromObjects(ctx, repo, objects, commit)
+}
+
+func (x *Executor) fetchFromObjects(ctx context.Context, repo string, objects *os.File, commit string) error {
 	stage, err := os.MkdirTemp(filepath.Dir(repo), ".fetch-")
 	if err != nil {
 		return fmt.Errorf("gitpublish: stage the session objects: %w", err)
@@ -820,108 +818,6 @@ func (x *Executor) fetchHeld(ctx context.Context, repo string, common *os.Root, 
 		return ErrContent
 	}
 	return x.CheckManagedConfig(ctx, repo)
-}
-
-// heldObjects returns the object directory of the held session repository common, open.
-// The object store must not redirect reads (the checks of checkObjectState, made through
-// the handle) and holds no link at any depth.
-func heldObjects(ctx context.Context, common *os.Root) (*os.File, error) {
-	for _, p := range []string{".", "config", "objects", "refs", "HEAD"} {
-		if st, err := common.Lstat(p); err != nil || st.Mode()&os.ModeSymlink != 0 {
-			return nil, ErrSource
-		}
-	}
-	for _, r := range redirections {
-		if err := checkHeldRedirection(common, r); err != nil {
-			return nil, err
-		}
-	}
-	// git follows links below objects/ with the engine's rights, and a
-	// confined session can link to files it cannot read itself: only plain
-	// directories and regular files are admitted.
-	err := fs.WalkDir(common.FS(), "objects", func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if !d.IsDir() && !d.Type().IsRegular() {
-			return ErrSource
-		}
-		return nil
-	})
-	if errors.Is(err, ErrSource) {
-		return nil, ErrSource
-	}
-	if err != nil {
-		return nil, fmt.Errorf("gitpublish: read the session objects: %w", err)
-	}
-	objects, err := common.Open("objects")
-	if err != nil {
-		return nil, fmt.Errorf("gitpublish: read the session objects: %w", err)
-	}
-	return objects, nil
-}
-
-// checkHeldRedirection refuses any redirection entry in a held session Git
-// directory except the inert guard files that session confinement places in
-// the repository's common directory before bind-mounting them read-only:
-//   - commondir: a plain regular file naming only "." (the directory itself,
-//     matching gitlayout.NamesItself);
-//   - config.worktree: an empty plain regular file (0 bytes).
-//
-// Symlinks, non-regular files, any other commondir target, any non-empty
-// config.worktree, and every other redirection entry remain refused with ErrSource.
-func checkHeldRedirection(common *os.Root, name string) error {
-	p := filepath.FromSlash(name)
-	st, err := common.Lstat(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return ErrSource
-	}
-	switch name {
-	case "commondir":
-		if !st.Mode().IsRegular() || st.Size() > 4 {
-			return ErrSource
-		}
-		f, err := common.Open(p)
-		if err != nil {
-			return ErrSource
-		}
-		defer f.Close()
-		fst, err := f.Stat()
-		if err != nil || !fst.Mode().IsRegular() || fst.Size() > 4 {
-			return ErrSource
-		}
-		raw, err := io.ReadAll(io.LimitReader(f, 5))
-		if err != nil || len(raw) > 4 || strings.TrimRight(string(raw), "\r\n") != "." {
-			return ErrSource
-		}
-		return nil
-	case "config.worktree":
-		if !st.Mode().IsRegular() || st.Size() != 0 {
-			return ErrSource
-		}
-		f, err := common.Open(p)
-		if err != nil {
-			return ErrSource
-		}
-		defer f.Close()
-		fst, err := f.Stat()
-		if err != nil || !fst.Mode().IsRegular() || fst.Size() != 0 {
-			return ErrSource
-		}
-		var buf [1]byte
-		if n, err := f.Read(buf[:]); n != 0 || !errors.Is(err, io.EOF) {
-			return ErrSource
-		}
-		return nil
-	default:
-		return ErrSource
-	}
 }
 
 // Push checks the managed config, the admitted destination and the content,

@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""CI owns behavior batteries; release owns artifact facts and required qualification."""
+"""CI owns behavior batteries; release owns artifact facts and its own blocking gates, and waits on no other workflow."""
 from pathlib import Path
 import re
 import shlex
@@ -11,6 +11,7 @@ import sys
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+PRODUCTION = "github.repository == 'olivaresai/olivares'"
 
 
 def steps(workflow):
@@ -65,23 +66,34 @@ def check(release, ci):
             script = args[0] if command[0] in ('bash', 'sh', 'python3') and args else command[0]
             if script.removeprefix('./').startswith('scripts/test-'):
                 errors.append('offline release battery belongs in CI: ' + script)
+    # The tag waits on no other workflow's evidence (maintainer decision, 2026-12-08): the public pull request's required checks
+    # passed on the tagged head, and this workflow's own gates decide. Those gates stay required and blocking.
+    for step in steps(release):
+        for command in commands(step.get('run', '')):
+            script = next((arg for arg in command[1:] if not arg.startswith('-')), '') \
+                if command[0] in ('bash', 'sh', 'python3') else command[0]
+            if script.removeprefix('./') in ('scripts/require-green-run.sh', 'scripts/race-evidence.py',
+                                             'scripts/check-first-hour-evidence.sh'):
+                errors.append('the release waits on another workflow\'s evidence: ' + ' '.join(command))
     build = release['jobs']['goreleaser']
-    hour = 'bash scripts/require-green-run.sh release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok'
-    matching = [s for s in build['steps'] if s.get('run', '').strip() == hour]
-    if (len(matching) != 1 or matching[0].get('continue-on-error', False)
-            or 'if' in matching[0] or build.get('continue-on-error', False)):
-        errors.append('missing or advisory release-first-hour evidence gate')
-
+    needs = build.get('needs', [])
+    for job in ('preflight', 'release-environment-policy', 'vulnerability-gate'):
+        if job not in needs:
+            errors.append(f'goreleaser does not need {job}')
+    if build.get('continue-on-error', False):
+        errors.append('goreleaser is advisory')
+    vulnerability = release['jobs'].get('vulnerability-gate', {})
+    gate = [s for s in vulnerability.get('steps', []) if s.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh']
+    if (len(gate) != 1 or gate[0].get('continue-on-error', False) or 'if' in gate[0]
+            or vulnerability.get('continue-on-error', False)):
+        errors.append('missing or advisory vulnerability gate (scripts/govulncheck-gate.sh)')
     policy = release['jobs'].get('release-environment-policy', {})
-    race = ['set -euo pipefail', 'revision=$(python3 -I scripts/race-evidence.py revision)',
-            'python3 -I scripts/race-evidence.py verify --repository "$GITHUB_REPOSITORY" '
-            '--candidate "$GITHUB_SHA" --ledger-revision "$revision"']
-    matching = [s for s in policy.get('steps', []) if s.get('run', '').strip().splitlines() == race]
-    if ('release-environment-policy' not in build.get('needs', []) or 'if' in policy
-            or policy.get('continue-on-error', False) or len(matching) != 1
-            or matching[0].get('if') != "github.event_name == 'push'"
-            or matching[0].get('continue-on-error', False)):
-        errors.append('missing or advisory per-group race evidence gate')
+    tag_policy = [s for s in policy.get('steps', []) if 'scripts/check-release-environment-tag-policy.sh' in s.get('run', '')]
+    # Each check runs in the production repository (its only condition) and its exit status stops the job.
+    if 'if' in policy or policy.get('continue-on-error', False) or not tag_policy or any(
+            s.get('if', PRODUCTION) != PRODUCTION or s.get('continue-on-error', False)
+            or s.get('run', '').strip() != 'bash scripts/check-release-environment-tag-policy.sh' for s in tag_policy):
+        errors.append('missing or advisory release environment tag policy')
     return errors
 
 
@@ -96,7 +108,7 @@ def main():
     for error in errors:
         print('release gate: FAIL: ' + error, file=sys.stderr)
     if not errors:
-        print('release gate: PASS — CI owns batteries; release requires qualification')
+        print('release gate: PASS — CI owns batteries; release gates block and wait on no other workflow')
     return int(bool(errors))
 
 

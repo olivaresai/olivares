@@ -42,6 +42,9 @@ const (
 	// cleanup selector: the engine removes only the staging directory it created.
 	stagingPrefix = ".staging."
 	stagingMarker = "staging.json"
+	// damagedPrefix marks a damaged release an install moved aside while it places a
+	// verified copy; the install removes it once the copy is placed, or puts it back.
+	damagedPrefix = ".damaged."
 	// LockFile is the per-root install lock. The file is never removed: flock is a
 	// property of the inode, and unlinking it would let a waiter and a newcomer
 	// both believe they hold the lock.

@@ -155,12 +155,22 @@ function PlaceLink({
  * the person brings it back. */
 const SIDEBAR_SESSION_GROUPS = new Set(['needsYou', 'working'])
 
-function sidebarSessions(groups: SessionRailData['groups']): RailRow[] {
-  return groups
+/** The session open on the work surface keeps its row while its turn ends and the next one
+ * starts: otherwise the row left the list at every answer and every place under it jumped. */
+function sidebarSessions(
+  groups: SessionRailData['groups'],
+  isOpen: (row: RailRow) => boolean,
+): RailRow[] {
+  const live = groups
     .filter((g) => SIDEBAR_SESSION_GROUPS.has(g.id))
     .flatMap((g) => g.rows)
     .filter((row) => row.kind === 'session')
-    .slice(0, 5)
+  const open = live.slice(0, 5).some(isOpen)
+    ? undefined
+    : groups
+        .flatMap((g) => g.rows)
+        .find((row) => row.kind === 'session' && isOpen(row))
+  return open ? [...live.slice(0, 4), open] : live.slice(0, 5)
 }
 
 /** How long a row has run, in the rail's own words: minutes, then hours, then days. */
@@ -254,7 +264,6 @@ function SidebarBody({
   const paletteKeys = useCommandKeys('palette.open')
   const rail = useSessionRail()
   const counts = usePlaceCounts(rail.sessionCounts)
-  const sessions = folded ? [] : sidebarSessions(rail.groups)
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const search = useRouterState({
     select: (s) => s.location.search as Record<string, unknown>,
@@ -265,6 +274,7 @@ function SidebarBody({
   const isOpen = (row: RailRow) =>
     pathname === row.to &&
     Object.entries(row.search).every(([k, v]) => String(search[k] ?? '') === v)
+  const sessions = folded ? [] : sidebarSessions(rail.groups, isOpen)
   const list = (items: SidebarPlace[], className?: string) => (
     <ul className={cn('flex flex-col gap-0.5', className)}>
       {items.map((place) => (

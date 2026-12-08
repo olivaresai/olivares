@@ -705,8 +705,11 @@ func (m *Module) ownLoginConfigHome(tenant model.TenantID, driver string) (strin
 // creates for this profile (<profile homes root>/<profile ref>, 0700), so a
 // session never runs with the operator's ~/.ssh, other projects or dotfiles as
 // its home. Only the tool's own variable (CLAUDE_CONFIG_DIR, CODEX_HOME, …)
-// points at the login. OpenCode and Cursor store auth under HOME, so their default
-// profiles share the product-created login HOME instead.
+// points at the login. OpenCode, Cursor and Muse Code store auth under HOME, so their
+// default profiles share the product-created login HOME instead.
+// providerDriverMuse is Muse Code, a driver of the generic ACP driver (driverfacts row muse-code).
+const providerDriverMuse = "muse-code"
+
 func (m *Module) standardAccountHomes(tenant model.TenantID, driver, ref string) (configHome, userHome string, err error) {
 	if _, ok := standardConfigDir(driver); !ok {
 		return "", "", badRequest("config_home and user_home are required for this driver")
@@ -718,10 +721,11 @@ func (m *Module) standardAccountHomes(tenant model.TenantID, driver, ref string)
 		return "", "", err
 	}
 	userHome = filepath.Join(m.profileHomesRoot, ref)
-	if driver == providerDriverOpenCode || driver == providerDriverCursor {
-		// OPENCODE_CONFIG_DIR does not relocate auth.json, and CURSOR_CONFIG_DIR moves only
-		// cli-config.json: the login of either tool lives under HOME. Its own login and its
-		// session must share that HOME.
+	if driver == providerDriverOpenCode || driver == providerDriverCursor || driver == providerDriverMuse {
+		// OPENCODE_CONFIG_DIR does not relocate auth.json, CURSOR_CONFIG_DIR moves only
+		// cli-config.json, and Muse Code keeps auth.json under HOME/.config/muse while its
+		// variable (XDG_DATA_HOME) names only its data: the login of each lives under HOME.
+		// Its own login and its session must share that HOME.
 		userHome, _, _ = ToolLoginHome(m.toolLoginsRoot, tenant, driver)
 	}
 	if err := os.MkdirAll(userHome, 0o700); err != nil {

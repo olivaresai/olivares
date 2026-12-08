@@ -35,6 +35,11 @@ type Mounts struct {
 	// govern connect() to a socket at a path, so a directory that holds one (a
 	// per-user runtime directory) can only be taken away, not denied.
 	Hide []string
+	// Isolate covers Root with a fresh tmpfs in the child's mount namespace so sibling
+	// directories under Root do not exist at all (blocking chdir and stat, which Landlock
+	// does not mediate). When Keep is non-empty (a directory strictly inside Root), only
+	// Keep is bind-mounted back at its canonical path; otherwise Root is hidden completely.
+	Isolate []DirIsolate `json:",omitempty"`
 	// Create are nodes to make, when missing, once the host is known to apply
 	// the mounts: a name the child could otherwise create itself, for a program
 	// that reads it. Each is also listed in ReadOnly. They are not sent to the
@@ -46,6 +51,13 @@ type Mounts struct {
 	// in the child's user namespace, where root has no mapping; the copies keep their text.
 	// The caller vets what is copied (SSHClientConfigCopy): nothing the child could not read.
 	Copies []DirCopy `json:",omitempty"`
+}
+
+// DirIsolate is a directory tree whose sibling entries are removed from the child's mount
+// namespace, keeping at most Keep (a directory strictly inside Root) visible at its path.
+type DirIsolate struct {
+	Root string
+	Keep string `json:",omitempty"`
 }
 
 // DirCopy is a directory of Mounts.Copies and the files the child sees in it.

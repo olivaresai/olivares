@@ -74,7 +74,10 @@ func releaseAssetName(driver, vendor string) string {
 func releaseArchiveLayout(driver string) ExpectedLayout {
 	layout := ExpectedLayout{ID: LayoutIDOpenCodeArchiveV1, Variant: driver, EntryPoint: "bin/" + driver, Members: []ExpectedMember{
 		{Path: "bin", Kind: MemberKindDirectory, Role: MemberRoleArchiveOnly, FinalMode: v2ModeExec},
-		{Path: "bin/" + driver, Kind: MemberKindRegular, Role: MemberRoleArchiveOnly, FinalMode: v2ModeExec}}, Limits: ExtractionLimits{MaxCompressedBytes: 128 << 20, MaxExpandedBytes: 512 << 20, MaxMembers: 2, MaxMemberBytes: 512 << 20}}
+		{Path: "bin/" + driver, Kind: MemberKindRegular, Role: MemberRoleArchiveOnly, FinalMode: v2ModeExec}},
+		// OpenCode 2.4.5's archive is 133,365,866 bytes and its one binary 272,410,800
+		// (linux-x64-baseline), and each 2.x release has grown: twice that, as for Codex.
+		Limits: ExtractionLimits{MaxCompressedBytes: 256 << 20, MaxExpandedBytes: 1 << 30, MaxMembers: 2, MaxMemberBytes: 1 << 30}}
 	if driver == DriverCodex {
 		// Codex needs codex-code-mode-host beside it; the release package carries both.
 		layout.ID = LayoutIDCodexReleasePackageV1
@@ -111,8 +114,20 @@ func codexArchiveV1(vendor string) (ExpectedLayout, string) {
 		{Path: "bin/codex", Kind: MemberKindRegular, Role: MemberRoleArchiveOnly, FinalMode: v2ModeExec}}, Limits: ExtractionLimits{MaxCompressedBytes: 256 << 20, MaxExpandedBytes: 1 << 30, MaxMembers: 2, MaxMemberBytes: 1 << 30}}
 	return layout, "codex-" + vendor + ".tar.gz"
 }
+
+// openCodeArchiveBefore101 is the OpenCode layout with the limits 1.0.0 planned with (a
+// 128 MiB archive, a 512 MiB binary). Installs and plans made with it keep validating;
+// new plans take releaseArchiveLayout's.
+func openCodeArchiveBefore101() ExpectedLayout {
+	layout := releaseArchiveLayout(DriverOpenCode)
+	layout.Limits = ExtractionLimits{MaxCompressedBytes: 128 << 20, MaxExpandedBytes: 512 << 20, MaxMembers: 2, MaxMemberBytes: 512 << 20}
+	return layout
+}
 func validateReleaseArchiveLayout(layout ExpectedLayout) error {
 	driver := DriverOpenCode
+	if reflect.DeepEqual(layout, openCodeArchiveBefore101()) {
+		return nil
+	}
 	switch layout.ID {
 	case LayoutIDGeminiBundleV1:
 		driver = DriverGemini
@@ -155,7 +170,7 @@ func (s SelectionV2) validateReleaseArchiveSelection() error {
 	asset := releaseAssetName(s.Driver, vendor)
 	if v1, v1Asset := codexArchiveV1(vendor); s.Driver == DriverCodex && reflect.DeepEqual(s.Layout, v1) {
 		asset = v1Asset
-	} else if !reflect.DeepEqual(s.Layout, releaseArchiveLayout(s.Driver)) {
+	} else if !reflect.DeepEqual(s.Layout, releaseArchiveLayout(s.Driver)) && (s.Driver != DriverOpenCode || !reflect.DeepEqual(s.Layout, openCodeArchiveBefore101())) {
 		return refuse(KindInvalidRequest, "release archive layout does not match its driver")
 	}
 	api := "https://api.github.com/repos/" + repo + "/releases/"

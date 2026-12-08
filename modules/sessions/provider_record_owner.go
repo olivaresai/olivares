@@ -378,12 +378,32 @@ func (m *Module) ownKeyOf(ctx context.Context, mc api.ModuleContext, driverIn st
 	return out, true, nil
 }
 
+// ownKeyRunsHere is toolRunsHere for a launch on a key of the caller's: the tool must be
+// installed on this node (and Grok Build have its sandbox), and its status readable, whatever
+// the key.
+func (m *Module) ownKeyRunsHere(ctx context.Context, mc api.ModuleContext, driverIn string) error {
+	driver, tool, err := resolveDriver(driverIn)
+	if err != nil {
+		return err
+	}
+	_, err = m.toolRunsHere(ctx, mc.Tenant, driver, tool)
+	return err
+}
+
 // ownKeyForCaller resolves the caller's launch of driver onto a key they added (ownKeyOf),
 // making their own profile of the tool on it when they have none. ok is false when the
 // caller added no key that runs the tool, and the tenant's rule answers.
 func (m *Module) ownKeyForCaller(ctx context.Context, mc api.ModuleContext, driverIn string) (ResolvedProfile, bool, error) {
 	out, ok, err := m.ownKeyOf(ctx, mc, driverIn)
-	if err != nil || !ok || out.Profile.Ref != "" {
+	if err != nil || !ok {
+		return out, ok, err
+	}
+	// A key runs only a tool this node can start: before, a key of the caller's answered 200 or
+	// 201 for a tool nobody installed (ownKeyRunsHere).
+	if err := m.ownKeyRunsHere(ctx, mc, driverIn); err != nil {
+		return ResolvedProfile{}, false, err
+	}
+	if out.Profile.Ref != "" {
 		return out, ok, err
 	}
 	driver, tool, _ := resolveDriver(driverIn)

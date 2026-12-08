@@ -71,6 +71,9 @@ type resolvedWorkspace struct {
 	// personal is a person's own "My files", the folder the engine allocated to them
 	// (personal_folder.go), whose content is its owner's alone.
 	personal bool
+	// owner is Resource.Owner ("user:<id>" for a person's own folder, "" for shared).
+	// On an owned folder, only the owner's approval counts at launch.
+	owner string
 }
 
 // shared reports a folder other people may work in: every registered folder but a person's
@@ -260,7 +263,7 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 		}); aerr != nil {
 			return aerr
 		}
-		out, err = toWorkspaceDTO(created)
+		out, err = toWorkspaceDTOForOwner(created, p.Owner)
 		return err
 	})
 	if err != nil {
@@ -303,7 +306,11 @@ func (m *Module) listWorkspacePage(ctx context.Context, tenant model.TenantID, q
 			return err
 		}
 		for _, rec := range recs {
-			dto, err := toWorkspaceDTO(rec)
+			owner := ""
+			if res, rerr := sc.Resources().Get(ctx, model.ID(rec.String(model.ColID))); rerr == nil {
+				owner = res.Owner
+			}
+			dto, err := toWorkspaceDTOForOwner(rec, owner)
 			if err != nil {
 				return err
 			}
@@ -321,11 +328,11 @@ func (m *Module) listWorkspacePage(ctx context.Context, tenant model.TenantID, q
 
 // getWorkspace returns one workspace by ref.
 func (m *Module) getWorkspace(ctx context.Context, tenant model.TenantID, ref string) (workspaceDTO, error) {
-	rec, err := m.loadWorkspaceRec(ctx, tenant, ref)
+	rec, owner, err := m.loadWorkspaceRecWithOwner(ctx, tenant, ref)
 	if err != nil {
 		return workspaceDTO{}, err
 	}
-	return toWorkspaceDTO(rec)
+	return toWorkspaceDTOForOwner(rec, owner)
 }
 
 // deleteWorkspace removes a workspace registration. It NEVER touches host files (only
@@ -373,7 +380,7 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 // its root for the jail. It is the single resolution used by BOTH the file API and the
 // launch ref→path formalization.
 func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, ref string) (*resolvedWorkspace, error) {
-	rec, err := m.loadWorkspaceRec(ctx, tenant, ref)
+	rec, owner, err := m.loadWorkspaceRecWithOwner(ctx, tenant, ref)
 	if err != nil {
 		return nil, err
 	}
@@ -444,6 +451,7 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 		root:            held,
 		protect:         m.rt.confineProtect,
 		personal:        rec.String(colWsPersonalRoot) != "",
+		owner:           owner,
 	}, nil
 }
 
@@ -1048,10 +1056,17 @@ func (m *Module) deleteFile(ctx context.Context, tenant model.TenantID, ref, rel
 
 // loadWorkspaceRec reads the workspace row by ref (typed not-found).
 func (m *Module) loadWorkspaceRec(ctx context.Context, tenant model.TenantID, ref string) (model.Record, error) {
+	rec, _, err := m.loadWorkspaceRecWithOwner(ctx, tenant, ref)
+	return rec, err
+}
+
+// loadWorkspaceRecWithOwner reads the workspace row and its Resource.Owner in one read.
+func (m *Module) loadWorkspaceRecWithOwner(ctx context.Context, tenant model.TenantID, ref string) (model.Record, string, error) {
 	if strings.TrimSpace(ref) == "" {
-		return nil, badRequest("workspace ref required")
+		return nil, "", badRequest("workspace ref required")
 	}
 	var rec model.Record
+	var owner string
 	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(workspaceKind)
 		if err != nil {
@@ -1062,9 +1077,12 @@ func (m *Module) loadWorkspaceRec(ctx context.Context, tenant model.TenantID, re
 			return err
 		}
 		rec = r
+		if res, rerr := sc.Resources().Get(ctx, model.ID(r.String(model.ColID))); rerr == nil {
+			owner = res.Owner
+		}
 		return nil
 	})
-	return rec, err
+	return rec, owner, err
 }
 
 // findWorkspaceRec lists a workspace by its unique ref (typed not-found).
@@ -1074,7 +1092,7 @@ func findWorkspaceRec(ctx context.Context, repo store.GenericRepo, ref string) (
 		return nil, err
 	}
 	if len(recs) == 0 {
-		return nil, &runErr{http.StatusNotFound, "workspace not found"}
+		return nil, errWorkspaceNotFound
 	}
 	return recs[0], nil
 }

@@ -16,9 +16,21 @@ candidate=""
 candidate_archive=""
 release_version="$(sh "$root/scripts/build-ldflags.sh" --version)"
 inside=0
+# The release train qualifies a DRAFT before its publication: its signed assets, fetched by the train, are served to
+# the production installer from a local directory (install.sh's OLIVARES_GITHUB_URL), which verifies them exactly as
+# it verifies a published release. Both stay empty everywhere else, and empty means the published path, unchanged.
+release_assets=""
+release_repository=""
+release_identity=""
+# A private repository's draft (the preprod rehearsal) is signed with the preprod test key, never keyless (a keyless
+# signature is written to the public transparency log), and install.sh checks only the production keyless identity.
+# Such a leg installs the draft through the routes that do not run that check (D2): the binary route (checksums.txt,
+# which the train verified against the test key, then the archive) and, in the Linux container, the family's native
+# package. Empty everywhere else.
+release_key_signed=0
 
 usage() {
-	printf '%s\n' 'usage: installer-matrix-ci.sh --family NAME --candidate ABSOLUTE_PATH [--image IMAGE] [--release-version MAJOR.MINOR] [--candidate-archive ABSOLUTE_PATH]'
+	printf '%s\n' 'usage: installer-matrix-ci.sh --family NAME --candidate ABSOLUTE_PATH [--image IMAGE] [--release-version MAJOR.MINOR] [--candidate-archive ABSOLUTE_PATH] [--release-assets ABSOLUTE_DIR [--release-repository OWNER/NAME [--release-key-signed]]]'
 }
 
 while [[ "$#" -gt 0 ]]; do
@@ -28,6 +40,9 @@ while [[ "$#" -gt 0 ]]; do
 		--candidate) candidate="${2:-}"; shift 2 ;;
 		--candidate-archive) candidate_archive="${2:-}"; shift 2 ;;
 		--release-version) release_version="${2:-}"; shift 2 ;;
+		--release-assets) release_assets="${2:-}"; shift 2 ;;
+		--release-repository) release_repository="${2:-}"; shift 2 ;;
+		--release-key-signed) release_key_signed=1; shift ;;
 		--inside) inside=1; shift ;;
 		-h|--help) usage; exit 0 ;;
 		*) printf 'installer-matrix: unknown argument: %s\n' "$1" >&2; usage >&2; exit 2 ;;
@@ -50,6 +65,31 @@ if [[ -n "$candidate_archive" ]]; then
 		printf 'installer-matrix: PR archive must be an existing absolute path\n' >&2
 		exit 1
 	}
+fi
+
+if [[ -n "$release_assets" ]]; then
+	[[ "$release_assets" == /* && -f "$release_assets/checksums.txt" && -z "$candidate_archive" ]] || {
+		printf 'installer-matrix: --release-assets must be an absolute directory holding the draft'"'"'s checksums.txt, without --candidate-archive\n' >&2
+		exit 2
+	}
+fi
+if [[ -n "$release_repository" ]]; then
+	# Another repository's draft (the private rehearsal of the release train) carries that repository's workflow
+	# identity; the production identity, install.sh's default, is never overridden for olivaresai/olivares.
+	[[ -n "$release_assets" && "$release_repository" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ && "$release_repository" != olivaresai/olivares ]] || {
+		printf 'installer-matrix: --release-repository names another repository than olivaresai/olivares, with --release-assets\n' >&2
+		exit 2
+	}
+	release_identity="^https://github\\.com/${release_repository//./\\.}/\\.github/workflows/release\\.yml@refs/tags/${release_version//./\\.}\$"
+fi
+if [[ "$release_key_signed" -eq 1 && "$inside" -eq 0 ]]; then
+	# Only another repository's draft is key-signed: olivaresai/olivares is always signed keyless and always goes
+	# through install.sh's identity check.
+	[[ -n "$release_repository" ]] || {
+		printf 'installer-matrix: --release-key-signed qualifies another repository'"'"'s draft: it needs --release-assets and --release-repository\n' >&2
+		exit 2
+	}
+	release_identity=""
 fi
 
 if [[ "$inside" -eq 0 && "$family" != macos ]]; then
@@ -101,6 +141,14 @@ if [[ "$inside" -eq 0 && "$family" != macos ]]; then
 		cp "$candidate_archive" "$host_scratch/candidate/archive.tar.gz"
 		container_archive=/matrix/candidate/archive.tar.gz
 	fi
+	container_release_url=""
+	container_key_signed=""
+	if [[ "$release_key_signed" -eq 1 ]]; then container_key_signed=1; fi
+	if [[ -n "$release_assets" ]]; then
+		mkdir -p "$host_scratch/release/olivaresai/olivares/releases/download/$release_version"
+		cp -- "$release_assets"/* "$host_scratch/release/olivaresai/olivares/releases/download/$release_version/"
+		container_release_url=file:///matrix/release
+	fi
 	cosign_path="${OLIVARES_COSIGN_BIN:-$(command -v cosign)}"
 	# python3 is on the list because the doctor predicate in installer-matrix-lib.sh reads the
 	# doctor JSON with it, and the minimal images ship without it (the debian/fedora/opensuse/
@@ -115,7 +163,7 @@ opensuse-leap) zypper --non-interactive refresh; zypper --non-interactive instal
 alpine) apk add --no-cache bash ca-certificates coreutils curl diffutils gzip procps python3 tar ;;
 *) echo "installer-matrix: COULD NOT LOOK — bootstrap family $MATRIX_FAMILY" >&2; exit 2 ;;
 esac
-exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY" --candidate /matrix/candidate/olivares --release-version "$MATRIX_RELEASE_VERSION" --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"'
+exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY" --candidate /matrix/candidate/olivares --release-version "$MATRIX_RELEASE_VERSION" --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE" ${MATRIX_RELEASE_KEY_SIGNED:+--release-key-signed}'
 	# The family's container is the host the package installs on, and the installed engine starts a confined
 	# session in it (scripts/session-journey-smoke.sh). Docker's default seccomp profile refuses the user, network
 	# and PID namespaces that session's boundary needs, and covers the /proc a private view mounts: the container
@@ -135,6 +183,9 @@ exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY
 		--env MATRIX_FAMILY="$family" \
 		--env MATRIX_RELEASE_VERSION="$release_version" \
 		--env MATRIX_CANDIDATE_ARCHIVE="$container_archive" \
+		--env MATRIX_RELEASE_KEY_SIGNED="$container_key_signed" \
+		--env OLIVARES_GITHUB_URL="$container_release_url" \
+		--env OLIVARES_CERT_IDENTITY="$release_identity" \
 		--volume "$root:/repo:ro" \
 		--volume "$host_scratch:/matrix" \
 		--volume "$cosign_path:/usr/local/bin/cosign:ro" \
@@ -156,7 +207,9 @@ if [[ "$inside" -eq 1 ]]; then
 	candidate=/matrix/candidate/olivares
 	work=/matrix/live
 	os_name=linux
+	arch_name=amd64
 	init_name=systemd
+	draft_dir="/matrix/release/olivaresai/olivares/releases/download/$release_version"
 	[[ -r /etc/os-release ]] || {
 		printf 'installer-matrix: COULD NOT LOOK — container has no /etc/os-release\n' >&2
 		exit 2
@@ -171,11 +224,20 @@ else
 	bash "$lib" platform macos
 	work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/olivares-installer-macos.XXXXXX")"
 	os_name=darwin
+	arch_name=arm64
 	init_name=launchd
+	draft_dir="$release_assets"
 fi
 
 mkdir -p "$work/bin" "$work/fakebin" "$work/home/.local/bin" "$work/tmp"
 chmod 0700 "$work/home" "$work/tmp"
+if [[ -n "$release_assets" && "$inside" -eq 0 ]]; then
+	# macOS: the draft's assets are served from a directory of this runner, as the Linux legs serve them in /matrix.
+	mkdir -p "$work/release/olivaresai/olivares/releases/download/$release_version"
+	cp -- "$release_assets"/* "$work/release/olivaresai/olivares/releases/download/$release_version/"
+	export OLIVARES_GITHUB_URL="file://$work/release"
+	export OLIVARES_CERT_IDENTITY="$release_identity"
+fi
 export HOME="$work/home"
 export XDG_CONFIG_HOME="$HOME/.config"
 export XDG_DATA_HOME="$HOME/.local/share"
@@ -283,7 +345,15 @@ release_tag() {
 installed="$HOME/.local/bin/olivares"
 service_root="$root"
 payload_label="public $release_version + candidate"
-bash "$lib" payload "$candidate" "$candidate_archive" "$work" "$(release_tag "$release_version")" "$os_name" >>"$all_log" 2>&1
+if [[ -n "${OLIVARES_GITHUB_URL:-}" ]]; then payload_label="draft $release_version (signed assets before publication)"; fi
+if [[ "$release_key_signed" -eq 1 ]]; then
+	# D2: the binary route, as INSTALL.md gives it (the archive checksums.txt lists, its olivares into the bindir).
+	# install.sh would refuse a key-signed checksums.txt, whose signature the train verified against the test key.
+	payload_label="draft $release_version (preprod test-key-signed assets: binary route, then the native package)"
+	bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" "$release_version" "$os_name" "$arch_name" "$HOME/.local/bin" >>"$all_log" 2>&1
+else
+	bash "$lib" payload "$candidate" "$candidate_archive" "$work" "$(release_tag "$release_version")" "$os_name" >>"$all_log" 2>&1
+fi
 if [[ -n "$candidate_archive" ]]; then
 	service_root="$work/archive"
 	payload_label="PR archive $release_version (unsigned development payload)"
@@ -356,4 +426,10 @@ bash "$lib" binary "$installed" "$(id -u)"
 # a resume, with a protocol stub as the agent CLI; on Linux the session process must also be
 # denied the engine data directory (scripts/session-journey-smoke.sh says what it measured).
 bash "$root/scripts/session-journey-smoke.sh" --binary "$installed" --label "$family" 2>&1 | tee -a "$all_log"
+if [[ "$release_key_signed" -eq 1 && "$inside" -eq 1 ]]; then
+	# D2: the family's native package, installed as root by its package manager, outside the fake init and sudo above.
+	env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root \
+		bash "$lib" package-route "$family" "$draft_dir" "$candidate" "$release_version" >>"$all_log" 2>&1
+	grep -F 'installer-matrix: native package route OK' "$all_log"
+fi
 printf 'installer-matrix: LIVE OK — %s, %s service/doctor + session journey\n' "$family" "$payload_label"

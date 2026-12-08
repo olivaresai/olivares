@@ -449,7 +449,7 @@ export function DictateButton({
           <PopoverTrigger asChild>
             <button
               type="button"
-              className="-ml-1 inline-flex h-7 w-5 shrink-0 items-center justify-center rounded-ctl text-text-3 transition-colors outline-none hover:bg-hover hover:text-text focus-ring disabled:pointer-events-none disabled:opacity-45"
+              className="inline-flex h-7 w-6 shrink-0 items-center justify-center rounded-ctl text-text-3 transition-colors outline-none hover:bg-hover hover:text-text focus-ring disabled:pointer-events-none disabled:opacity-45"
               aria-label={t('options')}
               title={t('options')}
               disabled={disabled}

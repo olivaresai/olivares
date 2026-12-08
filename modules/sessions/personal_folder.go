@@ -18,6 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // personal_folder.go gives each signed-in person a folder of their own, "My files".
@@ -60,7 +61,7 @@ func personalFolderAdmits(resource model.Resource, p auth.Principal, right auth.
 	if personalFolderOwner(p) == resource.Owner {
 		return nil
 	}
-	return &runErr{http.StatusNotFound, "not found"}
+	return errWorkspaceNotFound
 }
 
 // personalTenantDir is the directory under the personal files root that holds the
@@ -84,6 +85,34 @@ func (m *Module) UsePersonalFilesRoot(dir string) error {
 	}
 	m.rt.personalFilesRoot = clean
 	return nil
+}
+
+// personalFilesIsolation hides every other person's personal folder inside the child's
+// mount namespace. Landlock denies reading or listing an ungranted directory, but Linux
+// still allows chdir(2) and stat(2) on an ungranted path the engine user owns; covering
+// the personal files root with a private tmpfs and bind-mounting only this launch's own
+// folder back in makes every other person's personal folder nonexistent in the namespace.
+func (m *Module) personalFilesIsolation(dir string) []confine.DirIsolate {
+	root := m.rt.personalFilesRoot
+	if root == "" {
+		return nil
+	}
+	canonicalRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil
+	}
+	info, err := os.Stat(canonicalRoot)
+	if err != nil || !info.IsDir() {
+		return nil
+	}
+	iso := confine.DirIsolate{Root: canonicalRoot}
+	if dir != "" {
+		realDir := resolvedPath(dir)
+		if realDir != canonicalRoot && pathWithin(realDir, canonicalRoot) {
+			iso.Keep = realDir
+		}
+	}
+	return []confine.DirIsolate{iso}
 }
 
 // ensurePersonalFolder returns the ref of the caller's own folder, creating its

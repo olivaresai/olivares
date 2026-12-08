@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Instantané d’un dossier pris",
     "sessions_workspace_source-item": "Élément de source enregistré dans un dossier",
     "sessions_workspace_stat": "Détails d’un fichier de dossier consultés",
+    "sessions_workspace_upgrade-approval-reset": "Approbation du dossier réinitialisée lors de la mise à niveau",
     "sessions_workspace_use-refused": "Utilisation d’un dossier refusée",
     "sessions_workspace_write": "Fichier d’un dossier écrit",
     "gitpublish_push_admitted": "Push: demande acceptée",

@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -336,7 +337,7 @@ func (r *RegistryArchive) PlaceV2(ctx context.Context, plan *PlanV2, root *os.Ro
 			return nil, refuse(KindSizeMismatch, "the fetched packages of %s are not the length the plan binds", r.driver)
 		}
 		b, _, _ := registryBuild(r.driver, plan.Selection.VendorPlatform)
-		return placeRegistryNPM(ctx, root, staging, f, r.program, n, pkgs, b, plan.Selection.Layout)
+		return placeRegistryNPM(ctx, root, staging, f, r.program, n, pkgs, b, plan.Selection.Layout, nodeProgram(plan.Selection.Destination.Root, plan.Selection.Platform))
 	}
 	hash := sha256.New()
 	size, err := io.Copy(hash, archiveContextReader{ctx: ctx, reader: f})
@@ -633,12 +634,20 @@ func verifyRegistryReceipt(ctx context.Context, root *os.Root, prefix string, re
 		return refuse(KindDamaged, "%s files do not match the receipt inventory", rec.Driver)
 	}
 	// The wrapper is the one file this installer writes: it must be exactly that script.
-	want := registryWrapperScript(program, b)
+	// An npm agent's launcher runs a Node.js installed with it (this build's pin or an
+	// earlier one still in place), or, placed where none was, the host's (an install from
+	// before the pinned Node.js): each is this installer's.
+	wants := []string{registryWrapperScript(program, b)}
 	if n, _, ok := registryNPMPackages(rec.Driver, rec.VendorPlatform); ok {
-		want = registryNPMLauncher(program, n, b)
+		wants = []string{registryNPMLauncher(program, n, b, "")}
+		if nodePinned(rec.Platform) {
+			for _, node := range placedNodes(rec.Destination.Root) {
+				wants = append(wants, registryNPMLauncher(program, n, b, node))
+			}
+		}
 	}
 	wrapper, err := root.ReadFile(filepath.Join(prefix, "bin", program))
-	if err != nil || string(wrapper) != want {
+	if err != nil || !slices.Contains(wants, string(wrapper)) {
 		return refuse(KindDamaged, "%s wrapper is not the one this installer writes", rec.Driver)
 	}
 	return nil

@@ -13,6 +13,17 @@ prepare_conversation_fixture() {
   mkdir -p "$DATA/claude-config" "$DATA/claude-home" "$CONVERSATION_FIXTURE_FOLDER"
   printf 'fixture-dummy-bearer-not-a-secret' >"$DATA/session-token"
   export OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$ROOT/web/e2e/fixtures/conversation-driver.py"
+  # E2E_LIVE_FIXTURE=1: every turn streams over a few seconds and its command asks through the
+  # engine's hook, as Claude Code does (the driver's live mode reads a file beside it, so it runs
+  # from a copy of its own).
+  if [ "${E2E_LIVE_FIXTURE:-}" = 1 ]; then
+    local live="${EXEC_TMP:-$DATA}/live-driver"
+    mkdir -p "$live"
+    cp "$ROOT/web/e2e/fixtures/conversation-driver.py" "$live/claude"
+    chmod 0755 "$live/claude"
+    touch "$live/.fixture-live"
+    export OLIVARES_SESSION_RUNTIME_CLAUDE_BIN="$live/claude"
+  fi
   export OLIVARES_SESSION_RUNTIME_TOKEN_FILE="$DATA/session-token"
   export OLIVARES_SESSION_RUNTIME_TOKEN_TTL=15m
   export CONVERSATION_FIXTURE=1

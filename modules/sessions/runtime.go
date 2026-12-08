@@ -752,6 +752,7 @@ type CreateRunParams struct {
 	admittedProfile      model.ID
 	resolvedProgram      string
 	resolvedIdentity     fs.FileInfo
+	resolvedVersion      string // its --version line, for a tool whose releases differ (launchRelease)
 	codexSandboxFallback bool
 	queuedCredential     auth.QueuedCredential
 	queuedIntent         *LaunchIntent
@@ -1287,6 +1288,11 @@ func (m *Module) createRunInternal(
 	}
 	// The grants on the launcher: a binding is kept for each, and nothing is handed over.
 	if err := p.bindGrantedSecrets(ctx); err != nil {
+		return runDTO{}, err
+	}
+	// A session an agent starts holds no more than the session that starts it, on the settled
+	// terms: before anything is asked of a person, opened or kept.
+	if err := refuseBeyondAgentStart(ctx, &p); err != nil {
 		return runDTO{}, err
 	}
 	p.askCallerQuestions()
@@ -2170,6 +2176,12 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	// (session_secret_grants.go). None hands a value over.
 	p.SecretEnv, p.grantedSecretEnv = ungrantedSecretEnv(storedSecretEnv), grantedSecretEnv(storedSecretEnv)
 	if err := p.bindGrantedSecrets(ctx); err != nil {
+		return runDTO{}, err
+	}
+	// A resume an agent asked for (a message to a stopped session) runs on the terms the
+	// session ran under, within the sending session's own: never wider, never with a secret the
+	// sender does not hold, never under a template edited since.
+	if err := refuseBeyondAgentResume(ctx, rec, tpl, &p); err != nil {
 		return runDTO{}, err
 	}
 	if err := validateSecretEnv(p.SecretEnv, p.EnvAllow); err != nil {

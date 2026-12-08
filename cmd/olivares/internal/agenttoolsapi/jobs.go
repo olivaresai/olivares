@@ -18,9 +18,12 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// Installer receipts may occupy 256 KiB. Leave bounded room for the job envelope,
-// progress and escaped probe errors without losing a completed install on restart.
-const maxJournalBytes = 512 << 10
+// A job's record carries the installer's receipt, which may occupy toolinstall.MaxReceiptBytes
+// (an ACP Registry npm agent lists its whole node_modules tree: GLM Agent 1.17.1's is 987,111
+// bytes). Leave bounded room for the job envelope, progress and escaped probe errors without
+// losing a completed install on restart: a smaller bound told the administrator that a
+// successful install's outcome "could not be retained".
+const maxJournalBytes = toolinstall.MaxReceiptBytes + 1<<20
 
 // save atomically replaces a bounded journal record inside the owned directory.
 // Only canonical job IDs reach file names; os.Root also confines existing symlinks.

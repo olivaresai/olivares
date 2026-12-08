@@ -232,9 +232,8 @@ func TestReleaseArchiveInstallAndRevalidation(t *testing.T) {
 			if err != nil || inv.Installed[0].State != StateDamaged {
 				t.Fatalf("damaged inventory: %+v %v", inv, err)
 			}
-			if _, _, err := engine.InstallV2(context.Background(), req, plan, io.Discard); err == nil {
-				t.Fatal("damaged runtime revalidated")
-			}
+			// The damage is never credited: installing again replaces it with a verified copy.
+			requireRepairedV2(t, engine, req, plan)
 		})
 	}
 }
@@ -806,7 +805,7 @@ func TestReleaseArchiveRefusesAnExactPreReleaseOnTheChecksumRoute(t *testing.T) 
 // from its recorded metadata; the archive still comes from github.com, pinned to the
 // recorded SHA-256.
 func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *testing.T) {
-	for _, requested := range []string{ChannelLatest, "1.18.34"} {
+	for _, requested := range []string{ChannelLatest, "2.4.5"} {
 		t.Run(requested, func(t *testing.T) {
 			calls := 0
 			client := &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
@@ -824,8 +823,8 @@ func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *t
 				t.Fatalf("plan with GitHub's limit used up: %v", err)
 			}
 			s := plan.Selection
-			tags := "https://api.github.com/repos/" + releaseRepository(DriverOpenCode) + "/releases/tags/v1.18.34"
-			if calls != 1 || s.Version != "1.18.34" || s.Channel != ChannelExact || s.RequestedVersion != "1.18.34" || s.Source.Pointer.URL != tags || s.Source.Checksums.URL != tags {
+			tags := "https://api.github.com/repos/" + releaseRepository(DriverOpenCode) + "/releases/tags/v2.4.5"
+			if calls != 1 || s.Version != "2.4.5" || s.Channel != ChannelExact || s.RequestedVersion != "2.4.5" || s.Source.Pointer.URL != tags || s.Source.Checksums.URL != tags {
 				t.Fatalf("API calls %d, selection %+v", calls, s)
 			}
 			body, _ := qualifiedRelease(DriverOpenCode)
@@ -853,7 +852,7 @@ func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *t
 		t.Fatal(err)
 	}
 	if _, err := NewEngineWithCapabilities(catalog, EngineOptions{}).PlanV2(context.Background(),
-		RequestV2{Driver: DriverOpenCode, Version: "1.18.33", Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(t.TempDir(), "tools")}); err == nil || !strings.Contains(err.Error(), "limit for this network is used up") {
+		RequestV2{Driver: DriverOpenCode, Version: "2.4.4", Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(t.TempDir(), "tools")}); err == nil || !strings.Contains(err.Error(), "limit for this network is used up") {
 		t.Fatalf("another version with the limit used up = %v", err)
 	}
 	// With one call left, latest answers and the read of its own tag finds the limit
@@ -863,7 +862,7 @@ func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *t
 		calls++
 		if strings.HasSuffix(r.URL.Path, "/releases/latest") {
 			body, _ := qualifiedRelease(DriverOpenCode)
-			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(bytes.ReplaceAll(body, []byte("1.18.34"), []byte("1.20.0")))), Request: r}, nil
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(bytes.ReplaceAll(body, []byte("2.4.5"), []byte("1.20.0")))), Request: r}, nil
 		}
 		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{"X-Ratelimit-Remaining": {"0"}}, Body: http.NoBody, Request: r}, nil
 	})}
@@ -875,7 +874,7 @@ func TestReleaseArchiveInstallsTheQualifiedOpenCodeWhenGitHubsLimitIsUsedUp(t *t
 	if err != nil {
 		t.Fatalf("plan with the limit used up at the tag read: %v", err)
 	}
-	if s := plan.Selection; calls != 2 || s.Version != "1.18.34" || s.Channel != ChannelExact || !strings.HasSuffix(s.Source.Checksums.URL, "/releases/tags/v1.18.34") {
+	if s := plan.Selection; calls != 2 || s.Version != "2.4.5" || s.Channel != ChannelExact || !strings.HasSuffix(s.Source.Checksums.URL, "/releases/tags/v2.4.5") {
 		t.Fatalf("API calls %d, selection %+v", calls, s)
 	}
 }
@@ -1183,37 +1182,37 @@ func openCodeRelease(t *testing.T, latest string, tags ...string) (*Engine, Requ
 	return NewEngineWithCapabilities(catalog, EngineOptions{}), RequestV2{Driver: DriverOpenCode, Version: ChannelLatest, Platform: PlatformV2{OS: "linux", Arch: "amd64"}, DestRoot: filepath.Join(t.TempDir(), "tools")}, &asked
 }
 
-// The newest OpenCode (2.4.4) is a major this release does not support: its sessions
-// fail ("Unrecognized flag: --port in command opencode acp"). Latest plans the newest
-// supported release, the qualified one this build records, by its exact tag, says why,
-// and installs it.
+// A newest OpenCode of a major this release does not know (3.x) may change its command
+// line as 2.0 did ("Unrecognized flag: --port in command opencode acp" on 1.0.0). Latest
+// plans the newest supported release, the qualified one this build records, by its exact
+// tag, says why, and installs it.
 func TestReleaseArchiveLatestAboveTheSupportedRangePlansTheNewestSupportedRelease(t *testing.T) {
 	facts, supported, ok := supportedRange(DriverOpenCode)
-	if !ok || facts.SupportedBelow != "2.0.0" || supported != "1.19.6" {
+	if !ok || facts.SupportedBelow != "3.0.0" || supported != "2.4.5" {
 		t.Fatalf("OpenCode supported range: below %q, newest %q, %v", facts.SupportedBelow, supported, ok)
 	}
-	engine, req, asked := openCodeRelease(t, "2.4.4", "2.4.4", "1.19.6")
+	engine, req, asked := openCodeRelease(t, "3.0.1", "3.0.1", "2.4.5")
 	plan, err := engine.PlanV2(context.Background(), req)
 	if err != nil {
 		t.Fatalf("plan latest: %v", err)
 	}
 	s := plan.Selection
-	tags := "https://api.github.com/repos/" + releaseRepository(DriverOpenCode) + "/releases/tags/v1.19.6"
-	if s.Version != "1.19.6" || s.Channel != ChannelExact || s.RequestedVersion != "1.19.6" || s.Source.Pointer.URL != tags || s.Source.Checksums.URL != tags || plan.NewestUnsupported != "2.4.4" {
+	tags := "https://api.github.com/repos/" + releaseRepository(DriverOpenCode) + "/releases/tags/v2.4.5"
+	if s.Version != "2.4.5" || s.Channel != ChannelExact || s.RequestedVersion != "2.4.5" || s.Source.Pointer.URL != tags || s.Source.Checksums.URL != tags || plan.NewestUnsupported != "3.0.1" {
 		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
 	}
-	if !strings.HasPrefix(s.Source.Package.URL, "https://github.com/"+releaseRepository(DriverOpenCode)+"/releases/download/v1.19.6/opencode-linux-") {
+	if !strings.HasPrefix(s.Source.Package.URL, "https://github.com/"+releaseRepository(DriverOpenCode)+"/releases/download/v2.4.5/opencode-linux-") {
 		t.Fatalf("package %s", s.Source.Package.URL)
 	}
 	// The note is in the plan document a person reviews, outside the digest and the approval file.
-	if doc, _ := json.Marshal(plan); !strings.Contains(string(doc), `"newest_unsupported":"2.4.4"`) {
+	if doc, _ := json.Marshal(plan); !strings.Contains(string(doc), `"newest_unsupported":"3.0.1"`) {
 		t.Fatalf("plan document %s", doc)
 	}
 	if file, err := MarshalPlanV2(plan); err != nil || strings.Contains(string(file), "newest_unsupported") || ComputeDigestV2(plan) != plan.Digest {
 		t.Fatalf("approval file %s: %v", file, err)
 	}
 	receipt, _, err := engine.InstallV2(context.Background(), req, plan, io.Discard)
-	if err != nil || receipt.Version != "1.19.6" {
+	if err != nil || receipt.Version != "2.4.5" {
 		t.Fatalf("install the approved plan: %+v %v", receipt, err)
 	}
 	for _, u := range *asked {
@@ -1223,29 +1222,31 @@ func TestReleaseArchiveLatestAboveTheSupportedRangePlansTheNewestSupportedReleas
 	}
 }
 
-// A latest inside the supported range is planned as the vendor names it.
+// A latest inside the supported range, OpenCode 1 or 2, is planned as the vendor names it.
 func TestReleaseArchiveLatestInsideTheSupportedRangeIsUnchanged(t *testing.T) {
-	engine, req, _ := openCodeRelease(t, "1.19.6", "1.19.6")
-	plan, err := engine.PlanV2(context.Background(), req)
-	if err != nil {
-		t.Fatalf("plan latest: %v", err)
-	}
-	s := plan.Selection
-	if s.Version != "1.19.6" || s.Channel != ChannelLatest || s.RequestedVersion != ChannelLatest || plan.NewestUnsupported != "" ||
-		s.Source.Pointer.URL != "https://api.github.com/repos/"+releaseRepository(DriverOpenCode)+"/releases/latest" {
-		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
+	for _, latest := range []string{"1.19.6", "2.4.5"} {
+		engine, req, _ := openCodeRelease(t, latest, latest)
+		plan, err := engine.PlanV2(context.Background(), req)
+		if err != nil {
+			t.Fatalf("plan latest %s: %v", latest, err)
+		}
+		s := plan.Selection
+		if s.Version != latest || s.Channel != ChannelLatest || s.RequestedVersion != ChannelLatest || plan.NewestUnsupported != "" ||
+			s.Source.Pointer.URL != "https://api.github.com/repos/"+releaseRepository(DriverOpenCode)+"/releases/latest" {
+			t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
+		}
 	}
 }
 
 // An exact version from the ceiling up is refused before any read, in words that say
 // the major is not supported yet and what to install instead.
 func TestReleaseArchiveRefusesAnExactVersionAboveTheSupportedRange(t *testing.T) {
-	engine, req, asked := openCodeRelease(t, "2.4.4", "2.4.4")
-	for _, version := range []string{"2.4.4", "2.0.0"} {
+	engine, req, asked := openCodeRelease(t, "3.0.1", "3.0.1")
+	for _, version := range []string{"3.0.1", "3.0.0"} {
 		req.Version = version
 		_, err := engine.PlanV2(context.Background(), req)
 		if KindOf(err) != KindVersionUnsupported || !strings.Contains(err.Error(), "OpenCode "+version+" is not supported by this release yet") ||
-			!strings.Contains(err.Error(), "below 2.0.0") || !strings.Contains(err.Error(), "(1.19.6)") {
+			!strings.Contains(err.Error(), "below 3.0.0") || !strings.Contains(err.Error(), "(2.4.5)") {
 			t.Fatalf("exact %s: %v", version, err)
 		}
 	}
@@ -1263,10 +1264,10 @@ func TestReleaseArchiveNewestSupportedReleaseWhenGitHubsLimitIsUsedUp(t *testing
 		t.Fatal(err)
 	}
 	asset := releaseAssetName(DriverOpenCode, vendor)
-	latest, _ := json.Marshal(map[string]any{"tag_name": "v2.4.4", "assets": []any{map[string]any{"name": asset, "size": 10,
-		"digest": "sha256:" + strings.Repeat("b", 64), "browser_download_url": "https://github.com/" + repo + "/releases/download/v2.4.4/" + asset}}})
+	latest, _ := json.Marshal(map[string]any{"tag_name": "v3.0.1", "assets": []any{map[string]any{"name": asset, "size": 10,
+		"digest": "sha256:" + strings.Repeat("b", 64), "browser_download_url": "https://github.com/" + repo + "/releases/download/v3.0.1/" + asset}}})
 	client := &http.Client{Transport: archiveRoundTrip(func(r *http.Request) (*http.Response, error) {
-		if strings.HasSuffix(r.URL.Path, "/releases/latest") || strings.HasSuffix(r.URL.Path, "/releases/tags/v2.4.4") {
+		if strings.HasSuffix(r.URL.Path, "/releases/latest") || strings.HasSuffix(r.URL.Path, "/releases/tags/v3.0.1") {
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(latest)), Request: r}, nil
 		}
 		return &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{"X-Ratelimit-Remaining": {"0"}}, Body: http.NoBody, Request: r}, nil
@@ -1280,7 +1281,7 @@ func TestReleaseArchiveNewestSupportedReleaseWhenGitHubsLimitIsUsedUp(t *testing
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
-	if s := plan.Selection; s.Version != "1.18.34" || s.Channel != ChannelExact || plan.NewestUnsupported != "2.4.4" || !strings.HasSuffix(s.Source.Checksums.URL, "/releases/tags/v1.18.34") {
+	if s := plan.Selection; s.Version != "2.4.5" || s.Channel != ChannelExact || plan.NewestUnsupported != "3.0.1" || !strings.HasSuffix(s.Source.Checksums.URL, "/releases/tags/v2.4.5") {
 		t.Fatalf("selection %+v, newest unsupported %q", s, plan.NewestUnsupported)
 	}
 }
@@ -1307,5 +1308,52 @@ func TestQualifiedReleasesAreInsideTheSupportedRange(t *testing.T) {
 		if state, note := facts.Compatibility(version); state != driverfacts.CompatSupported {
 			t.Fatalf("%s qualified release %s: %s %s", driver, version, state, note)
 		}
+	}
+}
+
+// OpenCode 2.4.5's archive (133,365,866 bytes, linux-x64-baseline) and its one binary
+// (272,410,800 bytes) fit the release archive layout with room for the next releases: the
+// 128 MiB cap 1.0.0 planned with would refuse the first 2.x release past it. Plans and
+// receipts made with those 1.0.0 limits still validate, so an installed 1.x keeps working.
+func TestOpenCodeArchiveLimitsHoldTwoAndKeepEarlierPlans(t *testing.T) {
+	layout := releaseArchiveLayout(DriverOpenCode)
+	if l := layout.Limits; l.MaxCompressedBytes != 256<<20 || l.MaxExpandedBytes != 1<<30 || l.MaxMemberBytes != 1<<30 || l.MaxMembers != 2 {
+		t.Fatalf("OpenCode limits %+v", l)
+	}
+	if layout.Limits.MaxCompressedBytes < 2*133365866 || layout.Limits.MaxMemberBytes < 2*272410800 {
+		t.Fatalf("OpenCode limits %+v leave no room for 2.4.5's growth", layout.Limits)
+	}
+	if err := validateReleaseArchiveLayout(layout); err != nil {
+		t.Fatalf("current layout: %v", err)
+	}
+	before := openCodeArchiveBefore101()
+	if l := before.Limits; l.MaxCompressedBytes != 128<<20 || l.MaxExpandedBytes != 512<<20 || l.MaxMemberBytes != 512<<20 {
+		t.Fatalf("1.0.0 limits %+v", l)
+	}
+	if err := validateReleaseArchiveLayout(before); err != nil {
+		t.Fatalf("a 1.0.0 layout is refused: %v", err)
+	}
+	other := before
+	other.Limits.MaxCompressedBytes = 64 << 20
+	if err := validateReleaseArchiveLayout(other); err == nil {
+		t.Fatal("a layout of neither policy was accepted")
+	}
+	engine, req, _ := openCodeRelease(t, "1.19.6", "1.19.6")
+	plan, err := engine.PlanV2(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plan.Selection.validateReleaseArchiveSelection(); err != nil {
+		t.Fatalf("current selection: %v", err)
+	}
+	old := plan.Selection
+	old.Layout, old.FetchedObject.MaxSize = before, before.Limits.MaxCompressedBytes
+	if err := old.validateReleaseArchiveSelection(); err != nil {
+		t.Fatalf("a 1.0.0 selection is refused: %v", err)
+	}
+	gemini := old
+	gemini.Driver = DriverGemini
+	if err := gemini.validateReleaseArchiveSelection(); err == nil {
+		t.Fatal("OpenCode's 1.0.0 layout was accepted for another driver")
 	}
 }

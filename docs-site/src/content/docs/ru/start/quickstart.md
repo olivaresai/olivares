@@ -21,7 +21,7 @@ Olivares AI Engineer, собраны в [отдельном разделе](#oli
 (`https://packages.olivares.ai`, отпечаток OpenPGP
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
 
-**AlmaLinux, RHEL, Rocky Linux и Fedora (dnf):**
+**AlmaLinux 10 (dnf):**
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -31,7 +31,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian и Ubuntu (apt):**
+**Debian 12 и 13, Ubuntu 24.04 и 26.04 (apt):**
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -57,9 +57,8 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 Установщик помещает `olivares` в `~/.local/bin` или в `/usr/local/bin`, если может туда
-писать. Там, где `~/.local/bin` нет в `PATH` (как в Debian), выполните строку `export` и
-во втором терминале. В Ubuntu 24.04 и новее установщик ничего не устанавливает и объясняет
-почему: используйте команды apt выше.
+писать. Там, где `~/.local/bin` нет в `PATH` (как в Debian, Arch и Alpine), выполните строку `export` и
+во втором терминале. На хостах, где ядро ограничивает непривилегированные пространства имён пользователей через AppArmor (по умолчанию на хостах Ubuntu 24.04 и 26.04), установщик ничего не устанавливает и объясняет причину: устанавливайте из [репозитория APT](/ru/how-to/install-from-packages/).
 
 После установщика запустите сервер и оставьте его работать. Команды следующих шагов выполняйте во втором
 терминале:

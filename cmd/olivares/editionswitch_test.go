@@ -42,18 +42,19 @@ func TestInstallKindFollowsHowTheEngineWasInstalled(t *testing.T) {
 		{name: "the package-owned binary", pkg: true, want: installPackage},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			previous, previousPkg := inContainer, installedPackageBinary
+			previous := inContainer
 			previousAppliance, previousWSL := isApplianceInstall, isWSLInstall
 			t.Cleanup(func() {
-				inContainer, installedPackageBinary = previous, previousPkg
+				inContainer = previous
 				isApplianceInstall, isWSLInstall = previousAppliance, previousWSL
 			})
 			inContainer = func() bool { return tc.container }
 			isApplianceInstall = func() bool { return tc.appliance }
 			isWSLInstall = func() bool { return tc.wsl }
-			installedPackageBinary = "/nowhere/olivares"
 			if tc.pkg {
-				installedPackageBinary = exe
+				ownedPaths(t, exe)
+			} else {
+				ownedPaths(t)
 			}
 			t.Setenv("KUBERNETES_SERVICE_HOST", tc.k8s)
 			if got := installKind(); got != tc.want {
@@ -72,7 +73,7 @@ func TestEditionSwitchStepNamesTheCommandOfEachInstallation(t *testing.T) {
 		console    bool
 	}{
 		{name: "binary", kind: installBinary, command: "olivares upgrade --edition business", console: true},
-		{name: "container", kind: installContainer, command: "docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes", console: true},
+		{name: "container", kind: installContainer, command: "docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition business --yes", console: true},
 		{name: "appliance", kind: installAppliance, command: "sudo systemctl start olivares-edition.service", console: false},
 		{name: "wsl", kind: installWSL, command: `wsl.exe -d Olivares -u root -- sh -c "olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business"`, console: false},
 		{name: "package-apt", kind: installPackage, pkgManager: pkgManagerApt, command: "sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && sudo apt-get install -y olivares-business", console: false},
@@ -84,6 +85,7 @@ func TestEditionSwitchStepNamesTheCommandOfEachInstallation(t *testing.T) {
 			prevPM := detectPackageManager
 			t.Cleanup(func() { detectPackageManager = prevPM })
 			detectPackageManager = func() string { return tc.pkgManager }
+			readContainerAs(t, "3f2a9c1b7d4e", true)
 
 			got := editionSwitchStep(tc.kind, false)
 			if got.Install != tc.kind || got.Command != tc.command || got.ConsoleAction != tc.console {
@@ -283,6 +285,7 @@ func TestUpdateOnACommunityBuildWithABusinessLicenseTakesTheBusinessBuild(t *tes
 	f := &fakeUpgrade{doc: doc}
 	svc := licensedService(t, f, installContainer, "business")
 	_, svc.settings = bootForSettings(t)
+	readContainerAs(t, "3f2a9c1b7d4e", true)
 
 	got, err := svc.UpdateStatus(context.Background())
 	if err != nil {
@@ -292,7 +295,7 @@ func TestUpdateOnACommunityBuildWithABusinessLicenseTakesTheBusinessBuild(t *tes
 		t.Fatalf("status ran %v, want `upgrade --edition business --check` with no --connect (nothing is connected)", f.calls[0])
 	}
 	want := &api.EditionSwitchDTO{To: "business", Install: installContainer,
-		Command: "docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes",
+		Command: "docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition business --yes",
 		Then:    editionSwitchStep(installContainer, false).Then, ConsoleAction: true}
 	if got.EditionSwitch == nil || *got.EditionSwitch != *want {
 		t.Fatalf("edition_switch = %+v, want %+v", got.EditionSwitch, want)

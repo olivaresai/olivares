@@ -8,7 +8,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useRouter, type AnyRouter } from '@tanstack/react-router'
-import { WorkComposer } from '@/components/layout/work-composer'
+import {
+  ComposerResting,
+  WorkComposer,
+} from '@/components/layout/work-composer'
 import { COMPOSER_INPUT_ID } from '@/components/layout/work-composer-id'
 import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
@@ -986,6 +989,8 @@ export function WorkSurface({
                 sessionShortId(current.session),
             }}
           />
+        ) : current.loading ? (
+          <ComposerResting />
         ) : null}
       </TerminalHost>
     )

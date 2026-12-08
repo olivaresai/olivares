@@ -105,6 +105,15 @@ func (m *Module) callerMayUse(ctx context.Context, tenant model.TenantID, princi
 			}
 			q.Cursor = page.Cursor
 		}
+		// A key the caller added themselves runs this tool even before a profile exists on it,
+		// subject to the same tool-forbid check as an existing personal profile (ownToolMayUse).
+		if _, hasOwnKey, err := m.ownKeyOf(ctx, api.ModuleContext{Tenant: tenant, Principal: principal}, driver); err != nil {
+			if !errors.Is(err, store.ErrWorkspaceConfinement) && !errors.Is(err, store.ErrWorkspaceLineageRequired) {
+				return err
+			}
+		} else if hasOwnKey {
+			return m.ownToolMayUse(ctx, tenant, principal, driver)
+		}
 		// No profile of the tool reaches the caller yet. A launch that names none runs where
 		// the tenant's rule puts it, and on a key nobody owns that an administrator shared
 		// (EDITIONS P5) it makes a profile there that is everyone's: the tool question is then
@@ -561,6 +570,13 @@ var notOverseenRoutes = map[string]bool{
 	http.MethodGet + " /runs/{ref}/preview": true,
 }
 
+// contentRunRoutes are the run routes registered under a write permission that still read
+// the session's conversation: they obey the same readsContent rule as sessions:output:read
+// routes so oversight never reads or titles another person's transcript.
+var contentRunRoutes = map[string]bool{
+	http.MethodPost + " /runs/{ref}/title": true,
+}
+
 // ownedRunRoutes is the one owner gate of the run routes: every route on one run, a read or
 // an act, asks refuseUnreachedRun before its handler runs, so a route added later is gated
 // too and a session another person cannot read cannot be stopped, cut, moved, handed off,
@@ -580,8 +596,8 @@ func (o ownedRunRoutes) HandleEntity(method, pattern string, perm auth.Permissio
 	if ref.Kind == runKind {
 		next, param := h, ref.IDParam
 		acts := perm != permRunRead && perm != permRunOutput
-		content := perm == permRunOutput
-		launcherOnly := launcherOnlyRoutes[method+" "+pattern]
+		content := perm == permRunOutput || contentRunRoutes[method+" "+pattern]
+		launcherOnly := launcherOnlyRoutes[method+" "+pattern] || perm == permTerminal
 		// What a session is (its metadata) and its stop are reached under oversight by a
 		// caller who reads sessions for what they are, as by an administrator; nothing else
 		// is. The ports a session's tools listen on (GET /runs/{ref}/preview) are what runs
@@ -799,6 +815,51 @@ func (m *Module) requireNamedTool(ctx context.Context, mc api.ModuleContext, dri
 		return nil
 	}
 	return m.requireToolAccess(ctx, mc, driver)
+}
+
+// visibleOrOwnKey keeps the readiness of the tools the caller may use (visibleTo), and of a
+// tool whose organization login they were not given but that runs on a key they added
+// themselves and is not withdrawn from them (ownToolMayUse): that tool is theirs to start on,
+// with their key (withOwnKeys fills it in), as its resolve answers. Before, such a tool was left
+// out of the answer and New session said only «cannot start yet» until an account of the
+// tool happened to exist. own is the caller's own context: their keys are read as theirs.
+func (m *Module) visibleOrOwnKey(read, own context.Context, mc api.ModuleContext, tools []ToolReadiness) ([]ToolReadiness, error) {
+	out := make([]ToolReadiness, 0, len(tools))
+	for _, t := range tools {
+		err := m.callerMayUse(read, mc.Tenant, mc.Principal, "", t.Driver)
+		if err == nil {
+			out = append(out, t)
+			continue
+		}
+		if !errors.Is(err, ErrProfileNotAssigned) {
+			return nil, err
+		}
+		_, ok, kerr := m.ownKeyOf(own, mc, t.Driver)
+		if kerr != nil {
+			return nil, kerr
+		}
+		if !ok {
+			continue
+		}
+		if err := m.ownToolMayUse(read, mc.Tenant, mc.Principal, t.Driver); errors.Is(err, ErrProfileNotAssigned) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		switch {
+		case t.Code == resolveCodeToolNotInstalled:
+			// Not installed is said as it is (it names nothing of the organization's).
+			out = append(out, ToolReadiness{Driver: t.Driver, Code: t.Code, Message: t.Message})
+		case t.Ready || t.Code == resolveCodeNothingToRunOn || t.Code == resolveCodeKeyRefused || t.Code == resolveCodeAtLimit:
+			// Installed, and only the organization's login or key stood in the way (none, a key
+			// its provider refused, accounts at their limit): the caller's key answers
+			// (withOwnKeys), as their resolve does, never what the organization's runs on.
+			out = append(out, ToolReadiness{Driver: t.Driver, Code: resolveCodeNothingToRunOn})
+		}
+		// Any other answer could name the organization's key: it stays the caller's to ask
+		// the resolve for.
+	}
+	return out, nil
 }
 
 // visibleTo keeps the entries of a listing the caller may use. key reports the profile
@@ -1183,7 +1244,18 @@ func (m *Module) resolveProfileForCaller(ctx context.Context, mc api.ModuleConte
 		if refusal := m.ownerlessDefaultRefusal(ctx, mc.Tenant, driverIn, err); refusal != err {
 			return ResolvedProfile{}, refusal
 		}
-		if own, ok, ownErr := m.ownLoginForCaller(ctx, mc, driverIn); ok {
+		own, ok, ownErr := m.ownLoginForCaller(ctx, mc, driverIn)
+		var coded *codedRunErr
+		if ok && (ownErr == nil || !errors.As(ownErr, &coded) || coded.code != resolveCodeSignInRequired) {
+			return own, ownErr
+		}
+		// No account of their own: a key they added runs the tool, as where the organization's
+		// login is theirs (below). Without this the person who added a working key was told to
+		// sign in, and their key ran only once an account of the tool happened to exist.
+		if key, keyOK, keyErr := m.ownKeyForCaller(ctx, mc, driverIn); keyOK || keyErr != nil {
+			return key, keyErr
+		}
+		if ok {
 			return own, ownErr
 		}
 		return ResolvedProfile{}, err

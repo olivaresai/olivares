@@ -33,7 +33,7 @@ func (m *Module) handleInitWikiRoute(w http.ResponseWriter, r *http.Request, mc 
 		wikiInit(m, w, r, mc)
 		return
 	}
-	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeModify) {
+	if !m.workspaceAllowed(w, r, mc, permWsAdmin, auth.TrusteeWrite) {
 		return
 	}
 	if !mc.Admits(r.Context(), permWsWrite, mc.Resource) {

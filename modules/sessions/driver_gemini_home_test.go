@@ -179,6 +179,34 @@ func TestGeminiCLIHomeIsTheParentOfTheValidatedConfigHome(t *testing.T) {
 	}
 }
 
+// Muse Code appends "muse" to XDG_DATA_HOME, an XDG base directory: the variable is the
+// parent of its configuration home (<home>/.local/share), as its sign-in sets it, never
+// <home>/.local/share/muse, where it would keep its data in .local/share/muse/muse.
+func TestMuseCodeDataHomeIsTheParentOfItsConfigHome(t *testing.T) {
+	t.Parallel()
+	d, err := NewACPDriver(providerDriverMuse)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := New(WithProviderDriver(d))
+	spec := m.childSpec(CreateRunParams{
+		Transport:    TransportStreamJSON,
+		WorkspaceDir: "/workspace/probe",
+		ProviderHome: &ProviderHomeSnapshot{
+			ProfileID: "ppf_probe", Driver: providerDriverMuse,
+			ConfigHome: "/logins/tenant/muse-code/.local/share/muse", UserHome: "/logins/tenant/muse-code",
+			AuthSource: AuthSourceAccountHome,
+		},
+	}, childDecision{})
+	got := map[string]string{}
+	for _, item := range spec.Env {
+		got[item.Name] = item.Value
+	}
+	if got["XDG_DATA_HOME"] != "/logins/tenant/muse-code/.local/share" || got["HOME"] != "/logins/tenant/muse-code" {
+		t.Fatalf("XDG_DATA_HOME=%q HOME=%q, want the config home's parent and the login's HOME", got["XDG_DATA_HOME"], got["HOME"])
+	}
+}
+
 func TestGeminiAndOpenCodeRefuseTemplateControlsTheyCannotApply(t *testing.T) {
 	t.Parallel()
 	if got := nativeACPToolName(providerDriverGemini); got != "Gemini CLI" {

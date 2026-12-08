@@ -30,6 +30,9 @@ func TestNativeStatusSharesRepeatedReadsAndTracksLoginChanges(t *testing.T) {
 			var starts atomic.Int32
 			previous := toolCommand
 			toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+				if c, ok := versionRead(ctx, args); ok {
+					return c
+				}
 				starts.Add(1)
 				return exec.CommandContext(ctx, program, args...)
 			}
@@ -76,6 +79,9 @@ func TestOpenCodeStatusSharesConcurrentAndRepeatedReads(t *testing.T) {
 	var starts atomic.Int32
 	previous := toolCommand
 	toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		starts.Add(1)
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "sleep 0.1; printf 'OpenAI oauth\\n'")
 	}
@@ -103,7 +109,10 @@ func TestOpenCodeStatusTimeoutIsAnError(t *testing.T) {
 	var m *Module
 	_, home := newSignInServer(t, func(module *Module, _ string) { m = module })
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		return exec.CommandContext(ctx, "/bin/sleep", "30")
 	}
 	t.Cleanup(func() { toolCommand = previous })
@@ -118,7 +127,10 @@ func TestOpenCodeStatusTimeoutIsAnError(t *testing.T) {
 func TestOpenCodeStatusBoundsInheritedOutputPipes(t *testing.T) {
 	call, _ := newSignInServer(t)
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		return exec.CommandContext(ctx, "/bin/sh", "-c", "sleep 2 & printf 'OpenAI oauth\\n'")
 	}
 	t.Cleanup(func() { toolCommand = previous })
@@ -135,7 +147,10 @@ func TestOpenCodeStatusCanceledWaiterDoesNotCancelSharedRead(t *testing.T) {
 	tenant := model.TenantID(filepath.Base(home))
 	previous := toolCommand
 	started, release := make(chan struct{}, 2), make(chan struct{})
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		started <- struct{}{}
 		select {
 		case <-release:
@@ -198,6 +213,9 @@ func TestOpenCodeInstallAttemptInvalidatesStatus(t *testing.T) {
 	var starts atomic.Int32
 	previous := toolCommand
 	toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		starts.Add(1)
 		return exec.CommandContext(ctx, program, args...)
 	}
@@ -265,7 +283,10 @@ func TestOpenCodeStatusSurvivesInitiatingCallerCancellation(t *testing.T) {
 	var starts atomic.Int32
 	started := make(chan struct{})
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		if starts.Add(1) == 1 {
 			close(started)
 			return exec.CommandContext(ctx, "/bin/sleep", "30")
@@ -307,7 +328,10 @@ func TestOpenCodeStatusRecoversImmediatelyAfterNativeFailure(t *testing.T) {
 	call, _ := newSignInServer(t)
 	var starts atomic.Int32
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		if starts.Add(1) == 1 {
 			return exec.CommandContext(ctx, "/bin/sh", "-c", "printf 'private-native-status'; exit 1")
 		}
@@ -341,7 +365,10 @@ func TestOpenCodeStatusPastItsLifetimeAnswersAtOnceAndRefreshesBehind(t *testing
 	var starts atomic.Int32
 	release := make(chan struct{})
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		if starts.Add(1) == 2 {
 			<-release // the refresh behind the answer is slow
 		}
@@ -400,6 +427,9 @@ func TestOpenCodeStatusTracksNativeLoginAndProgramChanges(t *testing.T) {
 	var starts atomic.Int32
 	previous := toolCommand
 	toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		starts.Add(1)
 		return exec.CommandContext(ctx, program, args...)
 	}
@@ -463,6 +493,9 @@ func TestOpenCodeFreshStatusDoesNotStartRuntime(t *testing.T) {
 	var starts atomic.Int32
 	previous := toolCommand
 	toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		starts.Add(1)
 		return exec.CommandContext(ctx, program, args...)
 	}

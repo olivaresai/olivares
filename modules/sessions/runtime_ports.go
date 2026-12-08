@@ -91,14 +91,10 @@ const (
 	stateCleaned         = "cleaned" // Claude session state released → not resumable
 )
 
-// Permission modes accepted by Claude Code's --permission-mode (verified against
-// the deployed claude binary: default|acceptEdits|plan|auto|dontAsk|
-// bypassPermissions). bypassPermissions is accepted but the container/sandbox
+// The permission modes accepted by Claude Code's --permission-mode (verified against the
+// deployed claude binary: default|acceptEdits|plan|auto|dontAsk|bypassPermissions) are
+// permissionModes, in their order. bypassPermissions is accepted but the container/sandbox
 // boundary — not the flag — is the real safety frontier under it.
-var validPermissionModes = map[string]bool{
-	"default": true, "acceptEdits": true, "plan": true,
-	"auto": true, "dontAsk": true, "bypassPermissions": true,
-}
 
 // Effort levels accepted by --effort (GA set; matches connectors/claude-api
 // OutputConfig.Effort). "ultracode" is a session-orchestration mode, NOT an

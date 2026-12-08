@@ -71,7 +71,9 @@ load_step = (
 assert workflow.count(load_step) == 1
 assert workflow.count("sudo apparmor_parser") == 1
 assert ci.index("/proc/sys/kernel/core_pattern") > ci.index('if [[ "$inside" -eq 1 ]]; then')
-assert workflow.count("ref: ${{ github.event.pull_request.head.sha || github.ref }}") == 2
+# The release train's draft qualification checks out the draft's tag; with draft_release null (every other event)
+# the expression is the pull request's head or the ref, as before.
+assert workflow.count("ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}") == 2
 assert workflow.count("- name: package this PR head's installer archive") == 2
 assert workflow.count('tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz"') == 2
 assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
@@ -107,14 +109,15 @@ def guard_of(job, next_key):
     assert len(found) == 1, job
     return found[0]
 
-def runs(expression, repo, private, profile, event, label=""):
-    py = expression
+def runs(expression, repo, private, profile, event, label="", draft=False, macos=None):
+    py = expression.replace("inputs.draft_release != ''", "DRAFT").replace("inputs.macos", "MACOS")
     for name, value in (("github.event.repository.private", "PRIVATE"), ("github.repository", "REPO"),
                         ("vars.OLIVARES_RELEASE_PROFILE", "PROFILE"), ("github.event.label.name", "LABEL"),
                         ("github.event_name", "EVENT")):
         py = py.replace(name, value)
     py = re.sub(r"!(?!=)", " not ", py.replace("&&", " and ").replace("||", " or "))
-    return bool(eval(py, {"__builtins__": {}}, {"REPO": repo, "PRIVATE": private, "PROFILE": profile, "EVENT": event, "LABEL": label}))
+    return bool(eval(py, {"__builtins__": {}}, {"REPO": repo, "PRIVATE": private, "PROFILE": profile, "EVENT": event,
+                                                "LABEL": label, "DRAFT": draft, "MACOS": macos}))
 
 linux_if = guard_of("linux-installer", "runs-on:")
 macos_if = guard_of("macos-installer", "runs-on:")
@@ -134,16 +137,24 @@ for repo, private, profile, event, label, want in (
     (DEV, True, "preprod", "workflow_dispatch", "", True),
     (DEV, True, "", "release", "", False),
     (DEV, True, "preprod", "release", "", True),
+    # The release train calls this workflow: its jobs see the train's event.
+    (PUB, False, "", "workflow_run", "", True),
+    (DEV, True, "preprod", "workflow_run", "", True),
 ):
     got = runs(linux_if, repo, private, profile, event, label)
     assert got == want, f"linux-installer on {event} {label!r} in {repo} (private={private}, profile={profile!r}): runs={got}, want {want}"
-for repo, private, profile, event, want in (
-    (PUB, False, "", "workflow_dispatch", True), (PUB, False, "", "release", False),
-    (PUB, False, "", "pull_request", False), (DEV, True, "preprod", "workflow_dispatch", False),
-    (DEV, True, "", "workflow_dispatch", False),
+for repo, private, profile, event, draft, macos, want in (
+    (PUB, False, "", "workflow_dispatch", False, None, True), (PUB, False, "", "release", False, None, False),
+    (PUB, False, "", "pull_request", False, None, False), (DEV, True, "preprod", "workflow_dispatch", False, None, False),
+    (DEV, True, "", "workflow_dispatch", False, None, False),
+    # The release train's qualification of a draft: in the public repository on its own event; in a private
+    # repository with the preprod profile only when the train's dispatch asks for it (macos=true).
+    (PUB, False, "", "workflow_run", True, False, True), (PUB, False, "", "workflow_dispatch", True, False, True),
+    (FORK, False, "", "workflow_run", True, False, False), (DEV, True, "preprod", "workflow_run", True, False, False),
+    (DEV, True, "preprod", "workflow_dispatch", True, True, True), (DEV, True, "", "workflow_dispatch", True, True, False),
 ):
-    got = runs(macos_if, repo, private, profile, event)
-    assert got == want, f"macos-installer on {event} in {repo} (private={private}): runs={got}, want {want}"
+    got = runs(macos_if, repo, private, profile, event, draft=draft, macos=macos)
+    assert got == want, f"macos-installer on {event} in {repo} (private={private}, draft={draft}, macos={macos}): runs={got}, want {want}"
 # THE CANDIDATE ARCHIVE IS EVALUATED TOO. A pull request packages this head's own installer archive and
 # installs from it. A dispatch in the PRIVATE repository does the same when its `candidate` input is true, so
 # a release candidate that is not published yet can qualify its own installers (a dispatch without it downloads
@@ -185,11 +196,44 @@ assert len(macos_package_if) == 1 and len(macos_archive) == 1
 for event, want in (("pull_request", True), ("workflow_dispatch", False), ("release", False)):
     assert bool(expression_value(macos_package_if[0], event, False, True)) == want, f"macos package on {event}"
     assert bool(expression_value(macos_archive[0], event, False, True)) == want, f"macos archive on {event}"
+# D2, EVALUATED: only a private repository's draft is key-signed (release.yml signs a preprod release with its test
+# key), and only such a leg skips install.sh for the binary route and the native package. olivaresai/olivares, a
+# public fork, and every event that is not the train's qualification of a draft keep install.sh and its keyless check.
+key_env = r"MATRIX_RELEASE_KEY_SIGNED: (\$\{\{.*\}\})\n"
+key_flag = '          if [[ -n "$MATRIX_RELEASE_KEY_SIGNED" ]]; then args+=(--release-key-signed); fi\n'
+def key_signed(expression, repo, private, draft):
+    py = re.sub(r"^\$\{\{\s*|\s*\}\}$", "", expression.strip())
+    for name, value in (("github.event.repository.private", "PRIVATE"), ("inputs.draft_release", "DRAFT"),
+                        ("github.repository", "REPO")):
+        py = py.replace(name, value)
+    py = re.sub(r"!(?!=)", " not ", py.replace("&&", " and ").replace("||", " or "))
+    return eval(py, {"__builtins__": {}}, {"REPO": repo, "PRIVATE": private, "DRAFT": draft})
+for body in (linux_body, macos_body):
+    found = re.findall(key_env, body)
+    assert len(found) == 1 and body.count(key_flag) == 1
+    for repo, private, draft, want in (
+        (DEV, True, "1.0.1", "true"), (DEV, True, "", ""), (DEV, True, None, ""),
+        (PUB, False, "1.0.1", ""), (PUB, True, "1.0.1", ""), (FORK, False, "1.0.1", ""), (PUB, False, None, ""),
+    ):
+        got = key_signed(found[0], repo, private, draft)
+        assert (got or "") == want, f"MATRIX_RELEASE_KEY_SIGNED in {repo} (private={private}, draft={draft!r}): {got!r}, want {want!r}"
+# A key-signed leg installs through the binary route (the draft's checksummed archive) and, in the Linux container,
+# the family's native package, as root, outside the fake init; every other leg goes through install.sh.
+assert '--release-key-signed) release_key_signed=1; shift ;;' in ci
+assert ci.count('${MATRIX_RELEASE_KEY_SIGNED:+--release-key-signed}') == 1
+assert 'bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" "$release_version" "$os_name" "$arch_name" "$HOME/.local/bin"' in ci
+assert 'bash "$lib" package-route "$family" "$draft_dir" "$candidate" "$release_version"' in ci
+assert ci.index('bash "$lib" package-route') > ci.index('scripts/session-journey-smoke.sh" --binary "$installed"')
+for token in ('apt-get install -y "$dir/$pkg"', 'dnf install -y "$dir/$pkg"',
+              'zypper --non-interactive install --allow-unsigned-rpm "$dir/$pkg"', 'apk add --allow-untrusted "$dir/$pkg"',
+              'cmp -s /usr/bin/olivares "$candidate"', 'checksums.txt does not list $pkg exactly once'):
+    assert token in lib, token
 # The input exists, is a boolean and defaults to the published-release path.
 dispatch_inputs = workflow.split("workflow_dispatch:", 1)[1].split("\n  release:", 1)[0]
 assert re.search(r"candidate:\n(?:        .*\n)*?        type: boolean\n        default: false", dispatch_inputs), "candidate input"
-# The macOS leg is billed at the macOS rate: same repository guard, maintainer dispatch only, never private.
-macos_guard = ("if: github.event_name == 'workflow_dispatch' && !github.event.repository.private"
+# The macOS leg is billed at the macOS rate: same repository guard, maintainer dispatch or the release train's
+# qualification of a draft only, and in a private repository only when the train's dispatch asks for it.
+macos_guard = ("if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos)"
                " && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')")
 assert workflow.split("macos-installer:")[1].split("runs-on:")[0].count(macos_guard) == 1
 for family, image in (
@@ -201,7 +245,8 @@ for family, image in (
     assert f"family: {family}" in workflow
     assert re.search(rf"image: {re.escape(image)}@sha256:[0-9a-f]{{64}}\n", workflow), f"{image} is not pinned by digest"
 # RUNNER PLACEMENT, pinned by exact source (R112). A private repository runs the Linux leg on
-# our runners (no hosted minutes). In the public repository it honors a configured
+# our runners (no hosted minutes), named only by its CI_RUNNER variable: unset, the job has no
+# runner and does not start, and no pool name is written here. In the public repository it honors a configured
 # pool only on the maintainer dispatch: the `pull_request` trigger can carry fork code,
 # which pr-ci.yml's header forbids from reaching the self-hosted runners, and an
 # unconfigured repository keeps the hosted default on every event. Pinning the whole
@@ -213,12 +258,16 @@ linux_runner = ("runs-on: ${{ (github.repository == 'olivaresai/olivares'"
 assert linux_runner in workflow
 # macOS stays NATIVE: a Linux runner cannot qualify a macOS installer, so the public repository
 # keeps the hosted label and a private repository skips the job (its `if`, asserted above) and
-# says so in the Linux leg's job summary. The hosted label is only the public branch of the
-# private split, and the only pool the job could read is that private branch.
-macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER }}"
+# says so in the Linux leg's job summary, unless the release train asks for the leg: then the label
+# is the repository's CI_RUNNER_MACOS. The hosted label is only the public branch of the private
+# split, and the only pool the job can read is CI_RUNNER_MACOS: unset, the job does not start,
+# and it never falls back to CI_RUNNER, a Linux pool that cannot qualify a macOS installer.
+macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER_MACOS }}"
 assert workflow.count("macos-installer:") == 1
 assert macos_runner in workflow.split("macos-installer:")[1]
 assert workflow.count("macOS leg skipped while the repository is private") == 1
+macos_job = workflow.split("macos-installer:")[1]
+assert not re.search(r"vars\.CI_RUNNER(?![A-Z0-9_])", macos_job), "the macOS job reads a Linux pool"
 # Exactly two jobs, so a third runner (or a leg silently duplicated onto Linux) is caught.
 assert workflow.count("runs-on:") == 2
 assert workflow.count("bash scripts/installer-matrix-ci.sh") == 2

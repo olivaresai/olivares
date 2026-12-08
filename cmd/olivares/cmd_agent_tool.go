@@ -38,7 +38,7 @@ var toolInstallEngine = func(context.Context) *toolinstall.Engine {
 	// The in-process OpenPGP check on every node: a distroless container has no
 	// gpg, and the Server's SELinux policy denies the product gpg.
 	cat := toolinstall.NewOfficialCatalog(nil, toolinstall.NativeOpenPGPVerifier{})
-	opts := toolinstall.EngineOptions{InstallerVersion: version, Verified: verifiedToolReleases, PlaceRipgrep: true}
+	opts := toolinstall.EngineOptions{InstallerVersion: version, Verified: verifiedToolReleases, PlaceHelpers: true}
 	eng := toolinstall.NewEngineWithCapabilities(cat, opts)
 	if dataDir, err := defaultDataDir(); err == nil {
 		eng.SetChildCommand(confinedToolCommand(dataDir))

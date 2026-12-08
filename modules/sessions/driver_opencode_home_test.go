@@ -15,12 +15,14 @@ import (
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
-// The three entries mirror the dependency check of the pinned OpenCode (Npm.install,
-// read in 1.19.6). When the pin moves, re-read that check in the new version before
-// changing this version here: a changed check makes the entries useless or harmful.
+// The three entries mirror the dependency check of OpenCode 1 (Npm.install, read in
+// 1.19.6). OpenCode 2.4.5 installs nothing into a configuration folder, fresh or holding
+// them, and its session answers either way (measured behind a refusing proxy: no file
+// written, no registry asked). When the pin moves, measure that again in the new version
+// before changing this version here: a changed check makes the entries useless or harmful.
 func TestOpenCodeConfigStubIsTiedToThePinnedOpenCode(t *testing.T) {
 	facts, ok := driverfacts.Lookup(providerDriverOpenCode)
-	if !ok || facts.SupportedNewest != "1.19.6" {
+	if !ok || facts.SupportedNewest != "2.4.5" {
 		t.Fatalf("OpenCode is pinned to %q: re-read its Npm.install before keeping driver_opencode_home.go", facts.SupportedNewest)
 	}
 }

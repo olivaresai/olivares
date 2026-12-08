@@ -59,11 +59,24 @@ def stated_removals(body):
     return names
 
 
-def compare(previous, current, changelog, phase_one=False):
+def compare(previous, current, changelog, phase_one=False, signing='keyless'):
     before, after = asset_set(previous), asset_set(current)
-    if phase_one and {'stable-manifest.json', 'stable-manifest.json.pipeline.sig',
-                      'stable-manifest.json.pipeline.pem'} <= after:
-        # Phase 2 attaches this signature before its publication verifier runs.
+    if signing == 'key':
+        # A key-signed release (preprod, signed with its test key) carries no Fulcio certificates: their absence is
+        # the signing mode, not a removal. One it does carry is refused.
+        certificates = sorted(n for n in after if n.endswith('.pem'))
+        if certificates:
+            print('a key-signed release carries certificates: ' + ', '.join(certificates), file=sys.stderr)
+            return 1
+        before = {n for n in before if not n.endswith('.pem')}
+    elif signing != 'keyless':
+        raise ValueError('unknown signing mode')
+    pipeline = {'stable-manifest.json', 'stable-manifest.json.pipeline.sig'}
+    if signing == 'keyless':
+        pipeline.add('stable-manifest.json.pipeline.pem')
+    if phase_one and pipeline <= after:
+        # Phase 2 attaches this signature before its publication verifier runs. A keyless draft
+        # carries the pipeline certificate beside it; a key-signed preprod draft has none.
         after.add('stable-manifest.json.sig')
         print('pending Phase-2 asset: stable-manifest.json.sig')
     print(f"asset diff: {previous['tag_name']} -> {current['tag_name']}")
@@ -113,6 +126,8 @@ def main():
     parser.add_argument('--current-json', type=Path)
     parser.add_argument('--changelog', type=Path, default=ROOT / 'CHANGELOG.md')
     parser.add_argument('--phase-one', action='store_true', help='account for the pending stable OTA signature')
+    parser.add_argument('--signing', choices=('keyless', 'key'), default='keyless',
+                        help='how the candidate is signed (key: the preprod test key, no certificates)')
     args = parser.parse_args()
     try:
         if args.previous_json and args.current_json and not (args.repo or args.tag):
@@ -140,7 +155,7 @@ def main():
                 release['assets'] = [asset for page in pages for asset in page]
         else:
             raise ValueError('supply --repo and --tag, or both JSON files')
-        return compare(previous, current, args.changelog.read_text(), args.phase_one)
+        return compare(previous, current, args.changelog.read_text(), args.phase_one, args.signing)
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f'release assets: comparison failed ({type(error).__name__})', file=sys.stderr)
         return 1

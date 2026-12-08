@@ -25,8 +25,8 @@ x86-64-v2 を与えてください。対応していない CPU で起動する�
 これはサーバーだからです。下記のように意図して制限してください。
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Olivares AI `1.0.0` のコンテナーイメージと署名・チェックサム証明は Docker Hub および GHCR に公開されています。本番利用前に取得したダイジェストを検証してください。
+:::note[Olivares AI 1.0.1]
+Olivares AI `1.0.1` のコンテナーイメージと署名・チェックサム証明は Docker Hub および GHCR に公開されています。本番利用前に取得したダイジェストを検証してください。
 :::
 <!-- /release -->
 
@@ -42,7 +42,7 @@ Olivares AI `1.0.0` のコンテナーイメージと署名・チェックサム
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -50,7 +50,7 @@ docker pull docker.io/olivaresai/olivares:1.0.0
 バックアップ兼ビルドレジストリとして使われます。Docker Hub は**匿名**プルにレート制限を課しますが、
 ghcr.io は公開イメージの匿名プルにレート制限を課しません。CI ノードや大規模なフリートが上限に達した
 場合は `docker login` するか、ghcr.io の座標に切り替えてください。タグには **先頭に `v` が付きません**: <!-- release -->
-`:1.0.0`<!-- /release --> はリリースを固定し、`:latest` は浮動、<!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> は
+`:1.0.1`<!-- /release --> はリリースを固定し、`:latest` は浮動、<!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> は
 堅牢化されたバリアントです。ベースと `:latest` タグはマルチアーキ
 （`linux/amd64`、`linux/arm64`）で、`fips`/`stig` は `amd64` 専用です。
 
@@ -62,7 +62,7 @@ Docker Hub にコピーされるため、ダイジェストは同じです:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -91,10 +91,10 @@ cosign verify-attestation "$REF" --type spdxjson \
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -186,7 +186,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 `printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
-ベースファイルはイメージを <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release -->（Docker Hub）にデフォルト設定します。
+ベースファイルはイメージを <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release -->（Docker Hub）にデフォルト設定します。
 検証可能な本番デプロイでは、`deploy/compose/.env` の `OLIVARES_IMAGE` を
 ダイジェスト固定の参照に設定してください（[§8](#8-本番ではダイジェストで固定する) を参照）。
 データは `olivares-data` ボリュームに永続化されます。
@@ -359,7 +359,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 本番ではダイジェストで固定する
 
-可変タグ（<!-- release -->`:1.0.0`<!-- /release -->、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
+可変タグ（<!-- release -->`:1.0.1`<!-- /release -->、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
 ダイジェストは不変であり、まさにあなたが承認したものです:
 
 ```bash

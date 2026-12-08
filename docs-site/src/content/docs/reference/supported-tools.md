@@ -56,7 +56,7 @@ combined by the current adapter. Cursor also has no governed session MCP deliver
 
 Every session runs in a network namespace of its own behind the session proxy, with a socket
 filter, and so does a terminal opened in a folder. It reaches your organization's network and the
-internet as this server would (over any protocol when the engine has `/dev/net/tun` and `pasta` or `slirp4netns`; HTTP and HTTPS through the session proxy only on <!-- release -->`1.0.0`<!-- /release --> packaged systemd installs where `PrivateDevices=true` hides `/dev/net/tun`), and never this server's own loopback, its own
+internet as this server would (over any protocol when the engine has `/dev/net/tun` and `pasta` or `slirp4netns`; HTTP and HTTPS through the session proxy only on <!-- release -->`1.0.1`<!-- /release --> packaged systemd installs where `PrivateDevices=true` hides `/dev/net/tun`), and never this server's own loopback, its own
 addresses or the cloud metadata service (169.254.169.254), except the endpoints its launch declares
 (this server's inference gateway, a provider record or a registry on this server); it opens no Unix
 socket. A server that cannot give a session this boundary does not start it. The table says which

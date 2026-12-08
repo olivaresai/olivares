@@ -10,8 +10,12 @@
 # and asserted what the access map answered, which is how it stayed green or red apart from the
 # text a reader follows.
 #
+# With OLIVARES_DOCS_CLEAN_SYSTEMS=1 (the nightly drill) it also runs the install guide's key check, as printed, in a
+# clean container of each host system packaging/supported-systems.json lists, before any repository is configured
+# (check-docs-commands.py --clean-systems).
+#
 # Usage:  scripts/quickstart-smoke.sh            (OLIVARES_BIN names an existing binary)
-# Requires: go (to build if ./bin/olivares is absent), bash, curl, python3.
+# Requires: go (to build if ./bin/olivares is absent), bash, curl, python3; docker and the network for the clean systems.
 # Exit: 0 every block ran as written or was skipped with a reason; 1 a block failed; 2 could not look.
 set -euo pipefail
 
@@ -23,4 +27,14 @@ if [ ! -x "$BIN" ]; then
   echo "==> building $BIN (the pages' 'task build')"
   build_olivares_bin "$BIN"
 fi
-exec python3 -I "$ROOT/scripts/check-docs-commands.py" --bin "$BIN"
+if [ "${OLIVARES_DOCS_CLEAN_SYSTEMS:-0}" != 1 ]; then
+  exec python3 -I "$ROOT/scripts/check-docs-commands.py" --bin "$BIN"
+fi
+pages=0
+python3 -I "$ROOT/scripts/check-docs-commands.py" --bin "$BIN" || pages=$?
+clean=0
+python3 -I "$ROOT/scripts/check-docs-commands.py" --clean-systems || clean=$?
+# A failed block wins over one that could not be looked at, which wins over a pass.
+if [ "$pages" -eq 1 ] || [ "$clean" -eq 1 ]; then exit 1; fi
+if [ "$pages" -ne 0 ] || [ "$clean" -ne 0 ]; then exit 2; fi
+exit 0

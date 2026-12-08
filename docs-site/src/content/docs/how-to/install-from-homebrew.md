@@ -10,10 +10,10 @@ draft: false
 macOS lacks Linux kernel session confinement (`cgroup`, memory, and process isolation). An interactive server running natively on macOS refuses to start agent sessions with **`HTTP 502`**, though the CLI, web client, and `--seed-demo` UI preview still run. To host real agent sessions on a Mac, use [Docker Desktop](/how-to/docker-deployment/) or connect to a [Linux server](/how-to/install-from-packages/).
 :::
 
-The release <!-- release -->`1.0.0`<!-- /release --> Homebrew cask is the macOS path that `INSTALL.md` recommends for the CLI and client UI. It installs the signed `olivares` binary and clears the Gatekeeper quarantine. For Linux servers, use [Install from a package](/how-to/install-from-packages/) or [Deploy with Docker](/how-to/docker-deployment/).
+The release <!-- release -->`1.0.1`<!-- /release --> Homebrew cask is the macOS path that `INSTALL.md` recommends for the CLI and client UI. It installs the signed `olivares` binary and clears the Gatekeeper quarantine. For Linux servers, use [Install from a package](/how-to/install-from-packages/) or [Deploy with Docker](/how-to/docker-deployment/).
 
 :::note[How the cask stays aligned with the release]
-The release job bumps `Casks/olivares.rb` in the Homebrew tap from `.goreleaser.yaml` `homebrew_casks:` for release <!-- release -->`1.0.0`<!-- /release -->, listing the four platform archives whose SHA-256 digests match the release's signed `checksums.txt`. Verify each artifact with [Verify a release](/how-to/verify-a-release/) and see <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release --> for the surface manifest.
+The release job bumps `Casks/olivares.rb` in the Homebrew tap from `.goreleaser.yaml` `homebrew_casks:` for release <!-- release -->`1.0.1`<!-- /release -->, listing the four platform archives whose SHA-256 digests match the release's signed `checksums.txt`. Verify each artifact with [Verify a release](/how-to/verify-a-release/) and see <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release --> for the surface manifest.
 :::
 
 ## 1. Install the cask

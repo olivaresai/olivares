@@ -39,6 +39,8 @@ const KEY_KIND: Partial<Record<SignInTool, ProviderKind>> = {
   antigravity: 'gemini',
   opencode: 'openai',
   'gemini-cli': 'gemini',
+  // Kimi Code runs on an Anthropic-compatible key as well as on its own login (driverfacts).
+  'kimi-code': 'anthropic',
 }
 
 /**

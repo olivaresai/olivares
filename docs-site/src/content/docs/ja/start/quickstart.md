@@ -20,7 +20,7 @@ Linux サーバーでは、署名付きパッケージリポジトリ（`https:/
 OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）から
 インストールします。
 
-**AlmaLinux、RHEL、Rocky Linux、Fedora（dnf）:**
+**AlmaLinux 10（dnf）:**
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -30,7 +30,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian、Ubuntu（apt）:**
+**Debian 12・13、Ubuntu 24.04・26.04（apt）:**
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -54,10 +54,7 @@ sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-インストーラーは `olivares` を `~/.local/bin` に配置します（書き込み権限がある場合は
-`/usr/local/bin`）。`~/.local/bin` が `PATH` に含まれていない環境（Debian など）では、
-2 つ目のターミナルでも `export` 行を実行してください。Ubuntu 24.04 以降ではインストーラーは
-何もインストールせず理由を表示します。上の apt コマンドを使用してください。
+インストーラーは `olivares` を `~/.local/bin` に置きます（`/usr/local/bin` に書き込める場合はそこに置きます）。`~/.local/bin` が `PATH` に含まれない環境（Debian、Arch、Alpine など）では、2 つ目のターミナルでも `export` の行を実行します。カーネルが AppArmor で非特権ユーザー名前空間を制限しているホスト（Ubuntu 24.04 と 26.04 ホストの既定）では、インストーラーは何もインストールせずその理由を表示します。[APT リポジトリ](/ja/how-to/install-from-packages/)からインストールしてください。
 
 インストーラーの実行後、サーバーを起動してそのまま動かしておきます。次の手順のコマンドは、2 つ目のターミナルで
 実行します。

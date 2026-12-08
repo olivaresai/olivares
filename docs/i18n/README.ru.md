@@ -40,7 +40,7 @@ Olivares AI работает на Linux-сервере, а люди пользу
 
 **Debian 12, Debian 13, Ubuntu 24.04 LTS и Ubuntu 26.04 LTS.** Пакет `.deb` добавляет защищённую службу `olivares`, а на работающем systemd-хосте запускает её сам. В Ubuntu 24.04 и новее он также загружает профиль AppArmor, который нужен сессиям.
 
-Шаги для пакетов в `INSTALL.md` проверяют подписанные контрольные суммы с помощью `cosign` и пакет с помощью `sha256sum` перед установкой и показывают, как открыть межсетевой экран. Все файлы релиза: <!-- release -->[страница релиза](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+Шаги для пакетов в `INSTALL.md` проверяют подписанные контрольные суммы с помощью `cosign` и пакет с помощью `sha256sum` перед установкой и показывают, как открыть межсетевой экран. Все файлы релиза: [страница релиза](https://github.com/olivaresai/olivares/releases/latest).
 
 **Docker.** Образ для нескольких архитектур на основе AlmaLinux 10, который работает от имени пользователя без прав root. [Шаги для Docker](../../INSTALL.md#docker) проверяют подпись образа с помощью `cosign`, загружают профили сессий и запускают проверенный дайджест. В Windows: установщик `OlivaresAI-Setup-<version>-x64.exe`, `install.ps1` (WSL 2) или Docker Desktop, см. [установку в Windows](https://docs.olivares.ai/how-to/install-on-windows/).
 

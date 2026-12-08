@@ -318,9 +318,7 @@ func TestRegistryReceiptCatchesAChangedFileAndARewrittenKind(t *testing.T) {
 	if err != nil || len(inv.Installed) != 1 || inv.Installed[0].State != StateDamaged {
 		t.Fatalf("list after a changed helper: %+v %v", inv, err)
 	}
-	if _, _, err := eng.InstallV2(context.Background(), regFxRequest(root, ChannelLatest), nil, nil); KindOf(err) != KindDamaged {
-		t.Fatalf("second install after a changed helper: %v", err)
-	}
+	requireRepairedV2(t, eng, regFxRequest(root, ChannelLatest), nil)
 
 	receipt := filepath.Join(release, ReceiptFile)
 	raw, err := os.ReadFile(receipt)

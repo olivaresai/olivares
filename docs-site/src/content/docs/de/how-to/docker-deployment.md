@@ -27,8 +27,8 @@ ein einmaliges Setup-Token und TLS standardmäßig aktiv. Der Host-Port wird auf
 Schnittstellen veröffentlicht, denn dies ist ein Server — beschränken Sie ihn bewusst, wie unten.
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Container-Images für Olivares AI `1.0.0` sowie Prüf- und Signaturnachweise sind auf Docker Hub und GHCR veröffentlicht. Prüfen Sie vor dem Einsatz jeden gezogenen Digest.
+:::note[Olivares AI 1.0.1]
+Container-Images für Olivares AI `1.0.1` sowie Prüf- und Signaturnachweise sind auf Docker Hub und GHCR veröffentlicht. Prüfen Sie vor dem Einsatz jeden gezogenen Digest.
 :::
 <!-- /release -->
 
@@ -43,7 +43,7 @@ Der primäre Container-Pull ist **Docker Hub**:
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -52,7 +52,7 @@ Digest, verwendet als Backup und als Build-Registry. Docker Hub begrenzt die Rat
 Pulls; ghcr.io begrenzt anonyme Pulls öffentlicher Images nicht — `docker login` oder die
 ghcr.io-Koordinate ist daher der Ausweg, wenn ein CI-Knoten oder eine große Flotte an die
 Grenze stößt. Tags tragen **kein führendes `v`**: <!-- release -->
-`:1.0.0`<!-- /release --> pinnt ein Release, `:latest` floatet, und <!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> sind
+`:1.0.1`<!-- /release --> pinnt ein Release, `:latest` floatet, und <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> sind
 die gehärteten Varianten. Die Basis- und `:latest`-Tags sind multi-arch
 (`linux/amd64`, `linux/arm64`); `fips`/`stig` sind ausschließlich `amd64`.
 
@@ -64,7 +64,7 @@ identisch gegen beide Registries — die Signaturen und Attestierungen werden pe
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -91,10 +91,10 @@ als Non-Root, read-only und mit gedroppten Capabilities aus:
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -186,7 +186,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
-Die Basisdatei setzt das Image standardmäßig auf <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release --> (Docker Hub); für ein
+Die Basisdatei setzt das Image standardmäßig auf <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker Hub); für ein
 verifizierbares Produktions-Deployment setzen Sie `OLIVARES_IMAGE` in `deploy/compose/.env` auf eine
 Digest-gepinnte Referenz (siehe [§8](#8-für-die-produktion-per-digest-pinnen)). Daten persistieren im
 `olivares-data`-Volume.
@@ -359,7 +359,7 @@ Image erneut, bevor Sie es neu erstellen.
 
 ## 8. Für die Produktion per Digest pinnen
 
-Veränderbare Tags (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) sind für die Evaluierung. In Produktion pinnen Sie den
+Veränderbare Tags (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) sind für die Evaluierung. In Produktion pinnen Sie den
 **Digest**, den Sie verifiziert haben — ein Digest ist unveränderlich und ist genau das, was Sie abgesegnet haben:
 
 ```bash

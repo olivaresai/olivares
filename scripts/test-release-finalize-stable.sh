@@ -1758,7 +1758,50 @@ for _policy in false legacy; do
 		! command grep -qF -- "repos/${PREPROD_REPO}/releases/latest" "$WORK/gh.log.$n"
 	check "preprod $_policy preserves its explicit pointer policy" "no latest read or successor claim" $?
 done
+
+# KEY MODE: a preprod act signs with a test key in a private repository, so its release carries no
+# certificates and no SLSA provenance, and every signature verifies with the test public key and no
+# transparency log. Production refuses key mode outright.
+key_state() { # key_state [keep-provenance|keep-certificate]
+	build_release_state || return 1
+	case "${1:-}" in keep-certificate) ;; *) rm -f "$ASSETS/checksums.txt.pem" ;; esac
+	rm -f "$ASSETS/stable-manifest.json.pipeline.pem"
+	case "${1:-}" in keep-provenance) ;; *) rm -f "$ASSETS/multiple.intoto.jsonl" ;; esac
+	rebuild_assets_json
+}
+KEY_ENV=(GITHUB_REPOSITORY="$PREPROD_REPO" OLIVARES_RELEASE_PROFILE=preprod OLIVARES_PREPROD_MAKE_LATEST=false
+	COSIGN_MODE=key COSIGN_PREPROD_PUBLIC_KEY="stub-preprod-public-key")
+key_state || blind "key-mode fixture"
+run_finalizer "${KEY_ENV[@]}"
+[ "$rc" -eq 0 ] && [ "$(patch_count)" -eq 1 ]
+check "a key-signed PREPROD candidate (no certificates, no provenance) publishes" "the rehearsal's own route" $?
+command grep -qF -- '--insecure-ignore-tlog=true' "$WORK/cosign.log.$n" &&
+	command grep -qE -- '--key [^ ]+/cosign-preprod\.pub' "$WORK/cosign.log.$n" &&
+	! command grep -qF -- '--certificate-identity-regexp' "$WORK/cosign.log.$n"
+check "and every signature is checked with the test public key, no keyless identity" "key mode verifies by key" $?
+! [ -s "$WORK/slsa.log.$n" ]
+check "and no provenance verification ran" "a private act has none" $?
+key_state keep-provenance || blind "key-mode fixture"
+run_finalizer "${KEY_ENV[@]}"
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'carries SLSA provenance'
+check "a key-signed preprod release WITH provenance refuses" "it came from a public log" $?
+key_state keep-certificate || blind "key-mode fixture"
+run_finalizer "${KEY_ENV[@]}"
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'checksums.txt.pem'
+check "a key-signed preprod release with a leftover certificate refuses" "an unadmitted asset" $?
+key_state || blind "key-mode fixture"
+run_finalizer "${KEY_ENV[@]}" COSIGN_PREPROD_PUBLIC_KEY=
+[ "$rc" -eq 2 ] && [ "$(patch_count)" -eq 0 ] && says 'COSIGN_PREPROD_PUBLIC_KEY is empty'
+check "key mode without the test public key is COULD NOT LOOK" "nothing to verify with" $?
+key_state || blind "key-mode fixture"
+run_finalizer "${KEY_ENV[@]}" COSIGN_RC=1
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'not signed by the preprod test key'
+check "a signature the test key does not verify refuses" "the key is the check" $?
 REPO="$_saved_repo"
+build_release_state || blind "fixture"
+run_finalizer COSIGN_MODE=key COSIGN_PREPROD_PUBLIC_KEY="stub-preprod-public-key"
+[ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'production is signed keyless'
+check "PRODUCTION refuses key mode, whatever the environment says" "production stays keyless" $?
 
 # ============================================================================================
 # L · COMPLETE INVENTORY ADMISSION (root return 02, F5). "Extra ordinary artifact" detection

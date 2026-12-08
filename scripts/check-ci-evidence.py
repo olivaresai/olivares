@@ -38,6 +38,11 @@ RESTORED_BY_NEEDS = {
     ('pr-check.yml', 'dev-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
     ('pr-check.yml', 'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
 }
+# Restored by a reusable workflow this run calls: the release train's draft assets, which every leg of
+# installer-matrix.yml (called by release-train.yml's qualify job) installs; without them nothing is qualified.
+RESTORED_BY_A_CALLED_WORKFLOW = {
+    ('release-train.yml', 'release-train-draft-${{ needs.train.outputs.version }}'),
+}
 PRESERVE = './.github/actions/ci-evidence'
 # What restores an artifact in a later job: the pinned action itself, or the composite that calls it once per runner host
 # with the same name and path inputs.
@@ -48,7 +53,8 @@ VEHICLE = 'python3 ci-evidence-vehicle/.github/actions/ci-evidence/preserve.py'
 def required_upload(workflow: dict, filename: str, name: str) -> bool:
     if (filename, name) in READ_BACK_BY_THE_PLANTED_FAILURE:
         return False
-    if (filename, name) in DELIVERABLES or (filename, name) in RESTORED_BY_NEEDS:
+    if (filename, name) in DELIVERABLES or (filename, name) in RESTORED_BY_NEEDS \
+            or (filename, name) in RESTORED_BY_A_CALLED_WORKFLOW:
         return True
     for job in workflow['jobs'].values():
         for step in job.get('steps', []):
@@ -59,7 +65,12 @@ def required_upload(workflow: dict, filename: str, name: str) -> bool:
             if target:
                 match = re.fullmatch(r'\$\{\{\s*needs\.([\w-]+)\.outputs\.([\w-]+)\s*\}\}', target)
                 if match:
-                    target = workflow['jobs'][match[1]]['outputs'][match[2]]
+                    producer = workflow['jobs'][match[1]]
+                    if 'outputs' not in producer and 'uses' in producer:
+                        # The output of a reusable workflow this run calls (release.yml's SLSA generator names its
+                        # provenance artifact): that workflow's upload, never one of this file's.
+                        continue
+                    target = producer['outputs'][match[2]]
                 if target == name:
                     return True
                 if target and '${{' in target and fnmatch.fnmatchcase(name, re.sub(r'\$\{\{.*?\}\}', '*', target)):

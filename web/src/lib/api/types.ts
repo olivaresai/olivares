@@ -130,6 +130,8 @@ export interface ServerInfo {
   /** Where passkeys work, when the deployment declares it: the console names it to a
    *  person on another of this server's addresses. */
   passkey_origin?: components['schemas']['ServerInfo']['passkey_origin']
+  /** When true, the sign-in form accepts a user name as well as an email address. */
+  username_login?: boolean
 }
 
 /** A background job this node does not run, and why (server-info jobs_not_running). */

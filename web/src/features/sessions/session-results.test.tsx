@@ -584,4 +584,18 @@ describe('on an engine with the run outputs read', () => {
     )
     await refusedOnce(OUTSIDE, 'informe.xlsx')
   })
+
+  it('offers no download on a worktree of a registered folder without folder content read', async () => {
+    auth.readFolders = false
+    outputs()
+    show({ ...RUN, worktree_branch: 'olivares/worktree-1' })
+    const list = await screen.findByRole('list', { name: TITLE })
+    expect(within(list).getByText('informe.xlsx')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Download/ })).toBeNull()
+    expect(
+      screen.getByText(
+        "Downloading them needs access to the folder's files. An administrator can give it.",
+      ),
+    ).toBeInTheDocument()
+  })
 })

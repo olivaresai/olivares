@@ -201,6 +201,59 @@ def module_profile_snapshot(value):
     return result
 
 
+SYSTEM_TENANT_ID = 'ffffffff-ffff-ffff-ffff-ffffffffffff'
+DEFAULT_DR_SCHEDULE_KEYS = frozenset((
+    'enabled', 'cron', 'verify_cron', 'rpo_hours', 'retain_days', 'require_dual_control_restore',
+))
+
+
+def is_default_dr_schedule(raw_schedule):
+    """Whether a dr.schedule setting value matches the exact first-boot default."""
+    if not isinstance(raw_schedule, str):
+        return False
+    try:
+        sched = json.loads(raw_schedule)
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(sched, dict) or set(sched.keys()) != DEFAULT_DR_SCHEDULE_KEYS:
+        return False
+    return (
+        sched['enabled'] is True
+        and type(sched['cron']) is str and sched['cron'] == '0 2 * * *'
+        and type(sched['verify_cron']) is str and sched['verify_cron'] == '0 3 * * 0'
+        and type(sched['rpo_hours']) is int and sched['rpo_hours'] == 24
+        and type(sched['retain_days']) is int and sched['retain_days'] in (0, 30)
+        and sched['require_dual_control_restore'] is False
+    )
+
+
+def system_org_dr_schedule_snapshot(row):
+    """Hash the system org's settings before and after reviewed first-boot dr.schedule seeding."""
+    if row.get('tenant_id') != SYSTEM_TENANT_ID or row.get('slug') != 'system':
+        return {}
+    raw = row.get('settings')
+    if raw is None:
+        settings = {}
+    elif isinstance(raw, dict):
+        settings = dict(raw)
+    elif isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except json.JSONDecodeError:
+            return {}
+        if not isinstance(parsed, dict):
+            return {}
+        settings = parsed
+    else:
+        return {}
+    if 'dr.schedule' not in settings:
+        return {'unseeded_base': digest(settings)}
+    if not is_default_dr_schedule(settings['dr.schedule']):
+        return {}
+    stripped = {k: v for k, v in settings.items() if k != 'dr.schedule'}
+    return {'seeded_default_base': digest(stripped)}
+
+
 OBSERVED_USE = {'auth_sessions': {'last_used_at', 'client_kind'}, 'api_tokens': {'last_used_at'}}
 
 
@@ -226,6 +279,8 @@ def snapshot_rows(tables):
             entry = entries.setdefault(identity, {'count': 0, 'values': values})
             if table == 'deployment_settings' and 'doc' in row:
                 entry['module_profile'] = module_profile_snapshot(row['doc'])
+            if table == 'orgs' and 'settings' in row:
+                entry['system_dr_schedule'] = system_org_dr_schedule_snapshot(row)
             if table == 'sessions_provider_profile':
                 entry['naming'] = [row.get(name) for name in PROFILE_NAMING]
             entry['count'] += 1
@@ -258,6 +313,10 @@ def row_diff(before, after):
                         continue
                     if (table == 'sessions_provider_profile' and field in PROFILE_NAMING
                             and boot_named(row.get('naming'), other.get('naming'))):
+                        continue
+                    unseeded = row.get('system_dr_schedule', {}).get('unseeded_base')
+                    if (table == 'orgs' and field == 'settings' and unseeded is not None
+                            and unseeded == other.get('system_dr_schedule', {}).get('seeded_default_base')):
                         continue
                     failures.append(table + '.' + field + ': stored value changed ' + key)
     return failures

@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Snapshot di una cartella creato",
     "sessions_workspace_source-item": "Elemento di origine salvato in una cartella",
     "sessions_workspace_stat": "Dettagli di un file di una cartella consultati",
+    "sessions_workspace_upgrade-approval-reset": "Approvazione della cartella azzerata all’aggiornamento",
     "sessions_workspace_use-refused": "Uso di una cartella rifiutato",
     "sessions_workspace_write": "File di una cartella scritto",
     "gitpublish_push_admitted": "Push: richiesta accettata",

@@ -57,7 +57,7 @@ livraison de MCP de session gouverné.
 
 Chaque session s’exécute dans un espace de noms réseau qui lui est propre, derrière le proxy de
 session, avec un filtre de sockets, de même qu’un terminal ouvert dans un dossier. Elle atteint le
-réseau de votre organisation et Internet comme ce serveur les atteindrait (par tout protocole lorsque le moteur dispose de `/dev/net/tun` et de `pasta` ou `slirp4netns` ; HTTP et HTTPS uniquement via le proxy de session sur les installations systemd empaquetées de <!-- release -->`1.0.0`<!-- /release --> où `PrivateDevices=true` masque `/dev/net/tun`), et jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
+réseau de votre organisation et Internet comme ce serveur les atteindrait (par tout protocole lorsque le moteur dispose de `/dev/net/tun` et de `pasta` ou `slirp4netns` ; HTTP et HTTPS uniquement via le proxy de session sur les installations systemd empaquetées de <!-- release -->`1.0.1`<!-- /release --> où `PrivateDevices=true` masque `/dev/net/tun`), et jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
 (169.254.169.254), hormis les points de terminaison que déclare son lancement (la passerelle
 d’inférence de ce serveur, un enregistrement de fournisseur ou un registre sur ce serveur) ; elle
 n’ouvre aucun socket Unix. Un serveur qui ne peut pas donner cette frontière à une session ne la

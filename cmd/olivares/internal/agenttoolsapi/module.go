@@ -89,6 +89,8 @@ type Module struct {
 
 	// resolveProgram and signIns serve the tool sign-in (signin.go).
 	resolveProgram func(driver string) string
+	// releases are the --version lines read from tool programs (tool_release.go).
+	releases toolReleases
 	// loginHome says where a tenant's own login of a tool lives (SetLoginHome);
 	// nil refuses every sign-in and status read.
 	loginHome LoginHomeFunc

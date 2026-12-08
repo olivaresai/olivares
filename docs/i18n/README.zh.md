@@ -40,7 +40,7 @@ Olivares AI 运行在 Linux 服务器上，人们在任何系统的浏览器中�
 
 **Debian 12、Debian 13、Ubuntu 24.04 LTS和Ubuntu 26.04 LTS。** `.deb` 包会添加一个加固的 `olivares` 服务，并且在运行中的 systemd 主机上会自行启动它。在 Ubuntu 24.04 及更高版本上，它还会加载会话所需的 AppArmor 配置文件。
 
-`INSTALL.md` 中的软件包步骤会在安装前用 `cosign` 验证签名的校验和、用 `sha256sum` 验证软件包，并说明如何开放防火墙。该版本的所有文件：<!-- release -->[版本发布页面](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->。
+`INSTALL.md` 中的软件包步骤会在安装前用 `cosign` 验证签名的校验和、用 `sha256sum` 验证软件包，并说明如何开放防火墙。该版本的所有文件：[版本发布页面](https://github.com/olivaresai/olivares/releases/latest)。
 
 **Docker。** 基于 AlmaLinux 10 的多架构镜像，以非 root 用户运行。[Docker 步骤](../../INSTALL.md#docker)会用 `cosign` 验证镜像签名、加载会话配置文件，并运行已验证的摘要。在 Windows 上：`OlivaresAI-Setup-<version>-x64.exe` 安装程序、`install.ps1`（WSL 2）或 Docker Desktop，参见[在 Windows 上安装](https://docs.olivares.ai/how-to/install-on-windows/)。
 

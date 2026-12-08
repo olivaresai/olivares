@@ -1195,6 +1195,8 @@
     "exportMarkdown": "Markdown としてエクスポート"
   },
   "approval": {
+    "details": "詳細",
+    "declinePlaceholder": "ここに入力すると拒否して、代わりに何をするかをエージェントに伝えます",
     "declineSend": "拒否して送信",
     "feedbackUnsupported": "このツールはフィードバックを受け取れません。返信は拒否とともに保存されます。",
     "title": "承認が必要です",

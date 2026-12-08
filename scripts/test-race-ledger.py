@@ -16,7 +16,7 @@ import yaml
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 
 
 ledger = runpy.run_path(str(Path(__file__).with_name("race-ledger.py")))
@@ -62,31 +62,19 @@ class Selection(unittest.TestCase):
 
 
 class InputKey(unittest.TestCase):
-    def test_unaudited_groups_bind_the_entire_tree_and_actual_toolchain(self):
-        key = runpy.run_path(str(Path(__file__).with_name("race-key.py")))["plan"]
-        spec = {"groups": [{"name": "sessions", "shards": [{"name": "a"}, {"name": "b"}]}],
-                "root_shards": [{"name": "root-a"}], "cloud_task_group": "tools",
-                "step_ceiling_minutes": 80}
-        tree = "1" * 40
-        go = {"GOVERSION": "go1.26", "GOFLAGS": ""}
-        original = key(tree, spec, go)
-        self.assertEqual(set(original), {"sessions#a", "sessions#b", "root-a"})
-        self.assertEqual(original, key(tree, spec, go))
-        self.assertEqual(len({row["key"] for row in original.values()}), 3)
-        for changed in (key("2" * 40, spec, go), key(tree, spec, dict(go, GOFLAGS="-tags=other"))):
-            self.assertTrue(all(original[n]["key"] != changed[n]["key"] for n in original))
+    """The key itself (race-input-v2) is exercised in test-race-key.py; here, that the plan keeps its matrix."""
 
     def test_build_parallelism_is_not_an_input(self):
         # -p sets how many packages go builds at once and changes no output; the runners' thread share puts different
         # values in GOFLAGS (setup on one runner, a leg on another), which made every leg's key differ from setup's.
         key = runpy.run_path(str(Path(__file__).with_name("race-key.py")))["plan"]
         spec = {"groups": [{"name": "sessions"}], "root_shards": [{"name": "root-a"}], "cloud_task_group": "tools",
-                "step_ceiling_minutes": 80}
-        tree = "1" * 40
-        base = key(tree, spec, {"GOVERSION": "go1.26", "GOFLAGS": "-modcacherw"})
+                "root_package": "example/cmd", "step_ceiling_minutes": 80}
+        inputs = {"sessions": "1" * 64, "example/cmd": "2" * 64}
+        base = key(inputs, spec, {"GOVERSION": "go1.26", "GOFLAGS": "-modcacherw"})
         for flags in ("-modcacherw -p=2", "-p=4 -modcacherw", "-modcacherw -p 4", "-p=1 -modcacherw -p=8"):
-            self.assertEqual(key(tree, spec, {"GOVERSION": "go1.26", "GOFLAGS": flags}), base, flags)
-        other = key(tree, spec, {"GOVERSION": "go1.26", "GOFLAGS": "-modcacherw -p=2 -race"})
+            self.assertEqual(key(inputs, spec, {"GOVERSION": "go1.26", "GOFLAGS": flags}), base, flags)
+        other = key(inputs, spec, {"GOVERSION": "go1.26", "GOFLAGS": "-modcacherw -p=2 -race"})
         self.assertTrue(all(base[n]["key"] != other[n]["key"] for n in base))
 
     def test_plan_matches_the_runner_matrix_including_unsharded_groups(self):
@@ -102,7 +90,9 @@ class InputKey(unittest.TestCase):
             runner = root / "scripts/race-groups.sh"
             groups = json.loads(subprocess.check_output(["bash", runner, "groups"], env=env))
             roots = json.loads(subprocess.check_output(["bash", runner, "root-shards"], env=env))
-        keys = runpy.run_path(str(root / "scripts/race-key.py"))["plan"]("a" * 40, spec, {})
+        inputs = {group["name"]: "a" * 64 for group in spec["groups"]}
+        inputs[spec["root_package"]] = "b" * 64
+        keys = runpy.run_path(str(root / "scripts/race-key.py"))["plan"](inputs, spec, {})
         self.assertEqual({name for name, entry in keys.items() if not entry["root"]}, set(groups))
         self.assertEqual({name for name, entry in keys.items() if entry["root"]}, set(roots))
 
@@ -336,16 +326,10 @@ class RepositoryEvidence(unittest.TestCase):
         self.scripts = self.tree / "scripts"
         self.scripts.mkdir()
         source = Path(__file__).resolve().parent
-        for filename in ("race-key.py", "race-ledger.py", "race-evidence.py"):
-            shutil.copy(source / filename, self.scripts / filename)
-        # race-key.py reads which groups the Community export withholds through the shared shard reader.
-        (self.scripts / "lib").mkdir()
-        shutil.copy(source / "lib/test_name_shard.py", self.scripts / "lib/test_name_shard.py")
-        spec = {"groups": [{"name": "workspace"}], "root_shards": [{"name": "root-a"}],
-                "cloud_task_group": "workspace", "step_ceiling_minutes": 80}
-        (self.scripts / "race-groups.json").write_text(json.dumps(spec))
+        # race-key.py keys each group by what `go list` reaches in a real (two-module) workspace.
+        runpy.run_path(str(source / "test-race-key.py"))["make_workspace"](self.tree)
         self.git("init", "-q")
-        self.git("add", "scripts")
+        self.git("add", "-A")
         self.git("commit", "-qm", "candidate")
         self.repo = self.scratch / "origin.git"
         self.git("init", "-q", "--bare", str(self.repo))
@@ -361,6 +345,7 @@ class RepositoryEvidence(unittest.TestCase):
 
     def run_script(self, name, *args, check=True):
         return subprocess.run([sys.executable, "-I", self.scripts / name, *args], cwd=self.tree,
+                              env=dict(os.environ, GOTOOLCHAIN="local", GOFLAGS=""),
                               capture_output=True, text=True, check=check)
 
     def write_rows(self, rows, check=True):
@@ -387,19 +372,24 @@ class RepositoryEvidence(unittest.TestCase):
         self.git("commit", "-qm", "the export ships modules/paid")
         self.assertEqual(set(json.loads(self.run_script("race-key.py").stdout)), {"workspace", "paid", "root-a"})
 
-    def test_unrelated_tracked_file_changes_every_key_and_commit_metadata_does_not(self):
+    def test_prose_outside_every_input_changes_no_key_and_go_source_changes_its_group(self):
         before = json.loads(self.run_script("race-key.py").stdout)
         self.assertEqual(set(before), {"workspace", "root-a"})
         self.git("commit", "--allow-empty", "-qm", "same inputs")
         self.assertEqual(before, json.loads(self.run_script("race-key.py").stdout))
-        (self.tree / "README").write_text("unrelated runtime input")
+        (self.tree / "README").write_text("not a race input")
         refused = self.run_script("race-key.py", check=False)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("?? README", refused.stderr)
         self.git("add", "README")
-        self.git("commit", "-qm", "change an input outside every package")
+        self.git("commit", "-qm", "change a file outside every package")
+        self.assertEqual(before, json.loads(self.run_script("race-key.py").stdout))
+        (self.tree / "w/w_test.go").write_text('package w\n\nimport "testing"\n\nfunc TestW2(t *testing.T) {}\n')
+        self.git("add", "w")
+        self.git("commit", "-qm", "change the workspace group's tests")
         after = json.loads(self.run_script("race-key.py").stdout)
-        self.assertTrue(all(before[name]["key"] != after[name]["key"] for name in before))
+        self.assertNotEqual(before["workspace"]["key"], after["workspace"]["key"])
+        self.assertEqual(before["root-a"]["key"], after["root-a"]["key"])
 
     def test_empty_ledger_and_partial_candidate_name_the_uncovered_groups(self):
         candidate = self.git("rev-parse", "HEAD")
@@ -508,13 +498,19 @@ class Provenance(unittest.TestCase):
                     "steps": [dict(name=n, status="completed", conclusion="success")
                               for n in ["race this root shard", "Race input " + self.key]]}
 
+        # The candidate is a later commit: the recorded one is its ancestor unless a test says otherwise.
+        self.candidate = "c" * 40
+        self.compare = {"status": "ahead", "merge_base_commit": {"sha": self.sha}}
+
     def fetch(self, path):
         return {f"repos/{self.repo}/actions/runs/1/attempts/1": self.run,
                 f"repos/{self.repo}/actions/jobs/7": self.job,
+                f"repos/{self.repo}/compare/{self.sha}...{self.candidate}": self.compare,
                 f"repos/{self.repo}/git/commits/{self.sha}": {"sha": self.sha, "tree": {"sha": self.tree}}}[path]
 
-    def check(self, *, tree=None, fetch=None):
-        return self.verify(self.repo, self.plan, self.record, tree or self.tree, fetch or self.fetch)
+    def check(self, *, tree=None, fetch=None, candidate=None):
+        return self.verify(self.repo, self.plan, self.record, candidate or self.candidate, tree or self.tree,
+                           fetch or self.fetch)
 
     def test_deferred_groups_get_no_receipt_and_completed_groups_keep_theirs(self):
         evidence = runpy.run_path(str(Path(__file__).with_name("race-evidence.py")))
@@ -531,7 +527,7 @@ class Provenance(unittest.TestCase):
         rows = evidence["rows_for_run"](self.repo, self.sha, 1, 1, plan, fetch)
         self.assertEqual([row[0] for row in rows], ["root-a"])
         records = read_records(HEADER + base64.b64decode(evidence["encode_rows"](rows)).decode())
-        valid, missing = self.verify(self.repo, plan, records, self.tree, self.fetch)
+        valid, missing = self.verify(self.repo, plan, records, self.candidate, self.tree, self.fetch)
         self.assertEqual(valid, records)
         self.assertEqual(set(missing), {"root-b", "root-c"})
         self.assertEqual(running["status"], "in_progress")
@@ -539,10 +535,39 @@ class Provenance(unittest.TestCase):
     def test_individual_green_survives_a_cancelled_run(self):
         self.assertEqual(self.check(), (self.record, {}))
 
-    def test_wrong_tree_and_unreadable_run_name_the_missing_group(self):
+    def test_a_green_row_of_the_candidates_history_covers_it_at_the_same_key(self):
+        # race-input-v2: a later commit that changed no input of the group (a README, a release script) keeps the key,
+        # and the green job of its ancestor still covers it, whatever the two trees differ in.
+        self.assertEqual(self.check(tree="3" * 40), (self.record, {}))
+        self.compare = {"status": "identical", "merge_base_commit": {"sha": self.sha}}
+        self.assertEqual(self.check(tree="3" * 40), (self.record, {}))
+        # The candidate itself needs no comparison.
+        self.assertEqual(self.check(tree="3" * 40, candidate=self.sha, fetch=lambda path: (
+            self.fetch(path) if "/compare/" not in path and "/git/commits/" not in path else 1 / 0)), (self.record, {}))
+
+    def test_a_squash_of_the_recorded_commit_is_covered_by_its_tree(self):
+        self.compare = {"status": "diverged", "merge_base_commit": {"sha": "d" * 40}}
+        self.assertEqual(self.check(), (self.record, {}))
+
+    def test_a_branch_outside_the_candidates_history_and_tree_cannot_vouch_for_it(self):
+        # The key is printed by the run itself: a dispatch on a branch that rewrote race-full.yml or race-key.py could
+        # print the candidate's key without racing its inputs, so only reviewed history (or the same tree) counts.
+        for status, base in (("diverged", "d" * 40), ("behind", self.candidate), ("ahead", "d" * 40)):
+            with self.subTest(status=status):
+                self.compare = {"status": status, "merge_base_commit": {"sha": base}}
+                valid, errors = self.check(tree="3" * 40)
+                self.assertEqual(valid, [])
+                self.assertIn("neither in the candidate's history nor its tree", errors["root-a"])
+
+    def test_unreadable_run_or_comparison_names_the_missing_group(self):
         def unavailable(path):
             raise ValueError("API unavailable")
-        for valid, errors in (self.check(tree="3" * 40), self.check(fetch=unavailable)):
+
+        def no_compare(path):
+            if "/compare/" in path:
+                raise URLError("comparison unavailable")
+            return self.fetch(path)
+        for valid, errors in (self.check(fetch=unavailable), self.check(fetch=no_compare)):
             self.assertEqual(valid, [])
             self.assertIn("root-a", errors)
 

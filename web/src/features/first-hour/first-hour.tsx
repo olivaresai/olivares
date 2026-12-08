@@ -196,6 +196,7 @@ import {
 import { SignInFirst } from '@/features/home/sign-in-first'
 import { isSignInRequired } from '@/features/home/sign-in-required'
 import { webAddress } from '@/features/sessions/terminal-links'
+import { toolSignsIn } from '@/lib/api/sessions/engine-tools'
 import './i18n'
 import {
   useClientSettings,
@@ -238,14 +239,16 @@ function keyHref(kind: ProviderKind): string {
 
 /** What the tool itself says on this node: installed, and signed in. Only a
  * system administrator may ask (the engine answers anyone else 403), so the
- * console does not ask for anyone else (WEB on 09b: two 403s per Home load). */
+ * console does not ask for anyone else (WEB on 09b: two 403s per Home load). A
+ * tool with no sign-in of its own (Qwen Code, Mistral Vibe, GLM Agent) is not
+ * asked: the route refuses it (400) on every load of AI tools. */
 export function useToolStatus(driver: SignInTool, enabled = true) {
   const tenant = useTenantStore((s) => s.activeTenant)
   const { isSuperadmin } = useAuth()
   return useQuery({
     queryKey: firstHourKeys.signIn(tenant, driver),
     queryFn: ({ signal }) => signInApi.status(driver, tenant, signal),
-    enabled: isSuperadmin && enabled,
+    enabled: isSuperadmin && enabled && toolSignsIn(driver) !== false,
     refetchInterval: (query) =>
       isUnsettled(query.state.data) ? SIGNING_IN_POLL_MS : false,
   })
@@ -272,6 +275,12 @@ export function useReadyTools(enabled = true) {
   const ready = orderedSessionTools().filter(
     (driver) => of(driver)?.ready === true,
   )
+  // The tools installed here, ready or not: the readiness answer lists every tool the caller
+  // may use, and says tool_not_installed of the ones that are not.
+  const installed = orderedSessionTools().filter((driver) => {
+    const tool = of(driver)
+    return !!tool && tool.code !== 'tool_not_installed'
+  })
   const refusal = (driver: SessionTool): string | undefined => {
     const tool = of(driver)
     // The key's refusal reads in the person's language, with the key's name.
@@ -297,6 +306,7 @@ export function useReadyTools(enabled = true) {
   // on every refetch unmounted the form in a loop of about 1,700 GET resolve).
   return {
     ready,
+    installed,
     refusal,
     boundKey,
     isLoading: answer.isPending && !answer.isFetched,
@@ -1125,7 +1135,7 @@ function StartSessionChoices({
   const { t } = useTranslation('firstHour')
   const navigate = useNavigate()
   const opensAtEdition = useOpensAtEdition()
-  const { ready, refusal, boundKey, isLoading } = useReadyTools()
+  const { ready, installed, refusal, boundKey, isLoading } = useReadyTools()
   const { can } = useAuth()
   const tenant = useTenantStore((s) => s.activeTenant)
   const boundary = useAuthBoundary()
@@ -1157,10 +1167,14 @@ function StartSessionChoices({
       (ready.includes(d) ||
         profileList.data?.accounts.some((a) => a.driver === d)),
   )
+  // With no default to keep: a tool that can start, else one installed here (its line says
+  // what it still needs), and only then the engine's first tool, so the form never opens on
+  // a tool this server does not have while another is there.
   const tool =
     driver ??
     (unusableDefault === defaultScope ? undefined : defaultTool) ??
     ready[0] ??
+    installed[0] ??
     sessionTools()[0]
   const defaultAccount =
     !defaults.tool || tool === defaults.tool ? defaults.account : ''
@@ -2805,6 +2819,8 @@ export function FirstHourSteps() {
     opencode: useToolStatus('opencode'),
     'gemini-cli': useToolStatus('gemini-cli'),
     cursor: useToolStatus('cursor'),
+    'muse-code': useToolStatus('muse-code'),
+    'kimi-code': useToolStatus('kimi-code'),
     'github-copilot': useToolStatus('github-copilot'),
   } satisfies Record<SignInTool, ReturnType<typeof useToolStatus>>
   // The steps install and sign in the session tools whose own login the console relays.

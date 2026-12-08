@@ -151,14 +151,19 @@ Or download the release `.rpm` directly (qualified by the release install gate o
 ([Verifying a release](#verifying-a-release)), and install it with `dnf`, which brings its
 dependencies:
 
-<!-- release -->
 ```sh
-curl -fsSLO https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.rpm
-curl -fsSLO https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares-selinux_1.0.0_linux_noarch.rpm
-# Verify the downloaded packages before installing (see Verifying a release).
-sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo dnf install -y ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 The `.rpm` recommends `htop`, which AlmaLinux ships only in EPEL: enable EPEL first
 (`sudo dnf install epel-release`) to get it, otherwise dnf skips it and the install goes on.
@@ -166,7 +171,7 @@ On AlmaLinux `sftp-server` comes only with `openssh-server`, which the `.rpm` su
 installs, because the default preset enables `sshd` at the next boot; install `openssh-server`
 yourself for SFTP.
 
-**SELinux (RHEL, AlmaLinux, Fedora).** On a host with SELinux's targeted policy the `.rpm` requires
+**SELinux (AlmaLinux 10).** On a host with SELinux's targeted policy the `.rpm` requires
 `olivares-selinux`, the product's policy module, which the release publishes beside it as
 `olivares-selinux_<version>_linux_noarch.rpm`: download both files and install them together, as the block above does.
 The engine then runs in its own SELinux domain (`olivares_t`), and each session, terminal and tool in a confined one.
@@ -195,14 +200,18 @@ Or download the release `.deb` directly (qualified by the release install gate o
 `apt-get update`: a machine whose package lists are empty cannot resolve the package's
 dependencies.
 
-<!-- release -->
 ```sh
-curl -fsSLO https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb
-# Verify the downloaded package before installing (see Verifying a release).
-sudo apt-get update
-sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_amd64.deb\$" checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_${tag}_linux_amd64.deb && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 The `.deb` recommends `htop`. It only suggests `openssh-sftp-server`, which only the SFTP listener
 (`OLIVARES_SESSIONS_SFTP_LISTEN`) needs: install it with `sudo apt install --no-install-recommends openssh-sftp-server`,
@@ -327,32 +336,29 @@ without it the container prints what the processor lacks and stops with exit cod
 Run it: secure by default (TLS on, no default credentials, a one-time setup token) with a
 persistent data volume:
 
-<!-- release -->
 ```sh
-set -e
-docker pull docker.io/olivaresai/olivares:1.0.0
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0)
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+docker pull docker.io/olivaresai/olivares:$tag &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
-docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json
-apparmor=
-if [ -r /sys/kernel/security/apparmor/features/namespaces/mask ] &&
-   grep -qw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
+apparmor= &&
+if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
   docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
+fi &&
 docker run -d --restart unless-stopped --name olivares --hostname olivares -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
-  --security-opt systempaths=unconfined \
+  --security-opt systempaths=unconfined --device /dev/net/tun \
   -v olivares-data:/var/lib/olivares \
   -e OLIVARES_PUBLIC_URL="https://$(hostname -f):8443" \
   "$img" \
   serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares
 ```
-<!-- /release -->
 
 `OLIVARES_PUBLIC_URL` is the address people open from other machines. Inside the container the server sees only the container's own name and addresses, so its certificate, the address it prints and its passkeys follow this setting: `hostname -f` gives this host's full name, the one the packages print. If people reach the server by another name, put that name there, with the port the first `-p` publishes.
 
@@ -366,12 +372,16 @@ image you verified. On hosts whose AppArmor restricts user namespaces (Debian 13
 and later), Docker's default AppArmor profile refuses them too, so the block also loads the session
 AppArmor profile from the image and selects it.
 
-The last option, `--security-opt systempaths=unconfined`, is for that server of two or more people:
+The option `--security-opt systempaths=unconfined` is for that server of two or more people:
 each session mounts a `/proc` of its own there, and the kernel refuses that mount while Docker covers
 entries of the container's `/proc`. Without the option such a session is not started, and the refusal
 names the option. The session AppArmor profile refuses the paths Docker stops covering;
 [SECURITY.md](SECURITY.md#what-a-sessions-own-view-of-processes-changes-in-each-deployment) lists what
 was measured, with and without AppArmor, on Ubuntu 24.04 with Docker 29.
+
+`--device /dev/net/tun` gives each session a network of its own (pasta, in the image) with a route to your
+network. Without it a session reaches HTTP and HTTPS through its proxy only, and Git over SSH or a database on
+your network does not answer.
 
 Then ask the container where it is, and finish setup:
 
@@ -443,13 +453,11 @@ a superadmin whose password is in the public source tree, so the engine refuses 
 any non-loopback bind, and refuses `--insecure` there too. In Docker that means sharing the
 host's network namespace (Linux):
 
-<!-- release -->
 ```sh
 docker run --rm --network host --tmpfs /data:uid=65532,gid=65532 \
-  docker.io/olivaresai/olivares:1.0.0 \
+  docker.io/olivaresai/olivares:latest \
   serve --seed-demo --insecure --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444 --data-dir /data
 ```
-<!-- /release -->
 
 `/etc/olivares/olivares.env`: those flags are appended after the unit's own, and the later flag
 on the command line wins.
@@ -459,16 +467,17 @@ is the **fallback**: the release pipeline builds and signs on ghcr.io and then c
 content to Docker Hub **by digest** (`cosign copy`), so both coordinates resolve to identical
 layers, signatures and attestations. Docker Hub applies a rate limit to **anonymous** pulls;
 ghcr.io does not rate-limit anonymous pulls of public images: `docker login` on Docker Hub, or
-switch the host to `ghcr.io`, if a CI node or a large fleet hits the ceiling. Tags: <!-- release -->`:1.0.0`<!-- /release -->
-(pin a release), `:latest`, the Olivares AI Business FIPS and STIG variants
+switch the host to `ghcr.io`, if a CI node or a large fleet hits the ceiling. Tags: one per
+release, such as `:$tag` in the block above (pin a release), `:latest`, the Olivares AI Business FIPS and STIG variants
 (STIG-profiled UBI base): see [SCP-09](docs/SCP-09-FIPS-STIG.md). The base and `:latest` tags
 are multi-arch (amd64/arm64); Olivares AI Business FIPS/STIG images are amd64-only. **For production, pin by digest**
 (`docker.io/olivaresai/olivares@sha256:…`); the mutable tags above are for evaluation only. Verify
-the image: <!-- release -->`cosign verify docker.io/olivaresai/olivares:1.0.0 --certificate-identity
-https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0
+a pinned digest against the release it came from (`$tag` in the block above): `cosign verify
+docker.io/olivaresai/olivares@sha256:<digest> --certificate-identity
+https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag
 --certificate-oidc-issuer
-https://token.actions.githubusercontent.com`<!-- /release --> (the same verification works identically against the <!-- release -->
-`ghcr.io/olivaresai/olivares:1.0.0`<!-- /release --> fallback: same digest, signatures and attestations).
+https://token.actions.githubusercontent.com` (the same verification works identically against the
+`ghcr.io/olivaresai/olivares` fallback: same digest, signatures and attestations).
 <!-- /install-methods -->
 
 Once it is installed, the four outcomes an operator actually has (connect Claude Code

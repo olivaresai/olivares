@@ -162,9 +162,17 @@ func servedEngineAt(dir string, read func(name string) ([]byte, error)) servedEn
 	for _, ip := range leaf.IPAddresses {
 		engine.names = append(engine.names, ip.String())
 	}
-	if u, err := url.Parse(engine.origin); err == nil && engine.serverName == "" &&
-		leaf.VerifyHostname(u.Hostname()) != nil && len(engine.names) > 0 {
-		engine.serverName = engine.names[0]
+	if u, err := url.Parse(engine.origin); err == nil {
+		listenerCovered := leaf.VerifyHostname(u.Hostname()) == nil
+		if engine.serverName != "" && leaf.VerifyHostname(engine.serverName) != nil && listenerCovered {
+			// The served certificate already covers the dialed loopback listener
+			// (for example, a name-constrained local CA that cannot sign a
+			// later-declared OLIVARES_PUBLIC_URL). Verify against the dialed
+			// listener rather than forcing an uncovered declared name.
+			engine.serverName = ""
+		} else if engine.serverName == "" && !listenerCovered && len(engine.names) > 0 {
+			engine.serverName = engine.names[0]
+		}
 	}
 	return engine
 }

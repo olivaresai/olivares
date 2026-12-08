@@ -1609,9 +1609,10 @@ function ConversationRowView({
         />
         <KeyboardInspect onInspect={onInspect ? inspect : undefined} />
       </div>
-      {item.text && !streaming ? (
+      {item.text ? (
         <MessageActions
           align="start"
+          pending={streaming}
           reveal={!lastReply}
           text={replyText}
           onFork={
@@ -1932,9 +1933,13 @@ function MessageActions({
   onEdit,
   readAloud,
   reveal = false,
+  pending = false,
   children,
 }: {
   align: 'start' | 'end'
+  /** The reply still streams: the row holds its place, unseen and out of reach, so
+   * nothing below it moves when the reply ends. */
+  pending?: boolean
   text: () => string
   onFork?: () => void
   onQuote?: () => void
@@ -1950,9 +1955,12 @@ function MessageActions({
   const canReadAloud = useOpensAtEdition()({ minEdition: 'engineer' })
   return (
     <div
+      inert={pending}
+      aria-hidden={pending || undefined}
       className={cn(
         'mt-0.5 flex flex-wrap items-center gap-1',
         align === 'end' ? 'justify-end' : 'justify-start',
+        pending && 'invisible',
         reveal &&
           'opacity-0 transition-opacity group-focus-within/msg:opacity-100 group-hover/msg:opacity-100 has-aria-expanded:opacity-100 pointer-coarse:opacity-100',
       )}

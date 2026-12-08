@@ -586,7 +586,12 @@ export function WorkspaceSearchDialog() {
   const boundary = useAuthBoundary()
   return (
     <CommandDialog
-      open={open && sessionsOn && can('sessions:workspace:read')}
+      open={
+        open &&
+        sessionsOn &&
+        can('sessions:workspace:read') &&
+        (mode !== 'content' || can('sessions:workspace-content:read'))
+      }
       onOpenChange={(next) => {
         if (!next) close()
       }}

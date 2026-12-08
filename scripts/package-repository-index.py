@@ -79,7 +79,7 @@ def install_blocks(readme: str) -> tuple[list[tuple[str, str]], str]:
     """([(systems, commands)], the key sentence): every README block that adds the signed package repository, with the
     bold systems line before it, and the sentence that gives the keys' fingerprints. Refuses a README without them."""
     blocks = []
-    for match in re.finditer(r"(?m)^(?P<lead>[^\n]*\*\*(?P<systems>[^*\n]+)\*\*, from the signed package repository:)\s*\n+"
+    for match in re.finditer(r"(?m)^(?P<lead>[^\n*]*\*\*(?P<systems>[^*\n]+)\*\*[^\n]*, from the signed package repository[^\n]*:)\s*\n+"
                              r"```sh\n(?P<body>.*?)\n```", readme, re.S):
         body = match["body"]
         if f"{ORIGIN}/" not in body:
@@ -231,7 +231,10 @@ def root_page(entry: dict, blocks: list[tuple[str, str]], keys_sentence: str) ->
         "commands for it below.</p>",
     ]
     for systems, commands in blocks:
-        body += [f"<h2>{html.escape(systems)}</h2>", f"<pre><code>{html.escape(commands)}</code></pre>"]
+        body.append(f"<h2>{html.escape(systems)}</h2>")
+        if "apk add" in commands and "sudo " not in commands:
+            body.append('<p class="mu">Run as root (a new Alpine has no <code>sudo</code>).</p>')
+        body.append(f"<pre><code>{html.escape(commands)}</code></pre>")
     body.append(f"<p>{inline(keys_sentence)}</p>")
     body.append(f"<p>macOS, Windows, Docker, the Server image and the binary alone: {a(INSTALL, 'every way to install')}.</p>")
     channels = [d for d in sorted(entry["dirs"]) if d in CHANNELS]

@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-Verify every Olivares AI <!-- release -->`1.0.0`<!-- /release --> archive, package, and container image against its signed `checksums.txt` manifest, SBOM, OpenVEX, and SLSA provenance before use.
+Verify every Olivares AI <!-- release -->`1.0.1`<!-- /release --> archive, package, and container image against its signed `checksums.txt` manifest, SBOM, OpenVEX, and SLSA provenance before use.
 
 Olivares AI runs on your hosts, so the first thing you should do with a
 release is **prove it is the one the project published**. Olivares AI releases ship
@@ -52,7 +52,7 @@ and verifies the SLSA provenance. Its per-archive SBOM and OpenVEX steps report
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -149,7 +149,7 @@ Always deploy the image **by digest** (`@sha256:…`), never by a mutable tag.
 ## Verifying a Server image
 
 Download the ISO and `SHA256SUMS-server`, `SHA256SUMS-server.sig`, and
-`SHA256SUMS-server.pem` of the **same release** from <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release -->.
+`SHA256SUMS-server.pem` of the **same release** from <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release -->.
 A file of a GitHub release cannot be larger than 2 GiB, so the images are served from there. The
 release's page in [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases) carries the same checksum files, the
 release notes and a link to each image. Keep the files in one directory. Server images use a different signing workflow from

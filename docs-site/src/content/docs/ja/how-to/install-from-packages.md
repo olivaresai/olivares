@@ -8,28 +8,33 @@ description: >-
 draft: false
 ---
 
-Olivares AI <!-- release -->`1.0.0`<!-- /release --> は `linux/amd64` と `linux/arm64` 向けの `.deb`・`.rpm`・`.apk` パッケージを公開しています。インストール前に署名付き `checksums.txt` で各パッケージを検証してください。
+Olivares AI は `linux/amd64` と `linux/arm64` 向けの `.deb`・`.rpm`・`.apk` パッケージを公開しています。インストール前に署名付き `checksums.txt` で各パッケージを検証してください。
 
 :::note[公開されているパッケージ名]
-GitHub の Olivares AI <!-- release -->1.0.0<!-- /release --> リリースは `amd64` と `arm64` 向けの `.deb`、`.rpm`、`.apk` を公開し、
+GitHub の Olivares AI の各リリースは `amd64` と `arm64` 向けの `.deb`、`.rpm`、`.apk` を公開し、
 あわせて `checksums.txt`、`checksums.txt.sig`、`checksums.txt.pem` を置く。以下のコマンドは
-そのリリースのリテラルな `amd64` 名を使う。64 ビット ARM ホストでは `amd64` を `arm64` に
+`amd64` のファイル名を使う。64 ビット ARM ホストでは `amd64` を `arm64` に
 置き換える。
 
 **インストーラーの認定。** リリースが公開されると、CI は検証済みのシェルインストーラー
 （`install.sh`）でそれをインストールし、Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap、
 Alpine のコンテナユーザーランドと macOS 14 でサービスと doctor の確認を実行する。この認定は
 ネイティブのパッケージマネージャーによるインストールを保証しない。このガイドのように
-`apt`、`dnf`、`zypper`、`pacman`、`apk` でパッケージファイルをインストールすることは、その対象外である。
+`apt`、`dnf`、`pacman`、`apk` でパッケージファイルをインストールすることは、その対象外である。
 
 **パッケージリポジトリ。** 署名付きの APT（`deb822`）、DNF（`rpm-md`）、および APK
 パッケージリポジトリが `https://packages.olivares.ai` で稼働中（OpenPGP フィンガープリント
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`、APK 鍵 `olivares-packages-apk.rsa.pub`）で、
 ホストへの追加方法は第 6 節にある。以下の検証済み GitHub Release 成果物も引き続き直接取得できる。
+
+**認定対象ホストシステム。** リリースのインストールゲートが認定しているのは
+`packaging/supported-systems.json` に記載されたホストシステム（AlmaLinux 10、Debian 12・13、
+Ubuntu 24.04・26.04）のみである。以下の `.apk`（Alpine）および `.pkg.tar.zst`（Arch）は
+認定一覧外の公開リリースパッケージである。
 :::
 
 これは、エンジンをコンテナではなくサービスとして動かしたい通常の Linux ホスト向けの経路である。
-Debian/Ubuntu と RHEL/Fedora/SUSE のデフォルトは **systemd** である。Alpine のデフォルト init
+Debian、Ubuntu、AlmaLinux 10 のデフォルトは **systemd** である。Alpine のデフォルト init
 は systemd ではなく **OpenRC** である。コンテナは
 [Docker でデプロイする](/ja/how-to/docker-deployment/) を、出口経路のないホストは
 [エアギャップ環境にインストールする](/ja/how-to/air-gap-install/) を参照。このページは
@@ -70,7 +75,7 @@ Olivares AI は自分のホスト上で動くので、ビルドパイプライ�
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）からインストールします。
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+# AlmaLinux 10 (dnf)
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -85,25 +90,23 @@ sudo apt update && sudo apt install olivares
 sudo systemctl enable --now olivares
 ```
 
-あるいは、検証済みの GitHub Release パッケージファイルから直接インストールします。
+あるいは、手順 1 で検証したパッケージファイルから直接インストールします。別のリリースのパッケージファイルがないディレクトリで実行します。
 
-<!-- release -->
 ```bash
 # Debian / Ubuntu
 sudo apt-get update
-sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
+sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# AlmaLinux 10
 # SELinux の targeted ポリシーを持つホストで rpm が必要とする SELinux ポリシーパッケージと一緒に
-sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux（amd64 のみ。サービスは下記のとおり起動する）
-sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
+sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 
-# Alpine
-sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
+# Alpine (root で実行)
+apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
-<!-- /release -->
 
 Arch Linux パッケージは `amd64` 向けにのみ公開され、Arch のリポジトリにも AUR にもない。同じバイナリと
 `/usr/lib/systemd/system/olivares.service` の systemd ユニットを含み、`/etc/olivares/olivares.env` がなければ
@@ -116,7 +119,7 @@ Arch Linux パッケージは `amd64` 向けにのみ公開され、Arch のリ�
 
 ### エンジンを起動
 
-Debian/Ubuntu と RHEL/Fedora/SUSE では:
+Debian、Ubuntu、AlmaLinux 10 では:
 
 ```bash
 sudo systemctl enable --now olivares
@@ -125,17 +128,15 @@ sudo systemctl enable --now olivares
 **OpenRC**（このソースの `.apk`）:
 
 ```bash
-sudo rc-service olivares start
-# 任意。パッケージはこれをしない:
-sudo rc-update add olivares default
+rc-update add olivares default && rc-service olivares start
 ```
 
-systemd パッケージでは、1 回限りのセットアップトークンはどのログにも journal にもない。自分の端末で root として `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` を実行して発行する。管理者がまだいない間は、同じコマンドで新しいトークンを発行できる。OpenRC では、初回起動がトークンを `/var/log/olivares.log`（root と `olivares` アカウントだけが読める 0640）に書く: `sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` の追加フラグはグロブを無効にして空白で分割して付加される。入れ子の
+systemd パッケージでは、1 回限りのセットアップトークンはどのログにも journal にもない。自分の端末で root として `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` を実行して発行する。管理者がまだいない間は、同じコマンドで新しいトークンを発行できる。OpenRC では、初回起動がトークンを `/var/log/olivares.log`（root と `olivares` アカウントだけが読める 0640）に書く。root で読む: `sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`。`OLIVARES_EXTRA_ARGS` の追加フラグはグロブを無効にして空白で分割して付加される。入れ子の
 引用は解釈されず、env ファイルはシェルとして評価されない。
 
 ### ホストのファイアウォールでポートを開ける
 
-サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。パッケージはホストのファイアウォールに何も開けません。firewalld が動いているホスト（AlmaLinux、RHEL、Fedora の Server インストールの既定）では、ポートを開けるまで、別のマシンからコンソールに届きません。`.deb` と `.rpm` は `olivares` という名前の firewalld サービスを同梱します（`/usr/lib/firewalld/services/olivares.xml`、8443/tcp と 8444/tcp）。
+サービスはすべてのインターフェースで待ち受けます。コンソールと API はポート 8443、コレクターが使う gRPC リスナーはポート 8444 です。パッケージはホストのファイアウォールに何も開けません。firewalld が動いているホスト（AlmaLinux 10 の Server インストールの既定）では、ポートを開けるまで、別のマシンからコンソールに届きません。`.deb` と `.rpm` は `olivares` という名前の firewalld サービスを同梱します（`/usr/lib/firewalld/services/olivares.xml`、8443/tcp と 8444/tcp）。
 
 ```bash
 sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
@@ -164,6 +165,10 @@ sudo ufw allow 'Olivares AI'
 `RestrictSUIDSGID=true`、`RestrictRealtime=true`、`LockPersonality=true`、
 `SystemCallArchitectures=native`、`@privileged` と `@resources` を落としたうえで、セッションのヘルパーと本人のツールが必要とする呼び出しを名前で許可する
 `@system-service` syscall フィルタ（`capset`、`mount`、`setpriority`、`chown` 系と `setuid` 系、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`。capability を要する使い方はカーネルが引き続き拒否し、ユニットはその capability を決して付与しない）、`UMask=0027` を載せる。
+
+:::note[既知の制限: `PrivateDevices=true` と HTTP 以外のセッション通信]
+同梱のユニットは `PrivateDevices=true` を設定するため、`1.0.0`<!-- release-fixed --> の `.deb`、`.rpm`、Olivares AI Server のインストールではエンジンから `/dev/net/tun` が見えない。ネイティブのセッションとフォルダーのターミナルはセッションごとのプロキシを通じて HTTP と HTTPS に届くが、SSH 経由の Git やデータベースへの直接接続など、HTTP 以外の TCP/UDP 通信は運ばない。HTTP 以外のセッション通信が必要な場合は、`--device /dev/net/tun` 付きの [Docker デプロイ](/ja/how-to/docker-deployment/)を使う。
+:::
 
 ユニットは `ProtectKernelTunables=` も `ProtectKernelLogs=` も設定しない。どちらも `/proc`
 のエントリを覆い、その場合カーネルはセッション専用の `/proc` を拒否するため、2 人以上の
@@ -362,7 +367,7 @@ apt ではダウンロードする `.sources` ファイルがリポジトリを�
 では `olivares-packages-apk.rsa.pub` を保存し、`stable/apk` リポジトリ URL を追加する。
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora
+# AlmaLinux 10
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -391,10 +396,14 @@ SHA-256 は、そのアドレスに依存しない確認手段である。イン
 4 文字ずつの区切りで表示する）。
 
 ```bash
-sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
+sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
 
+Alpine では、Alpine のブロックの `curl` 行が APK 鍵を保存したあと、root で次を実行する。
+
+```bash
 sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
@@ -407,7 +416,7 @@ dnf では初回インストールで保存した鍵をインポートする際�
 問わず）や `dnf-automatic` がリポジトリに鍵を問い合わせることはなく、別の鍵で署名されたメタデータは
 拒否される。新しい鍵へ移行するときは、そのフィンガープリントを照合して自分でファイルを置き換える。
 その後は `sudo apt-get update && sudo apt-get install --only-upgrade olivares`、`sudo dnf upgrade`、
-および `apk upgrade olivares`
+および root で `apk upgrade olivares`
 で最新リリースへ更新でき、`dnf-automatic` ならスケジュール実行できる。`apt-get upgrade` ではなく上の
 apt コマンドを使うこと。リリースが依存関係（1.0 以降の git など）を追加した際、`apt-get upgrade` は
 パッケージを保留して古い版のままにするためである。`unattended-upgrades` は許可したオリジンだけを

@@ -220,7 +220,11 @@ export function GlobalShortcuts() {
           e.repeat ||
           e.isComposing ||
           e.defaultPrevented ||
-          e.getModifierState('AltGraph')
+          e.getModifierState('AltGraph') ||
+          !sessionsOn ||
+          !can('sessions:workspace:read') ||
+          (chordCommand === 'files.search' &&
+            !can('sessions:workspace-content:read'))
         )
           return
         e.preventDefault()

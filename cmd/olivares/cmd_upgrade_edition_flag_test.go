@@ -127,31 +127,49 @@ func TestUpgradeEditionBusinessOnAConnectedInstallationNeedsNoToken(t *testing.T
 	}
 }
 
-// A package-managed binary cannot be switched in place by the package route; the licensed route's
-// refusal says what to add, not "use your package manager", which has no Business build to give.
-func TestUpgradeEditionBusinessOnAPackageNamesTheTargetForm(t *testing.T) {
+// A binary a package owns is not switched in place: the refusal names the edition asked for and
+// the package route that keeps the package database true (ARCH-PKG-MISDETECT: it named Business
+// to an Engineer buyer and said the paid build was not in the package channel, which it is).
+func TestUpgradeEditionOnAPackageNamesTheEditionAskedAndThePackageRoute(t *testing.T) {
 	hermeticUpgradeEnv(t)
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	previous := installedPackageBinary
-	t.Cleanup(func() { installedPackageBinary = previous })
-	installedPackageBinary = exe
-	previousIn := inContainer
-	t.Cleanup(func() { inContainer = previousIn })
+	ownedPaths(t, exe)
+	previousIn, previousPM := inContainer, detectPackageManager
+	t.Cleanup(func() { inContainer, detectPackageManager = previousIn, previousPM })
 	inContainer = func() bool { return false }
 
 	dataDir := t.TempDir()
 	installDevLicense(t, dataDir)
-	_, err = runUpgradeCmd(t, "--edition=business", "--data-dir", dataDir, "--pubkey", ephemeralPubkey(t), "--yes")
-	if err == nil || exitcode.From(err) != exitcode.Usage {
-		t.Fatalf("err = %v, want a usage refusal before any download", err)
-	}
-	for _, want := range []string{"--target", "--data-dir", "Business"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("the refusal %q does not name %s", err, want)
-		}
+	for _, tc := range []struct {
+		edition, pm string
+		want        []string
+		never       string
+	}{
+		{edition: "engineer", pm: pkgManagerApt, want: []string{"the dpkg package olivares owns it", "For Olivares AI Engineer run:", "connect apt-refresh", "apt-get install -y olivares-business"}, never: "Olivares AI Business"},
+		{edition: "business", pm: pkgManagerDnf, want: []string{"For Olivares AI Business run:", "connect dnf-refresh", "dnf swap -y olivares olivares-business"}},
+		{edition: "engineer", pm: "", want: []string{"For Olivares AI Engineer run:", "--edition engineer --target /usr/bin/olivares"}, never: "Olivares AI Business"},
+	} {
+		t.Run(tc.edition+"/"+tc.pm, func(t *testing.T) {
+			detectPackageManager = func() string { return tc.pm }
+			_, err := runUpgradeCmd(t, "--edition="+tc.edition, "--data-dir", dataDir, "--pubkey", ephemeralPubkey(t), "--yes")
+			if err == nil || exitcode.From(err) != exitcode.Usage {
+				t.Fatalf("err = %v, want a usage refusal before any download", err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("the refusal %q does not say %q", err, want)
+				}
+			}
+			if tc.never != "" && strings.Contains(err.Error(), tc.never) {
+				t.Errorf("the refusal %q names %s to someone who asked for %s", err, tc.never, tc.edition)
+			}
+			if strings.Contains(err.Error(), "not in the package channel") {
+				t.Errorf("the refusal %q says the paid build is not in the package channel", err)
+			}
+		})
 	}
 	// The public route keeps the sentence it had.
 	_, err = runUpgradeCmd(t, "--data-dir", dataDir, "--pubkey", ephemeralPubkey(t), "--yes")

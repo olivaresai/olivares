@@ -71,7 +71,7 @@ Pin the engine by digest and verify it first:
 <!-- release -->
 ```sh
 # verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:1.0.0 \
+cosign verify docker.io/olivaresai/olivares:1.0.1 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
@@ -119,7 +119,7 @@ installer after a failed check.
 (
 set -eu
 cd "$(mktemp -d)"
-ver=1.0.0
+ver=1.0.1
 base=https://github.com/olivaresai/olivares/releases/download/$ver
 curl -fsSLO $base/checksums.txt
 curl -fsSLO $base/checksums.txt.sig

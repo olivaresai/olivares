@@ -56,6 +56,10 @@ SCAN="${OLIVARES_JSON_DECODER_SCAN:-$ROOT}"
 HELPER_REL="core/api/decode.go"
 EXEMPT_MARK='check-json-decoders: exempt'
 CALL_FLOOR=20
+if [ -f "$SCAN/.olivares-public-export" ]; then
+	# The public Community tree omits paid handlers; keep a non-vacuous floor for the remaining callers.
+	CALL_FLOOR=10
+fi
 
 if [ ! -d "$SCAN" ]; then
 	echo "check-json-decoders: CANNOT LOOK — no tree at $SCAN." >&2

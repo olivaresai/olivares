@@ -22,6 +22,10 @@ type probeSpec struct {
 	Dir string
 	// Write are the paths a confined probe may write (its scratch home).
 	Write []string
+	// Read are the paths a confined probe may read beyond its program's own
+	// (confine.ProgramReadDirs): an npm agent's probe runs node, and reads the
+	// package.json of the agent's lib/<program> tree.
+	Read []string
 	// Budget is the time the tool has to exit on its own; after it the process
 	// group receives SIGTERM, and Grace later SIGKILL.
 	Budget time.Duration
@@ -147,7 +151,7 @@ func newProbeCmd(ctx context.Context, spec probeSpec, out *cappedBuffer) (*exec.
 			return exec.CommandContext(ctx, program, args...), nil // #nosec G204 -- spec.Exe is the absolute path of the staged file whose size and SHA-256 were just verified, or a detected path the operator named explicitly with --probe; args are fixed literals per provider
 		}
 	}
-	cmd, err := build(ctx, spec.Write, nil, spec.Exe, spec.Args...)
+	cmd, err := build(ctx, spec.Write, spec.Read, spec.Exe, spec.Args...)
 	if err != nil {
 		return nil, err
 	}

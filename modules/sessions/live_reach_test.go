@@ -17,10 +17,12 @@ import (
 )
 
 // SampleLiveFor and ReplayTimelineFor are the reads the evals monitor and the sandbox
-// replay get (cmd/olivares sessionadapters.go). They answer a person what the live list and
-// its timeline answer them: their own sessions; for an administrator also the sessions no
-// person's account is recorded on and the rows the plane only observes; another person's
-// session only under Business oversight.
+// replay get (cmd/olivares). SampleLiveFor carries behavioral signals only (state, tokens,
+// cost, findings) and answers what the live list answers: own sessions; for an administrator
+// also rows with no launcher and observed rows; another person's session under oversight.
+// ReplayTimelineFor and ReachesObservedSessionFor carry session content (tools and resources)
+// and answer what GET /live/.../timeline answers (contentRuns): another person's launched
+// session stays its launcher's even under oversight.
 func TestTheLiveReadersAskTheSessionOwnerRule(t *testing.T) {
 	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
 	h := newHarness(t, m)
@@ -99,43 +101,54 @@ func TestTheLiveReadersAskTheSessionOwnerRule(t *testing.T) {
 		return strings.Join(reached, ",")
 	}
 	all := strings.Join([]string{anas, nobodys, observed}, ",")
+	unowned := nobodys + "," + observed
 	for _, tc := range []struct {
-		name      string
-		reader    SessionReader
-		oversight bool
-		want      string
+		name       string
+		reader     SessionReader
+		oversight  bool
+		wantSample string
+		wantReplay string
 	}{
-		{"the launcher", ana, false, anas},
-		{"a colleague", luis, false, ""},
-		{"a colleague under oversight", luis, true, ""},
-		{"an administrator in Community", it, false, nobodys + "," + observed},
-		{"an administrator under oversight", it, true, all},
-		{"the helpdesk under oversight", helpdesk, true, ""},
-		{"a caller with no admission seam", SessionReader{Principal: it.Principal}, true, ""},
-		{"no person", SessionReader{}, true, ""},
+		{"the launcher", ana, false, anas, anas},
+		{"a colleague", luis, false, "", ""},
+		{"a colleague under oversight", luis, true, "", ""},
+		{"an administrator in Community", it, false, unowned, unowned},
+		{"an administrator under oversight", it, true, all, unowned},
+		{"the helpdesk under oversight", helpdesk, true, "", ""},
+		{"a caller with no admission seam", SessionReader{Principal: it.Principal}, true, "", ""},
+		{"no person", SessionReader{}, true, "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m.rt.SteerOthers = nil
 			if tc.oversight {
 				m.rt.SteerOthers = steerOthersLicensed
 			}
-			if got := sampled(tc.reader); got != tc.want {
-				t.Errorf("sampled %q, want %q", got, tc.want)
+			if got := sampled(tc.reader); got != tc.wantSample {
+				t.Errorf("sampled %q, want %q", got, tc.wantSample)
 			}
-			if got := replayed(tc.reader); got != tc.want {
-				t.Errorf("replayed %q, want %q", got, tc.want)
+			if got := replayed(tc.reader); got != tc.wantReplay {
+				t.Errorf("replayed %q, want %q", got, tc.wantReplay)
 			}
 		})
 	}
-	// What a sandbox stored from a session is read under the same answer: the helpdesk reaches
-	// none of it, under oversight included.
+	// What a sandbox stored from a session is read under the content rule: the helpdesk
+	// reaches none of it, and an administrator under oversight does not reach another
+	// person's launched session while keeping unlaunched and observed rows.
 	m.rt.SteerOthers = steerOthersLicensed
 	for _, ref := range []string{anas, nobodys, observed} {
 		if reached, err := m.ReachesObservedSessionFor(ctx, tenant, helpdesk, ref, ""); err != nil || reached {
 			t.Errorf("the helpdesk reaches the observed session %s under oversight = %v, %v; want not", ref, reached, err)
 		}
 	}
-	// By its opaque reference the answer is the same.
+	if reached, err := m.ReachesObservedSessionFor(ctx, tenant, it, anas, ""); err != nil || reached {
+		t.Errorf("an administrator reaches Ana's observed session under oversight = %v, %v; want not", reached, err)
+	}
+	for _, ref := range []string{nobodys, observed} {
+		if reached, err := m.ReachesObservedSessionFor(ctx, tenant, it, ref, ""); err != nil || !reached {
+			t.Errorf("an administrator reaches unowned session %s under oversight = %v, %v; want true", ref, reached, err)
+		}
+	}
+	// By its opaque reference the answer is the same, with and without oversight.
 	m.rt.SteerOthers = nil
 	var anaLive string
 	samples, err := m.SampleLive(ctx, tenant, LiveSampleQuery{SessionRef: anas})
@@ -148,5 +161,21 @@ func TestTheLiveReadersAskTheSessionOwnerRule(t *testing.T) {
 	}
 	if events, _, err := m.ReplayTimelineFor(ctx, tenant, ana, "", anaLive, 10); err != nil || len(events) != 1 {
 		t.Errorf("Ana replays her session by its live reference = %+v, %v; want its one action", events, err)
+	}
+	m.rt.SteerOthers = steerOthersLicensed
+	if reached, err := m.ReachesObservedSessionFor(ctx, tenant, it, "", anaLive); err != nil || reached {
+		t.Errorf("an administrator reaches Ana's session by live_ref under oversight = %v, %v; want not", reached, err)
+	}
+	if events, _, err := m.ReplayTimelineFor(ctx, tenant, it, "", anaLive, 10); err != nil || len(events) != 0 {
+		t.Errorf("an administrator replays Ana's session by live_ref under oversight = %+v, %v; want none", events, err)
+	}
+	if events, _, err := m.ReplayTimelineFor(ctx, tenant, ana, "", anaLive, 10); err != nil || len(events) != 1 {
+		t.Errorf("Ana replays her session by live_ref under oversight = %+v, %v; want its one action", events, err)
+	}
+	// A live row whose run record was deleted fails closed for content reads under oversight.
+	const deletedRef = "deleted-run-reach-session"
+	seedLiveRow(t, h.st, tenant, deletedRef, "run-missing-deleted")
+	if reached, err := m.ReachesObservedSessionFor(ctx, tenant, it, deletedRef, ""); err != nil || reached {
+		t.Errorf("an administrator reaches a deleted-run session under oversight = %v, %v; want not", reached, err)
 	}
 }

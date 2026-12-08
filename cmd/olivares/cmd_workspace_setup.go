@@ -59,6 +59,7 @@ func newWorkspaceSetupCmd(approve bool) *cobra.Command {
 				Command  string `json:"setup_command"`
 				Hash     string `json:"setup_command_sha256"`
 				Approved bool   `json:"setup_approved"`
+				Notice   string `json:"setup_notice"`
 				Approval *struct {
 					Actor string `json:"actor"`
 					At    string `json:"at"`
@@ -75,6 +76,8 @@ func newWorkspaceSetupCmd(approve bool) *cobra.Command {
 				approval := "required"
 				if ws.Approved && ws.Approval != nil {
 					approval = "approved by " + termSafe(ws.Approval.Actor) + " at " + termSafe(ws.Approval.At)
+				} else if ws.Notice != "" {
+					approval = termSafe(ws.Notice)
 				}
 				_, err := fmt.Fprintf(out, "Command: %q\nSHA-256: %s\nApproval: %s\n", ws.Command, termSafe(ws.Hash), approval)
 				return err

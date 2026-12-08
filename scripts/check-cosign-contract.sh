@@ -161,6 +161,14 @@ mkdir -p "$TUF_ROOT"
 # A stand-in for the checksums file GoReleaser signs.
 printf 'deadbeef  olivares_linux_amd64.tar.gz\n' >checksums.txt
 
+# The contract signs with its own throwaway key and passes --key and --tlog-upload=false itself, so the caller's
+# signing mode must not reach it. Preprod's goreleaser job sets COSIGN_MODE=key for the whole job: through
+# cosign-verified.sh, key mode refuses to sign while COSIGN_KEY is unset, and once it is set it appends the caller's
+# key last (pflag: the last --key wins), so cosign would sign with that key under this script's password. Keyless
+# passes every argument below through unchanged.
+export COSIGN_MODE=keyless
+unset COSIGN_KEY COSIGN_TLOG_UPLOAD
+
 export COSIGN_PASSWORD="contract-check-$$"
 $COSIGN generate-key-pair >/dev/null 2>&1
 

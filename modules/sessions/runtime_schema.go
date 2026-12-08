@@ -532,6 +532,15 @@ func (m *Module) registerRuntimeSchema(reg store.ExtensionRegistry) error {
 				Columns: []string{model.ColTenantID, colRunCoreSessionID},
 				Unique:  true,
 			},
+			{
+				// A copied conversation id is looked up among one launcher's runs, newest
+				// first (resolveAgentTarget). The id last gives that order from the index
+				// itself: without it, SQLite, which keeps no statistics here, reads the
+				// tenant's runs through (tenant_id, id) to skip the sort. A store that
+				// predates it gains it at boot (the module descriptor reconcile).
+				Name:    "sessions_run_launcher_conversation_idx",
+				Columns: []string{model.ColTenantID, colRunLauncherUserID, colClaudeSessionID, model.ColID},
+			},
 		},
 	}); err != nil {
 		return err

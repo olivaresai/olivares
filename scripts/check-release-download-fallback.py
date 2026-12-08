@@ -45,6 +45,8 @@ ALLOW = {
     "scripts/check-release-version.sh": "version rules over text; fetches nothing",
     "scripts/install-bootstrap.sh": "end-user installer: a published contract, not a CI path",
     "scripts/install.sh": "end-user installer: a published contract, not a CI path",
+    "scripts/installer-matrix-ci.sh":
+        "lays out a draft's verified assets as a local file:// mirror of the download path; fetches nothing",
     "scripts/installer-matrix-lib.sh":
         "probe of the public URL; a failed probe ends in a blind verdict, not a green run",
     "scripts/release-finalize-stable.sh":

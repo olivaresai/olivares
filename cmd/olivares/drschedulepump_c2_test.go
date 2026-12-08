@@ -23,6 +23,10 @@ type fakeDRProbe struct {
 	evals      int
 }
 
+func (f *fakeDRProbe) SeedDefaultBackupSchedule(context.Context) error {
+	return nil
+}
+
 func (f *fakeDRProbe) ScheduledBackupConfigured(context.Context) (bool, error) {
 	return f.configured, f.err
 }

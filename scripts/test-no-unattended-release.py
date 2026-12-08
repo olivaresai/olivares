@@ -22,6 +22,8 @@ authorizing it. The rule this test holds, for every workflow of `.github/workflo
 
 The self-tests at the end prove each rule turns red on a workflow that breaks it.
 """
+import copy
+import json
 import re
 import subprocess
 import sys
@@ -34,8 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 DIRS = (ROOT / '.github/workflows',)
 
 ACTS = re.compile(
-    r'\bgit\s+(?:-C\s+\S+\s+)?push\b'
-    r'|\bgit\s+(?:-C\s+\S+\s+)?tag\s+(?:-[asfm]\b|(?!-d\b|-l\b|--list\b|--contains\b|--points-at\b)[^\s-])'
+    r'\bgit\s+(?:-[Cc]\s+\S+\s+)*push\b'
+    r'|\bgit\s+(?:-[Cc]\s+\S+\s+)*tag\s+(?:-[asfm]\b|(?!-d\b|-l\b|--list\b|--contains\b|--points-at\b)[^\s-])'
     r'|\bgh\s+release\s+(?:create|upload|edit|delete)\b'
     r'|\bgh\s+workflow\s+run\b'
     r'|\bgh\s+api\b[^\n]*(?:/dispatches|/releases|/git/refs|/git/tags)'
@@ -158,10 +160,23 @@ def problems(doc, name):
 #   variable is unset in the Community source and must stay unset; the tag ruleset «release-tags» refuses tag creation here.
 # * regenerate.yml pushes the regenerated files to the head branch of a pull request of THIS repository, when the
 #   label `regen` is added: no tag, no release, no other repository.
+# * release-train.yml: the release's authorization is the release tag, which the tag ruleset lets only the
+#   release owner's confirmed route create, and the approval of release.yml's protected `ota-release-ceremony`
+#   job. The train starts the next stage when the previous run succeeded; train_exception_holds re-checks its shape
+#   from the YAML (below), and scripts/test-release-train.py proves which finished run starts which stage.
 PUBLIC_ONLY = "github.repository == 'olivaresai/olivares'"
+TRAIN = '.github/workflows/release-train.yml'
+TRAIN_GATE = ("vars.RELEASE_TRAIN == 'true' && (github.repository == 'olivaresai/olivares' || "
+              "(github.event.repository.private && vars.OLIVARES_RELEASE_PROFILE == 'preprod'))")
+# What each stage may dispatch, and nothing else: phase 2 of release.yml only after the draft qualified; the packages
+# only after a successful phase 2 published the release; the documentation and the first-hour report only after the
+# packages' clean clients verified the promoted channels.
+TRAIN_DISPATCHES = {'qualify': {'release.yml'}, 'packages': {'publish-packages.yml'},
+                    'verify': {'docs-site-deploy.yml', 'release-first-hour.yml'}}
+PINNED = re.compile(r'^(?:\./[\w./-]+|[\w.-]+/[\w./-]+@[0-9a-f]{40})$')
 # export-closure: absent-by-design .github/workflows/regenerate.yml — a name in the exception set, and read below only where the tree carries it; the export withholds it
 # export-closure: absent-by-design .github/workflows/release-candidate.yml — read below only where the tree carries it; the export withholds it
-EXCEPTIONS = {'.github/workflows/release.yml', '.github/workflows/regenerate.yml'}
+EXCEPTIONS = {'.github/workflows/release.yml', '.github/workflows/regenerate.yml', TRAIN}
 
 
 
@@ -172,7 +187,86 @@ def public_export():
     return result.returncode == 0 and result.stdout.strip() == 'public'
 
 
+def train_exception_holds(doc, rel, release=None):
+    """release-train.yml acts only behind its gate, only by dispatching the next stage's existing workflow, and asks
+    for phase 2 only after the draft qualified; release.yml's publishing job is the one behind ota-release-ceremony."""
+    bad = []
+    jobs = doc.get('jobs') or {}
+    trig = triggers(doc)
+    if sorted(trig) != ['workflow_dispatch', 'workflow_run']:
+        bad.append(f'{rel}: triggers are {sorted(trig)}, not exactly workflow_run and workflow_dispatch')
+    run = trig.get('workflow_run') or {}
+    if sorted(run.get('workflows') or []) != ['publish-packages', 'release'] or run.get('types') != ['completed']:
+        bad.append(f'{rel}: workflow_run must follow exactly the completed runs of release and publish-packages')
+    confirm = (((trig.get('workflow_dispatch') or {}) or {}).get('inputs') or {}).get('confirm') or {}
+    if confirm.get('required') is not True or confirm.get('type', 'string') != 'string':
+        bad.append(f'{rel}: workflow_dispatch has no required string input `confirm`')
+    if doc.get('permissions') != {}:
+        bad.append(f'{rel}: the workflow must grant nothing by default (permissions: {{}})')
+    conc = doc.get('concurrency') or {}
+    if conc.get('group') != 'release-train' or conc.get('cancel-in-progress') is not False:
+        bad.append(f'{rel}: one train at a time, never cancelled (concurrency release-train, cancel-in-progress: false)')
+    gate = jobs.get('train') or {}
+    if ' '.join(str(gate.get('if') or '').split()) != TRAIN_GATE:
+        bad.append(f'{rel}: the `train` job is not gated exactly by {TRAIN_GATE!r}')
+    if gate.get('needs') or acting_steps(gate):
+        bad.append(f'{rel}: the `train` job must need nothing and act on nothing')
+    stage_env = {k: str(v).replace(' ', '') for st in gate.get('steps') or [] for k, v in (st.get('env') or {}).items()}
+    stage_run = '\n'.join(str(st.get('run') or '') for st in gate.get('steps') or [])
+    if 'scripts/release-train.py stage' not in stage_run or stage_env.get('RUN_ID') != '${{github.event.workflow_run.id}}' \
+            or stage_env.get('CONFIRM') != '${{inputs.confirm}}' or stage_env.get('EVENT') != '${{github.event_name}}':
+        bad.append(f'{rel}: `train` does not decide the stage with release-train.py from the finished run id or the confirmation')
+    for name, job in jobs.items():
+        if 'environment' in job:
+            bad.append(f'{rel}: job `{name}` names an environment; no job of the public train holds a protected secret')
+        if 'secrets.' in json.dumps(job):
+            bad.append(f'{rel}: job `{name}` reads a secret; the train acts with its job token only')
+        if name != 'train' and job.get('permissions') is None:
+            bad.append(f'{rel}: job `{name}` does not declare its permissions')
+        for st in job.get('steps') or []:
+            if st.get('uses') and not PINNED.match(st['uses']):
+                bad.append(f'{rel}: job `{name}` uses {st["uses"]}, not pinned by a full commit id')
+        if job.get('uses') and not PINNED.match(job['uses']):
+            bad.append(f'{rel}: job `{name}` calls {job["uses"]}, not a local or pinned workflow')
+        if name == 'train':
+            continue
+        seen, stack = set(), [name]
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            if runs_past_a_refusal(str((jobs.get(cur) or {}).get('if') or '')):
+                bad.append(f'{rel}: job `{cur}` on the path of `{name}` runs past a skipped or refused stage')
+            stack.extend(needs_of(jobs.get(cur) or {}))
+        if 'train' not in seen:
+            bad.append(f'{rel}: job `{name}` does not need `train`')
+        m = re.fullmatch(r"needs\.train\.outputs\.stage == '(\w+)'", ' '.join(str(job.get('if') or '').split()))
+        stage = m.group(1) if m else None
+        if stage not in TRAIN_DISPATCHES:
+            bad.append(f'{rel}: job `{name}` does not run for exactly one stage of the train')
+            continue
+        acts = acting_steps(job)
+        text = '\n'.join(str(st.get('run') or '') for st in job.get('steps') or [])
+        targets = set(re.findall(r'actions/workflows/([\w.-]+\.yml)/dispatches', text))
+        if acts and (not targets or targets - TRAIN_DISPATCHES[stage]):
+            bad.append(f'{rel}: job `{name}` ({stage}) dispatches {sorted(targets) or acts}, beyond {sorted(TRAIN_DISPATCHES[stage])}')
+        if any(not re.search(r'actions/workflows/[\w.-]+\.yml/dispatches', a) for a in acts):
+            bad.append(f'{rel}: job `{name}` acts beyond dispatching the next stage: {acts}')
+        if 'release.yml' in targets and 'qualify' not in seen:
+            bad.append(f'{rel}: job `{name}` requests phase 2 without needing the qualification of the draft')
+    if release is not None:
+        ota = (release.get('jobs') or {}).get('publish-ota-manifest') or {}
+        env = ota.get('environment') or {}
+        if "'ota-release-ceremony'" not in str(env.get('name') if isinstance(env, dict) else env) \
+                or not str(ota.get('if') or '').startswith("github.event_name == 'workflow_dispatch'"):
+            bad.append(f'{rel}: release.yml\'s publishing job is no longer the dispatch-only one behind ota-release-ceremony')
+    return bad
+
+
 def exception_holds(doc, rel):
+    if rel == TRAIN:
+        return train_exception_holds(doc, rel, yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text()))
     jobs = doc.get('jobs') or {}
     acting = {j for j, v in jobs.items() if acting_steps(v)}
     bad = []
@@ -221,7 +315,7 @@ class TheTree(unittest.TestCase):
         # A pattern that stops matching would turn the rule green by seeing nothing. These act today.
         for rel in ('.github/workflows/release-candidate.yml', '.github/workflows/publish-packages.yml',
                     '.github/workflows/docs-site-deploy.yml', '.github/workflows/release.yml',
-                    '.github/workflows/regenerate.yml'):
+                    '.github/workflows/regenerate.yml', TRAIN):
             if not (ROOT / rel).exists() and public_export():
                 continue  # the Community export withholds the development repository's release workflows
             doc = yaml.safe_load((ROOT / rel).read_text())
@@ -238,6 +332,72 @@ class TheTree(unittest.TestCase):
         self.assertEqual(exception_holds(doc, '.github/workflows/release.yml'), [])
         doc['jobs']['goreleaser']['if'] = "github.event_name == 'push'"
         self.assertTrue(exception_holds(doc, '.github/workflows/release.yml'))
+
+
+class TheTrainException(unittest.TestCase):
+    """release-train.yml's exception is structural: each way it could widen turns it red."""
+
+    def setUp(self):
+        self.release = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
+        self.doc = yaml.safe_load((ROOT / TRAIN).read_text())
+
+    def red(self, mutate):
+        doc = copy.deepcopy(self.doc)
+        mutate(doc)
+        return train_exception_holds(doc, TRAIN, self.release)
+
+    def test_the_train_holds(self):
+        self.assertEqual(train_exception_holds(self.doc, TRAIN, self.release), [])
+
+    def test_off_without_the_variable(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['train'].update({'if': "github.repository == 'olivaresai/olivares'"})))
+
+    def test_a_push_or_schedule_trigger(self):
+        self.assertTrue(self.red(lambda d: d[True].update({'push': {'tags': ['*']}})))
+        self.assertTrue(self.red(lambda d: d[True].update({'schedule': [{'cron': '0 1 * * *'}]})))
+
+    def test_following_another_workflow(self):
+        self.assertTrue(self.red(lambda d: d[True]['workflow_run'].update({'workflows': ['release', 'ci']})))
+
+    def test_an_acting_job_outside_the_gate(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['packages'].pop('needs')))
+        self.assertTrue(self.red(lambda d: d['jobs']['packages'].update({'if': "always() && needs.train.outputs.stage == 'packages'"})))
+
+    def test_phase_2_without_the_qualification(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['publication'].update({'needs': ['train']})))
+
+    def test_a_dispatch_beyond_its_stage(self):
+        def widen(d):
+            d['jobs']['verify']['steps'].append({'run': 'gh api -X POST "repos/r/actions/workflows/release.yml/dispatches" -f ref=1.0.0'})
+        self.assertTrue(self.red(widen))
+
+    def test_the_documentation_before_the_channels_are_verified(self):
+        # The documentation is a «latest» surface: never dispatched beside publish-packages, only in verify.
+        def early(d):
+            d['jobs']['packages']['steps'].append(
+                {'run': 'gh api -X POST "repos/r/actions/workflows/docs-site-deploy.yml/dispatches" -f ref=main'})
+        self.assertTrue(self.red(early))
+        verify = '\n'.join(str(s.get('run') or '') for s in self.doc['jobs']['verify']['steps'])
+        self.assertIn('actions/workflows/docs-site-deploy.yml/dispatches', verify)
+        self.assertIn('scripts/release-train.py docs', verify)
+
+    def test_an_act_that_is_not_a_dispatch(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['packages']['steps'].append({'run': 'gh release upload 1.0.0 f'})))
+
+    def test_a_protected_secret_or_environment(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['packages'].update({'environment': 'protected'})))
+        self.assertTrue(self.red(lambda d: d['jobs']['packages']['steps'][1]['env'].update({'X': '${{ secrets.SIGNING_KEY }}'})))
+
+    def test_an_unpinned_action(self):
+        self.assertTrue(self.red(lambda d: d['jobs']['draft']['steps'][0].update({'uses': 'actions/checkout@v7'})))
+
+    def test_cancellable_or_parallel_trains(self):
+        self.assertTrue(self.red(lambda d: d.update({'concurrency': {'group': 'release-train', 'cancel-in-progress': True}})))
+
+    def test_release_publishing_job_must_stay_behind_the_ceremony(self):
+        release = copy.deepcopy(self.release)
+        release['jobs']['publish-ota-manifest']['environment'] = {'name': 'other'}
+        self.assertTrue(train_exception_holds(self.doc, TRAIN, release))
 
 
 GOOD = """
@@ -271,7 +431,7 @@ class TheRuleTurnsRed(unittest.TestCase):
     def test_a_compliant_workflow_passes(self):
         self.assertEqual(self.check(GOOD), [])
 
-    # the Business distribution run 44027962325: an authorize job that checks out nothing but inherits the workflow's
+    # Measured in a private repository's run: an authorize job that checks out nothing but inherits the workflow's
     # default working directory cannot start its shell, so every dispatch fails before the check.
     def test_authorize_in_a_missing_default_directory_is_refused(self):
         self.assertTrue(self.check('defaults:\n  run:\n    working-directory: .build/tree\n' + GOOD))
@@ -329,6 +489,7 @@ class TheRuleTurnsRed(unittest.TestCase):
 
     def test_each_kind_of_act_is_seen(self):
         for act in ('git push origin refs/tags/1.0.0', 'git -C . tag -a 1.0.0 HEAD -m x', 'gh release upload 1.0.0 f',
+                    'git -c credential.helper= -c "credential.helper=$h" push https://x/r.git a:refs/heads/main',
                     'gh workflow run release.yml', 'gh api -X POST repos/o/r/dispatches', 'docker push img',
                     'cosign sign img', 'bash scripts/tag-enterprise-release.sh --tag 1.0.0',
                     'python3 scripts/paired-release.py follow', 'bash scripts/publish-business-release.sh'):

@@ -229,6 +229,7 @@
     "keyNotSet": "The profile was created, but its key was not set: {{error}} Open the profile to choose a key.",
     "close": "Close",
     "keyNeedsAccess": "Choosing a key needs permission to change profiles.",
+    "keyOnly": "{{name}} runs on an API key, not a sign-in.",
     "whose": "Whose",
     "mine": "Mine",
     "shared": "Shared",

@@ -8,7 +8,13 @@ import {
   useQuery,
   useQueryClient,
 } from '@tanstack/react-query'
-import { ArrowUp, ChevronDown, MoreHorizontal, Shield } from 'lucide-react'
+import {
+  ArrowUp,
+  ChevronDown,
+  MoreHorizontal,
+  Shield,
+  Square,
+} from 'lucide-react'
 import {
   useEffect,
   useId,
@@ -154,7 +160,6 @@ import {
   PICKER,
   PlanToggle,
   StashedLine,
-  StopButton,
 } from './work-composer-controls'
 import {
   commandLabel,
@@ -183,6 +188,11 @@ const PAGE = 200
 /** The microphone control of the composer is Dictation's (Engineer): its folder fills
  * this slot (features/edition-slots.ts), and a console without it draws none. */
 const Dictation = EDITION_SLOTS.dictation
+
+/** The message field and the row under it: the composer's and its resting shape's. */
+const FIELD =
+  'max-h-48 min-h-14 w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-body-l text-text outline-none placeholder:text-text-3 disabled:cursor-not-allowed'
+const BAR = 'flex min-w-0 flex-nowrap items-center gap-0.5 px-2 pt-1 pb-2'
 
 /** A picker's chevron, which a phone and a narrow pane do without. */
 const CHEVRON =
@@ -341,6 +351,34 @@ export type ComposerAttached = {
   title?: string
   /** The session has no turn yet: the field asks for the first message. */
   firstMessage?: boolean
+}
+
+/** THE COMPOSER'S PLACE WHILE ITS SESSION LOADS: the docked card at the height it will have,
+ * an empty field and a row as tall as its controls, so the composer arrives where it stands
+ * instead of appearing under a thread that already moved. Nothing in it can be used. */
+export function ComposerResting() {
+  return (
+    <div
+      aria-hidden
+      data-testid="composer-resting"
+      className="pointer-events-none shrink-0 px-4 pt-2 pb-4"
+    >
+      <div className="mx-auto w-full max-w-[780px]">
+        <div className={COMPOSER_CARD}>
+          <textarea
+            rows={2}
+            tabIndex={-1}
+            disabled
+            readOnly
+            className={FIELD}
+          />
+          <div className={BAR}>
+            <span className="m-1 size-[var(--density-control)] max-md:size-11" />
+          </div>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 export function WorkComposer({
@@ -1345,6 +1383,14 @@ function SessionComposer({
   }
 
   const hasText = turn.trim().length > 0 || draftCitations.length > 0
+  // Stop takes Send's place while a turn runs and the field is empty; a message still on its
+  // way keeps Send, which says so, until the session takes it.
+  const stopping =
+    turnInterrupt.offered &&
+    turnInterrupt.allowed &&
+    !hasText &&
+    !canDecline &&
+    !sending
   const driver = attached.run.provider_driver
   // The same catalog name as the picker, with the exact id one hover away.
   const effortText = shownEffort
@@ -1444,6 +1490,7 @@ function SessionComposer({
         )
   const placeholder =
     blockedText ??
+    (canDecline ? t('sessions:approval.declinePlaceholder') : null) ??
     ((queue?.hold === 'turn' && whileWorking) ||
       (attached.firstMessage
         ? t('sessions:conversation.writeFirst')
@@ -1654,7 +1701,7 @@ function SessionComposer({
         }
         data-testid="launcher-input"
         disabled={!runLive && !waitingApproval && !(!!approvalId && canDecline)}
-        className="max-h-48 min-h-14 w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-body-l text-text outline-none placeholder:text-text-3 disabled:cursor-not-allowed"
+        className={FIELD}
       />
       {/* ONE ROW, ONE HEIGHT, whatever is typed, chosen or running: nothing in it comes and
           goes with the message, and it never wraps. The model gives way first, cut at its
@@ -1663,10 +1710,7 @@ function SessionComposer({
           draft aside and Plan while it is off share one menu. What the message needs is at
           the end: Context, the microphone, Stop, Send. */}
       <div className="@container/composer">
-        <div
-          data-testid="composer-bar"
-          className="flex min-w-0 flex-nowrap items-center gap-0.5 px-2 pt-1 pb-2"
-        >
+        <div data-testid="composer-bar" className={BAR}>
           <AttachButton
             disabled={!runLive || !!approvalId || sending}
             onFiles={images.add}
@@ -2059,34 +2103,54 @@ function SessionComposer({
                 }
               />
             ) : null}
-            <StopButton turn={turnInterrupt} />
+            {/* ONE PRIMARY SLOT, ONE BUTTON: Stop while a turn runs and nothing is typed, Send
+              otherwise (typing during a turn queues it; Esc twice still interrupts). The element
+              stays the same, so nothing beside it moves when a turn starts or ends, and the
+              keyboard stays on it. */}
             <Button
               type="button"
               variant={
-                canDecline
-                  ? 'danger'
-                  : hasText && sendReason === null
-                    ? 'primary'
-                    : 'ghost'
+                stopping
+                  ? 'secondary'
+                  : !hasText || sendReason !== null
+                    ? 'ghost'
+                    : canDecline
+                      ? 'danger'
+                      : 'primary'
               }
-              size={canDecline ? 'base' : 'icon'}
+              size="icon"
               className="max-w-full rounded-full disabled:border-solid disabled:border-transparent"
-              disabled={sendReason !== null}
+              disabled={stopping ? turnInterrupt.pending : sendReason !== null}
               aria-label={
-                canDecline
-                  ? t('sessions:approval.declineSend')
-                  : t('nav:launcher.send')
+                stopping
+                  ? t('agentops:live.interrupt')
+                  : canDecline
+                    ? t('sessions:approval.declineSend')
+                    : t('nav:launcher.send')
               }
-              aria-describedby={sendReason ? sendReasonId : undefined}
+              aria-describedby={
+                !stopping && sendReason ? sendReasonId : undefined
+              }
               title={
-                sendReason
-                  ? t(`agentops:${sendReason}`)
-                  : `${approvalId ? t('sessions:approval.declineSend') : t('nav:launcher.send')} ${sendKey === 'modEnter' ? mod : '⏎'}`
+                stopping
+                  ? t('agentops:live.interruptHint')
+                  : sendReason
+                    ? t(`agentops:${sendReason}`)
+                    : `${approvalId ? t('sessions:approval.declineSend') : t('nav:launcher.send')} ${sendKey === 'modEnter' ? mod : '⏎'}`
               }
-              onClick={() => void sendSentence()}
-              data-testid="composer-send"
+              // Pressed by pointer, the field keeps the keyboard: a key typed next goes to the
+              // message, never to the Stop this button turns into.
+              onPointerDown={(event) => event.preventDefault()}
+              onClick={
+                stopping ? turnInterrupt.interrupt : () => void sendSentence()
+              }
+              data-testid={stopping ? 'composer-stop' : 'composer-send'}
             >
-              {canDecline ? t('sessions:approval.declineSend') : <ArrowUp />}
+              {stopping ? (
+                <Square aria-hidden className="fill-current" />
+              ) : (
+                <ArrowUp aria-hidden />
+              )}
             </Button>
           </div>
           {sendReason ? (

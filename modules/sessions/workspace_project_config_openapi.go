@@ -33,7 +33,8 @@ func sessionsProjectConfigResponses(method, pattern string) (map[string]any, boo
 			"files", oas.Obj("type", "array", "items", file),
 			"sha256", oas.Obj("type", "string", "description", "Empty when nothing is flagged."),
 			"approved", oas.Obj("type", "boolean"),
-			"approval", approval)))
+			"approval", approval,
+			"notice", oas.Obj("type", "string", "description", "Set after an upgrade when a previous approval on a person's own folder was not given by its owner and no longer counts."))))
 		return responses, true
 	case http.MethodPost + " /workspaces/{ref}/project-config/approve":
 		responses := api.GenericModuleResponses()

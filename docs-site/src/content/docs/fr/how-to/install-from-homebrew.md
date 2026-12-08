@@ -10,10 +10,10 @@ draft: false
 macOS ne dispose pas du confinement de session du noyau Linux (`cgroup`, isolation mémoire et processus). Un serveur natif sur macOS refuse de démarrer des sessions d’agents interactives avec **`HTTP 502`**, même si la CLI, l’interface client et `--seed-demo` fonctionnent. Pour héberger de vraies sessions sur Mac, utilisez [Docker Desktop](/how-to/docker-deployment/) ou un [serveur Linux](/how-to/install-from-packages/).
 :::
 
-Le cask Homebrew de la version <!-- release -->`1.0.0`<!-- /release --> est le chemin macOS recommandé par `INSTALL.md` pour la CLI et le client. Il installe le binaire `olivares` signé et lève la quarantaine Gatekeeper. Pour les serveurs Linux, utilisez [Installer depuis un paquet](/how-to/install-from-packages/) ou [Déployer avec Docker](/how-to/docker-deployment/).
+Le cask Homebrew de la version <!-- release -->`1.0.1`<!-- /release --> est le chemin macOS recommandé par `INSTALL.md` pour la CLI et le client. Il installe le binaire `olivares` signé et lève la quarantaine Gatekeeper. Pour les serveurs Linux, utilisez [Installer depuis un paquet](/how-to/install-from-packages/) ou [Déployer avec Docker](/how-to/docker-deployment/).
 
 :::note[Comment le cask suit la release]
-Le job de release met à jour `Casks/olivares.rb` dans le tap depuis `.goreleaser.yaml` `homebrew_casks:` pour la version <!-- release -->`1.0.0`<!-- /release -->, avec quatre archives de plateforme dont les SHA-256 correspondent au `checksums.txt` signé. Vérifiez chaque artefact avec [Vérifier une version](/how-to/verify-a-release/) et consultez <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->.
+Le job de release met à jour `Casks/olivares.rb` dans le tap depuis `.goreleaser.yaml` `homebrew_casks:` pour la version <!-- release -->`1.0.1`<!-- /release -->, avec quatre archives de plateforme dont les SHA-256 correspondent au `checksums.txt` signé. Vérifiez chaque artefact avec [Vérifier une version](/how-to/verify-a-release/) et consultez <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Installer le cask

@@ -131,14 +131,14 @@ func TestToolAccountStatusOffersAValidInstallCommand(t *testing.T) {
 
 // The tools `tool login` accepts are the ones whose facts declare a sign-in. Its
 // usage line and its refusal are built from them, so a tool that gains a sign-in
-// needs no edit here; the sentences themselves still name the eight of today (GitHub
-// Copilot signs in with a device code, core/driverfacts LoginHosts).
+// needs no edit here; the sentences themselves still name the ten of today (Muse Code,
+// Kimi Code and GitHub Copilot sign in with a device code, core/driverfacts LoginHosts).
 func TestToolLoginNamesTheToolsThatCanSignIn(t *testing.T) {
-	if want := "login <claude|codex|grok|opencode|gemini|cursor|antigravity|github-copilot>"; newToolLoginCmd().Use != want {
+	if want := "login <claude|codex|grok|opencode|gemini|cursor|antigravity|muse-code|kimi-code|github-copilot>"; newToolLoginCmd().Use != want {
 		t.Errorf("Use = %q, want %q", newToolLoginCmd().Use, want)
 	}
 	_, _, err := execSessionCLI(t, nil, "tool", "login", "ollama", "--server", "http://127.0.0.1:1", "--token", "t", "--tenant", "tenant-a")
-	if exitcode.From(err) != exitcode.Usage || err == nil || !strings.Contains(err.Error(), "Use claude, codex, grok, opencode, gemini, cursor, antigravity or github-copilot.") {
+	if exitcode.From(err) != exitcode.Usage || err == nil || !strings.Contains(err.Error(), "Use claude, codex, grok, opencode, gemini, cursor, antigravity, muse-code, kimi-code or github-copilot.") {
 		t.Errorf("login of a tool without sign-in = %v, want a usage refusal that lists the tools that can", err)
 	}
 }

@@ -112,6 +112,7 @@ var errorRemedy = map[string]string{
 	"host_rate_limited":                      "Wait for the Git host's rate limit to reset, then try again.",
 	"host_unavailable":                       "",
 	"hunk_changed":                           "",
+	"idempotency_key_reused":                 "",
 	"identity_mismatch":                      "",
 	"install_busy":                           "",
 	"intent_settled":                         "",

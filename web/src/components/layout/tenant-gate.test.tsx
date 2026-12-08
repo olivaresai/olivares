@@ -53,6 +53,7 @@ it('holds scoped content without an organization and offers no provisioning acti
   expect(
     screen.getByText(/not a member of any organization/i),
   ).toBeInTheDocument()
+  expect(screen.getByText(/organization's administrator/i)).toBeInTheDocument()
   expect(
     screen.queryByRole('button', { name: /create organization/i }),
   ).toBeNull()

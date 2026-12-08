@@ -6,11 +6,20 @@ Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit li
 
 # OpenCode ACP driver (OC1)
 
-Owned operate form: `opencode acp --hostname 127.0.0.1 --print-logs --log-level ERROR [--cwd <WorkDir>]`.
-The driver reads the tool's own "stream error" log lines on stderr: when the
+Owned operate form: `opencode acp --hostname 127.0.0.1 --print-logs --log-level ERROR [--cwd <WorkDir>]`,
+and `opencode acp` on OpenCode 2 (from 2.2.0), which refuses those flags. The engine reads
+the program's `--version` before it launches it, once per file, to choose.
+On OpenCode 1 the driver reads the tool's own "stream error" log lines on stderr: when the
 conversation's model call failed and the turn shows nothing more for 15 s, the turn is
 canceled and the session says why in the tool's words. Other stderr is shown
-as before.
+as before. OpenCode 2 ends a failed prompt with an ACP error naming the failure, and its
+logs are not read.
+
+OpenCode 2's `acp` runs a private server on a loopback port it picks at start, so a session
+behind the proxy reaches its own loopback directly (`NO_PROXY=127.0.0.1,localhost,::1`, the
+session's network namespace's own loopback); OpenCode 1 pins port 4096 and that port alone is
+exempt. The engine's reads and logins of OpenCode 2 pass `--standalone`: without it each
+command starts OpenCode's shared background service and leaves it running.
 Protocol token: `opencode_acp` (bidirectional, text). Transport is the existing
 `rpcConn` JSON-RPC 2.0 pump. The counterpart may open loopback HTTP for its own
 ACP service; that is not an Olivares AI adoption interface.

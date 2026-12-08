@@ -24,8 +24,13 @@ import {
 } from 'lucide-react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const auth = vi.hoisted(() => ({ canReadContent: true }))
 vi.mock('@/lib/auth/context', () => ({
-  useAuth: () => ({ activeTenant: 't1', can: () => true }),
+  useAuth: () => ({
+    activeTenant: 't1',
+    can: (permission: string) =>
+      permission !== 'sessions:workspace-content:read' || auth.canReadContent,
+  }),
 }))
 vi.mock('@/lib/api/sessions/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api/sessions/api')>()),
@@ -86,6 +91,7 @@ function notFound() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  auth.canReadContent = true
   useReviewedStore.setState({ marks: [] })
   vi.mocked(agentOpsApi.gitStatus).mockResolvedValue({
     branch: 'main',
@@ -1277,5 +1283,31 @@ describe('SessionChanges — the heading in a narrow rail', () => {
     expect(screen.getByRole('combobox', { name: 'Changes scope' })).toHaveClass(
       'max-w-[60%]',
     )
+  })
+})
+
+describe('SessionChanges — without folder content read', () => {
+  it('lists changed paths without offering file open or diff when folder content read is denied', async () => {
+    auth.canReadContent = false
+    const user = userEvent.setup()
+    const folderRun = { ...run, workspace_ref: 'ws_1' } as unknown as RunDTO
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={qc}>
+        <SessionChanges
+          run={folderRun}
+          openRequest={{ run: 'run_1', path: 'README.md', n: 1 }}
+        />
+      </QueryClientProvider>,
+    )
+    const list = await screen.findByTestId('changes-list')
+    expect(within(list).getByText('README.md')).toBeInTheDocument()
+    expect(within(list).queryByRole('button')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'View diff' })).toBeNull()
+    await user.click(within(list).getByText('README.md'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(agentOpsApi.changedFile).not.toHaveBeenCalled()
   })
 })

@@ -74,8 +74,8 @@ if (typeof window !== 'undefined') {
   //
   // while the SAME file passes 37/37 in the development repository's CI in 7.9 s. The message mentions time
   // nowhere, so it reads as "that screen does not render the ceremony" — a product defect —
-  // when what happens is that the clock ran out on a loaded machine: the nine
-  // Hetzner runners share a single host.
+  // when what happens is that the clock ran out on a loaded machine: several
+  // self-hosted runners share a single host.
   //
   // 5 s instead of 1 s, and still far below the test's 30 s. What it costs is that a test
   // that REALLY fails takes 5 s to fail instead of 1; what it saves is not reading a timing

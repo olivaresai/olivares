@@ -281,6 +281,22 @@ func drVerifyAuditMeta(sched drSchedule) map[string]any {
 	return meta
 }
 
+// SeedDefaultBackupSchedule ensures the default backup schedule is persisted on
+// an unseeded install without evaluating or running a due backup or restore
+// test. An existing schedule (including one disabled on purpose) is left
+// untouched.
+func (s *Server) SeedDefaultBackupSchedule(ctx context.Context) error {
+	if s.drSvc == nil {
+		return nil
+	}
+	s.drSvc.scheduleOpMu.Lock()
+	defer s.drSvc.scheduleOpMu.Unlock()
+	if err := s.loadDRSchedule(ctx, true); err != nil {
+		return fmt.Errorf("dr schedule: seed default state: %w", err)
+	}
+	return nil
+}
+
 // ScheduledBackupConfigured reloads the persisted state and reports whether an
 // backup or verification cadence is configured. It neither evaluates nor claims a due instant.
 func (s *Server) ScheduledBackupConfigured(ctx context.Context) (bool, error) {

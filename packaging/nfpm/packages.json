@@ -193,7 +193,9 @@
           "depends": [
             "apparmor",
             "git",
-            "slirp4netns | passt"
+            "slirp4netns | passt",
+            "bubblewrap",
+            "libstdc++6"
           ],
           "recommends": [
             "htop"
@@ -216,6 +218,8 @@
             "coreutils",
             "sed",
             "grep",
+            "bubblewrap",
+            "libstdc++",
             "git",
             "(passt or slirp4netns)",
             "(olivares-selinux if selinux-policy-targeted)"
@@ -230,7 +234,9 @@
         "apk": {
           "depends": [
             "git",
-            "passt"
+            "passt",
+            "bubblewrap",
+            "nodejs"
           ]
         }
       },
@@ -306,7 +312,8 @@
       ],
       "depends": [
         "git",
-        "passt"
+        "passt",
+        "bubblewrap"
       ],
       "description": "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser.",
       "formats": [

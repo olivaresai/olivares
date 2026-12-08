@@ -134,7 +134,11 @@ func managedRelease(program, root, key string) bool {
 		return false
 	}
 	release := filepath.Join(base, parts[0], parts[1])
+	node := confine.PinnedNodeDir(resolved)
 	for _, dir := range confine.ProgramReadDirs(program) {
+		if node != "" && dir == node && filepath.Dir(node) == filepath.Join(base, confine.NodeFolder) {
+			continue // the Node.js installed with an npm agent, beside the tools
+		}
 		if !pathWithin(dir, release) || resolvedPath(dir) == release {
 			return false
 		}

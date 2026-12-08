@@ -114,8 +114,28 @@ export function SessionNarrative({
   // Opening a session is seeing it; the pane is where a session is open.
   useMarkSeen(session, !!target && !loading && grants.runRead)
 
+  // A SESSION ON ITS WAY HAS THE SHAPE IT WILL HAVE: the header's own frame, the back link
+  // where it stays and the title's lines where they come, over an empty thread. A shape of
+  // its own was replaced at once by the real one.
+  if (target && loading)
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col"
+        aria-busy="true"
+        data-testid="narrative-loading"
+      >
+        <div className="flex min-h-12 shrink-0 items-center gap-2 border-b border-line px-3 py-1">
+          {back}
+          <div className="flex min-w-0 flex-1 flex-col gap-1.5 py-1.5">
+            <Skeleton className="h-4 w-64 max-w-full" />
+            <Skeleton className="h-3 w-44 max-w-full" />
+          </div>
+        </div>
+        <div className="flex-1" />
+      </div>
+    )
   // Recovery belongs to the pane, including before its session can be read.
-  if (!target || loading || (!grants.liveRead && !grants.runRead))
+  if (!target || (!grants.liveRead && !grants.runRead))
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {back ? (
@@ -127,15 +147,6 @@ export function SessionNarrative({
             title={t('narrative.noneTitle')}
             description={t('narrative.noneDescription')}
           />
-        ) : loading ? (
-          <div
-            className="flex flex-col gap-3 p-4"
-            data-testid="narrative-loading"
-          >
-            <Skeleton className="h-6 w-2/3" />
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-24 w-full" />
-          </div>
         ) : (
           <ForbiddenState
             title={t('forbidden.title')}

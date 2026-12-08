@@ -43,6 +43,7 @@ import os
 import re
 import shutil
 import stat
+import struct
 import subprocess
 import sys
 import tempfile
@@ -72,6 +73,8 @@ DELIVERY_NAME = "delivery.json"
 DELIVERY_SCHEMA = "olivares.ai/rpm-delivery/v1"
 DELIVERY_FIELDS = {"schema", "key_fingerprint", "repomd_sha256", "repomd_asc_sha256", "packages"}
 PACKAGE_FIELDS = {"name", "nevra", "arch", "file", "sha256"}
+FORBIDDEN_SHARED_PACKAGES = frozenset({"olivares-logos"})
+FORBIDDEN_DISTRO_PACKAGES = frozenset({"almalinux-logos", "system-logos", "redhat-logos"})
 SHA256_HEX = re.compile(r"[0-9a-f]{64}")
 MAX_PRIMARY_BYTES = 256 * 1024 * 1024
 MAX_REPOMD_BYTES = 20 * 1024 * 1024
@@ -593,14 +596,200 @@ def load_delivery(repo: Path) -> dict[str, object]:
     return document
 
 
+def _parse_rpm_header_tags(data: bytes, offset: int) -> tuple[dict[int, object], int]:
+    if offset + 16 > len(data) or data[offset : offset + 4] != b"\x8e\xad\xe8\x01":
+        refuse(f"RPM header magic is absent at byte {offset}")
+    count, store_size = struct.unpack_from(">II", data, offset + 8)
+    if count > 100_000 or store_size > len(data):
+        refuse("RPM header declares unreasonable index or store size")
+    index_start = offset + 16
+    store_start = index_start + count * 16
+    end = store_start + store_size
+    if end > len(data):
+        refuse("RPM header index or store is truncated")
+    values: dict[int, object] = {}
+    for number in range(count):
+        tag, kind, relative, items = struct.unpack_from(">IIII", data, index_start + number * 16)
+        position = store_start + relative
+        if position < store_start or position > end:
+            refuse(f"RPM tag {tag} points outside its store")
+        if kind in (6, 8, 9):
+            strings: list[str] = []
+            cursor = position
+            for _ in range(items):
+                try:
+                    terminator = data.index(0, cursor, end)
+                except ValueError:
+                    refuse(f"RPM string tag {tag} is unterminated")
+                strings.append(data[cursor:terminator].decode("utf-8", "replace"))
+                cursor = terminator + 1
+            value: object = strings[0] if kind == 6 and items == 1 else strings
+        elif kind in (2, 3, 4, 5):
+            widths = {2: 1, 3: 2, 4: 4, 5: 8}
+            width = widths[kind]
+            if position + items * width > end:
+                refuse(f"RPM integer tag {tag} is truncated")
+            codes = {2: "B", 3: "H", 4: "I", 5: "Q"}
+            numbers = list(struct.unpack_from(">" + codes[kind] * items, data, position))
+            value = numbers[0] if items == 1 else numbers
+        elif kind in (0, 1, 7):
+            value = data[position : position + items]
+        else:
+            continue
+        if tag not in values:
+            values[tag] = value
+    return values, end
+
+
+def read_rpm_header_facts(path: Path) -> dict[str, object] | None:
+    """Return RPM header facts if PATH carries a real RPM header, else None for stub RPMs."""
+    data = path.read_bytes()
+    if len(data) < 112 or data[:4] != b"\xed\xab\xee\xdb":
+        return None
+    if data[96:100] != b"\x8e\xad\xe8\x01":
+        return None
+    _, sig_end = _parse_rpm_header_tags(data, 96)
+    header_start = (sig_end + 7) & ~7
+    if header_start + 16 > len(data) or data[header_start : header_start + 4] != b"\x8e\xad\xe8\x01":
+        return None
+    tags, _ = _parse_rpm_header_tags(data, header_start)
+
+    def one_str(tag: int) -> str:
+        val = tags.get(tag, "")
+        if isinstance(val, list):
+            return str(val[0]) if val else ""
+        return str(val) if isinstance(val, str) else ""
+
+    def one_int(tag: int) -> int:
+        val = tags.get(tag, 0)
+        if isinstance(val, list):
+            val = val[0] if val else 0
+        return int(val) if isinstance(val, int) else 0
+
+    def str_list(tag: int) -> list[str]:
+        val = tags.get(tag, [])
+        if isinstance(val, str):
+            return [val]
+        return [str(x) for x in val] if isinstance(val, list) else []
+
+    return {
+        "name": one_str(1000),
+        "version": one_str(1001),
+        "release": one_str(1002),
+        "epoch": str(one_int(1003)),
+        "arch": one_str(1022),
+        "provides": str_list(1047),
+        "conflicts": str_list(1054),
+        "obsoletes": str_list(1090),
+    }
+
+
+def _primary_rpm_relations(element: ET.Element) -> dict[str, list[str]]:
+    relations: dict[str, list[str]] = {"provides": [], "conflicts": [], "obsoletes": []}
+    for child in list(element):
+        if local_name(child.tag) != "format":
+            continue
+        for node in list(child):
+            rel = local_name(node.tag)
+            if rel in relations:
+                for entry in list(node):
+                    if local_name(entry.tag) == "entry" and entry.attrib.get("name"):
+                        relations[rel].append(entry.attrib["name"])
+    return relations
+
+
+def check_rpm_policy_invariants(repo: Path, *, shared_repo: bool, allow_candidate: bool = False) -> None:
+    """Enforce policy EVR pairing and shared-repository package safety invariants."""
+    raw = read_opened(repomd_location(repo, "primary"))
+    if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
+        refuse("primary metadata contains a doctype or entity declaration")
+    try:
+        root = ET.fromstring(raw)
+    except ET.ParseError:
+        refuse("primary metadata is not well-formed XML")
+
+    records: dict[str, dict[str, object]] = {}
+    arches: set[str] = set()
+    for element in list(root):
+        if local_name(element.tag) != "package":
+            continue
+        name = child_text(element, "name") or ""
+        arch = child_text(element, "arch") or ""
+        version_el = next((child for child in list(element) if local_name(child.tag) == "version"), None)
+        href = child_attr(element, "location", "href") or ""
+        epoch = (version_el.attrib.get("epoch", "0") or "0") if version_el is not None else "0"
+        ver = version_el.attrib.get("ver", "") if version_el is not None else ""
+        rel = version_el.attrib.get("rel", "") if version_el is not None else ""
+        target = repo / safe_location(href)
+        facts = read_rpm_header_facts(target)
+        relations = _primary_rpm_relations(element)
+        if facts is not None:
+            if (facts["name"], facts["epoch"], facts["version"], facts["release"], facts["arch"]) != (
+                name, epoch, ver, rel, arch
+            ):
+                refuse(f"RPM header of {href} disagrees with primary metadata")
+            for key in ("provides", "conflicts", "obsoletes"):
+                relations[key] = sorted(set(relations[key]) | set(facts[key]))
+        elif shared_repo and os.environ.get("OLIVARES_PACKAGE_REPO_TEST_ONLY", "") != "1":
+            refuse(f"shared repository RPM lacks a readable binary RPM header: {href}")
+        if shared_repo:
+            if name in FORBIDDEN_SHARED_PACKAGES:
+                refuse(f"shared repository must not carry forbidden package {name}: {href}")
+            for relation, items in relations.items():
+                for item in items:
+                    cap = item.split()[0]
+                    if cap in FORBIDDEN_DISTRO_PACKAGES:
+                        refuse(
+                            f"shared repository RPM {name} ({href}) {relation} forbidden distribution package {cap}"
+                        )
+        records[name] = {"name": name, "epoch": epoch, "ver": ver, "rel": rel, "arch": arch, "href": href}
+        arches.add(arch)
+
+    policy = records.get("olivares-selinux")
+    appliance_policy = records.get("olivares-appliance-selinux")
+    appliance_base = records.get("olivares-appliance-base")
+    product = records.get("olivares") or records.get("olivares-business")
+
+    if policy is not None and appliance_policy is not None:
+        if (policy["epoch"], policy["ver"], policy["rel"]) != (
+            appliance_policy["epoch"], appliance_policy["ver"], appliance_policy["rel"]
+        ):
+            refuse(
+                "olivares-appliance-selinux EVR "
+                f"({appliance_policy['epoch']}:{appliance_policy['ver']}-{appliance_policy['rel']}) "
+                "differs from olivares-selinux EVR "
+                f"({policy['epoch']}:{policy['ver']}-{policy['rel']})"
+            )
+
+    if shared_repo:
+        if "x86_64" in arches and policy is not None and not allow_candidate:
+            if appliance_policy is None:
+                refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-selinux")
+            if appliance_base is None:
+                refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-base")
+        if appliance_policy is not None and policy is None:
+            refuse("shared repository must not serve olivares-appliance-selinux without olivares-selinux")
+        if appliance_base is not None:
+            if product is None:
+                refuse("shared repository must not serve olivares-appliance-base without its olivares provider")
+            if appliance_base["ver"] != product["ver"]:
+                refuse(
+                    f"olivares-appliance-base version {appliance_base['ver']} differs from {product['name']} {product['ver']}"
+                )
+
+
 def verify_delivery(
     repo: Path,
     fingerprint: str | None,
     public_key: Path | None,
     expect: list[str],
+    *,
+    shared_repo: bool = False,
+    allow_candidate: bool = False,
 ) -> dict[str, object]:
     """Refuse a delivery.json that does not describe the tree beside it."""
     verify_repository(repo, require_standard=True)
+    check_rpm_policy_invariants(repo, shared_repo=shared_repo, allow_candidate=allow_candidate)
     document = load_delivery(repo)
     if fingerprint is not None and document["key_fingerprint"] != fingerprint:
         refuse(f"delivery.json key_fingerprint is not {fingerprint}")
@@ -633,12 +822,19 @@ def verify_delivery(
     return document
 
 
-def write_delivery(repo: Path, fingerprint: str, expect: list[str]) -> None:
+def write_delivery(
+    repo: Path,
+    fingerprint: str,
+    expect: list[str],
+    *,
+    shared_repo: bool = False,
+    allow_candidate: bool = False,
+) -> None:
     destination = repo / DELIVERY_NAME
     destination.write_text(json.dumps(delivery_document(repo, fingerprint), indent=2) + "\n", encoding="utf-8")
     os.chmod(destination, 0o644)
     try:
-        verify_delivery(repo, fingerprint, None, expect)
+        verify_delivery(repo, fingerprint, None, expect, shared_repo=shared_repo, allow_candidate=allow_candidate)
     except SystemExit:
         destination.unlink()
         raise
@@ -671,7 +867,13 @@ def createrepo_command(createrepo: str, repo: Path) -> list[str]:
     return [createrepo, *arguments, str(repo)]
 
 
-def render(repo: Path, expect: list[str] | None = None) -> None:
+def render(
+    repo: Path,
+    expect: list[str] | None = None,
+    *,
+    shared_repo: bool = False,
+    allow_candidate: bool = False,
+) -> None:
     createrepo = require_tool("createrepo_c")
     gpg = require_tool("gpg")
     fingerprint = load_fingerprint()
@@ -706,7 +908,7 @@ def render(repo: Path, expect: list[str] | None = None) -> None:
         env = import_secret(gpg, home, secret)
         sign_repomd(gpg, home, env, fingerprint, repomd, repodata / SIGNATURE_NAME, passphrase)
     verify_repository(repo, require_standard=True)
-    write_delivery(repo, fingerprint, expect or [])
+    write_delivery(repo, fingerprint, expect or [], shared_repo=shared_repo, allow_candidate=allow_candidate)
     write_checksums(repo)
     print(f"rpm-repodata: signed rpm-md repository and {DELIVERY_NAME} at {repo}")
 
@@ -740,6 +942,8 @@ def main(argv: list[str]) -> int:
     render_parser = sub.add_parser("render", help="Run createrepo_c, sign repomd.xml, and verify the result.")
     render_parser.add_argument("--repo", required=True)
     render_parser.add_argument("--expect-package", action="append", default=[], help="Exact package name; repeat.")
+    render_parser.add_argument("--shared-repo", action="store_true", help="Enforce shared-repository logos and policy-pair rules.")
+    render_parser.add_argument("--allow-candidate", action="store_true", help="Allow Community-only candidate inventory under --shared-repo.")
     verify_parser = sub.add_parser("verify", help="Refuse a repo whose repomd links, sizes, or hashes do not resolve.")
     verify_parser.add_argument("--repo", required=True)
     verify_parser.add_argument("--public-key", default="")
@@ -748,10 +952,12 @@ def main(argv: list[str]) -> int:
     delivery_parser.add_argument("--public-key", default="")
     delivery_parser.add_argument("--fingerprint", default="", help="Expected uppercase 40-hex key fingerprint.")
     delivery_parser.add_argument("--expect-package", action="append", default=[], help="Exact package name; repeat.")
+    delivery_parser.add_argument("--shared-repo", action="store_true", help="Enforce shared-repository logos and policy-pair rules.")
+    delivery_parser.add_argument("--allow-candidate", action="store_true", help="Allow Community-only candidate inventory under --shared-repo.")
     args = parser.parse_args(argv)
     repo = absolute_directory(args.repo)
     if args.command == "render":
-        render(repo, args.expect_package)
+        render(repo, args.expect_package, shared_repo=args.shared_repo, allow_candidate=args.allow_candidate)
         return 0
     public_key = None
     if args.public_key:
@@ -763,7 +969,14 @@ def main(argv: list[str]) -> int:
         return 0
     if args.fingerprint and not FINGERPRINT.fullmatch(args.fingerprint):
         blind("--fingerprint must be uppercase 40-hex")
-    verify_delivery(repo, args.fingerprint or None, public_key, args.expect_package)
+    verify_delivery(
+        repo,
+        args.fingerprint or None,
+        public_key,
+        args.expect_package,
+        shared_repo=args.shared_repo,
+        allow_candidate=args.allow_candidate,
+    )
     print(f"rpm-repodata: {DELIVERY_NAME} describes the signed tree at {repo}")
     return 0
 

@@ -32,13 +32,14 @@ defaults:
     shell: bash
 
 jobs:
-  # A PERSON AUTHORIZES THIS RUN (the Business distribution). Nothing in this workflow tags, creates or uploads a
+  # A PERSON AUTHORIZES THIS RUN. Nothing in this workflow tags, creates or uploads a
   # release, pushes to another repository or publishes unless a person dispatched it and typed the confirmation
   # below; no push, schedule or workflow_run trigger reaches it (scripts/test-no-unattended-release.py).
   authorize:
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
-    timeout-minutes: 2
-    permissions: {}
+    timeout-minutes: 3
+    permissions:
+      contents: read
     steps:
       - name: a person dispatched this run and typed the confirmation
         env:
@@ -50,6 +51,22 @@ jobs:
           [ "$EVENT" = workflow_dispatch ] || { echo "::error title=not authorized::only a person's dispatch runs this workflow (event: $EVENT)"; exit 1; }
           [ "$CONFIRM" = "$EXPECT" ] || { echo "::error title=not authorized::the confirmation must read exactly «$EXPECT»"; exit 1; }
           echo "authorized: $EXPECT"
+      # Packages publish only an approved version: release.yml publishes a release only after the
+      # ota-release-ceremony approval, so a published, non-draft release of this tag in this repository is that
+      # approval, whoever dispatched this run (a person, or the release train after phase 2). preflight's bind step
+      # reads the same predicate (and the release URL); here it is read before any other job starts.
+      - name: the release of this tag is published in this repository (not a draft)
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || { echo "::error title=not authorized::release_tag must be bare MAJOR.MINOR.PATCH (e.g. 1.0.0)"; exit 1; }
+          release="$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${RELEASE_TAG}")" || { echo "::error title=not authorized::no published release ${RELEASE_TAG} in ${GITHUB_REPOSITORY}"; exit 1; }
+          jq -e --arg tag "$RELEASE_TAG" '.tag_name == $tag and .draft == false and (.published_at | type == "string")' <<<"$release" >/dev/null || {
+            echo "::error title=not authorized::the release ${RELEASE_TAG} is a draft, not published"; exit 1; }
+          echo "published: ${RELEASE_TAG}"
 
   preflight:
     needs: authorize
@@ -83,8 +100,10 @@ jobs:
             echo "::error::publish-packages runs only in $EXPECTED_REPOSITORY"
             exit 2
           }
-          [[ "$GITHUB_REF" == refs/heads/main ]] || {
-            echo "::error::dispatch must select main, got $GITHUB_REF"
+          # main, or the release's own tag: with the release train on, packages-publish admits release tags only
+          # and the train (or a person, as its fallback) dispatches this workflow on the tag it publishes.
+          [[ "$GITHUB_REF" == refs/heads/main || "$GITHUB_REF" == "refs/tags/${RELEASE_TAG}" ]] || {
+            echo "::error::dispatch must select main or refs/tags/${RELEASE_TAG}, got $GITHUB_REF"
             exit 2
           }
           # Bare MAJOR.MINOR under the release version policy, same shape the release
@@ -125,15 +144,37 @@ jobs:
       name: packages-publish
       url: https://packages.olivares.ai
     env:
-      CLOUDFLARE_ACCOUNT_ID: 8763fa9c803b42fb43ffe6e5ad64815e
+      # The Cloudflare account is the packages-publish environment's secret, never a literal here: this file is
+      # public, and a secret is also masked in this public run's log. The first step refuses it unset or malformed.
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       PACKAGE_BUCKET: olivares-packages
       PACKAGE_ORIGIN: https://packages.olivares.ai
       STAGING_ID: run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
     steps:
+      # Before anything runs or is uploaded. The value is never printed.
+      - name: the Cloudflare account comes from the environment (32 hexadecimal characters)
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          [[ "${CLOUDFLARE_ACCOUNT_ID:-}" =~ ^[0-9a-f]{32}$ ]] || {
+            echo "::error title=no Cloudflare account::the packages-publish environment's secret CLOUDFLARE_ACCOUNT_ID is unset or is not 32 lowercase hexadecimal characters"
+            exit 1
+          }
+          echo "Cloudflare account: set, 32 hexadecimal characters"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           persist-credentials: false
+
+      # The channels carry only the latest published release and never move down: an older tag's run, or a re-run of
+      # this job after a newer release was published, would put the older signed roots back. This job checks it
+      # itself, first: a re-run of this job alone does not run preflight again.
+      - name: this release is the latest published release
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.version }}
+        run: python3 -I scripts/release-train.py latest --repository "$GITHUB_REPOSITORY" --version "$RELEASE_TAG"
 
       - name: require the reviewed environment shape before reading signing inputs
         timeout-minutes: 2
@@ -143,7 +184,8 @@ jobs:
         run: |
           set -euo pipefail
           environment="$(gh api "repos/${GITHUB_REPOSITORY}/environments/packages-publish")"
-          jq -e --argjson reviewer_id "$EXPECTED_REVIEWER_ID" '
+          policies="$(gh api "repos/${GITHUB_REPOSITORY}/environments/packages-publish/deployment-branch-policies")"
+          if jq -e --argjson reviewer_id "$EXPECTED_REVIEWER_ID" '
             .name == "packages-publish" and
             .deployment_branch_policy.protected_branches == false and
             .deployment_branch_policy.custom_branch_policies == true and
@@ -152,11 +194,17 @@ jobs:
               .reviewers[]] | length) == 1 and
             ([.protection_rules[] | select(.type == "required_reviewers") |
               .reviewers[] | select(.type == "User" and .reviewer.id == $reviewer_id)] | length) == 1
-          ' <<<"$environment" >/dev/null
-          policies="$(gh api "repos/${GITHUB_REPOSITORY}/environments/packages-publish/deployment-branch-policies")"
-          jq -e '.total_count == 1 and (.branch_policies | length) == 1 and
+          ' <<<"$environment" >/dev/null && jq -e '.total_count == 1 and (.branch_policies | length) == 1 and
             ([.branch_policies[] | select(.name == "main" and .type == "branch")] | length) == 1' \
-            <<<"$policies" >/dev/null
+            <<<"$policies" >/dev/null; then
+            echo "packages-publish: one required reviewer, main only"
+          else
+            # The release train's shape, and no other: no reviewer, release tags only. It is accepted only while
+            # this repository's tag ruleset refuses this token the creation, update and deletion of release tags,
+            # so the reviewer can never be dropped before the ruleset exists (scripts/release-train.py).
+            python3 -I scripts/release-train.py packages-environment --repository "$GITHUB_REPOSITORY" \
+              --environment-json "$environment" --policies-json "$policies"
+          fi
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         timeout-minutes: 3
@@ -198,12 +246,13 @@ jobs:
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
-          # Bare MAJOR.MINOR under the release version policy: the validated preflight
+          # Bare MAJOR.MINOR.PATCH under the release version policy: the validated preflight
           # output already stripped nothing (the tag IS the version), and the signing
           # identity names that exact tag.
           tag="${RELEASE_VERSION}"
           dist="${RUNNER_TEMP}/package-release"
-          mkdir -m 0700 "$dist"
+          server_dist="${RUNNER_TEMP}/server-release"
+          mkdir -m 0700 "$dist" "$server_dist"
           gh release download "$tag" --repo olivaresai/olivares --dir "$dist" \
             --pattern checksums.txt --pattern checksums.txt.sig --pattern checksums.txt.pem \
             --pattern "olivares_${RELEASE_VERSION}_linux_*.deb" \
@@ -216,7 +265,22 @@ jobs:
             --certificate-identity "$identity" \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "$dist/checksums.txt"
+          # Fetch the x86_64 Server appliance RPMs from the public olivaresai/olivares-server
+          # release at the same tag. Public code never pins a private workflow identity: these
+          # RPMs must be signed by the public olivares-server workflow before entering
+          # packages.olivares.ai (never publishing olivares-selinux alone on x86_64).
+          gh release download "$tag" --repo olivaresai/olivares-server --dir "$server_dist" \
+            --pattern SHA256SUMS-server --pattern SHA256SUMS-server.sig --pattern SHA256SUMS-server.pem \
+            --pattern "olivares-appliance-base_${RELEASE_VERSION}_linux_amd64.rpm" \
+            --pattern "olivares-appliance-selinux_${RELEASE_VERSION}_linux_noarch.rpm"
+          server_identity="https://github.com/olivaresai/olivares-server/.github/workflows/appliance-image.yml@refs/tags/${tag}"
+          bash scripts/cosign-verified.sh verify-blob \
+            --certificate "$server_dist/SHA256SUMS-server.pem" --signature "$server_dist/SHA256SUMS-server.sig" \
+            --certificate-identity "$server_identity" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            "$server_dist/SHA256SUMS-server"
           printf 'dist=%s\n' "$dist" >>"$GITHUB_OUTPUT"
+          printf 'server_dist=%s\n' "$server_dist" >>"$GITHUB_OUTPUT"
 
       - name: materialize encrypted repository key against tracked anchors
         id: key
@@ -245,6 +309,7 @@ jobs:
         env:
           APK_PUBLIC_KEY_NAME: ${{ steps.key.outputs.apk_public_key_name }}
           DIST: ${{ steps.release.outputs.dist }}
+          SERVER_DIST: ${{ steps.release.outputs.server_dist }}
           KEY_DIR: ${{ steps.key.outputs.key_dir }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           SOURCE_EPOCH: ${{ needs.preflight.outputs.source_epoch }}
@@ -261,18 +326,22 @@ jobs:
           # delivery.json, built in the pinned Fedora 44 tools image. apt and apk
           # are rendered as before.
           rpm_tree="${RUNNER_TEMP}/package-repository-rpm-s3"
-          bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" --version "$RELEASE_VERSION" \
+          bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" \
+            --server-assets "$SERVER_DIST" --server-checksums "$SERVER_DIST/SHA256SUMS-server" \
+            --version "$RELEASE_VERSION" \
             --public-key "$KEY_DIR/olivares-packages.asc" --out "$rpm_tree" \
             --work "${RUNNER_TEMP}/rpm-publish-work"
           for channel in stable security; do
             output="${RUNNER_TEMP}/package-repository-${channel}"
             python3 scripts/render-package-repositories.py \
               --checksums "$DIST/checksums.txt" --artifact-dir "$DIST" \
+              --server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST" \
               --version "$RELEASE_VERSION" --channel "$channel" \
               --source-date-epoch "$SOURCE_EPOCH" --valid-until-epoch "$VALID_UNTIL" \
               --out "$output" --rpm-tree "$rpm_tree"
             python3 scripts/verify-package-repositories.py \
               --repo-root "$output" --checksums "$DIST/checksums.txt" --artifact-dir "$DIST" \
+              --server-checksums "$SERVER_DIST/SHA256SUMS-server" --server-artifact-dir "$SERVER_DIST" \
               --version "$RELEASE_VERSION" --channel "$channel" \
               --openpgp-key "$KEY_DIR/olivares-packages.asc" \
               --apk-key "$KEY_DIR/$APK_PUBLIC_KEY_NAME" --rpm-s3
@@ -319,6 +388,14 @@ jobs:
           --gpgkey "$KEY_DIR/olivares-packages.asc"
           --package olivares --version "$RELEASE_VERSION" --expect install
           --evidence-file "${RUNNER_TEMP}/package-evidence/rpm.ok" --staging-id "$STAGING_ID"
+
+      - name: Server 1.0.0 and Community AlmaLinux 10 clients verify staged DNF upgrade
+        timeout-minutes: 25
+        run: >-
+          bash scripts/test-server-dnf-upgrade.sh
+          --baseurl "$PACKAGE_ORIGIN/staging/$STAGING_ID/stable/rpm/x86_64"
+          --gpgkey "${{ steps.key.outputs.key_dir }}/olivares-packages.asc"
+          --version "${{ needs.preflight.outputs.version }}"
 
       - name: clean APK client verifies staged HTTPS repository
         timeout-minutes: 20

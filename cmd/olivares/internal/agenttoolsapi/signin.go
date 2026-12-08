@@ -139,6 +139,9 @@ type SignIn struct {
 	keyPrompt   string // the line on which the tool waits for a typed API key; empty for other methods
 	keyURL      string // the page that issues that key, when the tool prints none
 	login       string // the status method this sign-in must leave listed (OpenCode); empty: any login
+	// earlyCode is a device code the tool labeled ("Enter code: ABCD-12345") before it
+	// printed its link, as OpenCode 2 does; it becomes UserCode once the link is known.
+	earlyCode string
 	// owner is the person whose own account this login signs in (signin_owner.go): only
 	// that person's account routes read, complete or cancel it. Empty: an operator's login,
 	// which the system routes serve and no account route sees.
@@ -590,6 +593,15 @@ func credentialFile(driver, home string, env []string) string {
 		return filepath.Join(envValue(env, "CODEX_HOME"), "auth.json")
 	case "antigravity":
 		return filepath.Join(envValue(env, "GEMINI_HOME"), "antigravity-acp", "acp_token.json")
+	case "muse-code":
+		configHome := envValue(env, "XDG_CONFIG_HOME")
+		if configHome == "" && home != "" {
+			configHome = filepath.Join(home, ".config")
+		}
+		if configHome == "" {
+			return ""
+		}
+		return filepath.Join(configHome, "muse", "auth.json")
 	case "opencode":
 		dataHome := envValue(env, "XDG_DATA_HOME")
 		if dataHome == "" {
@@ -680,6 +692,12 @@ func (m *Module) toolEnv(ctx context.Context, tenant model.TenantID, driver, acc
 		}
 		env = append(env, "AGY_ACP_FORCE_FILE_STORAGE=1", "PYTHONUNBUFFERED=1", "PYTHONWARNINGS=ignore", "NO_OPEN_BROWSER=1")
 	}
+	if strings.HasPrefix(facts.ConfigHomeEnv, "XDG_") {
+		// An XDG base directory (Muse Code's XDG_DATA_HOME) holds the tool's own folder, the
+		// configuration home's last element: the tool appends that name itself, as in a
+		// session (sessions' child_launch.go).
+		configValue = filepath.Dir(configDir)
+	}
 	env = append(env, facts.ConfigHomeEnv+"="+configValue)
 	env = append(env, hostNetworkEnv()...)
 	if driver == "cursor" {
@@ -710,6 +728,18 @@ func hostNetworkEnv() []string {
 		}
 	}
 	return env
+}
+
+// toolLoginLink is whether link may be relayed as the tool's sign-in link: on a host the
+// tool's own login names (driverfacts LoginHosts), whole, as the terminal's safeLink
+// requires; an address a tool prints before it (a notice, a release note) is not its
+// sign-in. A tool that names no login host keeps the first link it prints.
+func toolLoginLink(facts driverfacts.Facts, link string) bool {
+	if len(facts.LoginHosts) == 0 {
+		return true
+	}
+	u, err := url.Parse(link)
+	return err == nil && facts.LoginHost(u.Hostname())
 }
 
 // hasUserInfo reports a URL that names a user (and maybe a password).
@@ -891,11 +921,68 @@ func (m *Module) readResolvedStatus(ctx context.Context, tenant model.TenantID, 
 	if driver == "github-copilot" {
 		return copilotSignInStatus(out, configDir), nil
 	}
+	if st, ok := loginFileStatus(out, configDir, env); ok {
+		return st, nil
+	}
 	st, err := m.readCachedStatus(ctx, tenant, out, program, configDir, env)
 	if err != nil {
 		return st, err
 	}
 	return seeCredential(st, envValue(env, "HOME"), env), nil
+}
+
+// loginFileStatus is the sign-in of a tool with no status command whose login is a file of
+// its own: Kimi Code and Muse Code. Nothing runs and the file is never opened: only its
+// presence is checked, so the tool's account is not known and a token the vendor revoked
+// still reads as signed in until a session says otherwise. ok is false for any other tool.
+func loginFileStatus(out SignInStatus, configDir string, env []string) (st SignInStatus, ok bool) {
+	switch out.Driver {
+	case "kimi-code":
+		// Kimi Code has no status command that leaves its terminal UI alone; `kimi login`
+		// keeps its token in KIMI_CODE_HOME/credentials/<name>.json.
+		out.SignedIn = nonEmptyFileIn(filepath.Join(configDir, "credentials"), ".json")
+		if out.SignedIn {
+			out.Method = "Kimi account"
+		}
+	case "muse-code":
+		// Muse Code keeps its login in auth.json under its configuration root
+		// ($XDG_CONFIG_HOME/muse, else $HOME/.config/muse, its own documentation), beside
+		// the data home XDG_DATA_HOME names.
+		out.SignedIn = nonEmptyFile(credentialFile(out.Driver, envValue(env, "HOME"), env))
+		if out.SignedIn {
+			out.Method = "Meta account"
+		}
+	default:
+		return out, false
+	}
+	return out, true
+}
+
+// nonEmptyFile reports whether path is a regular, non-empty file. It only stats it.
+func nonEmptyFile(path string) bool {
+	if path == "" || !filepath.IsAbs(path) {
+		return false
+	}
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0
+}
+
+// nonEmptyFileIn reports whether dir holds a regular, non-empty file whose name ends in
+// suffix. It lists dir and stats its entries; it opens none.
+func nonEmptyFileIn(dir, suffix string) bool {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return false
+	}
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), suffix) || !e.Type().IsRegular() {
+			continue
+		}
+		if info, err := e.Info(); err == nil && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // copilotSignInStatus checks COPILOT_HOME for a non-empty OAuth device login file
@@ -991,7 +1078,9 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	driver := out.Driver
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
+	version := m.release(ctx, driver, program)
 	facts, ok := driverfacts.Lookup(driver)
+	facts = facts.ForRelease(version)
 	if !ok || len(facts.StatusArgs) == 0 {
 		return out, errSignInStatus
 	}
@@ -1070,6 +1159,9 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 		if runErr != nil {
 			return out, &probeError{cmdLine(program, args...), commandFailure(ctx, runErr)}
 		}
+		if driverfacts.AtLeast(version, driverfacts.OpenCode2) {
+			return openCode2SignInStatus(out, raw), nil
+		}
 		// auth list prints provider + credential type, never the credential. A
 		// file's mere presence (including an empty auth.json) is not a login, nor
 		// is a key for a provider the sign-in does not offer.
@@ -1111,8 +1203,41 @@ var keyPromptWait = time.Minute
 // openCodeLogins are the `auth list` lines of the logins OpenCode's sign-in offers
 // (provider name and credential type, measured on v1.18.34), OpenCode's own
 // providers first, with the method a person reads.
-var openCodeLogins = []struct{ id, line, method string }{
-	{"opencode", "OpenCode api", "OpenCode Zen"}, {"opencode-go", "OpenCode Go api", "OpenCode Go"}, {"chatgpt-headless", "OpenAI oauth", "ChatGPT"},
+var openCodeLogins = []struct{ id, line, method, integration string }{
+	{"opencode", "OpenCode api", "OpenCode Zen", "opencode"}, {"opencode-go", "OpenCode Go api", "OpenCode Go", "opencode-go"},
+	{"chatgpt-headless", "OpenAI oauth", "ChatGPT", "openai"},
+}
+
+// openCode2SignInStatus reads OpenCode 2's `auth list --format json`: an array of the
+// integrations that hold a credential, each by id with its connections and their method
+// ("key", "oauth"), never the credential ([] when none; measured on 2.2.0 and 2.4.5).
+// A login counts when its integration lists a connection: any for OpenCode's own two, and
+// for OpenAI only one that is not an API key, which is a key from Providers' kind, not the
+// ChatGPT login. An answer that is not that array is not recognized, never "signed out".
+func openCode2SignInStatus(out SignInStatus, raw []byte) SignInStatus {
+	type connection struct {
+		Method string `json:"method"`
+	}
+	var integrations []struct {
+		ID          string       `json:"id"`
+		Connections []connection `json:"connections"`
+	}
+	if err := json.Unmarshal(bytes.TrimSpace(raw), &integrations); err != nil || integrations == nil {
+		out.unrecognized = true
+		return out
+	}
+	var methods []string
+	for _, login := range openCodeLogins {
+		counts := func(c connection) bool { return login.integration != "openai" || c.Method != "key" }
+		for _, in := range integrations {
+			if in.ID == login.integration && slices.ContainsFunc(in.Connections, counts) {
+				methods = append(methods, login.method)
+				break
+			}
+		}
+	}
+	out.SignedIn, out.Method = len(methods) > 0, strings.Join(methods, ", ")
+	return out
 }
 
 // openCodeLoginFor is the status method an OpenCode sign-in with the login method
@@ -1318,8 +1443,7 @@ func (m *Module) handleSignInStatus(w http.ResponseWriter, r *http.Request, mc a
 			return
 		}
 		st.Pending = m.pendingSignIn(tenant, driver, accountRef, "")
-		facts, _ := driverfacts.Lookup(driver)
-		st.Methods = facts.LoginMethodList()
+		st.Methods = m.facts(r.Context(), driver, m.program(driver)).LoginMethodList()
 		write(w, 200, m.withSignedInAt(r.Context(), tenant, accountRef, st))
 	})(w, r, mc)
 }
@@ -1346,7 +1470,7 @@ func (m *Module) handleSignInStart(w http.ResponseWriter, r *http.Request, mc ap
 			fail(w, 400, "bad_request", chooseSignInTool())
 			return
 		}
-		facts, _ := driverfacts.Lookup(in.Driver)
+		facts := m.facts(r.Context(), in.Driver, m.program(in.Driver))
 		args, known := facts.LoginArgsFor(in.Method)
 		if !known {
 			fail(w, 400, "bad_request", signInMethodRefusal(facts, in.Method))
@@ -1684,7 +1808,7 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 		return nil, err
 	}
 	s := &SignIn{ID: model.NewID(), Driver: driver, AccountRef: accountRef, tenant: tenant, owner: target.owner, sharedAccount: target.sharedAccount, configDir: configDir, State: signInStarting, stdin: stdin, cancel: cancel, expires: time.Now().Add(signInTimeout), login: openCodeLoginFor(driver, method)}
-	facts, _ := driverfacts.Lookup(driver)
+	facts := m.facts(ctx, driver, program)
 	s.keyPrompt, s.keyURL = facts.KeyPromptFor(method)
 	m.mu.Lock()
 	if m.signIns == nil {
@@ -1781,12 +1905,22 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 								cur.URL = strings.TrimRight(u, ".,)")
 							}
 						default:
-							cur.URL = strings.TrimRight(u, ".,)")
+							if link := strings.TrimRight(u, ".,)"); toolLoginLink(facts, link) {
+								cur.URL = link
+							}
 						}
+					}
+				}
+				if deviceSignIn(driver) && cur.UserCode == "" && cur.URL == "" && cur.earlyCode == "" {
+					if m := labelledCode.FindStringSubmatch(line); m != nil && deviceCode.MatchString(m[1]) {
+						cur.earlyCode = m[1]
 					}
 				}
 				if deviceSignIn(driver) && cur.UserCode == "" && cur.URL != "" {
 					cur.UserCode = userCodeIn(driver, line)
+					if cur.UserCode == "" {
+						cur.UserCode = cur.earlyCode
+					}
 				}
 				prompted := cur.State == signInStarting && cur.keyPrompt == "" && cur.URL != "" && (pasteSignIn(driver) || linkSignIn(driver) || cur.UserCode != "")
 				if prompted {

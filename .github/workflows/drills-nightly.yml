@@ -112,8 +112,14 @@ jobs:
       #
       # A nightly is the cadence that fits: the pages are run every day without spending a
       # runner on every push, which is why mainline-ci is dispatch-only in the first place.
+      #
+      # OLIVARES_DOCS_CLEAN_SYSTEMS adds the install guide's key check, run as printed in a clean container of each host
+      # system packaging/supported-systems.json lists, before any repository is configured (its prerequisites come from
+      # the system's own, still empty, package index): check-docs-commands.py --clean-systems.
       - name: quickstart contract drill (task smoke:quickstart)
         id: quickstart
+        env:
+          OLIVARES_DOCS_CLEAN_SYSTEMS: "1"
         run: |
           set -uo pipefail
           if task smoke:quickstart 2>&1 | tee "$RUNNER_TEMP/drill-quickstart.log"; then
@@ -300,7 +306,7 @@ jobs:
   profile-egress:
     # A real profile launch requires a user namespace. Only run trusted main on this runner.
     if: github.ref == 'refs/heads/main' && github.event.repository.private && (github.event_name == 'workflow_dispatch' || (vars.CI_NIGHTLIES == 'true' && github.event.schedule == '0 4 * * 0'))
-    runs-on: main-suite-userns
+    runs-on: ${{ vars.CI_RUNNER_USERNS }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

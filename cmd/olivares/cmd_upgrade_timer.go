@@ -262,13 +262,11 @@ WantedBy=timers.target
 	}, res)
 }
 
-// isInstalledPackageBinary reports whether bin is the package-owned CLI. A symlink to it is
-// followed, so a link named elsewhere is refused the same way.
+// isInstalledPackageBinary reports whether a system package owns bin, as the package manager
+// answers (packageowner.go). A symlink to a package's file is followed, so a link named
+// elsewhere is refused the same way; where the file sits decides nothing.
 func isInstalledPackageBinary(bin string) bool {
-	if resolved, err := filepath.EvalSymlinks(bin); err == nil {
-		bin = resolved
-	}
-	return filepath.Clean(bin) == installedPackageBinary
+	return packageOwnerOf(bin).Owned()
 }
 
 // shellQuote wraps a path in single quotes for a systemd ExecStart when it contains

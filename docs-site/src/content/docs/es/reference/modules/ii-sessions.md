@@ -16,7 +16,7 @@ I (inventario) materializa el estate durable, el módulo II mantiene una **capa
 operativa en vivo** por sesión sobre el mismo flujo de observaciones — y muestra
 solo lo que ese flujo lleva honestamente.
 
-Olivares AI <!-- release -->1.0.0<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
+Olivares AI <!-- release -->1.0.1<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
 [perfil de proveedor](/how-to/operate-provider-sessions/). Esa vía gestionada
 es el mismo módulo. No sustituye la capa ni fusiona dos homes que anuncian el
 mismo id de sesión del proveedor.

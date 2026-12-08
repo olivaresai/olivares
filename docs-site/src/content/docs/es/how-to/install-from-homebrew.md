@@ -10,10 +10,10 @@ draft: false
 macOS carece de confinamiento de sesiones del kernel de Linux (`cgroup`, memoria y aislamiento de procesos). Un servidor ejecutándose de forma nativa en macOS rechaza iniciar sesiones interactivas de agentes con **`HTTP 502`**, aunque la CLI, la interfaz cliente y `--seed-demo` siguen funcionando. Para alojar sesiones reales en un Mac, usa [Docker Desktop](/how-to/docker-deployment/) o conéctate a un [servidor Linux](/how-to/install-from-packages/).
 :::
 
-El cask de Homebrew de la release <!-- release -->`1.0.0`<!-- /release --> es la vía macOS que `INSTALL.md` recomienda para la CLI y la interfaz cliente. Instala el binario `olivares` firmado y limpia la cuarentena de Gatekeeper. Para servidores Linux usa [Instalar desde un paquete](/how-to/install-from-packages/) o [Desplegar con Docker](/how-to/docker-deployment/).
+El cask de Homebrew de la release <!-- release -->`1.0.1`<!-- /release --> es la vía macOS que `INSTALL.md` recomienda para la CLI y la interfaz cliente. Instala el binario `olivares` firmado y limpia la cuarentena de Gatekeeper. Para servidores Linux usa [Instalar desde un paquete](/how-to/install-from-packages/) o [Desplegar con Docker](/how-to/docker-deployment/).
 
 :::note[Cómo sigue el cask a la release]
-El trabajo de release actualiza `Casks/olivares.rb` del tap desde `.goreleaser.yaml` `homebrew_casks:` para la release <!-- release -->`1.0.0`<!-- /release -->, con cuatro archivos de plataforma cuyos SHA-256 coinciden con el `checksums.txt` firmado. Verifica cada artefacto en [Verificar una versión](/how-to/verify-a-release/) y consulta <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->.
+El trabajo de release actualiza `Casks/olivares.rb` del tap desde `.goreleaser.yaml` `homebrew_casks:` para la release <!-- release -->`1.0.1`<!-- /release -->, con cuatro archivos de plataforma cuyos SHA-256 coinciden con el `checksums.txt` firmado. Verifica cada artefacto en [Verificar una versión](/how-to/verify-a-release/) y consulta <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Instalar el cask

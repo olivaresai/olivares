@@ -62,6 +62,7 @@ const (
 type sessionAgentModule interface {
 	AgentSessions(context.Context, model.TenantID, auth.Principal, auth.Principal, sessions.AgentSessionFilter) (sessions.AgentSessionPage, error)
 	AgentSession(context.Context, model.TenantID, auth.Principal, auth.Principal, string, bool) (sessions.AgentSession, error)
+	AgentMessages(context.Context, model.TenantID, auth.Principal, auth.Principal, string, int, int, int) (any, error)
 	AgentDeliver(context.Context, model.TenantID, auth.Principal, auth.Principal, string, string, string, bool) (sessions.AgentDelivery, error)
 	AdmitAgentStart(context.Context, model.TenantID, auth.Principal, auth.Principal) (sessions.AgentStartGrant, error)
 	RecordAgentStart(context.Context, model.TenantID, auth.Principal, sessions.AgentStartGrant, string, string) error
@@ -237,7 +238,7 @@ type agentTool struct {
 	run               func(*agentCall, json.RawMessage)
 }
 
-const agentReachNote = " Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer); runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
+const agentReachNote = " A session is named by its run_ref, its sid or the reference the console's Copy reference gives. Reaches only your launcher's own sessions (and, for a send under Olivares AI Business oversight, a session your launcher named as a peer); runs with your launcher's own rights, so a refusal is the console's: never retry with other authority."
 
 var agentTools = []agentTool{
 	{name: "olivares_session_capabilities", read: true, input: sessionCapabilitiesArgs{}, run: (*agentCall).capabilities,
@@ -250,15 +251,15 @@ var agentTools = []agentTool{
 		description: "Find your launcher's sessions whose title, branch, folder, tool, model, run_ref or sid contains query; in_messages also searches the conversation of the newest sessions. Same answer and filters as olivares_session_list." + agentReachNote},
 	{name: "olivares_session_read", read: true, input: sessionReadArgs{}, required: []string{"run_ref"}, run: (*agentCall).read,
 		enums:       map[string][]string{"view": {"summary", "messages", "activity"}},
-		description: "Read one session by run_ref or sid. view summary (default): its state, metadata and queue. messages: its conversation, secrets redacted, newest first in pages of limit; before_seq reads older ones, after_seq newer ones (seq is each message's id). activity: its agents, background tasks, changed files, task list and context." + agentReachNote},
+		description: "Read one session. view summary (default): its state, metadata and queue. messages: its conversation, secrets redacted, newest first in pages of limit; before_seq reads older ones, after_seq newer ones (seq is each message's id). activity: its agents, background tasks, changed files, task list and context." + agentReachNote},
 	{name: "olivares_session_status", read: true, input: sessionRefArgs{}, required: []string{"run_ref"}, run: (*agentCall).status,
-		description: "The state of one session by run_ref or sid: status, queue_hold (what keeps a message from going now), can_steer, branch and lineage." + agentReachNote},
+		description: "The state of one session: status, queue_hold (what keeps a message from going now), can_steer, branch and lineage." + agentReachNote},
 	{name: "olivares_session_send", input: sessionAgentSendArgs{}, required: []string{"run_ref", "text"}, run: (*agentCall).send,
 		enums:       map[string][]string{"mode": {sessions.AgentSendAuto, sessions.AgentSendQueue, sessions.AgentSendSteer, sessions.AgentSendRestart, sessions.AgentSendInbox}},
-		description: "Send a message into another session's conversation. mode auto (default) wakes it: it goes at once when the session is idle, into its running turn when its tool takes that (steer) or after it otherwise, and a stopped session is resumed for it. queue sends after the running turn; steer only into the running turn; restart interrupts the turn and sends; inbox leaves a work item instead (Olivares AI Engineer, same workspace; idempotency_key keeps a retry single). fresh_context starts a fresh conversation first where the tool has a command for it (Claude Code)." + agentReachNote},
+		description: "Send a message into another session's conversation. mode auto (default) wakes it: it goes at once when the session is idle, into its running turn when its tool takes that (steer) or after it otherwise, and a stopped session is resumed for it, only within this session's permission mode and the one it ran in, with no vault secret this session does not hold. queue sends after the running turn; steer only into the running turn; restart interrupts the turn and sends; inbox leaves a work item instead (Olivares AI Engineer, same workspace; idempotency_key keeps a retry single). fresh_context starts a fresh conversation first where the tool has a command for it (Claude Code)." + agentReachNote},
 	{name: "olivares_session_delegate", input: sessionStartArgs{}, required: []string{"prompt"}, run: (*agentCall).delegate,
 		enums:       agentStartEnums,
-		description: "Start a child session for a task and get its answer back without polling: when its turn ends, it waits for a person, or it stops, the event (child_run_ref, sid, status, summary, branch, head_sha) is sent to this session; mode wait instead returns it here, within timeout_ms (default 120000, at most 900000). Choose tool (claude, codex, antigravity, opencode, grok, gemini, cursor, or another installed tool), account, model, effort, permission_mode (at most this session's), isolation shared (this folder) or worktree (a branch of its own from base_ref, or from origin with start_from_origin), workspace, run_on (Olivares AI Business) and title. It runs as your launcher's own session, within your launcher's accounts, folders, approvals and limits; at most 3 levels of delegation and 8 live children." + agentReachNote},
+		description: "Start a child session for a task and get its answer back without polling: when its turn ends, it waits for a person, or it stops, the event (child_run_ref, sid, status, summary, branch, head_sha) is sent to this session; mode wait instead returns it here, within timeout_ms (default 120000, at most 900000). Choose tool (claude, codex, antigravity, opencode, grok, gemini, cursor, or another installed tool), account, model, effort, permission_mode (at most this session's; read only when this session's is none of the product's), isolation shared (this folder) or worktree (a branch of its own from base_ref, or from origin with start_from_origin), workspace, run_on (Olivares AI Business) and title. It runs as your launcher's own session, within your launcher's accounts, folders, approvals and limits, and receives no vault secret this session does not hold; at most 3 levels of delegation and 8 live children." + agentReachNote},
 	{name: "olivares_session_launch", input: sessionStartArgs{}, required: []string{"prompt"}, run: (*agentCall).launchSibling,
 		enums:       agentStartEnums,
 		description: "Start a new session beside this one, with the same choices as olivares_session_delegate, that does not report back: follow it with olivares_session_status, olivares_session_wait and olivares_session_read. It is bounded like a delegated session and stopped with this session's tree." + agentReachNote},
@@ -282,18 +283,10 @@ var agentStartEnums = map[string][]string{
 	"permission_mode": agentPermissionModes,
 }
 
-// agentPermissionModes are the permission modes, least permissive first: a started session
-// runs in a mode at most as permissive as the session that starts it.
-var agentPermissionModes = []string{"plan", "dontAsk", "default", "acceptEdits", "auto", "bypassPermissions"}
-
-func permissionRank(mode string) int {
-	for i, m := range agentPermissionModes {
-		if m == mode {
-			return i
-		}
-	}
-	return -1
-}
+// agentPermissionModes are the permission modes, least permissive first, in the server's own
+// order (sessions.PermissionModes): a started session runs in a mode at most as permissive as
+// the session that starts it (sessions.AgentStartGrant.StartTerms).
+var agentPermissionModes = sessions.PermissionModes()
 
 // agentToolAliases maps a tool's common name to its driver key.
 var agentToolAliases = map[string]string{"gemini": "gemini-cli", "claude-code": "claude", "claude code": "claude"}
@@ -483,6 +476,12 @@ func (c *agentCall) route(method, path string, body any) *sessionAPIResponse {
 
 // routeAs runs one route through serve with body and header, and answers its response.
 func (c *agentCall) routeAs(method, path string, body any, header http.Header, serve func(http.ResponseWriter, *http.Request)) *sessionAPIResponse {
+	return c.routeIn(c.ctx(), method, path, body, header, serve)
+}
+
+// routeIn is routeAs on a request in ctx, which the server's own launch reads (a pinned
+// template revision, sessions.WithAgentStart).
+func (c *agentCall) routeIn(ctx context.Context, method, path string, body any, header http.Header, serve func(http.ResponseWriter, *http.Request)) *sessionAPIResponse {
 	response := &sessionAPIResponse{header: make(http.Header)}
 	// A server request always has a body; one with nothing to send has an empty one.
 	var reader io.Reader = http.NoBody
@@ -494,7 +493,7 @@ func (c *agentCall) routeAs(method, path string, body any, header http.Header, s
 		}
 		reader = bytes.NewReader(raw)
 	}
-	r, err := http.NewRequestWithContext(c.ctx(), method, path, reader)
+	r, err := http.NewRequestWithContext(ctx, method, path, reader)
 	if err != nil {
 		response.WriteHeader(http.StatusInternalServerError)
 		return response
@@ -513,6 +512,20 @@ func (c *agentCall) routeAs(method, path string, body any, header http.Header, s
 // answer returns a route's response as the tool's result, without the session's bearer.
 func (c *agentCall) answer(response *sessionAPIResponse) {
 	writeSessionAPIResult(c.w, c.id, response, c.bearer)
+}
+
+// answerJSON writes v through a sessionAPIResponse so the same 1 MiB cap and session
+// bearer scrubbing apply as on a routed console response.
+func (c *agentCall) answerJSON(status int, v any) {
+	raw, err := json.Marshal(v)
+	if err != nil {
+		c.fail(err)
+		return
+	}
+	response := &sessionAPIResponse{header: make(http.Header)}
+	response.WriteHeader(status)
+	_, _ = response.Write(raw)
+	c.answer(response)
 }
 
 // body decodes a route's JSON answer, without the session's bearer.
@@ -565,14 +578,9 @@ func (c *agentCall) capabilities(raw json.RawMessage) {
 			"max_live_children": sessions.MaxDelegatedChildren, "live_children": live,
 		},
 	}
-	modes := []string{}
-	ceiling := permissionRank(self.PermissionMode)
-	for _, mode := range agentPermissionModes {
-		if ceiling < 0 || permissionRank(mode) <= ceiling {
-			modes = append(modes, mode)
-		}
-	}
-	out["permission_modes"] = modes
+	// The modes a start takes: at most this session's own, read only alone when its stored
+	// mode is none of the product's.
+	out["permission_modes"] = sessions.AgentStartModes(self.PermissionMode)
 	accounts := c.route(http.MethodGet, "/v1/m/sessions/provider-profiles", nil)
 	out["accounts"] = c.body(accounts)
 	if args.IncludeModels && succeeded(accounts) {
@@ -645,8 +653,7 @@ func (c *agentCall) page(f sessions.AgentSessionFilter) {
 // target reads the session a call names; act asks what acting on it needs.
 func (c *agentCall) target(ref string, act bool) (sessions.AgentSession, bool) {
 	ref = strings.TrimSpace(ref)
-	if ref == "" || len(ref) > 128 {
-		c.invalid("run_ref must name a session by its run_ref or sid")
+	if !c.validRef(ref) {
 		return sessions.AgentSession{}, false
 	}
 	s, err := c.a.module.AgentSession(c.ctx(), c.tenant, c.session, c.launcher, ref, act)
@@ -655,6 +662,15 @@ func (c *agentCall) target(ref string, act bool) (sessions.AgentSession, bool) {
 		return sessions.AgentSession{}, false
 	}
 	return s, true
+}
+
+// validRef refuses, before the module reads anything, a ref no session can be named by.
+func (c *agentCall) validRef(ref string) bool {
+	if ref == "" || len(ref) > 128 {
+		c.invalid("run_ref must name a session by its run_ref, its sid or the reference the console's Copy reference gives")
+		return false
+	}
+	return true
 }
 
 func (c *agentCall) read(raw json.RawMessage) {
@@ -694,7 +710,21 @@ func (c *agentCall) read(raw json.RawMessage) {
 			q.Set("order", "desc")
 		}
 		c.audit("read", s.RunRef, map[string]any{"view": "messages"})
-		c.answer(c.route(http.MethodGet, runPath(s.RunRef, "/messages?"+q.Encode()), nil))
+		resp := c.route(http.MethodGet, runPath(s.RunRef, "/messages?"+q.Encode()), nil)
+		if resp.status == http.StatusUnprocessableEntity {
+			dto, err := c.a.module.AgentMessages(c.ctx(), c.tenant, c.session, c.launcher, s.RunRef, args.Limit, args.BeforeSeq, args.AfterSeq)
+			if err == nil {
+				c.answerJSON(http.StatusOK, dto)
+				return
+			}
+			// Surface typed refusals (such as 409 secret-bearing on a stopped ACP child)
+			// instead of masking them behind the route's generic 422.
+			if status, _ := sessions.AgentStatusCode(err); status != http.StatusUnprocessableEntity {
+				c.fail(err)
+				return
+			}
+		}
+		c.answer(resp)
 	case "activity":
 		c.audit("read", s.RunRef, map[string]any{"view": "activity"})
 		c.answer(c.route(http.MethodGet, runPath(s.RunRef, "/activity"), nil))
@@ -730,6 +760,9 @@ func (c *agentCall) send(raw json.RawMessage) {
 		c.sendInbox(args)
 		return
 	}
+	if !c.validRef(strings.TrimSpace(args.RunRef)) {
+		return
+	}
 	delivery, err := c.a.module.AgentDeliver(c.ctx(), c.tenant, c.session, c.launcher, args.RunRef, args.Text, args.Mode, args.FreshContext)
 	if err != nil {
 		c.fail(err)
@@ -746,7 +779,9 @@ func (c *agentCall) resumeFor(delivery sessions.AgentDelivery) map[string]any {
 	if !delivery.Resume {
 		return out
 	}
-	response, err := c.launchRoute(http.MethodPost, runPath(delivery.RunRef, "/resume"), map[string]any{})
+	// The resume is held to the delivery's bound: never wider than this session or the resumed
+	// one ran, never under a template edited since it ran.
+	response, err := c.launchRoute(sessions.WithAgentResume(c.ctx(), delivery), http.MethodPost, runPath(delivery.RunRef, "/resume"), map[string]any{})
 	switch {
 	case err != nil:
 		_, message := sessions.AgentStatusCode(err)
@@ -757,8 +792,9 @@ func (c *agentCall) resumeFor(delivery sessions.AgentDelivery) map[string]any {
 	return out
 }
 
-// launchRoute runs a session start or resume as the launcher's exact credential.
-func (c *agentCall) launchRoute(method, path string, body any) (*sessionAPIResponse, error) {
+// launchRoute runs a session start or resume as the launcher's exact credential, on a request
+// in ctx.
+func (c *agentCall) launchRoute(ctx context.Context, method, path string, body any) (*sessionAPIResponse, error) {
 	if c.a.minting == nil || c.a.launch == nil {
 		return nil, &agentRefusal{status: http.StatusServiceUnavailable, message: "this server cannot start sessions for a session"}
 	}
@@ -769,7 +805,7 @@ func (c *agentCall) launchRoute(method, path string, body any) (*sessionAPIRespo
 		}
 		return nil, err
 	}
-	return c.routeAs(method, path, body, nil, func(w http.ResponseWriter, r *http.Request) { c.a.launch(w, r, minting, c.tenant) }), nil
+	return c.routeIn(ctx, method, path, body, nil, func(w http.ResponseWriter, r *http.Request) { c.a.launch(w, r, minting, c.tenant) }), nil
 }
 
 // agentRefusal is a refusal of the tools themselves, with its status.
@@ -935,7 +971,9 @@ func (c *agentCall) start(raw json.RawMessage, relation string) {
 		c.fail(err)
 		return
 	}
-	response, err := c.launchRoute(http.MethodPost, sessionsRunsPath, body)
+	// The launch holds the start to the grant: no more than this session holds, under the
+	// template revision it was admitted under.
+	response, err := c.launchRoute(sessions.WithAgentStart(c.ctx(), grant), http.MethodPost, sessionsRunsPath, body)
 	if err != nil {
 		c.fail(err)
 		return
@@ -989,15 +1027,9 @@ func (c *agentCall) start(raw json.RawMessage, relation string) {
 // account, isolation and permission mode unless args name others, never a permission mode
 // above the calling session's.
 func (c *agentCall) startBody(args sessionStartArgs, grant sessions.AgentStartGrant) (map[string]any, error) {
-	mode := grant.PermissionMode
-	if args.PermissionMode != "" {
-		if permissionRank(args.PermissionMode) < 0 {
-			return nil, &agentRefusal{status: http.StatusBadRequest, message: "permission_mode must be one of " + strings.Join(agentPermissionModes, ", ")}
-		}
-		if ceiling := permissionRank(grant.PermissionMode); ceiling >= 0 && permissionRank(args.PermissionMode) > ceiling {
-			return nil, &agentRefusal{status: http.StatusForbidden, message: "a session starts others in a permission mode at most its own (" + grant.PermissionMode + ")"}
-		}
-		mode = args.PermissionMode
+	mode, template, err := grant.StartTerms(args.PermissionMode)
+	if err != nil {
+		return nil, err
 	}
 	body := map[string]any{}
 	set := func(key, value string) {
@@ -1006,6 +1038,11 @@ func (c *agentCall) startBody(args sessionStartArgs, grant sessions.AgentStartGr
 		}
 	}
 	set("permission_mode", mode)
+	// The calling session's template, in its own mode only: without it a template's mode (edits
+	// and commands is dontAsk with an allowlist) would start bare, wider than the calling
+	// session and held for a person's approval as a critical launch. A narrower mode starts
+	// without it, since resuming a session re-applies its template's own mode.
+	set("template_id", template)
 	set("model", args.Model)
 	set("effort", args.Effort)
 	set("name", args.Title)

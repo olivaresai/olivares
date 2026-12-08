@@ -623,6 +623,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checksums", required=True, type=Path)
     parser.add_argument("--artifact-dir", required=True, type=Path)
+    parser.add_argument("--server-checksums", type=Path, default=None)
+    parser.add_argument("--server-artifact-dir", type=Path, default=None)
     parser.add_argument("--version", required=True)
     parser.add_argument("--channel", required=True, choices=("stable", "security"))
     parser.add_argument("--source-date-epoch", required=True, type=int)
@@ -658,7 +660,14 @@ def main() -> int:
         descriptor, openpgp_secret, apk_secret, openpgp_passphrase, apk_passphrase = read_descriptor()
         if args.inventory != "release" and descriptor["environment"] != "test":
             fail("the candidate inventory is signed only with a test key")
-        packages = load_release_packages(args.checksums, args.artifact_dir, args.version, args.inventory)
+        packages = load_release_packages(
+            args.checksums,
+            args.artifact_dir,
+            args.version,
+            args.inventory,
+            server_checksums=args.server_checksums,
+            server_artifact_dir=args.server_artifact_dir,
+        )
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
             blind(f"TMPDIR is missing: {scratch_parent}")

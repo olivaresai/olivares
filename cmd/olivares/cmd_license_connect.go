@@ -23,14 +23,26 @@ import (
 
 // cmd_license_connect.go is `olivares license connect`: the installed client of connect-v1.
 
-const connectApprovalHint = "Open the approval_url in any browser signed in to the customer portal (this machine or another), " +
-	"check that it shows the same fingerprint, approve it, then run this same command again. No secret is in the link."
+// connectApprovalHint tells the operator what to do with an approval request, naming the fingerprint
+// its approval page must show when the report carries it (request.fingerprint).
+func connectApprovalHint(rep connectReport) string {
+	req, _ := rep["request"].(map[string]any)
+	shows := "the same fingerprint"
+	if fp, _ := req["fingerprint"].(string); fp != "" {
+		shows = "the fingerprint " + fp
+	}
+	return "Open the approval_url in any browser signed in to the customer portal (this machine or another), " +
+		"check that it shows " + shows + ", approve it, then run this same command again. No secret is in the link."
+}
 
 type connectCommonFlags struct {
 	dataDir  string
 	endpoint string
 	license  string
 	timeout  time.Duration
+	// cmd is the command these flags belong to, for the data directory's resolution
+	// (resolveLicenseDataDir); nil where the caller already names the directory.
+	cmd *cobra.Command
 }
 
 // connectTimeout bounds one exchange with the licensing service: `license connect --timeout`'s
@@ -38,8 +50,9 @@ type connectCommonFlags struct {
 const connectTimeout = 60 * time.Second
 
 func (f *connectCommonFlags) register(cmd *cobra.Command) {
+	f.cmd = cmd
 	fl := cmd.Flags()
-	fl.StringVar(&f.dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	fl.StringVar(&f.dataDir, "data-dir", "", "data directory that holds this deployment's connected identity ("+licenseDataDirHelp+")")
 	fl.StringVar(&f.endpoint, "endpoint", "", "licensing service origin (default on first use: the origin in "+imageLicensingEndpointFile+" when the image has one, else "+defaultConnectEndpoint+"; afterwards the one recorded in the data directory)")
 	fl.StringVar(&f.license, "license", "", "explicit license path the engine is started with; a connected credential is refused while it outranks the data directory")
 	fl.DurationVar(&f.timeout, "timeout", connectTimeout, "overall network timeout")
@@ -116,7 +129,7 @@ func (f *connectIdentifierFlags) conflictsWith(cmd *cobra.Command, st *connectSt
 
 // openConnectRun leases the data directory and loads (or, with create, initializes) its state.
 func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connectState, error), check func(*connectState) error) (*connectRun, error) {
-	dir, err := resolveCommandDataDir(f.dataDir)
+	dir, err := resolveLicenseDataDir(f.cmd, f.dataDir, "")
 	if err != nil {
 		return nil, err
 	}
@@ -184,7 +197,7 @@ func renderConnect(cmd *cobra.Command, rep connectReport) error {
 		return err
 	}
 	if rep["status"] == "approval_pending" {
-		fmt.Fprintln(cmd.ErrOrStderr(), connectApprovalHint)
+		fmt.Fprintln(cmd.ErrOrStderr(), connectApprovalHint(rep))
 	}
 	return nil
 }
@@ -330,7 +343,7 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 			if err := aptrefresh.CheckCycle(cycle); err != nil {
 				return exitcode.New(exitcode.Usage, err)
 			}
-			common := connectCommonFlags{dataDir: dataDir, timeout: aptRefreshTimeout}
+			common := connectCommonFlags{dataDir: dataDir, timeout: aptRefreshTimeout, cmd: cmd}
 			run, err := openConnectRun(&common, nil, nil)
 			if err != nil {
 				return connectExit(aptRefreshOpenFailed(cycle, err))
@@ -345,7 +358,7 @@ func licenseConnectAptRefreshCmd() *cobra.Command {
 			return renderConnect(cmd, rep)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity; without --cycle, as root: $OLIVARES_DATA_DIR, else the data directory of the service a package or the Server image runs on this host (/etc/olivares/olivares.env, else /var/lib/olivares); on any other host it must be given. With --cycle: "+licenseDataDirHelp)
 	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root")
 	return cmd
 }
@@ -383,7 +396,7 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 			if err := dnfrefresh.CheckCycle(cycle); err != nil {
 				return exitcode.New(exitcode.Usage, err)
 			}
-			common := connectCommonFlags{dataDir: dataDir, timeout: dnfRefreshTimeout}
+			common := connectCommonFlags{dataDir: dataDir, timeout: dnfRefreshTimeout, cmd: cmd}
 			run, err := openConnectRun(&common, nil, nil)
 			if err != nil {
 				return connectExit(dnfRefreshOpenFailed(cycle, err))
@@ -398,7 +411,7 @@ func licenseConnectDnfRefreshCmd() *cobra.Command {
 			return renderConnect(cmd, rep)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory that holds this deployment's connected identity; without --cycle, as root: $OLIVARES_DATA_DIR, else the data directory of the service a package or the Server image runs on this host (/etc/olivares/olivares.env, else /var/lib/olivares); on any other host it must be given. With --cycle: "+licenseDataDirHelp)
 	cmd.Flags().StringVar(&cycle, "cycle", "", "the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root")
 	return cmd
 }

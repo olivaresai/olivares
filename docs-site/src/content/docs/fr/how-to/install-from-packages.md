@@ -9,19 +9,19 @@ description: >-
 draft: false
 ---
 
-Olivares AI <!-- release -->`1.0.0`<!-- /release --> publie les paquets `.deb`, `.rpm` et `.apk` pour `linux/amd64` et `linux/arm64`. Vérifiez chaque paquet avec le manifeste signé `checksums.txt` avant installation.
+Olivares AI publie les paquets `.deb`, `.rpm` et `.apk` pour `linux/amd64` et `linux/arm64`. Vérifiez chaque paquet avec le manifeste signé `checksums.txt` avant installation.
 
 :::note[Noms de paquets publiés]
-La release GitHub d’Olivares AI <!-- release -->1.0.0<!-- /release --> publie des artefacts `.deb`, `.rpm` et `.apk` pour `amd64`
+Chaque release GitHub d’Olivares AI publie des artefacts `.deb`, `.rpm` et `.apk` pour `amd64`
 et `arm64`, avec `checksums.txt`, `checksums.txt.sig` et `checksums.txt.pem`. Les
-commandes ci-dessous utilisent les noms littéraux `amd64` de cette release ;
+commandes ci-dessous utilisent les noms de fichier `amd64` ;
 remplacez `amd64` par `arm64` sur un hôte ARM 64 bits.
 
 **Qualification de l’installateur.** Quand une release est publiée, la CI l’installe avec
 l’installateur shell vérifié (`install.sh`) et exécute ses vérifications de service et de doctor
 dans des espaces utilisateur de conteneur Debian stable, Ubuntu 24.04 LTS, Fedora, openSUSE Leap
 et Alpine, ainsi que sur macOS 14. Cette qualification ne certifie pas l’installation par le
-gestionnaire de paquets natif : installer un fichier de paquet avec `apt`, `dnf`, `zypper`, `pacman` ou
+gestionnaire de paquets natif : installer un fichier de paquet avec `apt`, `dnf`, `pacman` ou
 `apk`, comme le fait ce guide, n’en fait pas partie.
 
 **Le dépôt de paquets.** Les dépôts de paquets signés APT (`deb822`), DNF (`rpm-md`) et APK sont
@@ -29,10 +29,15 @@ en ligne sur `https://packages.olivares.ai` (empreinte OpenPGP
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8` ; clé APK `olivares-packages-apk.rsa.pub`) ; la
 section 6 montre comment l’ajouter à un hôte. Les artefacts vérifiés de la release GitHub
 ci-dessous restent disponibles en recours direct.
+
+**Systèmes hôtes qualifiés.** Le contrôle d’installation de la release qualifie uniquement les
+systèmes hôtes listés dans `packaging/supported-systems.json` : AlmaLinux 10, Debian 12 et 13,
+et Ubuntu 24.04 et 26.04. Les paquets `.apk` (Alpine) et `.pkg.tar.zst` (Arch) ci-dessous sont
+des paquets publiés de la release en dehors de cette liste qualifiée.
 :::
 
 C'est la voie pour un hôte Linux normal où vous voulez le moteur en service, pas dans
-un conteneur. Debian/Ubuntu et RHEL/Fedora/SUSE utilisent **systemd** par défaut.
+un conteneur. Debian, Ubuntu et AlmaLinux 10 utilisent **systemd** par défaut.
 L'init par défaut d'Alpine est **OpenRC**, pas systemd. Pour les conteneurs, voir
 [Déployer avec Docker](/fr/how-to/docker-deployment/) ; pour un hôte sans route
 sortante,
@@ -80,7 +85,7 @@ Installez depuis le dépôt de paquets signé (`https://packages.olivares.ai`,
 empreinte OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`) :
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+# AlmaLinux 10 (dnf)
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -95,25 +100,24 @@ sudo apt update && sudo apt install olivares
 sudo systemctl enable --now olivares
 ```
 
-Ou installez directement depuis un fichier de paquet vérifié de la version GitHub :
+Ou installez directement depuis le fichier de paquet vérifié à l’étape 1, dans un répertoire sans
+fichier de paquet d’une autre version :
 
-<!-- release -->
 ```bash
 # Debian / Ubuntu
 sudo apt-get update
-sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
+sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# AlmaLinux 10
 # Avec le paquet de politique SELinux que le rpm exige sur un hôte avec la politique targeted de SELinux
-sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux (amd64 uniquement ; démarrez le service comme indiqué ci-dessous)
-sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
+sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 
-# Alpine
-sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
+# Alpine (en tant que root)
+apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
-<!-- /release -->
 
 Le paquet Arch Linux est publié pour `amd64` uniquement et ne figure ni dans les dépôts Arch ni sur l'AUR.
 Il porte le même binaire et l'unité systemd `/usr/lib/systemd/system/olivares.service`, crée
@@ -128,7 +132,7 @@ une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche active
 
 ### Démarrer le moteur
 
-Sur Debian/Ubuntu et RHEL/Fedora/SUSE :
+Sur Debian, Ubuntu et AlmaLinux 10 :
 
 ```bash
 sudo systemctl enable --now olivares
@@ -137,18 +141,16 @@ sudo systemctl enable --now olivares
 Sur **OpenRC** (`.apk` de cet arbre source) :
 
 ```bash
-sudo rc-service olivares start
-# optionnel ; le paquet ne le fait pas :
-sudo rc-update add olivares default
+rc-update add olivares default && rc-service olivares start
 ```
 
-Sur un paquet systemd, le jeton d'installation à usage unique n'est dans aucun journal ni dans le journal systemd : créez-le sur votre terminal, en root, avec `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`. La même commande en crée un nouveau tant qu'aucun administrateur n'existe. Sous OpenRC, le premier démarrage écrit le jeton dans `/var/log/olivares.log`, que seuls root et le compte `olivares` lisent (0640) : `sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Les drapeaux supplémentaires de `OLIVARES_EXTRA_ARGS` sont ajoutés avec
+Sur un paquet systemd, le jeton d'installation à usage unique n'est dans aucun journal ni dans le journal systemd : créez-le sur votre terminal, en root, avec `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`. La même commande en crée un nouveau tant qu'aucun administrateur n'existe. Sous OpenRC, le premier démarrage écrit le jeton dans `/var/log/olivares.log`, que seuls root et le compte `olivares` lisent (0640) ; en root : `sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Les drapeaux supplémentaires de `OLIVARES_EXTRA_ARGS` sont ajoutés avec
 le globbing désactivé et découpés sur les espaces ; les guillemets imbriqués ne sont pas
 interprétés, et le fichier d'environnement n'est pas évalué comme du shell.
 
 ### Ouvrir les ports dans un pare-feu de l’hôte
 
-Le service écoute sur toutes les interfaces : le port 8443 pour la console et l’API, et le port 8444 pour l’écouteur gRPC que les collecteurs utilisent. Le paquet n’ouvre rien dans un pare-feu de l’hôte. Sur un hôte qui exécute firewalld, le réglage par défaut d’une installation Server d’AlmaLinux, de RHEL et de Fedora, la console reste inaccessible depuis une autre machine tant que vous n’ouvrez pas les ports. Les paquets `.deb` et `.rpm` fournissent un service firewalld nommé `olivares` (`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp et 8444/tcp) :
+Le service écoute sur toutes les interfaces : le port 8443 pour la console et l’API, et le port 8444 pour l’écouteur gRPC que les collecteurs utilisent. Le paquet n’ouvre rien dans un pare-feu de l’hôte. Sur un hôte qui exécute firewalld, le réglage par défaut d’une installation Server d’AlmaLinux 10, la console reste inaccessible depuis une autre machine tant que vous n’ouvrez pas les ports. Les paquets `.deb` et `.rpm` fournissent un service firewalld nommé `olivares` (`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp et 8444/tcp) :
 
 ```bash
 sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload
@@ -180,6 +182,10 @@ filtre d'appels système autorise `mount` ; sur un serveur de deux personnes ou 
 `RestrictRealtime=true`, `LockPersonality=true`, `SystemCallArchitectures=native`, un
 filtre d'appels système `@system-service` qui retire `@privileged` et
 `@resources`, puis admet par leur nom ce dont l'assistant de session et les outils d'une personne ont besoin (`capset`, `mount`, `setpriority`, les familles `chown` et `setuid`, `setgroups`, `setrlimit`, `sched_setaffinity` et `ioprio_set` ; le noyau refuse toujours tout usage qui exige une capacité, que l'unité n'accorde jamais), et `UMask=0027`.
+
+:::note[Limite connue : `PrivateDevices=true` et le trafic de session hors HTTP]
+Comme l'unité livrée définit `PrivateDevices=true`, `/dev/net/tun` est masqué pour le moteur dans les installations `.deb`, `.rpm` et Olivares AI Server de `1.0.0`<!-- release-fixed -->. Les sessions natives et les terminaux de dossier atteignent HTTP et HTTPS par le proxy de chaque session, et ne transportent pas de trafic TCP/UDP hors HTTP, comme Git par SSH ou les connexions directes à une base de données. Pour le trafic de session hors HTTP, utilisez le [déploiement Docker](/fr/how-to/docker-deployment/) avec `--device /dev/net/tun`.
+:::
 
 L'unité ne définit ni `ProtectKernelTunables=` ni `ProtectKernelLogs=`. Chacune couvre des entrées
 de `/proc`, et le noyau refuse alors à une session un `/proc` qui lui soit propre : aucune session
@@ -401,7 +407,7 @@ enregistrez d'abord la clé OpenPGP, puis téléchargez le fichier `.repo` qui l
 Alpine apk, vous enregistrez `olivares-packages-apk.rsa.pub` et ajoutez l'URL `stable/apk`.
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora
+# AlmaLinux 10
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -431,10 +437,14 @@ pas de cette adresse. Comparez-les avant d'installer ; `gpg` affiche l'empreinte
 groupes de quatre caractères.
 
 ```bash
-sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
+sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
 
+Sous Alpine, en root, une fois que la ligne `curl` du bloc Alpine a enregistré la clé APK :
+
+```bash
 sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
@@ -448,7 +458,7 @@ ultérieur (avec ou sans `-y`) et `dnf-automatic` ne demandent donc jamais de cl
 les métadonnées signées par une autre clé sont refusées. Pour passer à une nouvelle clé,
 comparez son empreinte et remplacez vous-même ce fichier. Ensuite,
 `sudo apt-get update && sudo apt-get install --only-upgrade olivares`, `sudo dnf upgrade` et
-`apk upgrade olivares`
+(en root) `apk upgrade olivares`
 font passer l'hôte à la dernière version, et `dnf-automatic` le fait de façon planifiée.
 Utilisez cette commande apt plutôt que `apt-get upgrade` : lorsqu'une version ajoute une
 dépendance (git, depuis la 1.0), `apt-get upgrade` retient le paquet et l'hôte reste sur

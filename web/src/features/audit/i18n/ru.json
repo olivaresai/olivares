@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Создан снимок папки",
     "sessions_workspace_source-item": "Элемент источника сохранён в папке",
     "sessions_workspace_stat": "Просмотрены сведения о файле в папке",
+    "sessions_workspace_upgrade-approval-reset": "Одобрение папки сброшено при обновлении",
     "sessions_workspace_use-refused": "Использование папки отклонено",
     "sessions_workspace_write": "Файл в папке записан",
     "gitpublish_push_admitted": "Push: запрос принят",

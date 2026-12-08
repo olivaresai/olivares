@@ -22,6 +22,10 @@ import (
 // confineCommand builds a confined command that holds handles, folders or a domain.
 var confineCommand = confine.CommandWithJudgedDirs
 
+// wrapMounts applies a mount layer to a confined command; a test replaces it to stand for a
+// host whose mount namespace is unavailable.
+var wrapMounts = confine.WrapMounts
+
 // SessionConfinementEnv configures whether session launches require full OS and process
 // confinement ("required"), refusing single-person fallback to the host's /proc view when a
 // private PID and mount namespace cannot be built. Unset or "auto" uses the private process
@@ -99,7 +103,10 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 		cmd, state, err = confine.CommandWithTruncateProtection(ctx, policy, spec.ConfinementRequireTruncateProtection, spec.Program, spec.Args...)
 	}
 	if err == nil && state.Mode == confine.ModeLandlock {
-		mountErr := confine.WrapMounts(cmd, spec.ConfinementMounts)
+		gitMounts := spec.ConfinementMounts
+		isolate := gitMounts.Isolate
+		gitMounts.Isolate = nil
+		mountErr := wrapMounts(cmd, gitMounts)
 		switch {
 		case errors.Is(mountErr, confine.ErrMountsUnavailable):
 			// An honest limit, not a refusal: the session still starts, and the
@@ -109,6 +116,19 @@ func (pr *procRunner) command(ctx context.Context, spec *LaunchSpec) (*exec.Cmd,
 			err = fmt.Errorf("sessions: guard the folder's Git hooks and configuration: %w", mountErr)
 		case spec.ConfinementMountsNote != "":
 			state.Reason = joinReasons(state.Reason, "some of the folder's Git hooks and configuration stay writable ("+spec.ConfinementMountsNote+")")
+		}
+		if err == nil && len(isolate) > 0 {
+			isoErr := wrapMounts(cmd, confine.Mounts{Isolate: isolate})
+			switch {
+			case errors.Is(isoErr, confine.ErrMountsUnavailable):
+				if strict || (spec.ConfinementRequired && !onePersonServer(ctx)) {
+					err = &runErr{http.StatusBadGateway, "this server cannot isolate personal folders in a mount namespace (it needs user and mount namespaces; the session-confinement check of olivares doctor names the cause); the child was not started"}
+				} else {
+					state.Reason = joinReasons(state.Reason, "other personal folders remain reachable by path ("+isoErr.Error()+")")
+				}
+			case isoErr != nil:
+				err = fmt.Errorf("sessions: isolate personal folders: %w", isoErr)
+			}
 		}
 	}
 	if err == nil && state.Mode == confine.ModeLandlock && confine.UserBusExposed(cmd) {

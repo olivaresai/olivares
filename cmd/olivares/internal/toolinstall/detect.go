@@ -113,7 +113,7 @@ func (e *Engine) list(ctx context.Context, rootPath, driver string) (*Inventory,
 		if driver != "" && d.Name() != driver {
 			continue
 		}
-		if d.Name() == LockFile || d.Name() == RipgrepFolder {
+		if d.Name() == LockFile || d.Name() == RipgrepFolder || d.Name() == NodeFolder {
 			continue
 		}
 		if !d.IsDir() || strings.HasPrefix(d.Name(), ".") {

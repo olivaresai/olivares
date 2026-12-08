@@ -57,6 +57,8 @@ func sessionsWorkspaceSchema() map[string]any {
 	approval := sessionsClosureClosedObject(oas.Obj("sha256", oas.Obj("type", "string", "pattern", "^[0-9a-f]{64}$"), "actor", oas.Obj("type", "string"), "at", sessionsTimestampSchema()), "sha256", "actor", "at")
 	return sessionsWithProperties(oas.SchemaFor[workspaceDTO](), oas.Obj(
 		"setup_approval", approval,
+		"setup_notice", oas.Obj("type", "string",
+			"description", "Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it."),
 		"access", oas.Obj("type", "string", "enum", []any{folderAccessWork, folderAccessRead, folderAccessManage},
 			"description", "Set on a listing: what the caller may do with the folder. work: a session of the caller may start in it; read: the caller may open and read it, but not start a session there; manage: the caller sees it only to administer it (another person's own folder), neither its files nor a session in it."),
 		"owner_name", oas.Obj("type", "string",

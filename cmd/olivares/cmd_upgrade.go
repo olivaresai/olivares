@@ -463,23 +463,19 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 		targetIsSelf = target == image
 	}
 	// THE PACKAGE MANAGER OWNS THIS FILE. On a package install (deb,
-	// rpm, apk, AUR) run as root /usr/bin/olivares is writable, so the swap below would succeed and
+	// rpm, apk, AUR) run as root the binary is writable, so the swap below would succeed and
 	// leave the package database describing a file it no longer has (`rpm -V`
 	// fails; the next package upgrade silently overwrites the swapped binary).
 	// Refuse BEFORE any download, with the route that keeps the database true.
-	// installedPackageBinary is the same name installedPackageSnapshotRequest
-	// decides "this is the installed package's binary" from. Three runs stay out:
-	// --check swaps nothing and must still show the plan; a container swaps the
-	// data volume, never the image's file; an explicit --target (targetIsSelf is
+	// Ownership is the package manager's answer (packageowner.go), never the path: the
+	// archive install puts the binary at /usr/bin/olivares too, and nobody owns it there.
+	// Three runs stay out: --check swaps nothing and must still show the plan; a container
+	// swaps the data volume, never the image's file; an explicit --target (targetIsSelf is
 	// false exactly then) names a path and owns that choice.
-	if targetIsSelf && !inContainer() && target == installedPackageBinary && !o.check {
-		if o.enterprise {
-			return exitcode.New(exitcode.Usage, fmt.Errorf(
-				"refusing to replace the package-managed %s in place: the Olivares AI Business build is not in the package channel yet, so add --target %s --data-dir <the engine's data directory> "+
-					"to switch that file yourself (the package database then no longer describes it, and a package upgrade puts Community back) — `olivares upgrade --check` still shows the plan", target, target))
+	if targetIsSelf && !inContainer() && !o.check {
+		if err := refuseReplacingPackageFile(target, o); err != nil {
+			return err
 		}
-		return exitcode.New(exitcode.Usage, fmt.Errorf(
-			"refusing to replace the package-managed %s in place: "+packageManagerRoute+" — `olivares upgrade --check` still shows the plan", target))
 	}
 	current := currentInstalledVersion(ctx, target, o.currentVersion, targetIsSelf)
 	// Fingerprint the bytes the guards are about to be decided against, HERE and not at
@@ -824,6 +820,41 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 		return nil, nil, err
 	}
 	return src, nil, nil
+}
+
+// refuseReplacingPackageFile refuses the in-place swap of a binary a system package owns, with
+// the package route for the build asked for, and of one whose owner could not be asked. A binary
+// no package owns is the owner's file, wherever it sits: nil.
+func refuseReplacingPackageFile(target string, o *upgradeOptions) error {
+	own := packageOwnerOf(target)
+	switch {
+	case own.Unknown != "" && !own.Owned():
+		return exitcode.New(exitcode.Usage, fmt.Errorf(
+			"refusing to replace %s in place: the package manager could not be asked whether a package owns it (%s); "+
+				"if no package owns it, pass --target %s to replace it — `olivares upgrade --check` still shows the plan", target, own.Unknown, target))
+	case !own.Owned():
+		return nil
+	}
+	owner := fmt.Sprintf("the %s package %s owns it", own.Manager, own.Package)
+	if !o.enterprise {
+		return exitcode.New(exitcode.Usage, fmt.Errorf(
+			"refusing to replace %s in place: %s; "+packageManagerRoute+" — `olivares upgrade --check` still shows the plan", target, owner))
+	}
+	name, to := "the licensed build", strings.ToLower(strings.TrimSpace(o.edition))
+	switch to {
+	case license.EditionEngineer:
+		name = "Olivares AI Engineer"
+	case license.EditionBusiness:
+		name = "Olivares AI Business"
+	case license.EditionEnterprise:
+		name = "Olivares AI Enterprise"
+	default: // --enterprise: the licensed build, under the Business step
+		to = license.EditionBusiness
+	}
+	step := withEdition(editionSwitchBase(installPackage), to)
+	return exitcode.New(exitcode.Usage, fmt.Errorf(
+		"refusing to replace %s in place: %s. For %s run: %s — %s `olivares upgrade --check` still shows the plan",
+		target, owner, name, step.Command, step.Then))
 }
 
 // applyEditionFlag reads --edition: the licensed route under the name the console, the portal

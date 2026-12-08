@@ -12,6 +12,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"hash"
 	"io"
@@ -30,9 +31,10 @@ import (
 // refused unless its bytes match the recorded sha512 integrity and length. No install
 // script runs, as with `npm install --ignore-scripts`; nothing is read from npm at install
 // time. The packages are placed under lib/<program>/node_modules as npm places them, and
-// bin/<program> is a fixed launcher that runs the package's program with the host's
-// Node.js, refusing a Node.js outside the range the package declares (as Gemini CLI's
-// launcher does).
+// bin/<program> is a fixed launcher that runs the package's program with the Node.js
+// installed with it (nodejs.go), or, on a platform with none pinned, with the host's
+// Node.js, refusing one outside the range the package declares (as Gemini CLI's launcher
+// does).
 //
 // The fetched object is one plain tar stream of the verified tarballs, in the snapshot's
 // order, named by their position: its length is exact (fixed headers), and its digest is
@@ -117,15 +119,28 @@ func registryNPMNodeCheck(alts []driverfacts.NodeAlternative) string {
 	return registryNPMNodePrelude + "process.exit(" + cond + "?0:1)"
 }
 
-// registryNPMLauncher is the one file this installer writes for an npm agent.
-func registryNPMLauncher(program string, n *driverfacts.RegistryNPM, b driverfacts.RegistryBuild) string {
+// registryNPMLauncher is the one file this installer writes for an npm agent. node is the
+// Node.js installed with it (nodeProgram): the launcher runs that one, which is inside every
+// agent's declared range. With none (a platform with no pinned Node.js) it runs the host's,
+// refusing one outside the package's declared range.
+func registryNPMLauncher(program string, n *driverfacts.RegistryNPM, b driverfacts.RegistryBuild, node string) string {
+	if node != "" && nodeInterpreter(node) {
+		return registryNPMNodeLauncher(program, b, node)
+	}
+	var sb strings.Builder
+	sb.WriteString("#!/bin/sh\nPATH=/usr/local/bin:/usr/bin:/bin\nexport PATH\n")
+	if node != "" {
+		fmt.Fprintf(&sb, "NODE=%s\n", shellQuote(node))
+		sb.WriteString("if [ ! -x \"$NODE\" ]; then\n")
+		fmt.Fprintf(&sb, "  echo '%s runs on the Node.js installed with it, which is missing. Install it again.' >&2\n  exit 1\nfi\n", program)
+		fmt.Fprintf(&sb, "exec \"$NODE\" \"$(dirname \"$0\")/../%s\" \"$@\"\n", registryLauncher(program, b))
+		return sb.String()
+	}
 	alts, _ := driverfacts.NodeRange(n.Node)
 	need := "Node.js"
 	if n.Node != "" {
 		need = "Node.js " + n.Node
 	}
-	var sb strings.Builder
-	sb.WriteString("#!/bin/sh\nPATH=/usr/local/bin:/usr/bin:/bin\nexport PATH\n")
 	sb.WriteString("if ! command -v node >/dev/null 2>&1; then\n")
 	fmt.Fprintf(&sb, "  echo '%s requires %s. Install Node.js and try again.' >&2\n  exit 1\nfi\n", program, need)
 	if check := registryNPMNodeCheck(alts); check != "" {
@@ -134,6 +149,37 @@ func registryNPMLauncher(program string, n *driverfacts.RegistryNPM, b driverfac
 	}
 	fmt.Fprintf(&sb, "exec node \"$(dirname \"$0\")/../%s\" \"$@\"\n", registryLauncher(program, b))
 	return sb.String()
+}
+
+// registryNPMNodeLauncher is the launcher of an npm agent that runs on the Node.js installed
+// with it: a script whose interpreter is that node, so no shell runs. Under SELinux a tool's
+// program runs in olivares_tool_t, where the host's shell may not be an interpreter: with a
+// /bin/sh launcher the sign-in of GitHub Copilot and Kimi Code ended with SIGSEGV (map on
+// shell_exec_t refused, measured on AlmaLinux 10.2 enforcing, 2026-12-06), while the pinned
+// node, placed under the tools root like the agent, may be one. The script runs the
+// package's command as `node <command> <args>` does: argv[1] becomes the command and
+// Module.runMain loads it as the main module (require.main, or import.meta.main for an ES
+// module), with the exit code and signals of that one process.
+func registryNPMNodeLauncher(program string, b driverfacts.RegistryBuild, node string) string {
+	cmd, _ := json.Marshal(registryLauncher(program, b))
+	return "#!" + node + "\n" +
+		"'use strict';\n" +
+		"// " + program + " on the Node.js installed with it (Olivares AI).\n" +
+		"process.env.PATH = '/usr/local/bin:/usr/bin:/bin';\n" +
+		"process.argv[1] = require('node:path').join(__dirname, '..', " + string(cmd) + ");\n" +
+		"require('node:module').runMain();\n"
+}
+
+// nodeInterpreter reports whether node can be named on a script's first line: Linux reads
+// "#!" and the interpreter's path within 255 bytes, up to the first blank. A tools root
+// whose path cannot be keeps the shell launcher.
+func nodeInterpreter(node string) bool {
+	return len("#!"+node) < 256 && !strings.ContainsAny(node, " \t\n")
+}
+
+// shellQuote is s as one single-quoted POSIX shell word.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // fetchRegistryNPM writes the tar stream of the platform's packages to w, each member the
@@ -174,7 +220,7 @@ func (r *RegistryArchive) fetchRegistryNPM(ctx context.Context, plan *PlanV2, w 
 // placeRegistryNPM reads the fetched stream, checks each member against its package's
 // integrity before a byte of it is placed, and extracts each npm tarball (its "package/"
 // directory) to lib/<program>/<path>.
-func placeRegistryNPM(ctx context.Context, root *os.Root, prefix string, f *os.File, program string, n *driverfacts.RegistryNPM, pkgs []driverfacts.RegistryNPMPackage, b driverfacts.RegistryBuild, layout ExpectedLayout) (*ObservedPayloadInventory, error) {
+func placeRegistryNPM(ctx context.Context, root *os.Root, prefix string, f *os.File, program string, n *driverfacts.RegistryNPM, pkgs []driverfacts.RegistryNPMPackage, b driverfacts.RegistryBuild, layout ExpectedLayout, node string) (*ObservedPayloadInventory, error) {
 	lib := filepath.Join(prefix, filepath.FromSlash(registryLibDir(program)))
 	p := &registryPlacer{ctx: ctx, root: root, lib: lib, limits: layout.Limits, command: b.CmdPath(), seen: map[string]bool{}, modes: map[string]os.FileMode{}}
 	if err := ensureDirAll(root, lib, 0o755); err != nil {
@@ -220,7 +266,7 @@ func placeRegistryNPM(ctx context.Context, root *os.Root, prefix string, f *os.F
 	if err := ensureDirAll(root, filepath.Dir(wrapper), 0o755); err != nil {
 		return nil, err
 	}
-	if err := writeFileExcl(root, wrapper, []byte(registryNPMLauncher(program, n, b)), 0o755); err != nil {
+	if err := writeFileExcl(root, wrapper, []byte(registryNPMLauncher(program, n, b, node)), 0o755); err != nil {
 		return nil, err
 	}
 	p.modes[wrapper] = 0o755
@@ -349,8 +395,13 @@ func (r *RegistryArchive) probeNPM(ctx context.Context, exe, scratch, want strin
 	if n == nil {
 		return ProbeReport{}, refuse(KindProbeFailed, "%s is not an npm agent of this build", r.driver)
 	}
-	node := ""
+	// The Node.js installed with the agent, when this host has one pinned: exe is
+	// <tools root>/<driver>/<release or staging>/bin/<program>.
+	node := nodeProgram(filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(exe)))), hostPlatformV2())
 	for _, dir := range registryNPMNodeDirs {
+		if node != "" {
+			break
+		}
 		if fi, err := os.Stat(filepath.Join(dir, "node")); err == nil && fi.Mode().IsRegular() && fi.Mode()&0o111 != 0 {
 			node = filepath.Join(dir, "node")
 			break
@@ -370,7 +421,10 @@ func (r *RegistryArchive) probeNPM(ctx context.Context, exe, scratch, want strin
 	if err := os.MkdirAll(home, 0o700); err != nil {
 		return ProbeReport{}, refuse(KindProbeFailed, "prepare probe home: %v", err)
 	}
-	report, err := runProbe(ctx, probeSpec{Exe: node, Args: []string{"-e", script, manifest}, Dir: home, Write: []string{scratch}, Budget: r.probeBudget, Grace: 3 * time.Second,
+	// node is the probe's program, so the shared policy grants node's folder only: the agent's
+	// lib/<program> tree, where its package.json is, is named as the one other readable path.
+	lib := filepath.Join(filepath.Dir(filepath.Dir(exe)), filepath.FromSlash(registryLibDir(r.program)))
+	report, err := runProbe(ctx, probeSpec{Exe: node, Args: []string{"-e", script, manifest}, Dir: home, Write: []string{scratch}, Read: []string{lib}, Budget: r.probeBudget, Grace: 3 * time.Second,
 		Env: []string{"HOME=" + home, "PATH=/usr/local/bin:/usr/bin:/bin", "TERM=dumb", "LANG=C.UTF-8"}})
 	if err != nil {
 		return report, err

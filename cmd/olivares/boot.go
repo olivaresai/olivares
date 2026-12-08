@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -428,6 +429,20 @@ func dirExistsAt(path string) bool {
 // The evidence is the store or any signing key — the artifacts `quickstart`
 // creates. A directory holding neither has nothing this engine put there.
 func installationExistsAt(dir string) bool {
+	return installationEvidenceAt(dir)
+}
+
+// engineInstallationAt is installationExistsAt without the two files a command run by root writes
+// where no engine runs: the license `olivares license install` puts there, and the rollout id
+// `olivares upgrade` keeps there. A directory holding only those is not an installation of its own
+// (SRV-INSTALL-DATADIR).
+func engineInstallationAt(dir string) bool {
+	return installationEvidenceAt(dir, licenseFileName, "install-id")
+}
+
+// installationEvidenceAt reports whether dir holds any of the files this engine puts in a data
+// directory, those named in except left out.
+func installationEvidenceAt(dir string, except ...string) bool {
 	if !dirExistsAt(dir) {
 		return false
 	}
@@ -444,7 +459,7 @@ func installationExistsAt(dir string) bool {
 		"tls.key", "secret-store.key", "eventing-secret.key", "sso-secret.key",
 		"setup.token", licenseFileName, "install-id",
 	} {
-		if fileExistsAt(filepath.Join(dir, name)) {
+		if !slices.Contains(except, name) && fileExistsAt(filepath.Join(dir, name)) {
 			return true
 		}
 	}
@@ -2426,6 +2441,7 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 		// person's «My files» to an administrator of folders only once that person left.
 		b.set.sessions.UseOwnerNames(folderOwnerNames(b.st))
 		b.set.sessions.UsePeopleWhoLeft(b.authr.PeopleWhoLeft)
+		b.set.sessions.UseActorRoles(folderActorRoles(b.st))
 		b.set.sessionDependencies.WorkspaceSnapshotAuthority = workspaceSnapshotAuthority{data: b.st, principals: b.authr, authz: b.authz, scopes: b.set.snapshotScope(), sessions: b.set.sessions}.Check
 	}
 	if err := b.bindSkills(); err != nil {

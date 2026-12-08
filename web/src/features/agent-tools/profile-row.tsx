@@ -411,9 +411,10 @@ export function useDefaultRow(driver: string): {
     (r) => r.provider_ref === key?.provider_ref,
   )?.key_hint
   const noSignIn =
-    status.isError &&
-    typeof status.error === 'object' &&
-    (status.error as { status?: number }).status === 400
+    toolSignsIn(driver) === false ||
+    (status.isError &&
+      typeof status.error === 'object' &&
+      (status.error as { status?: number }).status === 400)
   const model: ProfileRowModel = key
     ? {
         id: 'default',

@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Folder snapshot taken",
     "sessions_workspace_source-item": "Source item stored in a folder",
     "sessions_workspace_stat": "File details in a folder read",
+    "sessions_workspace_upgrade-approval-reset": "Folder approval cleared on upgrade",
     "sessions_workspace_use-refused": "Use of a folder refused",
     "sessions_workspace_write": "File in a folder written",
     "gitpublish_push_admitted": "Push: request accepted",

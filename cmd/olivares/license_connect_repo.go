@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/license/aptrefresh"
 	"github.com/olivaresai/olivares/core/license/dnfrefresh"
 	"github.com/olivaresai/olivares/core/license/entitledrepo"
@@ -120,6 +121,15 @@ func installEntitledRepository(cmd *cobra.Command, f repoFormat, dataDir string,
 	if h.euid() != 0 {
 		return exitcode.New(exitcode.Usage, fmt.Errorf("%s without --cycle writes the system's package repository files and must run as root: "+
 			"sudo olivares license connect %s --data-dir /var/lib/olivares (the appliance helper gives --cycle and runs it as the service's user)", f.verb, f.verb))
+	}
+	if strings.TrimSpace(dataDir) == "" {
+		// The installed service's, as the other license commands find it (SRV-INSTALL-DATADIR); never
+		// root's own directory, whose owner is not the service's user.
+		if d := envconfig.Get("OLIVARES_DATA_DIR"); d != "" {
+			dataDir = d
+		} else if d, found, _ := serviceDataDir(); found {
+			dataDir = d
+		}
 	}
 	if strings.TrimSpace(dataDir) == "" {
 		return exitcode.New(exitcode.Usage, fmt.Errorf("%s without --cycle needs --data-dir: the data directory of the installed service, /var/lib/olivares on a package install", f.verb))

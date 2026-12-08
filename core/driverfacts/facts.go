@@ -120,6 +120,14 @@ type Binding struct {
 	Egress string
 }
 
+// ReleaseForms are a tool's login, status and login-method forms from its release From
+// on (Facts.Later). Each list replaces the facts' own whole.
+type ReleaseForms struct {
+	From                  string
+	LoginArgs, StatusArgs []string
+	LoginMethods          []LoginMethod
+}
+
 // Facts describes built-in capabilities, not installation or login readiness.
 // Empty Installer and SignIn mean those operations are unsupported; Session
 // means a session adapter exists, not that it is registered on this node.
@@ -195,9 +203,14 @@ type Facts struct {
 	// SupportedNewest is the newest release inside that range this engine release installs
 	// when the vendor's latest is at or above SupportedBelow (AboveRange): the installer reads
 	// it by its exact tag instead of the latest. Empty: latest is installed as the vendor names
-	// it. OpenCode 2.4.4's sessions fail on this release ("Unrecognized flag: --port in command
-	// opencode acp"), so OpenCode installs its newest 1.x release.
+	// it. OpenCode names the release its 2.x forms were qualified on, so a 3.0 that this
+	// release does not know installs that one.
 	SupportedNewest string
+	// Later are the command forms a tool's later releases take in place of LoginArgs,
+	// StatusArgs and LoginMethods above, oldest first: a release from a form's From on
+	// runs that form's (ForRelease). OpenCode 2 changed its command line under the same
+	// program name, so the engine reads which release it runs before it builds one.
+	Later []ReleaseForms
 	// Registry is the agent's id in the official ACP Registry when that entry is the tool's
 	// install source (InstallRegistry): its archive, digest and command are the entry's in
 	// this build's snapshot (Registry, registry.go), and Program is that command's name.
@@ -245,6 +258,20 @@ var openCodeHeadlessLogin = []string{"auth", "login", "--provider", "openai", "-
 // openCodeKeyPrompt is the line OpenCode's own login prints when it waits for a
 // provider's API key (measured on v1.18.34 for --provider opencode and opencode-go).
 const openCodeKeyPrompt = "Enter your API key"
+
+// OpenCode2 is the first release of OpenCode's second command line. Measured on 2.2.0 (its
+// first release on GitHub), 2.3.2 and 2.4.5: `auth login` takes the integration as its
+// argument and a method id (`--provider` is refused), a key method needs an interactive
+// terminal, which a relayed login does not have, and every command but `acp` and `--version`
+// talks to a shared background service it starts and leaves running (`opencode serve
+// --service`, parent pid 1) unless it is given --standalone, which runs a private server
+// for that command alone. So a read or a login of the engine always passes --standalone.
+const OpenCode2 = "2.0.0"
+
+// openCode2Login is OpenCode 2's ChatGPT device login (method ids measured on 2.2.0 and
+// 2.4.5: chatgpt-token-sharing, chatgpt-browser, chatgpt-headless, key). It prints "Enter
+// code:" and then https://auth.openai.com/codex/device, and stops when its stdin closes.
+var openCode2Login = []string{"auth", "login", "openai", "--method", "chatgpt-headless", "--standalone"}
 
 var rows = []Facts{
 	{
@@ -349,8 +376,27 @@ var rows = []Facts{
 		// with an egress probe (modules/sessions/driver_opencode.go). The own sign-in
 		// and OpenCode's local server port were measured behind the session proxy on
 		// 1.19.4; a record-bound turn behind the proxy is not.
+		// OpenCode 2 (2.4.5) reaches the same hosts on its own sign-in, behind a refusing
+		// proxy: Zen and Go opencode.ai and models.opencode.ai, ChatGPT chatgpt.com,
+		// auth.openai.com for an expired token and models.opencode.ai; a record-bound turn
+		// reached none but its provider.
 		EgressMeasured: true,
-		SupportedFrom:  "1.18.34", SupportedBelow: "2.0.0", SupportedNewest: "1.19.6",
+		SupportedFrom:  "1.18.34", SupportedBelow: "3.0.0", SupportedNewest: "2.4.5",
+		Later: []ReleaseForms{{
+			From:      OpenCode2,
+			LoginArgs: openCode2Login,
+			// auth list --format json names each integration by id with its connections
+			// ([] when none); the plain form prints a table.
+			StatusArgs: []string{"auth", "list", "--standalone", "--format", "json"},
+			// The OpenCode account signs in by a device link (opencode.ai/console/device,
+			// the code in the link): Zen, the free models and, since 2.4.0, Go ("OpenCode
+			// Go connects through OpenCode"). Its key method and Go's only method read the
+			// key from a terminal, so neither is relayed.
+			LoginMethods: []LoginMethod{
+				{ID: "opencode", Label: "OpenCode Zen, Go and free models (device link)", Args: []string{"auth", "login", "opencode", "--method", "device", "--standalone"}},
+				{ID: "chatgpt-headless", Label: "ChatGPT Pro/Plus (headless)", Args: openCode2Login},
+			},
+		}},
 	},
 	// GEMINI_CLI_HOME names the home that holds .gemini, not .gemini itself.
 	{
@@ -455,7 +501,12 @@ var rows = []Facts{
 		Vendor: "muse", Monogram: "MC", Color: "#0082FB",
 		EnvPrefixes: []string{"MUSE_", "META_"},
 		ConfigDir:   ".local/share/muse", ConfigHomeEnv: "XDG_DATA_HOME",
-		Installer:     InstallRegistry,
+		Installer: InstallRegistry, SignIn: SignInDevice,
+		// `muse login` (measured on 1.4.24): "Open this page to sign in:
+		// https://auth.meta.com/oauth/device/?code=XXXX-XXXX", the same code on the next lines,
+		// then it waits for the approval and ends; META_API_KEY takes priority over it.
+		LoginArgs:     []string{"login"},
+		LoginHosts:    []string{"auth.meta.com"},
 		AuthFailures:  []string{"log in to muse"},
 		ACP:           ACPAgent{AskMode: "promptUnmatched", SessionMCP: true},
 		SupportedFrom: "1.4.24", SupportedBelow: "2.0.0",
@@ -517,7 +568,12 @@ var rows = []Facts{
 		Vendor: "moonshot", Monogram: "KC", Color: "#1783FF",
 		EnvPrefixes: []string{"KIMI_", "MOONSHOT_"},
 		ConfigDir:   ".kimi-code", ConfigHomeEnv: "KIMI_CODE_HOME",
-		Installer:          InstallRegistry,
+		Installer: InstallRegistry, SignIn: SignInDevice,
+		// `kimi login` (measured on 2.7.3): the RFC 8628 device flow without its terminal UI,
+		// "https://www.kimi.com/code/authorize_device?user_code=XXXX-XXXX" and the code, then it
+		// waits for the approval; its token lands in KIMI_CODE_HOME/credentials.
+		LoginArgs:          []string{"login"},
+		LoginHosts:         []string{"www.kimi.com"},
 		AuthFailures:       []string{"authentication required"},
 		OwnKind:            "anthropic",
 		KeyPhrase:          "a Kimi Code, Moonshot or Anthropic-compatible key",
@@ -561,7 +617,11 @@ var rows = []Facts{
 		EnvPrefixes: []string{"COPILOT_"},
 		ConfigDir:   ".copilot", ConfigHomeEnv: "COPILOT_HOME",
 		Installer: InstallRegistry, SignIn: SignInDevice,
-		LoginArgs:     []string{"login"},
+		// --device-code: since 1.0.115 a bare `copilot login` opens a loopback browser flow
+		// (redirect_uri http://127.0.0.1:<port>/callback) wherever it does not detect a
+		// remote host, which a person's browser on another machine cannot complete; the
+		// device code works from any browser (its own `copilot login --help`).
+		LoginArgs:     []string{"login", "--device-code"},
 		LoginHosts:    []string{"github.com"},
 		AuthFailures:  []string{"authentication required"},
 		ACP:           ACPAgent{AskMode: "https://agentclientprotocol.com/protocol/session-modes#agent", OffOptions: []string{"allow_all"}, SessionMCP: true},
@@ -613,6 +673,46 @@ func (f Facts) Compatibility(version string) (state, note string) {
 func (f Facts) AboveRange(version string) bool {
 	v := "v" + strings.TrimPrefix(version, "v")
 	return f.SupportedBelow != "" && semver.IsValid(v) && semver.Compare(v, "v"+f.SupportedBelow) >= 0
+}
+
+// ForRelease is f as the tool's release version runs it (a version or the tool's --version
+// line): the latest of f.Later whose From version is at or below it replaces the login,
+// status and login-method forms. A version that is not semantic (unknown, unread) keeps
+// f's own forms, which is what the engine ran before it read versions.
+func (f Facts) ForRelease(version string) Facts {
+	v := releaseSemver(version)
+	if v == "" {
+		return f
+	}
+	for _, later := range f.Later {
+		if semver.Compare(v, "v"+later.From) >= 0 {
+			f.LoginArgs, f.StatusArgs = slices.Clone(later.LoginArgs), slices.Clone(later.StatusArgs)
+			f.LoginMethods = slices.Clone(later.LoginMethods)
+			for i := range f.LoginMethods {
+				f.LoginMethods[i].Args = slices.Clone(f.LoginMethods[i].Args)
+			}
+		}
+	}
+	return f
+}
+
+// AtLeast reports whether version is a semantic version at or above from; false when
+// either is not one.
+func AtLeast(version, from string) bool {
+	v, f := releaseSemver(version), releaseSemver(from)
+	return v != "" && f != "" && semver.Compare(v, f) >= 0
+}
+
+// releaseSemver is the version a tool's --version line reports, as "v" and its semantic
+// version: the first field of that form, a leading v allowed ("2.4.5", "opencode v2.4.5",
+// "codex-cli 0.154.0"); "" when the line has none.
+func releaseSemver(line string) string {
+	for _, field := range strings.Fields(line) {
+		if v := "v" + strings.TrimPrefix(field, "v"); semver.IsValid(v) {
+			return v
+		}
+	}
+	return ""
 }
 
 // datedRelease is a release numbered by date, with or without its commit as the tool
@@ -828,5 +928,6 @@ func clone(f Facts) Facts {
 	f.EnvPrefixes = slices.Clone(f.EnvPrefixes)
 	f.SessionHosts = slices.Clone(f.SessionHosts)
 	f.ACP.OffOptions = slices.Clone(f.ACP.OffOptions)
+	f.Later = slices.Clone(f.Later)
 	return f
 }

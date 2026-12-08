@@ -10,10 +10,10 @@ draft: false
 macOS fehlen Linux-Kernel-Mechanismen zur Sitzungseingrenzung (`cgroup`, Speicher- und Prozessisolierung). Ein nativ auf macOS laufender Server lehnt den Start interaktiver Agentensitzungen mit **`HTTP 502`** ab; CLI, Web-Client und `--seed-demo` funktionieren weiterhin. Für echte Agentensitzungen auf einem Mac verwenden Sie [Docker Desktop](/how-to/docker-deployment/) oder einen [Linux-Server](/how-to/install-from-packages/).
 :::
 
-Das Homebrew-Cask für Release <!-- release -->`1.0.0`<!-- /release --> ist der macOS-Pfad, den `INSTALL.md` für CLI und Client-UI empfiehlt. Es installiert die signierte `olivares`-Binärdatei und hebt die Gatekeeper-Quarantäne auf. Für Linux-Server verwenden Sie [Aus einem Paket installieren](/how-to/install-from-packages/) oder [Mit Docker bereitstellen](/how-to/docker-deployment/).
+Das Homebrew-Cask für Release <!-- release -->`1.0.1`<!-- /release --> ist der macOS-Pfad, den `INSTALL.md` für CLI und Client-UI empfiehlt. Es installiert die signierte `olivares`-Binärdatei und hebt die Gatekeeper-Quarantäne auf. Für Linux-Server verwenden Sie [Aus einem Paket installieren](/how-to/install-from-packages/) oder [Mit Docker bereitstellen](/how-to/docker-deployment/).
 
 :::note[Wie das Cask dem Release folgt]
-Der Release-Job aktualisiert `Casks/olivares.rb` im Homebrew-Tap über `.goreleaser.yaml` `homebrew_casks:` für Release <!-- release -->`1.0.0`<!-- /release --> mit vier Plattform-Archiven, deren SHA-256-Werte der signierten `checksums.txt` entsprechen. Prüfen Sie jedes Artefakt unter [Ein Release verifizieren](/how-to/verify-a-release/); den Oberflächen-Manifeststand zeigt <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release -->.
+Der Release-Job aktualisiert `Casks/olivares.rb` im Homebrew-Tap über `.goreleaser.yaml` `homebrew_casks:` für Release <!-- release -->`1.0.1`<!-- /release --> mit vier Plattform-Archiven, deren SHA-256-Werte der signierten `checksums.txt` entsprechen. Prüfen Sie jedes Artefakt unter [Ein Release verifizieren](/how-to/verify-a-release/); den Oberflächen-Manifeststand zeigt <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release -->.
 :::
 
 ## 1. Das Cask installieren

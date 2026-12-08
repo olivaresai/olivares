@@ -220,9 +220,11 @@ it('starts the first Gemini session through Antigravity, the driver that replace
   )
 })
 
-it('reviews and installs the exact approved Gemini bundle from the Install menu', async () => {
+// Google's official tool is Antigravity (COURSE): the Install menu and the "Not installed"
+// line offer it, never Gemini CLI.
+it('offers Antigravity, not Gemini CLI, in the Install menu', async () => {
   api.inventory.mockResolvedValue({
-    drivers: ['gemini-cli'],
+    drivers: ['gemini-cli', 'antigravity'],
     inventory: { installed: [], leftovers: [] },
     read_only: false,
     jobs: [],
@@ -232,25 +234,6 @@ it('reviews and installs the exact approved Gemini bundle from the Install menu'
     installed: false,
     signed_in: false,
   }))
-  api.plan.mockResolvedValue({
-    driver: 'gemini-cli',
-    version: '0.62.0',
-    digest: 'gemini-approved-digest',
-    verification: 'sha256',
-    executable: '/tools/gemini-cli/bin/gemini',
-  })
-  api.install.mockResolvedValue({
-    id: 'gemini-install',
-    driver: 'gemini-cli',
-    state: 'running',
-    progress: 'downloading',
-  })
-  api.job.mockResolvedValue({
-    id: 'gemini-install',
-    driver: 'gemini-cli',
-    state: 'succeeded',
-    progress: 'placed',
-  })
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   render(
     <QueryClientProvider client={qc}>
@@ -258,23 +241,14 @@ it('reviews and installs the exact approved Gemini bundle from the Install menu'
     </QueryClientProvider>,
   )
   const user = userEvent.setup()
+  const notInstalled = await screen.findByTestId('not-installed')
+  expect(notInstalled).toHaveTextContent('Antigravity')
+  expect(notInstalled).not.toHaveTextContent('Gemini CLI')
   await user.click(await screen.findByRole('button', { name: /^Install/ }))
-  await user.click(
-    await screen.findByRole('menuitem', { name: 'Install Gemini CLI' }),
-  )
-  expect(await screen.findByText('0.62.0')).toBeInTheDocument()
-  expect(api.install).not.toHaveBeenCalled()
-  await userEvent.click(
-    screen.getByRole('button', { name: /Install approved version/i }),
-  )
-  await waitFor(() =>
-    expect(api.install).toHaveBeenCalledWith(
-      expect.objectContaining({
-        plan_digest: 'gemini-approved-digest',
-        request_id: expect.any(String),
-      }),
-      expect.any(Object),
-    ),
-  )
-  expect(await screen.findByText(/Installation complete/i)).toBeInTheDocument()
+  expect(
+    await screen.findByRole('menuitem', { name: 'Install Antigravity' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Install Gemini CLI' }),
+  ).not.toBeInTheDocument()
 })

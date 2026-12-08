@@ -367,6 +367,11 @@ func newDoctorCmd() *cobra.Command {
 			"answers over a certificate this computer trusts, it takes the saved sign-in, and its\n" +
 			"version is this CLI's. Naming --data-dir, --config, --unit, --server or --ca-cert (or\n" +
 			"OLIVARES_DATA_DIR) asks for the local checks instead.\n\n" +
+			"--mode auto measures the system service as root. Another account measures its own\n" +
+			"installation; on a host whose only installation is the system service, and with no\n" +
+			"saved sign-in to an engine, it measures the system service instead, and where it\n" +
+			"cannot read that service's data directory it runs the checks it can and names\n" +
+			"`sudo olivares doctor` for the rest (exit 2).\n\n" +
 			"Exit 0 means healthy, 1 a measured defect, and 2 that a required check could not\n" +
 			"be measured. `health` remains the separate remote subject-health namespace.",
 		Example: "  olivares doctor --mode system --data-dir /var/lib/olivares\n" +
@@ -390,7 +395,7 @@ func newDoctorCmd() *cobra.Command {
 		},
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.mode, "mode", o.mode, "service scope: auto | user | system")
+	f.StringVar(&o.mode, "mode", o.mode, "service scope: auto | user | system (auto: system as root, else this account's installation or the host's only one)")
 	f.StringVar(&o.init, "init", o.init, "init adapter: auto | systemd | openrc | launchd")
 	f.StringVar(&o.dataDir, "data-dir", "", "service data directory (default $OLIVARES_DATA_DIR, else follows --mode)")
 	f.StringVar(&o.config, "config", "", "service env file (default follows --mode)")
@@ -415,14 +420,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	if o.timeout <= 0 {
 		return doctorReport{}, 0, doctorUsage("--timeout must be positive")
 	}
-	if o.mode == "auto" {
-		if deps.euid() == 0 {
-			o.mode = "system"
-		} else {
-			o.mode = "user"
-		}
-	}
-	if o.mode != "user" && o.mode != "system" {
+	if o.mode != "auto" && o.mode != "user" && o.mode != "system" {
 		return doctorReport{}, 0, doctorUsage("--mode must be auto, user or system")
 	}
 	if o.init == "auto" {
@@ -430,6 +428,13 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	}
 	if o.init != "systemd" && o.init != "openrc" && o.init != "launchd" && o.init != "unknown" {
 		return doctorReport{}, 0, doctorUsage("--init must be auto, systemd, openrc or launchd")
+	}
+	// Naming any local path, the origin or the data-directory variable asks for the local
+	// checks; only a host that named nothing can be judged as a client host (below).
+	named := o.dataDir != "" || o.config != "" || o.unit != "" || o.caCert != "" || o.serverExplicit ||
+		deps.getenv("OLIVARES_DATA_DIR") != ""
+	if o.mode == "auto" {
+		o.mode = doctorAutoMode(deps, o, named)
 	}
 	if o.init == "openrc" && o.mode == "user" {
 		return doctorReport{}, 0, doctorUsage("OpenRC has no user-service adapter; use --mode system")
@@ -441,10 +446,6 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		return doctorReport{}, 0, doctorUsage("systemd/OpenRC require linux")
 	}
 
-	// Naming any local path, the origin or the data-directory variable asks for the local
-	// checks; only a host that named nothing can be judged as a client host (below).
-	named := o.dataDir != "" || o.config != "" || o.unit != "" || o.caCert != "" || o.serverExplicit ||
-		deps.getenv("OLIVARES_DATA_DIR") != ""
 	if err := resolveDoctorPaths(&o, deps); err != nil {
 		return doctorReport{}, 0, err
 	}
@@ -471,6 +472,23 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 
 	add(doctorBuildCheck(licKey, otaKey))
 	add(doctorFileCheck(deps, "binary", o.binary, true, []fs.FileMode{0o755, 0o750, 0o700}))
+	unitModes := []fs.FileMode{0o644}
+	if o.init == "openrc" {
+		unitModes = []fs.FileMode{0o755}
+	}
+	if o.mode == "system" && deps.euid() != 0 && doctorSystemInstallUnreadable(deps, o) {
+		// The rest reads files only root and the service account can read: measured by
+		// another account they would all fail, and a healthy server would read as an
+		// unhealthy one. Say what this account measured and who measures the rest; the
+		// root run comes first, so it is the next command whatever else is unmeasured.
+		add(doctorCheck{Name: "root-checks", Status: "unknown", Required: true,
+			Detail: "this host runs Olivares AI as a system service, and its data directory " + o.dataDir +
+				" is readable only by root and the service account; the other checks read it",
+			Remediation: "run the other checks as root: " + doctorAsRootCommand(*raw, o, deps)})
+		add(doctorServiceUnitCheck(deps, o, unitModes))
+		add(doctorInitCheck(ctx, deps, o))
+		return report, doctorVerdict(&report), nil
+	}
 	dataModes := []fs.FileMode{0o700}
 	configModes := []fs.FileMode{0o400, 0o600}
 	if o.mode == "system" {
@@ -479,16 +497,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	}
 	add(doctorDirCheck(deps, o.dataDir, dataModes))
 	add(doctorConfigCheck(deps, o.config, configModes))
-	unitModes := []fs.FileMode{0o644}
-	if o.init == "openrc" {
-		unitModes = []fs.FileMode{0o755}
-	}
-	if o.init == "unknown" {
-		add(doctorCheck{Name: "service-unit", Status: "unknown", Required: true,
-			Detail: "no supported init adapter was detected", Remediation: "pass --init after confirming systemd, OpenRC or launchd"})
-	} else {
-		add(doctorUnitCheck(deps, o, unitModes))
-	}
+	add(doctorServiceUnitCheck(deps, o, unitModes))
 	add(doctorServiceOverridesCheck(deps, o))
 	add(doctorSyscallErrnoCheck(ctx, deps, o))
 	add(doctorManifestCheck(deps, report.Paths.Manifest, o))
@@ -557,6 +566,100 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	// runs BEFORE the verdict so a correct local install can reach healthy.
 	report.Checks = relaxLocalInstallChecks(shape, report.Checks)
 	return report, doctorVerdict(&report), nil
+}
+
+// doctorAutoMode is the scope --mode auto measures. Root measures the system service.
+// Another account measures its own installation, except where it has none, no saved
+// sign-in to an engine and named no path, and the host runs the system service: there
+// the system service is the installation `olivares doctor` means (Community 1.0.0: on a
+// healthy Debian package install it measured a per-user directory nobody had made and
+// said «OVERALL unhealthy», exit 1).
+// doctorServiceUnitCheck checks the service unit of the detected init adapter; with none
+// detected there is no unit to look for.
+func doctorServiceUnitCheck(deps doctorDeps, o doctorOptions, modes []fs.FileMode) doctorCheck {
+	if o.init == "unknown" {
+		return doctorCheck{Name: "service-unit", Status: "unknown", Required: true,
+			Detail: "no supported init adapter was detected", Remediation: "pass --init after confirming systemd, OpenRC or launchd"}
+	}
+	return doctorUnitCheck(deps, o, modes)
+}
+
+// doctorAsRootCommand is `sudo olivares doctor` for the installation this run measured:
+// a data directory, env file or unit the person named goes with it, since root's run
+// would otherwise find the default ones (sudo drops OLIVARES_DATA_DIR too).
+func doctorAsRootCommand(named, o doctorOptions, deps doctorDeps) string {
+	command := "sudo olivares doctor"
+	for _, flag := range []struct {
+		name, value string
+		given       bool
+	}{
+		{"--data-dir", o.dataDir, named.dataDir != "" || deps.getenv("OLIVARES_DATA_DIR") != ""},
+		{"--config", o.config, named.config != ""},
+		{"--unit", o.unit, named.unit != ""},
+	} {
+		if flag.given {
+			command += " " + flag.name + " " + doctorShellWord(flag.value)
+		}
+	}
+	return command
+}
+
+// doctorShellWord is s as one word a POSIX shell reads back unchanged.
+func doctorShellWord(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9') && !strings.ContainsRune("/._-+,=@%", r)
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func doctorAutoMode(deps doctorDeps, o doctorOptions, named bool) string {
+	if deps.euid() == 0 {
+		return "system"
+	}
+	if named {
+		return "user"
+	}
+	own := o
+	own.mode = "user"
+	if err := resolveDoctorPaths(&own, deps); err != nil {
+		return "user" // the user-mode run reports it
+	}
+	if _, err := deps.stat(own.dataDir); !errors.Is(err, fs.ErrNotExist) {
+		return "user"
+	}
+	if _, ok := doctorClientContext(deps, own); ok {
+		return "user"
+	}
+	sys := o
+	sys.mode = "system"
+	if err := resolveDoctorPaths(&sys, deps); err != nil {
+		return "user"
+	}
+	for _, path := range []string{sys.dataDir, sys.config, sys.unit} {
+		if path == "" {
+			continue
+		}
+		if _, err := deps.stat(path); !errors.Is(err, fs.ErrNotExist) {
+			return "system"
+		}
+	}
+	return "user"
+}
+
+// doctorSystemInstallUnreadable reports whether this account is kept out of the system
+// installation's data directory or its certificate: the files every other check reads.
+func doctorSystemInstallUnreadable(deps doctorDeps, o doctorOptions) bool {
+	if _, err := deps.stat(filepath.Join(o.dataDir, "install-manifest.json")); errors.Is(err, fs.ErrPermission) {
+		return true
+	}
+	ca := o.caCert
+	if ca == "" {
+		ca = filepath.Join(o.dataDir, "tls.crt")
+	}
+	_, err := deps.readFile(ca)
+	return errors.Is(err, fs.ErrPermission)
 }
 
 // doctorVerdict sets the report's overall word from its checks and returns the exit code:
@@ -2220,11 +2323,13 @@ func doctorNextCommand(report doctorReport) string {
 	return firstHourNextCommands["doctor"]
 }
 
-// doctorTrailingCommand is the "olivares …" command a text ends with after its last ": ",
-// or "" when it does not end with one.
+// doctorTrailingCommand is the "olivares …" (or "sudo olivares …") command a text ends with
+// after its last ": ", or "" when it does not end with one.
 func doctorTrailingCommand(text string) string {
-	if i := strings.LastIndex(text, ": "); i >= 0 && strings.HasPrefix(text[i+2:], "olivares ") {
-		return text[i+2:]
+	if i := strings.LastIndex(text, ": "); i >= 0 {
+		if command := text[i+2:]; strings.HasPrefix(command, "olivares ") || strings.HasPrefix(command, "sudo olivares ") {
+			return command
+		}
 	}
 	return ""
 }

@@ -577,6 +577,9 @@ func (m *Module) folderChildSpec(ws *resolvedWorkspace, readOnly bool) LaunchSpe
 	if policy != nil && preset != PresetReadOnly && ws.shared() {
 		mounts, mountsNote = m.gitMounts(ws, ws.rootReal)
 	}
+	if policy != nil {
+		mounts.Isolate = append(mounts.Isolate, m.personalFilesIsolation(ws.rootReal)...)
+	}
 	return LaunchSpec{
 		Dir:       ws.rootReal,
 		WaitDelay: m.rt.waitDelay, KillTreeOnExit: true,

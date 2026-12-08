@@ -229,6 +229,7 @@
     "keyNotSet": "Il profilo è stato creato, ma la sua chiave non è stata impostata: {{error}} Apri il profilo per scegliere una chiave.",
     "close": "Chiudi",
     "keyNeedsAccess": "Per scegliere una chiave serve il permesso di modificare i profili.",
+    "keyOnly": "{{name}} funziona con una chiave API, non con un accesso.",
     "whose": "Di chi",
     "mine": "Mio",
     "shared": "Condiviso",

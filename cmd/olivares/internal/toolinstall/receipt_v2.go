@@ -42,7 +42,7 @@ type ReceiptV2 struct {
 }
 
 func readReceiptSchema(root *os.Root, rel string) (string, error) {
-	b, err := readSmallFile(root, rel, maxReceiptBytes)
+	b, err := readSmallFile(root, rel, MaxReceiptBytes)
 	if err != nil {
 		return "", err
 	}
@@ -63,8 +63,8 @@ func readReceiptV2(root *os.Root, rel, wantReleaseDir string) (*ReceiptV2, error
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("receipt must be a regular file, not a link")
 	}
-	if fi.Size() > maxReceiptBytes {
-		return nil, fmt.Errorf("receipt is larger than %d bytes", maxReceiptBytes)
+	if fi.Size() > MaxReceiptBytes {
+		return nil, fmt.Errorf("receipt is larger than %d bytes", MaxReceiptBytes)
 	}
 	if err := ownedByCaller(fi); err != nil {
 		return nil, fmt.Errorf("receipt %v", err)
@@ -81,7 +81,7 @@ func readReceiptV2(root *os.Root, rel, wantReleaseDir string) (*ReceiptV2, error
 	if !os.SameFile(fi, opened) {
 		return nil, fmt.Errorf("receipt changed while it was being opened")
 	}
-	dec := json.NewDecoder(io.LimitReader(f, maxReceiptBytes+1))
+	dec := json.NewDecoder(io.LimitReader(f, MaxReceiptBytes+1))
 	dec.DisallowUnknownFields()
 	var rec ReceiptV2
 	if err := dec.Decode(&rec); err != nil {

@@ -2,7 +2,12 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""Scan built files, package payloads and saved image layers; never print matches."""
+"""Scan built files, package payloads and saved image layers; never print matches.
+
+It does not see a token split in pieces (across two literals that do not sit end to end, two runs of printable
+bytes, or joined at run time), a secret base64-encoded with line breaks inside it (gitleaks decodes one unbroken
+run at a time), or, in a compiled program, the token of a rule that has keywords when no keyword is in the same
+chunk of printable text that gitleaks reads (it runs such a rule only on text that holds one)."""
 import argparse
 import gzip
 import hashlib
@@ -33,6 +38,8 @@ MACHO_MAGICS = (
     b'\xca\xfe\xba\xbe',
     b'\xbe\xba\xfe\xca',
 )
+# A fat64 (universal) Mach-O: its magic, then the byte order of its header fields.
+MACHO_FAT64 = {b'\xca\xfe\xba\xbf': 'big', b'\xbf\xba\xfe\xca': 'little'}
 # .goreleaser.yaml checksum.extra_files globs these in the working directory, not in dist/.
 RELEASE_EVIDENCE = ('release-commit.txt', 'release-build-context.json')
 EXEMPTION_CLASSES = (
@@ -101,22 +108,39 @@ def unexempted_findings(findings, locations):
     return blocked
 
 
+def is_fat64_macho(header, size):
+    """A fat64 Mach-O whose slice table holds: 1 to 64 slices, each non-empty, past the table and inside the file.
+    Anything else (truncated, a forged magic, slices out of bounds) is not a compiled program to this gate, so it gets
+    the stricter text ruleset."""
+    order = MACHO_FAT64.get(header[:4])
+    if order is None or len(header) < 8:
+        return False
+    count = int.from_bytes(header[4:8], order)
+    table = 8 + 32 * count
+    if not 1 <= count <= 64 or len(header) < table:
+        return False
+    for at in range(8, table, 32):
+        offset = int.from_bytes(header[at + 8:at + 16], order)
+        length = int.from_bytes(header[at + 16:at + 24], order)
+        if length == 0 or offset < table or offset + length > size:
+            return False
+    return True
+
+
 def is_compiled_binary(path):
     """Classify native executables and libraries (ELF, Mach-O, Windows PE) by magic bytes."""
     size = path.stat().st_size
     with path.open('rb') as source:
         header = source.read(4096)
-        if header.startswith(b'\x7fELF') or header[:4] in MACHO_MAGICS:
+        if header.startswith(b'\x7fELF') or header[:4] in MACHO_MAGICS or is_fat64_macho(header, size):
             return True
         if header.startswith(b'MZ'):
             if len(header) >= 0x40:
                 pe_offset = int.from_bytes(header[0x3c:0x40], 'little')
-                if 0 <= pe_offset <= size - 4:
+                if 64 <= pe_offset <= size - 4:
                     source.seek(pe_offset)
                     if source.read(4) == b'PE\x00\x00':
                         return True
-            if b'\x00' in header[:64]:
-                return True
     return False
 
 

@@ -86,11 +86,15 @@ export function launchRank(driver: string): number {
         (ACP_REGISTRY_SESSION_TOOLS.has(driver) ? 1 : 0))
   )
 }
+/** The tools the console offers nothing new of: Google's official tool is Antigravity, so
+ * Gemini CLI is not offered to install, to sign in to or to start a session on. An install
+ * of it a server already has stays listed with its own box, and so does an account of it. */
+export const NOT_OFFERED_TOOLS: ReadonlySet<string> = new Set(['gemini-cli'])
 /** Session tools ordered by the unified 1.0 launch order (`LAUNCH_TOOL_ORDER` first, then
- * remaining primary and ACP Registry tools), excluding retired `gemini-cli` from New session. */
+ * remaining primary and ACP Registry tools), excluding the tools not offered (NOT_OFFERED_TOOLS). */
 export function orderedSessionTools(): SessionTool[] {
   return sessionTools()
-    .filter((k) => k !== 'gemini-cli')
+    .filter((k) => !NOT_OFFERED_TOOLS.has(k))
     .slice()
     .sort((a, b) => launchRank(a) - launchRank(b))
 }

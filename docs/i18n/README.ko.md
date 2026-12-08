@@ -40,7 +40,7 @@ Olivares AI는 Linux 서버에서 실행되고, 사람들은 어떤 시스템에
 
 **Debian 12, Debian 13, Ubuntu 24.04 LTS 및 Ubuntu 26.04 LTS.** `.deb` 패키지는 보안이 강화된 `olivares` 서비스를 추가하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다. Ubuntu 24.04 이상에서는 세션에 필요한 AppArmor 프로파일도 불러옵니다.
 
-`INSTALL.md`의 패키지 단계는 설치 전에 서명된 체크섬을 `cosign`으로, 패키지를 `sha256sum`으로 검증하고, 방화벽을 여는 방법도 보여 줍니다. 릴리스의 모든 파일: <!-- release -->[릴리스 페이지](https://github.com/olivaresai/olivares/releases/tag/1.0.0)<!-- /release -->.
+`INSTALL.md`의 패키지 단계는 설치 전에 서명된 체크섬을 `cosign`으로, 패키지를 `sha256sum`으로 검증하고, 방화벽을 여는 방법도 보여 줍니다. 릴리스의 모든 파일: [릴리스 페이지](https://github.com/olivaresai/olivares/releases/latest).
 
 **Docker.** AlmaLinux 10 기반의 멀티 아키텍처 이미지로, 비루트 사용자로 실행됩니다. [Docker 단계](../../INSTALL.md#docker)는 `cosign`으로 이미지 서명을 검증하고, 세션 프로파일을 불러오고, 검증된 다이제스트로 실행합니다. Windows에서는 `OlivaresAI-Setup-<version>-x64.exe` 설치 프로그램, `install.ps1`(WSL 2), Docker Desktop을 쓸 수 있습니다: [Windows에 설치](https://docs.olivares.ai/how-to/install-on-windows/).
 

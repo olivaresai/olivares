@@ -49,6 +49,7 @@ import {
   usePrivilegedMutation,
 } from '@/lib/hooks/use-privileged-mutation'
 import { useServerInfo } from '@/lib/hooks/use-server-info'
+import { toolSignsIn } from '@/lib/api/sessions/engine-tools'
 import { ADD_KEY, KeySelect } from './key-select'
 import { ownProfileApi } from './own-account'
 import { PHONE_SHEET } from './phone-sheet'
@@ -93,7 +94,10 @@ export function AddProfileDialog({
   const suggested = nextFreeName(profileStem(driver), taken)
   const [name, setName] = useState(suggested)
   const [typed, setTyped] = useState(false)
-  const [method, setMethod] = useState<Method>('account')
+  // A tool with no sign-in of its own (Qwen Code, Mistral Vibe, GLM Agent) runs on a key: an
+  // account of it would start a sign-in the engine refuses (400).
+  const keyOnly = toolSignsIn(driver) === false
+  const [method, setMethod] = useState<Method>(keyOnly ? 'key' : 'account')
   const [ownerId, setOwnerId] = useState('')
   const [keyRef, setKeyRef] = useState('')
   const [addingKey, setAddingKey] = useState(false)
@@ -349,7 +353,14 @@ export function AddProfileDialog({
                 value={method}
                 onValueChange={setMethod}
                 options={[
-                  { value: 'account', label: t('add.account') },
+                  keyOnly
+                    ? {
+                        value: 'account',
+                        label: t('add.account'),
+                        disabled: true,
+                        reason: t('add.keyOnly', { name: toolName }),
+                      }
+                    : { value: 'account', label: t('add.account') },
                   canBind
                     ? { value: 'key', label: t('add.key') }
                     : {

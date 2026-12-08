@@ -55,6 +55,17 @@ func rosterReadBoot(cmd *cobra.Command, dataDir, engineName, dsn string) (*authR
 	return e, nil
 }
 
+// errNoOfflineStore matches the refusals of offlineStoreConfig that mean nothing is
+// installed where it looked: no data directory, or no SQLite store in it. Every other
+// refusal (an edition, a permission, a custody file, a flag) is not one of them.
+var errNoOfflineStore = errors.New("no store at the data directory")
+
+// noOfflineStore marks err as errNoOfflineStore and keeps its message and exit code.
+type noOfflineStore struct{ error }
+
+func (e noOfflineStore) Unwrap() error        { return e.error }
+func (e noOfflineStore) Is(target error) bool { return target == errNoOfflineStore }
+
 // offlineStoreConfig resolves only existing store credentials and paths.
 func offlineStoreConfig(cmd *cobra.Command, dataDir, engineName, dsn, ownerDSN string) (store.Config, string, error) {
 	if engineName == "sqlite" {
@@ -83,11 +94,11 @@ func offlineStoreConfig(cmd *cobra.Command, dataDir, engineName, dsn, ownerDSN s
 	}
 	if engineName == "sqlite" && dsn == "" {
 		if err := requireDataDir(dir); err != nil {
-			return store.Config{}, "", err
+			return store.Config{}, "", noOfflineStore{err}
 		}
 		dsn = filepath.Join(dir, "olivares.db")
 		if !fileExistsAt(dsn) {
-			return store.Config{}, "", exitcode.New(exitcode.NotFound, fmt.Errorf("no store at %s; point --data-dir at an existing installation", dsn))
+			return store.Config{}, "", noOfflineStore{exitcode.New(exitcode.NotFound, fmt.Errorf("no store at %s; point --data-dir at an existing installation", dsn))}
 		}
 	}
 	if engineName != "postgres" && ownerDSN != "" {

@@ -1267,6 +1267,8 @@
     "exportMarkdown": "Esporta come Markdown"
   },
   "approval": {
+    "details": "Dettagli",
+    "declinePlaceholder": "Scrivi qui per rifiutare e dire all’agente cosa fare invece",
     "declineSend": "Rifiuta e invia",
     "feedbackUnsupported": "Questo strumento non può ricevere il tuo feedback. La risposta verrà salvata con il rifiuto.",
     "title": "Serve un’approvazione",

@@ -194,7 +194,7 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 	pinOfficialSessionDriver(&opts, getenv, log, obs, envSessionGrokBin, "grok", sessions.NewGrokDriver,
 		"transport", "agent --no-leader stdio (owned child, ACP over stdio; never a leader, server or relay)")
 	pinOfficialSessionDriver(&opts, getenv, log, obs, envSessionOpenCodeBin, "opencode", sessions.NewOpenCodeDriver,
-		"transport", "acp --hostname 127.0.0.1 --print-logs --log-level ERROR (owned child, ACP over stdio; never serve, web, attach or an external listener)")
+		"transport", "acp --hostname 127.0.0.1 --print-logs --log-level ERROR, on OpenCode 2 acp (owned child, ACP over stdio; never serve, web, attach or an external listener)")
 	pinOfficialSessionDriver(&opts, getenv, log, obs, envSessionGeminiBin, "gemini-cli", sessions.NewGeminiDriver,
 		"transport", "--acp (owned child, ACP over stdio; never a relaunched copy)")
 	pinOfficialSessionDriver(&opts, getenv, log, obs, envSessionCursorBin, "cursor", sessions.NewCursorDriver,

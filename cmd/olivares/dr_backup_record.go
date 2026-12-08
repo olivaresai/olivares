@@ -11,6 +11,8 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
+	"os/user"
 	"path/filepath"
 	"strings"
 
@@ -189,7 +191,12 @@ func drBackupEngineReachable(cmd *cobra.Command, flags *authClientFlags, dataDir
 		return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
 	}
 	if resolved.Token == "" {
-		return fmt.Errorf("%s: the engine serving %s records it, and no credential reaches it: run `olivares login --server %s` (or pass --token-file) and run the backup again", drBackupRecordRefused, dataDir, origin)
+		// A bare `olivares login` reaches origin when the CLI fell back to the engine this
+		// host records, or when the saved sign-in names origin (logout keeps its server and
+		// trust) and no --server was passed.
+		bare := sameCLIServer(flags.localOrigin, origin) ||
+			(!cmd.Flags().Changed("server") && sameCLIServer(resolved.Server, origin))
+		return fmt.Errorf("%s: the engine serving %s records it, and no credential reaches it: run `%s` (or pass --token-file) and run the backup again", drBackupRecordRefused, dataDir, signInCommand(origin, bare))
 	}
 	want, werr := normalizeCLIServer(origin)
 	got, gerr := normalizeCLIServer(resolved.Server)
@@ -197,6 +204,53 @@ func drBackupEngineReachable(cmd *cobra.Command, flags *authClientFlags, dataDir
 		return fmt.Errorf("%s: the engine serving %s answers at %s, and the CLI's sign-in reaches %s: run the backup with --server %s", drBackupRecordRefused, dataDir, origin, resolved.Server, origin)
 	}
 	return nil
+}
+
+// processEUID is the effective uid signInCommand reads; a test sets it.
+var processEUID = os.Geteuid
+
+// signInCommand is the command that signs this account in to origin, as the person who
+// ran this one types it. When a bare `olivares login` reaches origin (bare: the engine this
+// host records for the account, or a saved sign-in to it), that is the command: it finds
+// the engine and trusts the certificate the engine generated, or the trust saved with the
+// sign-in, where `--server <origin>` alone refuses that certificate as untrusted (exit 6,
+// measured on Community 1.0.0). A sign-in belongs to
+// the account that runs the CLI, so under sudo it is the account sudo ran this command
+// as: `sudo olivares dr backup` needs `sudo olivares login`, and the bare `olivares login`
+// signs in the person's own account, which the backup run as root never reads.
+func signInCommand(origin string, bare bool) string {
+	login := "olivares login --server " + origin
+	if bare {
+		login = "olivares login"
+	}
+	account := ""
+	if u, err := user.Current(); err == nil {
+		account = u.Username
+	}
+	return sudoReach(processEUID(), os.Getenv("SUDO_USER"), account) + login
+}
+
+// sameCLIServer reports whether a and b name the same engine once normalized.
+func sameCLIServer(a, b string) bool {
+	na, aerr := normalizeCLIServer(a)
+	nb, berr := normalizeCLIServer(b)
+	return aerr == nil && berr == nil && a != "" && na == nb
+}
+
+// sudoReach is what reaches the account a command runs as from the person who ran it
+// under sudo: "sudo " for root, "sudo -u <account> " for another account, and nothing
+// outside sudo or when sudo kept the person's own account.
+func sudoReach(euid int, sudoUser, account string) string {
+	switch {
+	case sudoUser == "":
+		return ""
+	case euid == 0:
+		return "sudo "
+	case account != "" && account != sudoUser:
+		return "sudo -u " + account + " "
+	default:
+		return ""
+	}
 }
 
 // recordDRBackupThroughEngine records the entry through the engine serving dataDir.

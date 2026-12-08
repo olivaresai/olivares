@@ -44,24 +44,48 @@ CANDIDATE_ASSET_NAME = re.compile(
 POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_noarch\.rpm$")
 CANDIDATE_POLICY_ASSET_NAME = re.compile(r"^olivares-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?)_linux_noarch\.rpm$")
 POLICY_PACKAGE = "olivares-selinux"
+APPLIANCE_BASE_PACKAGE = "olivares-appliance-base"
+APPLIANCE_POLICY_PACKAGE = "olivares-appliance-selinux"
+APPLIANCE_BASE_ASSET_NAME = re.compile(
+    r"^olivares-appliance-base_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_amd64\.rpm$"
+)
+APPLIANCE_POLICY_ASSET_NAME = re.compile(
+    r"^olivares-appliance-selinux_(?P<version>(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))_linux_noarch\.rpm$"
+)
+FORBIDDEN_SHARED_RPM_NAMES = frozenset({"olivares-logos"})
+FORBIDDEN_DISTRO_PACKAGES = frozenset({"almalinux-logos", "system-logos", "redhat-logos"})
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
-# The native assets a repository is rendered from, as (asset arch, format); ("noarch", "rpm") is the policy
-# package. "release" is every published release. "candidate" is a Community release candidate's amd64 deb and
-# rpm and the policy package, for a private staging repository signed with a test key; the renderer and the
-# verifier refuse it with any other key, and it is never published.
+# The native assets a repository is rendered from, as (package_name, asset_arch, format).
+# "release" is every published release: it ALWAYS includes the two x86_64 Server appliance RPMs
+# (olivares-appliance-base and olivares-appliance-selinux) beside the Community set so no
+# published x86_64 revision ever serves olivares-selinux alone (which would break dnf upgrade
+# on installed Server hosts). "candidate" is a Community release candidate's amd64 deb and rpm
+# and the policy package, for a private staging repository signed with a test key only.
+# "community-build" is used only to validate Community release.yml's own native outputs before
+# the Server RPMs join them for repository publication; it is never publishable.
 INVENTORIES = {
     "release": (
-        *((arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
-        ("noarch", "rpm"),
+        *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        (POLICY_PACKAGE, "noarch", "rpm"),
+        (APPLIANCE_BASE_PACKAGE, "amd64", "rpm"),
+        (APPLIANCE_POLICY_PACKAGE, "noarch", "rpm"),
     ),
-    "candidate": (("amd64", "deb"), ("amd64", "rpm"), ("noarch", "rpm")),
+    "candidate": (
+        ("olivares", "amd64", "deb"),
+        ("olivares", "amd64", "rpm"),
+        (POLICY_PACKAGE, "noarch", "rpm"),
+    ),
 }
+COMMUNITY_BUILD_INVENTORY = (
+    *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+    (POLICY_PACKAGE, "noarch", "rpm"),
+)
 
 
-def inventory_asset_name(version: str, asset_arch: str, fmt: str) -> str:
-    if asset_arch == "noarch":
+def inventory_asset_name(version: str, asset_arch: str, fmt: str, package_name: str = "olivares") -> str:
+    if package_name == "olivares" and asset_arch == "noarch":
         return f"{POLICY_PACKAGE}_{version}_linux_noarch.{fmt}"
-    return f"olivares_{version}_linux_{asset_arch}.{fmt}"
+    return f"{package_name}_{version}_linux_{asset_arch}.{fmt}"
 
 
 @dataclass(frozen=True)
@@ -91,6 +115,8 @@ class Package:
     rpm_header_end: int = 0
     depends: tuple[str, ...] = field(default_factory=tuple)
     provides: tuple[str, ...] = field(default_factory=tuple)
+    conflicts: tuple[str, ...] = field(default_factory=tuple)
+    obsoletes: tuple[str, ...] = field(default_factory=tuple)
 
 
 def regular_file(path: Path, label: str) -> None:
@@ -380,11 +406,14 @@ def parse_rpm(path: Path, common: dict[str, object]) -> Package:
             raise ContractError(f"RPM {label} tag has the wrong type")
         return value
 
-    raw_provides = tags.get(1047, [])
-    if isinstance(raw_provides, str):
-        raw_provides = [raw_provides]
-    if not isinstance(raw_provides, list) or any(not isinstance(item, str) for item in raw_provides):
-        raise ContractError("RPM provides tag has the wrong type")
+    def string_list(tag: int, label: str) -> tuple[str, ...]:
+        raw = tags.get(tag, [])
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
+            raise ContractError(f"RPM {label} tag has the wrong type")
+        return tuple(raw)
+
     return Package(
         **common,
         name=text(1000, "name", True),
@@ -402,7 +431,10 @@ def parse_rpm(path: Path, common: dict[str, object]) -> Package:
         group=text(1016, "group"),
         rpm_header_start=header_start,
         rpm_header_end=header_end,
-        provides=tuple(raw_provides),
+        depends=string_list(1049, "requires"),
+        provides=string_list(1047, "provides"),
+        conflicts=string_list(1054, "conflicts"),
+        obsoletes=string_list(1090, "obsoletes"),
     )
 
 
@@ -415,29 +447,142 @@ def _base_version(package: Package) -> str:
     return value
 
 
+def validate_shared_rpm_packages(packages: list[Package], *, require_server_pair: bool = False) -> None:
+    """Enforce shared-repository RPM safety and policy/appliance pairing invariants."""
+    rpms = [package for package in packages if package.format == "rpm"]
+    for package in rpms:
+        if package.name in FORBIDDEN_SHARED_RPM_NAMES:
+            raise ContractError(f"forbidden package for shared repository: {package.name} ({package.source_name})")
+        for relation, entries in (
+            ("provides", package.provides),
+            ("conflicts", package.conflicts),
+            ("obsoletes", package.obsoletes),
+        ):
+            for entry in entries:
+                cap = entry.split()[0]
+                if cap in FORBIDDEN_DISTRO_PACKAGES:
+                    raise ContractError(
+                        f"RPM {package.source_name} {relation} forbidden distribution package {cap!r}"
+                    )
+
+    by_name_arch = {(package.name, package.arch): package for package in rpms}
+    policy = by_name_arch.get((POLICY_PACKAGE, "noarch"))
+    appliance_policy = by_name_arch.get((APPLIANCE_POLICY_PACKAGE, "noarch"))
+    appliance_base = by_name_arch.get((APPLIANCE_BASE_PACKAGE, "x86_64"))
+    product_x86_64 = by_name_arch.get(("olivares", "x86_64"))
+
+    if require_server_pair:
+        if policy is not None and appliance_policy is None:
+            raise ContractError(
+                f"refusing to publish {POLICY_PACKAGE} without matching {APPLIANCE_POLICY_PACKAGE}"
+            )
+        if appliance_policy is not None and policy is None:
+            raise ContractError(
+                f"refusing to publish {APPLIANCE_POLICY_PACKAGE} without {POLICY_PACKAGE}"
+            )
+        if appliance_policy is not None and appliance_base is None:
+            raise ContractError(
+                f"refusing to publish {APPLIANCE_POLICY_PACKAGE} without {APPLIANCE_BASE_PACKAGE}"
+            )
+    if policy is not None and appliance_policy is not None:
+        policy_evr = (policy.epoch, policy.version, policy.release)
+        appliance_evr = (appliance_policy.epoch, appliance_policy.version, appliance_policy.release)
+        if policy_evr != appliance_evr:
+            raise ContractError(
+                f"{APPLIANCE_POLICY_PACKAGE} EVR {appliance_evr} differs from {POLICY_PACKAGE} EVR {policy_evr}"
+            )
+    if appliance_base is not None:
+        if product_x86_64 is None:
+            raise ContractError(f"refusing to publish {APPLIANCE_BASE_PACKAGE} without x86_64 olivares provider")
+        if _base_version(appliance_base) != _base_version(product_x86_64):
+            raise ContractError(
+                f"{APPLIANCE_BASE_PACKAGE} version {appliance_base.version!r} differs from olivares {product_x86_64.version!r}"
+            )
+
+
 def load_release_packages(
-    checksums: Path, artifact_dir: Path, version: str, inventory: str = "release"
+    checksums: Path,
+    artifact_dir: Path,
+    version: str,
+    inventory: str = "release",
+    *,
+    server_checksums: Path | None = None,
+    server_artifact_dir: Path | None = None,
 ) -> list[Package]:
-    if inventory not in INVENTORIES:
+    if inventory == "community-build":
+        spec = COMMUNITY_BUILD_INVENTORY
+    elif inventory in INVENTORIES:
+        spec = INVENTORIES[inventory]
+    else:
         raise UnmeasurableError(f"unknown package inventory: {inventory}")
-    version_re = r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?" if inventory == "candidate" else r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    version_re = (
+        r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)(?:-rc\.[1-9][0-9]*)?"
+        if inventory == "candidate"
+        else r"(?:[1-9]|1[0-9]|2[0-4])\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+    )
     if not re.fullmatch(version_re, version):
         raise UnmeasurableError("version must be MAJOR.MINOR.PATCH")
     if not artifact_dir.is_dir():
         raise UnmeasurableError(f"artifact directory is missing: {artifact_dir}")
+    if (server_checksums is None) != (server_artifact_dir is None):
+        raise UnmeasurableError("server_checksums and server_artifact_dir must be supplied together")
+    if server_artifact_dir is not None and not server_artifact_dir.is_dir():
+        raise UnmeasurableError(f"server artifact directory is missing: {server_artifact_dir}")
+
     rows = read_checksum_rows(checksums)
-    selected: list[tuple[str, str, str]] = []
+    server_rows = read_checksum_rows(server_checksums) if server_checksums is not None else {}
+
     asset_re = CANDIDATE_ASSET_NAME if inventory == "candidate" else ASSET_NAME
     policy_re = CANDIDATE_POLICY_ASSET_NAME if inventory == "candidate" else POLICY_ASSET_NAME
-    for name in rows:
-        match = asset_re.fullmatch(name)
-        if match and match.group("version") == version:
-            selected.append((name, match.group("asset_arch"), match.group("format")))
-        policy = policy_re.fullmatch(name)
-        if policy and policy.group("version") == version:
-            selected.append((name, "noarch", "rpm"))
-    expected_names = {inventory_asset_name(version, arch, fmt) for arch, fmt in INVENTORIES[inventory]}
-    got_names = {name for name, _, _ in selected}
+
+    # (filename, expected_pkg_name, asset_arch, fmt, source_rows, source_dir)
+    selected: list[tuple[str, str, str, str, dict[str, str], Path]] = []
+    seen_names: set[str] = set()
+
+    def scan(table: dict[str, str], directory: Path, include_community: bool, include_server: bool) -> None:
+        for name in table:
+            if include_community:
+                match = asset_re.fullmatch(name)
+                if match and match.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate native asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append((name, "olivares", match.group("asset_arch"), match.group("format"), table, directory))
+                    continue
+                policy = policy_re.fullmatch(name)
+                if policy and policy.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate policy asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append((name, POLICY_PACKAGE, "noarch", "rpm", table, directory))
+                    continue
+            if include_server and inventory == "release":
+                base_match = APPLIANCE_BASE_ASSET_NAME.fullmatch(name)
+                if base_match and base_match.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate appliance asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append((name, APPLIANCE_BASE_PACKAGE, "amd64", "rpm", table, directory))
+                    continue
+                app_policy_match = APPLIANCE_POLICY_ASSET_NAME.fullmatch(name)
+                if app_policy_match and app_policy_match.group("version") == version:
+                    if name in seen_names:
+                        raise ContractError(f"duplicate appliance policy asset across checksum tables: {name}")
+                    seen_names.add(name)
+                    selected.append((name, APPLIANCE_POLICY_PACKAGE, "noarch", "rpm", table, directory))
+                    continue
+            # Explicitly reject olivares-logos if it ever appears in a checksum table for a shared repo.
+            if name.startswith("olivares-logos") and name.endswith(".rpm"):
+                raise ContractError(f"forbidden package for shared repository: {name}")
+
+    if server_checksums is not None and server_artifact_dir is not None:
+        scan(rows, artifact_dir, include_community=True, include_server=False)
+        scan(server_rows, server_artifact_dir, include_community=False, include_server=True)
+    else:
+        scan(rows, artifact_dir, include_community=True, include_server=(inventory == "release"))
+
+    expected_names = {inventory_asset_name(version, arch, fmt, pkg) for pkg, arch, fmt in spec}
+    got_names = {item[0] for item in selected}
     if got_names != expected_names:
         missing = sorted(expected_names - got_names)
         extra = sorted(got_names - expected_names)
@@ -447,14 +592,14 @@ def load_release_packages(
     parsers = {"deb": parse_deb, "rpm": parse_rpm, "apk": parse_apk}
     internal_arches = {
         "deb": {"amd64": "amd64", "arm64": "arm64"},
-        "rpm": {"amd64": "x86_64", "arm64": "aarch64"},
+        "rpm": {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"},
         "apk": {"amd64": "x86_64", "arm64": "aarch64"},
     }
-    for name, asset_arch, fmt in sorted(selected):
-        path = artifact_dir / name
+    for name, expected_pkg, asset_arch, fmt, table, directory in sorted(selected, key=lambda item: item[0]):
+        path = directory / name
         regular_file(path, f"release asset {name}")
         digest = digest_file(path)
-        if digest != rows[name]:
+        if digest != table[name]:
             raise ContractError(f"release asset digest differs from checksums.txt: {name}")
         common: dict[str, object] = {
             "source_name": name,
@@ -465,39 +610,55 @@ def load_release_packages(
             "size": path.stat().st_size,
         }
         package = parsers[fmt](path, common)
-        if asset_arch == "noarch":
-            if (package.name, package.arch) != (POLICY_PACKAGE, "noarch"):
+        expected_arch = internal_arches[package.format][package.asset_arch]
+        if expected_pkg in (POLICY_PACKAGE, APPLIANCE_POLICY_PACKAGE):
+            if (package.name, package.arch) != (expected_pkg, "noarch"):
                 raise ContractError(
-                    f"policy asset is {package.name} {package.arch}, not {POLICY_PACKAGE} noarch: {name}"
+                    f"policy asset is {package.name} {package.arch}, not {expected_pkg} noarch: {name}"
                 )
             packages.append(package)
             continue
-        if package.name != "olivares":
-            raise ContractError(f"native asset has unexpected internal package name: {name}")
+        if package.name != expected_pkg:
+            raise ContractError(
+                f"native asset has unexpected internal package name {package.name!r}, want {expected_pkg!r}: {name}"
+            )
         if _base_version(package) != version:
             raise ContractError(
                 f"native asset internal version {package.version!r} differs from release {version}: {name}"
             )
-        expected_arch = internal_arches[package.format][package.asset_arch]
         if package.arch != expected_arch:
             raise ContractError(
                 f"native asset architecture {package.arch!r} differs from filename {package.asset_arch}: {name}"
             )
         packages.append(package)
+
+    validate_shared_rpm_packages(packages, require_server_pair=(inventory == "release"))
     return packages
 
 
 def rpm_tree_arches(packages: list[Package]) -> list[str]:
-    """The rpm-md trees a repository serves: one per architecture of the olivares rpms."""
-    return sorted(package.arch for package in packages if package.format == "rpm" and package.arch != "noarch")
+    """The rpm-md trees a repository serves: one per architecture of the archful rpms."""
+    return sorted({package.arch for package in packages if package.format == "rpm" and package.arch != "noarch"})
 
 
 def rpm_tree_packages(packages: list[Package], arch: str) -> list[Package]:
-    """What the rpm-md tree of ARCH serves: that architecture's olivares rpm and every noarch rpm, by name."""
-    return sorted(
-        (package for package in packages if package.format == "rpm" and package.arch in (arch, "noarch")),
-        key=lambda package: package.name,
-    )
+    """What the rpm-md tree of ARCH serves, by name.
+
+    x86_64 serves olivares, olivares-appliance-base, olivares-selinux, and olivares-appliance-selinux
+    (all four when present in the release inventory). aarch64 serves olivares and olivares-selinux
+    only (no ARM64 Server exists yet, so olivares-appliance-selinux stays in x86_64 only).
+    """
+    result = []
+    for package in packages:
+        if package.format != "rpm":
+            continue
+        if package.arch == arch:
+            result.append(package)
+        elif package.arch == "noarch":
+            if package.name == APPLIANCE_POLICY_PACKAGE and arch != "x86_64":
+                continue
+            result.append(package)
+    return sorted(result, key=lambda package: package.name)
 
 
 def write_canonical_json(path: Path, value: object) -> None:

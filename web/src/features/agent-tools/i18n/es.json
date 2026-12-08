@@ -229,6 +229,7 @@
     "keyNotSet": "Se creó el perfil, pero no se asignó la clave: {{error}} Abre el perfil para elegir una clave.",
     "close": "Cerrar",
     "keyNeedsAccess": "Elegir una clave requiere permiso para cambiar perfiles.",
+    "keyOnly": "{{name}} funciona con una clave de API, no con un inicio de sesión.",
     "whose": "De quién",
     "mine": "Mío",
     "shared": "Compartido",

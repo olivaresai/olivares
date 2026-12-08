@@ -296,6 +296,29 @@ for repository in repo-stable repo-stable-s3; do
 done
 expect_rc s3-delivery-names-both 0 test "$(jq -r '[.packages[].name] | join(" ")' \
 	"$scratch/repo-stable-s3/stable/rpm/aarch64/delivery.json")" = "olivares olivares-selinux"
+expect_rc s3-delivery-names-x86-64-server-set 0 test "$(jq -r '[.packages[].name] | join(" ")' \
+	"$scratch/repo-stable-s3/stable/rpm/x86_64/delivery.json")" = "olivares olivares-appliance-base olivares-appliance-selinux olivares-selinux"
+# SRV-D8 controls: refusing solo olivares-selinux, policy EVR drift, and olivares-logos in a shared release repo.
+expect_rc fixture-without-appliance-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-no-app-policy" --variant stable --without-appliance-policy
+expect_rc control-release-without-appliance-policy 1 render \
+	"$short_tmp/key-one" "$scratch/assets-no-app-policy" stable "$scratch/repo-no-app-policy"
+expect_rc fixture-policy-evr-drift 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-evr-drift" --variant stable --policy-release 53.el10 --appliance-policy-release 52.el10
+expect_rc control-policy-evr-drift 1 render \
+	"$short_tmp/key-one" "$scratch/assets-evr-drift" stable "$scratch/repo-evr-drift"
+grep -qF "EVR" "$scratch/control-policy-evr-drift.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — policy EVR drift was refused for another reason' >&2
+	exit 1
+}
+expect_rc fixture-with-logos 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-with-logos" --variant stable --with-logos
+expect_rc control-release-with-logos 1 render \
+	"$short_tmp/key-one" "$scratch/assets-with-logos" stable "$scratch/repo-with-logos"
+grep -qF "olivares-logos" "$scratch/control-release-with-logos.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — olivares-logos in shared repo was refused for another reason' >&2
+	exit 1
+}
 # Mutant 10: a release without its policy rpm is not a release inventory.
 expect_rc fixture-without-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-no-policy" --variant stable --without-policy
