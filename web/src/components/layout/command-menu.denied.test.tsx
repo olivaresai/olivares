@@ -27,6 +27,7 @@ vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 import { CommandMenu } from './command-menu'
 import { useCommandStore } from '@/stores/command'
 import { useTenantStore } from '@/stores/tenant'
+import { useWorkspaceSearchStore } from '@/stores/workspace-search'
 
 const READS = [
   'eventing:subscription:read',
@@ -82,6 +83,7 @@ afterEach(() => {
   authState.can = () => true
   useTenantStore.setState({ activeTenant: 'tnt-1' })
   useCommandStore.setState({ pendingAction: null, opener: null, open: false })
+  useWorkspaceSearchStore.setState({ open: false, mode: 'name', opener: null })
 })
 
 describe('a denied palette action', () => {
@@ -100,5 +102,28 @@ describe('a denied palette action', () => {
     await user.click(option)
     expect(useCommandStore.getState().pendingAction).toBeNull()
     expect(navigateMock).not.toHaveBeenCalled()
+  })
+
+  it('disables content search without folder content read while keeping Go to file enabled', async () => {
+    const user = userEvent.setup()
+    authState.can = (permission: string) =>
+      permission !== 'sessions:workspace-content:read'
+    useCommandStore.getState().setOpen(true)
+    renderIntel(<CommandMenu />, { queryClient: client() })
+    const combobox = screen.getByRole('combobox')
+
+    await user.type(combobox, 'Search in files')
+    const searchOption = screen.getByRole('option', {
+      name: /Search in files/,
+    })
+    expect(searchOption).toHaveAttribute('aria-disabled', 'true')
+    expect(searchOption).toHaveTextContent(/administrator/i)
+    await user.click(searchOption)
+    expect(useWorkspaceSearchStore.getState().open).toBe(false)
+
+    await user.clear(combobox)
+    await user.type(combobox, 'Go to file')
+    const goToOption = screen.getByRole('option', { name: /Go to file/ })
+    expect(goToOption).not.toHaveAttribute('aria-disabled', 'true')
   })
 })

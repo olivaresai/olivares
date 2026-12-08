@@ -20,7 +20,7 @@ Installieren Sie auf einem Linux-Server aus dem signierten Paket-Repository
 (`https://packages.olivares.ai`, OpenPGP-Fingerabdruck
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
 
-**AlmaLinux, RHEL, Rocky Linux und Fedora (dnf):**
+**AlmaLinux 10 (dnf):**
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -30,7 +30,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian und Ubuntu (apt):**
+**Debian 12 und 13, Ubuntu 24.04 und 26.04 (apt):**
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -57,8 +57,7 @@ export PATH="$HOME/.local/bin:$PATH"
 
 Das Installationsskript legt `olivares` in `~/.local/bin` ab, oder in `/usr/local/bin`,
 wenn es dort schreiben kann. Wo `~/.local/bin` nicht in Ihrem `PATH` liegt (wie unter
-Debian), führen Sie die `export`-Zeile auch im zweiten Terminal aus. Unter Ubuntu 24.04 und
-neuer installiert das Skript nichts und nennt den Grund: verwenden Sie die apt-Befehle oben.
+Debian, Arch und Alpine), führen Sie die `export`-Zeile auch im zweiten Terminal aus. Auf Hosts, deren Kernel unprivilegierte Benutzer-Namespaces über AppArmor einschränkt (Standard auf Ubuntu-24.04- und Ubuntu-26.04-Hosts), installiert das Programm nichts und nennt den Grund: Installieren Sie dort aus dem [APT-Repository](/de/how-to/install-from-packages/).
 
 Starten Sie den Server nach dem Installationsskript und lassen Sie ihn laufen. Führen Sie die Befehle der nächsten
 Schritte in einem zweiten Terminal aus:

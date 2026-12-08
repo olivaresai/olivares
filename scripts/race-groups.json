@@ -63,6 +63,9 @@
           "name": "b",
           "minutes_est": 30.6
         }
+      ],
+      "runtime_inputs": [
+        "deploy/reverse-proxy"
       ]
     },
     {
@@ -149,6 +152,12 @@
         "github.com/olivaresai/olivares/modules/deploy/...",
         "github.com/olivaresai/olivares/core/audit/...",
         "github.com/olivaresai/olivares/core/dr/..."
+      ],
+      "runtime_inputs": [
+        {
+          "path": "web/src/features/capabilities/testdata/toolpin-console-wire.json",
+          "with": "modules/capabilities/toolpins_console_contract_test.go"
+        }
       ]
     },
     {
@@ -170,6 +179,12 @@
       "measured": "UNMEASURED: whatever is left of core once the hot packages, the stores, audit, dr and suspension have their own groups.",
       "patterns": [
         "github.com/olivaresai/olivares/core/..."
+      ],
+      "runtime_inputs": [
+        {
+          "path": "scripts/release/installed-evidence",
+          "with": "core/release/installed_evidence_contract_fixture_test.go"
+        }
       ]
     },
     {
@@ -186,6 +201,16 @@
         "github.com/olivaresai/olivares/sdk/...",
         "github.com/olivaresai/olivares/clients/...",
         "github.com/olivaresai/olivares/cmd/olivares/..."
+      ],
+      "runtime_inputs": [
+        "packaging/service",
+        "packaging/openrc",
+        "web/openapi/openapi.json",
+        "web/openapi/openapi.beta.json",
+        {
+          "path": "web/openapi/whole",
+          "with": "clients/generator/whole_sdk_licensed_test.go"
+        }
       ]
     },
     {
@@ -322,6 +347,12 @@
         "github.com/olivaresai/olivares/modules/notify/...",
         "github.com/olivaresai/olivares/modules/observability/...",
         "github.com/olivaresai/olivares/modules/orchestration/..."
+      ],
+      "runtime_inputs": [
+        {
+          "path": "docs/edu-research/presets/nih-controlled-access.dlp.json",
+          "with": "modules/knowledge/nih_controlled_access_preset_test.go"
+        }
       ]
     },
     {
@@ -410,7 +441,13 @@
         }
       ],
       "shards_why": "Test names are assigned across these shards by SHA-256 of the group domain and full test name. Adding a test needs no list edit and moves no existing test. Shard clocks and parallelism remain declared here.",
-      "go_timeout_minutes": 70
+      "go_timeout_minutes": 70,
+      "runtime_inputs": [
+        "deploy/seccomp",
+        "deploy/apparmor",
+        "packaging/service",
+        "packaging/systemd"
+      ]
     },
     {
       "name": "modules-gitpublish-sourcescope",
@@ -446,8 +483,30 @@
     }
   ],
   "cloud_task_group": "sdk-and-tools",
+  "cloud_module_dir": "cloud/control-plane",
+  "cloud_runtime_inputs": [
+    "Taskfile.yml",
+    "scripts/private-leg.sh",
+    "commercial/dodo-sandbox/evidence",
+    "commercial/license-worker"
+  ],
   "root_package": "github.com/olivaresai/olivares/cmd/olivares",
   "root_seconds": ".github/ci/race-root-seconds.tsv",
+  "root_runtime_inputs": [
+    "packaging/service",
+    "deploy/seccomp",
+    "deploy/apparmor",
+    "packaging/systemd",
+    "web/src/features/console/testdata/effective-rights.json",
+    "scripts/render-release-installer.sh",
+    "scripts/install.sh",
+    "scripts/install-service.sh",
+    {
+      "path": "commercial/license-worker",
+      "with": "commercial/license-worker/test/bridge/release-v1-worker-bridge.ts"
+    }
+  ],
+  "runtime_inputs_why": "race-input-v2 (scripts/race-key.py) keys a group by the committed files of the local packages its tests reach, the module versions they build with, the console sources when it embeds the console, go.work and the reached go.mod/go.sum, the race harness and the toolchain. A repository file outside those package directories that product code loads or acts on while the tests run is declared here, so a change to it re-races exactly the groups that load it: the service units and confinement profiles the root shards, modules-sessions and the local installer's unit parser apply, the reverse proxy example whose headers core/api's trust logic receives, fixtures fed to the product (the installed-evidence fixture's output, the NIH DLP preset, the tool pin requests replayed against capabilities, the effective-rights body served to the CLI, the billing webhook deliveries the cloud control plane parses), the license Worker that the root's upgrade bridge test and the cloud's portal pairing test run under node against the race-built product, the installer the root's upgrade test renders (render-release-installer.sh, which embeds install.sh) and runs with install-service.sh to build the estate it hands the race-built CLI, the OpenAPI documents clients/generator loads and generates clients from in sdk-and-tools (web/openapi, and its whole documents where the licensed generator tests are), and the Taskfile entry and wrappers `task test:cloud` runs in the cloud group. An entry with `with` names the file whose presence makes a test read it (the test file, or the script a test skips without) and counts where that file is in the tree. A declared path that leaves a tree where its reader is fails the plan. Files tests only compare product output against (documentation, OpenAPI snapshots where a test only compares the registered routes with them, generated clients, console sources, catalogs and placement manifests), or run as a separate program whose output only the test compares, change no code path the race detector watches: a change to them can change a comparison's verdict, which the required check runs without the race detector on every merge, never a race finding.",
   "root_step_ceiling_minutes": 80,
   "root_go_timeout_minutes": 70,
   "root_shards_why": "A root test that root_seconds measures is packed by its seconds, longest first onto the shard with the least time so far; any other (one added since) goes by SHA-256 of the root package and its name, so adding a test needs no list edit and moves no other test (scripts/lib/test_name_shard.py). The count and each minutes_est come from `scripts/race-root-seconds.py shards 30`: 30 minutes of measured tests per shard leaves room, within a 40-minute shard, for the tests added since and for a loaded runner; a single longer test gets a shard of its own. Regenerate root_seconds from a race-full's race-root-*.jsonl artifacts with `scripts/race-root-seconds.py measure`, then the shards. MEASURED in race-full on 2-CPU runners: the 84 hash shards ran 63 of the root's shards to 1,675 minutes, two of them past 40 (root-az, cut at Go's 70-minute timeout with 68 minutes of tests, and root-bj at 62); the 21 it did not reach were run the same way on a build host. Root tests run one after another: a shard's go time equals the sum of its tests' seconds.",

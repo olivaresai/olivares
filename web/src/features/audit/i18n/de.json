@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Momentaufnahme eines Ordners erstellt",
     "sessions_workspace_source-item": "Quellelement in einem Ordner gespeichert",
     "sessions_workspace_stat": "Dateiangaben in einem Ordner gelesen",
+    "sessions_workspace_upgrade-approval-reset": "Ordnergenehmigung beim Upgrade zurückgesetzt",
     "sessions_workspace_use-refused": "Verwendung eines Ordners abgelehnt",
     "sessions_workspace_write": "Datei in einem Ordner geschrieben",
     "gitpublish_push_admitted": "Push: Anfrage angenommen",

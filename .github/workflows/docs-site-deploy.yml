@@ -83,6 +83,10 @@ jobs:
     needs: authorize
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 30
+    # The Cloudflare credentials are secrets of this protected environment (deployment policy: main only), never
+    # repository secrets, which a workflow on any branch could read. The first step still refuses any ref but main,
+    # for the time before the environment carries its policy (GitHub creates a named environment without one).
+    environment: docs-deploy
     steps:
       # ⛔ WHICH SITE THIS RUN PUBLISHES IS DECIDED HERE, FROM A FIXED TABLE, BEFORE ANY CREDENTIAL.
       # This file ships in three repositories: the private development hub, the public Community
@@ -137,7 +141,7 @@ jobs:
         run: |
           set -u
           if [ -z "${CLOUDFLARE_API_TOKEN}" ]; then
-            echo "::error::CANNOT PUBLISH: the repository secret CLOUDFLARE_API_TOKEN is not set."
+            echo "::error::CANNOT PUBLISH: the docs-deploy environment's secret CLOUDFLARE_API_TOKEN is not set."
             echo "::error::This is not a green and it is not a skip. Nothing was deployed and nothing"
             echo "::error::was verified. The token needs Workers Scripts:Edit on the account that owns"
             echo "::error::the Worker declared in docs-site/${DOCS_WRANGLER_CONFIG}, plus Zone:Workers Routes:Edit"

@@ -38,7 +38,10 @@ import (
 // one: a run covers nothing else, and a container (no user manager) runs under a
 // seccomp profile that refuses the cover's mount (a new filesystem mounted read-only).
 var probeMounts = func() error {
-	hide := len(UserBusDirs()) > 0
+	return probeMountsMode(len(UserBusDirs()) > 0)
+}
+
+func probeMountsMode(hide bool) error {
 	seen := probeRuns.Load()
 	probeMu.Lock()
 	defer probeMu.Unlock()
@@ -87,7 +90,14 @@ func probeCommand(ctx context.Context, args []string) (*exec.Cmd, error) {
 }
 
 func runMountsProbe(hide bool) error {
-	return runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) { return probeHelper(ctx, dir, hide) })
+	return runProbe(func(ctx context.Context, dir string) (*exec.Cmd, error) {
+		if hide {
+			if err := os.Mkdir(filepath.Join(dir, "keep"), 0o700); err != nil {
+				return nil, err
+			}
+		}
+		return probeHelper(ctx, dir, hide)
+	})
 }
 
 // runProbe runs the probe command makes on a directory of its own.
@@ -97,7 +107,7 @@ func runProbe(command func(context.Context, string) (*exec.Cmd, error)) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(dir)
+	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(context.Background(), probeBound)
 	defer cancel()
 	cmd, err := command(ctx, dir)
@@ -261,13 +271,26 @@ var (
 // leaves cmd unchanged and returns an error wrapping ErrMountsUnavailable; any other
 // error is the caller's fault.
 func WrapMounts(cmd *exec.Cmd, m Mounts) error {
-	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide)+len(m.Copies) == 0 {
+	if len(m.ReadOnly)+len(m.ReadOnlyFiles)+len(m.Pin)+len(m.Hide)+len(m.Isolate)+len(m.Copies) == 0 {
 		return nil
 	}
 	if len(cmd.Args) < 3 || cmd.Args[1] != HelperArg {
 		return errors.New("confine: mounts apply to the confinement helper command")
 	}
 	paths := append(append(append(append([]string{}, m.ReadOnly...), m.ReadOnlyFiles...), m.Pin...), m.Hide...)
+	for _, iso := range m.Isolate {
+		paths = append(paths, iso.Root)
+		if iso.Keep != "" {
+			paths = append(paths, iso.Keep)
+			if !filepath.IsAbs(iso.Root) || !filepath.IsAbs(iso.Keep) {
+				return fmt.Errorf("confine: isolate paths %q and %q must be absolute", iso.Root, iso.Keep)
+			}
+			rel, err := filepath.Rel(filepath.Clean(iso.Root), filepath.Clean(iso.Keep))
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				return fmt.Errorf("confine: isolate keep %q is not inside root %q", iso.Keep, iso.Root)
+			}
+		}
+	}
 	for _, n := range m.Create {
 		paths = append(paths, n.Path)
 	}
@@ -286,6 +309,11 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 	}
 	if err := probeMounts(); err != nil {
 		return fmt.Errorf("%w: %v", ErrMountsUnavailable, err)
+	}
+	if len(m.Hide)+len(m.Isolate)+len(m.Copies) > 0 && len(UserBusDirs()) == 0 {
+		if err := probeMountsMode(true); err != nil {
+			return fmt.Errorf("%w: %v", ErrMountsUnavailable, err)
+		}
 	}
 	// Nothing is made on a host that cannot guard it. A node that cannot be made
 	// (a read-only repository) is one the child could not make either; the
@@ -306,6 +334,7 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 			ReadOnlyFiles: append(slices.Clone(earlier.ReadOnlyFiles), m.ReadOnlyFiles...),
 			Pin:           append(slices.Clone(earlier.Pin), m.Pin...),
 			Hide:          append(slices.Clone(earlier.Hide), m.Hide...),
+			Isolate:       append(slices.Clone(earlier.Isolate), m.Isolate...),
 			Copies:        append(slices.Clone(earlier.Copies), m.Copies...),
 		}
 		rest = cmd.Args[4:]
@@ -601,13 +630,20 @@ func probeArgs(dir string, hide bool) []string {
 	return []string{mountsProbeArg, dir}
 }
 
-// probeLayer is what the probe named by args mounts on its directory.
+// probeLayer is what the probe named by args mounts on its directory. When hide is set,
+// it exercises the full isolation sequence (tmpfs root, kept bind, per-mount read-only
+// remount) as well as read-only bind and empty tmpfs cover so any seccomp or AppArmor
+// mismatch surfaces here as ErrMountsUnavailable instead of failing a real launch.
 func probeLayer(args []string) Mounts {
-	m := Mounts{ReadOnly: []string{args[1]}}
 	if args[0] == mountsHideProbeArg {
-		m.Hide = []string{args[1]}
+		keep := filepath.Join(args[1], "keep")
+		return Mounts{
+			Isolate:  []DirIsolate{{Root: args[1], Keep: keep}},
+			ReadOnly: []string{keep},
+			Hide:     []string{keep},
+		}
 	}
-	return m
+	return Mounts{ReadOnly: []string{args[1]}}
 }
 
 // RunMountsProbe does what a real run does, on the directory the probe names:
@@ -662,6 +698,11 @@ func applyMounts(m Mounts) error {
 	// A bind mount must not propagate to the host's mount namespace.
 	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
 		return fmt.Errorf("make the mount namespace private: %w", err)
+	}
+	for _, iso := range m.Isolate {
+		if err := isolateDir(iso); err != nil {
+			return err
+		}
 	}
 	for _, path := range m.Pin {
 		if err := bindOnto(path, false); err != nil {
@@ -721,7 +762,10 @@ func coverWithCopies(c DirCopy) error {
 			return fmt.Errorf("cover %s: %s: %w", c.Path, f.Name, errors.Join(werr, cerr))
 		}
 	}
-	if err := unix.Mount("", c.Path, "", unix.MS_REMOUNT|unix.MS_RDONLY|flags, ""); err != nil {
+	// Per-mount read-only remount (MS_BIND|MS_REMOUNT), not a superblock remount:
+	// the shipped container seccomp profile admits bind remounts and denies plain
+	// filesystem remounts.
+	if err := unix.Mount("", c.Path, "", unix.MS_REMOUNT|unix.MS_BIND|unix.MS_RDONLY|flags, ""); err != nil {
 		return fmt.Errorf("cover %s read-only: %w", c.Path, err)
 	}
 	return nil
@@ -737,6 +781,76 @@ func hide(path string) error {
 	defer unix.Close(node)
 	if err := unix.Mount("tmpfs", fmt.Sprintf("/proc/self/fd/%d", node), "tmpfs", unix.MS_RDONLY|unix.MS_NOSUID|unix.MS_NODEV|unix.MS_NOEXEC, "size=4k,mode=0555"); err != nil {
 		return fmt.Errorf("hide %s: %w", path, err)
+	}
+	return nil
+}
+
+// isolateDir covers iso.Root with a fresh tmpfs so sibling entries under iso.Root do not exist
+// in the child's mount namespace. When iso.Keep is set, only iso.Keep is bind-mounted back at
+// its canonical path using a descriptor opened before iso.Root was covered.
+func isolateDir(iso DirIsolate) error {
+	if iso.Keep == "" {
+		return hide(iso.Root)
+	}
+	rootClean, keepClean := filepath.Clean(iso.Root), filepath.Clean(iso.Keep)
+	rel, err := filepath.Rel(rootClean, keepClean)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return fmt.Errorf("isolate %s: keep %s is not inside root", iso.Root, iso.Keep)
+	}
+	keepFD, err := openNode(keepClean)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(keepFD)
+	rootFD, err := openNode(rootClean)
+	if err != nil {
+		return err
+	}
+	defer unix.Close(rootFD)
+	cwd, cwdErr := os.Getwd()
+	flags := uintptr(unix.MS_NOSUID | unix.MS_NODEV | unix.MS_NOEXEC)
+	if err := unix.Mount("tmpfs", fmt.Sprintf("/proc/self/fd/%d", rootFD), "tmpfs", flags, "size=64k,mode=0700"); err != nil {
+		return fmt.Errorf("isolate %s: %w", rootClean, err)
+	}
+	curFD, err := unix.Open(rootClean, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("isolate %s: open tmpfs root: %w", rootClean, err)
+	}
+	opened := []int{curFD}
+	defer func() {
+		for i := len(opened) - 1; i >= 0; i-- {
+			_ = unix.Close(opened[i])
+		}
+	}()
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if err := unix.Mkdirat(curFD, part, 0o700); err != nil {
+			return fmt.Errorf("isolate %s: mkdir %s: %w", rootClean, part, err)
+		}
+		nextFD, err := unix.Openat(curFD, part, unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if err != nil {
+			return fmt.Errorf("isolate %s: open %s: %w", rootClean, part, err)
+		}
+		opened = append(opened, nextFD)
+		curFD = nextFD
+	}
+	if err := unix.Mount(fmt.Sprintf("/proc/self/fd/%d", keepFD), fmt.Sprintf("/proc/self/fd/%d", curFD), "", unix.MS_BIND|unix.MS_REC, ""); err != nil {
+		return fmt.Errorf("isolate %s: bind %s: %w", rootClean, keepClean, err)
+	}
+	for i := len(opened) - 2; i >= 0; i-- {
+		if err := unix.Fchmod(opened[i], 0o555); err != nil {
+			return fmt.Errorf("isolate %s: chmod tmpfs parent: %w", rootClean, err)
+		}
+	}
+	// Per-mount read-only remount (MS_BIND|MS_REMOUNT), not a superblock remount:
+	// the shipped container seccomp profile admits bind remounts and denies plain
+	// filesystem remounts.
+	if err := unix.Mount("", rootClean, "", unix.MS_REMOUNT|unix.MS_BIND|unix.MS_RDONLY|flags, ""); err != nil {
+		return fmt.Errorf("isolate %s read-only: %w", rootClean, err)
+	}
+	if cwdErr == nil && (cwd == keepClean || contains(keepClean, cwd)) {
+		if err := unix.Chdir(cwd); err != nil {
+			return fmt.Errorf("isolate %s: chdir %s: %w", rootClean, cwd, err)
+		}
 	}
 	return nil
 }

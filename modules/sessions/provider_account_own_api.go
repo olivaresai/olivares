@@ -287,11 +287,13 @@ func (m *Module) accountDTOFor(ctx context.Context, mc api.ModuleContext, a Prov
 }
 
 // seesConfigDir is the one rule for every read of a profile's configuration directory and
-// homes: its owner and superadmins see them, and nobody else does, a profile
-// administrator included. A profile nobody owns shows them to superadmins only.
+// homes (EDITIONS P2, S6): when a person owns the profile, only its owner sees them — never
+// a profile administrator or a superadmin. A profile nobody owns shows them to superadmins only.
 func seesConfigDir(prof ProviderProfile, p auth.Principal) bool {
-	owner := prof.OwnerRef != "" && auth.PersonRefOf(p).User == prof.OwnerRef
-	return owner || superadminUser(p)
+	if prof.OwnerRef != "" {
+		return auth.PersonRefOf(p).User == prof.OwnerRef
+	}
+	return superadminUser(p)
 }
 
 // superadminUser is a person with the superadmin flag; a token or service never is one here.

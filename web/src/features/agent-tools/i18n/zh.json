@@ -229,6 +229,7 @@
     "keyNotSet": "配置文件已创建，但未设置密钥：{{error}} 请打开该配置文件选择密钥。",
     "close": "关闭",
     "keyNeedsAccess": "选择密钥需要修改配置文件的权限。",
+    "keyOnly": "{{name}} 使用 API 密钥运行，而不是登录。",
     "whose": "归属",
     "mine": "我的",
     "shared": "共享",

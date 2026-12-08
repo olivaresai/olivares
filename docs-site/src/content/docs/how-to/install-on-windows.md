@@ -184,11 +184,9 @@ rewrites the settings.
 
 To pass options, run the downloaded script as a script block:
 
-<!-- release -->
 ```powershell
-& ([scriptblock]::Create((irm https://olivares.ai/olivares/install.ps1))) -Version 1.0.0 -Network PortProxy
+& ([scriptblock]::Create((irm https://olivares.ai/olivares/install.ps1))) -Network PortProxy
 ```
-<!-- /release -->
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -265,19 +263,18 @@ wsl --shutdown
 service. They need `cosign` on the `PATH`: install it first, from the Sigstore project's releases,
 because the blocks stop without it.
 
-<!-- release -->
 ```sh
-curl -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/olivares_1.0.0_linux_amd64.deb" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.sig" \
-  -fsSLO "https://github.com/olivaresai/olivares/releases/download/1.0.0/checksums.txt.pem"
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.deb" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
 cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
-grep ' olivares_1.0.0_linux_amd64.deb$' checksums.txt | sha256sum -c &&
-sudo apt-get update && sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb && sudo systemctl enable --now olivares
+grep " olivares_${tag}_linux_amd64.deb\$" checksums.txt | sha256sum -c &&
+sudo apt-get update && sudo apt-get install -y ./olivares_${tag}_linux_amd64.deb && sudo systemctl enable --now olivares
 ```
-<!-- /release -->
 
 **4. Mint the setup token and open the console.** In the Ubuntu shell (the journal never shows the token):
 
@@ -358,11 +355,12 @@ you use it at work. This path runs the Compose stack of `deploy/compose/` from a
 repository, without the AppArmor step a Linux host takes: that step tests for a file only a
 Linux host has, and a Windows host has none to load a profile into.
 
-**1. Start the stack.** In PowerShell, with Docker Desktop running. The clone takes the release tag, so the Compose file matches the release:
+**1. Start the stack.** In PowerShell, with Docker Desktop running. The clone takes the latest release's tag, so the Compose file matches the release:
 
-<!-- release -->
 ```powershell
-git clone --depth 1 --branch 1.0.0 https://github.com/olivaresai/olivares.git
+$tag = (curl.exe -fsSI -o NUL -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) -replace '.*/'
+if (-not $tag) { throw "could not read the latest release" }
+git clone --depth 1 --branch $tag https://github.com/olivaresai/olivares.git
 cd olivares
 $name = [string][System.Net.Dns]::GetHostEntry('').HostName
 if (-not $name) { throw 'this PC has no name: give it one, or the name IT gives it in DNS, and run this block again' }
@@ -371,7 +369,6 @@ if (-not ((Test-Path deploy/compose/.env) -and (Select-String -Quiet -Pattern '^
 }
 docker compose -f deploy/compose/docker-compose.yml up --wait --wait-timeout 120
 ```
-<!-- /release -->
 
 The `Add-Content` line records, in `deploy/compose/.env`, the address other machines open: this PC's
 full name, as Windows resolves it. `Test-Path` comes first because a fresh clone has no `.env` yet, and
@@ -443,7 +440,7 @@ CPU), 2 vCPUs, 2 GiB of memory, 12 GiB of disk and a network during the install:
 downloads its packages.
 
 **1. Download and verify the image.** Download the ISO, `SHA256SUMS-server`,
-`SHA256SUMS-server.sig` and `SHA256SUMS-server.pem` of the same release from <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release --> into one folder, for
+`SHA256SUMS-server.sig` and `SHA256SUMS-server.pem` of one release from [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (the newest is marked «latest») into one folder, for
 example `C:\iso`. The release's page in the [Server releases](https://github.com/olivaresai/olivares-server/releases) on GitHub carries the
 same checksum files, the release notes and a link to each image. Run the verification block of
 [verify a release](/how-to/verify-a-release/#verifying-a-server-image) in a

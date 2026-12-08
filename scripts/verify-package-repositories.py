@@ -458,6 +458,7 @@ def verify_rpm_s3(
     pgp: OpenPGPVerifier,
     openpgp_key: Path,
     files: set[str],
+    inventory: str = "release",
 ) -> None:
     """Check S3's signed rpm-md trees; each rpm keeps its release payload."""
     s3_verifier = Path(__file__).with_name("render-rpm-repodata.py")
@@ -470,6 +471,8 @@ def verify_rpm_s3(
             [
                 sys.executable, str(s3_verifier), "verify-delivery", "--repo", str(arch_root),
                 "--fingerprint", pgp.fingerprint, "--public-key", str(openpgp_key),
+                "--shared-repo",
+                *(("--allow-candidate",) if inventory == "candidate" else ()),
                 *(argument for name in names for argument in ("--expect-package", name)),
             ],
             stdin=subprocess.DEVNULL,
@@ -650,6 +653,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--repo-root", required=True, type=Path)
     parser.add_argument("--checksums", required=True, type=Path)
     parser.add_argument("--artifact-dir", required=True, type=Path)
+    parser.add_argument("--server-checksums", type=Path, default=None)
+    parser.add_argument("--server-artifact-dir", type=Path, default=None)
     parser.add_argument("--version", required=True)
     parser.add_argument("--channel", required=True, choices=("stable", "security"))
     parser.add_argument("--openpgp-key", required=True, type=Path)
@@ -673,7 +678,14 @@ def main() -> int:
     try:
         if not args.repo_root.is_dir() or args.repo_root.is_symlink():
             blind(f"repository root is missing or unsafe: {args.repo_root}")
-        packages = load_release_packages(args.checksums, args.artifact_dir, args.version, args.inventory)
+        packages = load_release_packages(
+            args.checksums,
+            args.artifact_dir,
+            args.version,
+            args.inventory,
+            server_checksums=args.server_checksums,
+            server_artifact_dir=args.server_artifact_dir,
+        )
         expected = {package.source_name: package for package in packages}
         scratch_parent = Path(os.environ.get("TMPDIR", "/tmp"))
         if not scratch_parent.is_dir():
@@ -736,10 +748,10 @@ def main() -> int:
             if published_apk.read_bytes() != args.apk_key.read_bytes():
                 fail("repository-published APK key differs from the external trust anchor")
             records = value.get("packages")
-            # One record per served file: each rpm-md tree also serves the noarch policy rpm.
+            # One record per served file: x86_64 carries the Server appliance RPMs beside olivares + olivares-selinux.
             trees = rpm_tree_arches(packages)
-            wanted_records = sum(
-                len(trees) if package.format == "rpm" and package.arch == "noarch" else 1 for package in packages
+            wanted_records = sum(1 for package in packages if package.format != "rpm") + sum(
+                len(rpm_tree_packages(packages, arch)) for arch in trees
             )
             if not isinstance(records, list) or len(records) != wanted_records:
                 fail(f"repository manifest must contain exactly {wanted_records} {args.inventory} package records")
@@ -793,7 +805,14 @@ def main() -> int:
             verify_apt(args.repo_root, args.channel, expected, by_format["apt"], pgp, scratch, files)
             if args.rpm_s3:
                 verify_rpm_s3(
-                    args.repo_root, args.channel, expected, by_format["rpm"], pgp, args.openpgp_key, files
+                    args.repo_root,
+                    args.channel,
+                    expected,
+                    by_format["rpm"],
+                    pgp,
+                    args.openpgp_key,
+                    files,
+                    inventory=args.inventory,
                 )
             else:
                 verify_rpm(args.repo_root, args.channel, expected, by_format["rpm"], pgp, files)

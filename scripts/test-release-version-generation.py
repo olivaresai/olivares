@@ -894,7 +894,7 @@ class ReleaseGeneration(unittest.TestCase):
                 stamped_pins = CHECKER['scan_pins'](tops)
                 self.assertEqual(len(stamped_pins), len(pin_hits))
                 self.assertEqual(CHECKER['judge_pins']('1.1.0', stamped_pins, curated, kept), [])
-                for name in ('README.md', 'docs/i18n/README.es.md', 'SECURITY.md',
+                for name in ('README.md', 'docs-site/src/content/docs/start/honesty-and-limits.md', 'SECURITY.md',
                              'deploy/compose/docker-compose.yml', 'packaging/docker/dockerhub-overview.md'):
                     self.assertIn('1.1.0', Path(name).read_text(), name)
                     self.assertNotIn('26.10.1', Path(name).read_text(), name)
@@ -997,14 +997,18 @@ class ReleaseGeneration(unittest.TestCase):
                 # 0.N is a decimal), so a 0.x canon first stamps this copy forward to 1.0.
                 version_file = Path(folder, 'RELEASE-VERSION')
                 current = CHECKER['read_canon'](version_file.read_text())
-                if current != '1.0.0':
+                if current.startswith('0.'):
                     version_file.write_text(version_file.read_text().replace('\n' + current + '\n', '\n1.0.0\n'))
                     result = run('--stamp')
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                for path, old, new in (('INSTALL.md', '', 'Olivares 1.0.1 is out.\n'),
+                    current = '1.0.0'
+                parts = [int(p) for p in current.split('.')]
+                unreleased = f'{parts[0]}.{parts[1]}.{(parts[2] + 1) if len(parts) > 2 else 1}'
+                next_release = f'{parts[0]}.{parts[1] + 1}.0'
+                for path, old, new in (('INSTALL.md', '', f'Olivares {unreleased} is out.\n'),
                                        ('scripts/test-rpm-repository.sh', '',
-                                        '# release\nFIXTURE=olivares-1.0.1-1.x86_64.rpm\n# /release\n'),
-                                       ('deploy/compose/.env.example', '', '# olivares 1.0.1 is required\n')):
+                                        f'# release\nFIXTURE=olivares-{unreleased}-1.x86_64.rpm\n# /release\n'),
+                                       ('deploy/compose/.env.example', '', f'# olivares {unreleased} is required\n')):
                     with self.subTest(red=path):
                         target = Path(folder, path)
                         original = target.read_text()
@@ -1018,8 +1022,8 @@ class ReleaseGeneration(unittest.TestCase):
                 # for a hardened tag.
                 target = Path(folder, 'INSTALL.md')
                 original = target.read_text()
-                for line, note in (('Olivares 1.0.0 is out.', 'the canon outside a release mark'),
-                                   ('Pull olivaresai/olivares:1.0.0-fips.', "the canon's HARDENED tag")):
+                for line, note in ((f'Olivares {current} is out.', 'the canon outside a release mark'),
+                                   (f'Pull olivaresai/olivares:{current}-fips.', "the canon's HARDENED tag")):
                     with self.subTest(note=line):
                         target.write_text(original + line + '\n')
                         result = run()
@@ -1028,15 +1032,17 @@ class ReleaseGeneration(unittest.TestCase):
                                           and note not in row], [])
                 target.write_text(original)
                 canon = Path(folder, 'RELEASE-VERSION')
-                canon.write_text(canon.read_text().replace('\n1.0.0\n', '\n1.1.0\n'))
+                canon.write_text(canon.read_text().replace('\n' + current + '\n', '\n' + next_release + '\n'))
                 result = run('--stamp')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('OK check-release-version', result.stdout.partition('Stamped')[2])
-                for path, stamped in (('README.md', 'releases/tag/1.1.0'),
-                                      ('README.md', 'OlivaresAI-Setup-1.1.0-x64.exe'),
-                                      ('docs/i18n/README.es.md', 'releases/tag/1.1.0'),
-                                      ('scripts/test-rpm-repository.sh', 'olivares-1.1.0-1.x86_64.rpm'),
-                                      ('deploy/compose/docker-compose.yml', 'image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:1.1.0}')):
+                for path, stamped in (('README.md', f'docker pull docker.io/olivaresai/olivares:{next_release}'),
+                                      ('README.md', f'`ghcr.io/olivaresai/olivares:{next_release}`'),
+                                      ('docs-site/src/content/docs/start/honesty-and-limits.md',
+                                       f'The current release is **<!-- release -->{next_release}<!-- /release -->**'),
+                                      ('scripts/test-rpm-repository.sh', f'olivares-{next_release}-1.x86_64.rpm'),
+                                      ('deploy/compose/docker-compose.yml',
+                                       'image: ${OLIVARES_IMAGE:-docker.io/olivaresai/olivares:' + next_release + '}')):
                     self.assertIn(stamped, Path(folder, path).read_text(), path)
         finally:
             os.chdir(before)

@@ -50,6 +50,10 @@ REQUIRED_NAMES = {'web-generation-${{ github.run_id }}-${{ github.run_attempt }}
                   'gate-ceilings-${{ matrix.id }}',
                   # The public relay's bundle of gated public commits, which its publish job downloads in the same run.
                   'public-relay-${{ github.run_id }}-${{ github.run_attempt }}',
+                  # The release train's draft assets, which installer-matrix.yml (called by its qualify job) installs.
+                  'release-train-draft-${{ needs.train.outputs.version }}',
+                  # The cask release.yml's phase 1 generates, which publish-homebrew downloads from that run in phase 2.
+                  'homebrew-cask',
                   # The scrubber built from one commit, which the operator downloads by that commit for a later sync.
                   'export-scrubber-${{ github.sha }}'}
 
@@ -60,6 +64,12 @@ REQUIRED_NAMES = {'web-generation-${{ github.run_id }}-${{ github.run_attempt }}
 LONG_LIVED = {# The producer receipt a later candidate run authenticates; the repository's default of 90 days.
               # Every other upload keeps one day (the release owner's decision, 2026-11-24: the organization's Actions storage quota).
               'community-inventory-${{ needs.build.outputs.tag }}': 90,
+              # The release train's draft assets, which installer-matrix.yml installs: a re-run of a failed
+              # qualification finds them while the release waits for its approval, which can take days.
+              'release-train-draft-${{ needs.train.outputs.version }}': 7,
+              # The phase-1 cask (one small file) that publish-homebrew reads from that run in phase 2, which follows
+              # the release's approval, days or weeks later; the repository's default of 90 days.
+              'homebrew-cask': 90,
               # The scrubber of one commit, for a later sync of that commit (the release owner's decision, 2026-12-06).
               'export-scrubber-${{ github.sha }}': 90}
 
@@ -126,6 +136,20 @@ class EvidenceLintTests(unittest.TestCase):
                                  'with': {'name': 'gate-${{ matrix.route }}'}}]}}}
         self.assertTrue(CHECK.required_upload(workflow, 'w.yml', 'gate-deb'))
         self.assertFalse(CHECK.required_upload(workflow, 'w.yml', 'other'))
+
+    def test_a_download_named_by_a_called_workflow_output_is_that_workflow_s(self) -> None:
+        # release.yml downloads ${{ needs.provenance-binaries.outputs.provenance-name }}: provenance-binaries calls the
+        # SLSA generator, whose upload it is. It neither stops the check nor makes this file's uploads payloads.
+        workflow = {'jobs': {
+            'build': {'steps': [{'uses': 'actions/upload-artifact@v7', 'with': {'name': 'notes', 'path': 'x'}}]},
+            'provenance': {'uses': 'slsa-framework/slsa-github-generator/.github/workflows/g.yml@v2.1.0'},
+            'attach': {'steps': [{'uses': 'actions/download-artifact@v7',
+                                  'with': {'name': '${{ needs.provenance.outputs.provenance-name }}'}}]}}}
+        self.assertFalse(CHECK.required_upload(workflow, 'w.yml', 'notes'))
+        # A job of this file that names no such output still fails closed.
+        del workflow['jobs']['provenance']['uses']
+        with self.assertRaises(KeyError):
+            CHECK.required_upload(workflow, 'w.yml', 'notes')
 
     def test_a_download_through_the_host_cache_makes_its_upload_a_payload(self) -> None:
         # pr-check's go-test-community and the battery's Community legs restore community-tree through the composite

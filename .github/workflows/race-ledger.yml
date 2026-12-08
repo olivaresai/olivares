@@ -63,7 +63,8 @@ jobs:
     steps:
       # The writer never checks out a candidate or runs a repository script. It reads the rows the named race-full run
       # verified and kept, only from a finished race-full run of this repository, and only rows of that run and attempt.
-      # The release still authenticates every row it relies on against the API (scripts/race-evidence.py verify).
+      # The ledger is evidence for whoever reads it (scripts/race-evidence.py verify authenticates a row against the API);
+      # the release does not wait on it.
       - name: Read the rows the race-full run kept
         id: rows
         shell: bash

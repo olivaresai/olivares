@@ -36,7 +36,7 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| Latest published release (<!-- release -->`1.0.0`<!-- /release -->) | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.1`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
 
 This table grows into a real support matrix as releases accumulate.
@@ -74,7 +74,7 @@ What the boundary enforces on every non-offline native session and folder termin
   `setns`, `unshare`, namespace `clone`/`clone3`, `ptrace`, `process_vm_readv/writev`,
   `pidfd_getfd` and `io_uring`. Connected anonymous `AF_UNIX` `SOCK_STREAM` and
   `SOCK_SEQPACKET` `socketpair` calls remain permitted for subprocess IPC.
-- **Organization network reach (HTTP/HTTPS vs non-HTTP protocols in <!-- release -->`1.0.0`<!-- /release -->).**
+- **Organization network reach (HTTP/HTTPS vs non-HTTP protocols in <!-- release -->`1.0.1`<!-- /release -->).**
   Destinations not declared in the session policy are forwarded to the organization's
   network and the internet through the proxy (plain `http://` forwarded; `https://` and
   `wss://` carried as opaque `CONNECT` tunnels without TLS decryption; plaintext HTTP
@@ -85,11 +85,11 @@ What the boundary enforces on every non-offline native session and folder termin
   with dynamic kernel `prohibit` routes blocking server interfaces, container bridges,
   link-local and metadata ranges) so non-HTTP TCP and UDP traffic (such as Git over SSH
   or direct database connections) routes to the organization's network.
-  - **Known <!-- release -->`1.0.0`<!-- /release --> limit on packaged systemd installs and Olivares AI Server:** the
+  - **Known <!-- release -->`1.0.1`<!-- /release --> limit on packaged systemd installs and Olivares AI Server:** the
     shipped systemd unit (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`,
     Arch, `install-service.sh --system` and Olivares AI Server) sets
     `PrivateDevices=true`, which hides `/dev/net/tun` from the engine. On those installs
-    in <!-- release -->`1.0.0`<!-- /release -->, neither `pasta` nor `slirp4netns` attaches: native sessions and folder
+    in <!-- release -->`1.0.1`<!-- /release -->, neither `pasta` nor `slirp4netns` attaches: native sessions and folder
     terminals reach HTTP and HTTPS through the session proxy only, and non-HTTP protocols
     such as Git over SSH do not route out. Scoped TUN access for packaged units is
     tracked for a later patch release.
@@ -368,11 +368,11 @@ Out of scope: third-party dependencies (report upstream; tell us so we can pin/p
 Olivares AI runs on your hosts, so build integrity is part of the trust model, not an afterthought:
 
 - **Signed releases** with cosign / Sigstore, published **SBOMs** (syft), and checksums.
-  Verify every Olivares AI <!-- release -->1.0.0<!-- /release --> artifact with `scripts/verify-release.sh` before use.
+  Verify every Olivares AI <!-- release -->1.0.1<!-- /release --> artifact with `scripts/verify-release.sh` before use.
 - **Minimal, non-root** container images on a digest-pinned AlmaLinux 10 base (the STIG image on UBI 9 minimal), and a single static, memory-safe Go binary, which removes whole classes of C memory-corruption CVEs.
 - **Minimal, pinned dependencies**; no `curl | bash` without checksums.
 - **CI gates:** dependency scanning with `govulncheck` and secret scanning on every change.
-- **Code review:** the review policy for Olivares AI <!-- release -->1.0.0<!-- /release --> is one maintainer and an
+- **Code review:** the review policy for Olivares AI <!-- release -->1.0.1<!-- /release --> is one maintainer and an
   independent automated review, recorded as `ACCEPT <commit>` at a pull request's exact head before it merges.
   On the public repository, which receives release exports, OpenSSF Scorecard's Code-Review check counts only
   human approvals and its Branch-Protection check reads that repository's settings, so both score low there.
@@ -457,7 +457,7 @@ out-of-band security release, advisory-feed publishing, and rule-pack rollout) i
 
 For EU Cyber Resilience Act readiness, Article 14 reporting for actively
 exploited vulnerabilities and severe incidents applies from 2026-09-11, and
-from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.0<!-- /release -->,
+from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.1<!-- /release -->,
 Article 14 reporting follows the active EU market-placement schedule documented in
 [`docs/CRA-READINESS.md`](docs/CRA-READINESS.md), with the operational
 authority-reporting procedure (clocks, channel, records, drill) in

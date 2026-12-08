@@ -1267,6 +1267,8 @@
     "exportMarkdown": "Exportar como Markdown"
   },
   "approval": {
+    "details": "Detalhes",
+    "declinePlaceholder": "Escreva aqui para recusar e dizer ao agente o que fazer em vez disso",
     "declineSend": "Recusar e enviar isto",
     "feedbackUnsupported": "Esta ferramenta não pode receber o seu comentário. A sua resposta será guardada com a recusa.",
     "title": "Aprovação necessária",

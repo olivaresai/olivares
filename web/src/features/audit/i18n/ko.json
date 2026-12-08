@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "폴더 스냅샷 생성됨",
     "sessions_workspace_source-item": "소스 항목이 폴더에 저장됨",
     "sessions_workspace_stat": "폴더 파일 정보 조회됨",
+    "sessions_workspace_upgrade-approval-reset": "업그레이드 시 폴더 승인 초기화됨",
     "sessions_workspace_use-refused": "폴더 사용 거부됨",
     "sessions_workspace_write": "폴더의 파일 기록됨",
     "gitpublish_push_admitted": "푸시: 요청 수락됨",

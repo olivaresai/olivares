@@ -61,8 +61,9 @@ func TestAReleaseReachedThroughAnotherRouteIsAlreadyInstalled(t *testing.T) {
 }
 
 // The route is the only thing forgiven: a receipt from any other plan, or a changed
-// executable, is still refused when the release is reached another way.
-func TestAnotherRouteStillRefusesAForeignReceiptOrAChangedRelease(t *testing.T) {
+// executable, is never credited when the release is reached another way: it is damage,
+// and the install replaces it with a verified copy.
+func TestAnotherRouteNeverCreditsAForeignReceiptOrAChangedRelease(t *testing.T) {
 	engine, req, _ := archiveEngine(t, DriverOpenCode, archiveFixture(t, DriverOpenCode, nil), false)
 	rec := installAs(t, engine, req, ChannelLatest)
 	receipt := filepath.Join(rec.Destination.ReleaseDir, ReceiptFile)
@@ -73,14 +74,10 @@ func TestAnotherRouteStillRefusesAForeignReceiptOrAChangedRelease(t *testing.T) 
 	foreign := strings.Replace(string(b), rec.PlanDigest, strings.Repeat("0", 64), 1)
 	replaceFile(t, receipt, []byte(foreign))
 	req.Version = "1.2.3"
-	if _, _, err := engine.InstallV2(context.Background(), req, nil, io.Discard); KindOf(err) != KindDamaged || !strings.Contains(err.Error(), "does not match the current plan") {
-		t.Fatalf("a foreign receipt reached by exact version: %v", err)
-	}
-	replaceFile(t, receipt, b)
+	// Neither is credited: installing again replaces the release with a verified copy.
+	rec = requireRepairedV2(t, engine, req, nil)
 	replaceFile(t, rec.Destination.Executable, []byte("#!/bin/sh\necho changed\n"))
-	if _, _, err := engine.InstallV2(context.Background(), req, nil, io.Discard); KindOf(err) != KindDamaged {
-		t.Fatalf("a changed executable reached by exact version: %v", err)
-	}
+	requireRepairedV2(t, engine, req, nil)
 }
 
 // replaceFile writes b to path, lifting a read-only mode for the write.

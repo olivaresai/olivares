@@ -893,3 +893,92 @@ describe('a sign-in through the identity provider that the server refused', () =
     expect(screen.getByLabelText('Password')).toBeInTheDocument()
   })
 })
+
+describe('user name sign-in on the main form', () => {
+  it('accepts a bare user name when the server enables username_login', async () => {
+    serverInfo.data = {
+      setup_required: false,
+      version: 'v',
+      username_login: true,
+    }
+    const user = userEvent.setup()
+    renderLogin()
+    const field = screen.getByLabelText('Email or user name')
+    expect(field).toHaveAttribute('type', 'text')
+    await user.type(field, 'olivia.hayes')
+    await user.type(screen.getByLabelText('Password'), 'secret')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() =>
+      expect(auth.login).toHaveBeenCalledWith({
+        email: 'olivia.hayes',
+        password: 'secret',
+      }),
+    )
+    expect(screen.queryByText(/valid email address/i)).toBeNull()
+  })
+
+  it('still accepts an email address when username_login is enabled', async () => {
+    serverInfo.data = {
+      setup_required: false,
+      version: 'v',
+      username_login: true,
+    }
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(
+      screen.getByLabelText('Email or user name'),
+      'olivia@example.com',
+    )
+    await user.type(screen.getByLabelText('Password'), 'secret')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    await waitFor(() =>
+      expect(auth.login).toHaveBeenCalledWith({
+        email: 'olivia@example.com',
+        password: 'secret',
+      }),
+    )
+  })
+
+  it('shows the neutral invalid-credentials message on 401 and lockout on 429', async () => {
+    serverInfo.data = {
+      setup_required: false,
+      version: 'v',
+      username_login: true,
+    }
+    auth.login.mockRejectedValueOnce(
+      new ApiError(
+        401,
+        'unauthenticated',
+        'the sign-in request could not be verified',
+      ),
+    )
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(screen.getByLabelText('Email or user name'), 'olivia.hayes')
+    await user.type(screen.getByLabelText('Password'), 'wrong')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Incorrect email, user name, or password.',
+    )
+
+    auth.login.mockRejectedValueOnce(
+      new ApiError(429, 'locked_out', 'sign-in is temporarily limited'),
+    )
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /Too many attempts/i,
+    )
+  })
+
+  it('refuses a bare user name when username_login is absent', async () => {
+    const user = userEvent.setup()
+    renderLogin()
+    await user.type(screen.getByLabelText('Email'), 'olivia.hayes')
+    await user.type(screen.getByLabelText('Password'), 'secret')
+    await user.click(screen.getByRole('button', { name: 'Sign in' }))
+    expect(
+      await screen.findByText(/Enter a valid email address/i),
+    ).toBeInTheDocument()
+    expect(auth.login).not.toHaveBeenCalled()
+  })
+})

@@ -20,7 +20,7 @@ Le serveur fournit quatre **SDK clients de première partie** pour son contrat R
 
 :::note[Statut de distribution]
 Les SDK vivent dans le dépôt du produit sous `clients/` et sont versionnés avec lui.
-Cette page n’affirme pas que les clients d’Olivares AI <!-- release -->1.0.0<!-- /release --> sont sur pkg.go.dev, Maven Central,
+Cette page n’affirme pas que les clients d’Olivares AI <!-- release -->1.0.1<!-- /release --> sont sur pkg.go.dev, Maven Central,
 PyPI ou npm. Consommez-les depuis le dépôt (chemin de module Go ci-dessus,
 `mvn -f clients/java install`, `pip install ./clients/python`,
 `npm install ./clients/typescript`) sauf si vous avez vous-même vérifié un

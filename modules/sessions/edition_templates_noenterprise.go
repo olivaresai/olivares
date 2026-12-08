@@ -92,3 +92,23 @@ func (m *Module) applyLaunchTemplate(ctx context.Context, tenant model.TenantID,
 func refuseAccessBeyondTemplate(templateDTO, string) error {
 	return errSessionTemplatesEditionRequired
 }
+
+// agentStartStoredTemplate answers, below Engineer, for the stored template a session an agent
+// starts in the starting session's own mode would carry: the catalog's copy of «Edit files and
+// run commands» is the engine's own rules, carried by their reference as a launch names them;
+// any other template is Engineer's, and the start is refused naming it rather than started
+// without the template's terms.
+func (m *Module) agentStartStoredTemplate(ctx context.Context, tenant model.TenantID, sender model.Record, mode string) (string, int64, error) {
+	held := forbiddenErr(errSessionTemplatesEditionRequired.Error() + " This session's template is not carried to a session it starts in its own permission mode; " + narrowerOrConsole(mode) + ".")
+	if m.Data == nil {
+		return "", 0, held
+	}
+	dto, err := m.loadTemplate(launchConfig(ctx), tenant, strings.TrimSpace(sender.String(colTemplateID)))
+	if err != nil {
+		return "", 0, agentTemplateUnreadable(err)
+	}
+	if !editsAndCommandsCopy(dto) {
+		return "", 0, held
+	}
+	return editsAndCommandsCarried(mode)
+}

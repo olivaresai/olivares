@@ -246,11 +246,11 @@ func TestEverySessionToolSaysWhichReleasesThisReleaseSupports(t *testing.T) {
 // semantic version.
 func TestAboveRangeIsTheCeilingAndEveryLaterVersion(t *testing.T) {
 	opencode, ok := Lookup("opencode")
-	if !ok || opencode.SupportedBelow != "2.0.0" {
+	if !ok || opencode.SupportedBelow != "3.0.0" {
 		t.Fatalf("OpenCode facts: %+v", opencode)
 	}
-	for version, want := range map[string]bool{"2.0.0": true, "2.4.4": true, "v2.4.4": true, "10.0.0": true,
-		"1.19.6": false, "1.18.34": false, "1.0.0": false, "dev": false, "": false} {
+	for version, want := range map[string]bool{"3.0.0": true, "3.1.0": true, "v3.0.0": true, "10.0.0": true,
+		"2.4.5": false, "2.2.0": false, "2.0.0": false, "1.19.6": false, "1.18.34": false, "1.0.0": false, "dev": false, "": false} {
 		if got := opencode.AboveRange(version); got != want {
 			t.Errorf("OpenCode AboveRange(%q) = %v, want %v", version, got, want)
 		}
@@ -259,9 +259,9 @@ func TestAboveRangeIsTheCeilingAndEveryLaterVersion(t *testing.T) {
 		t.Error("a tool without a ceiling put a version above it")
 	}
 	// The newest supported release a tool names is what latest above the ceiling installs:
-	// it is inside the range, and OpenCode names its newest 1.x release.
-	if opencode.SupportedNewest != "1.19.6" {
-		t.Errorf("OpenCode SupportedNewest = %q, want 1.19.6", opencode.SupportedNewest)
+	// it is inside the range, and OpenCode names the 2.x release its forms were qualified on.
+	if opencode.SupportedNewest != "2.4.5" {
+		t.Errorf("OpenCode SupportedNewest = %q, want 2.4.5", opencode.SupportedNewest)
 	}
 	for _, facts := range All() {
 		if facts.SupportedNewest == "" {
@@ -302,6 +302,70 @@ func TestCursorCLIDatedReleasesAreHeldToTheReleaseThisEngineWasMeasuredOn(t *tes
 	for _, version := range []string{"", "dev", "2026.13.01-abcdef1", "2026.10.32-abcdef1", "2026.10.22-XYZ", "1.2.3"} {
 		if state, note := facts.Compatibility(version); state != "" || note != "" {
 			t.Errorf("Cursor CLI %q is %q (%q), want no state", version, state, note)
+		}
+	}
+}
+
+// OpenCode 2 takes other login, status and login-method forms under the same program
+// name (measured on 2.2.0, 2.3.2 and 2.4.5): every read and login of it passes
+// --standalone, which keeps it from starting a background service it leaves running, and
+// its status is JSON. A 1.x release, and a version the engine could not read, keep the 1.x
+// forms the engine always ran.
+func TestOpenCodeFormsFollowTheRelease(t *testing.T) {
+	opencode, _ := Lookup("opencode")
+	for _, version := range []string{"1.19.6", "1.18.34", "", "dev", "opencode"} {
+		f := opencode.ForRelease(version)
+		if !slices.Equal(f.StatusArgs, []string{"auth", "list"}) || !slices.Equal(f.LoginArgs, openCodeHeadlessLogin) || len(f.LoginMethods) != 3 {
+			t.Errorf("ForRelease(%q) = status %v login %v methods %d, want the 1.x forms", version, f.StatusArgs, f.LoginArgs, len(f.LoginMethods))
+		}
+	}
+	for _, version := range []string{"2.4.5", "opencode v2.4.5", "v2.2.0", "2.0.0", "opencode v2.9.0\n"} {
+		f := opencode.ForRelease(version)
+		if !slices.Equal(f.StatusArgs, []string{"auth", "list", "--standalone", "--format", "json"}) {
+			t.Errorf("ForRelease(%q).StatusArgs = %v", version, f.StatusArgs)
+		}
+		if !slices.Equal(f.LoginArgs, []string{"auth", "login", "openai", "--method", "chatgpt-headless", "--standalone"}) {
+			t.Errorf("ForRelease(%q).LoginArgs = %v", version, f.LoginArgs)
+		}
+		if ids := f.LoginMethodIDs(); !slices.Equal(ids, []string{"opencode", "chatgpt-headless"}) {
+			t.Errorf("ForRelease(%q) methods %v", version, ids)
+		}
+		for _, m := range f.LoginMethods {
+			if m.KeyPrompt != "" || !slices.Contains(m.Args, "--standalone") || slices.Contains(m.Args, "--provider") {
+				t.Errorf("ForRelease(%q) method %+v: a relayed OpenCode 2 login takes no typed key and runs standalone", version, m)
+			}
+		}
+		if args, ok := f.LoginArgsFor("opencode-go"); ok {
+			t.Errorf("ForRelease(%q) offers the Go key method %v, which needs a terminal", version, args)
+		}
+		if list := f.LoginMethodList(); len(list) != 2 || list[1].ID != "chatgpt-headless" || !list[1].Default || list[0].Default || list[0].Key {
+			t.Errorf("ForRelease(%q) method list %+v", version, list)
+		}
+	}
+	// The row itself is untouched: ForRelease returns a copy.
+	f := opencode.ForRelease("2.4.5")
+	f.StatusArgs[0], f.LoginMethods[0].Args[0] = "x", "x"
+	if again, _ := Lookup("opencode"); again.ForRelease("2.4.5").StatusArgs[0] != "auth" || again.ForRelease("2.4.5").LoginMethods[0].Args[0] != "auth" {
+		t.Error("ForRelease shares its lists with the facts")
+	}
+	// A tool without later forms is the same whatever its version.
+	claude, _ := Lookup("claude")
+	if got := claude.ForRelease("9.9.9"); !slices.Equal(got.StatusArgs, claude.StatusArgs) || !slices.Equal(got.LoginArgs, claude.LoginArgs) {
+		t.Errorf("Claude Code's forms changed with its version: %+v", got)
+	}
+}
+
+func TestAtLeastReadsVersionLines(t *testing.T) {
+	for _, tc := range []struct {
+		version, from string
+		want          bool
+	}{
+		{"opencode v2.4.5", OpenCode2, true}, {"2.0.0", OpenCode2, true}, {"v2.2.0", OpenCode2, true},
+		{"1.19.6", OpenCode2, false}, {"", OpenCode2, false}, {"dev", OpenCode2, false}, {"2.4.5", "", false},
+		{"codex-cli 0.154.0", "0.154.0", true},
+	} {
+		if got := AtLeast(tc.version, tc.from); got != tc.want {
+			t.Errorf("AtLeast(%q, %q) = %v, want %v", tc.version, tc.from, got, tc.want)
 		}
 	}
 }

@@ -429,7 +429,9 @@ func TestCleanupQueueRequiresOwnershipOrLiveOversight(t *testing.T) {
 	if got := f.h.doJSON("POST", path, f.admin, nil, tenantHdr(otherTenant)); got.code != http.StatusNotFound || strings.Contains(got.raw, marker) {
 		t.Fatalf("cross-tenant cleanup returned %d or exposed queue content", got.code)
 	}
-	assertCleanupQueue(t, f.h.doJSON("POST", path, f.admin, nil, tenantHdr(f.tenant)), marker)
+	if got := f.h.doJSON("POST", path, f.admin, nil, tenantHdr(f.tenant)); got.code != http.StatusOK || got.body["state"] != stateCleaned || got.body["discarded_queue"] != nil || strings.Contains(got.raw, marker) {
+		t.Fatalf("oversight cleanup returned %d or exposed queue content: %s", got.code, got.raw)
+	}
 }
 
 func assertCleanupQueue(t *testing.T, got resp, text string) {

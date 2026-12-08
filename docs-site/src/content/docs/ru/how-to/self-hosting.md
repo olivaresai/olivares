@@ -14,7 +14,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Опубликованные артефакты Olivares AI <!-- release -->`1.0.0`<!-- /release --> подписаны с помощью cosign / Sigstore и снабжены аттестациями SBOM и SLSA. Проверяйте каждый загруженный артефакт перед запуском.
+Опубликованные артефакты Olivares AI <!-- release -->`1.0.1`<!-- /release --> подписаны с помощью cosign / Sigstore и снабжены аттестациями SBOM и SLSA. Проверяйте каждый загруженный артефакт перед запуском.
 
 Olivares AI ориентирован на **самостоятельный хостинг в первую очередь**. Весь
 продукт — это один статический бинарный файл со встроенным веб-интерфейсом, поэтому

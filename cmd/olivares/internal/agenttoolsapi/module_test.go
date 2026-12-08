@@ -173,22 +173,23 @@ func TestRestartNeverReplaysAnUnfinishedInstall(t *testing.T) {
 		t.Fatalf("restart touched tools root: %v", err)
 	}
 	// A dense but bounded installer receipt must remain a completed job after
-	// restart. Its compact envelope can exceed the old 128 KiB journal cap.
-	receipt := &toolinstall.ReceiptV2{Schema: toolinstall.ReceiptSchemaV2, Driver: "ollama", Version: "0.35.0"}
-	for i := 0; i < 400; i++ {
+	// restart: an ACP Registry npm agent's receipt lists its whole node_modules tree
+	// (GLM Agent 1.17.1: 987,111 bytes, measured 2026-12-06), past the old 512 KiB cap.
+	receipt := &toolinstall.ReceiptV2{Schema: toolinstall.ReceiptSchemaV2, Driver: "glm-agent", Version: "1.17.1"}
+	for i := 0; i < 2500; i++ {
 		receipt.Payload.Members = append(receipt.Payload.Members, toolinstall.ObservedMember{
-			Path: "lib/ollama/lib" + strings.Repeat("a", 220) + fmt.Sprintf("%03d.so", i),
+			Path: "lib/glm-acp-agent/node_modules/" + strings.Repeat("a", 220) + fmt.Sprintf("%04d.js", i),
 			Kind: toolinstall.MemberKindRegular, SHA256: strings.Repeat("a", 64), Size: 1, Mode: 0644,
 		})
 	}
 	encodedReceipt, err := json.MarshalIndent(receipt, "", "  ")
-	if err != nil || len(encodedReceipt) > 256<<10 {
-		t.Fatalf("receipt fixture must fit the installer's existing bound: %d %v", len(encodedReceipt), err)
+	if err != nil || len(encodedReceipt) <= 512<<10 || len(encodedReceipt) > toolinstall.MaxReceiptBytes {
+		t.Fatalf("receipt fixture must cross the old journal bound and fit the installer's: %d %v", len(encodedReceipt), err)
 	}
 	largeID := model.NewID()
 	completed := &savedJob{Tenant: tenant, Job: Job{ID: largeID, State: "succeeded", Receipt: receipt, Progress: strings.Repeat("p", 16<<10)}}
 	encodedJob, err := json.Marshal(completed)
-	if err != nil || len(encodedJob) <= 128<<10 {
+	if err != nil || len(encodedJob) <= 512<<10 {
 		t.Fatalf("job fixture must cross the old journal bound: %d %v", len(encodedJob), err)
 	}
 	if err := m.save(completed); err != nil {
@@ -206,10 +207,10 @@ func TestRestartNeverReplaysAnUnfinishedInstall(t *testing.T) {
 	}
 	restoredJSON, err := json.Marshal(restored.Receipt)
 	var recoveredReceipt toolinstall.ReceiptV2
-	if err != nil || json.Unmarshal(restoredJSON, &recoveredReceipt) != nil || len(recoveredReceipt.Payload.Members) != 400 {
+	if err != nil || json.Unmarshal(restoredJSON, &recoveredReceipt) != nil || len(recoveredReceipt.Payload.Members) != 2500 {
 		t.Fatalf("receipt inventory was lost after restart: %v", err)
 	}
-	oversized := &savedJob{Tenant: tenant, Job: Job{ID: model.NewID(), State: "succeeded", Receipt: strings.Repeat("x", 512<<10)}}
+	oversized := &savedJob{Tenant: tenant, Job: Job{ID: model.NewID(), State: "succeeded", Receipt: strings.Repeat("x", maxJournalBytes)}}
 	if err := restarted.save(oversized); err == nil {
 		t.Fatal("oversized journal was accepted")
 	}

@@ -52,8 +52,8 @@ type Engine struct {
 	// verified, when set, keeps the releases List found installed until what
 	// they are made of changes (verified_cache.go).
 	verified *VerifiedCache
-	// placeRipgrep is EngineOptions.PlaceRipgrep.
-	placeRipgrep bool
+	// placeHelpers is EngineOptions.PlaceHelpers.
+	placeHelpers bool
 	// childCommand builds the version probe of a staged or detected tool
 	// (SetChildCommand); nil runs it unconfined, as the engine user.
 	childCommand atomic.Pointer[ChildCommand]
@@ -85,13 +85,15 @@ type EngineOptions struct {
 	Now              func() time.Time
 	// Verified is the process's cache of verified releases; nil checks every read.
 	Verified *VerifiedCache
-	// PlaceRipgrep makes an OpenCode install also place the pinned ripgrep its glob
-	// and grep run (ensureRipgrep). Only the engine that installs tools sets it.
-	PlaceRipgrep bool
+	// PlaceHelpers makes an install also place the pinned programs a tool runs beside
+	// it: the Node.js of the ACP Registry's npm agents (ensureNode) and the ripgrep
+	// OpenCode's glob and grep run (ensureRipgrep). Only the engine that installs tools
+	// sets it.
+	PlaceHelpers bool
 }
 
 func NewEngine(c *Catalog, o EngineOptions) *Engine {
-	e := &Engine{httpClient: o.HTTPClient, catalog: c, installerVersion: o.InstallerVersion, now: o.Now, verified: o.Verified, placeRipgrep: o.PlaceRipgrep}
+	e := &Engine{httpClient: o.HTTPClient, catalog: c, installerVersion: o.InstallerVersion, now: o.Now, verified: o.Verified, placeHelpers: o.PlaceHelpers}
 	if e.now == nil {
 		e.now = func() time.Time { return time.Now().UTC() }
 	}
@@ -308,19 +310,29 @@ func (e *Engine) Install(ctx context.Context, req Request, approved *Plan, progr
 		return nil, plan, err
 	}
 	relRelease := filepath.Join(plan.Driver, plan.Version+"-"+plan.VendorPlatform)
+	// replaced: this install placed its release where a damaged one was moved aside.
+	replaced := false
 	if fi, err := root.Lstat(relRelease); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			plan.Action = ActionConflict
 			return nil, plan, refuse(KindConflict, "%s exists and is not a directory; it is left untouched", plan.Destination.ReleaseDir)
 		}
 		rec, err := e.revalidate(ctx, root, p, plan, relRelease)
-		if err != nil {
+		if err == nil {
+			plan.Action = ActionNoop
+			fmt.Fprintf(progress, "already installed and revalidated: %s\n", plan.Destination.Executable)
+			return rec, plan, nil
+		}
+		if !repairable(err) {
 			plan.Action = ActionConflict
 			return nil, plan, err
 		}
-		plan.Action = ActionNoop
-		fmt.Fprintf(progress, "already installed and revalidated: %s\n", plan.Destination.Executable)
-		return rec, plan, nil
+		finish, aerr := moveDamagedAside(root, req.DestRoot, relRelease, plan.Destination.ReleaseDir, err, progress)
+		if aerr != nil {
+			plan.Action = ActionConflict
+			return nil, plan, aerr
+		}
+		defer func() { finish(replaced) }()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, plan, refuse(KindDestinationUnsafe, "inspect %s: %v", plan.Destination.ReleaseDir, err)
 	}
@@ -449,7 +461,7 @@ func (e *Engine) Install(ctx context.Context, req Request, approved *Plan, progr
 		}
 		return nil, plan, refuse(KindDestinationNotWritable, "place release at %s: %v", plan.Destination.ReleaseDir, err)
 	}
-	placed = true
+	placed, replaced = true, true
 	if err := syncDir(root, plan.Driver); err != nil {
 		return rec, plan, err
 	}
@@ -465,7 +477,7 @@ func (e *Engine) Install(ctx context.Context, req Request, approved *Plan, progr
 func (e *Engine) revalidate(ctx context.Context, root *os.Root, p Provider, plan *Plan, relRelease string) (*Receipt, error) {
 	rec, err := readReceipt(root, filepath.Join(relRelease, ReceiptFile), plan.Destination.ReleaseDir)
 	if err != nil {
-		return nil, refuse(KindDamaged, "%s exists but its receipt is not usable (%v); it is left untouched and no repair is attempted", plan.Destination.ReleaseDir, err)
+		return nil, refuse(KindDamaged, "%s exists but its receipt is not usable (%v)", plan.Destination.ReleaseDir, err)
 	}
 	if rec.Driver != plan.Driver || rec.Version != plan.Version || rec.VendorPlatform != plan.VendorPlatform {
 		return nil, refuse(KindDamaged, "%s records %s %s %s, not %s %s %s", plan.Destination.ReleaseDir, rec.Driver, rec.Version, rec.VendorPlatform, plan.Driver, plan.Version, plan.VendorPlatform)
@@ -771,4 +783,36 @@ func (e *Engine) refuseUnconfinedUnsigned(driver string) error {
 		}
 	}
 	return RefuseUnconfinedUnsigned(e.VerificationLevels()[driver], driver, state)
+}
+
+// repairable reports a revalidation failure that installing again repairs: a damaged
+// release (a file changed or missing, or a receipt that is not this release's).
+func repairable(err error) bool {
+	return KindOf(err) == KindDamaged || errors.Is(err, fs.ErrNotExist)
+}
+
+// moveDamagedAside moves a damaged release out of the way of a verified copy, as a damaged
+// ripgrep is replaced: installing again is the repair, from the console as from the CLI.
+// finish(true), once the copy is placed, removes the damaged directory; finish(false), when
+// the install fails, puts it back, so a failed repair leaves the release as it was found.
+func moveDamagedAside(root *os.Root, destRoot, relRelease, releaseDir string, cause error, progress io.Writer) (finish func(replaced bool), err error) {
+	if progress == nil {
+		progress = io.Discard
+	}
+	aside := filepath.Join(filepath.Dir(relRelease), damagedPrefix+filepath.Base(relRelease)+"."+randHex(8))
+	if err := root.Rename(relRelease, aside); err != nil {
+		return nil, refuse(KindDestinationNotWritable, "move the damaged %s aside: %v", releaseDir, err)
+	}
+	fmt.Fprintf(progress, "%s is damaged (%v); replacing it with a verified copy\n", releaseDir, cause)
+	return func(replaced bool) {
+		if replaced {
+			if err := root.RemoveAll(aside); err != nil {
+				fmt.Fprintf(progress, "remove the damaged copy moved to %s: %v\n", filepath.Join(destRoot, aside), err)
+			}
+			return
+		}
+		if err := root.Rename(aside, relRelease); err != nil {
+			fmt.Fprintf(progress, "put the damaged copy back at %s: %v\n", releaseDir, err)
+		}
+	}, nil
 }

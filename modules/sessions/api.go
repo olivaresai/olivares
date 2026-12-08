@@ -422,8 +422,9 @@ func (m *Module) handleTimelineByID(w http.ResponseWriter, r *http.Request, mc a
 	}
 	out := listResponse[timelineDTO]{Items: []timelineDTO{}}
 	// Asked before the read: the admission seam reads the store, which a store of one
-	// connection cannot do from inside it.
-	own, ownOnly := m.readableRuns(r.Context(), mc)
+	// connection cannot do from inside it. Timeline rows carry session content, so
+	// another person's launched run stays its launcher's under oversight too.
+	own, ownOnly := m.contentRuns(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		live, err := findLiveByID(r.Context(), sc, id)
 		if err != nil {
@@ -468,8 +469,9 @@ func (m *Module) handleTimeline(w http.ResponseWriter, r *http.Request, mc api.M
 	q.Filters = append(q.Filters, legacyTimelineFilters(ref)...)
 	out := listResponse[timelineDTO]{Items: []timelineDTO{}}
 	// Asked before the read: the admission seam reads the store, which a store of one
-	// connection cannot do from inside it.
-	own, ownOnly := m.readableRuns(r.Context(), mc)
+	// connection cannot do from inside it. Timeline rows carry session content, so
+	// another person's launched run stays its launcher's under oversight too.
+	own, ownOnly := m.contentRuns(r.Context(), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		// A caller kept to their own runs reads the timeline of their own legacy row only.
 		if ownOnly {

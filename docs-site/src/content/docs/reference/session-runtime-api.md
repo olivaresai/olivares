@@ -334,16 +334,23 @@ command never runs it; a worktree start does, as described below.
 
 - `PUT /workspaces/{ref}/setup-command` takes `{"command":"npm ci"}`. The exact
   UTF-8 text is preserved, including whitespace; at most 8192 bytes, without NUL.
-  An empty string clears the command. Requires workspace administration.
+  An empty string clears the command. On a person's own folder, only the owner
+  may set or clear it (under folder write permission); on a shared folder, folder
+  administration is required.
 - `GET /workspaces/{ref}` returns `setup_command`, `setup_command_sha256`, and,
   after approval, `setup_approval` with `sha256`, `actor`, and `at`.
-  `setup_approved` is true only while that approval covers the current text.
+  `setup_approved` is true only while that approval covers the current text (and,
+  on a person's own folder, was given by the owner). After an upgrade that resets
+  a pre-upgrade non-owner setup command or approval on a person's own folder,
+  `setup_notice` names who set it so the owner can approve or clear it.
   After an edit `setup_approval` stays as evidence, so test `setup_approved`,
   never the presence of `setup_approval`.
 - `POST /workspaces/{ref}/setup-command/approve` takes `{"sha256":"<reviewed hash>"}`.
-  It requires workspace administration and refuses an agent identity. The hash
-  must match the currently stored text; a concurrent edit returns 409. Approval
-  and its `sessions.workspace.approve-setup` audit entry commit together.
+  On a person's own folder, only the owner may approve (under folder write
+  permission); on a shared folder, folder administration is required. An agent
+  identity cannot approve. The hash must match the currently stored text; a
+  concurrent edit returns 409. Approval and its `sessions.workspace.approve-setup`
+  audit entry commit together.
 
 A worktree start returns 409 when the command has no matching approval, before
 creating a worktree. Its sentence names the command and the approval step.
@@ -468,13 +475,17 @@ the bounded parse read. A folder with nothing flagged starts as before.
 
 - `GET /workspaces/{ref}/project-config` lists the flagged keys per file with
   their values (a password inside a URL is masked) and the `sha256` of exactly
-  that flagged part, over the files of all the tools above, plus `approved` and the
-  last `approval`. It reads the folder itself; a worktree started from another
-  commit can carry different tracked files, and its refusal names its own hash.
+  that flagged part, over the files of all the tools above, plus `approved`, the
+  last `approval`, and any upgrade `notice`. On a person's own folder, only the
+  owner may read it (under folder read permission); on a shared folder, folder
+  administration is required. It reads the folder itself; a worktree started from
+  another commit can carry different tracked files, and its refusal names its own
+  hash.
 - `POST /workspaces/{ref}/project-config/approve` takes `{"sha256":"<reviewed hash>"}`,
-  requires workspace administration and refuses an agent identity. The approval
-  stores who, when and the hash, with a `sessions.workspace.approve-project-config`
-  audit entry in the same transaction.
+  requires the owner (under folder write permission) on a person's own folder or
+  folder administration on a shared folder, and refuses an agent identity. The
+  approval stores who, when and the hash, with a
+  `sessions.workspace.approve-project-config` audit entry in the same transaction.
 
 A start or resume of a tool that reads a flagged file returns 409 unless the
 stored approval equals the current hash. Changing one character of a flagged

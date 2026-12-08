@@ -141,8 +141,14 @@ func auditEvents(t *testing.T, st store.Store, tenant string) (events map[string
 				t.Fatal("the audit ledger cannot be walked with its canonical text")
 			}
 			return walker.WalkCanonical(context.Background(), 1, func(ev model.AuditEvent, meta string, _ []byte) error {
-				events[chain.name] = append(events[chain.name], ev.Action+" "+string(ev.TargetKind))
 				canonical = append(canonical, meta)
+				// Unattended scheduled backups run on the engine's minute tick, not from a
+				// screen or a command, and when that tick falls inside a run is wall-clock
+				// timing; its canonical entry is still scanned above for secret leaks.
+				if ev.ActorKind == "system" && ev.Actor == "backup-scheduler" {
+					return nil
+				}
+				events[chain.name] = append(events[chain.name], ev.Action+" "+string(ev.TargetKind))
 				return nil
 			})
 		})

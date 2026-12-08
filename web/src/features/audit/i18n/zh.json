@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "已创建文件夹快照",
     "sessions_workspace_source-item": "已将来源项存入文件夹",
     "sessions_workspace_stat": "已读取文件夹中文件的详情",
+    "sessions_workspace_upgrade-approval-reset": "升级时已清除文件夹批准",
     "sessions_workspace_use-refused": "已拒绝使用文件夹",
     "sessions_workspace_write": "已写入文件夹中的文件",
     "gitpublish_push_admitted": "推送: 已接受请求",

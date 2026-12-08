@@ -59,7 +59,7 @@ func openCodeEngineServing(t *testing.T, rgURL string, rgArchive []byte, served 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewEngineWithCapabilities(catalog, EngineOptions{PlaceRipgrep: true}), req
+	return NewEngineWithCapabilities(catalog, EngineOptions{PlaceHelpers: true}), req
 }
 
 // : OpenCode's glob and grep run ripgrep, which OpenCode otherwise downloads
@@ -71,11 +71,11 @@ func TestOpenCodeInstallPlacesThePinnedRipgrep(t *testing.T) {
 	archive := ripgrepFixture(t, program)
 	saved := ripgrepPins
 	t.Cleanup(func() { ripgrepPins = saved })
-	pin := ripgrepPin{Version: "15.1.0", Platform: "fixture",
+	pin := helperPin{Version: "15.1.0", Platform: "fixture",
 		URL:  "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-fixture.tar.gz",
 		Size: int64(len(archive)), SHA256: sha256Hex(archive), Member: "ripgrep-15.1.0-fixture/rg",
 		ProgramSHA256: sha256Hex(program), ProgramSize: int64(len(program))}
-	ripgrepPins = map[string]ripgrepPin{"amd64": pin}
+	ripgrepPins = map[string]helperPin{"amd64": pin}
 
 	served := 0
 	e, req := openCodeEngineServing(t, pin.URL, archive, &served)
@@ -98,7 +98,7 @@ func TestOpenCodeInstallPlacesThePinnedRipgrep(t *testing.T) {
 	}
 
 	// An archive whose program is not the pinned one places nothing.
-	ripgrepPins = map[string]ripgrepPin{"amd64": {Version: pin.Version, Platform: pin.Platform, URL: pin.URL, Size: pin.Size, SHA256: pin.SHA256,
+	ripgrepPins = map[string]helperPin{"amd64": {Version: pin.Version, Platform: pin.Platform, URL: pin.URL, Size: pin.Size, SHA256: pin.SHA256,
 		Member: pin.Member, ProgramSHA256: sha256Hex([]byte("another program")), ProgramSize: pin.ProgramSize}}
 	other, otherReq := openCodeEngineServing(t, pin.URL, archive, &served)
 	if _, _, err := other.InstallV2(context.Background(), otherReq, nil, io.Discard); err == nil {
@@ -117,11 +117,11 @@ func TestOpenCodeInstallRepairsADamagedRipgrep(t *testing.T) {
 	archive := ripgrepFixture(t, program)
 	saved := ripgrepPins
 	t.Cleanup(func() { ripgrepPins = saved })
-	pin := ripgrepPin{Version: "15.1.0", Platform: "fixture",
+	pin := helperPin{Version: "15.1.0", Platform: "fixture",
 		URL:  "https://github.com/BurntSushi/ripgrep/releases/download/15.1.0/ripgrep-15.1.0-fixture.tar.gz",
 		Size: int64(len(archive)), SHA256: sha256Hex(archive), Member: "ripgrep-15.1.0-fixture/rg",
 		ProgramSHA256: sha256Hex(program), ProgramSize: int64(len(program))}
-	ripgrepPins = map[string]ripgrepPin{"amd64": pin}
+	ripgrepPins = map[string]helperPin{"amd64": pin}
 
 	served := 0
 	e, req := openCodeEngineServing(t, pin.URL, archive, &served)

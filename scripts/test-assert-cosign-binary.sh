@@ -405,7 +405,7 @@ else
 fi
 
 # --- ISOLATION (adjudicated 2026-07-26): take the binary OFF PATH after authenticating ----
-# The reviewer's H2: no static reader can decide whether a `run:` script signs with an
+# No static reader can decide whether a `run:` script signs with an
 # unauthenticated cosign, because `run:` is a shell. Isolation changes the failure mode from
 # silent to loud. Every precondition below is from the approved spec.
 ISO="$WORK/iso"

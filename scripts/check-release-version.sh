@@ -678,6 +678,7 @@ DEPENDENCY_WORDS = (
     "SAML", "OpenAPI", "AsyncAPI", "WCAG", "SPDX", r"Compose(?=[ \t]*(?:>=|≥))", "Python", "PostgreSQL",
     "SQLite", "modernc", "Ubuntu", "Alpine", "NIST", "CNSA", "AICM", "AI Controls Matrix", "AI-CAIQ", "RMF",
     "CVSS", "VCDM", "CFTC", "axe-core", "Grok Build", "OpenCode", "Antigravity", "Google ADK",
+    "Muse Code", "Kimi Code", "GitHub Copilot",
     "pgx", "cosign", "nFPM", "Samba", "cloudflare/circl", "PCI DSS", "Google-ADK", "Keep a Changelog",
     "DoD Zero Trust Strategy",
 )

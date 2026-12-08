@@ -1195,6 +1195,8 @@
     "exportMarkdown": "导出为 Markdown"
   },
   "approval": {
+    "details": "详情",
+    "declinePlaceholder": "在此输入以拒绝，并告诉智能体改做什么",
     "declineSend": "拒绝并发送",
     "feedbackUnsupported": "此工具无法接收反馈。你的回复将与拒绝决定一同保存。",
     "title": "需要批准",

@@ -545,6 +545,19 @@ export function SessionContextPane({
         description={t('context.noneDescription')}
       />
     )
+  // While the session loads, the pane holds its shape and says nothing about it: its tabs
+  // and its state wait for the session they describe (a run-less read said «Idle»).
+  if (resolution.loading)
+    return (
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-4"
+        data-testid="session-context-loading"
+        aria-busy="true"
+      >
+        <Skeleton className="h-8 w-56 shrink-0" />
+        <Skeleton className="h-28 w-full rounded-card" />
+      </div>
+    )
 
   const none = t('context.none')
   const notDeclared = t('context.notDeclared')

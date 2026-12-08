@@ -220,7 +220,8 @@ func TestProfileIdleCompaction_Declaration(t *testing.T) {
 	}
 }
 
-// The configuration directory is shown to the profile's owner and to superadmins only.
+// The configuration directory is shown only to a profile's owner when a person owns it,
+// and only to superadmins when nobody owns it (EDITIONS P2, S6).
 func TestProviderAccountConfigDirOnlyForOwnerAndSuperadmin(t *testing.T) {
 	t.Parallel()
 	owner := model.NewID()
@@ -236,7 +237,7 @@ func TestProviderAccountConfigDirOnlyForOwnerAndSuperadmin(t *testing.T) {
 		want    string
 	}{
 		{"owner", person(owner, false), account, "/data/accounts/x/.claude"},
-		{"superadmin", person(model.NewID(), true), account, "/data/accounts/x/.claude"},
+		{"superadmin on another person's account", person(model.NewID(), true), account, ""},
 		{"another person", person(model.NewID(), false), account, ""},
 		{"nobody's account, a member", person(model.NewID(), false), shared, ""},
 		{"nobody's account, a superadmin", person(model.NewID(), true), shared, "/data/accounts/y/.claude"},
@@ -247,12 +248,11 @@ func TestProviderAccountConfigDirOnlyForOwnerAndSuperadmin(t *testing.T) {
 	}
 }
 
-// Every read of the configuration directory, through its route, follows one rule: the
-// profile's owner and superadmins see it, and nobody else does. The cast: Ana owns one
-// login, root is the superadmin, and Luis administers the tenant's profiles but is
-// neither. The configuration read shows both homes to the owner and to a superadmin, an
-// owned login's included, and omits them for Luis; the account list and get carry
-// config_dir by the same rule.
+// Every read of the configuration directory, through its route, follows one rule (P2, S6):
+// when a person owns a profile, only its owner sees its homes (even as an editor) and
+// everyone else — profile administrator or superadmin included — gets 404 on /configuration
+// and no config_dir on account reads. A profile nobody owns shows its homes to superadmins
+// only and requires profile administration on /configuration.
 func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 	m := New(WithSessionWorkspaceRoot(t.TempDir()))
 	m.UseExecutionEnvironmentRef(testEnvRef)
@@ -261,13 +261,19 @@ func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 	tenant := h.createOrg(root, "acme")
 	hdr := tenantHdr(tenant)
 	ana := h.userToken(root, tenant, "ana@acme.test", auth.RoleAdmin)
+	elena := h.userToken(root, tenant, "elena@acme.test", auth.RoleEditor)
 	luis := h.userToken(root, tenant, "luis@acme.test", auth.RoleAdmin)
-	who := h.do("GET", "/v1/auth/whoami", ana, hdr)
-	anaID, _ := who.body["user_id"].(string)
-	if anaID == "" {
-		t.Fatalf("whoami = %d %s", who.code, who.raw)
+	uid := func(tok string) string {
+		who := h.do("GET", "/v1/auth/whoami", tok, hdr)
+		id, _ := who.body["user_id"].(string)
+		if id == "" {
+			t.Fatalf("whoami = %d %s", who.code, who.raw)
+		}
+		return id
 	}
+	anaID, elenaID := uid(ana), uid(elena)
 	configA, userA, configB, userB := twoHomes(t)
+	configC, userC, _, _ := twoHomes(t)
 	profile := func(config, user, name string) string {
 		r := h.doJSON("POST", "/v1/m/sessions/provider-profiles", root,
 			map[string]any{"driver": "claude", "config_home": config, "user_home": user, "display_name": name}, hdr)
@@ -280,16 +286,17 @@ func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 		}
 		return ref
 	}
-	owned, shared := profile(configA, userA, "ana-own"), profile(configB, userB, "org-shared")
+	owned, shared, elenaOwned := profile(configA, userA, "ana-own"), profile(configB, userB, "org-shared"), profile(configC, userC, "elena-own")
 	setProfileOwner(t, m, tenant, owned, anaID)
-	homes := map[string][2]string{owned: {configA, userA}, shared: {configB, userB}}
+	setProfileOwner(t, m, tenant, elenaOwned, elenaID)
+	homes := map[string][2]string{owned: {configA, userA}, shared: {configB, userB}, elenaOwned: {configC, userC}}
 
 	for _, tc := range []struct {
 		who, token, ref string
 		sees            bool
 	}{
-		{"owner, own login", ana, owned, true},
-		{"superadmin, another person's login", root, owned, true},
+		{"admin owner, own login", ana, owned, true},
+		{"editor owner, own login", elena, elenaOwned, true},
 		{"superadmin, nobody's login", root, shared, true},
 		{"profile admin, nobody's login", luis, shared, false},
 		{"owner of another login, nobody's login", ana, shared, false},
@@ -316,9 +323,20 @@ func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 			t.Errorf("%s: account config_dir = %q, sees %v", tc.who, dir, tc.sees)
 		}
 	}
-	// Another person's own login does not exist for a profile admin, as before.
-	if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+owned+"/configuration", luis, hdr); r.code != http.StatusNotFound {
-		t.Errorf("profile admin, another person's login: configuration = %d %s, want 404", r.code, r.raw)
+	// An editor without profile administration still gets 403 on an ownerless profile's configuration.
+	if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+shared+"/configuration", elena, hdr); r.code != http.StatusForbidden {
+		t.Errorf("editor, nobody's login: configuration = %d %s, want 403", r.code, r.raw)
+	}
+	// Another person's own login returns 404 on /configuration for both a profile admin and a superadmin.
+	for who, token := range map[string]string{"profile admin": luis, "superadmin": root} {
+		if r := h.do("GET", "/v1/m/sessions/provider-profiles/"+owned+"/configuration", token, hdr); r.code != http.StatusNotFound {
+			t.Errorf("%s, another person's login: configuration = %d %s, want 404", who, r.code, r.raw)
+		}
+		if get := h.do("GET", "/v1/m/sessions/provider-accounts/"+owned, token, hdr); get.code == http.StatusOK {
+			if dir, _ := get.body["config_dir"].(string); dir != "" {
+				t.Errorf("%s: account get on another person's login leaked config_dir %q", who, dir)
+			}
+		}
 	}
 	for who, token := range map[string]string{"profile admin": luis, "superadmin": root} {
 		list := h.do("GET", "/v1/m/sessions/provider-accounts", token, hdr)
@@ -330,8 +348,14 @@ func TestConfigDirReadsOnlyForOwnerAndSuperadmin(t *testing.T) {
 			item, _ := raw.(map[string]any)
 			ref, _ := item["account_ref"].(string)
 			dir, _ := item["config_dir"].(string)
-			if want := homes[ref][0]; who == "superadmin" && dir != want {
-				t.Errorf("superadmin: listed %s config_dir = %q, want %q", ref, dir, want)
+			if who == "superadmin" {
+				want := ""
+				if ref == shared {
+					want = homes[shared][0]
+				}
+				if dir != want {
+					t.Errorf("superadmin: listed %s config_dir = %q, want %q", ref, dir, want)
+				}
 			}
 			if who == "profile admin" && dir != "" {
 				t.Errorf("profile admin: listed %s with config_dir %q", ref, dir)

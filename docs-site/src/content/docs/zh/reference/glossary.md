@@ -145,7 +145,7 @@ agent identity）。名册来自身份 source (Olivares AI Business)；将它们
 
 ### live_ref
 
-服务器为 **一行** 实时会话分配的身份。Olivares AI <!-- release -->1.0.0<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
+服务器为 **一行** 实时会话分配的身份。Olivares AI <!-- release -->1.0.1<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
 编制键，使两个宣布同一会话 id 的提供商主目录仍是两行。表示「这一行」的控制台
 和 API 读取使用 `live_ref`，而不是裸提供商 id。裸外部 id 路由是遗留的，只回答
 遗留行。见

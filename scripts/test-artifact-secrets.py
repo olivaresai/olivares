@@ -4,6 +4,7 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Publication-boundary tests with synthetic canaries and the real scanner."""
 import base64
+import collections
 import hashlib
 import gzip
 import io
@@ -12,6 +13,7 @@ import itertools
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -35,6 +37,18 @@ ANTHROPIC_CANARY = (
 )
 GENERIC_CANARY = hashlib.sha256(b'Olivares synthetic generic API secret').hexdigest()[:36]
 SOURCEGRAPH_CANARY = 'sgp_' + hashlib.sha256(b'Olivares synthetic Sourcegraph token').hexdigest()[:40]
+RULES_SCRIPT = ROOT / 'scripts/artifact-secrets-binary-rules.py'
+RULES_HELPER = ROOT / 'scripts/testdata/artifact-secrets-rules.go'
+# The literals on either side of a planted token in a compiled program.
+PACKED = ('rodataA', 'rodataB')
+# What a compiled program carries that the rules the binary configuration leaves anchored (ANCHORED) match without
+# their anchors, in the shapes measured on the release binaries: a Go type name, a go.sum hash of the build
+# information, base64 data.
+CARRIED = ('*tls.newSession2TicketStateFromBytes', 'h1:hSWxLTAI56Qd9xYz7Kp2Lm4Nb8Vc3Rf1Tg=',
+           'AAAAEAAAAGxvY2FsaG9zdDo4MDgwL2FwaS92MQ')
+GO_TARGETS = (('linux', 'amd64'), ('linux', 'arm64'), ('darwin', 'arm64'), ('windows', 'amd64'))
+CHECKER_FILES = ('check-artifact-secrets.py', 'package_repository_lib.py', 'artifact-secrets.toml',
+                 'artifact-secrets-exemptions.json')
 
 
 def synthetic_rsa_pem():
@@ -52,6 +66,17 @@ def pe_stub(payload):
     dos[:2] = b'MZ'
     dos[0x3c:0x40] = (64).to_bytes(4, 'little')
     return bytes(dos) + b'PE\x00\x00' + b'\x00' * 20 + payload
+
+
+def fat64_macho(payload, *, count=1, offset=4096, length=None, order='big'):
+    """A fat64 (universal) Mach-O: its header and slice table, then one thin 64-bit Mach-O slice carrying `payload`
+    at `offset`. `count`, `offset` and `length` may lie, to build a malformed header."""
+    magic = b'\xca\xfe\xba\xbf' if order == 'big' else b'\xbf\xba\xfe\xca'
+    thin = b'\xcf\xfa\xed\xfe' + b'\x00' * 28 + payload
+    entry = ((0x0100000c).to_bytes(4, order) + (0).to_bytes(4, order) + offset.to_bytes(8, order)
+             + (len(thin) if length is None else length).to_bytes(8, order) + (14).to_bytes(4, order) + bytes(4))
+    header = magic + count.to_bytes(4, order) + entry
+    return header + b'\x00' * (offset - len(header)) + thin
 
 
 def tar_bytes(files):
@@ -117,12 +142,15 @@ class ArtifactSecrets(unittest.TestCase):
             ('github-pat', 'token=' + CANARY),
             ('aws-access-token', 'id=' + AWS_CANARY),
             ('anthropic-api-key', 'val=' + ANTHROPIC_CANARY),
+            ('sourcegraph-access-token-prefixed', 'sgp=' + SOURCEGRAPH_CANARY),
             ('private-key', rsa_key),
         )
-        for fmt, magic in headers:
+        builders = [(fmt, lambda payload, magic=magic: magic + payload) for fmt, magic in headers]
+        builders += [('macho-fat64-be', fat64_macho), ('macho-fat64-le', lambda p: fat64_macho(p, order='little'))]
+        for fmt, build in builders:
             for label, payload in canaries:
                 with self.subTest(binary_format=fmt, canary=label):
-                    binary = magic + b'\x00' + payload.encode() + b'\x00\xff'
+                    binary = build(b'\x00' + payload.encode() + b'\x00\xff')
                     direct = self.scratch / f'olivares-{fmt}-{label}'
                     direct.write_bytes(binary)
                     result = self.check(direct)
@@ -145,6 +173,7 @@ class ArtifactSecrets(unittest.TestCase):
         for name, binary in (
             ('olivares', b'\x7fELF' + b'\x00' * 60 + rodata),
             ('olivares-darwin', b'\xcf\xfa\xed\xfe' + b'\x00' * 60 + rodata),
+            ('olivares-darwin-universal', fat64_macho(rodata)),
             ('OlivaresAI-Setup-1.0.0-x64.exe', pe_stub(rodata)),
         ):
             with self.subTest(member=name):
@@ -167,6 +196,35 @@ class ArtifactSecrets(unittest.TestCase):
         mz_text = self.scratch / 'mz-prefixed.conf'
         mz_text.write_text('MZ_HEADER=1\napi_key = "' + GENERIC_CANARY + '"\n')
         self.assertEqual(self.check(mz_text).returncode, 1)
+
+        # Crafted MZ + NUL without a valid PE\0\0 header stays TEXT_OR_DATA so generic-api-key still blocks.
+        mz_nul = self.scratch / 'mz-nul.dat'
+        mz_nul.write_bytes(b'MZ\x00api_key = "' + GENERIC_CANARY.encode() + b'"\n')
+        self.assertEqual(self.check(mz_nul).returncode, 1)
+
+        # A fat64 magic whose slice table does not hold is no compiled program: it keeps the text rules, so a planted
+        # generic key still blocks. The well-formed control proves the same bytes pass inside a real fat64 file.
+        planted = b'\x00api_key = "' + GENERIC_CANARY.encode() + b'"\x00'
+        well_formed = fat64_macho(planted)
+        malformed = {
+            'magic-only': well_formed[:4],
+            'no-table': well_formed[:8],
+            'cut-slice': fat64_macho(planted + bytes(16))[:-8],
+            'zero-slices': fat64_macho(planted, count=0),
+            'too-many-slices': fat64_macho(planted, count=65),
+            'missing-slices': fat64_macho(planted, count=40),
+            'slice-inside-table': fat64_macho(planted, offset=16),
+            'empty-slice': fat64_macho(planted, length=0),
+            'slice-past-end': fat64_macho(planted, length=1 << 40),
+        }
+        for name, data in malformed.items():
+            with self.subTest(fat64=name):
+                bad = self.scratch / f'fat64-{name}'
+                bad.write_bytes(data + (b'' if planted in data else planted))
+                self.assertEqual(self.check(bad).returncode, 1)
+        good = self.scratch / 'fat64-well-formed'
+        good.write_bytes(well_formed)
+        self.assertEqual(self.check(good).returncode, 0)
 
         nul_data = self.scratch / 'state.dat'
         nul_data.write_bytes(b'\x00\x01api_key = "' + GENERIC_CANARY.encode() + b'"\x00')
@@ -536,6 +594,260 @@ class ArtifactSecrets(unittest.TestCase):
         mutated_other_rule.write_text(installer_src + '\n# token=' + CANARY + '\n', encoding='utf-8')
         self.assertEqual(self.check(mutated_other_rule).returncode, 1)
 
+
+def load_rules_script():
+    spec = importlib.util.spec_from_file_location('artifact_secrets_binary_rules', RULES_SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def go_env(**extra):
+    # A module of its own, built with the Go on PATH and nothing of this tree's workspace or flags.
+    env = dict(os.environ, GOWORK='off', GOTOOLCHAIN='local', GOFLAGS='', CGO_ENABLED='0', GO111MODULE='on')
+    env.update(extra)
+    return env
+
+
+def go_module(directory, source):
+    directory.mkdir(parents=True)
+    version = subprocess.run(['go', 'env', 'GOVERSION'], capture_output=True, text=True, check=True,
+                             env=go_env()).stdout.strip()
+    language = re.match(r'go([0-9]+\.[0-9]+)', version).group(1)
+    (directory / 'go.mod').write_text(f'module example.invalid/{directory.name}\n\ngo {language}\n')
+    (directory / 'main.go').write_text(source)
+
+
+def go_string(value):
+    return '"' + ''.join(char if char.isascii() and char.isalnum() else f'\\x{ord(char):02x}' for char in value) + '"'
+
+
+def packed_program(tokens, carried=()):
+    """A program whose string pool holds each token between two other literals. The compiler folds the constant
+    concatenation into one literal, so the bytes on either side of the token are word characters on every target,
+    the same bytes the linker leaves when it packs separate literals end to end. A token is (value, keyword): gitleaks
+    runs a rule that has keywords only on a chunk of text that holds one of them, so a keyword the value lacks stands
+    on both sides of it, each behind a NUL byte that ends a run of printable bytes and keeps it off the value's line;
+    a chunk ends between two lines, so one of them is in the value's chunk. A keyword shorter than the four bytes of
+    a run check-artifact-secrets.py writes is padded with spaces."""
+    rows = []
+    for value, keyword in tokens:
+        side = (keyword or '').ljust(4)
+        before, after = (go_string(side + chr(0)) + ' + ', ' + ' + go_string(chr(0) + side)) if keyword else ('', '')
+        rows.append(f'\t{before}{go_string(PACKED[0])} + {go_string(value)} + {go_string(PACKED[1])}{after},')
+    rows = rows or [f'\t{go_string(PACKED[0])} + {go_string(PACKED[1])},']
+    rows += [f'\t{go_string(value)},' for value in carried]
+    return ('// Synthetic tokens for scripts/test-artifact-secrets.py; this program is built, never run.\n'
+            'package main\n\nimport "os"\n\nvar literals = []string{\n' + '\n'.join(rows) + '\n}\n\n'
+            'func main() {\n\tos.Stdout.WriteString(literals[len(os.Args)%len(literals)][:1])\n}\n')
+
+
+def rule_family(regex):
+    """The shape of a default rule's anchors: the families the compiled programs group their tokens by."""
+    body = regex.removeprefix('(?i)')
+    if regex.startswith('(?i)[\\w.-]{0,50}?'):
+        return 'keyword-assignment'
+    if body.startswith('\\b') and regex.endswith('\\b'):
+        return 'word-bounded'
+    if body.startswith('\\b'):
+        return 'prefixed-terminated'
+    return 'edge-groups'
+
+
+class PackedLiterals(unittest.TestCase):
+    """The binary rules on real compiled Go programs: every rule whose match began or ended on an anchor blocks its
+    token packed between two literals, on linux amd64 and arm64, darwin arm64 and windows amd64, and misses it with
+    the anchors put back (the configuration as it was before), so each token proves its own rule's change. Gitleaks
+    runs a rule that has keywords only on text that holds one, with or without anchors, so a program carries the
+    keyword of each rule whose token lacks it (see packed_program)."""
+
+    @classmethod
+    def setUpClass(cls):
+        for tool in ('go', 'gitleaks'):
+            if not shutil.which(tool):
+                raise AssertionError(f'{tool} is unavailable: the compiled programs cannot be built and scanned')
+        temporary = tempfile.TemporaryDirectory(prefix='artifact-packed-')
+        cls.addClassCleanup(temporary.cleanup)
+        cls.scratch = Path(temporary.name)
+        cls.generator = load_rules_script()
+        scanner = cls.generator.scanner_path()
+        allowlist, cls.defaults = cls.generator.default_config(scanner)
+        cls.version = cls.generator.scanner_version(scanner)
+        committed = tomllib.loads((ROOT / 'scripts/artifact-secrets-binary.toml').read_text())
+        effective = {rule['id']: rule['regex'] for rule in committed['rules']}
+        cls.rules = []
+        for own in cls.generator.OWN_RULES:
+            cls.rules.append({'id': own['id'], 'upstream': own['regex'], 'effective': effective[own['id']],
+                              'secretGroup': 0, 'entropy': 0.0, 'allow': [], 'keywords': own['keywords'],
+                              'kept': False, 'token': True})
+        for rule_id, rule in sorted(cls.defaults.items()):
+            if rule['regex'] is None or rule_id in cls.generator.DISABLED:
+                continue
+            # A token for every rule whose match begins or ends on an anchor, whatever the file applies, so a rule
+            # the file leaves anchored fails the compiled programs. A rule bound to a file name (a .php, .tf or
+            # .yaml path) never reads the printable runs of a program.
+            anchored = cls.generator.unanchored(rule['regex']) != rule['regex']
+            kept = rule_id in cls.generator.ANCHORED
+            cls.rules.append({'id': rule_id, 'upstream': rule['regex'],
+                              'effective': effective.get(rule_id, rule['regex']),
+                              'secretGroup': rule['secretGroup'], 'entropy': rule['entropy'], 'allow': rule['allow'],
+                              'keywords': rule['keywords'], 'kept': kept,
+                              'token': anchored and not kept and not rule['path']})
+        helper = cls.scratch / 'helper'
+        go_module(helper, RULES_HELPER.read_text())
+        result = subprocess.run(['go', 'run', '.'], cwd=helper, capture_output=True, text=True, env=go_env(),
+                                input=json.dumps({'prefix': PACKED[0], 'suffix': PACKED[1], 'rules': cls.rules,
+                                                  'allowlist': {'regexes': allowlist['regexes'],
+                                                                'stopwords': allowlist['stopwords']}}),
+                                timeout=900)
+        if result.returncode:
+            raise AssertionError('the rule reader failed: ' + result.stderr[-2000:])
+        cls.reading = json.loads(result.stdout)
+        cls.tokens = cls.reading['tokens']
+        cls.families = collections.defaultdict(dict)
+        cls.keywords = {}
+        for rule in cls.rules:
+            if rule['id'] in cls.tokens:
+                cls.families[rule_family(rule['upstream'])][rule['id']] = cls.tokens[rule['id']]
+                value = cls.tokens[rule['id']].lower()
+                if not any(keyword.lower() in value for keyword in rule['keywords']):
+                    cls.keywords[rule['id']] = rule['keywords'][0]
+        cls.binaries = {}
+        for family, planted in [*cls.families.items(), ('clean', {})]:
+            module = cls.scratch / 'programs' / family
+            go_module(module, packed_program([(value, cls.keywords.get(rule_id)) for rule_id, value in planted.items()],
+                                             CARRIED if family == 'clean' else ()))
+            for goos, goarch in GO_TARGETS:
+                name = f'{family}-{goos}-{goarch}' + ('.exe' if goos == 'windows' else '')
+                output = cls.scratch / 'binaries' / name
+                build = subprocess.run(['go', 'build', '-trimpath', '-buildvcs=false', '-o', str(output), '.'],
+                                       cwd=module, capture_output=True, text=True, timeout=900,
+                                       env=go_env(GOOS=goos, GOARCH=goarch))
+                if build.returncode:
+                    raise AssertionError(f'{name} did not build: ' + build.stderr[-2000:])
+                cls.binaries[name] = planted
+        control = cls.scratch / 'control'
+        control.mkdir()
+        for name in CHECKER_FILES:
+            shutil.copyfile(ROOT / 'scripts' / name, control / name)
+        (control / 'artifact-secrets-binary.toml').write_text(
+            cls.generator.render(cls.defaults, cls.version, anchored=True))
+        cls.control_checker = control / CHECK.name
+        unkept = cls.scratch / 'unkept'
+        unkept.mkdir()
+        for name in CHECKER_FILES:
+            shutil.copyfile(ROOT / 'scripts' / name, unkept / name)
+        (unkept / 'artifact-secrets-binary.toml').write_text(cls.generator.render(cls.defaults, cls.version, keep=()))
+        cls.unkept_checker = unkept / CHECK.name
+
+    def scan(self, checker, names):
+        paths = [self.scratch / 'binaries' / name for name in names]
+        result = subprocess.run([sys.executable, str(checker), *map(str, paths)],
+                                capture_output=True, text=True, timeout=1800)
+        for value in self.tokens.values():
+            self.assertNotIn(value, result.stdout + result.stderr)
+        by_hash = {hashlib.sha256(name.encode()).hexdigest(): name for name in names}
+        found = collections.defaultdict(set)
+        for line in result.stderr.splitlines():
+            if line.startswith('{'):
+                row = json.loads(line)
+                found[by_hash.get(row['FileSHA256'], '?')].add(row['RuleID'])
+        return result, found
+
+    def test_the_binary_configuration_is_written_from_the_pinned_scanner(self):
+        result = subprocess.run([sys.executable, str(RULES_SCRIPT), '--check'], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        action = (ROOT / '.github/actions/olivares-tool-cache/action.yml').read_text()
+        pinned = re.search(r'gitleaks_version:\n(?:    .*\n)*?    default: "([0-9.]+)"', action).group(1)
+        self.assertEqual(self.version, pinned)
+        self.assertIn(f'default rules of gitleaks {pinned} (MIT)',
+                      (ROOT / 'scripts/artifact-secrets-binary.toml').read_text())
+
+    def test_no_rule_begins_or_ends_its_match_on_an_anchor(self):
+        self.assertEqual(self.reading['problems'], [])
+        planted = [rule['id'] for rule in self.rules if rule['token']]
+        self.assertEqual(sorted(self.tokens), sorted(planted))
+        self.assertGreaterEqual(len(planted), 150)
+        self.assertEqual(set(self.families), {'word-bounded', 'prefixed-terminated', 'keyword-assignment',
+                                              'edge-groups'})
+        self.assertEqual({rule['id'] for rule in self.rules if rule['kept']}, set(self.generator.ANCHORED))
+
+    def test_a_token_between_two_literals_blocks_in_every_compiled_program(self):
+        names = [name for name, planted in self.binaries.items() if planted]
+        result, found = self.scan(CHECK, names)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr[-2000:])
+        for name in names:
+            data = (self.scratch / 'binaries' / name).read_bytes()
+            for rule_id, value in self.binaries[name].items():
+                with self.subTest(binary=name, rule=rule_id):
+                    self.assertIn((PACKED[0] + value + PACKED[1]).encode(), data)
+                    self.assertIn(rule_id, found[name])
+
+    def test_each_token_passes_with_its_rules_anchors_put_back(self):
+        names = [name for name, planted in self.binaries.items() if planted]
+        _, found = self.scan(self.control_checker, names)
+        for name in names:
+            with self.subTest(binary=name):
+                self.assertEqual(set(self.binaries[name]) & found[name], set())
+
+    def test_a_compiled_program_without_tokens_passes(self):
+        names = [name for name in self.binaries if name.startswith('clean-')]
+        result, found = self.scan(CHECK, names)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr[-2000:])
+        self.assertEqual(dict(found), {})
+
+    def test_the_anchors_kept_are_what_keeps_a_program_without_tokens_passing(self):
+        """The same programs with the anchors of ANCHORED taken too: each of those rules matches what the program
+        carries, on every target, and no other rule does."""
+        names = [name for name in self.binaries if name.startswith('clean-')]
+        result, found = self.scan(self.unkept_checker, names)
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr[-2000:])
+        for name in names:
+            with self.subTest(binary=name):
+                self.assertEqual(found[name], set(self.generator.ANCHORED))
+
+    def test_packed_sourcegraph_bytes_block_and_pass_with_the_anchors_back(self):
+        path = self.scratch / 'binaries' / 'olivares'
+        path.write_bytes(b'\x7fELF' + b'\x00' * 60 + PACKED[0].encode() + SOURCEGRAPH_CANARY.encode()
+                         + PACKED[1].encode() + b'\x00')
+        for checker, code in ((CHECK, 1), (self.control_checker, 0)):
+            with self.subTest(checker=checker.parent.name):
+                result, found = self.scan(checker, ['olivares'])
+                self.assertNotIn(SOURCEGRAPH_CANARY, result.stdout + result.stderr)
+                self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                self.assertEqual('sourcegraph-access-token-prefixed' in found['olivares'], code == 1)
+
+
+class Unanchored(unittest.TestCase):
+    """The transformation alone: only the anchors at the edges of a match go, and nothing a rule consumes."""
+
+    def setUp(self):
+        self.unanchored = load_rules_script().unanchored
+
+    def test_edges(self):
+        for regex, expected in (
+            (r'\b((?:A3T[A-Z0-9]|AKIA)[A-Z2-7]{16})\b', r'((?:A3T[A-Z0-9]|AKIA)[A-Z2-7]{16})'),
+            (r'\b(npm_[a-z0-9]{36})(?:[\x60' + "'" + r'"\s;]|\\[nr]|$)', r'(npm_[a-z0-9]{36})'),
+            (r'(?i)\bhttps?://([a-f0-9]{8})@x\.com(?:[\/|\#|\?|:]|$)', r'(?i)https?://([a-f0-9]{8})@x\.com'),
+            (r'(?:^|[\\\s>=:(,)])([a-z]{3}\dQ~[a-z]{31})(?:$|[\\\s<),])', r'([a-z]{3}\dQ~[a-z]{31})'),
+            (r'\b(pat[[:alnum:]]{14}\.[a-f0-9]{64})\b', r'(pat[[:alnum:]]{14}\.[a-f0-9]{64})'),
+            (r'\b(sha256~[\w-]{43})(?:[^\w-]|\z)', r'(sha256~[\w-]{43})'),
+            (r'\bEZAK(?i)[a-z0-9]{54}\b', r'EZAK(?i)[a-z0-9]{54}'),
+            (r'\b(sk-[a-z]{4}\b|sk-[A-Z]{20})(?:\s|$)', r'(sk-[a-z]{4}|sk-[A-Z]{20})'),
+            (r'(?i)\bcurl\b -H (x+)(?:\B|\s|\z)', r'(?i)curl\b -H (x+)'),
+            (r'(?i)(?:\bkind: \bsecret\b data|\bdata: x \bsecret\b["' + "'" + r']?)',
+             r'(?i)(?:kind: \bsecret\b data|data: x \bsecret["' + "'" + r']?)'),
+            (r'a(?:b|$)c', r'a(?:b|$)c'),
+            (r'[\w.-]{0,50}?(?:key)=([a-z]{8})', r'[\w.-]{0,50}?(?:key)=([a-z]{8})'),
+        ):
+            with self.subTest(regex=regex):
+                self.assertEqual(self.unanchored(regex), expected)
+
+    def test_refusals(self):
+        for regex in (r'x(\s|$)', r'x|$', r'\bx\Qy\E'):
+            with self.subTest(regex=regex):
+                with self.assertRaises(ValueError):
+                    self.unanchored(regex)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

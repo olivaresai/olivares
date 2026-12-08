@@ -42,7 +42,7 @@ dit plutôt que de laisser entendre le contraire.
   hash-chained (chaîné par hachage) avec des checkpoints signés en Ed25519, et
   peut être exporté dans plusieurs formats SIEM.
 - **Les versions sont signées et vérifiables.** La signature, la provenance SLSA, le SBOM et l'OpenVEX peuvent tous être
-  [vérifiés](/fr/how-to/verify-a-release/). Les vérifications sans clé contrôlent le matériel de racine de confiance Sigstore en ligne, tandis que les bundles air-gap prennent en charge la vérification hors ligne des mises à jour isolées. La version actuelle est **<!-- release -->1.0.0<!-- /release -->**.
+  [vérifiés](/fr/how-to/verify-a-release/). Les vérifications sans clé contrôlent le matériel de racine de confiance Sigstore en ligne, tandis que les bundles air-gap prennent en charge la vérification hors ligne des mises à jour isolées. La version actuelle est **<!-- release -->1.0.1<!-- /release -->**.
 
 ## Open core — ce qui est ouvert vs commercial
 

@@ -428,16 +428,22 @@ describe('ConversationApproval — the request, answered where it is read', () =
     expect(api.getApproval).not.toHaveBeenCalled()
   })
 
-  it('stands in the flow as an amber card on the card radius', async () => {
+  // A request is a quiet hairline card on the card radius, not a filled amber block: the
+  // warning tone is the shield's alone, so a permission does not dominate the conversation.
+  it('stands in the flow as a hairline card on the card radius, its shield in the warning tone', async () => {
     wrap(<ConversationApproval run={RUN} />)
     const card = await screen.findByRole('region', { name: 'Approval needed' })
-    expect(card.className.split(/\s+/)).toEqual(
+    const classes = card.className.split(/\s+/)
+    expect(classes).toEqual(
       expect.arrayContaining([
-        'bg-warn-soft',
-        'border-warn/60',
         'rounded-card',
+        'border',
+        'border-line-strong',
+        'bg-surface',
       ]),
     )
+    expect(classes).not.toContain('bg-warn-soft')
+    expect(card.querySelector('svg.text-warning')).not.toBeNull()
   })
 })
 

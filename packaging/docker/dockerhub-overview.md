@@ -19,7 +19,7 @@ version tag or a digest in production; never rely on `latest` for a reproducible
 
 | Tag | Contents | Architectures |
 |-----|----------|---------------|
-| <!-- release -->`1.0.0`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
+| <!-- release -->`1.0.1`<!-- /release -->, `latest` | Base engine + embedded web console | amd64, arm64 |
 
 FIPS and STIG images are available through the Olivares AI Business deployment channel.
 
@@ -36,10 +36,10 @@ setup token and there are no default credentials. Mount a persistent data volume
 
 <!-- release -->
 ```sh
-docker pull olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' olivaresai/olivares:1.0.0) &&
+docker pull olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -101,7 +101,7 @@ provenance attestations, all preserved on this registry by digest:
 
 <!-- release -->
 ```sh
-cosign verify olivaresai/olivares:1.0.0 \
+cosign verify olivaresai/olivares:1.0.1 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```

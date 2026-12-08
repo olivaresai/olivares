@@ -97,5 +97,6 @@ export async function launchRunAsAgent(
   return launchRunWithDelegatedBearer(body, exchange.access_token, tenant!, {
     dispatchGuard,
     signal: authority.signal,
+    actor,
   })
 }

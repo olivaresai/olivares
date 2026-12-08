@@ -41,6 +41,12 @@ async function browseFolder(page: Page) {
 async function openFolderTerminal(page: Page) {
   await page.goto('/sessions?tab=workspaces')
   await browseFolder(page)
+  // The folder settings cards above the tabs load asynchronously and expand once ready;
+  // wait for them so a late response does not shift the Terminal tab or Open terminal
+  // button while it is being clicked.
+  await expect(
+    page.getByRole('radiogroup', { name: 'Default permission' }),
+  ).toBeVisible()
   await page.getByRole('tab', { name: 'Terminal', exact: true }).click()
 }
 

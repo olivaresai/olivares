@@ -619,8 +619,8 @@ class NativeReleaseVersions(unittest.TestCase):
                             'sha256': packages.digest_file(path), 'size': path.stat().st_size})
                         got = packages._base_version(obj)
                     self.assertEqual(got, version, path.name)
-                # Six product packages and the noarch policy package each rpm-md tree serves beside its rpm.
-                released = packages.load_release_packages(dist / 'checksums.txt', dist, version)
+                # Six product packages and the noarch policy package built by release.yml before Server RPMs join them.
+                released = packages.load_release_packages(dist / 'checksums.txt', dist, version, inventory='community-build')
                 self.assertEqual(sorted(p.source_name for p in released if p.arch == 'noarch'),
                                  [f'olivares-selinux_{version}_linux_noarch.rpm'])
                 self.assertEqual(len(released), 7)

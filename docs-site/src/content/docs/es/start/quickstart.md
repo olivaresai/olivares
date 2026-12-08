@@ -20,7 +20,7 @@ En un servidor Linux, instala desde el repositorio firmado de paquetes
 (`https://packages.olivares.ai`, huella OpenPGP
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
 
-**AlmaLinux, RHEL, Rocky Linux y Fedora (dnf):**
+**AlmaLinux 10 (dnf):**
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -30,7 +30,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian y Ubuntu (apt):**
+**Debian 12 y 13, Ubuntu 24.04 y 26.04 (apt):**
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -55,10 +55,7 @@ sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-El instalador coloca `olivares` en `~/.local/bin`, o en `/usr/local/bin` cuando puede
-escribir allí. Donde `~/.local/bin` no está en tu `PATH` (como en Debian), ejecuta la línea
-`export` también en el segundo terminal. En Ubuntu 24.04 y posteriores el instalador no
-instala nada y explica por qué: usa los comandos apt de arriba.
+El instalador deja `olivares` en `~/.local/bin`, o en `/usr/local/bin` cuando puede escribir allí. Donde `~/.local/bin` no está en tu `PATH` (como en Debian, Arch y Alpine), ejecuta también la línea `export` en el segundo terminal. En hosts cuyo kernel restringe los namespaces de usuario sin privilegios mediante AppArmor (el valor por defecto en hosts con Ubuntu 24.04 y 26.04), el instalador no instala nada y explica por qué: instala desde el [repositorio APT](/es/how-to/install-from-packages/).
 
 Después del instalador, arranca el servidor y déjalo en ejecución. Ejecuta los comandos de los pasos
 siguientes en un segundo terminal:

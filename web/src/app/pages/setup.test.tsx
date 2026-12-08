@@ -958,7 +958,7 @@ describe('one centred card', () => {
     expectOneSheet()
   })
 
-  it('suppresses PasskeyAddressNotice on Day-1 setup when step-up policy is none, and shows it when enabled', async () => {
+  it('suppresses PasskeyAddressNotice on localhost Day-1 setup when step-up policy is none, and shows it when enabled', async () => {
     engine.passkeyOrigin = 'https://olivares.local:8443'
     engine.stepUpPolicy = 'none'
     const first = render(<SetupPage />, { wrapper: Wrapper })
@@ -966,7 +966,7 @@ describe('one centred card', () => {
     expect(screen.queryByTestId('passkey-address-notice')).toBeNull()
     first.unmount()
 
-    // Absent policy (fresh Day-1 boot) also suppresses the notice.
+    // Absent policy (fresh Day-1 boot) on localhost also suppresses the notice.
     engine.stepUpPolicy = undefined
     const second = render(<SetupPage />, { wrapper: Wrapper })
     await screen.findByLabelText(/setup token/i)
@@ -979,5 +979,47 @@ describe('one centred card', () => {
     expect(
       await screen.findByTestId('passkey-address-notice'),
     ).toBeInTheDocument()
+  })
+
+  it('always warns on /setup opened by an IP address even when step-up policy is none', async () => {
+    const originalLocation = window.location
+    const setHref = (href: string) => {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: new URL(href),
+      })
+      Object.defineProperty(window, 'isSecureContext', {
+        configurable: true,
+        value: true,
+      })
+    }
+    try {
+      setHref('https://192.168.1.50:8443/setup')
+      // Fresh Day-1 setup with passkey_origin declared and no step-up policy yet.
+      engine.passkeyOrigin = 'https://ai.larkspur.example:8443'
+      engine.stepUpPolicy = undefined
+      const withOrigin = render(<SetupPage />, { wrapper: Wrapper })
+      const notice = await screen.findByTestId('passkey-address-notice')
+      expect(notice).toBeInTheDocument()
+      expect(screen.getByTestId('passkey-address-full-name')).toHaveAttribute(
+        'href',
+        'https://ai.larkspur.example:8443/setup',
+      )
+      withOrigin.unmount()
+
+      // Fresh Day-1 setup opened by IP when passkey_origin is not yet declared.
+      engine.passkeyOrigin = ''
+      engine.stepUpPolicy = 'none'
+      const withoutOrigin = render(<SetupPage />, { wrapper: Wrapper })
+      expect(
+        await screen.findByTestId('passkey-address-notice'),
+      ).toBeInTheDocument()
+      withoutOrigin.unmount()
+    } finally {
+      Object.defineProperty(window, 'location', {
+        configurable: true,
+        value: originalLocation,
+      })
+    }
   })
 })

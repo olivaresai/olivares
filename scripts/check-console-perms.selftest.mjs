@@ -1787,8 +1787,8 @@ checkExit(
 
 {
   // Harness control: if die() were rewritten to exit 0, the missing-compiler
-  // fixture would go green. Independent review B1: baseline 13ca already exits 2
-  // when the compiler is absent; this arm is not a reproduction of that tree.
+  // fixture would go green. The guard before this change already exits 2 when the
+  // compiler is absent; this arm is not a reproduction of that tree.
   const mutantDir = fs.mkdtempSync(path.join(process.env.TMPDIR || os.tmpdir(), 'console-perms-mut-'))
   const mutantGuard = path.join(mutantDir, 'check-console-perms.mjs')
   const src = fs.readFileSync(GUARD, 'utf8')

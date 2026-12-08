@@ -229,6 +229,7 @@
     "keyNotSet": "Le profil a été créé, mais sa clé n'a pas été définie : {{error}} Ouvrez le profil pour choisir une clé.",
     "close": "Fermer",
     "keyNeedsAccess": "Choisir une clé demande l'autorisation de modifier les profils.",
+    "keyOnly": "{{name}} fonctionne avec une clé d’API, pas avec une connexion.",
     "whose": "À qui",
     "mine": "À moi",
     "shared": "Partagé",

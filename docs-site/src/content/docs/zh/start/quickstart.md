@@ -16,7 +16,7 @@ Docker Compose 路径的详细说明见[你的第一个小时](/zh/how-to/first-
 在 Linux 服务器上，请通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`）安装。
 
-**AlmaLinux、RHEL、Rocky Linux 与 Fedora（dnf）：**
+**AlmaLinux 10（dnf）：**
 
 ```sh
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
@@ -26,7 +26,7 @@ sudo dnf install olivares
 sudo systemctl enable --now olivares
 ```
 
-**Debian 与 Ubuntu（apt）：**
+**Debian 12 与 13、Ubuntu 24.04 与 26.04（apt）：**
 
 ```sh
 sudo apt update && sudo apt install -y ca-certificates curl
@@ -49,10 +49,7 @@ sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 ```
 
-安装脚本会将 `olivares` 放到 `~/.local/bin`（有写入权限时放到 `/usr/local/bin`）。如果
-`~/.local/bin` 不在你的 `PATH` 中（例如 Debian），请在第二个终端中也运行这行 `export`
-命令。在 Ubuntu 24.04 及更高版本上，安装脚本不会安装任何内容并会说明原因：请使用上面的
-apt 命令。
+安装程序将 `olivares` 放在 `~/.local/bin`，若能写入 `/usr/local/bin` 则放在那里。如果 `~/.local/bin` 不在 `PATH` 中（例如 Debian、Arch 和 Alpine），请在第二个终端中也运行 `export` 这一行。在内核通过 AppArmor 限制非特权用户命名空间的主机上（Ubuntu 24.04 和 26.04 主机的默认配置），安装程序不会安装任何内容并说明原因：请改用 [APT 仓库](/zh/how-to/install-from-packages/)安装。
 
 运行安装脚本后，启动服务器并让它保持运行。在第二个终端中运行后面各步骤的命令：
 

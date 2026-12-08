@@ -249,3 +249,47 @@ func TestDRAppliancePreservesExplicitDefaultRecoveryPath(t *testing.T) {
 		})
 	}
 }
+
+func TestDRSeedDefaultBackupScheduleSeedsWithoutRunningBackup(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st := openDRStore(t, dir)
+	h := newDRHarness(t, dir, st, "")
+	admin := h.adminLogin()
+
+	if err := h.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+		t.Fatalf("SeedDefaultBackupSchedule: %v", err)
+	}
+	configured, err := h.srv.ScheduledBackupConfigured(ctx)
+	if err != nil || !configured {
+		t.Fatalf("ScheduledBackupConfigured = %v, %v; want true, nil", configured, err)
+	}
+	r := h.do("GET", "/v1/console/dr/schedule", admin, nil, nil)
+	if r.code != http.StatusOK || r.body["enabled"] != true || r.body["cron"] != "0 2 * * *" ||
+		r.body["verify_cron"] != "0 3 * * 0" || r.body["rpo_hours"] != float64(24) ||
+		r.body["retain_days"] != float64(30) || r.body["last_run"] != nil {
+		t.Fatalf("seeded default schedule = %d %s", r.code, r.raw)
+	}
+	if bundles, err := filepath.Glob(filepath.Join(dir, "backups", "*.drbundle")); err != nil || len(bundles) != 0 {
+		t.Fatalf("seeding wrote unexpected backup bundles: %v, %v", bundles, err)
+	}
+
+	// An administrator's disabled schedule is never overwritten by a later seed call.
+	if r := h.do("PUT", "/v1/console/dr/schedule", admin, map[string]any{
+		"enabled": false, "cron": "", "retain_days": 0, "verify_cron": "",
+	}, nil); r.code != http.StatusOK {
+		t.Fatalf("disable schedule = %d %s", r.code, r.raw)
+	}
+	if err := h.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+		t.Fatalf("second SeedDefaultBackupSchedule: %v", err)
+	}
+	r = h.do("GET", "/v1/console/dr/schedule", admin, nil, nil)
+	if r.code != http.StatusOK || r.body["enabled"] != false || r.body["cron"] != "" || r.body["verify_cron"] != nil {
+		t.Fatalf("second seed replaced disabled schedule = %d %s", r.code, r.raw)
+	}
+
+	// A server with DR disabled treats SeedDefaultBackupSchedule as a no-op.
+	if err := (&api.Server{}).SeedDefaultBackupSchedule(ctx); err != nil {
+		t.Fatalf("SeedDefaultBackupSchedule without DR: %v", err)
+	}
+}

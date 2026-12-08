@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
 # CI-only final layer for scripts/release-first-hour.sh, so the first-hour gate can run on a
-# daemon that other runs share (the Hetzner runners). It changes WHERE the stack is reachable,
+# daemon that other runs share (a self-hosted runner). It changes WHERE the stack is reachable,
 # never what it runs. Compare docker-compose.ready-no-ports.ci.yml, which drops the ports
 # because its workflow has no host-side consumer; the browser journey needs the console.
 #

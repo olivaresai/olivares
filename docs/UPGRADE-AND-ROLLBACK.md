@@ -62,7 +62,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.0`<!-- /release -->, image tags <!-- release -->`:1.0.0`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.1`<!-- /release -->, image tags <!-- release -->`:1.0.1`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -72,19 +72,20 @@ docker.io/olivaresai/olivares
 ```
 
 `ghcr.io/olivaresai/olivares` is the fallback and carries identical content **by digest**:
-GoReleaser builds and signs on ghcr.io, then the release's `mirror-dockerhub` job copies that
-exact digest to Docker Hub with `cosign copy`, signatures and attestations included.
+GoReleaser builds and signs on ghcr.io, then, once the release is published, the release's
+`mirror-dockerhub` job copies that exact digest to Docker Hub with `cosign copy`, signatures and
+attestations included.
 Reach for it when Docker Hub is unreachable or its **anonymous-pull rate limit** bites:
 ghcr.io does not rate-limit anonymous pulls of public images. **In production, pin by
 digest**; a tag is mutable, a digest is exactly what you verified:
 
 <!-- release -->
 ```sh
-cosign verify docker.io/olivaresai/olivares:1.0.0 \
+cosign verify docker.io/olivaresai/olivares:1.0.1 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then resolve and use the digest you verified (same value on either registry):
-crane digest docker.io/olivaresai/olivares:1.0.0   # -> sha256:<…>
+crane digest docker.io/olivaresai/olivares:1.0.1   # -> sha256:<…>
 ```
 <!-- /release -->
 
@@ -758,7 +759,7 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
 
   <!-- release -->
   ```bash
-  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.0
+  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.1
   ```
   <!-- /release -->
 

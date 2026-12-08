@@ -114,6 +114,9 @@ for (const width of [1280, 390]) {
       })
       await page.goto('/sessions?session=run%3Ascope-run')
       const card = page.getByTestId('conversation-approval')
+      // What will run is on the card; why it was asked is one click away, under Details.
+      await expect(card.getByText('npm install', { exact: true })).toBeVisible()
+      await card.getByTestId('approval-details').locator('summary').click()
       await expect(
         card.getByText('Install the project dependencies.'),
       ).toBeVisible()

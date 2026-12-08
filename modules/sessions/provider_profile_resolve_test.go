@@ -769,6 +769,25 @@ func TestResolve_CursorOwnLoginRunsInTheHomeTheSignInWrote(t *testing.T) {
 	}
 }
 
+// Muse Code keeps its login in HOME/.config/muse/auth.json, where the console's sign-in
+// writes it: a session on the organization's login runs with that HOME, or it finds no login
+// while AI tools says it is signed in.
+func TestResolve_MuseOwnLoginRunsInTheHomeTheSignInWrote(t *testing.T) {
+	m, tenant, stub := resolveHarness(t)
+	stub.installed[providerDriverMuse], stub.signedIn[providerDriverMuse] = true, true
+	got, err := m.ResolveProfile(context.Background(), tenant, providerDriverMuse)
+	if err != nil {
+		t.Fatalf("resolve: %v", err)
+	}
+	home, configDir, ok := ToolLoginHome(m.toolLoginsRoot, tenant, providerDriverMuse)
+	if !ok {
+		t.Fatal("muse-code has no login home")
+	}
+	if got.Reason != ResolveOwnLogin || got.Profile.UserHome != home || got.Profile.ConfigHome != configDir {
+		t.Fatalf("profile homes = user %q config %q (reason %s), want the sign-in's HOME %q and %q", got.Profile.UserHome, got.Profile.ConfigHome, got.Reason, home, configDir)
+	}
+}
+
 func TestDefaultToolLoginHome_CursorUsesTheExistingProfilesUserHome(t *testing.T) {
 	m, _, tenant, _ := newRuntimeHarness(t, WithProviderSecretVault(newFakeVault()), WithProviderDriver(NewCursorDriver()))
 	m.UseExecutionEnvironmentRef(testEnvRef)

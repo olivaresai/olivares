@@ -93,6 +93,17 @@ type LoginValues = {
   password: string
 }
 
+/** Whether the input is a valid sign-in identifier when user name sign-in is enabled. */
+function isLoginIdentifier(input: string): boolean {
+  const trimmed = input.trim()
+  return (
+    trimmed.length > 0 &&
+    trimmed.length <= 512 &&
+    // eslint-disable-next-line no-control-regex
+    !/[\u0000-\u001f\u007f]/.test(trimmed)
+  )
+}
+
 export function LoginPage() {
   const { t } = useTranslation(['auth', 'common', 'errors'])
   const endReason = useSessionStore((s) => s.endReason)
@@ -110,6 +121,7 @@ export function LoginPage() {
         }
       : { to: startPath(permitsNow(queryClient, can)) as '/' }
   const serverInfo = useServerInfo()
+  const usernameLogin = serverInfo.data?.username_login === true
   const passkeyBusy = useIsMutating({ mutationKey: PASSKEY_SIGN_IN }) > 0
   const form = useForm<LoginValues>({
     defaultValues: { email: '', password: '' },
@@ -156,7 +168,7 @@ export function LoginPage() {
           ? t('errors:serverError.description')
           : failure.code === 'sso_required'
             ? t('login.passkeySsoRequired')
-            : t('login.invalid')
+            : t(usernameLogin ? 'login.invalidIdentifier' : 'login.invalid')
       : failure
         ? failure instanceof NetworkError
           ? networkErrorText(t).line
@@ -203,27 +215,45 @@ export function LoginPage() {
         ) : (
           <>
             <form
-              onSubmit={form.handleSubmit((v) => mutation.mutate(v))}
+              onSubmit={form.handleSubmit((v) =>
+                mutation.mutate(
+                  usernameLogin
+                    ? { email: v.email.trim(), password: v.password }
+                    : v,
+                ),
+              )}
               className="flex flex-col gap-4.5"
               noValidate
             >
               <Field
-                label={t('login.email')}
+                label={t(usernameLogin ? 'login.identifier' : 'login.email')}
                 htmlFor="email"
                 error={
                   form.formState.errors.email
-                    ? t('common:validation.email')
+                    ? t(
+                        usernameLogin
+                          ? 'common:validation.required'
+                          : 'common:validation.email',
+                      )
                     : undefined
                 }
-                fix={t('common:fix.email')}
+                fix={t(
+                  usernameLogin ? 'common:fix.required' : 'common:fix.email',
+                )}
               >
                 <Input
                   id="email"
-                  type="email"
+                  type={usernameLogin ? 'text' : 'email'}
                   autoComplete="username"
-                  placeholder={t('login.emailPlaceholder')}
+                  placeholder={t(
+                    usernameLogin
+                      ? 'login.identifierPlaceholder'
+                      : 'login.emailPlaceholder',
+                  )}
                   aria-invalid={!!form.formState.errors.email}
-                  {...form.register('email', { validate: isEngineEmail })}
+                  {...form.register('email', {
+                    validate: usernameLogin ? isLoginIdentifier : isEngineEmail,
+                  })}
                 />
               </Field>
               <Field

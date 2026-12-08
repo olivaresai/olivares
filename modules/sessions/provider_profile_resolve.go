@@ -103,6 +103,30 @@ const (
 	resolveCodeSignInUnreadable = "tool_signin_unreadable"
 )
 
+// toolRunsHere refuses a tool this node cannot start a session of: its sign-in status cannot
+// be read (503), it is not installed, or it is Grok Build without its sandbox (409
+// tool_not_installed). Otherwise it says whether the tenant's own login of it is signed in.
+// Whatever a session would run on, the tenant's login or a person's own key, it is asked first.
+func (m *Module) toolRunsHere(ctx context.Context, tenant model.TenantID, driver string, tool resolveTool) (signedIn bool, err error) {
+	if m.ToolLogin == nil {
+		return false, &codedRunErr{&runErr{http.StatusServiceUnavailable,
+			"this node cannot tell whether " + tool.name + " is signed in, so it cannot choose a profile for it"}, resolveCodeSignInUnreadable}
+	}
+	installed, signedIn, err := m.ToolLogin(ctx, tenant, driver)
+	if err != nil {
+		return false, &codedRunErr{&runErr{http.StatusServiceUnavailable,
+			"the sign-in status of " + tool.name + " could not be read on this node"}, resolveCodeSignInUnreadable}
+	}
+	if !installed {
+		return false, &codedRunErr{conflictErr("Install " + tool.name + " first, under AI tools."), resolveCodeToolNotInstalled}
+	}
+	if driver == providerDriverGrok && grokSandboxUnavailable(PresetAsk) {
+		// A new session starts on the ask preset, which runs Grok's sandbox.
+		return false, &codedRunErr{conflictErr(grokSandboxMissing + "."), resolveCodeToolNotInstalled}
+	}
+	return signedIn, nil
+}
+
 // codedRunErr is a runErr with the stable code its route declares for it. It
 // unwraps to the runErr, so its status is read the same way everywhere.
 type codedRunErr struct {
@@ -236,21 +260,9 @@ func (m *Module) chooseProfileSource(ctx context.Context, tenant model.TenantID,
 	if err != nil {
 		return resolveChoice{}, err
 	}
-	if m.ToolLogin == nil {
-		return resolveChoice{}, &codedRunErr{&runErr{http.StatusServiceUnavailable,
-			"this node cannot tell whether " + tool.name + " is signed in, so it cannot choose a profile for it"}, resolveCodeSignInUnreadable}
-	}
-	installed, signedIn, err := m.ToolLogin(ctx, tenant, driver)
+	signedIn, err := m.toolRunsHere(ctx, tenant, driver, tool)
 	if err != nil {
-		return resolveChoice{}, &codedRunErr{&runErr{http.StatusServiceUnavailable,
-			"the sign-in status of " + tool.name + " could not be read on this node"}, resolveCodeSignInUnreadable}
-	}
-	if !installed {
-		return resolveChoice{}, &codedRunErr{conflictErr("Install " + tool.name + " first, under AI tools."), resolveCodeToolNotInstalled}
-	}
-	if driver == providerDriverGrok && grokSandboxUnavailable(PresetAsk) {
-		// A new session starts on the ask preset, which runs Grok's sandbox.
-		return resolveChoice{}, &codedRunErr{conflictErr(grokSandboxMissing + "."), resolveCodeToolNotInstalled}
+		return resolveChoice{}, err
 	}
 	c := resolveChoice{driver: driver, tool: tool, source: AuthSourceAccountHome, out: ResolvedProfile{Reason: ResolveOwnLogin}}
 	var unusable string

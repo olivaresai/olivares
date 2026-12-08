@@ -202,7 +202,7 @@ binary, Alpine OpenRC, or a container run with `--device /dev/net/tun`), every
 protocol goes out: Git over SSH, a database on your network, any TCP or UDP. The
 server's own loopback (its API, a local database) is out of a session's reach, and
 nothing on the server is forwarded into a session. Without `/dev/net/tun` (including
-on <!-- release -->`1.0.0`<!-- /release --> packaged systemd installs (`.deb`, `.rpm`, Arch and Olivares AI Server),
+on <!-- release -->`1.0.1`<!-- /release --> packaged systemd installs (`.deb`, `.rpm`, Arch and Olivares AI Server),
 where `olivares.service` sets `PrivateDevices=true`), native sessions and folder
 terminals reach HTTP and HTTPS through the session proxy only.
 

@@ -409,3 +409,11 @@ path = ["appliance/images/kiwi/channel-keys/*.asc"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
+
+# The same release key (channel-keys/release.asc), byte for byte, for the Windows setup's Linux environment:
+# packaging/windows/make-rootfs.sh pins its SHA-256 and installs it at /etc/apt/keyrings/olivares-package-repository.asc.
+[[annotations]]
+path = ["packaging/windows/olivares-package-repository.asc"]
+precedence = "override"
+SPDX-FileCopyrightText = "2026 Olivares AI"
+SPDX-License-Identifier = "AGPL-3.0-only"

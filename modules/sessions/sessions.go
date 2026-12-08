@@ -46,6 +46,9 @@ type Module struct {
 	// peopleWhoLeft reads which owners of folders left the organization (UsePeopleWhoLeft);
 	// nil lists no other person's home.
 	peopleWhoLeft PeopleWhoLeft
+	// actorRoles reads the role labels of actors who configured an owned folder before
+	// upgrade (UseActorRoles); nil falls back to "administrator".
+	actorRoles ActorRoles
 
 	// WorkspacePageView may decorate a page after authorization and pagination.
 	WorkspacePageView func(context.Context, api.ModuleContext, WorkspacePage) (any, error)
@@ -64,6 +67,9 @@ type Module struct {
 	clock  model.Clock
 	broker *broker
 
+	// toolReleases are the versions the launches' probes read (tool_release.go).
+	toolReleases toolReleaseCache
+
 	activeWindow time.Duration
 	idleWindow   time.Duration
 
@@ -78,6 +84,8 @@ type Module struct {
 	rawWrites rawWriteLedger
 	// useRefused paces the ledger entries of refused folder uses (workspace_use_refused.go).
 	useRefused useRefusedLedger
+	// runCreates remembers recent Idempotency-Key run launches for retry replay (run_idempotency.go).
+	runCreates runIdempotencyLedger
 
 	// rt is the OPERATE runtime (governed Claude Code session lifecycle):
 	// the deny-closed launch seams and the in-memory registry of live processes.
@@ -230,6 +238,9 @@ func (m *Module) Start(ctx context.Context) error {
 	m.retireSharedProfileHomes(ctx)
 	// And a subscription seat assigned to several people stays with one person or nobody.
 	m.retireSharedSeats(ctx)
+	// And any pre-upgrade non-owner setup or project-config approval on a person's own
+	// folder stops counting and surfaces a notice to the owner.
+	m.reconcileOwnedFolderApprovals(ctx)
 	m.RecoverWaitingLaunchesForAllTenants(ctx)
 	return nil
 }

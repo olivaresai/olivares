@@ -2626,6 +2626,8 @@ export interface paths {
             | 'gemini-cli'
             | 'cursor'
             | 'antigravity'
+            | 'muse-code'
+            | 'kimi-code'
             | 'github-copilot'
           /** @description The organization whose own login is read: each keeps its own, in a home the product creates under the data directory. */
           tenant_id: string
@@ -2786,6 +2788,8 @@ export interface paths {
               | 'gemini-cli'
               | 'cursor'
               | 'antigravity'
+              | 'muse-code'
+              | 'kimi-code'
               | 'github-copilot'
             /** @description Google Cloud region (for example us-central1 or global) for Antigravity Gemini Enterprise or Vertex AI sign-in. */
             gcp_location?: string
@@ -12733,8 +12737,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
-     * @description Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
+     * Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.
+     * @description Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.
      */
     get: {
       parameters: {
@@ -27772,6 +27776,8 @@ export interface paths {
                 setup_approved: boolean
                 setup_command: string
                 setup_command_sha256: string
+                /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+                setup_notice?: string
                 state: string
                 updated_at?: string
                 workspace_ref: string
@@ -27934,6 +27940,8 @@ export interface paths {
               setup_approved: boolean
               setup_command: string
               setup_command_sha256: string
+              /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+              setup_notice?: string
               state: string
               updated_at?: string
               workspace_ref: string
@@ -28082,6 +28090,8 @@ export interface paths {
               setup_approved: boolean
               setup_command: string
               setup_command_sha256: string
+              /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+              setup_notice?: string
               state: string
               updated_at?: string
               workspace_ref: string
@@ -28358,6 +28368,8 @@ export interface paths {
               setup_approved: boolean
               setup_command: string
               setup_command_sha256: string
+              /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+              setup_notice?: string
               state: string
               updated_at?: string
               workspace_ref: string
@@ -29503,8 +29515,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
-     * @description Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
+     * Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.
+     * @description Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.
      */
     get: {
       parameters: {
@@ -29544,6 +29556,8 @@ export interface paths {
                 /** @description Why the file could not be read as the tool's format; it counts as flagged. */
                 unreadable?: string
               }[]
+              /** @description Set after an upgrade when a previous approval on a person's own folder was not given by its owner and no longer counts. */
+              notice?: string
               /** @description Empty when nothing is flagged. */
               sha256?: string
               workspace_ref?: string
@@ -29751,8 +29765,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.
-     * @description Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.
+     * Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
+     * @description Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
      */
     get: {
       parameters: {
@@ -29981,8 +29995,8 @@ export interface paths {
     }
     post?: never
     /**
-     * Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.
-     * @description Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.
+     * Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».
+     * @description Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».
      */
     delete: {
       parameters: {
@@ -30166,6 +30180,8 @@ export interface paths {
               setup_approved: boolean
               setup_command: string
               setup_command_sha256: string
+              /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+              setup_notice?: string
               state: string
               updated_at?: string
               workspace_ref: string
@@ -30324,6 +30340,8 @@ export interface paths {
               setup_approved: boolean
               setup_command: string
               setup_command_sha256: string
+              /** @description Set after an upgrade when a setup command on a person's own folder was not set or approved by its owner and no longer counts until they approve or clear it. */
+              setup_notice?: string
               state: string
               updated_at?: string
               workspace_ref: string

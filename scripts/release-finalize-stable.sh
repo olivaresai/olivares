@@ -303,8 +303,9 @@ esac
 [ -x "$COSIGN_BIN" ] ||
 	blind "OLIVARES_COSIGN_BIN names ${COSIGN_BIN}, which is not an executable file"
 # Resolved for its verdict, not for its path: scripts/verify-release.sh runs it, and a
-# provenance signature nobody checked is the requirement root return 01 restored.
-require_path_tool slsa-verifier >/dev/null
+# provenance signature nobody checked is the requirement root return 01 restored. A key-signed
+# preprod act (below) carries no provenance, so it has nothing for slsa-verifier to check.
+[ "${COSIGN_MODE:-keyless}" = key ] || require_path_tool slsa-verifier >/dev/null
 
 sha_of() {
 	local out
@@ -381,6 +382,25 @@ else
 		"There is no third profile: an unrecognised destination is refused, never promoted."
 fi
 
+# --- signing mode -------------------------------------------------------------------------
+# Production is signed keyless, by this repository's release workflow at this tag, with the
+# transparency log. A preprod act runs in a private repository and signs with a test key, so
+# nothing reaches a public log (scripts/release-preflight.sh requires exactly that): it carries
+# no certificates and no SLSA provenance, and its signatures verify with the test public key
+# (COSIGN_PREPROD_PUBLIC_KEY, the repository variable) and no transparency log. Key mode is
+# refused for production, whatever the environment says.
+SIGNING="${COSIGN_MODE:-keyless}"
+case "$SIGNING" in
+keyless) ;;
+key)
+	[ "$PROFILE" = preprod ] ||
+		refuse "COSIGN_MODE=key is refused for ${REPOSITORY}: production is signed keyless, never with a key"
+	[ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] ||
+		blind "COSIGN_MODE=key but COSIGN_PREPROD_PUBLIC_KEY is empty: there is no test public key to verify with"
+	;;
+*) refuse "COSIGN_MODE is '${SIGNING}'; only keyless and key exist" ;;
+esac
+
 # How many times a single asset download may be attempted, and the pause between attempts.
 # CONSTANTS, NOT ENVIRONMENT KNOBS, and deliberately so: this script reads NO OLIVARES_FINALIZE*
 # variable, and its battery asserts that (test-release-finalize-stable.sh, "production has no
@@ -417,6 +437,11 @@ WORK="$(mktemp -d "${WORKBASE}/olivares-finalize.XXXXXX")" ||
 	blind "could not create an owned working directory under ${WORKBASE}"
 DL="$WORK/remote"
 mkdir -p "$DL" || blind "could not create ${DL}"
+PREPROD_PUB=""
+if [ "$SIGNING" = key ]; then
+	PREPROD_PUB="$WORK/cosign-preprod.pub"
+	printf '%s\n' "$COSIGN_PREPROD_PUBLIC_KEY" >"$PREPROD_PUB" || blind "could not write the test public key"
+fi
 
 _say "profile ${PROFILE}, destination ${REPOSITORY}, candidate ${RELEASE_TAG} (${RELEASE_COMMIT})"
 
@@ -660,36 +685,50 @@ fetch_asset() {
 }
 
 # --- 3. authenticate source and origin BEFORE admitting anything --------------------------
-for required in checksums.txt checksums.txt.sig checksums.txt.pem release-commit.txt release-build-context.json; do
+# A keyless signature comes with its certificate; a key-signed preprod act has none.
+EVIDENCE=(checksums.txt checksums.txt.sig release-commit.txt release-build-context.json)
+[ "$SIGNING" = key ] || EVIDENCE+=(checksums.txt.pem)
+for required in "${EVIDENCE[@]}"; do
 	have_asset "$required" ||
 		refuse "the release is missing ${required}" \
 			"Phase 1 published no verifiable evidence under that name, so nothing below could" \
 			"be authenticated."
 done
-fetch_asset checksums.txt >/dev/null
-fetch_asset checksums.txt.sig >/dev/null
-fetch_asset checksums.txt.pem >/dev/null
-fetch_asset release-commit.txt >/dev/null
-fetch_asset release-build-context.json >/dev/null
+for required in "${EVIDENCE[@]}"; do
+	fetch_asset "$required" >/dev/null
+done
 
 cosign_verify_blob() { # cosign_verify_blob <cert> <sig> <subject>
 	set +e
-	bash "$COSIGN_WRAPPER" verify-blob \
-		--certificate "$1" --signature "$2" \
-		--certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
-		--certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
-		--certificate-github-workflow-repository "$REPOSITORY" \
-		"$3" >"$WORK/cosign.out" 2>&1
+	if [ "$SIGNING" = key ]; then
+		bash "$COSIGN_WRAPPER" verify-blob \
+			--key "$PREPROD_PUB" --insecure-ignore-tlog=true --signature "$2" \
+			"$3" >"$WORK/cosign.out" 2>&1
+	else
+		bash "$COSIGN_WRAPPER" verify-blob \
+			--certificate "$1" --signature "$2" \
+			--certificate-identity-regexp "$CERT_IDENTITY_REGEXP" \
+			--certificate-oidc-issuer "$CERT_OIDC_ISSUER" \
+			--certificate-github-workflow-repository "$REPOSITORY" \
+			"$3" >"$WORK/cosign.out" 2>&1
+	fi
 	local rc=$?
 	set -e
 	return $rc
 }
 
-cosign_verify_blob "$DL/checksums.txt.pem" "$DL/checksums.txt.sig" "$DL/checksums.txt" ||
-	refuse "checksums.txt is not signed by this repository's release workflow on ${RELEASE_TAG}" \
-		"identity required: ${CERT_IDENTITY_REGEXP}" \
-		"$(tail -3 "$WORK/cosign.out" 2>/dev/null | tr '\n' ' ')"
-_say "checksums.txt carries this workflow's signature for this exact tag"
+if [ "$SIGNING" = key ]; then
+	cosign_verify_blob "" "$DL/checksums.txt.sig" "$DL/checksums.txt" ||
+		refuse "checksums.txt is not signed by the preprod test key" \
+			"$(tail -3 "$WORK/cosign.out" 2>/dev/null | tr '\n' ' ')"
+	_say "checksums.txt carries the preprod test key's signature"
+else
+	cosign_verify_blob "$DL/checksums.txt.pem" "$DL/checksums.txt.sig" "$DL/checksums.txt" ||
+		refuse "checksums.txt is not signed by this repository's release workflow on ${RELEASE_TAG}" \
+			"identity required: ${CERT_IDENTITY_REGEXP}" \
+			"$(tail -3 "$WORK/cosign.out" 2>/dev/null | tr '\n' ' ')"
+	_say "checksums.txt carries this workflow's signature for this exact tag"
+fi
 
 # The signed checksum rows, parsed once and strictly. Everything admitted below is measured
 # against THIS table, which is the only document in the release a signature covers end to end.
@@ -860,11 +899,13 @@ REQUIRED_CHECKSUMMED=(release-commit.txt release-build-context.json "$INSTALLER"
 # produced after goreleaser has written checksums.txt, by the workflow steps named beside
 # each group. They are required all the same — an incomplete release is not a candidate.
 REQUIRED_UNCHECKSUMMED=(
-	checksums.txt.sig checksums.txt.pem
+	checksums.txt.sig
 	stable-manifest.json stable-manifest.json.sig
-	stable-manifest.json.pipeline.sig stable-manifest.json.pipeline.pem
+	stable-manifest.json.pipeline.sig
 	olivares.vex.openvex.json olivares.spdx.sbom.json
 )
+# The keyless certificates; a key-signed preprod act has none, and one there would be unadmitted.
+[ "$SIGNING" = key ] || REQUIRED_UNCHECKSUMMED+=(checksums.txt.pem stable-manifest.json.pipeline.pem)
 
 missing=()
 for name in "${REQUIRED_CHECKSUMMED[@]}"; do
@@ -923,14 +964,23 @@ prov_names=()
 while IFS= read -r name; do
 	case "$name" in *.intoto.jsonl) prov_names+=("$name") ;; esac
 done <"$WORK/names.txt"
-case "${#prov_names[@]}" in
-1) ;;
-0) refuse "the release carries no SLSA provenance (*.intoto.jsonl)" \
-	"RUN_SLSA is a profile constant this repository's preflight refuses to disable, so" \
-	"its absence means the release did not follow the reviewed recipe." ;;
-*) refuse "the release carries ${#prov_names[@]} provenance documents; an ambiguous selection is refused:" "${prov_names[@]}" ;;
-esac
-PROVENANCE="${prov_names[0]}"
+PROVENANCE=""
+if [ "$SIGNING" = key ]; then
+	# A key-signed preprod act runs in a private repository, where release.yml starts no SLSA
+	# generator: the generator signs keyless and publishes to Rekor, the public record a preprod act
+	# never makes. A provenance document on such a release came from a public log, so it is refused.
+	[ "${#prov_names[@]}" -eq 0 ] ||
+		refuse "a key-signed preprod release carries SLSA provenance, which only a public transparency log produces:" "${prov_names[@]}"
+else
+	case "${#prov_names[@]}" in
+	1) ;;
+	0) refuse "the release carries no SLSA provenance (*.intoto.jsonl)" \
+		"RUN_SLSA is a profile constant this repository's preflight refuses to disable, so" \
+		"its absence means the release did not follow the reviewed recipe." ;;
+	*) refuse "the release carries ${#prov_names[@]} provenance documents; an ambiguous selection is refused:" "${prov_names[@]}" ;;
+	esac
+	PROVENANCE="${prov_names[0]}"
+fi
 
 # ⛔ EVERY ASSET IS ADMITTED BY NAME, NOT BY EXTENSION (root return 02, F5). This block used
 # to ask whether a name ended in one of five archive or package extensions and, if so, whether
@@ -949,7 +999,7 @@ done <"$WORK/sum-names.txt"
 for name in "${REQUIRED_UNCHECKSUMMED[@]}"; do
 	ADMITTED_ASSETS["$name"]=1
 done
-ADMITTED_ASSETS["$PROVENANCE"]=1
+[ -z "$PROVENANCE" ] || ADMITTED_ASSETS["$PROVENANCE"]=1
 stray=()
 while IFS= read -r name; do
 	[ -n "${ADMITTED_ASSETS[$name]+x}" ] || stray+=("$name")
@@ -976,8 +1026,8 @@ for name in "${REQUIRED_UNCHECKSUMMED[@]}"; do
 	fetch_asset "$name" >/dev/null
 done
 
-# The provenance document itself, selected and admitted above.
-fetch_asset "$PROVENANCE" >/dev/null
+# The provenance document itself, selected and admitted above (none in key mode).
+[ -z "$PROVENANCE" ] || fetch_asset "$PROVENANCE" >/dev/null
 
 # --- 6. the OTA pair: same bytes, real signature, complete platform matrix -----------------
 # THE PAIR MUST BE THE ONE THIS CEREMONY JUST ATTACHED, byte for byte. Finding the two
@@ -1119,59 +1169,63 @@ _say "the signed manifest covers exactly the ${#BASE_ARCHIVES[@]}-platform base 
 # under .dsseEnvelope; the Go builder emits a bare DSSE envelope with the statement at the top
 # level. A document that presents BOTH is two competing envelopes in one file and is refused
 # rather than resolved by precedence: choosing one would decide which claim is checked.
-prov_payload="$WORK/provenance-payload.json"
-# ONE ENVELOPE, NOT THE FIRST OF SEVERAL. The file is JSON Lines, so `head -1` would both
-# pick a document by position — the first-match defect scripts/verify-release.sh already
-# fixed for provenance selection — and risk a SIGPIPE-driven 141 under pipefail. The whole
-# file is slurped and its length asserted instead.
-prov_docs="$("$JQ_BIN" -s 'length' "$DL/$PROVENANCE" 2>/dev/null || printf 'x')"
-[ "$prov_docs" = "1" ] ||
-	refuse "${PROVENANCE} holds ${prov_docs} JSON documents; exactly one envelope is expected"
-prov_shape="$("$JQ_BIN" -s -r '
-  .[0] as $d
-  | if ($d | type) != "object" then "not-an-object"
-    else
-      (($d | has("payload")) and (($d.payload | type) == "string")) as $bare
-      | ((($d.dsseEnvelope | type) == "object")
-         and ($d.dsseEnvelope | has("payload"))
-         and (($d.dsseEnvelope.payload | type) == "string")) as $bundle
-      | if $bare and $bundle then "ambiguous"
-        elif $bundle then "bundle"
-        elif $bare then "dsse"
-        else "unrecognised" end
-    end' "$DL/$PROVENANCE" 2>/dev/null || printf 'unreadable')"
-case "$prov_shape" in
-bundle) prov_env='.[0].dsseEnvelope' ;;
-dsse) prov_env='.[0]' ;;
-ambiguous)
-	refuse "${PROVENANCE} carries both a top-level DSSE payload and a nested dsseEnvelope" \
-		"Two competing envelopes in one document; this ceremony does not choose between them."
-	;;
-*)
-	refuse "${PROVENANCE} is not a provenance document this ceremony recognises (${prov_shape})" \
-		"Expected one Sigstore bundle with .dsseEnvelope.payload, or one bare DSSE envelope" \
-		"with a top-level .payload."
-	;;
-esac
-prov_ptype="$("$JQ_BIN" -s -r "${prov_env}.payloadType // empty" "$DL/$PROVENANCE" 2>/dev/null || true)"
-[ "$prov_ptype" = "application/vnd.in-toto+json" ] ||
-	refuse "the ${prov_shape} envelope declares payloadType '${prov_ptype:-<absent>}', not application/vnd.in-toto+json"
-prov_b64="$("$JQ_BIN" -s -r "${prov_env}.payload // empty" "$DL/$PROVENANCE" 2>/dev/null || true)"
-[ -n "$prov_b64" ] || refuse "the ${prov_shape} envelope carries no payload"
-printf '%s' "$prov_b64" | "$B64_BIN" -d >"$prov_payload" 2>/dev/null ||
-	refuse "the provenance payload is not decodable base64"
-[ -s "$prov_payload" ] || refuse "the provenance payload is empty"
-"$JQ_BIN" -e '.subject | type == "array" and length > 0' "$prov_payload" >/dev/null 2>&1 ||
-	refuse "the provenance statement carries no subjects"
-prov_missing=()
-for a in "${BASE_ARCHIVES[@]}"; do
-	want="$(sum_digest_of "$a")"
-	"$JQ_BIN" -e --arg d "$want" 'any(.subject[]; .digest.sha256 == $d)' "$prov_payload" >/dev/null 2>&1 ||
-		prov_missing+=("${a} is not a subject of ${PROVENANCE}")
-done
-[ "${#prov_missing[@]}" -eq 0 ] ||
-	refuse "the SLSA provenance does not cover every released archive" "${prov_missing[@]}"
-_say "provenance ${PROVENANCE} (${prov_shape}) names every released archive as a subject"
+if [ "$SIGNING" = keyless ]; then
+	prov_payload="$WORK/provenance-payload.json"
+	# ONE ENVELOPE, NOT THE FIRST OF SEVERAL. The file is JSON Lines, so `head -1` would both
+	# pick a document by position — the first-match defect scripts/verify-release.sh already
+	# fixed for provenance selection — and risk a SIGPIPE-driven 141 under pipefail. The whole
+	# file is slurped and its length asserted instead.
+	prov_docs="$("$JQ_BIN" -s 'length' "$DL/$PROVENANCE" 2>/dev/null || printf 'x')"
+	[ "$prov_docs" = "1" ] ||
+		refuse "${PROVENANCE} holds ${prov_docs} JSON documents; exactly one envelope is expected"
+	prov_shape="$("$JQ_BIN" -s -r '
+	  .[0] as $d
+	  | if ($d | type) != "object" then "not-an-object"
+	    else
+	      (($d | has("payload")) and (($d.payload | type) == "string")) as $bare
+	      | ((($d.dsseEnvelope | type) == "object")
+	         and ($d.dsseEnvelope | has("payload"))
+	         and (($d.dsseEnvelope.payload | type) == "string")) as $bundle
+	      | if $bare and $bundle then "ambiguous"
+	        elif $bundle then "bundle"
+	        elif $bare then "dsse"
+	        else "unrecognised" end
+	    end' "$DL/$PROVENANCE" 2>/dev/null || printf 'unreadable')"
+	case "$prov_shape" in
+	bundle) prov_env='.[0].dsseEnvelope' ;;
+	dsse) prov_env='.[0]' ;;
+	ambiguous)
+		refuse "${PROVENANCE} carries both a top-level DSSE payload and a nested dsseEnvelope" \
+			"Two competing envelopes in one document; this ceremony does not choose between them."
+		;;
+	*)
+		refuse "${PROVENANCE} is not a provenance document this ceremony recognises (${prov_shape})" \
+			"Expected one Sigstore bundle with .dsseEnvelope.payload, or one bare DSSE envelope" \
+			"with a top-level .payload."
+		;;
+	esac
+	prov_ptype="$("$JQ_BIN" -s -r "${prov_env}.payloadType // empty" "$DL/$PROVENANCE" 2>/dev/null || true)"
+	[ "$prov_ptype" = "application/vnd.in-toto+json" ] ||
+		refuse "the ${prov_shape} envelope declares payloadType '${prov_ptype:-<absent>}', not application/vnd.in-toto+json"
+	prov_b64="$("$JQ_BIN" -s -r "${prov_env}.payload // empty" "$DL/$PROVENANCE" 2>/dev/null || true)"
+	[ -n "$prov_b64" ] || refuse "the ${prov_shape} envelope carries no payload"
+	printf '%s' "$prov_b64" | "$B64_BIN" -d >"$prov_payload" 2>/dev/null ||
+		refuse "the provenance payload is not decodable base64"
+	[ -s "$prov_payload" ] || refuse "the provenance payload is empty"
+	"$JQ_BIN" -e '.subject | type == "array" and length > 0' "$prov_payload" >/dev/null 2>&1 ||
+		refuse "the provenance statement carries no subjects"
+	prov_missing=()
+	for a in "${BASE_ARCHIVES[@]}"; do
+		want="$(sum_digest_of "$a")"
+		"$JQ_BIN" -e --arg d "$want" 'any(.subject[]; .digest.sha256 == $d)' "$prov_payload" >/dev/null 2>&1 ||
+			prov_missing+=("${a} is not a subject of ${PROVENANCE}")
+	done
+	[ "${#prov_missing[@]}" -eq 0 ] ||
+		refuse "the SLSA provenance does not cover every released archive" "${prov_missing[@]}"
+	_say "provenance ${PROVENANCE} (${prov_shape}) names every released archive as a subject"
+else
+	_say "key mode: no provenance to check (a private preprod act starts no SLSA generator)"
+fi
 
 # STRICT PUBLICATION MODE. The consumer verifier skips what is absent and says so; that is
 # right for a user with a partial download and wrong for a publisher. Here a missing required
@@ -1183,18 +1237,35 @@ _say "provenance ${PROVENANCE} (${prov_shape}) names every released archive as a
 # resolved and the exact tag it is publishing. The delegated verification must not build its
 # own anchor from a literal (no other profile could satisfy it) nor read OLIVARES_CERT_*,
 # which are repository variables an admin can set without review.
+#
+# KEY MODE (preprod) has no keyless identity and no provenance, and strict publication refuses
+# both --key and --no-provenance by design. The consumer verification with the test key runs
+# instead, over the same admitted bytes; the completeness strict mode adds is the admission
+# above, which this script already enforced member by member.
 set +e
-(cd "$DL" && bash "$ROOT/scripts/verify-release.sh" --strict-publication \
-	--source-tag "$RELEASE_TAG" \
-	--cert-identity "$CERT_IDENTITY_REGEXP" \
-	--cert-oidc-issuer "$CERT_OIDC_ISSUER" \
-	--source-uri "github.com/${REPOSITORY}") >"$WORK/verify-release.out" 2>&1
+if [ "$SIGNING" = key ]; then
+	(cd "$DL" && bash "$ROOT/scripts/verify-release.sh" --key "$PREPROD_PUB" --no-provenance) \
+		>"$WORK/verify-release.out" 2>&1
+else
+	(cd "$DL" && bash "$ROOT/scripts/verify-release.sh" --strict-publication \
+		--source-tag "$RELEASE_TAG" \
+		--cert-identity "$CERT_IDENTITY_REGEXP" \
+		--cert-oidc-issuer "$CERT_OIDC_ISSUER" \
+		--source-uri "github.com/${REPOSITORY}") >"$WORK/verify-release.out" 2>&1
+fi
 vr_rc=$?
 set -e
-[ "$vr_rc" -eq 0 ] ||
-	refuse "strict publication verification of the complete artifact set failed (exit ${vr_rc})" \
-		"$(tail -6 "$WORK/verify-release.out" 2>/dev/null | tr '\n' ' ')"
-_say "strict publication verification passed over the complete admitted set"
+if [ "$SIGNING" = key ]; then
+	[ "$vr_rc" -eq 0 ] ||
+		refuse "verification of the complete artifact set with the preprod test key failed (exit ${vr_rc})" \
+			"$(tail -6 "$WORK/verify-release.out" 2>/dev/null | tr '\n' ' ')"
+	_say "verification with the preprod test key passed over the complete admitted set"
+else
+	[ "$vr_rc" -eq 0 ] ||
+		refuse "strict publication verification of the complete artifact set failed (exit ${vr_rc})" \
+			"$(tail -6 "$WORK/verify-release.out" 2>/dev/null | tr '\n' ' ')"
+	_say "strict publication verification passed over the complete admitted set"
+fi
 
 # --- 8. the evidence record ---------------------------------------------------------------
 # Evidence, not authority: it records what was verified so a later reader can reconstruct the

@@ -24,6 +24,7 @@ files=(
 	scripts/check-package-publish.sh
 	scripts/test-package-publish.sh
 	scripts/test-rpm-repository.sh
+	scripts/test-server-dnf-upgrade.sh
 	scripts/dnf-repository-client.sh
 	scripts/render-rpm-repodata.py
 	scripts/rpm-payload-sign.py
@@ -43,6 +44,7 @@ for path in \
 	scripts/test-package-publish.sh \
 	scripts/test-package-publish-pacman.sh \
 	scripts/test-rpm-repository.sh \
+	scripts/test-server-dnf-upgrade.sh \
 	scripts/dnf-repository-client.sh; do
 	bash -n "$root/$path"
 done
@@ -96,10 +98,17 @@ for token in (
     "clean APK client verifies staged HTTPS repository",
     "clean apt client verifies promoted HTTPS repository",
     "olivares-packages.gpg", "cancel-in-progress: false",
-    # The rpm trees serve the policy package the rpm requires on a host with SELinux's targeted policy.
+    # The rpm trees serve the policy package and the x86_64 Server appliance RPMs together (never olivares-selinux alone).
     '--pattern "olivares-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
+    '--pattern "olivares-appliance-base_${RELEASE_VERSION}_linux_amd64.rpm"',
+    '--pattern "olivares-appliance-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
+    'https://github.com/olivaresai/olivares-server/.github/workflows/appliance-image.yml@refs/tags/${tag}',
+    'bash scripts/test-server-dnf-upgrade.sh',
 ):
     assert token in workflow, token
+private_ent = "-".join(("olivares", "enterprise"))
+private_dev = "-".join(("olivares", "dev"))
+assert private_ent not in workflow and private_dev not in workflow, "public publish-packages.yml must never pin a private workflow identity"
 images = re.findall(r"--image\s+(\S+)", workflow)
 expected_images = {
     "debian:stable-slim@sha256:04634311a8d5fc442b6eb06d792293c4f3e2268652ca7634e00ce8ef5cc0a28a",
@@ -122,7 +131,8 @@ assert workflow.index("--mode promote --apply") < workflow.index("clean apt clie
 # checks and the pinned key. No gpgcheck=0 rpm path and no test latch remain.
 for token in (
     "bash scripts/test-rpm-repository.sh --self-test",
-    'bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST" --version "$RELEASE_VERSION"',
+    'bash scripts/test-rpm-repository.sh --publish-rpm --assets "$DIST"',
+    '--server-assets "$SERVER_DIST" --server-checksums "$SERVER_DIST/SHA256SUMS-server"',
     '--public-key "$KEY_DIR/olivares-packages.asc" --out "$rpm_tree"',
     '--work "${RUNNER_TEMP}/rpm-publish-work"',
     'work="${RUNNER_TEMP}/rpm-publish-work"',
@@ -139,7 +149,8 @@ for absent in ("--family rpm", "gpgcheck=0", "fedora:latest", "OLIVARES_PACKAGE_
     assert absent not in workflow, absent
 assert workflow.index("--publish-rpm") < workflow.index("scripts/render-package-repositories.py")
 assert workflow.index("--mode stage --apply") < workflow.index("clean rpm client verifies staged HTTPS repository")
-assert workflow.index("clean rpm client verifies staged HTTPS repository") < workflow.index("--mode promote --apply")
+assert workflow.index("clean rpm client verifies staged HTTPS repository") < workflow.index("bash scripts/test-server-dnf-upgrade.sh")
+assert workflow.index("bash scripts/test-server-dnf-upgrade.sh") < workflow.index("--mode promote --apply")
 assert workflow.index("--mode promote --apply") < workflow.index("clean rpm client verifies promoted HTTPS repository")
 assert "pkg_gpgcheck=1" in dnf_template and "repo_gpgcheck=1" in dnf_template
 # DNF 4 (AlmaLinux 10, RHEL 10) checks package signatures only through gpgcheck.

@@ -58,7 +58,7 @@ gobernado.
 
 Cada sesión se ejecuta en un espacio de nombres de red propio detrás del proxy de sesión, con un
 filtro de sockets, y también una terminal abierta en una carpeta. Llega a la red de tu organización
-y a internet como llegaría este servidor (por cualquier protocolo cuando el motor dispone de `/dev/net/tun` y `pasta` o `slirp4netns`; solo HTTP y HTTPS a través del proxy de sesión en instalaciones systemd empaquetadas de <!-- release -->`1.0.0`<!-- /release --> donde `PrivateDevices=true` oculta `/dev/net/tun`), y nunca al loopback propio de este
+y a internet como llegaría este servidor (por cualquier protocolo cuando el motor dispone de `/dev/net/tun` y `pasta` o `slirp4netns`; solo HTTP y HTTPS a través del proxy de sesión en instalaciones systemd empaquetadas de <!-- release -->`1.0.1`<!-- /release --> donde `PrivateDevices=true` oculta `/dev/net/tun`), y nunca al loopback propio de este
 servidor, a sus propias direcciones ni al servicio de metadatos de la nube (169.254.169.254), salvo
 los endpoints que declara su lanzamiento (la pasarela de inferencia de este servidor, un registro de
 proveedor o un registro de paquetes en este servidor); no abre ningún socket Unix. Un servidor que no

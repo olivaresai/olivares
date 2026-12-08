@@ -327,7 +327,11 @@ Function OpenConsole
   ${If} $Open == 0
     Return
   ${EndIf}
-  nsExec::Exec '${POWERSHELL} -File "$INSTDIR\setup.ps1" -Phase Open'
+  ${If} $Silent == 1
+    nsExec::Exec '${POWERSHELL} -File "$INSTDIR\setup.ps1" -Phase Open -Silent'
+  ${Else}
+    nsExec::Exec '${POWERSHELL} -File "$INSTDIR\setup.ps1" -Phase Open'
+  ${EndIf}
   Pop $R1
 FunctionEnd
 

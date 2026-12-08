@@ -51,3 +51,50 @@ func TestFolderOwnerNamesReadTheAccountStore(t *testing.T) {
 		t.Fatalf("owner names = %v, want %v", names, want)
 	}
 }
+
+func TestFolderActorRolesReadTheAccountStore(t *testing.T) {
+	st, err := coreengine.Open(t.Context(), store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var tenant model.TenantID
+	if err := st.System(t.Context(), func(sys store.SystemScope) error {
+		if _, err := sys.EnsureSystemTenant(t.Context()); err != nil {
+			return err
+		}
+		org, err := sys.CreateOrg(t.Context(), model.Org{Name: "Roles", Slug: "roles", Status: model.StatusActive})
+		tenant = org.TenantID
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var root, admin, editor model.User
+	if err := st.AuthMutate(t.Context(), func(as store.AuthScope) error {
+		var err error
+		if root, err = as.Users().Create(t.Context(), model.User{Email: "root@roles.example", Status: model.StatusActive, IsSuperadmin: true}); err != nil {
+			return err
+		}
+		if admin, err = as.Users().Create(t.Context(), model.User{Email: "admin@roles.example", Status: model.StatusActive}); err != nil {
+			return err
+		}
+		if editor, err = as.Users().Create(t.Context(), model.User{Email: "editor@roles.example", Status: model.StatusActive}); err != nil {
+			return err
+		}
+		if _, err := as.Memberships().Create(t.Context(), model.Membership{UserID: admin.ID, TargetTenantID: tenant, Role: "admin"}); err != nil {
+			return err
+		}
+		_, err = as.Memberships().Create(t.Context(), model.Membership{UserID: editor.ID, TargetTenantID: tenant, Role: "editor"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gone := model.NewID()
+	roles, err := folderActorRoles(st)(t.Context(), tenant, []model.ID{root.ID, admin.ID, editor.ID, gone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if roles[root.ID] != "superadmin" || roles[admin.ID] != "admin" || roles[editor.ID] != "editor" || roles[gone] != "" {
+		t.Fatalf("actor roles = %v", roles)
+	}
+}

@@ -14,12 +14,13 @@ import (
 )
 
 // The observed operation of a session (its live row: state, tokens, cost; its timeline: the
-// tools and resources it touched) is read by this module's own routes under the session
-// owner rule (GET /live and its timeline, readableRuns). Other modules read the same rows
-// through this module for a person who called one of their routes: the evals monitor and
-// the sandbox replay (cmd/olivares sessionadapters.go). SampleLiveFor and ReplayTimelineFor
-// are those reads asked the same rule, so a door in another module answers a person what
-// this module's routes answer them.
+// tools and resources it touched) is read by this module's own routes (GET /live under
+// readableRuns; GET /live/.../timeline under contentRuns). Other modules read the same rows
+// through this module for a person who called one of their routes: the evals monitor
+// (SampleLiveFor, behavioral signals only, asked the owner rule) and the sandbox replay and
+// compare (ReplayTimelineFor and ReachesObservedSessionFor, carrying tools and resources,
+// asked the content rule readsContent), so a door in another module answers a person what
+// this module's own routes answer them.
 
 // SessionReader is the person a read of observed sessions answers, as the route that serves
 // the read authenticated them.
@@ -48,7 +49,7 @@ func (m *Module) liveReachOf(tenant model.TenantID, reader SessionReader) *liveR
 // admits answers the administrator's question of the live plane: sessions:run:admin. The read
 // of what sessions are (sessions:oversight:read) does not reach it: these reads carry what a
 // session touched (a replay's tools and resources, a sandbox's stored steps and outputs), which
-// is its launcher's content (readsContent), as GET /live/{ref}/timeline keeps it (readableRuns).
+// is its launcher's content (readsContent), as GET /live/{ref}/timeline keeps it (contentRuns).
 func (r *liveReach) admits(ctx context.Context, resource auth.ResourceAttrs) bool {
 	return r.reader.Admits != nil && r.reader.Admits(ctx, permRunAdmin, resource)
 }
@@ -73,6 +74,35 @@ func (r *liveReach) run(ctx context.Context, runRef string) (bool, error) {
 			return false, err
 		default:
 			reached = r.m.reachesRun(rec, r.reader.Principal, func() bool { return r.admits(ctx, runResource(rec)) })
+		}
+	}
+	r.runs[runRef] = reached
+	return reached, nil
+}
+
+// content reports whether the reader reaches the content of the observed row of runRef (its
+// timeline of tools and resources, or a sandbox run/comparison stored from it): the content
+// rule of GET /live/.../timeline (contentRuns / readsContent). Another person's launched run
+// is refused even when oversight is enabled; an administrator still reads their own runs,
+// runs no person launched, and rows the plane only observes (empty runRef). A non-empty
+// runRef whose run row is missing is refused fail-closed, as ownsRunRef does.
+func (r *liveReach) content(ctx context.Context, runRef string) (bool, error) {
+	if reached, seen := r.runs[runRef]; seen {
+		return reached, nil
+	}
+	var reached bool
+	if runRef == "" {
+		reached = r.admits(ctx, auth.ResourceFor(permRunAdmin))
+	} else {
+		rec, err := r.m.loadRun(ctx, r.tenant, runRef)
+		switch {
+		case runMissing(err):
+			reached = false
+		case err != nil:
+			return false, err
+		default:
+			reached = readsContent(rec, r.reader.Principal) &&
+				r.m.reachesRun(rec, r.reader.Principal, func() bool { return r.admits(ctx, runResource(rec)) })
 		}
 	}
 	r.runs[runRef] = reached
@@ -115,10 +145,12 @@ func (m *Module) ReplayTimelineFor(ctx context.Context, tenant model.TenantID, r
 	return m.ReplayTimeline(ctx, tenant, sessionRef, limit)
 }
 
-// ReachesObservedSessionFor reports whether reader reaches the observed session sessionRef
-// (the legacy row of that external id) or liveRef names, by the session owner rule asked of
-// the run the row belongs to (liveReach.run). What another module stored from a session (a
-// sandbox replay's steps and outputs) is read under this answer. A session with no observed
+// ReachesObservedSessionFor reports whether reader reaches the content of the observed
+// session sessionRef (the legacy row of that external id) or liveRef names, by the session
+// content rule asked of the run the row belongs to (liveReach.content, matching contentRuns
+// on GET /live/.../timeline). Another person's launched run stays its launcher's even when
+// oversight is enabled. What another module stored from a session (a sandbox replay's steps
+// and outputs, or a session comparison) is read under this answer. A session with no observed
 // row names nobody's session, and nobody reaches it.
 func (m *Module) ReachesObservedSessionFor(ctx context.Context, tenant model.TenantID, reader SessionReader, sessionRef, liveRef string) (bool, error) {
 	if m.Data == nil {
@@ -159,5 +191,5 @@ func (m *Module) ReachesObservedSessionFor(ctx context.Context, tenant model.Ten
 		// No observed row: nothing names whose session this was, so nobody reaches it.
 		return false, err
 	}
-	return m.liveReachOf(tenant, reader).run(ctx, runRef)
+	return m.liveReachOf(tenant, reader).content(ctx, runRef)
 }

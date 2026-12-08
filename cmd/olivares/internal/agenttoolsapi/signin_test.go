@@ -164,7 +164,7 @@ func signedInDecoy(t *testing.T) string {
 // testLoginHome is the composition's layout for the tests: <root>/<tenant>/<driver>.
 func testLoginHome(root string) LoginHomeFunc {
 	return func(_ context.Context, tenant model.TenantID, driver, accountRef string) (string, string, error) {
-		rel, ok := map[string]string{"claude": ".claude", "codex": ".codex", "grok": ".grok", "opencode": ".config/opencode", "gemini-cli": ".gemini", "antigravity": ".gemini", "cursor": ".cursor", "github-copilot": ".copilot"}[driver]
+		rel, ok := map[string]string{"claude": ".claude", "codex": ".codex", "grok": ".grok", "opencode": ".config/opencode", "gemini-cli": ".gemini", "antigravity": ".gemini", "cursor": ".cursor", "github-copilot": ".copilot", "kimi-code": ".kimi-code", "muse-code": ".local/share/muse"}[driver]
 		if !ok || tenant.IsZero() {
 			return "", "", errors.New("no login home")
 		}

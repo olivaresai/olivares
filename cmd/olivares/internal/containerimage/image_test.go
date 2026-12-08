@@ -555,7 +555,7 @@ func readmeBlock(t *testing.T, name, volume, httpsPort, grpcPort string) string 
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := regexp.MustCompile("(?s)```sh\n(?:set -e\n)?docker pull [^\n]*\n.*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json.*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
+	m := regexp.MustCompile("(?s)```sh\n(?:set -e\n)?(?:tag=[^\n]*\n)?docker pull [^\n]*\n.*?\n(docker run --rm --entrypoint cat \"\\$img\" /usr/share/olivares/olivares-sessions.json.*?serve --listen :8443 --grpc-listen :8444 --data-dir /var/lib/olivares)\n```").FindSubmatch(body)
 	if m == nil {
 		t.Fatal("INSTALL.md has no Docker block from the profile extraction to `serve`")
 	}

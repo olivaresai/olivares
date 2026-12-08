@@ -277,7 +277,13 @@ package channel instead, after the connection above is complete:
    To take a later paid package update, run `apt-refresh` or `dnf-refresh` again, install the update, and remove the
    channel file again.
 
-On Windows WSL 2, activate first from Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`, then `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), then run the WSL 2 Debian package switch block on your portal's **Downloads** page (which verifies the key, runs `apt-refresh`, installs `olivares-business`, and removes the 24-hour channel files).
+On Windows WSL 2, activate first from Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`, then `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), then switch the package from the same PowerShell. The first command fetches the key with Windows' own `curl.exe`, so it needs nothing from the Linux environment, checks its SHA-256 there and puts it in place; the second runs `apt-refresh` and installs `olivares-business`; the third removes the 24-hour channel files. `--exec` hands each command to the Linux environment unchanged, so a step that fails leaves a non-zero `$LASTEXITCODE`:
+
+```powershell
+curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
+wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+```
 
 `zypper` is not supported for the paid switch in 1.0.0<!-- release-fixed -->; use the `--target /usr/bin/olivares` command below.
 

@@ -112,8 +112,14 @@ jobs:
       #
       # A nightly is the cadence that fits: the pages are run every day without spending a
       # runner on every push, which is why mainline-ci is dispatch-only in the first place.
+      #
+      # OLIVARES_DOCS_CLEAN_SYSTEMS adds the install guide's key check, run as printed in a clean container of each host
+      # system packaging/supported-systems.json lists, before any repository is configured (its prerequisites come from
+      # the system's own, still empty, package index): check-docs-commands.py --clean-systems.
       - name: quickstart contract drill (task smoke:quickstart)
         id: quickstart
+        env:
+          OLIVARES_DOCS_CLEAN_SYSTEMS: "1"
         run: |
           set -uo pipefail
           if task smoke:quickstart 2>&1 | tee "$RUNNER_TEMP/drill-quickstart.log"; then

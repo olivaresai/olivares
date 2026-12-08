@@ -590,7 +590,7 @@ check_holders() {
 # this debt is owed — and the gate fails until someone deletes this entry.
 INTERNAL_DEBT='scripts/gen-dodo-product-art.mjs'
 
-# The hub-internal evidence tree, named ONCE. The classifier below and the exporter's
+# The development-only evidence tree, named ONCE. The classifier below and the exporter's
 # top-level blocklist must not drift into two spellings of the same root: two spellings is
 # how one of them goes stale and a tree starts shipping, or stops being classified.
 INTERNAL_EVIDENCE_TREE='assessments'

@@ -209,7 +209,7 @@ Anthropic, Codex с ключом OpenAI или совместимым с OpenAI,
 с `--device /dev/net/tun`), наружу выходит любой протокол: Git по SSH, база данных в вашей
 сети, любой TCP или UDP. Собственный loopback сервера (его API, локальная база данных)
 сессии недоступен, и ничего с сервера в сессию не перенаправляется. Без `/dev/net/tun`
-(включая пакетные установки systemd <!-- release -->`1.0.0`<!-- /release -->: `.deb`, `.rpm`, Arch и Olivares AI Server,
+(включая пакетные установки systemd <!-- release -->`1.0.1`<!-- /release -->: `.deb`, `.rpm`, Arch и Olivares AI Server,
 где `olivares.service` задаёт `PrivateDevices=true`) нативные сессии и терминалы папок
 добираются только до HTTP и HTTPS через прокси сессии.
 

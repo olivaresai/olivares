@@ -3,6 +3,6 @@
 /** The Olivares AI API contract major this client is generated against. */
 export const API_VERSION = "v1";
 /** SHA-256 binding the OpenAPI snapshots (stable + beta) the operation layer was generated from. */
-export const SPEC_HASH = "ae4d401ec0420065951113b90eb0ebef05cb16fc55f15f04728b34adb0154a75";
+export const SPEC_HASH = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f";
 /** The public versioning/deprecation/sunset policy governing this surface. */
 export const STABILITY_POLICY = "https://olivares.ai/docs";

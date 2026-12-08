@@ -544,6 +544,110 @@ class StoredData(unittest.TestCase):
     def test_connection_tenant_context_is_not_a_persisted_record(self):
         self.assertEqual(snapshot_rows([('_scope_tenant', [], [{'tenant_id': 'last connection'}])]), {})
 
+    def org_snapshot(self, settings, tenant_id=upgrade.SYSTEM_TENANT_ID, slug='system', name='System', table='orgs'):
+        return snapshot_rows([(table, ['id'], [{
+            'id': tenant_id, 'tenant_id': tenant_id, 'slug': slug, 'name': name, 'settings': settings,
+        }])])
+
+    def default_dr_schedule(self, retain_days=30, **overrides):
+        sched = {
+            'enabled': True,
+            'cron': '0 2 * * *',
+            'verify_cron': '0 3 * * 0',
+            'rpo_hours': 24,
+            'retain_days': retain_days,
+            'require_dual_control_restore': False,
+        }
+        sched.update(overrides)
+        return json.dumps(sched)
+
+    def test_system_org_first_boot_dr_schedule_seeding_passes(self):
+        for retain_days in (0, 30):
+            seeded = self.default_dr_schedule(retain_days=retain_days)
+            cases = [
+                (None, json.dumps({'dr.schedule': seeded})),
+                ('{}', json.dumps({'dr.schedule': seeded})),
+                ({}, {'dr.schedule': seeded}),
+                (json.dumps({'set.issuer': 'https://idp.example'}),
+                 json.dumps({'set.issuer': 'https://idp.example', 'dr.schedule': seeded})),
+                ({'set.issuer': 'https://idp.example'},
+                 {'set.issuer': 'https://idp.example', 'dr.schedule': seeded}),
+            ]
+            for before_settings, after_settings in cases:
+                with self.subTest(retain_days=retain_days, before=before_settings, after=after_settings):
+                    self.assertEqual(row_diff(self.org_snapshot(before_settings),
+                                              self.org_snapshot(after_settings)), [])
+
+    def test_non_system_org_gaining_dr_schedule_fails(self):
+        seeded = json.dumps({'dr.schedule': self.default_dr_schedule()})
+        customer_id = '01900000-0000-7000-8000-000000000001'
+        for tenant_id, slug in ((customer_id, 'acme'), (customer_id, 'system'), (upgrade.SYSTEM_TENANT_ID, 'acme')):
+            with self.subTest(tenant_id=tenant_id, slug=slug):
+                failures = row_diff(self.org_snapshot(None, tenant_id=tenant_id, slug=slug),
+                                    self.org_snapshot(seeded, tenant_id=tenant_id, slug=slug))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('orgs.settings: stored value changed', failures[0])
+
+    def test_system_org_modifying_existing_schedule_or_sibling_settings_fails(self):
+        default_30 = self.default_dr_schedule(retain_days=30)
+        default_0 = self.default_dr_schedule(retain_days=0)
+        custom = self.default_dr_schedule(enabled=False)
+        cases = [
+            # Modifying an existing dr.schedule (even to the default).
+            (json.dumps({'dr.schedule': custom}), json.dumps({'dr.schedule': default_30})),
+            (json.dumps({'dr.schedule': default_30}), json.dumps({'dr.schedule': default_0})),
+            # Removing dr.schedule.
+            (json.dumps({'dr.schedule': default_30}), None),
+            (json.dumps({'dr.schedule': default_30}), '{}'),
+            # Mutating or dropping a sibling setting alongside seeding.
+            (json.dumps({'set.issuer': 'https://old.example'}),
+             json.dumps({'set.issuer': 'https://new.example', 'dr.schedule': default_30})),
+            (json.dumps({'set.issuer': 'https://old.example'}),
+             json.dumps({'dr.schedule': default_30})),
+            # Adding an extra sibling key alongside seeding.
+            (None, json.dumps({'extra': 'value', 'dr.schedule': default_30})),
+            # Changing NULL to {} without seeding dr.schedule.
+            (None, '{}'),
+        ]
+        for before_settings, after_settings in cases:
+            with self.subTest(before=before_settings, after=after_settings):
+                failures = row_diff(self.org_snapshot(before_settings), self.org_snapshot(after_settings))
+                self.assertEqual(len(failures), 1)
+                self.assertIn('orgs.settings: stored value changed', failures[0])
+        # Changing another column on the system org still fails.
+        failures = row_diff(self.org_snapshot(None, name='System'),
+                            self.org_snapshot(json.dumps({'dr.schedule': default_30}), name='Renamed'))
+        self.assertEqual(len(failures), 1)
+        self.assertIn('orgs.name: stored value changed', failures[0])
+        # Unrelated tables never inherit the orgs.settings allowance.
+        self.assertTrue(row_diff(self.org_snapshot(None, table='preferences'),
+                                 self.org_snapshot(json.dumps({'dr.schedule': default_30}), table='preferences')))
+
+    def test_system_org_gaining_non_default_dr_schedule_fails(self):
+        before = self.org_snapshot(None)
+        missing_key = json.loads(self.default_dr_schedule())
+        del missing_key['rpo_hours']
+        bad_schedules = [
+            self.default_dr_schedule(enabled=False),
+            self.default_dr_schedule(cron='0 4 * * *'),
+            self.default_dr_schedule(verify_cron='0 5 * * 0'),
+            self.default_dr_schedule(rpo_hours=12),
+            self.default_dr_schedule(retain_days=7),
+            self.default_dr_schedule(retain_days=False),
+            self.default_dr_schedule(require_dual_control_restore=True),
+            self.default_dr_schedule(last_run='2026-12-08T02:00:00Z'),
+            json.dumps(missing_key),
+            'not-json',
+            '[]',
+            json.loads(self.default_dr_schedule()),  # raw dict instead of JSON string
+        ]
+        for bad in bad_schedules:
+            with self.subTest(bad=bad):
+                after = self.org_snapshot(json.dumps({'dr.schedule': bad}))
+                failures = row_diff(before, after)
+                self.assertEqual(len(failures), 1)
+                self.assertIn('orgs.settings: stored value changed', failures[0])
+
 
 class StoredSecrets(unittest.TestCase):
     """What the published release stored opens after the upgrade and the restore, and a backup holds no planted value."""

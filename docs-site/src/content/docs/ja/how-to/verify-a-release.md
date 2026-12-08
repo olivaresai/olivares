@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-使用前に Olivares AI <!-- release -->`1.0.0`<!-- /release --> の各アーカイブ、パッケージ、コンテナーイメージを署名付き `checksums.txt`・SBOM・OpenVEX・SLSA 来歴証明で検証してください。
+使用前に Olivares AI <!-- release -->`1.0.1`<!-- /release --> の各アーカイブ、パッケージ、コンテナーイメージを署名付き `checksums.txt`・SBOM・OpenVEX・SLSA 来歴証明で検証してください。
 
 Olivares AI は自分のホスト上で動くので、リリースに対して最初にすべきことは、それが
 **プロジェクトが公開したものであると証明すること** です。Olivares AI のリリースは、
@@ -50,7 +50,7 @@ Olivares AI は自分のホスト上で動くので、リリースに対して�
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -139,7 +139,7 @@ slsa-verifier verify-image "$REF" \
 
 ## Server イメージを検証する
 
-**同じリリース**の ISO と `SHA256SUMS-server`、`SHA256SUMS-server.sig`、`SHA256SUMS-server.pem` を <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release --> からダウンロードし、同じディレクトリに置きます。GitHub リリースのファイルは 2 GiB を超えられないため、イメージはこちらから配信されます。[Olivares AI Server リリース一覧](https://github.com/olivaresai/olivares-server/releases)にある各リリースのページには、同じチェックサムファイル、リリースノート、各イメージへのリンクがあります。Server イメージは Olivares AI Community のアーカイブとは異なる署名ワークフローを使用します。イメージを確認する前に、まずチェックサム一覧を検証してください。
+**同じリリース**の ISO と `SHA256SUMS-server`、`SHA256SUMS-server.sig`、`SHA256SUMS-server.pem` を <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release --> からダウンロードし、同じディレクトリに置きます。GitHub リリースのファイルは 2 GiB を超えられないため、イメージはこちらから配信されます。[Olivares AI Server リリース一覧](https://github.com/olivaresai/olivares-server/releases)にある各リリースのページには、同じチェックサムファイル、リリースノート、各イメージへのリンクがあります。Server イメージは Olivares AI Community のアーカイブとは異なる署名ワークフローを使用します。イメージを確認する前に、まずチェックサム一覧を検証してください。
 
 ```bash
 set -euo pipefail

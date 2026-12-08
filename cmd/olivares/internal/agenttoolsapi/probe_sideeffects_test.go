@@ -42,13 +42,18 @@ var readOnlyCommands = map[string][]string{
 		// A session that sends no prompt: initialize and get_usage only, hooks and MCP off.
 		`-p --input-format stream-json --output-format stream-json --verbose --no-session-persistence --settings {"disableAllHooks":true} --strict-mcp-config --mcp-config {"mcpServers":{}}`,
 	},
-	"codex":          {"--version", "login status", "app-server --disable hooks"},
-	"grok":           {"--version", "models"},
-	"opencode":       {"--version", "auth list", "models"},
-	"gemini-cli":     {"--version"},
-	"antigravity":    {},
-	"cursor":         {"--version", "status --format json"},
-	"github-copilot": {"--version"},
+	"codex":       {"--version", "login status", "app-server --disable hooks"},
+	"grok":        {"--version", "models"},
+	"opencode":    {"--version", "auth list", "models"},
+	"gemini-cli":  {"--version"},
+	"antigravity": {},
+	"cursor":      {"--version", "status --format json"},
+	// GitHub Copilot CLI, Kimi Code and Muse Code: their status is the presence of their login
+	// file and their version the installed one; nothing runs for either (Copilot's program
+	// unpacks itself under XDG_CACHE_HOME on its first start, a write no read may make).
+	"github-copilot": {},
+	"kimi-code":      {},
+	"muse-code":      {},
 }
 
 // governedClaudeStatus is the read of the engine user's own login as a governed session
@@ -76,7 +81,7 @@ func TestStatusAndHealthReadsNeverStartAnything(t *testing.T) {
 	m.SetServerLoginOpen(func(context.Context, model.TenantID) bool { return true })
 	bin := filepath.Dir(m.program("claude"))
 	tenant := "?tenant_id=" + url.QueryEscape(filepath.Base(home))
-	tenantLogins := []string{"claude/.claude/.credentials.json", "codex/.codex/auth.json", "grok/.grok/auth.json", "cursor/.config/cursor/auth.json", "opencode/.local/share/opencode/auth.json", "github-copilot/.copilot/hosts.json"}
+	tenantLogins := []string{"claude/.claude/.credentials.json", "codex/.codex/auth.json", "grok/.grok/auth.json", "cursor/.config/cursor/auth.json", "opencode/.local/share/opencode/auth.json", "github-copilot/.copilot/hosts.json", "kimi-code/.kimi-code/credentials/kimi-code.json", "muse-code/.config/muse/auth.json"}
 	for _, f := range tenantLogins {
 		p := filepath.Join(home, f)
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

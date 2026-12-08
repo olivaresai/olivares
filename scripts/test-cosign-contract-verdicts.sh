@@ -122,6 +122,72 @@ else
 	pass_count=$((pass_count + 1))
 fi
 
+# ── 6 · A caller in key mode ⇒ the contract still tests its OWN throwaway key (0) ─────────────────
+# Preprod's goreleaser job sets COSIGN_MODE=key for every step, and the contract runs through cosign-verified.sh
+# (OLIVARES_COSIGN_BIN set). Key mode there refuses to sign without COSIGN_KEY, and with one it appends that key
+# last, where it wins over the contract's own --key cosign.key. The fixture is the real gate and wrapper beside a
+# stub byte check and a stub cosign that signs only with the key it generated, as pflag resolves the last --key.
+KM="$BENCH/key-mode"
+mkdir -p "$KM/scripts" "$KM/bin"
+cp "$GATE" "$REPO_ROOT/scripts/cosign-verified.sh" "$KM/scripts/"
+printf '#!/usr/bin/env bash\nexit 0\n' >"$KM/scripts/assert-cosign-binary.sh"
+cat >"$KM/bin/cosign" <<'EOF'
+#!/usr/bin/env bash
+sub="${1:-}"
+shift
+printf '%s %s\n' "$sub" "$*" >>"$KM_LOG"
+case "$sub" in
+version) echo "GitVersion:    v2.6.4" ;;
+generate-key-pair) echo throwaway-private >cosign.key && echo throwaway-public >cosign.pub ;;
+sign-blob | attest-blob)
+	key="" out="" bundle=""
+	while [ "$#" -gt 0 ]; do
+		case "$1" in
+		--key) key="$2"; shift 2 ;;
+		--key=*) key="${1#--key=}"; shift ;;
+		--output-signature) out="$2"; shift 2 ;;
+		--output-signature=*) out="${1#--output-signature=}"; shift ;;
+		--bundle) bundle="$2"; shift 2 ;;
+		*) shift ;;
+		esac
+	done
+	[ "$key" = cosign.key ] || { echo "signed with $key, not the throwaway key" >&2; exit 1; }
+	[ -z "$out" ] || echo signature >"$out"
+	[ -z "$bundle" ] || echo bundle >"$bundle"
+	;;
+verify-blob | verify-blob-attestation) ;;
+*) exit 1 ;;
+esac
+EOF
+chmod +x "$KM/scripts/assert-cosign-binary.sh" "$KM/bin/cosign"
+echo other-private-key >"$KM/other.key"
+# Without the fix: the gate as it was, the caller's mode reaching the wrapper.
+sed '/^export COSIGN_MODE=keyless$/d; /^unset COSIGN_KEY COSIGN_TLOG_UPLOAD$/d' "$GATE" >"$KM/scripts/unfixed.sh"
+if cmp -s "$GATE" "$KM/scripts/unfixed.sh"; then
+	printf '  FAIL  %-58s\n' "the key-mode reset is not in the gate"
+	fail_count=$((fail_count + 1))
+fi
+key_mode() { # key_mode GATE_FILE [COSIGN_KEY]
+	env -u COSIGN_CONTRACT_ANY_VERSION -u COSIGN_KEY KM_LOG="$KM/log.$#.$(basename "$1")" \
+		OLIVARES_COSIGN_BIN="$KM/bin/cosign" COSIGN_MODE=key COSIGN_TLOG_UPLOAD=false COSIGN_PASSWORD=caller-password \
+		${2:+"COSIGN_KEY=$2"} bash "$1" >"$KM/out.$#.$(basename "$1")" 2>&1
+}
+key_mode "$KM/scripts/check-cosign-contract.sh"
+assert_rc "key-mode caller without COSIGN_KEY: the contract passes" 0 "$?"
+key_mode "$KM/scripts/check-cosign-contract.sh" "$KM/other.key"
+assert_rc "key-mode caller with another COSIGN_KEY: the contract passes" 0 "$?"
+if grep -q "other.key" "$KM/log.2.check-cosign-contract.sh" 2>/dev/null; then
+	printf '  FAIL  %-58s\n' "the caller's key reached a contract signing call"
+	fail_count=$((fail_count + 1))
+else
+	printf '  ok    %-58s\n' "the caller's key reaches no contract signing call"
+	pass_count=$((pass_count + 1))
+fi
+key_mode "$KM/scripts/unfixed.sh"
+assert_rc "[mutant] without the reset, no COSIGN_KEY refuses" 1 "$?"
+key_mode "$KM/scripts/unfixed.sh" "$KM/other.key"
+assert_rc "[mutant] without the reset, the caller's key wins" 1 "$?"
+
 echo "test-cosign-contract-verdicts: $pass_count passed, $fail_count failed"
 [ "$fail_count" -eq 0 ] || exit 1
 exit 0

@@ -89,24 +89,42 @@ func normalizeDefaultPermission(s string) (PermissionName, error) {
 	return n, nil
 }
 
-// permissionRank orders the permission modes by how much a session may do without
-// asking: read only, ask, edits only, the allowlist's commands, auto, full. An
-// unknown mode ranks widest, so it is never kept as "narrower".
-func permissionRank(mode string) int {
-	switch strings.TrimSpace(mode) {
-	case "plan":
-		return 0
-	case "default":
-		return 1
-	case "acceptEdits":
-		return 2
-	case permModeDontAsk:
-		return 3
-	case "auto":
-		return 4
+// permissionModes are the permission_mode values the engine takes, from the least to the most
+// a session may do without asking: read only, ask, edits only, the allowlist's commands, auto,
+// full. It is the one order of the modes: a mode's rank is its place here, and the modes a
+// launch takes (validPermissionModes) are these.
+var permissionModes = []string{"plan", engineDefaultPermissionMode, "acceptEdits", permModeDontAsk, permModeAuto, permModeBypass}
+
+// validPermissionModes are the permission_mode values a launch takes: permissionModes.
+var validPermissionModes = func() map[string]bool {
+	valid := make(map[string]bool, len(permissionModes))
+	for _, mode := range permissionModes {
+		valid[mode] = true
 	}
-	return 5
+	return valid
+}()
+
+// permissionModeRank is mode's place in permissionModes. ok is false for anything that is not
+// exactly one of them (empty, padded, in another case, unknown): such a value has no rank, and
+// whoever compares it says what it is taken for.
+func permissionModeRank(mode string) (rank int, ok bool) {
+	rank = slices.Index(permissionModes, mode)
+	return rank, rank >= 0
 }
+
+// permissionRank is the rank of a mode a launch asks for: a mode that is none of
+// permissionModes ranks above every mode, so asking for one is never taken for a narrower
+// mode, and never for Full either. A mode a session holds is ranked by agentModeCeiling.
+func permissionRank(mode string) int {
+	if rank, ok := permissionModeRank(strings.TrimSpace(mode)); ok {
+		return rank
+	}
+	return len(permissionModes)
+}
+
+// PermissionModes are the permission_mode values a launch takes, from the least to the most a
+// session may do without asking (permissionModes).
+func PermissionModes() []string { return slices.Clone(permissionModes) }
 
 // refuseUnrestrictedFolderDefault keeps Full and Auto a run administrator's choice
 // when it is made for a folder: whoever may only administer the folder could otherwise

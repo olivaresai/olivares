@@ -300,7 +300,7 @@ func (e *Engine) verificationPosture(driver string) string {
 // release directory, whose filesystem alone is judged (localChangeTimes): the release is
 // then checked in full and not cached.
 func releaseIdentity(root *os.Root, rel string) (identity string, keepable time.Time, ok bool) {
-	receipt, err := readSmallFile(root, filepath.Join(rel, ReceiptFile), maxReceiptBytes)
+	receipt, err := readSmallFile(root, filepath.Join(rel, ReceiptFile), MaxReceiptBytes)
 	if err != nil {
 		return "", time.Time{}, false
 	}

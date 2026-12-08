@@ -5,9 +5,11 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -23,10 +25,11 @@ import (
 const (
 	installBinary     = "binary"     // a tarball or a copied binary: the file is the owner's
 	installContainer  = "container"  // Docker or Podman: the image is read-only, the data volume is not
-	installPackage    = "package"    // deb, rpm, apk, AUR: the package manager owns /usr/bin/olivares
+	installPackage    = "package"    // deb, rpm, apk, AUR: the package manager says a package owns this binary
 	installAppliance  = "appliance"  // Olivares AI Server image (/etc/olivares-appliance/image): olivares-edition.service
 	installWSL        = "wsl"        // Windows WSL 2 distribution Olivares: deb package inside WSL 2
 	installKubernetes = "kubernetes" // a pod: the manifest rolls the image
+	installUnknown    = "unknown"    // a package manager is present and could not be asked who owns this binary
 )
 
 const (
@@ -34,11 +37,10 @@ const (
 	pkgManagerDnf = "dnf"
 )
 
-// isInstalledPackage reports that this process is the package-owned binary. A package upgrade
-// replaces the file under a running engine, which Linux then names "<path> (deleted)".
+// isInstalledPackage reports that a system package owns this process's binary, as the package
+// manager answers (packageowner.go); where the binary sits decides nothing.
 func isInstalledPackage() bool {
-	exe, err := os.Executable()
-	return err == nil && strings.TrimSuffix(exe, " (deleted)") == installedPackageBinary
+	return runningBinaryOwnership().Owned()
 }
 
 // isApplianceInstall reports that this host is an Olivares AI Server image
@@ -85,9 +87,15 @@ func installKind() string {
 		return installAppliance
 	case isWSLInstall():
 		return installWSL
-	case isInstalledPackage():
-		return installPackage
 	}
+	own := runningBinaryOwnership()
+	switch {
+	case own.Owned():
+		return installPackage
+	case own.Unknown != "":
+		return installUnknown
+	}
+	// No package owns the binary, wherever it sits: the file is the owner's (an archive install).
 	return installBinary
 }
 
@@ -149,18 +157,83 @@ func editionSwitchStep(kind string, needsToken bool) api.EditionSwitchDTO {
 	s := editionSwitchBase(kind)
 	if needsToken && s.Command != "" {
 		switch {
+		case kind == installUnknown:
+			// The step is to ask on the server; no download is involved yet.
 		case kind == installAppliance:
 			s.Then += applianceConnectNote
 		case kind == installWSL:
 			s.Then += wslConnectNote
 		case kind == installPackage && usesEntitledPackageChannel(kind):
 			s.Then += packageConnectNote
+		case kind == installContainer:
+			ref, _ := containerRef()
+			s.Then += containerTokenNote(ref)
 		default:
 			s.Then += tokenNote
 		}
 		s.ConsoleAction = false
 	}
+	if kind == installContainer && s.Command != "" {
+		s.Then += containerComposeLine
+	}
 	return s
+}
+
+// containerComposeLine is the Compose form of a container's step, on a line of its own after the
+// step, written as the docs, the Compose README and the download page run Compose: from the root
+// of the repository clone, naming the file. It runs only there, which the engine cannot know.
+const containerComposeLine = "\nWith Docker Compose, the same from the clone of the repository you started it from: " +
+	"docker compose -f deploy/compose/docker-compose.yml exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes, " +
+	"then docker compose -f deploy/compose/docker-compose.yml restart olivares."
+
+// containerTokenNote is tokenNote for a container, whose connect command runs in the container.
+func containerTokenNote(ref string) string {
+	return " It needs a download token: set OLIVARES_UPGRADE_TOKEN (from the Downloads page at licenses.olivares.ai or your license email), " +
+		"or connect this installation once with `docker exec -i " + ref + " olivares license connect start --data-dir /var/lib/olivares " +
+		"--business-id <id> --holder-id <id> --license-id <id>` (from licenses.olivares.ai)."
+}
+
+// containerRef names this engine's container for `docker exec`: its ID as `docker ps` prints it,
+// read from the mount table (Docker and Podman bind /etc/hostname, /etc/hosts and /etc/resolv.conf
+// from a directory named by the container's full ID). read is false when it cannot be read; the
+// name is then olivares, the one both documented ways give it (`--name olivares`, `container_name:
+// olivares`). The engine cannot ask Docker for its name: it has no access to the daemon. A variable
+// so a test can stand either answer in.
+var containerRef = func() (ref string, read bool) {
+	if id := containerIDFromMountinfo("/proc/self/mountinfo"); id != "" {
+		return id[:12], true
+	}
+	return "olivares", false
+}
+
+// containerIDPattern finds a container's full ID in a mount's source path: Docker's
+// containers/<id>/ and Podman's overlay-containers/<id>/.
+var containerIDPattern = regexp.MustCompile(`(?:^|/)(?:containers|overlay-containers)/([0-9a-f]{64})/`)
+
+// containerIDFromMountinfo returns the full ID of the container whose /etc/hostname, /etc/hosts or
+// /etc/resolv.conf the mount table at path binds, or "".
+func containerIDFromMountinfo(path string) string {
+	f, err := os.Open(path)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
+	for sc.Scan() {
+		// mountinfo: id parent major:minor root mountpoint options ... (proc(5))
+		fields := strings.Fields(sc.Text())
+		if len(fields) < 5 {
+			continue
+		}
+		switch fields[4] {
+		case "/etc/hostname", "/etc/hosts", "/etc/resolv.conf":
+			if m := containerIDPattern.FindStringSubmatch(fields[3]); m != nil {
+				return m[1]
+			}
+		}
+	}
+	return ""
 }
 
 // switchStepFor is the step for one installation: editionSwitchStep with the token or
@@ -172,6 +245,9 @@ func switchStepFor(kind, dataDir string) api.EditionSwitchDTO {
 	if usesEntitledPackageChannel(kind) {
 		needsToken = !isConnected(dataDir)
 	}
+	if kind == installUnknown {
+		return unknownInstallStep(dataDir, runningBinaryOwnership().Unknown)
+	}
 	s := editionSwitchStep(kind, needsToken)
 	if needsToken && s.Command != "" {
 		if _, err := readConnectState(connectDir(dataDir)); errors.Is(err, errConnectStateUnsafe) {
@@ -181,12 +257,35 @@ func switchStepFor(kind, dataDir string) api.EditionSwitchDTO {
 	return s
 }
 
+// unknownInstallStep is the step when this process could not ask the package manager who owns
+// its binary (the engine confined by SELinux may not run rpm): the command that asks, as root on
+// the server, and prints the step for this installation.
+func unknownInstallStep(dataDir, why string) api.EditionSwitchDTO {
+	if strings.TrimSpace(dataDir) == "" {
+		dataDir = "/var/lib/olivares"
+	}
+	return api.EditionSwitchDTO{
+		Install: installUnknown,
+		Command: "sudo olivares license status --data-dir " + shellQuote(dataDir),
+		Then: "This service could not ask the package manager whether a package owns its binary (" + why + "). " +
+			"Run the command on the server: it asks, and prints the step for this installation.",
+	}
+}
+
 func editionSwitchBase(kind string) api.EditionSwitchDTO {
 	s := api.EditionSwitchDTO{Install: kind}
 	switch kind {
 	case installContainer:
-		s.Command = "docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes"
-		s.Then = "Then restart the container: docker compose restart olivares. The Olivares AI Business build is kept in the data volume and survives a recreate."
+		// One command that runs as written however the container was started, from any folder:
+		// `docker exec` names the container, where `docker compose exec` needs the Compose file
+		// in the folder it runs from and fails on a `docker run` container (CONTAINER-NEXT-STEP).
+		ref, read := containerRef()
+		s.Command = "docker exec -i -e OLIVARES_UPGRADE_TOKEN " + ref + " olivares upgrade --edition business --yes"
+		s.Then = "Then restart the container: docker restart " + ref + "."
+		if !read {
+			s.Then += " " + ref + " is the container's name in the documented docker run and Compose files; if yours has another, use that name or the ID that docker ps shows."
+		}
+		s.Then += " The Olivares AI Business build is kept in the data volume and survives a recreate."
 		s.ConsoleAction = true
 	case installAppliance:
 		s.Command = "sudo systemctl start olivares-edition.service"
@@ -235,6 +334,7 @@ func withEdition(s api.EditionSwitchDTO, to string) *api.EditionSwitchDTO {
 	s.To = to
 	if to == license.EditionEngineer {
 		s.Command = strings.Replace(s.Command, "--edition business", "--edition engineer", 1)
+		s.Then = strings.ReplaceAll(s.Then, "--edition business", "--edition engineer") // a container's Compose form
 	}
 	if to != license.EditionBusiness {
 		s.Then = licensedBuildWords.Replace(s.Then)

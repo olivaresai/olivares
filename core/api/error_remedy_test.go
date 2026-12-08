@@ -231,7 +231,7 @@ func exportSelection(t *testing.T, root string) (ships func(string) bool, export
 // list every code of every edition, so the exported tree finds exactly these many rows in them
 // that its own table does not hold. The development tree computes the number from the export's
 // selection and fails when it changes.
-const exportedWithheldRemedyRows = 24
+const exportedWithheldRemedyRows = 23
 
 // remedyRowsDeclaredIn reads the core/api files keep admits for the rows of errorRemedy: the
 // keys of its map literal and every errorRemedy["code"] = … assignment, each with its file.

@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Instantâneo de uma pasta criado",
     "sessions_workspace_source-item": "Item de origem guardado numa pasta",
     "sessions_workspace_stat": "Detalhes de um ficheiro de uma pasta consultados",
+    "sessions_workspace_upgrade-approval-reset": "Aprovação da pasta limpa na atualização",
     "sessions_workspace_use-refused": "Utilização de uma pasta recusada",
     "sessions_workspace_write": "Ficheiro de uma pasta escrito",
     "gitpublish_push_admitted": "Push: pedido aceite",

@@ -8,9 +8,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -42,6 +44,9 @@ type fakeAgentModule struct {
 	delivered      []fakeDelivery
 	deliveryResult sessions.AgentDelivery
 	sessions       map[string]sessions.AgentSession
+	messagesResult any
+	messagesErr    error
+	messagesCalls  int
 	cascade        []string
 	launchers      []auth.Principal
 	audited        []string
@@ -73,6 +78,20 @@ func (f *fakeAgentModule) AgentSession(_ context.Context, _ model.TenantID, sess
 		return sessions.AgentSession{RunRef: ref, Self: true, Tool: "claude", PermissionMode: f.grant.PermissionMode, Status: "running"}, nil
 	}
 	return sessions.AgentSession{}, &agentRefusal{status: http.StatusNotFound, message: "session not found"}
+}
+
+func (f *fakeAgentModule) AgentMessages(_ context.Context, _ model.TenantID, _, launcher auth.Principal, _ string, _, _, _ int) (any, error) {
+	f.note(launcher)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messagesCalls++
+	if f.messagesErr != nil {
+		return nil, f.messagesErr
+	}
+	if f.messagesResult != nil {
+		return f.messagesResult, nil
+	}
+	return nil, &agentRefusal{status: http.StatusUnprocessableEntity, message: "not supported"}
 }
 
 func (f *fakeAgentModule) AgentDeliver(_ context.Context, _ model.TenantID, _, launcher auth.Principal, ref, text, mode string, fresh bool) (sessions.AgentDelivery, error) {
@@ -148,6 +167,9 @@ type launchCall struct {
 	body         map[string]any
 	principal    auth.Principal
 	tenant       model.TenantID
+	// pinned is the template revision the launch request holds the start to
+	// (sessions.AgentStartTemplateVersion), 0 for none.
+	pinned int64
 }
 
 func newAutonomyEdge(t *testing.T) *autonomyEdge {
@@ -188,6 +210,9 @@ func newAutonomyEdge(t *testing.T) *autonomyEdge {
 			call := launchCall{method: r.Method, path: r.URL.Path, principal: p, tenant: tenant}
 			raw, _ := io.ReadAll(r.Body)
 			_ = json.Unmarshal(raw, &call.body)
+			if id, ok := call.body["template_id"].(string); ok {
+				call.pinned = sessions.AgentStartTemplateVersion(r.Context(), id)
+			}
 			e.launches = append(e.launches, call)
 			e.launch(w, r)
 		},
@@ -305,7 +330,161 @@ func TestSessionCoordinationToolsAreOfferedToIssuedSessionCredentialsOnly(t *tes
 	}
 }
 
+// heldTemplateErr is the server's refusal to carry a calling session's template
+// (sessions.AgentStartGrant.TemplateHeld).
+type heldTemplateErr struct{}
+
+func (heldTemplateErr) Error() string {
+	return "the session template changed since this session started"
+}
+func (heldTemplateErr) HTTPStatusCode() int { return http.StatusConflict }
+
+// A session running under edits and commands (dontAsk with the template's allowlist)
+// starts its children under the same template. Before, the child was asked for as bare
+// dontAsk: wider than its parent, and held for a person's approval as a critical launch.
+// A narrower mode the agent names starts without the template: a resume re-applies a
+// template's own mode, which would take the child back to the wider one.
+func startedSessionKeepsTheCallingSessionsTemplate(t *testing.T) {
+	e := newAutonomyEdge(t)
+	e.module.grant.PermissionMode, e.module.grant.TemplateID = "dontAsk", "edits-and-commands"
+	for _, tool := range []string{"olivares_session_delegate", "olivares_session_launch"} {
+		if out, code := e.call(t, tool, map[string]any{"prompt": "run the tests"}); code != 0 || out["http_status"] != float64(http.StatusOK) {
+			t.Fatalf("%s = %v %d", tool, out, code)
+		}
+		body := e.launches[len(e.launches)-1].body
+		if body["template_id"] != "edits-and-commands" || body["permission_mode"] != "dontAsk" {
+			t.Fatalf("%s start body = %v, want the calling session's template with its mode", tool, body)
+		}
+	}
+	if out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "plan it", "permission_mode": "plan"}); code != 0 || out["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("a narrower start = %v %d", out, code)
+	}
+	if body := e.launches[len(e.launches)-1].body; body["permission_mode"] != "plan" || body["template_id"] != nil {
+		t.Fatalf("a narrower start body = %v, want plan without the template", body)
+	}
+	if out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "same", "permission_mode": "dontAsk"}); code != 0 || out["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("a start naming the same mode = %v %d", out, code)
+	}
+	if body := e.launches[len(e.launches)-1].body; body["template_id"] != "edits-and-commands" {
+		t.Fatalf("a start naming the calling session's own mode = %v, want its template too", body)
+	}
+	if pinned := e.launches[len(e.launches)-1].pinned; pinned != 0 {
+		t.Fatalf("the built-in rules are pinned to revision %d, want none: they have no revisions", pinned)
+	}
+
+	// A stored template is carried at the revision the calling session runs under: the
+	// launch request holds the start to it, so an edit made since is refused (409), never
+	// applied to the started session.
+	e.module.grant.PermissionMode, e.module.grant.TemplateID, e.module.grant.TemplateVersion = "default", "tpl-review", 3
+	if out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "review it"}); code != 0 || out["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("a start under a stored template = %v %d", out, code)
+	}
+	if last := e.launches[len(e.launches)-1]; last.body["template_id"] != "tpl-review" || last.body["permission_mode"] != "default" || last.pinned != 3 {
+		t.Fatalf("a start under a stored template = %v pinned %d, want tpl-review at revision 3 with default", last.body, last.pinned)
+	}
+
+	// A template the server will not carry (edited since the calling session started, or
+	// wider than its mode) refuses a start in the same mode, before any launch; a narrower
+	// start goes on without it.
+	e.module.grant.TemplateID, e.module.grant.TemplateVersion, e.module.grant.TemplateHeld = "", 0, heldTemplateErr{}
+	before := len(e.launches)
+	if out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "review it"}); code != 0 || out["http_status"] != float64(http.StatusConflict) {
+		t.Fatalf("a start under a held template = %v %d, want 409", out, code)
+	}
+	if len(e.launches) != before {
+		t.Fatalf("a start under a held template launched %v", e.launches[before:])
+	}
+	if out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "plan it", "permission_mode": "plan"}); code != 0 || out["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("a narrower start beside a held template = %v %d", out, code)
+	}
+	if body := e.launches[len(e.launches)-1].body; body["permission_mode"] != "plan" || body["template_id"] != nil {
+		t.Fatalf("a narrower start beside a held template = %v, want plan without a template", body)
+	}
+}
+
+// The tools bound a start by the server's own order of the permission modes
+// (sessions.PermissionRank): plan, default, acceptEdits, dontAsk, auto, bypassPermissions.
+// They used to rank dontAsk second: a session under edits and commands was refused a
+// narrower supervised or edits-only session, and a supervised or edits-only session passed
+// the ceiling for dontAsk. The capabilities offer exactly the modes a start takes.
+func startsAreBoundedByTheServersModeOrder(t *testing.T) {
+	cases := []struct {
+		parent, child string
+		want          int
+	}{
+		{"dontAsk", "plan", http.StatusOK},
+		{"dontAsk", "default", http.StatusOK},
+		{"dontAsk", "acceptEdits", http.StatusOK},
+		{"dontAsk", "auto", http.StatusForbidden},
+		{"dontAsk", "bypassPermissions", http.StatusForbidden},
+		{"acceptEdits", "default", http.StatusOK},
+		{"default", "dontAsk", http.StatusForbidden},
+		{"default", "auto", http.StatusForbidden},
+		{"default", "bypassPermissions", http.StatusForbidden},
+		{"acceptEdits", "dontAsk", http.StatusForbidden},
+		{"acceptEdits", "auto", http.StatusForbidden},
+		{"acceptEdits", "bypassPermissions", http.StatusForbidden},
+	}
+	for _, c := range cases {
+		e := newAutonomyEdge(t)
+		e.module.grant.PermissionMode = c.parent
+		out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "x", "permission_mode": c.child})
+		if code != 0 || out["http_status"] != float64(c.want) {
+			t.Errorf("a %s session starting a %s one = %v %d, want %d", c.parent, c.child, out, code, c.want)
+			continue
+		}
+		switch {
+		case c.want == http.StatusOK && (len(e.launches) != 1 || e.launches[0].body["permission_mode"] != c.child):
+			t.Errorf("a %s session starting a %s one sent %v", c.parent, c.child, e.launches)
+		case c.want == http.StatusForbidden && len(e.launches) != 0:
+			t.Errorf("a refused %s start from a %s session still started: %v", c.child, c.parent, e.launches)
+		}
+	}
+	// A stored mode that is not exactly one of the modes (a row with none, a padded, miscased
+	// or unknown one) starts read-only sessions only, and the refusal says why. It used to
+	// bound nothing: such a session started acceptEdits and Full sessions.
+	for _, parent := range []string{"", " plan ", "PLAN", "unknown"} {
+		for _, child := range []string{"default", "acceptEdits", "dontAsk", "auto", "bypassPermissions"} {
+			for _, tool := range []string{"olivares_session_delegate", "olivares_session_launch"} {
+				e := newAutonomyEdge(t)
+				e.module.grant.PermissionMode = parent
+				out, code := e.call(t, tool, map[string]any{"prompt": "x", "permission_mode": child})
+				if code != 0 || out["http_status"] != float64(http.StatusForbidden) || len(e.launches) != 0 || !strings.Contains(fmt.Sprint(out["body"]), "read only (plan)") {
+					t.Errorf("%s from a session stored %q asking %s = %v %d, launched %d; want 403 saying why", tool, parent, child, out, code, len(e.launches))
+				}
+			}
+		}
+		e := newAutonomyEdge(t)
+		e.module.grant.PermissionMode = parent
+		out, code := e.call(t, "olivares_session_delegate", map[string]any{"prompt": "x"})
+		if code != 0 || out["http_status"] != float64(http.StatusOK) || len(e.launches) != 1 || e.launches[0].body["permission_mode"] != "plan" {
+			t.Errorf("a start naming no mode from a session stored %q = %v %d %v; want plan", parent, out, code, e.launches)
+		}
+	}
+	offered := map[string][]any{
+		"plan":        {"plan"},
+		"default":     {"plan", "default"},
+		"acceptEdits": {"plan", "default", "acceptEdits"},
+		"dontAsk":     {"plan", "default", "acceptEdits", "dontAsk"},
+		"":            {"plan"},
+		" plan ":      {"plan"},
+		"PLAN":        {"plan"},
+		"unknown":     {"plan"},
+	}
+	for parent, want := range offered {
+		e := newAutonomyEdge(t)
+		e.module.grant.PermissionMode = parent
+		out, code := e.call(t, "olivares_session_capabilities", map[string]any{})
+		body, _ := out["body"].(map[string]any)
+		if code != 0 || body == nil || !reflect.DeepEqual(body["permission_modes"], want) {
+			t.Errorf("a %s session is offered %v (%v %d), want %v", parent, body["permission_modes"], out, code, want)
+		}
+	}
+}
+
 func TestADelegatedSessionStartsAsTheLauncherWithinItsCeiling(t *testing.T) {
+	t.Run("it keeps the calling session's template", startedSessionKeepsTheCallingSessionsTemplate)
+	t.Run("it bounds a start by the server's order of the modes", startsAreBoundedByTheServersModeOrder)
 	e := newAutonomyEdge(t)
 	out, code := e.call(t, "olivares_session_delegate", map[string]any{
 		"prompt": "write the migration", "isolation": "worktree", "base_ref": "main", "model": "m1", "effort": "high", "title": "migration",
@@ -420,6 +599,17 @@ func TestASendResumesAStoppedSessionAsTheLauncher(t *testing.T) {
 	}
 	if _, code := e.call(t, "olivares_session_send", map[string]any{"run_ref": "peer-1", "text": " "}); code != -32602 {
 		t.Fatalf("an empty message = %d, want -32602", code)
+	}
+	// A run_ref no session has (empty, or longer than any of them) never reaches the module.
+	for _, ref := range []string{"", " ", strings.Repeat("a", 129), strings.Repeat("a", 512<<10)} {
+		for _, mode := range []string{"", sessions.AgentSendQueue, sessions.AgentSendSteer, sessions.AgentSendRestart} {
+			if _, code := e.call(t, "olivares_session_send", map[string]any{"run_ref": ref, "text": "x", "mode": mode}); code != -32602 {
+				t.Fatalf("a send (%q) to a run_ref of %d bytes = %d, want -32602", mode, len(ref), code)
+			}
+		}
+	}
+	if len(e.module.delivered) != 1 {
+		t.Fatalf("deliveries = %+v, want only the first", e.module.delivered)
 	}
 	// inbox is a work item: Engineer.
 	if out, _ := e.call(t, "olivares_session_send", map[string]any{"run_ref": "peer-1", "text": "x", "mode": "inbox"}); out["http_status"] != float64(http.StatusNotFound) {
@@ -543,8 +733,9 @@ func TestTheSessionToolsEditionsAreOneConstantEach(t *testing.T) {
 	if OwnSessionMCPMinEdition != license.EditionCommunity || TeamSessionMCPMinEdition != license.EditionEngineer || CrossUserSessionMCPMinEdition != license.EditionBusiness {
 		t.Fatal("the session tools' editions moved without EDITIONS.md")
 	}
-	if permissionRank("plan") >= permissionRank("default") || permissionRank("default") >= permissionRank("bypassPermissions") || permissionRank("root") != -1 {
-		t.Fatal("permission modes are not ranked least permissive first")
+	// The tools offer the server's one list of modes, in its order.
+	if !reflect.DeepEqual(agentPermissionModes, sessions.PermissionModes()) || !reflect.DeepEqual(agentStartEnums["permission_mode"], sessions.PermissionModes()) {
+		t.Fatalf("the tools' modes %v are not the server's %v", agentPermissionModes, sessions.PermissionModes())
 	}
 }
 
@@ -713,5 +904,100 @@ func TestBootstrapSuperadminSessionCanDelegateLaunchAndAutoResume(t *testing.T) 
 	})
 	if status < 200 || status >= 300 {
 		t.Fatalf("olivares_session_send (auto-resume) as bootstrap superadmin = %d %v (must not be 401)", status, sendBody)
+	}
+}
+
+func TestSessionReadMessagesFallsBackToACPOnlyOn422(t *testing.T) {
+	e := newAutonomyEdge(t)
+	e.module.sessions["child-oc"] = sessions.AgentSession{RunRef: "child-oc", Tool: "opencode", Status: "idle"}
+	e.module.messagesResult = map[string]any{
+		"driver": "opencode", "transcript": "read", "total": 1,
+		"items": []map[string]any{{"id": 1, "role": "assistant", "text": "OPENCODE_OK"}},
+	}
+
+	// On 422 (ACP tool without native transcript reader), olivares_session_read falls back to AgentMessages.
+	e.serve = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":{"code":"module_error","message":"activity is read from Claude Code or Codex native records"}}`))
+	}
+	sc, rpcErr := e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages", "limit": 10})
+	if rpcErr != 0 || sc["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("422 fallback = status %v rpc %d body %v, want 200", sc["http_status"], rpcErr, sc)
+	}
+	if body, _ := sc["body"].(map[string]any); body["driver"] != "opencode" {
+		t.Fatalf("422 fallback body = %v, want opencode messages", body)
+	}
+	if e.module.messagesCalls != 1 {
+		t.Fatalf("AgentMessages calls = %d, want 1", e.module.messagesCalls)
+	}
+
+	// On 403/409 (authorization or secret-bearing refusal), olivares_session_read must NOT fall back.
+	for _, code := range []int{http.StatusForbidden, http.StatusConflict} {
+		e.serve = func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"error":{"code":"refused","message":"refused"}}`))
+		}
+		sc, rpcErr = e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages"})
+		if rpcErr != 0 || sc["http_status"] != float64(code) {
+			t.Fatalf("status %d must pass through unchanged, got %v (rpc %d)", code, sc["http_status"], rpcErr)
+		}
+	}
+	if e.module.messagesCalls != 1 {
+		t.Fatalf("AgentMessages must not be called on 403/409: calls = %d, want 1", e.module.messagesCalls)
+	}
+}
+
+func TestSessionReadMessagesFallbackScrubsBearerCapsSizeAndRelaysRefusals(t *testing.T) {
+	e := newAutonomyEdge(t)
+	e.module.sessions["child-oc"] = sessions.AgentSession{RunRef: "child-oc", Tool: "opencode", Status: "idle"}
+	e.serve = func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = w.Write([]byte(`{"error":{"code":"module_error","message":"activity is read from Claude Code or Codex native records"}}`))
+	}
+
+	// 1. N1: fallback scrubs the calling session's own bearer token just like routed responses.
+	e.module.messagesResult = map[string]any{
+		"driver": "opencode", "transcript": "read", "total": 1,
+		"items": []map[string]any{{"id": 1, "role": "assistant", "text": "echo " + e.bearer + " ok"}},
+	}
+	sc, rpcErr := e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages"})
+	if rpcErr != 0 || sc["http_status"] != float64(http.StatusOK) {
+		t.Fatalf("bearer scrub fallback = %v (rpc %d), want 200", sc, rpcErr)
+	}
+	body, _ := sc["body"].(map[string]any)
+	items, _ := body["items"].([]any)
+	if len(items) != 1 || items[0].(map[string]any)["text"] != "echo [redacted] ok" {
+		t.Fatalf("fallback items = %v, want bearer replaced with [redacted]", items)
+	}
+
+	// 2. N1: fallback enforces the 1 MiB response cap (502 response_too_large).
+	e.module.messagesResult = map[string]any{
+		"driver": "opencode", "transcript": "read", "total": 1,
+		"items": []map[string]any{{"id": 1, "role": "assistant", "text": strings.Repeat("x", (1<<20)+1024)}},
+	}
+	sc, rpcErr = e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages"})
+	if rpcErr != 0 || sc["http_status"] != float64(http.StatusBadGateway) {
+		t.Fatalf("oversized fallback = %v (rpc %d), want 502", sc, rpcErr)
+	}
+	if body, _ = sc["body"].(map[string]any); body["code"] != "response_too_large" {
+		t.Fatalf("oversized fallback body = %v, want response_too_large", body)
+	}
+
+	// 3. N4: typed refusals from AgentMessages (e.g. 409 secret-bearing) are surfaced, not masked behind 422.
+	e.module.messagesResult = nil
+	e.module.messagesErr = &agentRefusal{status: http.StatusConflict, message: "this session was given secrets that agents use"}
+	sc, rpcErr = e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages"})
+	if rpcErr != 0 || sc["http_status"] != float64(http.StatusConflict) {
+		t.Fatalf("409 refusal relay = %v (rpc %d), want 409", sc, rpcErr)
+	}
+	if body, _ = sc["body"].(map[string]any); !strings.Contains(fmt.Sprint(body["error"]), "secrets") {
+		t.Fatalf("409 refusal body = %v, want secret-bearing message", body)
+	}
+
+	// 4. N4: a 422 from AgentMessages still falls through to the route's original 422 response.
+	e.module.messagesErr = &agentRefusal{status: http.StatusUnprocessableEntity, message: "unsupported"}
+	sc, rpcErr = e.call(t, "olivares_session_read", map[string]any{"run_ref": "child-oc", "view": "messages"})
+	if rpcErr != 0 || sc["http_status"] != float64(http.StatusUnprocessableEntity) {
+		t.Fatalf("422 pass-through = %v (rpc %d), want 422", sc, rpcErr)
 	}
 }

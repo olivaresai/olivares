@@ -39,7 +39,7 @@ etwas noch nicht abdeckt, sagt die Seite das, statt es zu suggerieren.
   ist append-only und hash-chained mit Ed25519-signierten Checkpoints und kann in
   mehreren SIEM-Formaten exportiert werden.
 - **Releases sind signiert und verifizierbar.** Signatur, SLSA-Provenienz, SBOM und OpenVEX lassen sich allesamt
-  [verifizieren](/de/how-to/verify-a-release/). Schlüssellose Prüfungen nutzen online Sigstore-Trusted-Root-Material, während Air-Gap-Bundles Offline-Verifikation für Offline-Updates bieten. Die aktuelle Version ist **<!-- release -->1.0.0<!-- /release -->**.
+  [verifizieren](/de/how-to/verify-a-release/). Schlüssellose Prüfungen nutzen online Sigstore-Trusted-Root-Material, während Air-Gap-Bundles Offline-Verifikation für Offline-Updates bieten. Die aktuelle Version ist **<!-- release -->1.0.1<!-- /release -->**.
 
 ## Open Core — was offen ist vs. kommerziell
 

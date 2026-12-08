@@ -103,7 +103,10 @@ test.describe('the session surface is a conversation', () => {
       timeout: 30_000,
     })
     await expect(page.getByTestId('launcher-input')).toBeVisible()
-    await expect(page.getByTestId('composer-send')).toBeVisible()
+    // The primary slot: Stop while the new session works, Send once it rests.
+    await expect(
+      page.getByTestId('composer-send').or(page.getByTestId('composer-stop')),
+    ).toBeVisible()
 
     const turn = page.getByTestId('launcher-input')
     await turn.fill('Look up the readme')

@@ -1231,6 +1231,8 @@
     "exportMarkdown": "Export as Markdown"
   },
   "approval": {
+    "details": "Details",
+    "declinePlaceholder": "Type here to decline and tell the agent what to do instead",
     "declineSend": "Decline and send this",
     "feedbackUnsupported": "This tool cannot receive your feedback. Your reply will be saved with the denial.",
     "title": "Approval needed",

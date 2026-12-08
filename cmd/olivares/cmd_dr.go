@@ -1231,12 +1231,21 @@ func drRestoreCmd() *cobra.Command {
 					// is the one case where pg_restore drops what the dump replaces; every
 					// other restore meets an occupied target with a whole-transaction
 					// failure, as before.
-					if err := runPgRestoreInto(cmd.Context(), pgRestorePath, drDDLDSN(sf), filepath.Join(work, m.Store.File), replaceDB); err != nil {
+					restoreCtx, stopRestoreSignals := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+					err := runPgRestoreInto(restoreCtx, pgRestorePath, drDDLDSN(sf), filepath.Join(work, m.Store.File), replaceDB)
+					stopRestoreSignals()
+					if err != nil {
 						if safety != "" {
 							// Kept, not removed: a failure of the client does not prove the
 							// server rolled back (a dropped connection at COMMIT, a killed
 							// pg_restore), and this copy is then the only one of the old estate.
 							err = fmt.Errorf("%w; the safety copy of the database taken before the replacement is kept as %s: remove it once you have confirmed the database is unchanged", err, safety)
+						}
+						// When the server outcome is unknown (connection dropped at COMMIT or
+						// interrupted mid-restore), do not put the previous signing keys back
+						// behind a database that may already have committed.
+						if errors.Is(err, errPgRestoreOutcomeUnknown) {
+							return err
 						}
 						// --single-transaction means no object and no row of the backup
 						// reached the database, so the estate is exactly where it was —
@@ -2700,20 +2709,52 @@ func runPgRestoreInto(ctx context.Context, bin, dsn, in string, replace bool) er
 	args = append(args, "--dbname", "service=olivares", in)
 	cmd := exec.CommandContext(ctx, bin, args...) // #nosec G204 -- bin is the operator-configured pg_restore path; all other args are fixed flags
 	cmd.Env = postgresClientEnv(serviceFile)
-	// pg_restore's own words still reach the operator; they are also read here, so
-	// the one cause worth a remedy (the lock table) is named only when it is the cause.
+	cmd.WaitDelay = 5 * time.Second
+	// Buffer the direct attempt's stderr until we know whether it triggers the
+	// PostgreSQL 17->16 compatibility fallback, so a succeeding fallback does not
+	// print the retried transaction_timeout error to the operator's terminal.
 	stderr := &tailBuffer{max: 64 << 10}
-	cmd.Stderr = io.MultiWriter(os.Stderr, stderr)
+	cmd.Stderr = stderr
 	if err := runPgClient(cmd); err != nil {
+		errText := stderr.String()
+		restoreErr := pgClientFailure("pg_restore", bin, err, stderr)
+		// A PostgreSQL 17+ pg_restore emits "SET transaction_timeout = 0;" in its
+		// preamble, which PostgreSQL 15/16 servers reject before applying any object
+		// (the single transaction rolls back untouched). Retry atomically via the
+		// companion psql client with that directive stripped from the leading session
+		// preamble.
+		outcomeUnknown := false
+		if isUnsupportedTransactionTimeoutError(errText) {
+			fmt.Fprintln(os.Stderr, "pg_restore: target server does not support transaction_timeout; retrying restore atomically through psql")
+			var fallbackStderr string
+			fallbackStderr, outcomeUnknown, restoreErr = runPgRestoreViaFilteredPsql(ctx, bin, serviceFile, in, list, replace)
+			if restoreErr == nil {
+				return nil
+			}
+			errText = fallbackStderr
+		} else {
+			if errText != "" {
+				_, _ = io.WriteString(os.Stderr, errText)
+			}
+			outcomeUnknown = restoreCommitOutcomeInDoubt(errText, ctx.Err() != nil)
+		}
 		hint := ""
-		if replace && strings.Contains(stderr.String(), "max_locks_per_transaction") {
+		if replace && strings.Contains(errText, "max_locks_per_transaction") {
 			// Dropping and recreating every relation in one transaction holds more
 			// locks than creating them in an empty database.
 			hint = " Replacing an estate holds more locks in its one transaction than a restore into an empty database: raise max_locks_per_transaction on the server and run the restore again (docs/DR-RUNBOOK.md §7)."
 		}
+		if outcomeUnknown {
+			return fmt.Errorf("%w (%w). "+
+				"The restore ran in a SINGLE TRANSACTION, but the connection or COMMIT failed or was interrupted, so the server outcome is UNKNOWN: "+
+				"the restore may have committed on the server even though the client returned an error. Inspect the target database before retrying or reusing signing keys (docs/DR-RUNBOOK.md).%s", restoreErr, errPgRestoreOutcomeUnknown, hint)
+		}
 		return fmt.Errorf("%w. "+
 			"The restore ran in a SINGLE TRANSACTION, so NONE of the backup's objects or rows were written and nothing was dropped; "+
-			"effects Postgres does not roll back (an advanced sequence, anything a pre-existing event trigger did) can still have happened.%s", pgClientFailure("pg_restore", bin, err, stderr), hint)
+			"effects Postgres does not roll back (an advanced sequence, anything a pre-existing event trigger did) can still have happened.%s", restoreErr, hint)
+	}
+	if out := stderr.String(); out != "" {
+		_, _ = io.WriteString(os.Stderr, out)
 	}
 	return nil
 }

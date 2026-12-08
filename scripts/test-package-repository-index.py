@@ -130,13 +130,14 @@ class Render(unittest.TestCase):
 
     def test_the_root_carries_the_readme_install_commands_byte_for_byte(self):
         text = self.pages["index.html"]
-        blocks = re.findall(r"\*\*([^*\n]+)\*\*, from the signed package repository:\s*\n+```sh\n(.*?)\n```", README, re.S)
+        blocks = re.findall(r"(?m)^[^\n*]*\*\*([^*\n]+)\*\*[^\n]*, from the signed package repository[^\n]*:\s*\n+```sh\n(.*?)\n```", README, re.S)
         self.assertGreaterEqual(len(blocks), 3)
         self.assertEqual(shape(text).pre, [body for _, body in blocks])
         for systems, _ in blocks:
             self.assertIn(f"<h2>{systems}</h2>", text)
-        for command in ("sudo dnf install olivares", "sudo apt update && sudo apt install -y olivares", "sudo apk update && sudo apk add olivares"):
+        for command in ("sudo dnf install olivares", "sudo apt update && sudo apt install -y olivares", "apk update && apk add olivares"):
             self.assertIn(command, "\n".join(shape(text).pre))
+        self.assertIn("Run as root (a new Alpine has no <code>sudo</code>).", text)
         self.assertIn("AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8", text)
         self.assertIn("Signed apt, dnf and apk repositories of Olivares AI Community", text)
         links = pri.page_links("index.html", text, pri.ORIGIN)

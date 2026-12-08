@@ -28,8 +28,8 @@ se publica en todas las interfaces, porque esto es un servidor: restríngelo del
 como se muestra abajo.
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Las imágenes de contenedor de Olivares AI `1.0.0` y sus atestaciones de firma y suma de verificación están publicadas en Docker Hub y GHCR. Verifica cada digest antes de usarlo en producción.
+:::note[Olivares AI 1.0.1]
+Las imágenes de contenedor de Olivares AI `1.0.1` y sus atestaciones de firma y suma de verificación están publicadas en Docker Hub y GHCR. Verifica cada digest antes de usarlo en producción.
 :::
 <!-- /release -->
 
@@ -44,7 +44,7 @@ La descarga principal del contenedor es **Docker Hub**:
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -53,7 +53,7 @@ digest, usado como copia de respaldo y como registry de build. Docker Hub limita
 descargas **anónimas**; ghcr.io no limita las descargas anónimas de imágenes públicas, así que
 `docker login` o la coordenada de ghcr.io es la salida si un nodo de CI o una flota grande topa
 con el límite. Las tags no llevan **ningún `v` inicial**: <!-- release -->
-`:1.0.0`<!-- /release --> fija una release, `:latest` flota, y <!-- release -->`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> son
+`:1.0.1`<!-- /release --> fija una release, `:latest` flota, y <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> son
 las variantes endurecidas. Las tags base y `:latest` son multi-arch
 (`linux/amd64`, `linux/arm64`); `fips`/`stig` son solo `amd64`.
 
@@ -65,7 +65,7 @@ Docker Hub mediante `cosign copy`, de modo que el digest es el mismo:
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -93,10 +93,10 @@ non-root, de solo lectura, con todas las capabilities eliminadas:
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -188,7 +188,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 La línea `printf` guarda una vez en `deploy/compose/.env` la dirección que se abre desde otras máquinas: el nombre completo de este host según `hostname -f`, el mismo que muestran los paquetes. Dentro del contenedor el servidor solo ve el nombre del propio contenedor, así que su certificado, la dirección que muestra y sus passkeys siguen `OLIVARES_PUBLIC_URL`. Si se llega al servidor por otro nombre, cambie esa línea de `deploy/compose/.env` antes de `up`.
 
-El fichero base fija por defecto la imagen a <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release --> (Docker Hub); para un
+El fichero base fija por defecto la imagen a <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker Hub); para un
 despliegue de producción verificable, fija `OLIVARES_IMAGE` en `deploy/compose/.env` a una
 referencia fijada por digest (véase [§8](#8-fija-por-digest-para-producción)). Los datos persisten en
 el volumen `olivares-data`.
@@ -361,7 +361,7 @@ imagen antes de recrear.
 
 ## 8. Fija por digest para producción
 
-Las tags mutables (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) son para evaluación. En producción, fija el
+Las tags mutables (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) son para evaluación. En producción, fija el
 **digest** que verificaste — un digest es inmutable y es exactamente lo que aprobaste:
 
 ```bash

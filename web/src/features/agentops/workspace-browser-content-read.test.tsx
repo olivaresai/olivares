@@ -89,4 +89,5 @@ it('lists the folder, reads no file and offers no download without the content r
   ).toBeInTheDocument()
   expect(agentOpsApi.readFile).not.toHaveBeenCalled()
   expect(screen.queryByRole('button', { name: /^Download/ })).toBeNull()
+  expect(screen.queryByRole('checkbox')).toBeNull()
 })

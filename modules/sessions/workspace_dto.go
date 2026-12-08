@@ -17,6 +17,7 @@ type workspaceDTO struct {
 	SetupCommandSHA256 string                  `json:"setup_command_sha256"`
 	SetupApproval      *workspaceSetupApproval `json:"setup_approval,omitempty"`
 	SetupApproved      bool                    `json:"setup_approved"`
+	SetupNotice        string                  `json:"setup_notice,omitempty"`
 	WorkspaceRef       string                  `json:"workspace_ref"`
 	Name               string                  `json:"name,omitempty"`
 	// Personal marks a person's own folder (My files), which the engine made for them and
@@ -43,7 +44,7 @@ type workspaceDTO struct {
 	PersonalKind string `json:"personal_kind,omitempty"`
 }
 
-func toWorkspaceDTO(rec model.Record) (workspaceDTO, error) {
+func toWorkspaceDTOForOwner(rec model.Record, owner string) (workspaceDTO, error) {
 	subpaths, err := decodeSubpaths(rec)
 	if err != nil {
 		return workspaceDTO{}, err
@@ -59,7 +60,8 @@ func toWorkspaceDTO(rec model.Record) (workspaceDTO, error) {
 		SetupCommand:       command,
 		SetupCommandSHA256: sha256Hex([]byte(command)),
 		SetupApproval:      approval,
-		SetupApproved:      command != "" && approval.covers(command),
+		SetupApproved:      command != "" && approval.coversFor(command, owner),
+		SetupNotice:        rec.String(colWsSetupNotice),
 		WorkspaceRef:       rec.String(colWsRef),
 		Name:               rec.String(colWsName),
 		RootPath:           rec.String(colWsRootPath),

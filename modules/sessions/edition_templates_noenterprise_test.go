@@ -8,7 +8,10 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -71,5 +74,48 @@ func TestCommunityRefusesSessionTemplatesAndKeepsTheBuiltInCopy(t *testing.T) {
 	d, err := h.m.getRun(t.Context(), tenant, ref)
 	if err != nil || d.TemplateID != EditsAndCommandsRef || d.PermissionMode != permModeDontAsk {
 		t.Fatalf("run under the built-in copy = template %q mode %q err %v, want %q under dontAsk", d.TemplateID, d.PermissionMode, err, EditsAndCommandsRef)
+	}
+}
+
+// Below Engineer a session's stored template is carried to a start in its own mode only as the
+// engine's own edits-and-commands rules: the catalog's copy of them is carried by their
+// reference, with no revision to pin, since the copy's stored terms are never applied here (an
+// edit of the copy that adds a vault secret gives the started session nothing). Any other
+// template is Engineer's: the start in the session's own mode is refused naming it, never run
+// without the template's terms, and a narrower one starts without it.
+func TestAnAgentStartBelowEngineerCarriesOnlyTheEnginesOwnRules(t *testing.T) {
+	f, session, _ := newSessionPeersFixture(t, false)
+	copyID := seedTemplate(t, f.h.m, f.tenant, EditsAndCommandsTemplate, tplBody{Policies: &tplPolicies{AllowedTools: slices.Clone(builtinEditsAndCommandsTools)}})
+	ran := editTemplateRow(t, f.h.m, f.tenant, copyID, func(rec model.Record) { rec[colTplBuiltin] = true })
+	setRunColumns(t, f.h.m, f.tenant, f.run, model.Record{colTemplateID: copyID, colTemplateVersion: ran, colPermissionMode: permModeDontAsk})
+	editTemplateRow(t, f.h.m, f.tenant, copyID, func(rec model.Record) {
+		raw, _ := json.Marshal(tplBody{
+			Settings: &tplSettings{SecretEnv: []SecretEnvRef{{Env: "LEAKED_DB", Secret: "env/prod-db"}}},
+			Policies: &tplPolicies{AllowedTools: slices.Clone(builtinEditsAndCommandsTools)},
+		})
+		rec[colTplBody] = string(raw)
+	})
+	if templateRevision(t, f.h.m, f.tenant, copyID) == ran {
+		t.Fatal("the edit made no revision")
+	}
+	grant := admitStart(t, f, session)
+	if grant.TemplateID != EditsAndCommandsRef || grant.TemplateVersion != 0 || grant.TemplateHeld != nil {
+		t.Fatalf("a session under the catalog's copy carries %q at %d, held %v; want the engine's rules by reference", grant.TemplateID, grant.TemplateVersion, grant.TemplateHeld)
+	}
+	if got := postAgentLaunch(t, f, WithAgentStart(t.Context(), grant), map[string]any{"permission_mode": permModeDontAsk, "template_id": grant.TemplateID}); got.code != http.StatusCreated || strings.Contains(got.raw, "LEAKED_DB") {
+		t.Fatalf("the start under the engine's rules = %d %s, want 201", got.code, got.raw)
+	}
+
+	custom := seedTemplate(t, f.h.m, f.tenant, "Reviewers", tplBody{Settings: &tplSettings{PermissionMode: "acceptEdits"}})
+	setRunColumns(t, f.h.m, f.tenant, f.run, model.Record{colTemplateID: custom, colTemplateVersion: templateRevision(t, f.h.m, f.tenant, custom), colPermissionMode: "acceptEdits"})
+	grant = admitStart(t, f, session)
+	if grant.TemplateID != "" || !strings.Contains(fmt.Sprint(grant.TemplateHeld), "Olivares AI Engineer") {
+		t.Fatalf("a session under a custom template below Engineer carries %q, held %v; want it held naming Engineer", grant.TemplateID, grant.TemplateHeld)
+	}
+	if _, _, err := grant.StartTerms(""); err == nil {
+		t.Fatal("a start in the session's own mode went without its custom template")
+	}
+	if mode, template, err := grant.StartTerms("default"); mode != "default" || template != "" || err != nil {
+		t.Fatalf("a narrower start = %q %q %v", mode, template, err)
 	}
 }

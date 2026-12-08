@@ -349,6 +349,71 @@ describe('the left navigation', () => {
     )
   })
 
+  it('keeps the open session under Sessions when its turn ends, so no place below it moves', () => {
+    const row = (key: string, title: string, status: string) => ({
+      key,
+      kind: 'session',
+      status,
+      title,
+      reference: key,
+      to: '/sessions',
+      search: { session: key },
+    })
+    state.pathname = '/sessions'
+    state.search = { session: 's2' }
+    state.groups = [
+      { id: 'working', rows: [row('s1', 'Fix login', 'working')] },
+      // Its turn just ended: the open session is an earlier one now.
+      {
+        id: 'earlier',
+        rows: [
+          row('s2', 'Refactor billing', 'done'),
+          row('s3', 'Old draft', 'done'),
+        ],
+      },
+    ]
+    renderIntel(<Sidebar />)
+    const nav = column()
+    const open = within(nav).getByRole('link', { name: /^Refactor billing/ })
+    expect(open).toHaveAttribute('aria-current', 'page')
+    expect(
+      isBefore(within(nav).getByRole('link', { name: /^Fix login/ }), open),
+    ).toBe(true)
+    // Another idle session is still the list's.
+    expect(within(nav).queryByText('Old draft')).toBeNull()
+  })
+
+  it('keeps the open session under Sessions while it runs past the first five, as after its turn', () => {
+    const row = (key: string, title: string) => ({
+      key,
+      kind: 'session',
+      status: 'working',
+      title,
+      reference: key,
+      to: '/sessions',
+      search: { session: key },
+    })
+    state.pathname = '/sessions'
+    state.search = { session: 's6' }
+    state.groups = [
+      {
+        id: 'working',
+        rows: ['s1', 's2', 's3', 's4', 's5', 's6'].map((k) =>
+          row(k, `Task ${k}`),
+        ),
+      },
+    ]
+    renderIntel(<Sidebar />)
+    const nav = column()
+    expect(within(nav).getByRole('link', { name: /^Task s6/ })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(within(nav).getByRole('link', { name: /^Task s4/ })).toBeVisible()
+    // Still five rows: the open one takes the fifth place.
+    expect(within(nav).queryByRole('link', { name: /^Task s5/ })).toBeNull()
+  })
+
   it('marks the open session as the current page, by its weight as well as its fill', () => {
     const row = (key: string, title: string) => ({
       key,

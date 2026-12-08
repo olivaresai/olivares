@@ -8,6 +8,7 @@
 # image pinned by digest) with the work folder mounted at /w:
 #   /w/olivares.deb  in   the release's package
 #   /w/wsl.conf      in   this folder's wsl.conf
+#   /w/olivares-package-repository.asc  in  this folder's copy of the package repository's public key
 #   /w/olivares-wsl.tar, /w/olivares-wsl.packages  out
 # Nothing in the result belongs to one machine: no machine id, no host keys, no server data. The
 # server makes its certificate authority, keys and one-time setup token at its first start on the PC.
@@ -15,16 +16,25 @@ set -eu
 
 err() { printf 'make-rootfs: error: %s\n' "$*" >&2; exit 1; }
 [ "$(id -u)" = 0 ] || err "run as root inside the build container"
-[ -f /w/olivares.deb ] && [ -f /w/wsl.conf ] || err "/w/olivares.deb and /w/wsl.conf are required"
+[ -f /w/olivares.deb ] && [ -f /w/wsl.conf ] && [ -f /w/olivares-package-repository.asc ] ||
+  err "/w/olivares.deb, /w/wsl.conf and /w/olivares-package-repository.asc are required"
+# The packages.olivares.ai repository key (fingerprint AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8), byte for byte as
+# https://packages.olivares.ai/olivares-packages.asc serves it and as the license guide pins it.
+pinned_asc_sha256=d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3
+printf '%s  %s\n' "$pinned_asc_sha256" /w/olivares-package-repository.asc | sha256sum -c --status - ||
+  err "/w/olivares-package-repository.asc is not the package repository's public key (sha256 $pinned_asc_sha256)"
 epoch="${SOURCE_DATE_EPOCH:?SOURCE_DATE_EPOCH is required}"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q
-# systemd runs the service (wsl.conf turns it on); dbus for systemctl; the package's own dependencies.
-apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus ca-certificates /w/olivares.deb
+# systemd runs the service (wsl.conf turns it on); dbus for systemctl; curl for local/health checks; the package's own dependencies.
+apt-get install -y -q --no-install-recommends systemd systemd-sysv dbus ca-certificates curl /w/olivares.deb
 # The package's postinstall cannot start a service in a container; enable it for the first boot.
 systemctl enable olivares.service
 install -m 0644 /w/wsl.conf /etc/wsl.conf
+# The key the entitled channel's repository file names (olivares license connect apt-refresh), so a paid switch in WSL 2
+# needs no download of it.
+install -D -o 0 -g 0 -m 0644 /w/olivares-package-repository.asc /etc/apt/keyrings/olivares-package-repository.asc
 mkdir -p /etc/olivares
 printf '%s\n' "$(dpkg-query -W -f='${Version}' olivares)" >/etc/olivares/wsl-distribution
 # Units that have no place in WSL: the console getty (WSL has no consoles) and the

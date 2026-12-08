@@ -40,6 +40,7 @@
 /usr/libexec/olivares-container-hook	--	gen_context(system_u:object_r:olivares_container_hook_exec_t,s0)
 /mnt/olivares-backups(/.*)?	gen_context(system_u:object_r:olivares_backups_t,s0)
 /var/lib/olivares/tools/claude/[^/]+/bin/claude	--	gen_context(system_u:object_r:olivares_tool_claude_exec_t,s0)
+/var/lib/olivares/tools/opencode/[^/]+/bin/opencode	--	gen_context(system_u:object_r:olivares_tool_opencode_exec_t,s0)
 /var/lib/olivares/accounts/\.persons(/.*)?	gen_context(system_u:object_r:olivares_person_dir_t,s0)
 /var/lib/olivares/accounts/\.persons/[^/]+/[^/]+/home(/.*)?	gen_context(system_u:object_r:olivares_person_home_t,s0)
 /var/lib/olivares/accounts/\.persons/[^/]+/[^/]+/own-logins(/.*)?	gen_context(system_u:object_r:olivares_person_launcher_t,s0)

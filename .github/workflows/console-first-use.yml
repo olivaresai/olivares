@@ -226,6 +226,19 @@ jobs:
           OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
           E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
         run: bash scripts/web-e2e-demo.sh
+      # The session view holds still while a turn runs: the fixture driver in live mode streams each turn
+      # and asks for its command through the engine's hook, so the seeded session waits on a real approval.
+      # Stop takes Send's place and no composer control moves, the request is one quiet line with its facts
+      # under Details, and a streamed reply keeps its height when it ends. A red here is a defect a person
+      # sees in the first minutes, so it fails the job.
+      - name: the session view holds still while a turn streams, asks and ends
+        if: always() && steps.chromium.outcome == 'success'
+        timeout-minutes: 10
+        env:
+          OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
+          E2E_LIVE_FIXTURE: '1'
+          E2E_SPECS: e2e/session-view-steady.spec.ts
+        run: bash scripts/e2e-session-conversation.sh
       # Typing stays light: on the engine built above, a session that restores the conversation fixture
       # driver's 600-turn transcript keeps the whole document under 3,000 elements, and a keystroke in its
       # composer costs the page's main thread less than one frame of CPU time. The thread spec's second test

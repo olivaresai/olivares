@@ -60,7 +60,9 @@ func (m *Module) providerProfileRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/provider-profiles/{ref}", permProfileRead, m.handleGetProfile)
 	reg.Handle("PATCH", "/provider-profiles/{ref}", permProfileWrite, m.handlePatchProfile)
 	reg.Handle("POST", "/provider-profiles/{ref}/retire", permProfileAdmin, m.handleRetireProfile)
-	reg.Handle("GET", "/provider-profiles/{ref}/configuration", permProfileAdmin, m.handleProfileConfiguration)
+	// A person's own profile's configuration is readable by its owner under profile:read;
+	// a profile nobody owns still requires profile:admin inside handleProfileConfiguration.
+	reg.Handle("GET", "/provider-profiles/{ref}/configuration", permProfileRead, m.handleProfileConfiguration)
 	// The requirements read of ONE profile, under the profile READ permission: it
 	// explains the same profile the read above returns and grants nothing the read
 	// does not. It is deliberately not under profile:admin — it exposes no path —
@@ -439,11 +441,35 @@ func (m *Module) handlePreviewProfile(w http.ResponseWriter, r *http.Request, mc
 	// engine's authority (launchConfig) and told only where the caller's assignments admit
 	// it: the console's Start of a person confined to a department asks it.
 	read := launchConfig(r.Context())
-	if err := m.requireNamedTool(read, mc, r.URL.Query().Get("driver")); err != nil {
-		writeRunErr(w, r, err)
-		return
+	driver := r.URL.Query().Get("driver")
+	var got ResolvedProfile
+	var err error
+	if nerr := m.requireNamedTool(read, mc, driver); nerr != nil {
+		// The organization's login is not the caller's; a key they added still runs the tool,
+		// unless the tool itself is withdrawn from them or cannot run here (resolveProfileForCaller
+		// answers alike). A refusal of another kind, or a read that failed, is said as it is.
+		if !errors.Is(nerr, ErrProfileNotAssigned) {
+			writeRunErr(w, r, nerr)
+			return
+		}
+		own, ok, oerr := m.ownKeyOf(r.Context(), mc, driver)
+		if oerr == nil && !ok {
+			oerr = nerr
+		}
+		if oerr == nil {
+			oerr = m.requireOwnTool(read, mc, driver)
+		}
+		if oerr == nil {
+			oerr = m.ownKeyRunsHere(read, mc, driver)
+		}
+		if oerr != nil {
+			writeRunErr(w, r, oerr)
+			return
+		}
+		got = own
+	} else {
+		got, err = m.PreviewProfile(read, mc.Tenant, driver)
 	}
-	got, err := m.PreviewProfile(read, mc.Tenant, r.URL.Query().Get("driver"))
 	if nothingToRunOn(err) {
 		// The tenant's rule has nothing of its own; a key the caller added still runs the tool.
 		if own, ok, oerr := m.ownKeyOf(r.Context(), mc, r.URL.Query().Get("driver")); oerr != nil {
@@ -508,7 +534,7 @@ func (m *Module) handleToolsReadiness(w http.ResponseWriter, r *http.Request, mc
 		writeRunErr(w, r, err)
 		return
 	}
-	tools, err = visibleTo(read, m, mc, tools, func(t ToolReadiness) (string, string) { return "", t.Driver })
+	tools, err = m.visibleOrOwnKey(read, r.Context(), mc, tools)
 	if err == nil {
 		tools, err = m.withUsableKey(read, mc, tools)
 	}
@@ -696,7 +722,7 @@ func (m *Module) handleRetireProfile(w http.ResponseWriter, r *http.Request, mc 
 	writeJSON(w, http.StatusOK, m.profileDTO(r.Context(), prof))
 }
 
-// handleProfileConfiguration returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
+// handleProfileConfiguration returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404. This is the only read that exposes paths, and it never exposes a credential value.
 func (m *Module) handleProfileConfiguration(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	ref := chi.URLParam(r, "ref")
 	prof, err := m.GetProfile(r.Context(), mc.Tenant, ref)
@@ -704,10 +730,23 @@ func (m *Module) handleProfileConfiguration(w http.ResponseWriter, r *http.Reque
 		writeRunErr(w, r, err)
 		return
 	}
-	// Another person's own login reaches a superadmin here as it does through the account
-	// read (requireAccountAccess), whose directory they see. Every other case keeps the
-	// profile access rule, assignment included.
-	if prof.OwnerRef == "" || !superadminUser(mc.Principal) {
+	if prof.OwnerRef != "" {
+		// A person's own profile (key-backed or own-login) is theirs alone (EDITIONS P2, S6):
+		// its owner reads its configuration under profile:read, and anyone else — a profile
+		// administrator or superadmin included — is told it does not exist.
+		if auth.PersonRefOf(mc.Principal).User != prof.OwnerRef {
+			writeRunErr(w, r, ErrProfileNotFound)
+			return
+		}
+		if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+	} else {
+		if !mc.Admits(r.Context(), permProfileAdmin, auth.ResourceFor(permProfileAdmin)) {
+			writeRunErr(w, r, forbiddenErr("profile administration permission is required"))
+			return
+		}
 		if err := m.requireProfileAccess(r.Context(), mc, ref); err != nil {
 			writeRunErr(w, r, err)
 			return

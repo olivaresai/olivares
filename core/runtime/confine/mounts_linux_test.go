@@ -275,12 +275,13 @@ func TestCreateWritesTheWholeNodeOrNothingAndNeverReplaces(t *testing.T) {
 // filesystem mounted read-only), so a cover there would refuse every guarded run.
 func TestTheMountsProbeCoversOnlyWhenAsked(t *testing.T) {
 	dir := t.TempDir()
+	keep := filepath.Join(dir, "keep")
 	for _, tc := range []struct {
 		hide bool
 		want Mounts
 	}{
 		{false, Mounts{ReadOnly: []string{dir}}},
-		{true, Mounts{ReadOnly: []string{dir}, Hide: []string{dir}}},
+		{true, Mounts{Isolate: []DirIsolate{{Root: dir, Keep: keep}}, ReadOnly: []string{keep}, Hide: []string{keep}}},
 	} {
 		args := probeArgs(dir, tc.hide)
 		if !IsMountsProbe(args) {
@@ -289,5 +290,105 @@ func TestTheMountsProbeCoversOnlyWhenAsked(t *testing.T) {
 		if got := probeLayer(args); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("hide=%v: the probe mounts %+v, want %+v", tc.hide, got, tc.want)
 		}
+	}
+}
+
+func TestWrapMountsIsolateHidesSiblingDirectories(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(base, "personal-files")
+	alice := filepath.Join(root, "tenant-a", "alice")
+	bob := filepath.Join(root, "tenant-a", "bob")
+	shared := filepath.Join(base, "shared")
+	for _, dir := range []string{alice, bob, shared} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(alice, "secret.txt"), []byte("alice"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bob, "mine.txt"), []byte("bob"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	got := runScript(t, bob, &Mounts{
+		Isolate: []DirIsolate{{Root: root, Keep: bob}},
+	}, `
+if cd "`+alice+`" 2>/dev/null; then echo "alice_cd=reached"; else echo "alice_cd=blocked"; fi
+if [ -e "`+alice+`" ]; then echo "alice_exists=yes"; else echo "alice_exists=no"; fi
+echo "pwd=$(pwd)"
+echo "mine=$(cat mine.txt)"
+if echo written > wrote.txt 2>/dev/null; then echo "bob_write=ok"; else echo "bob_write=blocked"; fi
+if mkdir "`+filepath.Join(root, "tenant-a", "forged")+`" 2>/dev/null; then echo "ancestor_mkdir=ok"; else echo "ancestor_mkdir=blocked"; fi
+echo "root_ro=$(awk -v p="`+root+`" '$5 == p { split($6, a, ","); print a[1] }' /proc/self/mountinfo | tail -n1)"
+echo "bob_rw=$(awk -v p="`+bob+`" '$5 == p { split($6, a, ","); print a[1] }' /proc/self/mountinfo | tail -n1)"
+`)
+	want := map[string]string{
+		"alice_cd":       "blocked",
+		"alice_exists":   "no",
+		"pwd":            bob,
+		"mine":           "bob",
+		"bob_write":      "ok",
+		"ancestor_mkdir": "blocked",
+		"root_ro":        "ro",
+		"bob_rw":         "rw",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("isolated personal folder: got %v, want %v", got, want)
+	}
+
+	copied := filepath.Join(shared, "copies-dir")
+	if err := os.MkdirAll(copied, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	gotCopies := runScript(t, shared, &Mounts{
+		Copies: []DirCopy{{
+			Path:  copied,
+			Files: []FileCopy{{Name: "10-test.conf", Content: []byte("hello-copy\n")}},
+		}},
+	}, `
+echo "copy_val=$(cat "`+filepath.Join(copied, "10-test.conf")+`" 2>/dev/null)"
+if (echo extra > "`+filepath.Join(copied, "extra.conf")+`") 2>/dev/null; then echo "copy_write=writable"; else echo "copy_write=blocked"; fi
+echo "copy_ro=$(awk -v p="`+copied+`" '$5 == p { split($6, a, ","); print a[1] }' /proc/self/mountinfo | tail -n1)"
+`)
+	wantCopies := map[string]string{
+		"copy_val":   "hello-copy",
+		"copy_write": "blocked",
+		"copy_ro":    "ro",
+	}
+	if !reflect.DeepEqual(gotCopies, wantCopies) {
+		t.Fatalf("coverWithCopies: got %v, want %v", gotCopies, wantCopies)
+	}
+
+	gotShared := runScript(t, shared, &Mounts{
+		Isolate: []DirIsolate{{Root: root}},
+	}, `
+if cd "`+alice+`" 2>/dev/null; then echo "alice_cd=reached"; else echo "alice_cd=blocked"; fi
+if cd "`+bob+`" 2>/dev/null; then echo "bob_cd=reached"; else echo "bob_cd=blocked"; fi
+if [ -e "`+alice+`" ]; then echo "alice_exists=yes"; else echo "alice_exists=no"; fi
+if [ -e "`+bob+`" ]; then echo "bob_exists=yes"; else echo "bob_exists=no"; fi
+echo "entries=$(ls -A "`+root+`" 2>/dev/null | wc -l | tr -d ' ')"
+`)
+	wantShared := map[string]string{
+		"alice_cd":     "blocked",
+		"bob_cd":       "blocked",
+		"alice_exists": "no",
+		"bob_exists":   "no",
+		"entries":      "0",
+	}
+	if !reflect.DeepEqual(gotShared, wantShared) {
+		t.Fatalf("isolated root from shared folder: got %v, want %v", gotShared, wantShared)
+	}
+
+	helper := exec.Command("/bin/true")
+	helper.Args = []string{"/bin/true", HelperArg, "--", "/bin/true"}
+	if err := WrapMounts(helper, Mounts{Isolate: []DirIsolate{{Root: root, Keep: shared}}}); err == nil || errors.Is(err, ErrMountsUnavailable) {
+		t.Fatalf("Keep outside Root was accepted: %v", err)
+	}
+	if err := WrapMounts(helper, Mounts{Isolate: []DirIsolate{{Root: root, Keep: root}}}); err == nil || errors.Is(err, ErrMountsUnavailable) {
+		t.Fatalf("Keep equal to Root was accepted: %v", err)
 	}
 }

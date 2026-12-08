@@ -223,7 +223,13 @@ En una instalación por paquete deb, rpm, Alpine (apk) o Arch Linux, o en cualqu
 
    Para instalar una actualización posterior de pago, ejecuta otra vez `apt-refresh` o `dnf-refresh`, instala la actualización y vuelve a eliminar el archivo del canal.
 
-En Windows WSL 2, activa primero desde Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>` y luego `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), y después ejecuta el bloque de cambio WSL 2 en la página **Downloads** de tu portal (verifica la clave, ejecuta `apt-refresh`, instala `olivares-business` y elimina los archivos temporales de 24 horas).
+En Windows WSL 2, activa primero desde Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>` y luego `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), y después cambia el paquete desde la misma PowerShell. El primer comando descarga la clave con el `curl.exe` de Windows, así que no necesita nada del entorno Linux, comprueba allí su SHA-256 y la coloca en su sitio; el segundo ejecuta `apt-refresh` e instala `olivares-business`; el tercero elimina los archivos temporales de 24 horas. `--exec` entrega cada comando al entorno Linux sin cambios, de modo que un paso que falla deja un `$LASTEXITCODE` distinto de cero:
+
+```powershell
+curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
+wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+```
 
 `zypper` no es compatible con el cambio de pago en 1.0.0<!-- release-fixed -->; usa el comando siguiente con `--target /usr/bin/olivares`.
 

@@ -229,6 +229,7 @@
     "keyNotSet": "O perfil foi criado, mas a sua chave não foi definida: {{error}} Abra o perfil para escolher uma chave.",
     "close": "Fechar",
     "keyNeedsAccess": "Escolher uma chave requer permissão para alterar perfis.",
+    "keyOnly": "{{name}} funciona com uma chave de API, não com um início de sessão.",
     "whose": "De quem",
     "mine": "Meu",
     "shared": "Partilhado",

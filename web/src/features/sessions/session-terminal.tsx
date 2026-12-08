@@ -722,10 +722,21 @@ function TerminalScreen({
   useEffect(() => {
     const el = host.current
     if (!el) return
-    void ctrl.mount(el).then(() => ctrl.focus())
+    let live = true
+    void ctrl.mount(el).then(() => {
+      if (!live || !el.isConnected) return
+      // Bring a newly mounted terminal into view inside a scrollable host (such as the
+      // folder sheet on a narrow screen): xterm's focus() uses preventScroll and its
+      // renderer pauses while the terminal sits outside the viewport.
+      const panel = el.closest('[data-testid="session-terminal"]')
+      ;(panel ?? el).scrollIntoView?.({ block: 'nearest' })
+      el.scrollIntoView?.({ block: 'nearest' })
+      ctrl.focus()
+    })
     const resized = new ResizeObserver(() => ctrl.fit())
     resized.observe(el)
     return () => {
+      live = false
       resized.disconnect()
       ctrl.unmount(el)
     }

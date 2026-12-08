@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -53,6 +54,37 @@ func TestPermissionNames_AreValidEngineModes(t *testing.T) {
 	for _, n := range PermissionNames() {
 		if n.Mode != "" && !validPermissionModes[n.Mode] {
 			t.Errorf("%s sends %q, which the engine does not accept", n.Name, n.Mode)
+		}
+	}
+}
+
+// The permission modes are one ordered list (permissionModes): a mode's rank is its place in
+// it, the modes a launch takes are exactly its modes, and the names a person picks follow it
+// (edits and commands being dontAsk). A mode added to the list without a name, or a name
+// without its mode, fails here. A value that is not exactly one of the modes has no rank, and
+// a launch asking for one ranks above every mode: never with Full, never below it.
+func TestPermissionModesAreOneOrderedList(t *testing.T) {
+	want := []string{"plan", "default", "acceptEdits", "dontAsk", "auto", "bypassPermissions"}
+	if got := PermissionModes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("PermissionModes() = %v, want %v", got, want)
+	}
+	if len(validPermissionModes) != len(permissionModes) || len(permissionNames) != len(permissionModes) {
+		t.Fatalf("%d modes, %d valid, %d names: one list, one name each", len(permissionModes), len(validPermissionModes), len(permissionNames))
+	}
+	for i, mode := range permissionModes {
+		if rank, ok := permissionModeRank(mode); !ok || rank != i || permissionRank(mode) != i || !validPermissionModes[mode] {
+			t.Errorf("%s ranks %d (%v), %d; valid %v; want %d", mode, rank, ok, permissionRank(mode), validPermissionModes[mode], i)
+		}
+		if name := permissionNames[i]; name.Mode != mode && (!name.Template || mode != permModeDontAsk) {
+			t.Errorf("the %dth permission a person picks is %s (%q), want the mode %s", i, name.Name, name.Mode, mode)
+		}
+	}
+	for _, v := range []string{"", "   ", "PLAN", " plan", "Default", "futureMode", "root", "read-only", "full"} {
+		if rank, ok := permissionModeRank(v); ok {
+			t.Errorf("%q has the rank %d: it is not one of the modes", v, rank)
+		}
+		if strings.TrimSpace(v) != "plan" && permissionRank(v) <= permissionRank(permModeBypass) {
+			t.Errorf("a launch asking for %q ranks %d, with or below Full", v, permissionRank(v))
 		}
 	}
 }

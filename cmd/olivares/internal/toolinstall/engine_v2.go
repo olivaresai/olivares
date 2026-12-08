@@ -40,21 +40,24 @@ func (e *Engine) PlanV2(ctx context.Context, req RequestV2) (*PlanV2, error) {
 // place, inventory, required verification, executable modes, probe, receipt,
 // atomic publication. Error removes only this operation's staging.
 //
-// An OpenCode install also places the pinned ripgrep its glob and grep run
-// (ensureRipgrep,), after the release is placed or found in place, so
-// installing again gives an earlier install its ripgrep.
+// An engine that places helpers (EngineOptions.PlaceHelpers) also places the programs a
+// tool runs beside it: the pinned Node.js before an ACP Registry npm agent (its probe and
+// its launcher run it, so a host needs no Node.js of its own), and the pinned ripgrep
+// OpenCode's glob and grep run (ensureRipgrep), after the release is placed or
+// found in place. Installing again gives an earlier install its helper.
 func (e *Engine) InstallV2(ctx context.Context, req RequestV2, approved *PlanV2, progress io.Writer) (*ReceiptV2, *PlanV2, error) {
+	if progress == nil {
+		progress = io.Discard
+	}
+	helpers := e.placeHelpers && req.Declaration == nil
 	rec, plan, err := e.installV2(ctx, req, approved, progress)
-	if err != nil || !e.placeRipgrep || req.Driver != DriverOpenCode || req.Declaration != nil {
+	if err != nil || !helpers || req.Driver != DriverOpenCode {
 		return rec, plan, err
 	}
 	p, perr := e.requestV2Provider(req)
 	archive, ok := p.(*ReleaseArchive)
 	if perr != nil || !ok {
 		return rec, plan, err
-	}
-	if progress == nil {
-		progress = io.Discard
 	}
 	return rec, plan, ensureRipgrep(ctx, archive.fetch, req.DestRoot, req.Platform.Arch, progress)
 }
@@ -100,6 +103,14 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 			return nil, plan, err
 		}
 	}
+	// The pinned Node.js an npm agent's probe and launcher run is placed before the agent (its
+	// launcher names it), and only for a valid request whose plan is the approved one: a
+	// refused install downloads nothing. ensureNode takes the root's lock itself.
+	if reg, ok := p.(*RegistryArchive); ok && e.placeHelpers && req.Declaration == nil && registryNPMDriver(req.Driver) {
+		if err := ensureNode(ctx, reg.fetch, req.DestRoot, plan.Selection.Platform, progress); err != nil {
+			return nil, plan, err
+		}
+	}
 	root, err := openRoot(req.DestRoot, true)
 	if err != nil {
 		return nil, plan, err
@@ -115,16 +126,25 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 		return nil, plan, err
 	}
 	relRelease := filepath.Join(plan.Selection.Driver, plan.Selection.Version+"-"+plan.Selection.VendorPlatform)
+	// replaced: this install placed its release where a damaged one was moved aside.
+	replaced := false
 	if fi, err := root.Lstat(relRelease); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 			return nil, plan, refuse(KindConflict, "%s exists and is not a directory; it is left untouched", plan.Selection.Destination.ReleaseDir)
 		}
 		rec, err := e.revalidateV2(ctx, root, p, plan, relRelease)
-		if err != nil {
+		if err == nil {
+			fmt.Fprintf(progress, "already installed and revalidated: %s\n", plan.Selection.Destination.Executable)
+			return rec, plan, nil
+		}
+		if !repairable(err) {
 			return nil, plan, err
 		}
-		fmt.Fprintf(progress, "already installed and revalidated: %s\n", plan.Selection.Destination.Executable)
-		return rec, plan, nil
+		finish, aerr := moveDamagedAside(root, req.DestRoot, relRelease, plan.Selection.Destination.ReleaseDir, err, progress)
+		if aerr != nil {
+			return nil, plan, aerr
+		}
+		defer func() { finish(replaced) }()
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, plan, refuse(KindDestinationUnsafe, "inspect %s: %v", plan.Selection.Destination.ReleaseDir, err)
 	}
@@ -256,7 +276,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 	if err != nil {
 		return nil, plan, err
 	}
-	if len(recJSON) > maxReceiptBytes {
+	if len(recJSON) > MaxReceiptBytes {
 		return nil, plan, refuse(KindResponseTooLarge, "receipt inventory exceeds its bounded document size")
 	}
 	if err := writeFileExcl(root, filepath.Join(staging, ReceiptFile), recJSON, 0o644); err != nil {
@@ -283,7 +303,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 		}
 		return nil, plan, refuse(KindDestinationNotWritable, "place release at %s: %v", plan.Selection.Destination.ReleaseDir, err)
 	}
-	placed = true
+	placed, replaced = true, true
 	if err := syncDir(root, plan.Selection.Driver); err != nil {
 		return rec, plan, err
 	}
@@ -294,7 +314,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 func (e *Engine) revalidateV2(ctx context.Context, root *os.Root, p PackageProviderV2, plan *PlanV2, relRelease string) (*ReceiptV2, error) {
 	rec, err := readReceiptV2(root, filepath.Join(relRelease, ReceiptFile), plan.Selection.Destination.ReleaseDir)
 	if err != nil {
-		return nil, refuse(KindDamaged, "%s exists but its receipt is not usable (%v); it is left untouched and no repair is attempted", plan.Selection.Destination.ReleaseDir, err)
+		return nil, refuse(KindDamaged, "%s exists but its receipt is not usable (%v)", plan.Selection.Destination.ReleaseDir, err)
 	}
 	if rec.Driver != plan.Selection.Driver || rec.Version != plan.Selection.Version || rec.VendorPlatform != plan.Selection.VendorPlatform {
 		return nil, refuse(KindDamaged, "%s records a different driver, version or platform than the plan", plan.Selection.Destination.ReleaseDir)

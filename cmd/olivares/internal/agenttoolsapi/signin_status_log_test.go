@@ -99,7 +99,10 @@ func statusModule(t *testing.T, script string) (*Module, model.TenantID) {
 	var m *Module
 	_, home := newSignInServer(t, func(module *Module, _ string) { m = module })
 	previous := toolCommand
-	toolCommand = func(ctx context.Context, _ string, _ ...string) *exec.Cmd {
+	toolCommand = func(ctx context.Context, _ string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		return exec.CommandContext(ctx, "/bin/sh", "-c", script)
 	}
 	t.Cleanup(func() { toolCommand = previous })
@@ -213,6 +216,9 @@ func TestAStatusReadItsCallerAbandonedAfterTheLoadTargetIsLogged(t *testing.T) {
 	defer cancel()
 	command := toolCommand
 	toolCommand = func(ctx context.Context, program string, args ...string) *exec.Cmd {
+		if c, ok := versionRead(ctx, args); ok {
+			return c
+		}
 		// Start the timer after home resolution, inside the process timing window.
 		time.AfterFunc(200*time.Millisecond, cancel)
 		return command(ctx, program, args...)

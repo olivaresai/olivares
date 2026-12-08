@@ -48,9 +48,15 @@ jobs:
   # Read-only preflight validates every tag-push profile before dependent jobs
   # receive write permissions or an OIDC token. Mutating jobs use its outputs.
   # Run this check in every repository so invalid targets fail instead of skipping.
-  # Phase 2 has its own protected approval and candidate verification.
+  # Phase 2 has its own protected approval and candidate verification; it runs this
+  # preflight too, on the dispatched tag, because the «latest» surfaces it moves after
+  # publication (aliases, mirrors, the Homebrew tap) read the same validated profile.
   preflight:
-    if: github.event_name == 'push'
+    # secret without an environment: DOCKERHUB_TOKEN — presence only: refused outside production; in production a repository copy needs its username, and a copy in release-publish is invisible here (§C.4.7)
+    # secret without an environment: HOMEBREW_TAP_GITHUB_TOKEN — presence only: refused outside production; production admits a repository copy or one in release-publish (§C.4.7)
+    # secret without an environment: DOCKERHUB_USERNAME — presence only: the account name, refused outside production (§C.4.7)
+    # secret without an environment: HOMEBREW_PREPROD_TAP_GITHUB_TOKEN — presence only: required in preprod, refused elsewhere (§C.4.7)
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
     # Repository variables may override the runner for this read-only check.
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     permissions:
@@ -99,11 +105,14 @@ jobs:
           OLIVARES_PREPROD_EXPECTED_REPO: ${{ vars.OLIVARES_PREPROD_EXPECTED_REPO }}
           OLIVARES_PREPROD_EXPECTED_OCI: ${{ vars.OLIVARES_PREPROD_EXPECTED_OCI }}
           OLIVARES_PREPROD_EXPECTED_SOURCE: ${{ vars.OLIVARES_PREPROD_EXPECTED_SOURCE }}
-          RELEASE_TAG: ${{ github.ref_name }}
-          # Preprod and production use the same keyless signing and transparency log.
-          # Preflight enforces both settings.
-          COSIGN_MODE: keyless
-          COSIGN_TLOG_UPLOAD: "true"
+          # Phase 2 names its tag as an input; §C.4.3 refuses it unless it is also the dispatched ref.
+          RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}
+          # Production signs keyless, with the transparency log. Preprod signs with the test key of its
+          # `preprod` environment and writes nothing to a public log. Preflight enforces both settings.
+          COSIGN_MODE: ${{ vars.OLIVARES_RELEASE_PROFILE == 'preprod' && 'key' || 'keyless' }}
+          COSIGN_TLOG_UPLOAD: ${{ vars.OLIVARES_RELEASE_PROFILE == 'preprod' && 'false' || 'true' }}
+          # Read from the event, never from a variable: preflight refuses preprod unless it is exactly true.
+          REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           PUBLISH_LATEST: "true"
           # Production retains auto publishing. Preprod exercises both publishers
           # against isolated destinations.
@@ -115,18 +124,18 @@ jobs:
           ACKNOWLEDGE_PUBLIC_SLSA_LOG: ${{ vars.OLIVARES_RELEASE_PROFILE == 'preprod' && 'true' || '' }}
           OLIVARES_LICENSE_PUBKEY: ${{ vars.OLIVARES_LICENSE_PUBKEY }}
           OLIVARES_OTA_PUBKEY: ${{ vars.OLIVARES_OTA_PUBKEY }}
-          # Presence-only inputs enforce the credential pair; never print them.
-          # Prefer a username variable so secret masking cannot suppress public
-          # coordinates.
-          # Keep tokens in secrets; the username secret remains a compatibility
-          # fallback.
+          # Presence-only inputs; never print them. This job declares no environment, so it sees a token only when it
+          # is a repository secret: refused outside production, admitted in production (a Docker Hub token with its
+          # username). Tokens kept in the release-publish environment stay invisible here; mirror-dockerhub and
+          # publish-homebrew, the only jobs that publish with them, run there and see either placement (§C.4.7).
+          # Prefer a username variable so secret masking cannot suppress public coordinates.
           DOCKERHUB_USERNAME: ${{ vars.DOCKERHUB_USERNAME || secrets.DOCKERHUB_USERNAME }}
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
           HOMEBREW_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
           HOMEBREW_PREPROD_TAP_GITHUB_TOKEN: ${{ secrets.HOMEBREW_PREPROD_TAP_GITHUB_TOKEN }}
         run: bash scripts/release-preflight.sh
       - name: SLSA provenance is not started while the repository is private
-        if: github.event.repository.private
+        if: github.event.repository.private && github.event_name == 'push'
         run: echo "SLSA provenance is not started in a private repository (the official generator runs on a GitHub-hosted runner, and a private repository spends no hosted minutes)." >> "$GITHUB_STEP_SUMMARY"
 
   # THE VULNERABILITY GATE ON THE RELEASE COMMIT (owner's decision, 2026-11-15): scripts/govulncheck-gate.sh, the
@@ -174,20 +183,32 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/check-release-environment-tag-policy.sh
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
-        if: github.event_name == 'push'
-        with:
-          go-version-file: go.work
-          cache: false
-      - name: Verify green race jobs for every candidate input key
-        if: github.event_name == 'push'
-        timeout-minutes: 20
+      - name: verify release-publish admits MAJOR.MINOR.PATCH tags before protected publication
+        if: github.repository == 'olivaresai/olivares'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          revision=$(python3 -I scripts/race-evidence.py revision)
-          python3 -I scripts/race-evidence.py verify --repository "$GITHUB_REPOSITORY" --candidate "$GITHUB_SHA" --ledger-revision "$revision"
+          OLIVARES_RELEASE_ENVIRONMENT: release-publish
+        run: bash scripts/check-release-environment-tag-policy.sh
+      # Phase 1 builds and signs in release-build in the production repository (the goreleaser job): it must exist and
+      # admit only MAJOR.MINOR.PATCH tags before anything is signed there, or the release stops here.
+      - name: verify release-build admits MAJOR.MINOR.PATCH tags before protected building and signing
+        if: github.repository == 'olivaresai/olivares'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OLIVARES_RELEASE_ENVIRONMENT: release-build
+        run: bash scripts/check-release-environment-tag-policy.sh
+      # GitHub's latest release is a «latest» surface too: publish-ota-manifest publishes, and marks latest, only a
+      # version above the latest published release. The train's request refuses the same; this holds a dispatch by
+      # hand, before anything reaches the protected environment.
+      - name: phase 2 publishes only above the latest published release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: python3 -I scripts/release-train.py newer --repository "$GITHUB_REPOSITORY" --version "$RELEASE_TAG"
+      # No evidence from another workflow is a prerequisite of the tag (maintainer decision, 2026-12-08): the tagged commit is the
+      # head the public pull request's required checks (pr-lint, pr-build, pr-test, pr-web) passed on, and this
+      # workflow builds, scans and signs it itself.
 
   goreleaser:
     # The mutating job accepts the production repository or a validated preprod
@@ -197,11 +218,16 @@ jobs:
     if: github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
     # Build and sign on a GitHub-hosted runner to keep provenance isolated. In a private repository this job runs on our runners instead.
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    # Signing happens only in a protected environment. Preprod signs with the test key, a secret of its `preprod`
+    # environment; production signs keyless and reads no secret here, in its own release-build environment. Both names
+    # are non-empty on purpose: what an empty environment name does is not documented, so it is not relied on.
+    # The same choice as publish-ota-manifest's: only another repository with the preprod profile selects preprod.
+    environment:
+      name: ${{ (github.repository != 'olivaresai/olivares' && vars.OLIVARES_RELEASE_PROFILE == 'preprod') && 'preprod' || 'release-build' }}
     permissions:
       contents: write # create the DRAFT release + upload assets
       packages: write # push the image to ghcr.io
       id-token: write # keyless cosign (Fulcio) + attestations
-      actions: read # read the release-first-hour run history
     outputs:
       hashes: ${{ steps.hashes.outputs.hashes }}
       image: ${{ steps.image.outputs.image }}
@@ -220,6 +246,9 @@ jobs:
       COSIGN_MODE: ${{ needs.preflight.outputs.cosign_mode }}
       COSIGN_TLOG_UPLOAD: ${{ needs.preflight.outputs.cosign_tlog_upload }}
       PUBLISH_HOMEBREW: ${{ needs.preflight.outputs.publish_homebrew }}
+      # Key mode only (preprod): the password of the test key, a secret of the preprod environment. Keyless signing
+      # (production) reads no password and this expression gives it none.
+      COSIGN_PASSWORD: ${{ needs.preflight.outputs.cosign_mode == 'key' && secrets.COSIGN_PREPROD_PASSWORD || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -257,6 +286,15 @@ jobs:
             exit 1
           fi
           echo "checkout verified: phase 1 guard 1 — straight after checkout"
+      # A PUBLISHED RELEASE IS NEVER REBUILT OR REPLACED. This job pushes the versioned images and uploads the assets;
+      # run again on a published tag (a re-run of this job, of the run, or a dispatch) it would replace what users
+      # already pull and verify. It checks for itself, before anything is built: a re-run of this job alone does not
+      # run preflight again. A draft, or no release yet, is phase 1's own state and may be built again.
+      - name: the release of this tag is not published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+        run: python3 -I scripts/release-train.py unpublished --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.work
@@ -319,12 +357,8 @@ jobs:
           dirname "$nfpm_bin" >> "$GITHUB_PATH"
           echo "OLIVARES_REAL_DOCKER=$(command -v docker)" >> "$GITHUB_ENV"
           echo "$GITHUB_WORKSPACE/scripts/artifact-scan-bin" >> "$GITHUB_PATH"
-      # CI proves behavior on the SHA; release checks release-specific facts.
-      # Offline batteries run in pr-ci; these gates consume qualification evidence.
-      - name: preflight — the release container first hour passed on this commit or an identical tree
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/require-green-run.sh release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok
+      # CI proves behavior on the SHA; release checks release-specific facts. The first-hour journey
+      # (release-first-hour.yml) runs on demand and in the release train's verify stage, never as a prerequisite of the tag.
       - name: full release history for GoReleaser metadata
         run: test "$(git rev-parse --is-shallow-repository)" = false
       # syft on PATH for goreleaser's `sboms`; cosign for `signs`/`docker_signs`.
@@ -494,6 +528,35 @@ jobs:
             --surface github-release \
             --publication-date "$(date -u +%F)" > "$RUNNER_TEMP/release-notes.md"
 
+      # KEY MODE (preprod) ONLY: the test signing key, a secret of the preprod environment, goes to a 0600 file under
+      # RUNNER_TEMP and never to argv or the log; COSIGN_KEY names it for scripts/cosign-verified.sh, which appends
+      # --key and --tlog-upload=false to every signing call. Before anything is signed, the key must be the half of
+      # the public key every verifier of this act checks (vars.COSIGN_PREPROD_PUBLIC_KEY). Production signs keyless
+      # and skips this step. It runs last before GoReleaser, after the third-party setup actions and the untouched-
+      # checkout check, so the key is on disk only while the release signs.
+      - name: key mode — the preprod test signing key, matched to the public key its verifiers check
+        if: needs.preflight.outputs.cosign_mode == 'key'
+        env:
+          COSIGN_PREPROD_PRIVATE_KEY: ${{ needs.preflight.outputs.cosign_mode == 'key' && secrets.COSIGN_PREPROD_PRIVATE_KEY || '' }}
+          COSIGN_PREPROD_PUBLIC_KEY: ${{ needs.preflight.outputs.cosign_mode == 'key' && vars.COSIGN_PREPROD_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          [ -n "${COSIGN_PREPROD_PRIVATE_KEY}" ] || { echo "::error::key mode needs the secret COSIGN_PREPROD_PRIVATE_KEY in the preprod environment" >&2; exit 1; }
+          [ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] || { echo "::error::key mode needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+          key="${RUNNER_TEMP}/cosign-preprod.key"
+          pub="${RUNNER_TEMP}/cosign-preprod.pub"
+          ( umask 077; printf '%s\n' "${COSIGN_PREPROD_PRIVATE_KEY}" > "${key}" )
+          chmod 0600 "${key}"
+          printf '%s\n' "${COSIGN_PREPROD_PUBLIC_KEY:-}" > "${pub}"
+          derived="${RUNNER_TEMP}/cosign-preprod.derived.pub"
+          bash scripts/cosign-verified.sh public-key --key "${key}" --outfile "${derived}" >/dev/null
+          cmp -s <(tr -d '\r' < "${derived}" | sed '/^$/d') <(tr -d '\r' < "${pub}" | sed '/^$/d') || {
+            echo "::error::COSIGN_PREPROD_PRIVATE_KEY is not the private half of COSIGN_PREPROD_PUBLIC_KEY; nothing is signed" >&2
+            exit 1
+          }
+          rm -f "${derived}"
+          echo "COSIGN_KEY=${key}" >> "${GITHUB_ENV}"
+          echo "preprod test key in place (0600); its public half is the one every verifier of this act checks"
       - name: goreleaser release (build + SBOM + cosign-sign, into a DRAFT)
         id: goreleaser
         uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
@@ -511,35 +574,29 @@ jobs:
           # or equal anchors before compilation.
           OLIVARES_LICENSE_PUBKEY: ${{ vars.OLIVARES_LICENSE_PUBKEY }}
           OLIVARES_OTA_PUBKEY: ${{ vars.OLIVARES_OTA_PUBKEY }}
-          # Select the publishing token only after preflight. Preprod requires its
-          # scoped token; production retains optional-token auto semantics.
-          HOMEBREW_TAP_GITHUB_TOKEN: ${{ needs.preflight.outputs.release_mode == 'preprod' && secrets.HOMEBREW_PREPROD_TAP_GITHUB_TOKEN || secrets.HOMEBREW_TAP_GITHUB_TOKEN }}
+          # THE HOMEBREW TAP IS A «LATEST» SURFACE: phase 1 writes the cask into dist/ and never
+          # pushes it (skip_upload renders true for "false"), and holds no tap token. The job
+          # publish-homebrew pushes these exact bytes in phase 2, after the approval and the
+          # publication, for the latest published release only.
+          PUBLISH_HOMEBREW: "false"
+          HOMEBREW_TAP_GITHUB_TOKEN: ""
 
       - name: exact-version native packages, Windows setup (.exe) and complete signed draft checksums
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/publish-native-release-packages.sh
 
-      - name: verify the preprod Homebrew publication by bytes, not API status
-        if: needs.preflight.outputs.release_mode == 'preprod'
-        env:
-          GH_TOKEN: ${{ secrets.HOMEBREW_PREPROD_TAP_GITHUB_TOKEN }}
-          HOMEBREW_TAP_REPO: ${{ format('{0}/{1}', needs.preflight.outputs.homebrew_tap_owner, needs.preflight.outputs.homebrew_tap_name) }}
-        run: |
-          set -euo pipefail
-          local_cask="dist/homebrew/Casks/olivares.rb"
-          remote_cask="${RUNNER_TEMP}/olivares.remote.rb"
-          [ -s "${local_cask}" ] || {
-            echo "::error::GoReleaser did not produce ${local_cask}; nothing can be verified." >&2
-            exit 1
-          }
-          gh api "repos/${HOMEBREW_TAP_REPO}/contents/Casks/olivares.rb" --jq .content \
-            | base64 -d >"${remote_cask}"
-          cmp "${local_cask}" "${remote_cask}" || {
-            echo "::error::the cask in ${HOMEBREW_TAP_REPO} is not the cask this run produced." >&2
-            exit 1
-          }
-          echo "preprod Homebrew cask bytes: $(sha256sum "${remote_cask}" | cut -d' ' -f1)"
+      # The cask this build produced, kept for phase 2 (publish-homebrew), which binds it to the published release's
+      # checksums before it pushes it. A re-run attempt replaces it, as it replaces the draft.
+      - name: keep the generated Homebrew cask for phase 2
+        if: needs.preflight.outputs.publish_homebrew != 'false'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew-cask
+          path: dist/homebrew/Casks/olivares.rb
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
 
       # Phase 1 creates the stable manifest when the validated profile enables it.
       # The pipeline signature binds its bytes; phase 2 adds the OTA signature.
@@ -807,14 +864,24 @@ jobs:
           # workflow's keyless identity, phase 2 can prove that the manifest is the
           # one THIS pipeline generated, and then the policy is the deterministic output of the
           # release and nobody's choice. It closes the seven fields at once.
-          bash scripts/cosign-verified.sh sign-blob --yes \
-            --output-signature dist/stable-manifest.json.pipeline.sig \
-            --output-certificate dist/stable-manifest.json.pipeline.pem \
-            dist/stable-manifest.json
-          gh release upload "${RELEASE_TAG}" dist/stable-manifest.json
-          gh release upload "${RELEASE_TAG}" \
-            dist/stable-manifest.json.pipeline.sig \
-            dist/stable-manifest.json.pipeline.pem
+          # In key mode (preprod) the test key signs and cosign writes no certificate: the signature alone is uploaded,
+          # and phase 2 verifies it with the test public key. Keyless (production) uploads the certificate beside it.
+          if [ "${COSIGN_MODE:-keyless}" = key ]; then
+            bash scripts/cosign-verified.sh sign-blob --yes \
+              --output-signature dist/stable-manifest.json.pipeline.sig \
+              dist/stable-manifest.json
+            gh release upload "${RELEASE_TAG}" dist/stable-manifest.json
+            gh release upload "${RELEASE_TAG}" dist/stable-manifest.json.pipeline.sig
+          else
+            bash scripts/cosign-verified.sh sign-blob --yes \
+              --output-signature dist/stable-manifest.json.pipeline.sig \
+              --output-certificate dist/stable-manifest.json.pipeline.pem \
+              dist/stable-manifest.json
+            gh release upload "${RELEASE_TAG}" dist/stable-manifest.json
+            gh release upload "${RELEASE_TAG}" \
+              dist/stable-manifest.json.pipeline.sig \
+              dist/stable-manifest.json.pipeline.pem
+          fi
 
       # The tagged release/advisories/<version>.txt declares security updates.
       # An absent file is a no-op; an invalid declaration fails.
@@ -1057,6 +1124,9 @@ jobs:
           # CREATE-ONLY: see the stable-manifest upload for why the flag is gone.
           gh release upload "${RELEASE_TAG}" olivares.vex.openvex.json olivares.spdx.sbom.json
         # gh is preinstalled on the runner; GH_TOKEN (above) authorises the uploads.
+      - name: key mode — remove the preprod test signing key
+        if: always() && needs.preflight.outputs.cosign_mode == 'key'
+        run: rm -f "${RUNNER_TEMP}/cosign-preprod.key"
 
   # Provenance signing runs separately from the build. Keep generator semver
   # tag pins: slsa-verifier uses the tag in the builder identity.
@@ -1069,14 +1139,54 @@ jobs:
     permissions:
       actions: read # read the build environment for provenance
       id-token: write # keyless Sigstore signing
-      contents: write # upload the .intoto.jsonl to the (draft) release
+      contents: write # the generator's own upload job declares it; it does not run here (upload-assets: false)
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
       base64-subjects: ${{ needs.goreleaser.outputs.hashes }}
-      upload-assets: true
-      draft-release: true
+      # The generator hands the signed provenance back as a workflow artifact, and provenance-binaries-upload
+      # attaches it to the draft: a reusable workflow cannot run our check that the release is not published, and
+      # a re-run of this job alone would otherwise upload to a published release.
+      upload-assets: false
       # Preserve the preflight acknowledgment for repositories that declare that profile.
       private-repository: ${{ github.event.repository.private }}
+
+  # Attach the binaries' provenance to the draft, after the same check goreleaser makes for itself: a published
+  # release's assets are never replaced (a re-run of this job alone does not run goreleaser's check).
+  provenance-binaries-upload:
+    needs: [preflight, provenance-binaries]
+    if: ${{ !github.event.repository.private && needs.preflight.outputs.run_slsa == 'true' && github.event_name == 'push' }}
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 10
+    permissions:
+      contents: write # upload the .intoto.jsonl to the draft release
+      actions: read # download the generator's artifact from this run
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: the release of this tag is not published
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+        run: python3 -I scripts/release-train.py unpublished --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ needs.provenance-binaries.outputs.provenance-name }}
+          path: ${{ runner.temp }}/provenance
+      - name: attach the provenance to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          PROVENANCE: ${{ needs.provenance-binaries.outputs.provenance-name }}
+        run: |
+          set -euo pipefail
+          [[ "$PROVENANCE" =~ ^[A-Za-z0-9._-]+\.intoto\.jsonl$ ]] || { echo "::error::unexpected provenance name '$PROVENANCE'"; exit 1; }
+          file="${RUNNER_TEMP}/provenance/${PROVENANCE}"
+          [ -s "$file" ] || { echo "::error::the generator's provenance ${PROVENANCE} did not arrive"; exit 1; }
+          # No --clobber: an asset of that name already on the release is refused, never replaced.
+          gh release upload "$RELEASE_TAG" "$file" --repo "$RELEASE_REPO"
 
   # SLSA provenance for the image.
   provenance-image:
@@ -1098,7 +1208,7 @@ jobs:
   # Compare the complete Phase-1 draft after all asset-producing jobs finish.
   # A failed comparison makes the producing run red, so Phase 2 cannot publish it.
   verify-assets:
-    needs: [preflight, goreleaser, provenance-binaries, provenance-image]
+    needs: [preflight, goreleaser, provenance-binaries, provenance-binaries-upload, provenance-image]
     if: ${{ !failure() && !cancelled() && github.event_name == 'push' && needs.goreleaser.result == 'success' }}
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     permissions:
@@ -1112,29 +1222,53 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          # preflight's validated signing mode: keyless in production, key (no certificates) in preprod.
+          COSIGN_MODE: ${{ needs.preflight.outputs.cosign_mode }}
         run: |
           python3 -B scripts/check-release-assets.py --repo "$RELEASE_REPO" \
-            --tag "$RELEASE_TAG" --phase-one
+            --tag "$RELEASE_TAG" --phase-one --signing "${COSIGN_MODE:-keyless}"
 
-  # The build produces versioned images. Verify their signatures before aliasing
-  # latest* through scripts/alias-image-digest.sh, which requires digest equality.
-  # Single-manifest sources use --prefer-index=false to preserve their digest.
-  # This job has no protected-environment approval; Homebrew remains in the build.
+  # PHASE 2, AFTER THE PUBLICATION: THE «LATEST» SURFACES. The latest* image tags on both registries and the Homebrew
+  # tap move only once the artifacts are verified (phase 1's verify-assets, and publish-ota-manifest's verification of
+  # the whole candidate), installed on every supported system (the release train's qualification of this draft,
+  # after its last build), approved (the ota-release-ceremony environment) and published (publish-ota-manifest, which
+  # each of these jobs needs; GitHub's latest release moves there, only above the latest published one). Each job runs
+  # only in phase 2 and checks for itself, first, that this release is the latest published one and that its draft
+  # was qualified (scripts/release-train.py latest and qualified): a re-run, or a phase 2 of an older tag, never
+  # moves a surface down. Phase 1 builds versioned images and the cask, and moves none of them.
+  #
+  # The versioned images were signed in phase 1 by this workflow at this tag: each latest* alias is made only to a
+  # digest whose signature names that identity, through scripts/alias-image-digest.sh, which requires digest
+  # equality. Single-manifest sources use --prefer-index=false to preserve their digest.
   promote-latest:
-    needs: [preflight, goreleaser, provenance-image]
-    # Preflight decides whether this profile may publish latest aliases. A private repository skips the
-    # provenance job, so only a non-production release there may do without its result; a production
-    # release (whatever the repository visibility) needs the provenance to have succeeded.
-    if: ${{ !failure() && !cancelled() && needs.goreleaser.result == 'success' && (needs.provenance-image.result == 'success' || (github.event.repository.private && needs.preflight.outputs.release_mode != 'production')) && github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_latest == 'true' }}
+    # Every need must have succeeded (no status function here: GitHub's implicit success()). publish-ota-manifest
+    # succeeds only for a COMPLETED, successful phase-1 run of this tag, provenance included where it runs.
+    needs: [preflight, publish-ota-manifest]
+    if: github.event_name == 'workflow_dispatch' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_latest == 'true'
     # Use a GitHub-hosted runner for mutations covered by provenance. In a private repository this job runs on our runners instead.
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 20
     permissions:
       contents: read
+      actions: read # the release train's qualification of this draft
       packages: write # push the latest* alias tags to ghcr.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
+          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
           persist-credentials: false
+      # A «LATEST» SURFACE NEVER MOVES DOWN, AND NEVER BEFORE THE INSTALL MATRIX: checked here, by this job, because a
+      # re-run of this job alone runs none of the jobs it needs.
+      - name: only the latest published release, installed on every supported system, moves a «latest» surface
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+          python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
       - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
@@ -1151,7 +1285,6 @@ jobs:
       - name: verify each versioned digest, then alias latest* to it
         env:
           # Use validated preflight outputs.
-          DIGEST: ${{ needs.goreleaser.outputs.digest }}
           OCI_IMAGE_REPO: ${{ needs.preflight.outputs.oci_image_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
@@ -1161,6 +1294,10 @@ jobs:
           # Compare the identity repository with the independently validated
           # destination.
           PREFLIGHT_RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          # Key mode (preprod): the versioned digests carry the test key's signature, verified with its public half
+          # and no transparency log. Keyless (production) verifies the workflow identity as before.
+          COSIGN_MODE: ${{ needs.preflight.outputs.cosign_mode }}
+          COSIGN_PREPROD_PUBLIC_KEY: ${{ needs.preflight.outputs.cosign_mode == 'key' && vars.COSIGN_PREPROD_PUBLIC_KEY || '' }}
         run: |
           set -euo pipefail
           # shellcheck disable=SC2016 # The sed pattern needs literal regex metacharacters.
@@ -1193,22 +1330,39 @@ jobs:
           case "${CERT_IDENTITY_REGEXP##*workflows/}" in
             *'.*'*|*'.+'*) echo "ERROR: OLIVARES_CERT_IDENTITY must not wildcard the workflow path (no '.*'/'.+' after workflows/); got '${CERT_IDENTITY_REGEXP}'" >&2; exit 1;;
           esac
+          pub=""
+          case "${COSIGN_MODE:-keyless}" in
+            keyless) ;;
+            key)
+              [ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] || { echo "ERROR: key mode needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+              pub="${RUNNER_TEMP}/cosign-preprod.pub"
+              printf '%s\n' "${COSIGN_PREPROD_PUBLIC_KEY:-}" > "${pub}"
+              ;;
+            *) echo "ERROR: cosign mode '${COSIGN_MODE:-keyless}' is not keyless or key" >&2; exit 1 ;;
+          esac
           verify_and_alias() {
             src_digest="$1"; alias_tag="$2"
             [[ "${src_digest}" =~ ^sha256:[0-9a-f]{64}$ ]] || {
               echo "ERROR: refusing to alias '${alias_tag}': source digest '${src_digest}' is not a sha256 digest" >&2
               exit 1
             }
-            bash scripts/cosign-verified.sh verify \
-              --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
-              --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
-              "${OCI_IMAGE_REPO}@${src_digest}" >/dev/null
+            if [ "${COSIGN_MODE:-keyless}" = key ]; then
+              bash scripts/cosign-verified.sh verify --key "${pub}" --insecure-ignore-tlog=true \
+                "${OCI_IMAGE_REPO}@${src_digest}" >/dev/null
+            else
+              bash scripts/cosign-verified.sh verify \
+                --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
+                --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
+                "${OCI_IMAGE_REPO}@${src_digest}" >/dev/null
+            fi
             # Format-preserving, digest-asserting alias (P1-01): --prefer-index=false for
             # single-manifest sources, then digest(alias) MUST equal src_digest or it fails.
             SRC_DIGEST="${src_digest}" ALIAS_TAG="${alias_tag}" \
               bash scripts/alias-image-digest.sh
           }
-          # Bare `latest` <- the exact versioned bare-manifest digest the build resolved.
+          # Bare `latest` <- the versioned bare manifest, re-resolved by digest here (phase 1 is another run); its
+          # signature must name this workflow at this tag before anything points at it.
+          DIGEST="$(docker buildx imagetools inspect "${OCI_IMAGE_REPO}:${RELEASE_VERSION}" --format '{{.Manifest.Digest}}')"
           verify_and_alias "${DIGEST}" "latest"
           # Per-arch aliases <- each versioned arch image, re-resolved by digest here.
           for arch in amd64 arm64; do
@@ -1220,20 +1374,54 @@ jobs:
   # Docker Hub, the primary pull coordinate. GHCR remains the build origin and
   # fallback; scripts/verify-release.sh verifies either registry.
   # An enabled mirror requires both credentials and fails if either is missing.
-  # Copy after attestations, provenance and latest aliases are ready.
+  # Phase 2, after the publication (see promote-latest): the versioned tag reaches Docker Hub once the release is
+  # published; latest only once promote-latest moved GHCR's, for the latest published release, qualified.
   mirror-dockerhub:
-    needs: [preflight, goreleaser, provenance-image, promote-latest]
+    needs: [preflight, publish-ota-manifest, promote-latest]
     # Explicit false skips the mirror; production auto requires credentials. The fence comes first (the
-    # destinations check pins it); !failure() lets it run after a skipped provenance job, and a skipped or
-    # failed promote-latest still stops it.
-    if: needs.preflight.outputs.release_mode == 'production' && needs.preflight.outputs.publish_dockerhub != 'false' && !failure() && !cancelled() && needs.goreleaser.result == 'success' && needs.promote-latest.result == 'success'
+    # destinations check pins it); it runs once the release is published, whatever promote-latest did, and
+    # mirrors latest only when promote-latest moved it (the tags step).
+    if: needs.preflight.outputs.release_mode == 'production' && needs.preflight.outputs.publish_dockerhub != 'false' && github.event_name == 'workflow_dispatch' && !cancelled() && needs.preflight.result == 'success' && needs.publish-ota-manifest.result == 'success'
     # Use a GitHub-hosted runner for mutations covered by provenance. In a private repository this job runs on our runners instead.
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 30
+    # This protected environment (tag policy MAJOR.MINOR.PATCH, verified by release-environment-policy) holds the
+    # Docker Hub token, or the job reads the repository's copy; preflight admits either in production (§C.4.7).
+    environment: release-publish
     permissions:
       contents: read
+      actions: read # the release train's qualification of this draft
       # Read GHCR packages to authenticate the source pull before copying to Docker Hub.
       packages: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
+          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          persist-credentials: false
+      # The versioned tag is a documented pull coordinate of a published release: it is mirrored whenever the release
+      # is published. latest follows GHCR's latest only when promote-latest moved it, and only after this job checks
+      # again, by itself, that the release is the latest published one and that the train qualified its draft (a
+      # re-run of this job alone runs neither promote-latest nor its check).
+      - name: the tags to mirror (latest only for the latest published release, installed on every supported system)
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTED: ${{ needs.promote-latest.result }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          tags="${RELEASE_VERSION}"
+          if [ "${PROMOTED}" = success ]; then
+            python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            tags="${tags} latest"
+          else
+            echo "::notice title=latest not mirrored::promote-latest did not move latest (${PROMOTED:-not run}); only ${RELEASE_VERSION} is mirrored"
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
       - name: detect Docker Hub configuration
         id: cfg
         env:
@@ -1272,16 +1460,12 @@ jobs:
             # This does NOT re-decide which registry is official — it makes the decision that
             # already exists TRUE for the first time. Reversing the roles would be a different
             # question and it belongs to.
-            echo "::error::Docker Hub credentials absent, and docker.io/olivaresai/olivares is the OFFICIAL coordinate (maintainer decision 2026-07-25) that the chart default, INSTALL.md and every quickstart point at. Publishing only to ghcr.io would leave those documented pull commands answering 'manifest unknown'. Set DOCKERHUB_USERNAME + DOCKERHUB_TOKEN, or set PUBLISH_DOCKERHUB=false to opt out DELIBERATELY."
+            echo "::error::Docker Hub credentials absent, and docker.io/olivaresai/olivares is the OFFICIAL coordinate (maintainer decision 2026-07-25) that the chart default, INSTALL.md and every quickstart point at. Publishing only to ghcr.io would leave those documented pull commands answering 'manifest unknown'. Set the DOCKERHUB_USERNAME variable and the release-publish environment's DOCKERHUB_TOKEN secret, or set PUBLISH_DOCKERHUB=false to opt out DELIBERATELY."
             exit 1
           else
             echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must be both set or both absent."
             exit 1
           fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.cfg.outputs.enabled == 'true'
-        with:
-          persist-credentials: false
       - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
@@ -1289,8 +1473,8 @@ jobs:
         if: steps.cfg.outputs.enabled == 'true'
       # Verify the installed cosign digest before using it.
       - name: assert the cosign binary is the reviewed artifact
-        # Checkout, installer, digest assertion and copy share the same enabled
-        # predicate.
+        # The installer, digest assertion and copy share the same enabled predicate
+        # (the checkout comes first: the release guard reads the tree).
         if: steps.cfg.outputs.enabled == 'true'
         run: bash scripts/assert-cosign-binary.sh --isolate
       # Authenticate both source and destination when mirroring is enabled.
@@ -1316,15 +1500,17 @@ jobs:
           SRC: ${{ needs.preflight.outputs.oci_image_repo }}
           DST: ${{ needs.preflight.outputs.mirror_image_repo }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+          MIRROR_TAGS: ${{ steps.tags.outputs.tags }}
         run: |
           set -euo pipefail
           # goreleaser renders {{ .Version }} WITHOUT the leading "v"; the preflight
-          # output already carries exactly that form.
-          ver="${RELEASE_VERSION}"
+          # output already carries exactly that form, and the tags step put it first.
+          read -r -a tags <<<"${MIRROR_TAGS}"
+          [ "${tags[0]:-}" = "${RELEASE_VERSION}" ] || { echo "::error::the versioned tag is not the first to mirror" >&2; exit 1; }
           # Copy each multi-arch manifest tag by digest. cosign copy transfers the
           # image index, its child manifests AND the referring signatures/attestations
           # (SBOM, OpenVEX, SLSA) — so the digest and every verification are preserved.
-          for tag in "${ver}" "latest"; do
+          for tag in "${tags[@]}"; do
             echo "==> mirroring ${SRC}:${tag} -> ${DST}:${tag}"
             bash scripts/cosign-verified.sh copy --force "${SRC}:${tag}" "${DST}:${tag}"
             src_manifest="$(docker buildx imagetools inspect --raw "${SRC}:${tag}" | sha256sum | cut -d' ' -f1)"
@@ -1358,18 +1544,45 @@ jobs:
           echo "Docker Hub repository description synced from packaging/docker/dockerhub-overview.md"
 
   # Preprod exercises the same authenticated image-copy path inside its
-  # validated GHCR namespace.
+  # validated GHCR namespace, in phase 2 like the production mirror.
   mirror-preprod:
-    needs: [preflight, goreleaser, provenance-image, promote-latest]
-    if: needs.preflight.outputs.release_mode == 'preprod' && needs.preflight.outputs.publish_dockerhub == 'true' && !failure() && !cancelled() && needs.goreleaser.result == 'success' && needs.promote-latest.result == 'success'
+    needs: [preflight, publish-ota-manifest, promote-latest]
+    if: needs.preflight.outputs.release_mode == 'preprod' && needs.preflight.outputs.publish_dockerhub == 'true' && github.event_name == 'workflow_dispatch' && !cancelled() && needs.preflight.result == 'success' && needs.publish-ota-manifest.result == 'success'
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 30
     permissions:
       contents: read
+      actions: read # the release train's qualification of this draft
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
+          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
           persist-credentials: false
+      # The versioned tag is a documented pull coordinate of a published release: it is mirrored whenever the release
+      # is published. latest follows GHCR's latest only when promote-latest moved it, and only after this job checks
+      # again, by itself, that the release is the latest published one and that the train qualified its draft (a
+      # re-run of this job alone runs neither promote-latest nor its check).
+      - name: the tags to mirror (latest only for the latest published release, installed on every supported system)
+        id: tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROMOTED: ${{ needs.promote-latest.result }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+        run: |
+          set -euo pipefail
+          tags="${RELEASE_VERSION}"
+          if [ "${PROMOTED}" = success ]; then
+            python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            tags="${tags} latest"
+          else
+            echo "::notice title=latest not mirrored::promote-latest did not move latest (${PROMOTED:-not run}); only ${RELEASE_VERSION} is mirrored"
+          fi
+          echo "tags=${tags}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/install-cosign
         with:
           cosign-release: 'v2.6.4'
@@ -1381,14 +1594,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: copy signed images to the side mirror and compare manifest bytes
+      - name: copy signed images to the side mirror, compare manifest bytes and verify the copied signature
         env:
           SRC: ${{ needs.preflight.outputs.oci_image_repo }}
           DST: ${{ needs.preflight.outputs.mirror_image_repo }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+          MIRROR_TAGS: ${{ steps.tags.outputs.tags }}
+          # Key mode (preprod's only mode): the copy carries the test key's signature, verified with its public half
+          # and no transparency log; the keyless branch verifies the workflow identity, as the production mirror does.
+          COSIGN_MODE: ${{ needs.preflight.outputs.cosign_mode }}
+          COSIGN_PREPROD_PUBLIC_KEY: ${{ needs.preflight.outputs.cosign_mode == 'key' && vars.COSIGN_PREPROD_PUBLIC_KEY || '' }}
         run: |
           set -euo pipefail
-          for tag in "${RELEASE_VERSION}" latest; do
+          read -r -a tags <<<"${MIRROR_TAGS}"
+          [ "${tags[0]:-}" = "${RELEASE_VERSION}" ] || { echo "::error::the versioned tag is not the first to mirror" >&2; exit 1; }
+          pub=""
+          case "${COSIGN_MODE:-keyless}" in
+            keyless) ;;
+            key)
+              [ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] || { echo "::error::key mode needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+              pub="${RUNNER_TEMP}/cosign-preprod.pub"
+              printf '%s\n' "${COSIGN_PREPROD_PUBLIC_KEY:-}" > "${pub}"
+              ;;
+            *) echo "::error::cosign mode '${COSIGN_MODE:-keyless}' is not keyless or key" >&2; exit 1 ;;
+          esac
+          for tag in "${tags[@]}"; do
             echo "==> mirroring ${SRC}:${tag} -> ${DST}:${tag}"
             bash scripts/cosign-verified.sh copy --force "${SRC}:${tag}" "${DST}:${tag}"
             src_manifest="$(docker buildx imagetools inspect --raw "${SRC}:${tag}" | sha256sum | cut -d' ' -f1)"
@@ -1397,8 +1627,128 @@ jobs:
               echo "::error::manifest bytes differ for ${tag}: source=${src_manifest}, destination=${dst_manifest}" >&2
               exit 1
             }
-            echo "${tag} sha256:${src_manifest} — identical manifest bytes"
+            if [ "${COSIGN_MODE:-keyless}" = key ]; then
+              bash scripts/cosign-verified.sh verify --key "${pub}" --insecure-ignore-tlog=true "${DST}@sha256:${dst_manifest}" >/dev/null
+            else
+              bash scripts/cosign-verified.sh verify "${DST}@sha256:${dst_manifest}" \
+                --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+            fi
+            echo "${tag} sha256:${src_manifest} — identical manifest bytes, signature verified"
           done
+
+  # The Homebrew tap, a «latest» surface (see promote-latest). Phase 1 generated the cask and never pushed it
+  # (PUBLISH_HOMEBREW "false" in its goreleaser step, which holds no tap token). This job pushes those exact bytes
+  # after the approval and the publication, for the latest published release whose draft the train installed on
+  # every supported system, once the cask names this version and its four archives with the digests of the published
+  # checksums.txt; then it reads the tap back and compares the bytes. Production pushes when its tap token is set
+  # (auto); preprod must (true); false never runs this job.
+  publish-homebrew:
+    needs: [preflight, publish-ota-manifest]
+    if: github.event_name == 'workflow_dispatch' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_homebrew != 'false'
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 15
+    # The production tap token is read here, in the protected release-publish environment, from its secrets or the
+    # repository's (preflight admits either in production, §C.4.7). Only a different repository with the preprod
+    # profile selects preprod, as publish-ota-manifest does.
+    environment:
+      name: ${{ (github.repository != 'olivaresai/olivares' && vars.OLIVARES_RELEASE_PROFILE == 'preprod') && 'preprod' || 'release-publish' }}
+    permissions:
+      contents: read # the published release's checksums and build context
+      actions: read # the train's qualification, and the cask of the phase-1 run this release was published from
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
+          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          persist-credentials: false
+      # A «LATEST» SURFACE NEVER MOVES DOWN, AND NEVER BEFORE THE INSTALL MATRIX: checked here, by this job, because a
+      # re-run of this job alone runs none of the jobs it needs.
+      - name: only the latest published release, installed on every supported system, moves a «latest» surface
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+          python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+      - name: the phase-1 run this release was published from (its build context, listed in its checksums)
+        id: built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
+          RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/published"
+          mkdir -p "$dir"
+          gh release download "$RELEASE_TAG" --repo "$RELEASE_REPO" --dir "$dir" \
+            --pattern checksums.txt --pattern release-build-context.json
+          sum="$(sha256sum "$dir/release-build-context.json" | cut -d' ' -f1)"
+          grep -qxF "${sum}  release-build-context.json" "$dir/checksums.txt" || {
+            echo "::error::release-build-context.json of ${RELEASE_TAG} is not the one its checksums.txt lists" >&2
+            exit 1
+          }
+          run_id="$(jq -er --arg repo "$GITHUB_REPOSITORY" \
+            'select(.repository == $repo and .event == "push") | .run_id | select(test("^[1-9][0-9]*$"))' \
+            "$dir/release-build-context.json")" || {
+            echo "::error::release-build-context.json of ${RELEASE_TAG} names no tag-push run of ${GITHUB_REPOSITORY}" >&2
+            exit 1
+          }
+          echo "run_id=${run_id}" >> "$GITHUB_OUTPUT"
+      - name: the cask that run generated
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: homebrew-cask
+          path: ${{ runner.temp }}/cask
+          run-id: ${{ steps.built.outputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: the cask names this version and its four archives with the published checksums
+        env:
+          RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+        run: python3 -I scripts/check-homebrew-cask.py --version "$RELEASE_VERSION" --checksums "${RUNNER_TEMP}/published/checksums.txt" "${RUNNER_TEMP}/cask/olivares.rb"
+      - name: push the cask to the tap, then compare the tap's bytes with it
+        env:
+          RELEASE_MODE: ${{ needs.preflight.outputs.release_mode }}
+          PUBLISH_HOMEBREW: ${{ needs.preflight.outputs.publish_homebrew }}
+          RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+          HOMEBREW_TAP_REPO: ${{ format('{0}/{1}', needs.preflight.outputs.homebrew_tap_owner, needs.preflight.outputs.homebrew_tap_name) }}
+          # Each profile reads only its own tap token (preflight refuses the other one in that repository).
+          PRODUCTION_TAP_TOKEN: ${{ needs.preflight.outputs.release_mode == 'production' && secrets.HOMEBREW_TAP_GITHUB_TOKEN || '' }}
+          PREPROD_TAP_TOKEN: ${{ needs.preflight.outputs.release_mode == 'preprod' && secrets.HOMEBREW_PREPROD_TAP_GITHUB_TOKEN || '' }}
+        run: |
+          set -euo pipefail
+          case "${RELEASE_MODE}" in
+            production) token="${PRODUCTION_TAP_TOKEN}" ;;
+            preprod) token="${PREPROD_TAP_TOKEN}" ;;
+            *) echo "::error::unknown release mode '${RELEASE_MODE}'" >&2; exit 1 ;;
+          esac
+          if [ -z "${token}" ]; then
+            if [ "${PUBLISH_HOMEBREW}" = auto ]; then
+              echo "::notice title=Homebrew tap not updated::no tap token in this repository: PUBLISH_HOMEBREW=auto pushes the cask only with one"
+              exit 0
+            fi
+            echo "::error title=no tap token::PUBLISH_HOMEBREW=${PUBLISH_HOMEBREW} needs the ${RELEASE_MODE} tap token" >&2
+            exit 1
+          fi
+          export GH_TOKEN="${token}"
+          local_cask="${RUNNER_TEMP}/cask/olivares.rb"
+          remote_cask="${RUNNER_TEMP}/olivares.remote.rb"
+          path="repos/${HOMEBREW_TAP_REPO}/contents/Casks/olivares.rb"
+          # An update names the blob it replaces; a first cask names none (a wrong guess fails the PUT, never passes).
+          blob="$(gh api "$path" --jq .sha 2>/dev/null || true)"
+          jq -n --arg message "Brew cask update for olivares version ${RELEASE_VERSION}" \
+            --arg content "$(base64 -w0 "${local_cask}")" --arg sha "${blob}" \
+            '{message: $message, content: $content} + (if $sha == "" then {} else {sha: $sha} end)' \
+            >"${RUNNER_TEMP}/cask-update.json"
+          gh api -X PUT "$path" --input "${RUNNER_TEMP}/cask-update.json" >/dev/null
+          gh api "$path" --jq .content | base64 -d >"${remote_cask}"
+          cmp "${local_cask}" "${remote_cask}" || {
+            echo "::error::the cask in ${HOMEBREW_TAP_REPO} is not the cask phase 1 produced." >&2
+            exit 1
+          }
+          echo "Homebrew cask ${RELEASE_VERSION} in ${HOMEBREW_TAP_REPO}: sha256 $(sha256sum "${remote_cask}" | cut -d' ' -f1)" >> "$GITHUB_STEP_SUMMARY"
 
   # AUTHORIZATION CONTRACT OF THIS DISPATCH
   # Phase 2 verifies and publishes an existing draft using protected approval
@@ -1421,6 +1771,13 @@ jobs:
       # Read the producing phase-1 run and attempt to require completed, successful
       # status.
       actions: read
+    # How phase 1 signed, by the same choice as the environment above (this job does not depend on the preflight):
+    # preprod signs with the test key, so every check here verifies with its public half and no transparency log, in
+    # a private repository only; olivaresai/olivares is keyless whatever any variable says.
+    env:
+      COSIGN_MODE: ${{ (github.repository != 'olivaresai/olivares' && vars.OLIVARES_RELEASE_PROFILE == 'preprod') && 'key' || 'keyless' }}
+      COSIGN_PREPROD_PUBLIC_KEY: ${{ (github.repository != 'olivaresai/olivares' && vars.OLIVARES_RELEASE_PROFILE == 'preprod') && vars.COSIGN_PREPROD_PUBLIC_KEY || '' }}
+      REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1768,14 +2125,26 @@ jobs:
           esac
           [ "${#RELEASE_COMMIT}" -eq 40 ] || { echo "ERROR: release_commit is not a full OID" >&2; exit 1; }
 
+          # Key mode (preprod) signs with the test key: no certificate exists, and the signature is checked with the
+          # test public key, in a private repository only. Keyless (production) needs the certificate.
+          evidence=(release-commit.txt checksums.txt checksums.txt.sig)
+          case "${COSIGN_MODE:-keyless}" in
+          keyless) evidence+=(checksums.txt.pem) ;;
+          key)
+            [ "${REPOSITORY_PRIVATE:-}" = true ] || { echo "ERROR: key mode runs only in a private repository (private='${REPOSITORY_PRIVATE:-}')" >&2; exit 1; }
+            [ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] || { echo "ERROR: key mode needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+            printf '%s\n' "${COSIGN_PREPROD_PUBLIC_KEY:-}" > "${RUNNER_TEMP}/cosign-preprod.pub"
+            ;;
+          *) echo "ERROR: cosign mode '${COSIGN_MODE:-keyless}' is not keyless or key" >&2; exit 1 ;;
+          esac
           mkdir -p ota-dist
-          "${GH_BIN}" release download "${RELEASE_TAG}" --dir ota-dist --clobber \
-            --pattern release-commit.txt --pattern checksums.txt \
-            --pattern checksums.txt.sig --pattern checksums.txt.pem || {
+          patterns=()
+          for f in "${evidence[@]}"; do patterns+=(--pattern "${f}"); done
+          "${GH_BIN}" release download "${RELEASE_TAG}" --dir ota-dist --clobber "${patterns[@]}" || {
             echo "ERROR: could not download phase 1's evidence and its signature." >&2
             exit 1
           }
-          for f in release-commit.txt checksums.txt checksums.txt.sig checksums.txt.pem; do
+          for f in "${evidence[@]}"; do
             [ -f "ota-dist/${f}" ] || {
               echo "ERROR: the draft is missing ${f}; phase 1 published no verifiable evidence." >&2
               exit 1
@@ -1784,17 +2153,28 @@ jobs:
 
           # THE SIGNATURE FIRST. Everything below reads checksums.txt, so it is authenticated
           # before it is read — not after.
-          "${COSIGN_BIN}" verify-blob \
-            --certificate ota-dist/checksums.txt.pem \
-            --signature ota-dist/checksums.txt.sig \
-            --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
-            --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
-            --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
-            ota-dist/checksums.txt || {
-            echo "ERROR: checksums.txt is not signed by the release identity." >&2
-            echo "No tracked script has been executed. Stopping here." >&2
-            exit 1
-          }
+          if [ "${COSIGN_MODE:-keyless}" = key ]; then
+            "${COSIGN_BIN}" verify-blob \
+              --key "${RUNNER_TEMP}/cosign-preprod.pub" --insecure-ignore-tlog=true \
+              --signature ota-dist/checksums.txt.sig \
+              ota-dist/checksums.txt || {
+              echo "ERROR: checksums.txt is not signed by the preprod test key." >&2
+              echo "No tracked script has been executed. Stopping here." >&2
+              exit 1
+            }
+          else
+            "${COSIGN_BIN}" verify-blob \
+              --certificate ota-dist/checksums.txt.pem \
+              --signature ota-dist/checksums.txt.sig \
+              --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
+              --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
+              --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
+              ota-dist/checksums.txt || {
+              echo "ERROR: checksums.txt is not signed by the release identity." >&2
+              echo "No tracked script has been executed. Stopping here." >&2
+              exit 1
+            }
+          fi
 
           ev_sum="$("${TRUSTED_BIN}/sha256sum" ota-dist/release-commit.txt)" || ev_sum=""
           ev_sum="${ev_sum%% *}"
@@ -1909,15 +2289,16 @@ jobs:
           # ceremony denied itself on files it had just authenticated. Re-downloading them
           # would also be the wrong instinct — the bytes verified above are the bytes the rest
           # of this job must use, not a second copy fetched later.
-          gh release download "${RELEASE_TAG}" --dir ota-dist \
-            --pattern stable-manifest.json \
-            --pattern stable-manifest.json.pipeline.sig \
-            --pattern stable-manifest.json.pipeline.pem \
-            --pattern "olivares_${version}_*.tar.gz"
-          # El par del manifiesto es OBLIGATORIO, no opcional: sin el, los bytes que se van a
-          # firmar con la clave OTA no estan atados a nada mas que a los digests, y los siete
-          # campos de politica quedarian a merced de quien pueda reescribir un asset de borrador.
-          for f in stable-manifest.json.pipeline.sig stable-manifest.json.pipeline.pem; do
+          # In key mode (preprod) phase 1 wrote no certificate: the pipeline signature is checked with the test key.
+          binding=(stable-manifest.json.pipeline.sig)
+          [ "${COSIGN_MODE:-keyless}" = key ] || binding+=(stable-manifest.json.pipeline.pem)
+          patterns=(--pattern stable-manifest.json --pattern "olivares_${version}_*.tar.gz")
+          for f in "${binding[@]}"; do patterns+=(--pattern "${f}"); done
+          gh release download "${RELEASE_TAG}" --dir ota-dist "${patterns[@]}"
+          # THE MANIFEST'S BINDING IS REQUIRED, not optional: without it, the bytes about to be
+          # signed with the OTA key are tied to nothing but the digests, and the seven policy
+          # fields would be at the mercy of whoever can rewrite a draft asset.
+          for f in "${binding[@]}"; do
             [ -s "ota-dist/${f}" ] || {
               echo "::error::the draft is missing ${f}; phase 1 published no binding for the manifest bytes" >&2
               exit 1; }
@@ -1974,13 +2355,25 @@ jobs:
           case "${CERT_IDENTITY_REGEXP##*workflows/}" in
             *'.*'*|*'.+'*) echo "ERROR: OLIVARES_CERT_IDENTITY must not wildcard the workflow path (no '.*'/'.+' after workflows/); got '${CERT_IDENTITY_REGEXP}'" >&2; exit 1;;
           esac
-          bash scripts/cosign-verified.sh verify-blob \
-            --certificate ota-dist/checksums.txt.pem \
-            --signature ota-dist/checksums.txt.sig \
-            --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
-            --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
-            --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
-            ota-dist/checksums.txt
+          # Key mode (preprod): the test public key and no transparency log; keyless: the workflow identity.
+          pub="${RUNNER_TEMP}/cosign-preprod.pub"
+          verify_pipeline_blob() { # verify_pipeline_blob <cert> <sig> <subject>
+            if [ "${COSIGN_MODE:-keyless}" = key ]; then
+              [ -n "${COSIGN_PREPROD_PUBLIC_KEY:-}" ] || { echo "ERROR: key mode needs the repository variable COSIGN_PREPROD_PUBLIC_KEY" >&2; exit 1; }
+              printf '%s\n' "${COSIGN_PREPROD_PUBLIC_KEY:-}" > "${pub}"
+              bash scripts/cosign-verified.sh verify-blob --key "${pub}" --insecure-ignore-tlog=true \
+                --signature "$2" "$3"
+            else
+              bash scripts/cosign-verified.sh verify-blob \
+                --certificate "$1" \
+                --signature "$2" \
+                --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
+                --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
+                --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
+                "$3"
+            fi
+          }
+          verify_pipeline_blob ota-dist/checksums.txt.pem ota-dist/checksums.txt.sig ota-dist/checksums.txt
           echo "checksums.txt is the one this repository's release workflow signed."
 
           # --- AND THE MANIFEST'S BYTES, bound to the same pipeline -------------------
@@ -2001,12 +2394,7 @@ jobs:
           # The substitute is not restoring the reading: it is BINDING THE BYTES. Once the signature
           # that phase 1 put on THESE bytes is verified, the policy becomes the deterministic output
           # of the pipeline instead of the choice of whoever can rewrite a draft asset.
-          bash scripts/cosign-verified.sh verify-blob \
-            --certificate ota-dist/stable-manifest.json.pipeline.pem \
-            --signature ota-dist/stable-manifest.json.pipeline.sig \
-            --certificate-identity-regexp "${CERT_IDENTITY_REGEXP}" \
-            --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
-            --certificate-github-workflow-repository "${GITHUB_REPOSITORY}" \
+          verify_pipeline_blob ota-dist/stable-manifest.json.pipeline.pem ota-dist/stable-manifest.json.pipeline.sig \
             ota-dist/stable-manifest.json
           echo "stable-manifest.json are the bytes this repository's phase 1 produced."
 

@@ -43,7 +43,7 @@ cover something, the page says so rather than implying it does.
   in several SIEM formats.
 - **Releases are signed and verifiable.** Signatures, SLSA provenance, SBOM and OpenVEX can all be
   [verified](/how-to/verify-a-release/). Keyless verification checks Sigstore trusted-root
-  material online, while air-gapped bundles support offline verification for offline updates. The current release is **<!-- release -->1.0.0<!-- /release -->**.
+  material online, while air-gapped bundles support offline verification for offline updates. The current release is **<!-- release -->1.0.1<!-- /release -->**.
 
 ## Open core: what is open vs commercial
 

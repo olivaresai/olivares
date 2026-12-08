@@ -10,10 +10,10 @@ draft: false
 macOS 缺乏 Linux 内核会话隔离机制（`cgroup`、内存和进程隔离）。原生运行在 macOS 上的服务器会以 **`HTTP 502`** 拒绝启动交互式智能体会话，不过 CLI、Web 客户端和 `--seed-demo` 界面仍可使用。如需在 Mac 上托管真实智能体会话，请使用 [Docker Desktop](/how-to/docker-deployment/) 或连接至 [Linux 服务器](/how-to/install-from-packages/)。
 :::
 
-发布版本 <!-- release -->`1.0.0`<!-- /release --> 的 Homebrew cask 是 `INSTALL.md` 为 CLI 与客户端界面推荐的 macOS 路径。它会安装已签名的 `olivares` 二进制文件并清除 Gatekeeper 隔离。对于 Linux 服务器，请使用 [从软件包安装](/how-to/install-from-packages/) 或 [用 Docker 部署](/how-to/docker-deployment/)。
+发布版本 <!-- release -->`1.0.1`<!-- /release --> 的 Homebrew cask 是 `INSTALL.md` 为 CLI 与客户端界面推荐的 macOS 路径。它会安装已签名的 `olivares` 二进制文件并清除 Gatekeeper 隔离。对于 Linux 服务器，请使用 [从软件包安装](/how-to/install-from-packages/) 或 [用 Docker 部署](/how-to/docker-deployment/)。
 
 :::note[cask 如何与发行版保持同步]
-发布作业会根据 `.goreleaser.yaml` 的 `homebrew_casks:` 将 tap 中的 `Casks/olivares.rb` 更新至发行版 <!-- release -->`1.0.0`<!-- /release -->，其中四个平台归档的 SHA-256 与已签名的 `checksums.txt` 一致。请通过 [验证一次发布](/how-to/verify-a-release/) 核验产物，并在 <!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release --> 查看清单。
+发布作业会根据 `.goreleaser.yaml` 的 `homebrew_casks:` 将 tap 中的 `Casks/olivares.rb` 更新至发行版 <!-- release -->`1.0.1`<!-- /release -->，其中四个平台归档的 SHA-256 与已签名的 `checksums.txt` 一致。请通过 [验证一次发布](/how-to/verify-a-release/) 核验产物，并在 <!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release --> 查看清单。
 :::
 
 ## 1. 安装 cask

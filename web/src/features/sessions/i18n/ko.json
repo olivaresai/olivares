@@ -1195,6 +1195,8 @@
     "exportMarkdown": "Markdown으로 내보내기"
   },
   "approval": {
+    "details": "세부 정보",
+    "declinePlaceholder": "여기에 입력하면 거절하고 대신 할 일을 에이전트에게 알려 줍니다",
     "declineSend": "거절하고 보내기",
     "feedbackUnsupported": "이 도구는 피드백을 받을 수 없습니다. 답변은 거절과 함께 저장됩니다.",
     "title": "승인이 필요합니다",

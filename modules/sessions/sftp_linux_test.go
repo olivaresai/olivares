@@ -552,9 +552,11 @@ func TestSFTPOpensInThePersonalFolder(t *testing.T) {
 		t.Errorf("scp note = %q, %v", b, err)
 	}
 
-	// Bob's folder is the next directory over: the kernel, not a path check, refuses it.
-	if out, ok := r.sftp(key, "get ../"+filepath.Base(bobRoot)+"/private.txt "+filepath.Join(local, "stolen.txt")+"\n"); ok || !strings.Contains(out, "Permission denied") {
-		t.Errorf("sftp in ann's folder reading bob's (ok=%v), want Permission denied:\n%s", ok, out)
+	// Bob's folder is the next directory over: mount isolation removes it from ann's
+	// namespace ("not found"), and Landlock denies it ("Permission denied") where mount
+	// namespaces are unavailable.
+	if out, ok := r.sftp(key, "get ../"+filepath.Base(bobRoot)+"/private.txt "+filepath.Join(local, "stolen.txt")+"\n"); ok || (!strings.Contains(out, "not found") && !strings.Contains(out, "Permission denied")) {
+		t.Errorf("sftp in ann's folder reading bob's (ok=%v), want not found or Permission denied:\n%s", ok, out)
 	}
 	if _, err := os.Stat(filepath.Join(local, "stolen.txt")); err == nil {
 		t.Error("bob's file reached ann's client")

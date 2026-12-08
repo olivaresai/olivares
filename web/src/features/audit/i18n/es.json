@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "Instantánea de una carpeta tomada",
     "sessions_workspace_source-item": "Elemento de origen guardado en una carpeta",
     "sessions_workspace_stat": "Datos de un archivo de una carpeta consultados",
+    "sessions_workspace_upgrade-approval-reset": "Aprobación de carpeta restablecida al actualizar",
     "sessions_workspace_use-refused": "Uso de una carpeta rechazado",
     "sessions_workspace_write": "Archivo de una carpeta escrito",
     "gitpublish_push_admitted": "Push: solicitud aceptada",

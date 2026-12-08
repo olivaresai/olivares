@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -304,5 +305,79 @@ func TestLoginOnTheServerFindsThePackagedEngineAndItsDeclaredAddress(t *testing.
 	}
 	if out, errOut, err := execRoot(t, "auth", "totp-policy", "get"); err != nil {
 		t.Fatalf("the saved sign-in did not reach the engine: %v\n%s%s", err, out, errOut)
+	}
+}
+
+// When OLIVARES_PUBLIC_URL is declared after first boot on a host still using its
+// name-constrained local CA, the served certificate covers the loopback listener
+// (127.0.0.1) and host names, not the newly declared public hostname. Local operator
+// CLI commands (including dr backup) dial 127.0.0.1 pinned to the data directory's
+// certificate and must verify against the covered listener instead of failing TLS.
+func TestLocalOperatorReachesItsEngineWhenLocalCADoesNotCoverDeclaredAddress(t *testing.T) {
+	h := newHarness(t)
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(42),
+		Subject:               pkix.Name{CommonName: "olivares"},
+		DNSNames:              []string{"localhost", "host.local"},
+		IPAddresses:           []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(24 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature | x509.KeyUsageCertSign,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+		BasicConstraintsValid: true,
+		IsCA:                  true,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(h.h)
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}}
+	srv.StartTLS()
+	t.Cleanup(srv.Close)
+	listen := strings.TrimPrefix(srv.URL, "https://")
+	port := listen[strings.LastIndex(listen, ":")+1:]
+
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	crt := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	if err := os.WriteFile(filepath.Join(dir, tlsCertFile), crt, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	const publicHost = "ai.larkspur.example"
+	if err := writeConsoleState(dir, consoleState{
+		Version:  consoleStateVersion,
+		Listen:   listen,
+		Browse:   "https://" + publicHost + ":" + port,
+		Declared: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OLIVARES_DATA_DIR", dir)
+	for _, name := range []string{"OLIVARES_SERVER_URL", "OLIVARES_TOKEN", "OLIVARES_TENANT"} {
+		t.Setenv(name, "")
+	}
+	if err := ensureLocalOperatorToken(context.Background(), h.authr, h.st, dir); err != nil {
+		t.Fatal(err)
+	}
+
+	eng := servedEngineAt(dir, nil)
+	if eng.declared != publicHost {
+		t.Fatalf("engine.declared = %q, want %q", eng.declared, publicHost)
+	}
+	if eng.serverName != "" {
+		t.Fatalf("engine.serverName = %q, want empty so loopback listener verifies against covered 127.0.0.1 SAN", eng.serverName)
+	}
+	if out, errOut, err := execRoot(t, "auth", "totp-policy", "get"); err != nil {
+		t.Fatalf("local operator failed when declared public URL is not in local-CA leaf SANs: %v\n%s%s", err, out, errOut)
+	}
+	if out, errOut, err := execRoot(t, "auth", "totp-policy", "get", "--server", "https://"+publicHost+":"+port); err != nil {
+		t.Fatalf("--server naming declared public URL failed on local engine: %v\n%s%s", err, out, errOut)
 	}
 }

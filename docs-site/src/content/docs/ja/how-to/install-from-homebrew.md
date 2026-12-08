@@ -10,10 +10,10 @@ draft: false
 macOS には Linux カーネルのセッション隔離（`cgroup`、メモリおよびプロセス分離）がありません。macOS 上でネイティブに稼働するサーバーは対話型エージェントセッションの開始を **`HTTP 502`** で拒否します（CLI、Web クライアント、`--seed-demo` は利用可能です）。Mac 上で実際のエージェントセッションを実行するには [Docker Desktop](/how-to/docker-deployment/) を使うか、[Linux サーバー](/how-to/install-from-packages/) に接続してください。
 :::
 
-リリース <!-- release -->`1.0.0`<!-- /release --> の Homebrew cask は、`INSTALL.md` が CLI とクライアント UI 向けに推奨する macOS 経路です。署名済み `olivares` バイナリをインストールし、Gatekeeper 隔離を解除します。Linux サーバーには [パッケージからインストール](/how-to/install-from-packages/) または [Docker でデプロイ](/how-to/docker-deployment/) を使用してください。
+リリース <!-- release -->`1.0.1`<!-- /release --> の Homebrew cask は、`INSTALL.md` が CLI とクライアント UI 向けに推奨する macOS 経路です。署名済み `olivares` バイナリをインストールし、Gatekeeper 隔離を解除します。Linux サーバーには [パッケージからインストール](/how-to/install-from-packages/) または [Docker でデプロイ](/how-to/docker-deployment/) を使用してください。
 
 :::note[cask とリリースの対応]
-リリースジョブは `.goreleaser.yaml` の `homebrew_casks:` からタップの `Casks/olivares.rb` をリリース <!-- release -->`1.0.0`<!-- /release --> に更新し、署名済み `checksums.txt` と一致する SHA-256 を持つ 4 つのプラットフォームアーカイブを記載します。[リリースを検証する](/how-to/verify-a-release/) で各成果物を検証し、<!-- release -->`docs/releases/1.0.0-install-surfaces.json`<!-- /release --> で公開サーフェスを確認してください。
+リリースジョブは `.goreleaser.yaml` の `homebrew_casks:` からタップの `Casks/olivares.rb` をリリース <!-- release -->`1.0.1`<!-- /release --> に更新し、署名済み `checksums.txt` と一致する SHA-256 を持つ 4 つのプラットフォームアーカイブを記載します。[リリースを検証する](/how-to/verify-a-release/) で各成果物を検証し、<!-- release -->`docs/releases/1.0.1-install-surfaces.json`<!-- /release --> で公開サーフェスを確認してください。
 :::
 
 ## 1. cask をインストールする

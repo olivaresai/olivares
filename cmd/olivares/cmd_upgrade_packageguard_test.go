@@ -19,15 +19,15 @@ import (
 
 // asInstalledPackage makes this process look like a deb/rpm install running from
 // pkgPath: `upgrade` resolves its default target to it (runningBinary) and the
-// package predicate names it (installedPackageBinary). A package host is not a
+// package manager answers that a package owns it (packageOwnerOf). A package host is not a
 // container, so the answer is pinned rather than detected.
 func asInstalledPackage(t *testing.T, pkgPath string) {
 	t.Helper()
-	oldBin, oldPkg, oldIn := runningBinary, installedPackageBinary, inContainer
+	oldBin, oldIn := runningBinary, inContainer
 	runningBinary = func() (string, error) { return pkgPath, nil }
-	installedPackageBinary = pkgPath
+	ownedPaths(t, pkgPath)
 	inContainer = func() bool { return false }
-	t.Cleanup(func() { runningBinary, installedPackageBinary, inContainer = oldBin, oldPkg, oldIn })
+	t.Cleanup(func() { runningBinary, inContainer = oldBin, oldIn })
 }
 
 // TestUpgradeRefusesToReplaceThePackageOwnedBinary is the regression reproducer:
@@ -113,8 +113,8 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 
 	// The refusal is keyed on "no --target was given" (targetIsSelf), not on the path
 	// alone: an operator who NAMES the package path has taken over the choice, and
-	// that published path must keep its exit-0 swap. A guard re-keyed on
-	// target == installedPackageBinary alone would turn this subtest red.
+	// that published path must keep its exit-0 swap. A guard re-keyed on the
+	// package's answer alone would turn this subtest red.
 	t.Run("an explicit --target naming the package path still replaces it", func(t *testing.T) {
 		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
 		_, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
@@ -30,6 +31,50 @@ func folderOwnerNames(st store.Store) sessions.OwnerNames {
 					return err
 				}
 				out[id] = sessions.PersonName{DisplayName: user.DisplayName, Email: user.Email}
+			}
+			return nil
+		})
+		return out, err
+	}
+}
+
+// folderActorRoles reads the role label of each user id in tenant ("superadmin",
+// "owner", "admin", "editor", "viewer") for owned-folder upgrade notices.
+func folderActorRoles(st store.Store) sessions.ActorRoles {
+	return func(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]string, error) {
+		out := make(map[model.ID]string, len(users))
+		err := st.AuthView(ctx, func(as store.AuthScope) error {
+			for _, id := range users {
+				user, err := as.Users().Get(ctx, id)
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				if user.IsSuperadmin {
+					out[id] = "superadmin"
+					continue
+				}
+				memberships, _, err := as.Memberships().List(ctx, model.Query{
+					Filters: []model.Filter{
+						{Column: "user_id", Op: model.OpEq, Value: id.String()},
+						{Column: "target_tenant_id", Op: model.OpEq, Value: tenant.String()},
+					},
+					Limit: 100,
+				})
+				if err != nil {
+					return err
+				}
+				best := ""
+				for _, mem := range memberships {
+					if mem.Role != "" && (best == "" || auth.RoleRank(mem.Role) > auth.RoleRank(best)) {
+						best = mem.Role
+					}
+				}
+				if best != "" {
+					out[id] = best
+				}
 			}
 			return nil
 		})

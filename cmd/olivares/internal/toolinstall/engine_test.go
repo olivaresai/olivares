@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -519,30 +520,23 @@ func TestSymlinkedDestinationRefusedAndExistingReleaseRetained(t *testing.T) {
 	}
 }
 
-func TestDamagedExistingReleaseIsReportedNotRepaired(t *testing.T) {
+// A damaged release is reported by list and plan, and installing again repairs it: the
+// damaged directory is moved aside, a verified copy is placed, and the damaged copy is
+// removed. Nothing of the damaged bytes is credited on the way.
+func TestDamagedExistingReleaseIsReportedThenRepaired(t *testing.T) {
 	f := newFixture(t)
 	f.publish(fxVersion)
 	rec, _, err := f.install(fxVersion)
 	if err != nil {
 		t.Fatal(err)
 	}
+	verified, err := os.ReadFile(rec.Destination.Executable)
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Corrupt the installed bytes: the receipt now lies about them.
 	if err := os.WriteFile(rec.Destination.Executable, []byte("#!/bin/sh\necho tampered\n"), 0o755); err != nil {
 		t.Fatal(err)
-	}
-	before := snapshotTree(t, f.root)
-	_, plan, err := f.install(fxVersion)
-	requireKind(t, err, KindDamaged)
-	if plan == nil || plan.Action != ActionConflict {
-		t.Fatalf("plan %+v", plan)
-	}
-	after := snapshotTree(t, f.root)
-	delete(before, filepath.Join(f.root, LockFile))
-	delete(after, filepath.Join(f.root, LockFile))
-	for k, v := range before {
-		if after[k] != v {
-			t.Fatalf("damaged release was modified at %s", k)
-		}
 	}
 	inv, err := f.engine.List(context.Background(), f.root)
 	if err != nil {
@@ -563,6 +557,22 @@ func TestDamagedExistingReleaseIsReportedNotRepaired(t *testing.T) {
 	if p.Existing.ExecutableSHA256 == p.Artifact.SHA256 {
 		t.Fatal("observed digest should differ from the verified one")
 	}
+	var progress strings.Builder
+	repaired, plan, err := f.engine.Install(context.Background(), f.req(fxVersion), nil, &progress)
+	if err != nil {
+		t.Fatalf("installing again over a damaged release: %v", err)
+	}
+	if plan == nil || plan.Action != ActionInstall || !strings.Contains(progress.String(), "replacing it with a verified copy") {
+		t.Fatalf("plan %+v progress %q", plan, progress.String())
+	}
+	if got, err := os.ReadFile(repaired.Destination.Executable); err != nil || !bytes.Equal(got, verified) {
+		t.Fatalf("repaired executable is not the verified bytes: %v", err)
+	}
+	requireNoDamagedCopy(t, filepath.Join(f.root, "claude"))
+	inv, err = f.engine.List(context.Background(), f.root)
+	if err != nil || len(inv.Installed) != 1 || inv.Installed[0].State != StateInstalled {
+		t.Fatalf("inventory after the repair: %+v %v", inv, err)
+	}
 	// A moved release directory is not credited either.
 	moved := filepath.Join(f.root, "claude", "9.9.9-"+fxPlatform)
 	if err := os.Rename(rec.Destination.ReleaseDir, moved); err != nil {
@@ -574,6 +584,70 @@ func TestDamagedExistingReleaseIsReportedNotRepaired(t *testing.T) {
 	}
 	if len(inv.Installed) != 1 || inv.Installed[0].State != StateDamaged || !strings.Contains(inv.Installed[0].Reason, "moved or copied") {
 		t.Fatalf("moved release credited: %+v", inv.Installed)
+	}
+}
+
+// A repair that fails puts the damaged release back exactly as it was found.
+func TestFailedRepairLeavesTheDamagedReleaseAsFound(t *testing.T) {
+	f := newFixture(t)
+	f.publish(fxVersion)
+	rec, _, err := f.install(fxVersion)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(rec.Destination.Executable, []byte("#!/bin/sh\necho tampered\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshotTree(t, rec.Destination.ReleaseDir)
+	crash := errors.New("interrupted before the rename")
+	f.engine.beforePlace = func() error { return crash }
+	_, _, err = f.install(fxVersion)
+	f.engine.beforePlace = nil
+	if !errors.Is(err, crash) {
+		t.Fatalf("install: %v, want the interruption", err)
+	}
+	after := snapshotTree(t, rec.Destination.ReleaseDir)
+	if len(before) != len(after) {
+		t.Fatalf("damaged release changed: %v vs %v", before, after)
+	}
+	for k, v := range before {
+		if after[k] != v {
+			t.Fatalf("damaged release was modified at %s", k)
+		}
+	}
+	requireNoDamagedCopy(t, filepath.Join(f.root, "claude"))
+}
+
+// requireRepairedV2 installs again over a damaged release and requires the repair: the
+// damage is reported, a verified copy is placed, and the damaged copy is not left behind.
+func requireRepairedV2(t *testing.T, eng *Engine, req RequestV2, approved *PlanV2) *ReceiptV2 {
+	t.Helper()
+	var progress strings.Builder
+	rec, _, err := eng.InstallV2(context.Background(), req, approved, &progress)
+	if err != nil {
+		t.Fatalf("installing again over a damaged release: %v", err)
+	}
+	if !strings.Contains(progress.String(), "replacing it with a verified copy") {
+		t.Fatalf("the install did not report the repair: %q", progress.String())
+	}
+	requireNoDamagedCopy(t, filepath.Dir(rec.Destination.ReleaseDir))
+	if _, _, err := eng.InstallV2(context.Background(), req, approved, io.Discard); err != nil {
+		t.Fatalf("the repaired release does not revalidate: %v", err)
+	}
+	return rec
+}
+
+// requireNoDamagedCopy fails when a damaged copy an install moved aside is still there.
+func requireNoDamagedCopy(t *testing.T, driverDir string) {
+	t.Helper()
+	entries, err := os.ReadDir(driverDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), damagedPrefix) {
+			t.Fatalf("damaged copy left behind: %s", filepath.Join(driverDir, e.Name()))
+		}
 	}
 }
 

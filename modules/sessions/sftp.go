@@ -25,7 +25,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"github.com/olivaresai/olivares/core/api"
-	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -482,11 +481,8 @@ func (s *sftpService) closeFolder(tenant model.TenantID, ref, reason string) {
 func (m *Module) sftpRights(cred *sftpCredential) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	mc, err := m.currentFolderAccess(ctx, cred.mc, cred.folderRef)
-	if err != nil {
-		return err
-	}
-	return m.authorizeWorkspaceRight(ctx, mc, permWsContent, auth.TrusteeRead, mc.Resource)
+	_, err := m.currentFolderAccess(ctx, cred.mc, cred.folderRef)
+	return err
 }
 
 // sftpSession is one open sftp-server for one person in one folder.

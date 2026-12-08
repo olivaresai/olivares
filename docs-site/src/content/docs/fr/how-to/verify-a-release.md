@@ -11,7 +11,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-Vérifiez chaque archive, paquet et image de conteneur Olivares AI <!-- release -->`1.0.0`<!-- /release --> à l’aide de son manifeste signé `checksums.txt`, du SBOM, d’OpenVEX et de la provenance SLSA avant utilisation.
+Vérifiez chaque archive, paquet et image de conteneur Olivares AI <!-- release -->`1.0.1`<!-- /release --> à l’aide de son manifeste signé `checksums.txt`, du SBOM, d’OpenVEX et de la provenance SLSA avant utilisation.
 
 Olivares AI s'exécute sur vos hôtes, donc la première chose à faire avec une release est
 de **prouver que c'est bien celle que le projet a publiée**. Les releases d'Olivares AI livrent
@@ -53,7 +53,7 @@ release atteste les deux documents sur l'image conteneur à la place (voir plus 
 /path/to/olivares/scripts/verify-release.sh
 
 # Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.0
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -142,7 +142,7 @@ Déployez toujours l'image **par empreinte** (`@sha256:…`), jamais par un tag 
 ## Vérifier une image Server
 
 Téléchargez l'ISO ainsi que `SHA256SUMS-server`, `SHA256SUMS-server.sig` et
-`SHA256SUMS-server.pem` de la **même release** depuis <!-- release -->[downloads.olivares.ai/server/1.0.0](https://downloads.olivares.ai/server/1.0.0/)<!-- /release -->
+`SHA256SUMS-server.pem` de la **même release** depuis <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release -->
 et placez-les dans un même répertoire. Un fichier d'une release GitHub ne peut pas dépasser 2 Gio,
 c'est pourquoi les images sont servies depuis cette adresse. La page de la release sur
 [les releases Olivares AI Server](https://github.com/olivaresai/olivares-server/releases) contient les mêmes fichiers de sommes de

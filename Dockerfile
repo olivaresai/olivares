@@ -92,7 +92,7 @@ ENV LANG=C.utf8
 RUN dnf -y upgrade --refresh \
     && dnf -y install --setopt=install_weak_deps=False \
        ca-certificates git python3 vim-enhanced less procps-ng curl jq iproute tar gzip findutils \
-       which hostname openssh-clients openssh-server nmap-ncat catatonit nodejs24 nodejs24-npm shadow-utils passt slirp4netns \
+       which hostname openssh-clients openssh-server nmap-ncat catatonit nodejs24 nodejs24-npm shadow-utils passt slirp4netns bubblewrap \
     && dnf -y install --setopt=install_weak_deps=False epel-release \
     && case "$(uname -m)" in \
          x86_64) key=/etc/pki/rpm-gpg/RPM-GPG-KEY-AlmaLinux-10-EPEL-AltArch \

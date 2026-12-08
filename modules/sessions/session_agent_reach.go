@@ -241,7 +241,7 @@ func (m *Module) AgentSessions(ctx context.Context, tenant model.TenantID, sessi
 					continue
 				}
 				transcripts++
-				found, err := m.runMessages(ctx, tenant, rec.String(colRunRef), messageQuery{all: true, needle: needle, limit: 1})
+				found, err := m.agentRunMessages(ctx, tenant, rec, messageQuery{all: true, needle: needle, limit: 1})
 				if err != nil || found.Total == 0 {
 					continue
 				}
@@ -266,33 +266,72 @@ func (m *Module) agentOutputReadable(ctx context.Context, tenant model.TenantID,
 	return m.WorkAuthorizer.Authorize(ctx, auth.Request{Principal: launcher, Tenant: tenant, Permission: permRunOutput, Resource: resource}).Allow
 }
 
-// resolveAgentTarget finds the run ref names: a run_ref, or the newest run of an osn_
-// session id. Whose it is the caller asks next (agentReach).
-func (m *Module) resolveAgentTarget(ctx context.Context, tenant model.TenantID, ref string) (model.Record, error) {
-	if !strings.HasPrefix(ref, "osn_") {
-		return m.loadRun(ctx, tenant, ref)
+// resolveAgentTarget reads, in one transaction, the two runs ref may name for the sending
+// session's run sender: named, the run whose run_ref it is or the newest run of an osn_
+// session id, whoever's it is; and conversation, the newest run of the sender's own launcher
+// that recorded ref as its tool's conversation id (the console's Copy reference). Both
+// lookups run whatever the first finds, so another person's run_ref costs what a missing one
+// costs. Whose named is, the caller asks next (agentReach).
+func (m *Module) resolveAgentTarget(ctx context.Context, tenant model.TenantID, sender model.Record, ref string) (named, conversation model.Record, err error) {
+	sid := strings.HasPrefix(ref, "osn_")
+	if ref == "" || len(ref) > 128 || (sid && !validCanonicalSID(ref)) {
+		return nil, nil, notFoundErr()
 	}
-	if !validCanonicalSID(ref) {
-		return nil, notFoundErr()
-	}
-	var rec model.Record
-	err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+	err = m.runtimeData(ctx).View(ctx, tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
 			return err
 		}
-		recs, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq(colRunClaimSID, ref)},
-			Sort: []model.Sort{{Column: model.ColID, Desc: true}}, Limit: 1})
-		if err != nil {
+		by := eq(colRunRef, ref)
+		if sid {
+			by = eq(colRunClaimSID, ref)
+		}
+		if named, err = newestRun(ctx, repo, by); err != nil || !conversationRef(ref) {
 			return err
 		}
-		if len(recs) == 0 {
-			return notFoundErr()
-		}
-		rec = recs[0]
-		return nil
+		conversation, err = newestOwnRunOfConversation(ctx, repo, sender, ref)
+		return err
 	})
-	return rec, err
+	return named, conversation, err
+}
+
+// newestRun is the newest run the filters name, or nil.
+func newestRun(ctx context.Context, repo store.GenericRepo, filters ...model.Filter) (model.Record, error) {
+	recs, _, err := repo.List(ctx, model.Query{Filters: filters, Sort: []model.Sort{{Column: model.ColID, Desc: true}}, Limit: 1})
+	if err != nil || len(recs) == 0 {
+		return nil, err
+	}
+	return recs[0], nil
+}
+
+// newestOwnRunOfConversation is the newest run of the sender's launcher that recorded the
+// tool conversation id ref, or nil. A conversation id is the tool's, not the engine's:
+// another person's run may record the same one. It is looked up among the launcher's own
+// runs only (the index sessions_run_launcher_conversation_idx), so another person's run
+// neither hides the launcher's session nor is read on its behalf. A run that records no
+// launcher is nobody's own (sameLauncher; agentSender admits no such sender).
+func newestOwnRunOfConversation(ctx context.Context, repo store.GenericRepo, sender model.Record, ref string) (model.Record, error) {
+	launcher := sender.String(colRunLauncherUserID)
+	if launcher == "" {
+		return nil, nil
+	}
+	return newestRun(ctx, repo, eq(colRunLauncherUserID, launcher), eq(colClaudeSessionID, ref))
+}
+
+// conversationRef reports the shape of a tool's own conversation id as Copy reference gives
+// it, for every tool: a UUID for Claude Code and Codex, ses_ and a word for OpenCode. One
+// word of printable ASCII, at most 128 bytes, and never an osn_ session id, which is
+// resolved as one.
+func conversationRef(ref string) bool {
+	if ref == "" || len(ref) > 128 || strings.HasPrefix(ref, "osn_") {
+		return false
+	}
+	for i := 0; i < len(ref); i++ {
+		if ref[i] <= ' ' || ref[i] > '~' {
+			return false
+		}
+	}
+	return true
 }
 
 // AgentSession reads one of the calling session's person's own sessions, by run_ref or
@@ -321,16 +360,26 @@ func (m *Module) agentReach(ctx context.Context, tenant model.TenantID, session,
 	if err != nil {
 		return nil, nil, err
 	}
-	target, err := m.resolveAgentTarget(ctx, tenant, strings.TrimSpace(ref))
+	target, conversation, err := m.resolveAgentTarget(ctx, tenant, sender, strings.TrimSpace(ref))
 	if err != nil {
 		return nil, nil, notFoundErr()
 	}
-	reachable := m.sessionPeerReadable(ctx, tenant, launcher, target) || (peer && m.agentPeerAdmitted(ctx, tenant, launcher, sender, target))
-	if !reachable {
+	ownRun := func(r model.Record) bool {
+		return r.String(colRunRef) == sender.String(colRunRef) || sameLauncher(sender, r)
+	}
+	// The launcher's own session comes first: another person's run_ref never hides the
+	// launcher's session that recorded the same id as its conversation.
+	if conversation != nil && (target == nil || !ownRun(target)) {
+		target = conversation
+	}
+	if target == nil {
 		return nil, nil, notFoundErr()
 	}
+	// Whose the session is comes first: the launcher's read permission is asked of its own
+	// sessions only, never of another person's (a named peer is admitted by its own rule).
+	own := ownRun(target)
 	switch {
-	case target.String(colRunRef) == sender.String(colRunRef) || sameLauncher(sender, target):
+	case own && m.sessionPeerReadable(ctx, tenant, launcher, target):
 	case peer && m.agentPeerAdmitted(ctx, tenant, launcher, sender, target):
 	default:
 		return nil, nil, notFoundErr()
@@ -405,6 +454,8 @@ type AgentDelivery struct {
 	QueueID   string `json:"queue_id,omitempty"`
 	QueueHold string `json:"queue_hold,omitempty"`
 	Resume    bool   `json:"resume_required,omitempty"`
+	// bound is what the resume of a stopped session holds it to (WithAgentResume).
+	bound agentBound
 }
 
 // claudeClearCommand is Claude Code's own command that starts a fresh conversation.
@@ -461,6 +512,18 @@ func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, sessio
 		effective = AgentSendQueue
 	}
 	out := AgentDelivery{RunRef: runRef, SID: target.String(colRunClaimSID), Mode: effective}
+	if effective == agentSendResume {
+		// A message that resumes a stopped session starts it again: within the sender's own
+		// permission mode and secrets and the session's own mode, asked before the message is
+		// queued, and held there by the resume itself (WithAgentResume).
+		bound, err := agentBoundOf(sender)
+		if err != nil {
+			return AgentDelivery{}, err
+		}
+		if out.bound, err = bound.admitsResumeOf(target); err != nil {
+			return AgentDelivery{}, err
+		}
+	}
 	queuedBy := agentActor(session)
 	switch effective {
 	case AgentSendRestart:

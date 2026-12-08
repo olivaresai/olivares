@@ -16,10 +16,12 @@ import (
 // `upgrade --install-timer` on the package-owned binary emitted a unit whose ExecStart
 // upgrades /usr/bin/olivares in place. The package manager owns that file, so the nightly
 // run either replaces it behind dpkg/rpm/apk or fails every night. The generator must
-// refuse with the package-manager route instead of writing the unit.
+// refuse with the package-manager route instead of writing the unit. Ownership is the package
+// manager's answer (ownedPaths stands it in), never the path.
 func TestUpgradeInstallTimerRefusesPackageOwnedBinary(t *testing.T) {
 	pinPackageHost(t)
 	const pkgBin = "/usr/bin/olivares"
+	ownedPaths(t, pkgBin)
 	dataDir := t.TempDir()
 
 	t.Run("--timer-dir refuses and writes no unit", func(t *testing.T) {
@@ -65,9 +67,14 @@ func TestUpgradeInstallTimerRefusesPackageOwnedBinary(t *testing.T) {
 	})
 }
 
-// isInstalledPackageBinary follows a symlink before it compares, so a link named elsewhere is
-// refused; a path that is not the package binary, or does not resolve to it, is not.
+// isInstalledPackageBinary asks the package manager about the file a path resolves to, so a link
+// named elsewhere is refused; a path no package owns is not, wherever it sits (ARCH-PKG-MISDETECT).
 func TestIsInstalledPackageBinary(t *testing.T) {
+	ownedPaths(t)
+	if isInstalledPackageBinary("/usr/bin/olivares") {
+		t.Fatal(`isInstalledPackageBinary("/usr/bin/olivares") = true while no package owns it: the path was taken for ownership`)
+	}
+	ownedPaths(t, "/usr/bin/olivares")
 	dangling := filepath.Join(t.TempDir(), "olivares")
 	if err := os.Symlink(filepath.Join(t.TempDir(), "missing"), dangling); err != nil {
 		t.Fatalf("symlink: %v", err)
@@ -103,9 +110,7 @@ func TestIsInstalledPackageBinary(t *testing.T) {
 		if err != nil {
 			t.Fatalf("EvalSymlinks: %v", err)
 		}
-		old := installedPackageBinary
-		installedPackageBinary = resolved
-		t.Cleanup(func() { installedPackageBinary = old })
+		ownedPaths(t, resolved)
 		if !isInstalledPackageBinary(link) {
 			t.Errorf("isInstalledPackageBinary(%q) = false, want true: the link resolves to the package binary", link)
 		}
@@ -119,6 +124,7 @@ const applianceUpdateRoute = "systemctl start olivares-appliance-update.service"
 // binary gets no unit, so the refusal must say how its credential is refreshed instead.
 func TestUpgradeInstallTimerConnectRefusalNamesCredentialRefresh(t *testing.T) {
 	pinPackageHost(t)
+	ownedPaths(t, "/usr/bin/olivares")
 	dataDir := t.TempDir()
 	_, _, err := runLeafCLI(t, "upgrade", "--install-timer", "--enterprise", "--connect",
 		"--data-dir", dataDir, "--target", "/usr/bin/olivares")
@@ -148,8 +154,8 @@ func TestUpgradeInstallTimerConnectRefusalNamesCredentialRefresh(t *testing.T) {
 }
 
 // A link elsewhere that resolves to the package binary is refused by the command, not only
-// by the helper. installedPackageBinary stands a real file in for /usr/bin/olivares, which a
-// test cannot create without root.
+// by the helper. ownedPaths makes the package manager own a real file standing in for
+// /usr/bin/olivares, which a test cannot create without root.
 func TestUpgradeInstallTimerRefusesSymlinkToPackageBinary(t *testing.T) {
 	pinPackageHost(t)
 	dir := t.TempDir()
@@ -167,9 +173,7 @@ func TestUpgradeInstallTimerRefusesSymlinkToPackageBinary(t *testing.T) {
 	if err != nil {
 		t.Fatalf("EvalSymlinks: %v", err)
 	}
-	old := installedPackageBinary
-	installedPackageBinary = resolved
-	t.Cleanup(func() { installedPackageBinary = old })
+	ownedPaths(t, resolved)
 
 	timerDir := t.TempDir()
 	_, _, err = runLeafCLI(t, "upgrade", "--install-timer",

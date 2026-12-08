@@ -45,6 +45,8 @@
 #   RELEASE_TAG                 the tag under release (push ref or dispatch input)
 #   COSIGN_MODE                 keyless | key
 #   COSIGN_TLOG_UPLOAD          true | false
+#   REPOSITORY_PRIVATE          preprod: github.event.repository.private, which must be exactly
+#                               "true" (false refuses; empty or anything else is unreadable and refuses)
 #   PUBLISH_LATEST PUBLISH_DOCKERHUB PUBLISH_HOMEBREW PUBLISH_OTA_STABLE
 #                               true | false | auto
 #   RUN_SLSA                    true | false
@@ -57,7 +59,9 @@
 #                               required (sandbox pair, form only — design/ is not
 #                               exported); rehearsal: optional (per-run pairs)
 #   DOCKERHUB_USERNAME / DOCKERHUB_TOKEN / HOMEBREW_TAP_GITHUB_TOKEN
-#                               production credentials; forbidden outside production
+#                               presence only: all three are refused outside production; production
+#                               admits them as repository secrets (a token needs its username) or the
+#                               tokens as secrets of release-publish, invisible to this job (§C.4.7)
 #   HOMEBREW_PREPROD_TAP_GITHUB_TOKEN
 #                               preprod-scoped tap credential; required only in preprod
 #   GITHUB_REPOSITORY GITHUB_REF GITHUB_REF_NAME GITHUB_REF_TYPE GITHUB_SHA
@@ -135,6 +139,15 @@ rehearsal)
 	want_latest="false" want_dockerhub="false" want_homebrew="false" want_ota="false"
 	;;
 preprod)
+	# A PREPROD ACT RUNS ONLY IN A PRIVATE REPOSITORY. Its signatures use a test key and write nothing to a public
+	# transparency log; a public repository is a public surface, so it never runs preprod. The value comes from the
+	# event (github.event.repository.private), not from a variable: exactly "true" passes, "false" refuses, and an
+	# empty or other value is a state this script could not read, which refuses too.
+	case "${REPOSITORY_PRIVATE:-}" in
+	true) ;;
+	false) fail "preprod runs only in a private repository; this one is public (REPOSITORY_PRIVATE=false) — refusing (§C.4.6)" ;;
+	*) fail "REPOSITORY_PRIVATE is '${REPOSITORY_PRIVATE:-}', not 'true' or 'false': whether this repository is private could not be read, so preprod refuses (§C.4.6)" ;;
+	esac
 	# DENY-CLOSED, exactly like rehearsal and for the same reason: this script SHIPS in the
 	# exported tree and the export gate forbids naming an internal repository here (it blocks
 	# the owner literal outright), so there is no preprod name to fall back to.
@@ -146,7 +159,7 @@ preprod)
 	# variables. A repository variable is admin-mutable without review, and here that is SAFE —
 	# not because the variable is trusted, but because two checks below make a tampered value
 	# useless: §C.4.2 forces the declared destination to BE the running repository (a run can
-	# only mutate itself), and §C.4.6 refuses any destination naming a production surface. The
+	# only mutate itself), and §C.4.6 admits only the exact rehearsal coordinates, by digest. The
 	# worst a tampered variable achieves is making its own run refuse.
 	want_repo="${OLIVARES_PREPROD_EXPECTED_REPO:-}"
 	want_oci="${OLIVARES_PREPROD_EXPECTED_OCI:-}"
@@ -162,28 +175,14 @@ preprod)
 	want_tap="${want_repo%%/*}/homebrew-preprod"
 	# A preprod act rehearses the real release grammar in its isolated destination.
 	tag_re="$PROD_TAG_RE"
-	# SIGN THE SAME WAY AS PRODUCTION: keyless, with a transparency log. This decision
-	# about public disclosure is explicit and explained here.
-	#
-	# The first version used `key`+`no-tlog` to keep the rehearsal destination out of
-	# Rekor's public log. That was INCONSISTENT, as measured in this tree:
-	#   · `RUN_SLSA` is mandatory — this script refuses `false` below, and the
-	#     workflow sets it unconditionally;
-	#   · the provenance jobs (`release.yml`, `provenance-binaries` / `provenance-image`)
-	#     have no repository guard and use `slsa-github-generator`, which signs keylessly
-	#     through Fulcio and publishes in Rekor.
-	# The name therefore ends up in a public log through a route this script itself requires.
-	# Key mode incurred the full cost without providing the benefit.
-	#
-	# The cost was failure of the entire ceremony: `release.yml` has no key material
-	# (`cosign-verified.sh` refuses to sign), `promote-latest` verifies keylessly what was
-	# signed with a key, and `goreleaser` does not emit the per-file `.pem` required by phase 2.
-	# Keyless signing fixes all three and rehearses the actual route.
-	#
-	# A preprod ceremony leaves the name of the repository declaring that profile in
-	# permanent public records. This is unavoidable while SLSA is mandatory:
-	# it is a consequence of rehearsing the actual ceremony.
-	want_cosign_mode="keyless" want_tlog="true"
+	# SIGN WITH THE PREPROD TEST KEY, AND WRITE NOTHING TO A PUBLIC LOG. Keyless signing is not private:
+	# Fulcio publishes every certificate it issues to a Certificate Transparency log, with the workflow
+	# ref (and so the repository name) in it, and Rekor records every signature. A preprod act runs in a
+	# private repository (checked above), where release.yml starts no SLSA generator either, so a key
+	# held in that repository's `preprod` environment leaves no public record at all. Every verifier
+	# of a preprod act checks the test public key (the repository variable COSIGN_PREPROD_PUBLIC_KEY)
+	# and ignores the transparency log; production keeps keyless signing with the log.
+	want_cosign_mode="key" want_tlog="false"
 	# The act is COMPLETE: the Docker-Hub-shaped copy goes to the child GHCR package and the
 	# cask goes to the preprod-only tap. Neither path carries a production credential.
 	want_latest="true" want_dockerhub="true" want_homebrew="true" want_ota="true"
@@ -249,8 +248,9 @@ if [ "$RELEASE_MODE" = "rehearsal" ] || [ "$RELEASE_MODE" = "preprod" ]; then
 	[ "${ACKNOWLEDGE_PUBLIC_SLSA_LOG:-}" = "true" ] || fail "acknowledge_public_slsa_log must be exactly 'true': the official SLSA generator jobs create PERMANENT, NON-DELETABLE public Rekor transparency-log records under the disposable rehearsal identity. Without that explicit acknowledgement no rehearsal runs (§C.1)"
 fi
 
-# --- §C.4.6: no resolved non-production destination may name a production surface -------
-if [ "$RELEASE_MODE" = "rehearsal" ] || [ "$RELEASE_MODE" = "preprod" ]; then
+# --- §C.4.6: a non-production destination is never a production surface -----------------
+# REHEARSAL: a denylist. No resolved destination may name a production surface.
+if [ "$RELEASE_MODE" = "rehearsal" ]; then
 	for v in "$RELEASE_GITHUB_REPO" "$OCI_IMAGE_REPO" "$SOURCE_REPOSITORY_URL" "$MIRROR_IMAGE_REPO" "$HOMEBREW_TAP_REPO"; do
 		case "$v" in
 		*olivaresai* | *docker.io* | *homebrew-tap*)
@@ -259,20 +259,50 @@ if [ "$RELEASE_MODE" = "rehearsal" ] || [ "$RELEASE_MODE" = "preprod" ]; then
 		esac
 	done
 fi
+# PREPROD: an allow-list. A preprod act writes only to the exact rehearsal coordinates, each pinned
+# here by the SHA-256 of its bytes, in this order: repository, OCI repository, source URL, image
+# mirror, Homebrew tap. The coordinates themselves are private and this file ships, so it holds
+# their digests and never their names. Any other value, a production coordinate or a rehearsal
+# coordinate changed by one byte, refuses; so does a digest this script could not compute.
+PREPROD_ALLOWED_SHA256="9ffa7bf3d42d8df90e1d687c0e9948f5af82986d9b1fdaa3cbeb7ab244b84a1e
+6541f2f9eabf91ba2f1f7146532d6ac69f41181bca924e2e545e5caf1c01443a
+847af2bd65a9ae52183f423cfbd500cf019147e60b519ed45750d96575628c52
+f40c5beb3f13c704e55153a75b036fe8d4374acebdca9683f65133ac7c4e4a29
+3c9a50107bf284547dee2f9f4cef847eaa95f0f717eb73ce8a860495bf2b67da"
+if [ "$RELEASE_MODE" = "preprod" ]; then
+	set -- RELEASE_GITHUB_REPO OCI_IMAGE_REPO SOURCE_REPOSITORY_URL MIRROR_IMAGE_REPO HOMEBREW_TAP_REPO
+	for want in $PREPROD_ALLOWED_SHA256; do
+		field="$1"
+		shift
+		eval "v=\$$field"
+		have="$(printf '%s' "$v" | sha256sum 2>/dev/null)" || have=""
+		have="${have%% *}"
+		case "$have" in
+		*[!0-9a-f]* | "") fail "could not compute the SHA-256 of $field (sha256sum missing or failing) — preprod refuses a destination it could not check (§C.4.6)" ;;
+		esac
+		[ "${#have}" -eq 64 ] || fail "could not compute the SHA-256 of $field (sha256sum missing or failing) — preprod refuses a destination it could not check (§C.4.6)"
+		[ "$have" = "$want" ] || fail "preprod destination $field '$v' is not the reviewed rehearsal coordinate (its SHA-256 is not the pinned one) — refusing (§C.4.6)"
+	done
+	[ "$#" -eq 0 ] || fail "the preprod allow-list does not pin every destination field — refusing (§C.4.6)"
+fi
 
-# --- §C.4.7: Docker Hub both-or-neither; rehearsal holds NO publication secrets ---------
-if [ -n "${DOCKERHUB_USERNAME:-}" ] && [ -z "${DOCKERHUB_TOKEN:-}" ]; then
-	fail "DOCKERHUB_USERNAME is set without DOCKERHUB_TOKEN — credentials are both-or-neither (§C.4.7)"
-fi
-if [ -z "${DOCKERHUB_USERNAME:-}" ] && [ -n "${DOCKERHUB_TOKEN:-}" ]; then
-	fail "DOCKERHUB_TOKEN is set without DOCKERHUB_USERNAME — credentials are both-or-neither (§C.4.7)"
-fi
-# A non-production repository never receives a PRODUCTION publication credential. Preprod
-# does carry one separate credential, scoped only to its dedicated tap; a different secret
-# name makes accidental reuse visible in both the workflow and the repository inventory.
+# --- §C.4.7: a non-production repository holds no production publication credential --------------------------
+# The production tokens are read only where they publish, by mirror-dockerhub and publish-homebrew, which run in the
+# protected release-publish environment and see its secrets and the repository's. Production admits either placement:
+# secrets of release-publish (this job declares no environment and sees neither token; mirror-dockerhub checks the
+# Docker Hub pair both-or-neither) or repository secrets (seen here, presence only). A rehearsal or preprod
+# repository names no production account and holds no production token. Preprod does carry one separate
+# credential, scoped only to its dedicated tap; a different secret name makes accidental reuse visible in both the
+# workflow and the repository inventory.
 if [ "$RELEASE_MODE" = "rehearsal" ] || [ "$RELEASE_MODE" = "preprod" ]; then
-	[ -z "${DOCKERHUB_USERNAME:-}" ] && [ -z "${DOCKERHUB_TOKEN:-}" ] || fail "the $RELEASE_MODE repository holds PRODUCTION Docker Hub credentials — refusing (§C.4.7)"
+	[ -z "${DOCKERHUB_USERNAME:-}" ] || fail "the $RELEASE_MODE repository holds PRODUCTION Docker Hub credentials — refusing (§C.4.7)"
+	[ -z "${DOCKERHUB_TOKEN:-}" ] || fail "the $RELEASE_MODE repository holds PRODUCTION Docker Hub credentials — refusing (§C.4.7)"
 	[ -z "${HOMEBREW_TAP_GITHUB_TOKEN:-}" ] || fail "the $RELEASE_MODE repository holds the PRODUCTION Homebrew tap token — refusing (§C.4.7)"
+fi
+# A Docker Hub token this job can see is a repository secret: its account name must be there too. The username
+# alone is the release-publish placement, whose token only mirror-dockerhub sees.
+if [ -n "${DOCKERHUB_TOKEN:-}" ] && [ -z "${DOCKERHUB_USERNAME:-}" ]; then
+	fail "DOCKERHUB_TOKEN is set without DOCKERHUB_USERNAME — the Docker Hub credentials are both-or-neither (§C.4.7)"
 fi
 case "$RELEASE_MODE" in
 preprod)

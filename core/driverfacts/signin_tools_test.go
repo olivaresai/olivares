@@ -12,7 +12,7 @@ import (
 // The tools that can sign in are the rows with a SignIn: nothing else lists them.
 // A tool whose row gains a SignIn joins the set with no other edit.
 func TestSignInToolsAreTheRowsThatDeclareASignIn(t *testing.T) {
-	if got, want := SignInKeys(), []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor", "antigravity", "github-copilot"}; !slices.Equal(got, want) {
+	if got, want := SignInKeys(), []string{"claude", "codex", "grok", "opencode", "gemini-cli", "cursor", "antigravity", "muse-code", "kimi-code", "github-copilot"}; !slices.Equal(got, want) {
 		t.Fatalf("sign-in keys = %v, want %v", got, want)
 	}
 	rows = append(rows, Facts{Key: "newtool", Name: "New Tool", Program: "newtool", SignIn: SignInDevice})

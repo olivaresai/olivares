@@ -85,6 +85,7 @@ func newHarnessWithPolicy(t *testing.T, m *Module, policy auth.PolicyEvaluator, 
 	// As the composition root binds it: another person's home is listed to an
 	// administrator of folders only once that person left (cmd/olivares boot.go).
 	m.UsePeopleWhoLeft(opts.Authenticator.PeopleWhoLeft)
+	m.UseActorRoles(storeActorRoles(st))
 	srv, err := api.New(opts)
 	if err != nil {
 		t.Fatal(err)

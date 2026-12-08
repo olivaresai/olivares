@@ -10,7 +10,7 @@
 # is emitted cleanly unsigned (verified via SHA-256 / cosign), and never minted with a TEST cert.
 #
 # release
-#   packaging/windows/build-installer.sh --deb dist/olivares_1.0.0_linux_amd64.deb --out dist/windows
+#   packaging/windows/build-installer.sh --deb dist/olivares_1.0.1_linux_amd64.deb --out dist/windows
 # /release
 #
 # Signing: --pfx <file.p12> --pass-file <file> signs with that commercial certificate (the
@@ -65,7 +65,7 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p "$work/rootfs" "$work/sign"
 cp "$deb" "$work/rootfs/olivares.deb"
-cp "$here/wsl.conf" "$here/make-rootfs.sh" "$work/rootfs/"
+cp "$here/wsl.conf" "$here/make-rootfs.sh" "$here/olivares-package-repository.asc" "$work/rootfs/"
 if [ -n "$pfx" ]; then
   cp "$pfx" "$work/sign/signing.p12"
   cp "$pass_file" "$work/sign/signing.pass"

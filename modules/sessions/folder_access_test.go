@@ -41,6 +41,7 @@ func newFolderAccessFixture(t *testing.T) *folderAccessFixture {
 	}
 	f.m.UseOwnerNames(storeOwnerNames(f.st))
 	f.m.UsePeopleWhoLeft(f.authr.PeopleWhoLeft)
+	f.m.UseActorRoles(storeActorRoles(f.st))
 	WithRunner(&fakeRunner{initSID: "folder-access"})(f.m)
 	WithCredentialSource(staticCred())(f.m)
 	root := f.adminLogin()
@@ -106,6 +107,49 @@ func storeOwnerNames(st store.Store) OwnerNames {
 					return err
 				}
 				out[id] = PersonName{DisplayName: user.DisplayName, Email: user.Email}
+			}
+			return nil
+		})
+	}
+}
+
+// storeActorRoles reads people's role labels from the account store, as the composition
+// root binds upgrade role labels (cmd/olivares folderActorRoles).
+func storeActorRoles(st store.Store) ActorRoles {
+	return func(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]string, error) {
+		out := map[model.ID]string{}
+		return out, st.AuthView(ctx, func(as store.AuthScope) error {
+			for _, id := range users {
+				user, err := as.Users().Get(ctx, id)
+				if errors.Is(err, store.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				if user.IsSuperadmin {
+					out[id] = "superadmin"
+					continue
+				}
+				memberships, _, err := as.Memberships().List(ctx, model.Query{
+					Filters: []model.Filter{
+						{Column: "user_id", Op: model.OpEq, Value: id.String()},
+						{Column: "target_tenant_id", Op: model.OpEq, Value: tenant.String()},
+					},
+					Limit: 100,
+				})
+				if err != nil {
+					return err
+				}
+				best := ""
+				for _, mem := range memberships {
+					if mem.Role != "" && (best == "" || auth.RoleRank(mem.Role) > auth.RoleRank(best)) {
+						best = mem.Role
+					}
+				}
+				if best != "" {
+					out[id] = best
+				}
 			}
 			return nil
 		})
@@ -454,6 +498,217 @@ func TestSessionStartsOnlyInAFolderTheCallerMayWorkIn(t *testing.T) {
 		}
 		if got := launch("emma", ref); got.code != http.StatusCreated {
 			t.Errorf("emma starts a session in %s, listed as one she may work in = %d %s", ref, got.code, got.raw)
+		}
+	}
+}
+
+// An administrator cannot configure, approve execution for, initialize a wiki in, patch, or
+// deregister an active person's «My files», nor configure setup commands, project config
+// approval, or wiki files in any other person's owned folder (active, leaver, or
+// administrator-registered). Deregistering a leaver's home and administering an
+// administrator-registered owned folder's metadata keep working, as does administering the
+// administrator's own «My files».
+func TestAnAdministratorCannotMutateOrConfigureAnotherPersonsHome(t *testing.T) {
+	fx := newFolderAccessFixture(t)
+	fx.remove(t, "olivia")
+	hdr := tenantHdr(fx.tenant)
+	emmaTok, liamTok := fx.tokens["emma"], fx.tokens["liam"]
+
+	// Register an administrator-created folder owned by Liam (like a personal network share).
+	ownedDir := t.TempDir()
+	createdOwned := fx.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", emmaTok, map[string]any{
+		"name": "Liam's share", "root_path": ownedDir, "owner": fx.ids["liam"].String(),
+	}, hdr)
+	if createdOwned.code != http.StatusCreated {
+		t.Fatalf("register owned folder = %d %s", createdOwned.code, createdOwned.raw)
+	}
+	ownedRef := createdOwned.body["workspace_ref"].(string)
+
+	cmd := "echo setup"
+	cmdHash := sha256Hex([]byte(cmd))
+	pcHash := sha256Hex([]byte("flagged"))
+
+	// Content-affecting administration routes must return 404 for another person's folder,
+	// whether active home, leaver home, or administrator-registered owned folder.
+	for _, folder := range []struct{ label, ref string }{
+		{"active member's home", fx.homes["liam"]},
+		{"leaver's home", fx.homes["olivia"]},
+		{"member-owned registered folder", ownedRef},
+	} {
+		base := "/v1/m/sessions/workspaces/" + folder.ref
+		for _, call := range []struct {
+			name, method, suffix string
+			body                 map[string]any
+		}{
+			{"set setup command", http.MethodPut, "/setup-command", map[string]any{"command": cmd}},
+			{"approve setup command", http.MethodPost, "/setup-command/approve", map[string]any{"sha256": cmdHash}},
+			{"get project config", http.MethodGet, "/project-config", nil},
+			{"approve project config", http.MethodPost, "/project-config/approve", map[string]any{"sha256": pcHash}},
+			{"init wiki", http.MethodPost, "/wiki", map[string]any{}},
+		} {
+			var got resp
+			if call.body != nil {
+				got = fx.doJSON(call.method, base+call.suffix, emmaTok, call.body, hdr)
+			} else {
+				got = fx.do(call.method, base+call.suffix, emmaTok, hdr)
+			}
+			if got.code != http.StatusNotFound {
+				t.Errorf("admin %s on %s = %d %s, want 404", call.name, folder.label, got.code, got.raw)
+			}
+		}
+	}
+
+	// Non-admin editor Liam can set, approve, and clear setup commands and read/approve
+	// project configuration on both his own «My files» and his admin-registered owned
+	// folder, while remaining refused (404) on a shared organization folder.
+	for _, owned := range []struct{ label, ref string }{
+		{"own «My files»", fx.homes["liam"]},
+		{"own registered folder", ownedRef},
+	} {
+		base := "/v1/m/sessions/workspaces/" + owned.ref
+		if got := fx.doJSON(http.MethodPut, base+"/setup-command", liamTok, map[string]any{"command": cmd}, hdr); got.code != http.StatusOK || got.body["setup_command"] != cmd || got.body["setup_approved"] != false {
+			t.Errorf("editor owner PUT setup-command on %s = %d %s, want 200 unapproved", owned.label, got.code, got.raw)
+		}
+		if got := fx.doJSON(http.MethodPost, base+"/setup-command/approve", liamTok, map[string]any{"sha256": cmdHash}, hdr); got.code != http.StatusOK || got.body["setup_approved"] != true {
+			t.Errorf("editor owner POST setup-command/approve on %s = %d %s, want 200 approved", owned.label, got.code, got.raw)
+		}
+		if got := fx.doJSON(http.MethodPut, base+"/setup-command", liamTok, map[string]any{"command": ""}, hdr); got.code != http.StatusOK || got.body["setup_command"] != "" {
+			t.Errorf("editor owner clear setup-command on %s = %d %s, want 200 cleared", owned.label, got.code, got.raw)
+		}
+		if got := fx.do(http.MethodGet, base+"/project-config", liamTok, hdr); got.code != http.StatusOK {
+			t.Errorf("editor owner GET project-config on %s = %d %s, want 200", owned.label, got.code, got.raw)
+		}
+		if got := fx.doJSON(http.MethodPost, base+"/project-config/approve", liamTok, map[string]any{"sha256": pcHash}, hdr); got.code != http.StatusOK || got.body["sha256"] != pcHash {
+			t.Errorf("editor owner POST project-config/approve on %s = %d %s, want 200", owned.label, got.code, got.raw)
+		}
+	}
+	sharedBase := "/v1/m/sessions/workspaces/" + fx.shared
+	for _, call := range []struct {
+		name, method, suffix string
+		body                 map[string]any
+	}{
+		{"set setup command", http.MethodPut, "/setup-command", map[string]any{"command": cmd}},
+		{"approve setup command", http.MethodPost, "/setup-command/approve", map[string]any{"sha256": cmdHash}},
+		{"get project config", http.MethodGet, "/project-config", nil},
+		{"approve project config", http.MethodPost, "/project-config/approve", map[string]any{"sha256": pcHash}},
+	} {
+		var got resp
+		if call.body != nil {
+			got = fx.doJSON(call.method, sharedBase+call.suffix, liamTok, call.body, hdr)
+		} else {
+			got = fx.do(call.method, sharedBase+call.suffix, liamTok, hdr)
+		}
+		if got.code != http.StatusNotFound {
+			t.Errorf("editor %s on shared folder = %d %s, want 404", call.name, got.code, got.raw)
+		}
+	}
+
+	// Active member's «My files» is concealed from DELETE and PATCH too (DELETE tested first
+	// so no retention_days side effect could mask a regression); Liam keeps it intact.
+	liamBase := "/v1/m/sessions/workspaces/" + fx.homes["liam"]
+	if got := fx.do(http.MethodDelete, liamBase, emmaTok, hdr); got.code != http.StatusNotFound {
+		t.Errorf("admin DELETE active member's home = %d %s, want 404", got.code, got.raw)
+	}
+	if got := fx.doJSON(http.MethodPatch, liamBase, emmaTok, map[string]any{"backup": false}, hdr); got.code != http.StatusNotFound {
+		t.Errorf("admin PATCH backup on active member's home = %d %s, want 404", got.code, got.raw)
+	}
+	if got := fx.doJSON(http.MethodPatch, liamBase, emmaTok, map[string]any{"retention_days": 30}, hdr); got.code != http.StatusNotFound {
+		t.Errorf("admin PATCH retention_days on active member's home = %d %s, want 404", got.code, got.raw)
+	}
+	if got := fx.do(http.MethodGet, liamBase, liamTok, hdr); got.code != http.StatusOK {
+		t.Fatalf("liam reading his own home after refused admin calls = %d %s, want 200", got.code, got.raw)
+	}
+
+	// Leaver's «My files» can still be deregistered.
+	if got := fx.do(http.MethodDelete, "/v1/m/sessions/workspaces/"+fx.homes["olivia"], emmaTok, hdr); got.code != http.StatusOK {
+		t.Errorf("admin DELETE leaver's home = %d %s, want 200", got.code, got.raw)
+	}
+
+	// Administrator-registered owned folder can still have its metadata patched and be deregistered.
+	if got := fx.doJSON(http.MethodPatch, "/v1/m/sessions/workspaces/"+ownedRef, emmaTok, map[string]any{"backup": false}, hdr); got.code != http.StatusOK {
+		t.Errorf("admin PATCH member-owned registered folder = %d %s, want 200", got.code, got.raw)
+	}
+	if got := fx.do(http.MethodDelete, "/v1/m/sessions/workspaces/"+ownedRef, emmaTok, hdr); got.code != http.StatusOK {
+		t.Errorf("admin DELETE member-owned registered folder = %d %s, want 200", got.code, got.raw)
+	}
+
+	// Administrator's own «My files» remains administrable by its owner.
+	emmaBase := "/v1/m/sessions/workspaces/" + fx.homes["emma"]
+	if got := fx.doJSON(http.MethodPut, emmaBase+"/setup-command", emmaTok, map[string]any{"command": cmd}, hdr); got.code != http.StatusOK {
+		t.Errorf("admin PUT setup-command on own home = %d %s, want 200", got.code, got.raw)
+	}
+	if got := fx.doJSON(http.MethodPost, emmaBase+"/setup-command/approve", emmaTok, map[string]any{"sha256": cmdHash}, hdr); got.code != http.StatusOK {
+		t.Errorf("admin POST setup-command/approve on own home = %d %s, want 200", got.code, got.raw)
+	}
+	if got := fx.doJSON(http.MethodPatch, emmaBase, emmaTok, map[string]any{"retention_days": 30}, hdr); got.code != http.StatusOK {
+		t.Errorf("admin PATCH own home = %d %s, want 200", got.code, got.raw)
+	}
+}
+
+// Every route in the /workspaces/{ref}... family returns byte-for-byte identical 404 JSON
+// for a concealed folder (another active person's «My files») and for a nonexistent ref,
+// so no caller can probe whether a folder ref belongs to another person.
+func TestConcealedAndMissingFolderReturnIdenticalNotFoundBody(t *testing.T) {
+	fx := newFolderAccessFixture(t)
+	hdr := tenantHdr(fx.tenant)
+	concealedRef := fx.homes["liam"]
+	missingRef := "ws_nonexistent_ref_for_404_parity"
+	hash := sha256Hex([]byte("echo parity"))
+
+	type routeCase struct {
+		name, method, suffix string
+		body                 map[string]any
+		callers              []string // keys in fx.tokens
+	}
+	routes := []routeCase{
+		{"get folder", http.MethodGet, "", nil, []string{"emma", "noah"}},
+		{"patch folder", http.MethodPatch, "", map[string]any{"backup": false}, []string{"emma"}},
+		{"delete folder", http.MethodDelete, "", nil, []string{"emma"}},
+		{"put setup-command", http.MethodPut, "/setup-command", map[string]any{"command": "echo parity"}, []string{"emma", "noah"}},
+		{"approve setup-command", http.MethodPost, "/setup-command/approve", map[string]any{"sha256": hash}, []string{"emma", "noah"}},
+		{"get project-config", http.MethodGet, "/project-config", nil, []string{"emma", "noah"}},
+		{"approve project-config", http.MethodPost, "/project-config/approve", map[string]any{"sha256": hash}, []string{"emma", "noah"}},
+		{"init wiki", http.MethodPost, "/wiki", map[string]any{}, []string{"emma", "noah"}},
+		{"get remote", http.MethodGet, "/remote", nil, []string{"emma", "noah"}},
+		{"put remote", http.MethodPut, "/remote", map[string]any{"remote": "https://github.com/a/b", "kind": "github", "credential": "tok"}, []string{"emma", "noah"}},
+		{"delete remote", http.MethodDelete, "/remote", nil, []string{"emma", "noah"}},
+		{"list files", http.MethodGet, "/files", nil, []string{"emma", "noah"}},
+		{"stat file", http.MethodGet, "/files/stat?path=a.txt", nil, []string{"emma", "noah"}},
+		{"search files", http.MethodGet, "/files/search?q=a", nil, []string{"emma", "noah"}},
+		{"read file", http.MethodGet, "/files/raw?path=a.txt", nil, []string{"emma", "noah"}},
+		{"archive files", http.MethodGet, "/files/archive?path=a.txt", nil, []string{"emma", "noah"}},
+		{"write file", http.MethodPut, "/files/raw?path=a.txt", nil, []string{"emma", "noah"}},
+		{"mkdir", http.MethodPost, "/files/dir?path=sub", nil, []string{"emma", "noah"}},
+		{"move file", http.MethodPost, "/files/move", map[string]any{"from": "a.txt", "to": "b.txt"}, []string{"emma", "noah"}},
+		{"delete file", http.MethodDelete, "/files?path=a.txt", nil, []string{"emma", "noah"}},
+		{"sftp status", http.MethodGet, "/sftp", nil, []string{"emma", "noah"}},
+		{"sftp connect", http.MethodPost, "/sftp", nil, []string{"emma", "noah"}},
+	}
+
+	call := func(rc routeCase, ref, tok string) resp {
+		path := "/v1/m/sessions/workspaces/" + ref + rc.suffix
+		if rc.body != nil {
+			return fx.doJSON(rc.method, path, tok, rc.body, hdr)
+		}
+		return fx.do(rc.method, path, tok, hdr)
+	}
+
+	const wantBody = `{"error":{"code":"not_found","message":"not found"}}`
+	for _, rc := range routes {
+		for _, who := range rc.callers {
+			tok := fx.tokens[who]
+			concealed := call(rc, concealedRef, tok)
+			missing := call(rc, missingRef, tok)
+			if concealed.code != http.StatusNotFound || missing.code != http.StatusNotFound {
+				t.Errorf("%s (%s): concealed=%d %q missing=%d %q, want both 404", rc.name, who, concealed.code, concealed.raw, missing.code, missing.raw)
+				continue
+			}
+			if concealed.raw != missing.raw {
+				t.Errorf("%s (%s): concealed body %q != missing body %q", rc.name, who, concealed.raw, missing.raw)
+			}
+			if concealed.raw != wantBody && concealed.raw != wantBody+"\n" {
+				t.Errorf("%s (%s): 404 body = %q, want %q", rc.name, who, concealed.raw, wantBody)
+			}
 		}
 	}
 }

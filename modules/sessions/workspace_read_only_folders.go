@@ -215,7 +215,11 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 				return err
 			}
 		}
-		out, err = toWorkspaceDTO(updated)
+		owner := ""
+		if res, rerr := sc.Resources().Get(ctx, model.ID(rec.String(model.ColID))); rerr == nil {
+			owner = res.Owner
+		}
+		out, err = toWorkspaceDTOForOwner(updated, owner)
 		return err
 	})
 	return out, err

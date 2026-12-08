@@ -4,6 +4,13 @@
 #
 # Manual-dispatch only: packaging + verification; publishing stays manual per
 # docs/PSIRT-RUNBOOK.md §3.
+#
+# Signing happens only in a protected environment. The selftest holds no key and runs on any ref. The
+# package job is the only one that reads SECURITY_FEED_SIGN_KEY, a secret of the environment
+# `security-feed` (deployment policy: main only; never a repository secret, which any branch's
+# workflow could read). Its first step refuses any ref other than main, so that until the environment
+# carries that policy (GitHub creates a named environment without one on first use) the key is still
+# read only on main.
 name: security-feed
 
 on:
@@ -31,7 +38,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  package-and-verify:
+  selftest:
+    if: ${{ inputs.mode == 'selftest' }}
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 20
     steps:
@@ -44,10 +52,30 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' }}
           cache-dependency-path: go.work.sum
       - name: Selftest with ephemeral TEST keys
-        if: ${{ inputs.mode == 'selftest' }}
         run: sh scripts/package-security-feed.sh --selftest
+
+  package-and-verify:
+    if: ${{ inputs.mode == 'package' }}
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    environment: security-feed
+    steps:
+      - name: the feed is signed only from main
+        env:
+          REF: ${{ github.ref }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error title=security-feed::the advisory feed is signed only from main, not from $REF" >&2
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
       - name: Package and verify the signed feed
-        if: ${{ inputs.mode == 'package' }}
         env:
           DRAFT_PATH: ${{ inputs.draft_path }}
           SECURITY_FEED_SIGN_KEY: ${{ secrets.SECURITY_FEED_SIGN_KEY }}
@@ -68,7 +96,6 @@ jobs:
             --pubkey "$SECURITY_FEED_PUBKEY" \
             --out-dir dist/security-feed
       - name: Upload packaged security feed
-        if: ${{ inputs.mode == 'package' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           retention-days: 1

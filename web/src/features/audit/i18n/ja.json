@@ -347,6 +347,7 @@
     "sessions_workspace_snapshot": "フォルダーのスナップショットを作成",
     "sessions_workspace_source-item": "ソース項目をフォルダーに保存",
     "sessions_workspace_stat": "フォルダー内ファイルの情報を取得",
+    "sessions_workspace_upgrade-approval-reset": "アップグレード時にフォルダー承認を解除",
     "sessions_workspace_use-refused": "フォルダーの使用を拒否",
     "sessions_workspace_write": "フォルダー内のファイルを書き込み",
     "gitpublish_push_admitted": "プッシュ: リクエストを受理",

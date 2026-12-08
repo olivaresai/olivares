@@ -217,7 +217,13 @@ deb、rpm、Alpine (apk)、Arch Linux パッケージでインストールした
 
    後から有料パッケージを更新する場合は、再度 `apt-refresh` または `dnf-refresh` を実行し、更新をインストールしてから再び削除してください。
 
-Windows WSL 2 では、まず Windows PowerShell からアクティベーションを行い（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`、続いて `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`）、その後ポータルの **Downloads** ページの WSL 2 切り替えブロックを実行してください（鍵検証、`apt-refresh`、`olivares-business` インストール、24時間チャネルファイルの削除を行います）。
+Windows WSL 2 では、まず Windows PowerShell からアクティベーションを行い（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`、続いて `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`）、その後同じ PowerShell からパッケージを切り替えてください。1 つ目のコマンドは Windows の `curl.exe` で鍵を取得するため Linux 環境に何も必要とせず、Linux 環境内で SHA-256 を検証してから配置します。2 つ目は `apt-refresh` を実行して `olivares-business` をインストールし、3 つ目は 24時間チャネルファイルを削除します。`--exec` は各コマンドをそのまま Linux 環境に渡すため、失敗した手順は 0 以外の `$LASTEXITCODE` を残します。
+
+```powershell
+curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
+wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+```
 
 `zypper` は 1.0.0<!-- release-fixed --> の有料切り替えには対応していません。下の `--target /usr/bin/olivares` コマンドを使用してください。
 

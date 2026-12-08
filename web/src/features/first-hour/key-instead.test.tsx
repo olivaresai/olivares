@@ -67,6 +67,20 @@ describe('"Use an API key instead" in the sign-in sheet', () => {
     ).not.toBeInTheDocument()
   })
 
+  it("offers Kimi Code's sign-in an Anthropic key, the key it runs on", async () => {
+    vi.spyOn(signInApi, 'status').mockResolvedValue({
+      driver: 'kimi-code',
+      installed: true,
+      signed_in: false,
+    })
+    const user = userEvent.setup()
+    renderIntel(<SignIn driver="kimi-code" />)
+    await user.click(
+      await screen.findByRole('button', { name: 'Use an API key instead' }),
+    )
+    expect(screen.getByText('Anthropic')).toBeInTheDocument()
+  })
+
   it('Cancel clears the typed key and brings the sign-in back', async () => {
     const user = userEvent.setup()
     renderIntel(<SignIn driver="claude" />)

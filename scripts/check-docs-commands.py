@@ -31,12 +31,23 @@ old smoke ran its own arguments and never the page's text. This check reads the 
 The binary is the one built from this tree (`--bin`); the pages' installer installs the latest
 published release, not this tree, so that block is skipped with that reason.
 
+`--clean-systems` runs what a reader runs on a fresh host before any package repository of ours is
+configured: the key check of the install guide (CLEAN_PAGE). Its prerequisites come from the
+system's own archive, whose package index is empty until the first `apt update`, so it cannot run
+on this machine. It runs as printed in a clean container of every host system that
+packaging/supported-systems.json lists, as a user with sudo, with no terminal and stdin closed
+(nothing can answer a prompt), under a memory bound; its output must hold the fingerprint the block
+prints. A `deb` system runs the block; the `rpm` system runs the dnf command that the comment of the
+block's first line names («with dnf: ...») in place of that line.
+
 Usage:  scripts/check-docs-commands.py --bin PATH [--pages-root DIR] [PAGE ...]
+        scripts/check-docs-commands.py --clean-systems [--pages-root DIR]   (needs docker and the network)
         scripts/check-docs-commands.py --selftest
 Exit:   0 every block ran or was skipped with a reason and passed; 1 a block failed;
-        2 could not look (no binary, port busy, bad marker).
+        2 could not look (no binary, port busy, bad marker, no docker, an image that cannot be pulled).
 """
 import argparse
+import json
 import os
 import pty
 import re
@@ -442,6 +453,99 @@ def run_pages(pages_root, pages, binary, out=sys.stdout):
     return failures
 
 
+# ── A block a reader runs on a clean host, before any package repository is configured ──────────────
+CLEAN_PAGE = "how-to/install-from-packages.md"
+CLEAN_LOCALES = ("", "de/", "es/", "fr/", "ja/", "ru/", "zh/")
+# The key check: the one bash block of CLEAN_PAGE that holds this command.
+CLEAN_MARK = "gpg --show-keys --fingerprint"
+SYSTEMS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "packaging", "supported-systems.json")
+# Not in the page: what a fresh install has before the reader's first command (a user with sudo), then the
+# package index emptied again, as a fresh install has it before its first `apt update`.
+CLEAN_SETUP = {
+    "deb": ("apt-get update -qq >/dev/null && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq sudo >/dev/null"
+            " && useradd -m tester && echo 'tester ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/tester"
+            " && apt-get clean && rm -rf /var/lib/apt/lists/*"),
+    "rpm": ("dnf -y -q install sudo util-linux shadow-utils >/dev/null && useradd -m tester && pwconv"
+            " && usermod -p '*' tester"
+            " && printf 'Defaults:tester !pam_acct_mgmt, !pam_session\\ntester ALL=(ALL) NOPASSWD:ALL\\n'"
+            " > /etc/sudoers.d/tester && dnf clean all >/dev/null"),
+}
+CLEAN_TIMEOUT = 900
+
+
+def clean_block(pages_root):
+    """-> (the key check Block, the fingerprint it prints, its text for a dnf host). The block must be one bash
+    block, the same in every locale: a reader of each language runs the same commands."""
+    found = []
+    for loc in CLEAN_LOCALES:
+        page = loc + CLEAN_PAGE
+        with open(os.path.join(pages_root, page), encoding="utf-8") as fh:
+            blocks = [ev[1] for ev in parse(page, fh.read())
+                      if ev[0] == "block" and ev[1].lang in ("bash", "sh") and CLEAN_MARK in ev[1].text]
+        if len(blocks) != 1:
+            raise Bad("%s: %d bash blocks hold %r; the key check is one block" % (page, len(blocks), CLEAN_MARK))
+        found.append(blocks[0])
+    block = found[0]
+    for other in found[1:]:
+        if other.text != block.text:
+            raise Bad("%s: the key check differs from %s; every locale prints the same commands" % (other.where, block.where))
+    lines = block.text.rstrip("\n").split("\n")
+    dnf = re.search(r"#.*\bwith dnf: (\S.*?)\s*$", lines[0])
+    fingerprint = re.search(r"^# fingerprint: ([0-9A-F]{40})$", block.text, re.M)
+    if not dnf or not fingerprint:
+        raise Bad("%s: the key check names no dnf command («with dnf: ...» on its first line) or no "
+                  "«# fingerprint: <40 hex>» line" % block.where)
+    return block, fingerprint.group(1), "\n".join([dnf.group(1)] + lines[1:]) + "\n"
+
+
+def clean_systems():
+    """-> [(system, base image, route)] of the host systems packaging/supported-systems.json lists."""
+    with open(SYSTEMS, encoding="utf-8") as fh:
+        systems = json.load(fh)["systems"]
+    return [(s["system"], s["base"], s["route"]) for s in systems if s.get("route") in CLEAN_SETUP]
+
+
+def run_clean_systems(pages_root, out=sys.stdout):
+    """Run the key check as printed on a clean container of each host system; -> failures."""
+    if not shutil.which("docker"):
+        raise Bad("docker is not on PATH: the clean systems are containers")
+    block, fingerprint, dnf_text = clean_block(pages_root)
+    systems = clean_systems()
+    if not systems:
+        raise Bad("%s lists no deb or rpm host system" % SYSTEMS)
+    failures = []
+    for n, (system, image, route) in enumerate(systems, 1):
+        name = "olv-docs-clean-%d-%d" % (os.getpid(), n)
+        text = block.text if route == "deb" else dnf_text
+        inner = ("{ %s; } < /dev/null && cat > /home/tester/block.sh && chown tester /home/tester/block.sh"
+                 " && su - tester -c 'bash -e -o pipefail block.sh' < /dev/null" % CLEAN_SETUP[route])
+        cmd = ["docker", "run", "--rm", "-i", "--name", name, "--memory", "1g", "--memory-swap", "1g",
+               "--pids-limit", "512", image, "sh", "-c", inner]
+        print("==> %s, %s (%s): the key check %s, before any repository" % (block.where, system, image.split("@")[0],
+              "as printed" if route == "deb" else "with its dnf command"), file=out)
+        try:
+            p = subprocess.run(cmd, input=text, capture_output=True, text=True, timeout=CLEAN_TIMEOUT)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            failures.append((system, "timed out after %d s" % CLEAN_TIMEOUT, ""))
+            print("FAIL %s: timed out" % system, file=out)
+            continue
+        output = p.stdout + p.stderr
+        if p.returncode == 125:
+            raise Bad("%s: docker could not start %s: %s" % (system, image, output.strip()[-300:]))
+        problem = None
+        if p.returncode != 0:
+            problem = "exit status %d" % p.returncode
+        elif fingerprint not in re.sub(r"\s", "", output):
+            problem = "the output does not hold the fingerprint the block prints (%s)" % fingerprint
+        if problem:
+            failures.append((system, problem, output[-800:]))
+            print("FAIL %s: %s\n%s" % (system, problem, output[-800:]), file=out)
+        else:
+            print("PASS %s: exit 0, the fingerprint printed" % system, file=out)
+    return failures
+
+
 def selftest():
     import io
     root = tempfile.mkdtemp(prefix="olv-docs-selftest.")
@@ -524,6 +628,30 @@ def selftest():
               and block_plan(ev[1])[1]["background"] and "olivares quickstart" in ev[1].text]
     held("the Quickstart starts its engine with `olivares quickstart` as a background block, before the setup step",
          bool(starts) and any(ev[0] == "act" and ev[1] == "first-admin" for ev in events[starts[0]:]))
+    # The clean-system rows read the real install guide and the real list of systems (no docker here).
+    try:
+        b, fp, dnf_text = clean_block(pages_root)
+        good = (fp in b.text and dnf_text.split("\n")[0].startswith("sudo dnf ")
+                and dnf_text.split("\n")[1:] == b.text.split("\n")[1:])
+    except Bad as e:
+        good, b = False, str(e)
+    held("the key check of %s is one bash block, the same in every locale, with its fingerprint and its dnf command"
+         % CLEAN_PAGE, good, b)
+    routes = {r for _, _, r in clean_systems()}
+    held("the clean systems are the deb and rpm host systems of packaging/supported-systems.json", routes == {"deb", "rpm"},
+         routes)
+    fake = os.path.join(root, "clean")
+    key = ("```bash\nsudo apt update && sudo apt install -y gnupg    # Debian; with dnf: sudo dnf install -y gnupg2\n"
+           "curl -fsSL https://example.invalid/k.asc | gpg --show-keys --fingerprint\n# fingerprint: %s\n```\n" % ("A" * 40))
+    for loc in CLEAN_LOCALES:
+        os.makedirs(os.path.join(fake, loc, os.path.dirname(CLEAN_PAGE)), exist_ok=True)
+        with open(os.path.join(fake, loc + CLEAN_PAGE), "w", encoding="utf-8") as fh:
+            fh.write(key.replace("Debian", "Debian, ja") if loc == "ja/" else key)
+    try:
+        clean_block(fake)
+        held("a key check that one locale prints differently is refused", False, "accepted")
+    except Bad as e:
+        held("a key check that one locale prints differently is refused", "differs" in str(e), str(e))
     shutil.rmtree(root, ignore_errors=True)
     print("selftest %s" % ("passed" if ok else "FAILED"))
     return 0 if ok else 1
@@ -535,10 +663,25 @@ def main():
     ap.add_argument("--pages-root", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..",
                                                            "docs-site", "src", "content", "docs"))
     ap.add_argument("--selftest", action="store_true")
+    ap.add_argument("--clean-systems", action="store_true",
+                    help="run the install guide's key check in a clean container of each host system "
+                         "packaging/supported-systems.json lists (needs docker and the network)")
     ap.add_argument("pages", nargs="*")
     a = ap.parse_args()
     if a.selftest:
         return selftest()
+    if a.clean_systems:
+        try:
+            failures = run_clean_systems(a.pages_root)
+        except Bad as e:
+            print("check-docs-commands: COULD NOT LOOK: %s" % e, file=sys.stderr)
+            return 2
+        if failures:
+            print("check-docs-commands: FAIL: the key check of %s does not work as written on %d system(s)"
+                  % (CLEAN_PAGE, len(failures)), file=sys.stderr)
+            return 1
+        print("check-docs-commands: PASS: the key check of %s ran as written on every host system" % CLEAN_PAGE)
+        return 0
     if not a.bin or not os.access(a.bin, os.X_OK):
         print("check-docs-commands: COULD NOT LOOK: no executable binary (--bin)", file=sys.stderr)
         return 2

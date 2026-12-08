@@ -197,7 +197,7 @@ function Results({
   // A session of its own place shows nothing while its outputs read is pending, nor
   // on an engine without it; a read that failed says so, as for any session.
   if (ownPlace && (read.isPending || read.data === null)) return null
-  const mayDownload = ownPlace || can('sessions:workspace-content:read')
+  const mayDownload = !folderRef || can('sessions:workspace-content:read')
   const files = read.data?.files ?? []
   // Cut short: more changed files than listed, or more entries than the engine looks
   // through. Download all then saves only the listed ones, and its name says so.

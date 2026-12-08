@@ -334,8 +334,16 @@ def encode_rows(rows):
     return base64.b64encode(data.encode()).decode("ascii")
 
 
-def validate_records(repo, plan, records, candidate_tree, fetch):
-    """Authenticate the latest matching row. Older keys still inform rotation costs."""
+def validate_records(repo, plan, records, candidate, candidate_tree, fetch):
+    """Authenticate the latest row at each group's current input key. Older keys still inform rotation costs.
+
+    The key (race-key.py, race-input-v2) binds the inputs the group's race job reads, so a green job of an earlier
+    commit with the same key covers the candidate whatever else the two commits differ in (documentation, other
+    workflows, release scripts). The row must still name a successful race-full job of this repository, at its
+    recorded commit, that attested this key; and that commit must be the candidate's own history or carry the
+    candidate's tree (a squash merge of it). The key is attested by the run itself, so a run dispatched on a branch
+    that rewrote race-full.yml or race-key.py could print any key: only reviewed history, which ran the reviewed
+    harness, may vouch for the candidate."""
     latest = {}
     for record in sorted(records, key=lambda r: (r.finished, r.job_id)):
         if record.group in plan and record.key == plan[record.group]["key"]:
@@ -355,6 +363,15 @@ def validate_records(repo, plan, records, candidate_tree, fetch):
             raise ValueError("wrong source commit")
         return source["tree"]["sha"]
 
+    @cache
+    def vouches(commit):
+        if commit == candidate:
+            return True
+        compared = fetch(f"repos/{repo}/compare/{commit}...{candidate}")
+        if compared["status"] in ("ahead", "identical") and compared["merge_base_commit"]["sha"] == commit:
+            return True
+        return tree_for(commit) == candidate_tree
+
     valid, errors = [], {}
     for name, entry in plan.items():
         record = latest.get(name)
@@ -363,8 +380,10 @@ def validate_records(repo, plan, records, candidate_tree, fetch):
             continue
         try:
             run = run_for(record.run_id, record.attempt)
-            if run["head_sha"] != record.commit or tree_for(record.commit) != candidate_tree:
-                raise ValueError("recorded commit or runtime input tree differs")
+            if run["head_sha"] != record.commit:
+                raise ValueError("recorded commit differs from the run's")
+            if not vouches(record.commit):
+                raise ValueError("recorded commit is neither in the candidate's history nor its tree")
             job = fetch(f"repos/{repo}/actions/jobs/{record.job_id}")
             if job["id"] != record.job_id:
                 raise ValueError("wrong job ID")
@@ -408,7 +427,8 @@ def main():
             records = ledger["read_records"](read(args.ledger_revision))
         except (ValueError, subprocess.SubprocessError) as exc:
             raise SystemExit(f"cannot verify {', '.join(plan)}: {exc}") from exc
-        _, errors = validate_records(args.repository, plan, records, git("rev-parse", "HEAD^{tree}").strip(), fetch_json)
+        _, errors = validate_records(args.repository, plan, records, args.candidate,
+                                     git("rev-parse", "HEAD^{tree}").strip(), fetch_json)
         if errors:
             for name, reason in errors.items():
                 print(f"{name}: {reason}", file=sys.stderr)
@@ -428,7 +448,7 @@ def main():
     admitted = admission_from_event(max((r.finished for r in records), default=None))
     if admitted:
         cap = None if os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" else spec["rotation"]["runner_minutes"]
-        valid, _ = validate_records(os.environ["GITHUB_REPOSITORY"], plan, records,
+        valid, _ = validate_records(os.environ["GITHUB_REPOSITORY"], plan, records, os.environ["GITHUB_SHA"],
                                     git("rev-parse", "HEAD^{tree}").strip(), fetch_json)
         history = [r for r in records if r.group not in plan or r.key != plan[r.group]["key"]]
         selected = ledger["select"](plan, history + valid, cap, datetime.now(timezone.utc).date().toordinal())
@@ -444,7 +464,7 @@ def main():
         # A run that races nothing says so where its reader looks, so its green is not read as a race.
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
             print("**No race group ran in this run**: " + (
-                "every group of this tree already has a green row in the race ledger." if admitted else
+                "every group's input key already has a green row in the race ledger." if admitted else
                 "it yielded to battery work waiting for a runner (see the setup log); the race ledger is unchanged."),
                 file=summary)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:

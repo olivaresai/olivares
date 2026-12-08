@@ -105,6 +105,18 @@ func (m *Module) readableRuns(ctx context.Context, mc api.ModuleContext) (model.
 	return model.Filter{Column: colRunLauncherUserID, Op: model.OpEqOrUnset, Value: mc.Principal.UserID.String()}, true
 }
 
+// contentRuns is readableRuns for a route that serves a session's content (such as an
+// observed session's timeline of tools and resources): another person's launched run stays
+// its launcher's under Business oversight too (readsContent). An administrator still reads
+// their own runs and rows no person launched (OpEqOrUnset).
+func (m *Module) contentRuns(ctx context.Context, mc api.ModuleContext) (model.Filter, bool) {
+	own, ownOnly := ownRunsFilter(ctx, mc)
+	if ownOnly {
+		return own, true
+	}
+	return model.Filter{Column: colRunLauncherUserID, Op: model.OpEqOrUnset, Value: mc.Principal.UserID.String()}, true
+}
+
 // launcherReads is the read rule of a session's routes for a read registered under another
 // permission: a run the caller may not read (readableRuns) answers store.ErrNotFound, so the
 // route answers 404 as if it were absent. ownedRunRoutes gives it to every route under
@@ -382,6 +394,38 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	idemKey, hasIdemKey, err := parseRunIdempotencyKey(r)
+	if err != nil {
+		writeRunErr(w, r, err)
+		return
+	}
+	var idemClaim *runIdempotencyClaim
+	if hasIdemKey {
+		fp, err := runCreateRequestFingerprint(body)
+		if err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+		scope := runCreateIdempotencyScopeFor(mc.Tenant, mc.Principal, idemKey)
+		claim, replay, err := m.runCreates.claim(r.Context(), m.now, scope, fp)
+		if err != nil {
+			if r.Context().Err() != nil {
+				return
+			}
+			writeRunErr(w, r, err)
+			return
+		}
+		if replay != nil {
+			w.Header().Set(runIdempotencyReplayedHeader, "true")
+			if replay.location != "" {
+				w.Header().Set("Location", replay.location)
+			}
+			writeJSON(w, replay.status, json.RawMessage(replay.body))
+			return
+		}
+		idemClaim = claim
+		defer idemClaim.abort()
+	}
 	// Refuse a name the rename refuses, one a session already holds, and a known
 	// runner mismatch, before resolving (and possibly creating) the default profile:
 	// a refused launch leaves nothing behind. In-process launches repeat these
@@ -482,6 +526,9 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 		// Server-set from the AUTHENTICATED identity, never from the body: the DTO
 		// has no agent_ref field and must not grow one (confused-deputy).
 		AgentRef: mc.Principal.AgentIdentity,
+		// An agent's start is held to the template revision it was admitted under, set by
+		// the server on its own request (WithAgentStart), never by the body.
+		ExpectedTemplateVersion: AgentStartTemplateVersion(r.Context(), body.TemplateID),
 		// Asked after the template merge, only if the effective terms need them.
 		asks: m.callerQuestions(r.Context(), mc),
 	})
@@ -490,10 +537,13 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 		return
 	}
 	if dto.State == stateWaitingApproval {
-		w.Header().Set("Location", "/v1/m/governance/approvals/"+dto.ApprovalRef)
+		location := "/v1/m/governance/approvals/" + dto.ApprovalRef
+		idemClaim.complete(http.StatusAccepted, location, dto)
+		w.Header().Set("Location", location)
 		writeJSON(w, http.StatusAccepted, dto)
 		return
 	}
+	idemClaim.complete(http.StatusCreated, "", dto)
 	writeJSON(w, http.StatusCreated, dto)
 }
 
@@ -1360,10 +1410,9 @@ func (m *Module) handleCleanupRun(w http.ResponseWriter, r *http.Request, mc api
 	// messages that were still waiting and can copy them (run_queue.go).
 	ref := chi.URLParam(r, "ref")
 	var discarded []queuedMessageDTO
-	// Unstamped runs may be released by an administrator below Business. Their
-	// mutable claim holder cannot establish ownership of the queued messages.
-	if (personalRunCaller(mc.Principal) && launches(rec, mc.Principal)) ||
-		(mc.Admits(r.Context(), permRunAdmin, mc.Resource) && m.overseesOthers()) {
+	// Unstamped runs may be released by an administrator, and another person's run
+	// under oversight; queued messages are conversation content and stay the launcher's.
+	if personalRunCaller(mc.Principal) && launches(rec, mc.Principal) {
 		discarded = m.queueSnapshot(r.Context(), mc.Tenant, ref)
 	}
 	dto, err := m.cleanupRunWith(r.Context(), mc.Tenant, ref, mc.Principal.Actor(), mc.Principal.ActorKind(),

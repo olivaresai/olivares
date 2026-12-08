@@ -30,7 +30,10 @@ test('launch feedback leaves the session composer clear', async ({
   await page.getByRole('option', { name: /Claude stand-in/ }).click()
   await dialog.getByRole('button', { name: /^(Request launch|Start)$/ }).click()
   const composer = page.getByTestId('work-composer')
-  const send = page.getByTestId('composer-send')
+  // The primary slot: Stop while the new session works, Send once it rests.
+  const send = page
+    .getByTestId('composer-send')
+    .or(page.getByTestId('composer-stop'))
   await expect(send).toBeVisible()
   const toast = page
     .locator('[data-sonner-toast]')

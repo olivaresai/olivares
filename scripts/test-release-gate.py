@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-"""The release runs release facts; CI owns batteries, and evidence gates must block."""
+"""The release runs release facts; CI owns batteries; its own gates block and it waits on no other workflow."""
 import importlib.util
 import os
 from pathlib import Path
@@ -35,21 +35,22 @@ class ReleaseGate(unittest.TestCase):
         self.assertIn('scripts/check-release-environment-tag-policy.sh', release)
         self.assertIn('scripts/ensure-nfpm.sh', release)
 
-    def test_both_evidence_gates_block_and_checkout_is_full(self):
+    def test_the_tag_waits_on_no_other_workflow_and_checkout_is_full(self):
+        # Maintainer decision, 2026-12-08: no race-evidence ledger and no first-hour run are prerequisites of the tag.
+        release = '\n'.join(step.get('run', '') for job in self.release['jobs'].values() for step in job.get('steps', []))
+        self.assertNotIn('scripts/require-green-run.sh', release)
+        self.assertNotIn('scripts/race-evidence.py', release)
+        self.assertNotIn('actions', self.release['jobs']['goreleaser']['permissions'])
+        # The real gates stay: tag policy, vulnerability gate, preflight, and full history for goreleaser.
+        self.assertTrue({'preflight', 'release-environment-policy', 'vulnerability-gate'}
+                        <= set(self.release['jobs']['goreleaser']['needs']))
+        self.assertIn('bash scripts/govulncheck-gate.sh', release)
+        self.assertIn('scripts/check-release-environment-tag-policy.sh', release)
         steps = self.release['jobs']['goreleaser']['steps']
-        gates = [step for step in steps if 'scripts/require-green-run.sh' in step.get('run', '')]
-        self.assertEqual(len(gates), 1)
-        self.assertTrue(all(not step.get('continue-on-error', False) for step in gates))
-        self.assertIn('release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok', gates[0]['run'])
-        job = self.release['jobs']['release-environment-policy']
-        self.assertIn('release-environment-policy', self.release['jobs']['goreleaser']['needs'])
-        verifier = next(step for step in job['steps'] if 'race-evidence.py verify' in step.get('run', ''))
-        self.assertFalse(verifier.get('continue-on-error', False))
-        self.assertIn('--candidate "$GITHUB_SHA" --ledger-revision "$revision"', verifier['run'])
         self.assertEqual(steps[0]['with']['fetch-depth'], 0)
         self.assertTrue(any('git rev-parse --is-shallow-repository' in step.get('run', '') for step in steps))
 
-    def test_guard_detects_reintroduced_batteries_and_removed_gates(self):
+    def test_guard_detects_reintroduced_batteries_waits_and_removed_gates(self):
         path = ROOT / 'scripts/check-release-gate.py'
         self.assertTrue(path.exists(), 'workflow lint must enforce the release-gate rule')
         spec = importlib.util.spec_from_file_location('release_gate', path)
@@ -59,33 +60,47 @@ class ReleaseGate(unittest.TestCase):
         self.assertEqual(guard.check(self.release, ci), [])
         for command in ('task openapi:check', 'go test ./core/api', 'python3 scripts/test-artifact-secrets.py',
                         'env X=1 task openapi:check', 'timeout 60 go test ./core/api',
-                        './scripts/test-release-environment-tag-policy.sh', 'bash -c "task openapi:check"'):
+                        './scripts/test-release-environment-tag-policy.sh', 'bash -c "task openapi:check"',
+                        'bash scripts/require-green-run.sh release-first-hour.yml "$GITHUB_SHA" --tree-equal-ok',
+                        'python3 -I scripts/race-evidence.py verify --repository r --candidate c --ledger-revision v',
+                        'bash -c "bash scripts/require-green-run.sh race-full.yml $GITHUB_SHA"'):
             with self.subTest(command=command):
                 changed = yaml.safe_load(yaml.safe_dump(self.release))
                 changed['jobs']['goreleaser']['steps'].append({'run': command})
                 self.assertTrue(guard.check(changed, ci))
-        for job, guard_text, argument in (
-                ('goreleaser', 'release-first-hour.yml', ' --tree-equal-ok'),
-                ('release-environment-policy', 'race-evidence.py verify', ' --ledger-revision "$revision"')):
-            with self.subTest(job=job):
+        for job in ('preflight', 'release-environment-policy', 'vulnerability-gate'):
+            with self.subTest(needs=job):
                 changed = yaml.safe_load(yaml.safe_dump(self.release))
-                steps = changed['jobs'][job]['steps']
-                gate = next(step for step in steps if guard_text in step.get('run', ''))
-                steps.remove(gate)
+                changed['jobs']['goreleaser']['needs'].remove(job)
                 self.assertTrue(guard.check(changed, ci))
-                for modified in (gate['run'].rstrip() + ' || true', '! ' + gate['run'],
-                                 gate['run'].replace(argument, '')):
-                    steps.append(dict(gate, run=modified))
-                    self.assertTrue(guard.check(changed, ci))
-                    steps.pop()
-                for field, value in (('continue-on-error', True), ('if', False)):
-                    steps.append(dict(gate, **{field: value}))
-                    self.assertTrue(guard.check(changed, ci))
-                    steps.pop()
+        gate_steps = self.release['jobs']['vulnerability-gate']['steps']
+        gate = next(step for step in gate_steps if step.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh')
+        for modified in (dict(gate, run='bash scripts/govulncheck-gate.sh || true'), dict(gate, **{'continue-on-error': True}),
+                         dict(gate, **{'if': False}), None):
+            with self.subTest(vulnerability=modified):
+                changed = yaml.safe_load(yaml.safe_dump(self.release))
+                steps = changed['jobs']['vulnerability-gate']['steps']
+                index = next(i for i, step in enumerate(steps) if step.get('run', '').strip() == 'bash scripts/govulncheck-gate.sh')
+                if modified is None:
+                    del steps[index]
+                else:
+                    steps[index] = modified
+                self.assertTrue(guard.check(changed, ci))
         changed = yaml.safe_load(yaml.safe_dump(self.release))
-        changed['jobs']['goreleaser']['needs'].remove('release-environment-policy')
+        changed['jobs']['release-environment-policy']['steps'] = [
+            s for s in changed['jobs']['release-environment-policy']['steps']
+            if 'check-release-environment-tag-policy.sh' not in s.get('run', '')]
         self.assertTrue(guard.check(changed, ci))
-        for command in ('# task openapi:check', 'echo "task openapi:check"'):
+        for change in ({'run': 'bash scripts/check-release-environment-tag-policy.sh || true'},
+                       {'run': 'set +e; bash scripts/check-release-environment-tag-policy.sh'},
+                       {'continue-on-error': True}, {'if': False}, {'if': "github.repository == 'someone/fork'"}):
+            with self.subTest(tag_policy=change):
+                changed = yaml.safe_load(yaml.safe_dump(self.release))
+                steps = changed['jobs']['release-environment-policy']['steps']
+                index = next(i for i, s in enumerate(steps) if 'check-release-environment-tag-policy.sh' in s.get('run', ''))
+                steps[index] = dict(steps[index], **change)
+                self.assertTrue(guard.check(changed, ci))
+        for command in ('# task openapi:check', 'echo "task openapi:check"', 'echo scripts/require-green-run.sh'):
             changed = yaml.safe_load(yaml.safe_dump(self.release))
             changed['jobs']['goreleaser']['steps'].append({'run': command})
             self.assertEqual(guard.check(changed, ci), [])

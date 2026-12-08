@@ -756,37 +756,52 @@ jobs:
   # that — it stops the siblings from being cancelled and folds their verdicts in all the
   # same.
   pr-test:
-    needs: [pr-test-shard]
+    needs: [pr-test-shard, pr-static, pr-security, pr-clients, pr-web-unit]
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 5
     steps:
-      - name: every shard of the functional suite must have succeeded
+      - name: every functional shard and public quality gate must have succeeded
         timeout-minutes: 4
         env:
-          RESULT: ${{ needs.pr-test-shard.result }}
+          RESULT_TEST_SHARD: ${{ needs.pr-test-shard.result }}
+          RESULT_STATIC: ${{ needs.pr-static.result }}
+          RESULT_SECURITY: ${{ needs.pr-security.result }}
+          RESULT_CLIENTS: ${{ needs.pr-clients.result }}
+          RESULT_WEB_UNIT: ${{ needs.pr-web-unit.result }}
         run: |
-          echo "pr-test-shard result: $RESULT"
-          # AN EMPTY RESULT IS THE `missing` CASE AND IT IS RED. The expression expands to
-          # the empty string when the job id does not exist — a rename, a deletion, a bad
-          # merge — and an empty string matching no arm would fall through a `case` with no
-          # default. It has one, and this names the state instead of inheriting it.
-          case "$RESULT" in
-            success)
-              echo "every shard of the functional suite passed." ;;
-            "")
-              echo "::error::pr-test-shard reported NO result at all — the job id does not exist in this workflow, so nothing ran the functional suite."
-              exit 1 ;;
-            skipped)
-              echo "::error::pr-test-shard was SKIPPED, so this pull request carries NO functional verdict. A green check that quietly stopped checking is worse than no check."
-              exit 1 ;;
-            cancelled)
-              echo "::error::pr-test-shard was CANCELLED (a newer push superseded this run), so this run carries no functional verdict — read it off the run that replaced it."
-              exit 1 ;;
-            *)
-              echo "::error::pr-test-shard did not succeed ($RESULT) — open the shard jobs to see which packages failed."
-              exit 1 ;;
-          esac
+          set -euo pipefail
+          failed=0
+          check_result() {
+            local job="$1" result="$2"
+            echo "$job result: $result"
+            # AN EMPTY RESULT IS THE `missing` CASE AND IT IS RED. The expression expands to
+            # the empty string when the job id does not exist — a rename, a deletion, a bad
+            # merge — and an empty string matching no arm would fall through a `case` with no
+            # default. It has one, and this names the state instead of inheriting it.
+            case "$result" in
+              success)
+                echo "$job passed." ;;
+              "")
+                echo "::error::$job reported NO result at all — the job id does not exist in this workflow, so nothing ran it."
+                failed=1 ;;
+              skipped)
+                echo "::error::$job was SKIPPED, so this pull request carries NO verdict for it. A green check that quietly stopped checking is worse than no check."
+                failed=1 ;;
+              cancelled)
+                echo "::error::$job was CANCELLED (a newer push superseded this run), so this run carries no verdict — read it off the run that replaced it."
+                failed=1 ;;
+              *)
+                echo "::error::$job did not succeed ($result) — open the job log to see what failed."
+                failed=1 ;;
+            esac
+          }
+          check_result pr-test-shard "$RESULT_TEST_SHARD"
+          check_result pr-static "$RESULT_STATIC"
+          check_result pr-security "$RESULT_SECURITY"
+          check_result pr-clients "$RESULT_CLIENTS"
+          check_result pr-web-unit "$RESULT_WEB_UNIT"
+          exit "$failed"
 
   pr-web:
     outputs:
@@ -1095,3 +1110,237 @@ jobs:
             ${{ env.USERSPACE_OUT }}/sqlite/*.log
             ${{ env.USERSPACE_OUT }}/postgres/result.json
             ${{ env.USERSPACE_OUT }}/postgres/*.log
+
+  pr-static:
+    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: install golangci-lint, buf and the protobuf generators (pinned)
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2
+          go install github.com/bufbuild/buf/cmd/buf@v1.50.0
+          go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.10
+          go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+      - name: every request-body JSON decoder refuses a second document
+        timeout-minutes: 5
+        run: bash scripts/check-json-decoders.sh
+      - name: the list-page check proves itself on throwaway trees first
+        timeout-minutes: 5
+        env:
+          TMPDIR: ${{ runner.temp }}/list-page-discarded-tmp
+        run: bash scripts/check-list-page-discarded.sh --self-test
+      - name: no caller drops the page of a List it did not bound
+        timeout-minutes: 10
+        env:
+          TMPDIR: ${{ runner.temp }}/list-page-discarded-tmp
+        run: bash scripts/check-list-page-discarded.sh
+      - name: the frozen wire contracts have no breaking change against origin/main
+        timeout-minutes: 5
+        env:
+          TMPDIR: ${{ runner.temp }}/buftmp
+        run: |
+          set -euo pipefail
+          rm -rf "$TMPDIR/origin-main"
+          mkdir -p "$TMPDIR/origin-main"
+          git archive origin/main sdk/plugin/proto core/api/proto | tar -x -C "$TMPDIR/origin-main"
+          (cd sdk/plugin/proto && buf breaking --against "$TMPDIR/origin-main/sdk/plugin/proto")
+          (cd core/api/proto && buf breaking --against "$TMPDIR/origin-main/core/api/proto")
+      - name: both wire contracts pass buf lint
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          (cd sdk/plugin/proto && buf lint)
+          (cd core/api/proto && buf lint)
+      - name: the committed generated code is what the .proto files generate
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          (cd sdk/plugin/proto && buf generate)
+          (cd core/api/proto && buf generate)
+          git diff --exit-code -- sdk/plugin/genpb core/api/genpb || { echo "::error::generated code is stale: run 'task proto:generate' and commit"; exit 1; }
+      - name: every console write in tenant-bound files binds the active tenant
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          bash scripts/test-tenant-bound-writes.sh
+          bash scripts/check-tenant-bound-writes.sh
+      - name: pure-Go build purity, Go toolchain alignment and actionlint
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          bash scripts/check-purego.sh
+          bash scripts/check-go-toolchain.sh
+          SC="$(bash scripts/ensure-shellcheck.sh)"
+          PATH="$(dirname "$SC"):$PATH"
+          export PATH
+          shopt -s nullglob
+          wf=(.github/workflows/*.yml .github/workflows/*.yaml)
+          [ "${#wf[@]}" -gt 0 ]
+          cfg=()
+          if [ -f .github/actionlint.yaml ]; then
+            cfg=(-config-file .github/actionlint.yaml)
+          fi
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.10 \
+            "${cfg[@]}" \
+            -ignore "unexpected key .queue. for .concurrency. section" "${wf[@]}"
+      - name: golangci-lint over every workspace module
+        timeout-minutes: 30
+        run: bash scripts/lint.sh
+
+  pr-security:
+    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: install gitleaks (pinned)
+        timeout-minutes: 5
+        uses: ./.github/actions/olivares-tool-cache
+        with:
+          gitleaks: "true"
+      - name: no secret in the commits the PR adds
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 10
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: OLIVARES_SECRETS_RANGE="$PR_BASE..$PR_HEAD" bash scripts/check-secrets.sh
+      - name: install gosec and govulncheck (pinned)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          go install github.com/securego/gosec/v2/cmd/gosec@v2.28.0
+          go install golang.org/x/vuln/cmd/govulncheck@v1.3.0
+      - name: gosec over every module, high-signal blocking set
+        timeout-minutes: 30
+        run: bash scripts/sast.sh
+      - name: the SAST gate fails on what it must fail on
+        timeout-minutes: 5
+        run: bash scripts/test-sast-gate.sh
+      - name: govulncheck over every module, against the dated allowlist
+        timeout-minutes: 25
+        run: bash scripts/govulncheck-gate.sh
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 5
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: npm/JS vulnerability gate mutation battery
+        timeout-minutes: 3
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/test-npm-vuln-gate.sh
+      - name: npm/JS dependency vulnerabilities against the dated allowlist
+        timeout-minutes: 15
+        run: bash scripts/npm-vuln-gate.sh
+
+  pr-clients:
+    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 3
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: clients/typescript/pnpm-lock.yaml
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        timeout-minutes: 3
+        with:
+          python-version: "3.14.8"
+      - name: TypeScript client typecheck and unit tests
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          pnpm --dir clients/typescript install --frozen-lockfile
+          pnpm --dir clients/typescript run typecheck
+          pnpm --dir clients/typescript run test
+      - name: Python client import and unit tests
+        timeout-minutes: 4
+        run: |
+          set -euo pipefail
+          cd clients/python
+          python3 -I -c 'import sys; sys.path.insert(0, "src"); import olivares_client'
+          python3 -I -m unittest discover -s tests -v
+
+  pr-web-unit:
+    if: github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        web_shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 3
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        timeout-minutes: 5
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: install locked console dependencies
+        timeout-minutes: 10
+        run: pnpm --dir web install --frozen-lockfile
+      - name: design tokens and ESLint (shard 1)
+        if: matrix.web_shard == 1
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          pnpm --dir web run tokens:check
+          pnpm --dir web run lint
+      - name: console Vitest unit and component suite (shard ${{ matrix.web_shard }}/2)
+        timeout-minutes: 30
+        env:
+          SHARD: ${{ matrix.web_shard }}/2
+        run: pnpm --dir web exec vitest run --maxWorkers=2 --shard="$SHARD"

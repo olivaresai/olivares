@@ -21,7 +21,7 @@ ok() { printf 'ok   %s\n' "$1"; }
 bad() { printf 'FAIL %s\n' "$1"; fail=$((fail + 1)); }
 check() { local name="$1"; shift; if "$@"; then ok "$name"; else bad "$name"; fi; }
 
-for f in installer.nsi launcher.nsi strings.nsh setup.ps1 make-rootfs.sh compile.sh build-installer.sh wsl.conf; do
+for f in installer.nsi launcher.nsi strings.nsh setup.ps1 make-rootfs.sh compile.sh build-installer.sh wsl.conf olivares-package-repository.asc; do
   [ -f "$win/$f" ] || { echo "FAIL packaging/windows/$f is missing"; exit 1; }
 done
 
@@ -43,6 +43,7 @@ doc_opts=$(sed -n '/<!-- silent-options -->/,/<!-- \/silent-options -->/p' "$gui
 if [ "$read_opts" = "$doc_opts" ]; then ok "the guide documents exactly the options the setup reads"; else
   bad "options read by the setup and documented in the guide differ:"; diff <(echo "$read_opts") <(echo "$doc_opts") || true; fi
 check "the guide documents /S and /D=" grep -q '^| `/S`' "$guide"
+check "the package repository key is the one make-rootfs.sh pins" bash -c "grep -q \"^pinned_asc_sha256=\$(sha256sum '$win/olivares-package-repository.asc' | cut -d' ' -f1)\$\" '$win/make-rootfs.sh'"
 check "the setup asks for administrator rights" grep -q '^RequestExecutionLevel admin' "$win/installer.nsi"
 check "the launcher runs unelevated" grep -q '^RequestExecutionLevel user' "$win/launcher.nsi"
 check "the setup registers itself in Apps with a quiet uninstall" grep -q 'QuietUninstallString' "$win/installer.nsi"
@@ -137,6 +138,8 @@ rootfs=$(find /w/x -name olivares-wsl.tar | head -1)
 tar -tvf "$rootfs" | awk '{print $3, $6}' >/w/rootfs.txt
 echo "== wsl.conf"; tar -xOf "$rootfs" ./etc/wsl.conf
 echo "== marker"; tar -xOf "$rootfs" ./etc/olivares/wsl-distribution
+echo "== keyring"; tar --numeric-owner -tvf "$rootfs" ./etc/apt/keyrings/olivares-package-repository.asc | awk '{print $1, $2}'
+tar -xOf "$rootfs" ./etc/apt/keyrings/olivares-package-repository.asc | sha256sum
 EOF
 docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" sh /w/inspect.sh >"$work/inspect.txt" 2>&1 || true
 section() { sed -n "/^== $1\$/,/^== /p" "$work/inspect.txt"; }
@@ -179,6 +182,9 @@ for f in setup.ps1 wsl.conf olivares-wsl.tar olivares.deb olivares.version LICEN
 done
 rootfs="$work/rootfs.txt"
 check "Linux environment: the olivares binary" grep -q ' ./usr/bin/olivares$' "$rootfs"
+check "Linux environment: curl is installed" grep -q ' ./usr/bin/curl$' "$rootfs"
+check "Linux environment: the package repository key in /etc/apt/keyrings, root's, 0644" bash -c "grep -q -x -e '-rw-r--r-- 0/0' <(sed -n '/^== keyring\$/,\$p' '$work/inspect.txt')"
+check "Linux environment: the package repository key is the pinned one" bash -c "grep -q '^d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  -\$' <(sed -n '/^== keyring\$/,\$p' '$work/inspect.txt')"
 check "Linux environment: olivares enabled in systemd" grep -q 'multi-user.target.wants/olivares.service' "$rootfs"
 check "Linux environment: systemd is init" grep -q -E ' ./(usr/)?lib/systemd/systemd$' "$rootfs"
 check "Linux environment: empty machine-id" grep -q '^0 ./etc/machine-id$' "$rootfs"

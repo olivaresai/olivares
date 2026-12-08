@@ -247,5 +247,53 @@ expect_rc 0 "platform control: Debian fixture is measurable" bash "$lib" platfor
 expect_rc 2 "mutant vi: unsupported distro is not reported green" bash "$lib" platform plan9 "$scratch/os-release"
 grep -Fq 'COULD NOT LOOK' "$scratch/err"
 
+# vii. The release train qualifies a DRAFT: its signed assets served from a directory (install.sh's
+# OLIVARES_GITHUB_URL) through the real curl, verified by the production installer like a published release.
+# Another repository's draft (the private rehearsal) verifies only under that repository's identity, given by
+# --release-repository, which olivaresai/olivares itself never gets.
+command -v curl >/dev/null || { printf 'not ok - vii needs curl for file:// downloads\n' >&2; exit 1; }
+draft_root="$scratch/draft"
+draft_dir="$draft_root/olivaresai/olivares/releases/download/1.8.0"
+mkdir -p "$draft_dir" "$scratch/draft-fakebin" "$scratch/draft-home/.local/bin"
+cp "$fakebin/cosign" "$fakebin/sudo" "$scratch/draft-fakebin/"
+write_good_release
+cp "$fixture/$archive" "$fixture/checksums.txt" "$fixture/checksums.txt.pem" "$fixture/checksums.txt.sig" "$draft_dir/"
+draft_env=(HOME="$scratch/draft-home" TMPDIR="$scratch/tmp" PATH="$scratch/draft-fakebin:/usr/bin:/bin"
+	SUDO_SENTINEL="$sudo_sentinel" OLIVARES_ARCH=amd64 OLIVARES_GITHUB_URL="file://$draft_root")
+expect_rc 0 "draft control: the payload installs the draft's signed binary from a local directory" \
+	env "${draft_env[@]}" bash "$lib" payload "$payload/olivares" "" "$scratch/draft-install" 1.8.0 linux
+cmp "$payload/olivares" "$scratch/draft-home/.local/bin/olivares"
+printf 'draft mutant\n' >>"$draft_dir/$archive"
+expect_rc 1 "mutant vii: a draft archive changed after signing is refused" \
+	env "${draft_env[@]}" bash "$lib" payload "$payload/olivares" "" "$scratch/draft-install-2" 1.8.0 linux
+grep -Fq 'checksum mismatch' "$scratch/err"
+cp "$fixture/$archive" "$draft_dir/"
+rehearsal_identity='https://github.com/example/release-mirror/.github/workflows/release.yml@refs/tags/1.8.0'
+printf '%s\n' "$rehearsal_identity" >"$draft_dir/checksums.txt.pem"
+expect_rc 1 "mutant vii: another repository's draft fails the production identity" \
+	env "${draft_env[@]}" bash "$lib" payload "$payload/olivares" "" "$scratch/draft-install-3" 1.8.0 linux
+grep -Fq 'certificate identity does not match' "$scratch/err"
+rehearsal_rx='^https://github\.com/example/release-mirror/\.github/workflows/release\.yml@refs/tags/1\.8\.0$'
+expect_rc 0 "rehearsal control: that draft verifies under its own repository's identity" \
+	env "${draft_env[@]}" OLIVARES_CERT_IDENTITY="$rehearsal_rx" bash "$lib" payload "$payload/olivares" "" \
+	"$scratch/draft-install-4" 1.8.0 linux
+expect_rc 2 "--release-repository never names olivaresai/olivares" bash "$root/scripts/installer-matrix-ci.sh" \
+	--family debian --release-version 1.8.0 --release-assets "$draft_dir" --release-repository olivaresai/olivares
+grep -Fq 'names another repository' "$scratch/err"
+expect_rc 2 "--release-repository needs the draft's assets" bash "$root/scripts/installer-matrix-ci.sh" \
+	--family debian --release-version 1.8.0 --release-repository example/release-mirror
+expect_rc 2 "--release-assets refuses a directory without checksums.txt" bash "$root/scripts/installer-matrix-ci.sh" \
+	--family debian --release-version 1.8.0 --release-assets "$scratch/draft-home"
+# The candidate the legs run after the installer is the draft's own binary, checked against checksums.txt.
+expect_rc 0 "draft candidate: the draft's binary, extracted after its digest matched" \
+	bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" 1.8.0 linux amd64 "$scratch/draft-candidate"
+cmp "$payload/olivares" "$scratch/draft-candidate/olivares"
+printf 'candidate mutant\n' >>"$draft_dir/$archive"
+expect_rc 1 "mutant vii: a draft candidate whose archive changed after signing is refused" \
+	bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" 1.8.0 linux amd64 "$scratch/draft-candidate-2"
+grep -Fq 'checksums.txt lists' "$scratch/err"
+expect_rc 1 "a draft without the platform's archive is refused" \
+	bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" 1.8.0 darwin arm64 "$scratch/draft-candidate-3"
+
 printf 'CI-ONLY: real 1.8.0 cosign/download/install, five Docker userlands, hosted macOS, actual service start and TLS doctor probes.\n'
 printf '1..%d\n' "$passes"

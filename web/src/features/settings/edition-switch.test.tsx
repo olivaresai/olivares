@@ -542,7 +542,7 @@ describe('Download token and license connect helper when console_action is false
         to: 'engineer',
         install: 'container',
         command:
-          'docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes',
+          'docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition engineer --yes',
         then: 'Then restart the container. It needs a download token.',
         console_action: false,
       },
@@ -554,7 +554,7 @@ describe('Download token and license connect helper when console_action is false
     await user.type(tokenInput, "tok_'secret")
     expect(
       screen.getByText(
-        "export OLIVARES_UPGRADE_TOKEN='tok_'\\''secret' && docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes",
+        "export OLIVARES_UPGRADE_TOKEN='tok_'\\''secret' && docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition engineer --yes",
       ),
     ).toBeInTheDocument()
 
@@ -568,7 +568,7 @@ describe('Download token and license connect helper when console_action is false
     await user.type(screen.getByLabelText('License ID'), 'lic_3')
     expect(
       screen.getByText(
-        "docker compose exec olivares olivares license connect start --data-dir /var/lib/olivares --business-id 'bus_1' --holder-id 'sub_2' --license-id 'lic_3'",
+        "docker exec -i 3f2a9c1b7d4e olivares license connect start --data-dir /var/lib/olivares --business-id 'bus_1' --holder-id 'sub_2' --license-id 'lic_3'",
       ),
     ).toBeInTheDocument()
 
@@ -578,7 +578,7 @@ describe('Download token and license connect helper when console_action is false
         to: 'engineer',
         install: 'container',
         command:
-          'docker compose exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes',
+          'docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition engineer --yes',
         then: 'Then restart the container.',
         console_action: true,
       },
@@ -591,6 +591,40 @@ describe('Download token and license connect helper when console_action is false
         name: 'Switch to Olivares AI Engineer',
       }),
     ).toBeEnabled()
+  })
+
+  it('names the container the engine names in the connect command, and olivares when it could not read one', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...switching,
+      edition_switch: {
+        to: 'business',
+        install: 'container',
+        command:
+          'docker exec -i -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes',
+        then: 'Then restart the container: docker restart olivares.\nWith Docker Compose, the same from the clone of the repository you started it from.',
+        console_action: false,
+      },
+    })
+    const user = userEvent.setup()
+    renderIntel(<EditionSwitch />)
+
+    await user.click(
+      await screen.findByText(
+        /Or connect this server once \(olivares license connect\)/,
+      ),
+    )
+    await user.type(screen.getByLabelText('Business ID'), 'bus_1')
+    await user.type(screen.getByLabelText('Holder ID'), 'sub_2')
+    await user.type(screen.getByLabelText('License ID'), 'lic_3')
+    expect(
+      screen.getByText(
+        "docker exec -i olivares olivares license connect start --data-dir /var/lib/olivares --business-id 'bus_1' --holder-id 'sub_2' --license-id 'lic_3'",
+      ),
+    ).toBeInTheDocument()
+    // The Compose form is a line of its own under the step.
+    expect(
+      screen.getByText(/With Docker Compose, the same from the clone/),
+    ).toHaveClass('whitespace-pre-line')
   })
 
   it('shows license connect without a download token box on Olivares AI Server appliance installs', async () => {

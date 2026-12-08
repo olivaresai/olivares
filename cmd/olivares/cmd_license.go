@@ -50,7 +50,11 @@ func licenseLongFor(business bool) string {
 	head := "license covers both sides of the commercial license: the operator side (install\n" +
 		"one, replace it, remove it, report what is installed) and the issuer side (mint a\n" +
 		"keypair, sign a license, verify one against a public key).\n\n"
-	tail := "Verification is offline (Ed25519): no call-home and no network."
+	tail := "Verification is offline (Ed25519): no call-home and no network.\n\n" +
+		"Without --data-dir or $OLIVARES_DATA_DIR, install, uninstall, status, trust and connect act on the\n" +
+		"data directory of the service a package or the Server image runs on this host (the one\n" +
+		"/etc/olivares/olivares.env names, else /var/lib/olivares), which needs sudo; elsewhere on\n" +
+		"$XDG_DATA_HOME/olivares or ~/.local/share/olivares."
 	if !business {
 		return head + "Community needs no license: every feature of this build works without one. On a\n" +
 			"Olivares AI Business build the license decides which paid families can be turned on.\n" + tail
@@ -104,13 +108,10 @@ func licenseInstallCmd() *cobra.Command {
 				return fmt.Errorf("refusing to install: this is a download credential (%s…), not a license; it serves only the appliance's "+
 					"package downloads, which `olivares license connect apt-refresh` or `dnf-refresh` obtains, and the installed license is unchanged", aptrefresh.CredentialPrefix)
 			}
-			dir := dataDir
-			if dir == "" {
-				resolved, derr := defaultDataDir()
-				if derr != nil {
-					return derr
-				}
-				dir = resolved
+			// The service's data directory on a package install (SRV-INSTALL-DATADIR).
+			dir, derr := resolveLicenseDataDir(cmd, dataDir, blob)
+			if derr != nil {
+				return derr
 			}
 			if err := refuseDataDirWriter(cmd, dir); err != nil {
 				return err
@@ -217,7 +218,7 @@ func licenseInstallCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory to install into (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory to install into ("+licenseDataDirHelp+")")
 	cmd.Flags().StringVar(&pubB64, "pubkey", "", "base64 Ed25519 public key to verify against instead of the data directory's license trust")
 	cmd.Flags().BoolVar(&force, "force", false,
 		"install even though a --license/OLIVARES_LICENSE* override OUTRANKS the data-dir file. Without it the install is REFUSED, "+
@@ -301,15 +302,11 @@ func licenseUninstallCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			dir := dataDir
-			if dir == "" {
-				// defaultDataDir now RETURNS AN ERROR instead of guessing: a relative
-				// literal made the first command seed private keys wherever it was run.
-				resolved, derr := defaultDataDir()
-				if derr != nil {
-					return derr
-				}
-				dir = resolved
+			// An unresolvable data directory is an error, never a guess, and on a package
+			// install it is the service's (SRV-INSTALL-DATADIR).
+			dir, derr := resolveLicenseDataDir(cmd, dataDir, "")
+			if derr != nil {
+				return derr
 			}
 			if err := refuseDataDirWriter(cmd, dir); err != nil {
 				return err
@@ -363,7 +360,7 @@ func licenseUninstallCmd() *cobra.Command {
 			return nil
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory holding the license (default $OLIVARES_DATA_DIR or ./olivares-data)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory holding the license ("+licenseDataDirHelp+")")
 	addYesFlag(cmd, &yes)
 	return cmd
 }
@@ -403,13 +400,17 @@ func licenseStatusCmd() *cobra.Command {
 					return err
 				}
 			}
-			dir := dataDir
-			if dir == "" {
-				resolved, derr := defaultDataDir()
-				if derr != nil {
+			dir, derr := resolveLicenseDataDir(cmd, dataDir, "")
+			if derr != nil {
+				// A license named outside the data directory (--license, OLIVARES_LICENSE_PATH,
+				// OLIVARES_LICENSE) is read where it is: the service's directory, which this account
+				// may not read, is not its source, and the run reads what it read before.
+				if _, _, named := licenseOverridePresent(licPath, osGetenv); !named {
 					return derr
 				}
-				dir = resolved
+				if dir, derr = defaultDataDir(); derr != nil {
+					return derr
+				}
 			}
 			src, err := resolveLicense(licPath, dir, osGetenv)
 			if err != nil {
@@ -484,7 +485,7 @@ func licenseStatusCmd() *cobra.Command {
 			return renderReportOut(cmd, result)
 		},
 	}
-	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory holding the license (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
+	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory holding the license ("+licenseDataDirHelp+")")
 	cmd.Flags().StringVar(&licPath, "license", "", "explicit license file path (highest precedence, like serve --license)")
 	cmd.Flags().StringVar(&pubB64, "pubkey", "", "base64 Ed25519 public key to verify against instead of the data directory's license trust")
 	cmd.Flags().StringVar(&manifestPath, "manifest", "", "OTA channel manifest to read the license CRL from (its signature must verify)")

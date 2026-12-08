@@ -256,7 +256,7 @@ tasks:
       # ⛔ 15m → 45m ON 2026-08-23, TIED to the STEP ceiling (45→120) and the JOB ceiling (180→240) of
       #    `control-plane` in mainline-ci, which move in this same commit.
       #
-      #    Measured on run 32605874242 (`main` at ffd0538b2), reading the log and not the
+      #    Measured on a CI run of `main`, reading the log and not the
       #    verdict: FOUR packages die at the SAME number (`panic: test timed out after
       #    15m0s`, 900.09x s) and a fifth is one slow day away from joining them:
       #
@@ -265,7 +265,7 @@ tasks:
       #        modules/governance    15.0 of 15 min  FAIL
       #        modules/compliance    15.0 of 15 min  FAIL
       #
-      #    (`scripts/check-test-timeout-headroom.sh --fetch 32605874242`: 11 of 572 packages
+      #    (`scripts/check-test-timeout-headroom.sh --fetch <run id>`: 11 of 572 packages
       #    above 75 % of their ceiling.)
       #
       # ⛔ AND THE STEP WAS CAPPED TOO, which is what changes the reading: it ran **2713 s against a ceiling
@@ -415,7 +415,7 @@ tasks:
     # with only 3 in common at load average 122-187 — flake, not product). Invoke
     # vitest DIRECTLY: `pnpm run test -- --maxWorkers=N` puts the flag behind `--`
     # where vitest treats it as a name filter and the cap silently never applies
-    # (proven in CI run 30214868317). Override with OLIVARES_VITEST_WORKERS.
+    # (proven in a CI run). Override with OLIVARES_VITEST_WORKERS.
     cmds:
       - pnpm --dir web exec vitest run --maxWorkers={{.OLIVARES_VITEST_WORKERS | default "2"}}
     vars:
@@ -612,7 +612,9 @@ tasks:
       The page is the test: extract every command block of the Quickstart and the two
       first-hour tutorials and run exactly those characters, in order, on a fresh install of
       the binary built from this tree (scripts/check-docs-commands.py). Fails if a command of
-      a page does not work as written.
+      a page does not work as written. With OLIVARES_DOCS_CLEAN_SYSTEMS=1 (the nightly drill) it
+      also runs the install guide's key check, as printed, in a clean container of each host
+      system packaging/supported-systems.json lists (needs docker and the network).
     deps: [build:bin]
     cmds:
       # was smoke:quickstart:selftest: its selftest runs first, as one more line of this task.
@@ -895,7 +897,7 @@ tasks:
       jobs.<id>.services.<sid>.ports[] / jobs.<id>.container.ports[] entry must
       be a bare container port — `5432:5432` reserved the host's 5432 and the
       second job on the same runner host died in "Initialize containers" with
-      "port is already allocated" (run 30541550811). Jobs resolve the ephemeral
+      "port is already allocated". Jobs resolve the ephemeral
       host port from job.services.<id>.ports in their first step instead.
       Structural YAML walk, not a grep (the k8s `ports:` heredoc in
       e2e-operator-kind.yml lives inside a run scalar and must not be flagged).
@@ -982,11 +984,24 @@ tasks:
           bash scripts/test-gen-vex.sh || exit $?
       - bash scripts/test-release-wiring.sh
       - python3 scripts/test-release-notes.py
+      - python3 scripts/test-race-key.py
+      - python3 scripts/test-race-ledger.py
       - bash scripts/test-verify-release-summary.sh
       - bash scripts/test-release-installer.sh
       - bash scripts/test-wsl-install.sh
       - bash scripts/test-service-install.sh
       - bash scripts/test-agentops-install.sh
+
+  lint:artifact-secrets:
+    desc: Artifact secret scanner canaries (ELF, Mach-O, PE, archives, native packages via pinned nFPM).
+    cmds:
+      - cmd: |
+          set -euo pipefail
+          dest="${OLIVARES_NFPM_DIR:-${RUNNER_TEMP:-${TMPDIR:-/tmp}}/scanner-nfpm}"
+          nfpm_bin="$(bash scripts/ensure-nfpm.sh --dest "$dest")"
+          PATH="$(dirname "$nfpm_bin"):$PATH"
+          export PATH
+          python3 scripts/test-artifact-secrets.py
 
   lint:installer-matrix:
     desc: >-
@@ -1913,7 +1928,7 @@ tasks:
       # what you see is `sh: line 1: openapi-typescript: command not found` INSIDE a
       # task called «codegen drift»: the reader concludes that the snapshot has
       # drifted and goes looking for a drift that does not exist. Measured on 2026-08-30 in
-      # run 33284926144: the step that installs these dependencies was skipped because of an unrelated red
+      # a CI run: the step that installs these dependencies was skipped because of an unrelated red
       # (SPDX) and this one sang the consequence.
       #
       # The guard does not prevent the failure: it NAMES it. Same shape as the one in
@@ -2093,9 +2108,9 @@ tasks:
         # key-mode/no-homebrew profile RENDERS, not where it points, and this Taskfile
         # ships publicly — the internal rehearsal identity lives only in the internal
         # rehearsal workflow (export gate).
-        RELEASE_GITHUB_OWNER=rehearsal-org RELEASE_GITHUB_NAME=olivares-rehearsal \
-        OCI_IMAGE_REPO=ghcr.io/rehearsal-org/olivares-rehearsal \
-        SOURCE_REPOSITORY_URL=https://github.com/rehearsal-org/olivares-rehearsal \
+        RELEASE_GITHUB_OWNER=stand-in-owner RELEASE_GITHUB_NAME=stand-in-name \
+        OCI_IMAGE_REPO=ghcr.io/stand-in-owner/stand-in-name \
+        SOURCE_REPOSITORY_URL=https://github.com/stand-in-owner/stand-in-name \
         COSIGN_MODE=key PUBLISH_HOMEBREW=false \
           goreleaser check
 

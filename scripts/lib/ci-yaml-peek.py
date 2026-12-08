@@ -3,7 +3,7 @@
 """Read step fields, owning jobs and task commands using the standard library.
 
 WHY IT EXISTS, and it is not a style preference. The two batteries that use it run as a step of
-`mainline-ci`, and that job runs on a SELF-HOSTED runner (`hetzner`, srv17), not on a
+`mainline-ci`, and that job runs on a SELF-HOSTED runner, not on a
 GitHub image. Measured on 2026-08-30 over the whole tree: of all the `run:` blocks of all the workflows,
 ONLY ONE uses python (`pg-majors-evaluate.py`) and it imports only stdlib. That is: NOTHING in
 this repository demonstrates that PyYAML is reachable on that runner. A new gate whose first

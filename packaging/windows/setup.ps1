@@ -32,6 +32,7 @@ param(
   # 1: start with Windows (default).
   [ValidateSet('0', '1')][string]$Autostart = '1',
   [switch]$KeepData,
+  [switch]$Silent,
   [string]$LogFile = ''
 )
 
@@ -604,7 +605,62 @@ function Set-OlivaresCertificateTrust {
     $old = @(if (Test-Path -LiteralPath $idFile) { Get-Content -LiteralPath $idFile })
     Set-Content -LiteralPath $idFile -Value (@($old) + @($cert.Thumbprint) | Where-Object { $_ } | Select-Object -Unique) -Encoding ascii
   } finally { $store.Close() }
+  Set-OlivaresFirefoxRootPolicy
+  $tsFile = Join-Path $DataRoot 'trusted-ca.utc'
+  Set-Content -LiteralPath $tsFile -Value ([DateTime]::UtcNow.ToString('o')) -Encoding ascii
   Write-OlivaresStep "This PC trusts the server's own certificate authority ($($cert.Subject), limited to this server's names)"
+}
+
+# Firefox on Windows reads LocalMachine\Root when its enterprise root policy is enabled (and only
+# when a Firefox process starts). Enable ImportEnterpriseRoots only if an administrator has not
+# already configured it, and record a marker so uninstall removes only what this setup set.
+function Set-OlivaresFirefoxRootPolicy {
+  $policyPath = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Certificates'
+  $marker = Join-Path $DataRoot 'firefox-enterprise-roots.owned'
+  try {
+    $existing = $null
+    if (Test-Path -LiteralPath $policyPath) {
+      $prop = Get-ItemProperty -LiteralPath $policyPath -Name 'ImportEnterpriseRoots' -ErrorAction SilentlyContinue
+      if ($null -ne $prop -and ($prop.PSObject.Properties.Name -contains 'ImportEnterpriseRoots')) {
+        $existing = $prop.ImportEnterpriseRoots
+      }
+    }
+    if ($null -eq $existing) {
+      if (-not (Test-Path -LiteralPath $policyPath)) { New-Item -Path $policyPath -Force | Out-Null }
+      New-ItemProperty -LiteralPath $policyPath -Name 'ImportEnterpriseRoots' -PropertyType DWord -Value 1 -Force | Out-Null
+      Set-Content -LiteralPath $marker -Value '1' -Encoding ascii
+    }
+  } catch {
+    # Non-fatal: Firefox may not be installed or policy key may be managed by Group Policy.
+  }
+}
+
+function Remove-OlivaresFirefoxRootPolicy {
+  $policyPath = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox\Certificates'
+  $marker = Join-Path $DataRoot 'firefox-enterprise-roots.owned'
+  if (-not (Test-Path -LiteralPath $marker)) { return }
+  try {
+    Remove-ItemProperty -LiteralPath $policyPath -Name 'ImportEnterpriseRoots' -ErrorAction SilentlyContinue
+  } catch {}
+  Remove-Item -LiteralPath $marker -Force -ErrorAction SilentlyContinue
+}
+
+# True when the signed-in user's default HTTPS browser ProgId belongs to Mozilla Firefox.
+function Test-OlivaresFirefoxDefaultBrowser([string]$ProgId) {
+  return [bool]($ProgId -and ($ProgId -like 'FirefoxURL*'))
+}
+
+# Firefox loads Windows LocalMachine\Root certificates only at browser startup. If Firefox is the
+# default browser and an existing Firefox process started before this PC trusted the server's CA,
+# opening the console in that running process would fail with SEC_ERROR_UNKNOWN_ISSUER (plus HSTS).
+function Test-OlivaresFirefoxNeedsRestart([string]$DefaultProgId, [datetime[]]$FirefoxStartUtc, $CaTrustedUtc) {
+  if (-not (Test-OlivaresFirefoxDefaultBrowser $DefaultProgId)) { return $false }
+  if ($null -eq $CaTrustedUtc -or $null -eq $FirefoxStartUtc -or $FirefoxStartUtc.Count -eq 0) { return $false }
+  $caUtc = ([datetime]$CaTrustedUtc).ToUniversalTime()
+  foreach ($started in $FirefoxStartUtc) {
+    if ($started.ToUniversalTime() -lt $caUtc) { return $true }
+  }
+  return $false
 }
 
 # Whether a certificate is this PC's own server authority: the server's local CA (its subject) whose
@@ -653,7 +709,9 @@ function Remove-OlivaresCertificateTrust {
     }
   } finally { $store.Close() }
   if ($removed -eq 0) { Write-OlivaresStep 'No certificate authority of the server was trusted by this PC' }
+  Remove-OlivaresFirefoxRootPolicy
   Remove-Item -LiteralPath $idFile -Force -ErrorAction SilentlyContinue
+  Remove-Item -LiteralPath (Join-Path $DataRoot 'trusted-ca.utc') -Force -ErrorAction SilentlyContinue
 }
 
 function Register-OlivaresResume {
@@ -777,6 +835,38 @@ function Open-OlivaresConsole {
     }
   } catch {
     # The server may still be starting: the console says so itself.
+  }
+  # If Firefox is the default browser and was already running before the CA was trusted (for
+  # example restored automatically by Windows after the WSL reboot), opening the URL in that stale
+  # process can hit SEC_ERROR_UNKNOWN_ISSUER because Firefox reads LocalMachine\Root only at
+  # startup. Never close the user's browser without asking: record the step and, in an interactive
+  # session, show a notice advising a Firefox restart if a certificate warning appears.
+  $tsFile = Join-Path $DataRoot 'trusted-ca.utc'
+  if (Test-Path -LiteralPath $tsFile) {
+    try {
+      $caUtc = [DateTime]::Parse((Get-Content -LiteralPath $tsFile -TotalCount 1).Trim(), $null, [Globalization.DateTimeStyles]::RoundtripKind)
+      $uc = Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice' -Name 'ProgId' -ErrorAction SilentlyContinue
+      $progId = if ($null -ne $uc -and ($uc.PSObject.Properties.Name -contains 'ProgId')) { [string]$uc.ProgId } else { '' }
+      $ffProcs = @(Get-Process -Name 'firefox' -ErrorAction SilentlyContinue)
+      $starts = @()
+      foreach ($p in $ffProcs) {
+        try { $starts += $p.StartTime.ToUniversalTime() } catch {}
+      }
+      if (Test-OlivaresFirefoxNeedsRestart $progId $starts $caUtc) {
+        Write-OlivaresStep "Firefox was already open before this PC trusted the server certificate; restart Firefox and open $base/ if Firefox shows a certificate warning"
+        if (-not $Silent -and [Environment]::UserInteractive) {
+          try {
+            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
+            $null = [System.Windows.Forms.MessageBox]::Show(
+              "Firefox was already open before this PC trusted the Olivares AI certificate.`r`n`r`nFirefox loads newly trusted certificates only when it restarts. If Firefox shows a certificate warning, close and reopen Firefox, then open $base/.",
+              'Olivares AI',
+              [System.Windows.Forms.MessageBoxButtons]::OK,
+              [System.Windows.Forms.MessageBoxIcon]::Information
+            )
+          } catch {}
+        }
+      }
+    } catch {}
   }
   # The setup runs elevated; the browser must not. Explorer hands the address to the signed-in
   # user's own default browser, unelevated.

@@ -203,7 +203,13 @@ sudo systemctl restart olivares
 
    以后需要付费软件包更新时，再次运行 `apt-refresh` 或 `dnf-refresh`，安装更新后再次移除渠道文件即可。
 
-在 Windows WSL 2 上，请先在 Windows PowerShell 中激活（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`，然后执行 `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`），再运行客户门户 **Downloads** 页面的 WSL 2 切换命令块（验证密钥、运行 `apt-refresh`、安装 `olivares-business` 并删除 24 小时渠道文件）。
+在 Windows WSL 2 上，请先在 Windows PowerShell 中激活（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`，然后执行 `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`），再在同一个 PowerShell 中切换软件包。第一条命令用 Windows 自带的 `curl.exe` 获取密钥，因此不依赖 Linux 环境中的任何工具，随后在 Linux 环境中校验其 SHA-256 并放置到位；第二条运行 `apt-refresh` 并安装 `olivares-business`；第三条删除 24 小时渠道文件。`--exec` 会把每条命令原样交给 Linux 环境，因此任一步骤失败都会留下非零的 `$LASTEXITCODE`。
+
+```powershell
+curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
+wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+```
 
 1.0.0<!-- release-fixed --> 暂不支持通过 `zypper` 切换付费软件包；请使用下方带有 `--target /usr/bin/olivares` 的命令。
 

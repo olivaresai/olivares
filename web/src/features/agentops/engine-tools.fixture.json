@@ -71,7 +71,7 @@
       "session": true,
       "sign_in": "device-code",
       "supported_from": "1.18.34",
-      "supported_below": "2.0.0",
+      "supported_below": "3.0.0",
       "bindings": [
         {
           "kind": "anthropic",
@@ -154,6 +154,7 @@
       "monogram": "MC",
       "color": "#0082FB",
       "session": true,
+      "sign_in": "device-code",
       "supported_from": "1.4.24",
       "supported_below": "2.0.0",
       "bindings": [],
@@ -211,6 +212,7 @@
       "monogram": "KC",
       "color": "#1783FF",
       "session": true,
+      "sign_in": "device-code",
       "supported_from": "2.7.3",
       "supported_below": "3.0.0",
       "bindings": [

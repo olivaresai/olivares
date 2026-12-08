@@ -5,10 +5,17 @@
 package confine
 
 import (
+	"bufio"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 )
+
+// NodeFolder is the folder under the tools directory that holds the pinned Node.js the
+// ACP Registry's npm agents run on (toolinstall.NodeFolder, which this package cannot
+// import): <tools>/.nodejs/<version>-<platform>/node.
+const NodeFolder = ".nodejs"
 
 // ProgramReadDirs are the directories a confined child is granted, read and execute only,
 // so that it can run program: the directory that holds it, the directory its links lead to,
@@ -16,7 +23,8 @@ import (
 // grants them for the session's tool (sessionPolicy), and a person's terminal for each
 // managed tool it offers: one list, so the two never differ. For a managed
 // release (<tools>/<driver>/<version>/bin/<program>) that is its bin and its lib/<program>,
-// never the release's receipt or anything else under the tools directory.
+// never the release's receipt or anything else under the tools directory. A managed npm
+// agent's launcher also runs the Node.js installed with it: that one folder is granted too.
 func ProgramReadDirs(program string) []string {
 	resolved := realPath(program)
 	dirs := []string{filepath.Dir(program), filepath.Dir(resolved)}
@@ -25,8 +33,70 @@ func ProgramReadDirs(program string) []string {
 	}
 	if lib := programLibrary(resolved); lib != "" {
 		dirs = append(dirs, lib)
+		if node := PinnedNodeDir(resolved); node != "" {
+			dirs = append(dirs, node)
+		}
 	}
 	return dirs
+}
+
+// PinnedNodeDir is the folder of the Node.js a managed npm agent's launcher runs, or "":
+// the launcher <tools>/<driver>/<release>/bin/<program> the installer writes names it as
+// its interpreter, #!<tools>/.nodejs/<version>/node on its first line, or, as a shell
+// script (a tools root whose path cannot be an interpreter line), on one line
+// NODE='<tools>/.nodejs/<version>/node'. The kernel runs a script's interpreter under the
+// same Landlock domain, so either form needs the folder granted. Only a real directory
+// directly under <tools>/.nodejs, reached without a link, is answered, so a launcher
+// cannot name anything else to be granted.
+func PinnedNodeDir(launcher string) string {
+	if !filepath.IsAbs(launcher) || filepath.Base(filepath.Dir(launcher)) != "bin" {
+		return ""
+	}
+	tools := filepath.Dir(filepath.Dir(filepath.Dir(filepath.Dir(launcher))))
+	f, err := os.Open(launcher)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	scanner := bufio.NewScanner(io.LimitReader(f, 4096))
+	for first := true; scanner.Scan(); first = false {
+		line := scanner.Text()
+		if first {
+			if interpreter, ok := strings.CutPrefix(line, "#!"); ok && interpreter != "/bin/sh" {
+				return pinnedNodeDir(tools, interpreter)
+			}
+			continue
+		}
+		quoted, ok := strings.CutPrefix(line, "NODE='")
+		if !ok {
+			continue
+		}
+		node, ok := strings.CutSuffix(quoted, "'")
+		if !ok || strings.Contains(node, "'") {
+			return ""
+		}
+		return pinnedNodeDir(tools, node)
+	}
+	return ""
+}
+
+// pinnedNodeDir is the folder of node when node is <tools>/.nodejs/<version>/node, a real
+// directory reached without a link, or "".
+func pinnedNodeDir(tools, node string) string {
+	if filepath.Base(node) != "node" || filepath.Clean(node) != node {
+		return ""
+	}
+	dir := filepath.Dir(node)
+	if filepath.Dir(dir) != filepath.Join(tools, NodeFolder) {
+		return ""
+	}
+	if resolved, err := filepath.EvalSymlinks(dir); err != nil || resolved != dir {
+		return ""
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
 }
 
 // programLibrary is the lib/<program> directory beside the bin that holds path,

@@ -148,6 +148,11 @@ func ownLogin(driver string) (env []string, configDir string, err error) {
 	if driver == "gemini-cli" && configDir != "" {
 		configDir = filepath.Join(configDir, ".gemini")
 	}
+	if configDir != "" && strings.HasPrefix(facts.ConfigHomeEnv, "XDG_") {
+		// An XDG base directory (Muse Code's XDG_DATA_HOME) holds the tool's own folder; it is
+		// not the tool's configuration home itself.
+		configDir = filepath.Join(configDir, filepath.Base(facts.ConfigDir))
+	}
 	if configDir == "" {
 		configDir = filepath.Join(home, facts.ConfigDir)
 	}

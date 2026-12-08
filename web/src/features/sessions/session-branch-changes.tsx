@@ -78,7 +78,9 @@ function linesOf(text: string): string[] {
 
 export function SessionBranchChanges({ run }: { run: RunDTO }) {
   const { t } = useTranslation('sessions')
-  const { activeTenant } = useAuth()
+  const { activeTenant, can } = useAuth()
+  const canReadFiles =
+    !run.workspace_ref || can('sessions:workspace-content:read')
   const [open, setOpen] = useState<string | null>(null)
   // The line a comment is about: picked by clicking its number in the diff, or typed in
   // the comment form. It starts over with each file.
@@ -106,7 +108,7 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
     queryKey: agentOpsKeys.runWorktreeDiffFile(activeTenant, run.run_ref, open),
     queryFn: ({ signal }) =>
       agentOpsApi.worktreeDiffFile(run.run_ref, open!, { signal }),
-    enabled: open !== null,
+    enabled: canReadFiles && open !== null,
     // The header's range follows the branch, so the open file does too.
     refetchInterval: working ? WORKING_REFRESH_MS : false,
   })
@@ -283,7 +285,7 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
           files={data!.files}
           hidden={open !== null}
           testId="branch-changes-list"
-          onOpen={openFile}
+          onOpen={canReadFiles ? openFile : undefined}
           trailing={(f) => (
             <>
               <ReviewedMark
@@ -302,7 +304,7 @@ export function SessionBranchChanges({ run }: { run: RunDTO }) {
           }
         />
       )}
-      {data && reason === null && !diff.isError ? (
+      {canReadFiles && data && reason === null && !diff.isError ? (
         <ViewDiffButton files={data.files} onOpen={openFile} />
       ) : null}
     </section>
@@ -395,7 +397,7 @@ export function ChangedFileList<F extends ListedFile>({
   testId,
 }: {
   files: F[]
-  onOpen: (path: string) => void
+  onOpen?: (path: string) => void
   trailing?: (file: F) => ReactNode
   foot?: string | null
   hidden?: boolean
@@ -409,17 +411,9 @@ export function ChangedFileList<F extends ListedFile>({
         aria-label={t('changes.list', { count: files.length })}
         data-testid={testId}
       >
-        {files.map((f) => (
-          <BoxedListRow key={f.path} role="listitem" interactive>
-            <button
-              type="button"
-              onClick={() => onOpen(f.path)}
-              className={cn(
-                'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-ctl text-left outline-none',
-                "after:absolute after:inset-0 after:content-['']",
-                'focus-ring',
-              )}
-            >
+        {files.map((f) => {
+          const content = (
+            <>
               <FileTypeIcon
                 path={f.path}
                 className="size-4 shrink-0 text-text-2"
@@ -428,9 +422,30 @@ export function ChangedFileList<F extends ListedFile>({
                   accessible names separated word for word. */}
               <PathText value={f.path} copy={false} className="flex-1" />{' '}
               <LineCounts file={f} /> {trailing?.(f)}
-            </button>
-          </BoxedListRow>
-        ))}
+            </>
+          )
+          return onOpen ? (
+            <BoxedListRow key={f.path} role="listitem" interactive>
+              <button
+                type="button"
+                onClick={() => onOpen(f.path)}
+                className={cn(
+                  'flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 rounded-ctl text-left outline-none',
+                  "after:absolute after:inset-0 after:content-['']",
+                  'focus-ring',
+                )}
+              >
+                {content}
+              </button>
+            </BoxedListRow>
+          ) : (
+            <BoxedListRow key={f.path} role="listitem">
+              <div className="flex min-w-0 flex-1 items-center gap-2.5 text-left">
+                {content}
+              </div>
+            </BoxedListRow>
+          )
+        })}
       </BoxedList>
       {foot ? <p className="text-caption text-text-2">{foot}</p> : null}
     </div>

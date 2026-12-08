@@ -103,9 +103,10 @@ export async function auditTrust(page: Page, origin: string) {
       '*, *::before, *::after { transition: none !important; animation: none !important; }',
   })
   const card = '[data-testid="conversation-approval"]'
+  // The card shows what will run; the reason, the rule and the reach are under Details.
   await page
     .locator(card)
-    .getByText(approval.reason!, { exact: true })
+    .getByText(approval.review!.text!, { exact: true })
     .waitFor({ state: 'visible' })
 
   const accents = [
@@ -205,6 +206,17 @@ export async function auditTrust(page: Page, origin: string) {
     return { selector, baseline, hostile, plain }
   }
   const results = [await measure(card)]
+  // Open, Details paints the reason and the rule inside the same marked card.
+  await page
+    .locator(card)
+    .getByTestId('approval-details')
+    .locator('summary')
+    .click()
+  await page
+    .locator(card)
+    .getByText(approval.reason!, { exact: true })
+    .waitFor({ state: 'visible' })
+  results.push(await measure(card))
   await page
     .locator(card)
     .getByRole('button', { name: 'Deny', exact: true })

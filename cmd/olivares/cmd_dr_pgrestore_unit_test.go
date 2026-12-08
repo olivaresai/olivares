@@ -5,12 +5,18 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"errors"
+	"io"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
 // These cells need no server: they pin the argument list pg_restore receives, the
@@ -303,5 +309,326 @@ func TestTheRestoreLeavesTheRoutinesDBInitInstalledToTheTarget(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestFilterUnsupportedPgRestoreSQL(t *testing.T) {
+	longVal := strings.Repeat("x", 300<<10)
+	input := strings.Join([]string{
+		"--",
+		"-- PostgreSQL database dump",
+		"--",
+		"",
+		`\restrict deadbeef`,
+		"",
+		"-- Dumped from database version 16.16",
+		"-- Dumped by pg_dump version 17.12",
+		"",
+		"SET statement_timeout = 0;",
+		"SET lock_timeout = 0;",
+		"SET idle_in_transaction_session_timeout = 0;",
+		"BEGIN;",
+		"SET transaction_timeout = 0;",
+		"SET client_encoding = 'UTF8';",
+		"SET standard_conforming_strings = on;",
+		"SELECT pg_catalog.set_config('search_path', '', false);",
+		"SET transaction_timeout = 0;\r",
+		"SET row_security = off;",
+		"",
+		"CREATE FUNCTION public.keep_timeout_line() RETURNS text LANGUAGE plpgsql AS $$",
+		"BEGIN",
+		"  RETURN 'header",
+		"SET transaction_timeout = 0;",
+		"footer';",
+		"END;",
+		"$$;",
+		"CREATE TABLE public.noted (id int);",
+		"COMMENT ON TABLE public.noted IS 'before",
+		"SET transaction_timeout = 0;",
+		"after';",
+		`CREATE TABLE public."we`,
+		`ird" (body text);`,
+		`COPY public."we`,
+		`ird" (body) FROM stdin;`,
+		"plain",
+		"SET transaction_timeout = 0;",
+		longVal,
+		`\.`,
+		"SET transaction_timeout = 0;",
+		"ALTER TABLE ONLY public.noted ADD CONSTRAINT noted_pkey PRIMARY KEY (id);",
+		`\unrestrict deadbeef`,
+		"",
+	}, "\n")
+
+	var out bytes.Buffer
+	if err := filterUnsupportedPgRestoreSQL(&out, strings.NewReader(input)); err != nil {
+		t.Fatalf("filterUnsupportedPgRestoreSQL: %v", err)
+	}
+	got := out.String()
+	want := strings.Join([]string{
+		"--",
+		"-- PostgreSQL database dump",
+		"--",
+		"",
+		`\restrict deadbeef`,
+		"",
+		"-- Dumped from database version 16.16",
+		"-- Dumped by pg_dump version 17.12",
+		"",
+		"SET statement_timeout = 0;",
+		"SET lock_timeout = 0;",
+		"SET idle_in_transaction_session_timeout = 0;",
+		"BEGIN;",
+		"SET client_encoding = 'UTF8';",
+		"SET standard_conforming_strings = on;",
+		"SELECT pg_catalog.set_config('search_path', '', false);",
+		"SET row_security = off;",
+		"",
+		"CREATE FUNCTION public.keep_timeout_line() RETURNS text LANGUAGE plpgsql AS $$",
+		"BEGIN",
+		"  RETURN 'header",
+		"SET transaction_timeout = 0;",
+		"footer';",
+		"END;",
+		"$$;",
+		"CREATE TABLE public.noted (id int);",
+		"COMMENT ON TABLE public.noted IS 'before",
+		"SET transaction_timeout = 0;",
+		"after';",
+		`CREATE TABLE public."we`,
+		`ird" (body text);`,
+		`COPY public."we`,
+		`ird" (body) FROM stdin;`,
+		"plain",
+		"SET transaction_timeout = 0;",
+		longVal,
+		`\.`,
+		"SET transaction_timeout = 0;",
+		"ALTER TABLE ONLY public.noted ADD CONSTRAINT noted_pkey PRIMARY KEY (id);",
+		`\unrestrict deadbeef`,
+		"",
+	}, "\n")
+	if got != want {
+		t.Fatalf("filtered SQL mismatch:\ngot len=%d want len=%d\ngot prefix=%q\nwant prefix=%q", len(got), len(want), got[:min(len(got), 600)], want[:min(len(want), 600)])
+	}
+
+	// streamPgRestoreSQLHoldingCommit preserves in-body COMMIT; lines and oversized
+	// rows while holding ONLY the final trailing COMMIT; + \unrestrict trailer.
+	streamIn := strings.Join([]string{
+		`\restrict deadbeef`,
+		"BEGIN;",
+		"SET statement_timeout = 0;",
+		"SET transaction_timeout = 0;",
+		`COPY public.t (body) FROM stdin;`,
+		"COMMIT;",
+		longVal,
+		"SET transaction_timeout = 0;",
+		`\.`,
+		"COMMIT;",
+		"-- PostgreSQL database dump complete",
+		`\unrestrict deadbeef`,
+		"",
+	}, "\n")
+	var bodyOut bytes.Buffer
+	trailing, err := streamPgRestoreSQLHoldingCommit(&bodyOut, strings.NewReader(streamIn))
+	if err != nil {
+		t.Fatalf("streamPgRestoreSQLHoldingCommit: %v", err)
+	}
+	wantBody := strings.Join([]string{
+		`\restrict deadbeef`,
+		"BEGIN;",
+		"SET statement_timeout = 0;",
+		`COPY public.t (body) FROM stdin;`,
+		"COMMIT;",
+		longVal,
+		"SET transaction_timeout = 0;",
+		`\.`,
+		"",
+	}, "\n")
+	wantTrailing := "COMMIT;\n-- PostgreSQL database dump complete\n\\unrestrict deadbeef\n"
+	if bodyOut.String() != wantBody {
+		t.Fatalf("stream body mismatch:\ngot len=%d want len=%d", bodyOut.Len(), len(wantBody))
+	}
+	if string(trailing) != wantTrailing {
+		t.Fatalf("held trailing commit mismatch:\ngot:  %q\nwant: %q", string(trailing), wantTrailing)
+	}
+}
+
+func TestRunPgRestoreIntoRetriesWithFilteredPsqlOnTransactionTimeout(t *testing.T) {
+	dir := t.TempDir()
+	dumpArgv := filepath.Join(dir, "dump.argv")
+	psqlArgv := filepath.Join(dir, "psql.argv")
+	psqlStdin := filepath.Join(dir, "psql.stdin")
+
+	pgRestore := filepath.Join(dir, "pg_restore")
+	restoreScript := `#!/bin/sh
+if [ "$1" = --list ]; then
+  printf '215; 1259 16390 TABLE public events olivares_owner\n'
+  exit 0
+fi
+for a in "$@"; do
+  if [ "$a" = --file=- ]; then
+    printf '%s\n' "$@" > '` + dumpArgv + `'
+    printf 'BEGIN;\nSET statement_timeout = 0;\nSET transaction_timeout = 0;\nCREATE TABLE public.events (body text);\nCOPY public.events (body) FROM stdin;\nSET transaction_timeout = 0;\nCOMMIT;\n\\.\nCOMMIT;\n'
+    exit 0
+  fi
+done
+printf 'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"\nCommand was: SET transaction_timeout = 0;\n' >&2
+exit 1
+`
+	if err := os.WriteFile(pgRestore, []byte(restoreScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	psql := filepath.Join(dir, "psql")
+	psqlScript := `#!/bin/sh
+printf '%s\n' "$@" > '` + psqlArgv + `'
+cat > '` + psqlStdin + `'
+if [ -n "$TEST_PSQL_FAIL" ]; then
+  printf '%s\n' "$TEST_PSQL_FAIL" >&2
+  exit 3
+fi
+exit 0
+`
+	if err := os.WriteFile(psql, []byte(psqlScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	var domains []string
+	prevStart := startPgClient
+	startPgClient = func(cmd *exec.Cmd, domain string) error {
+		domains = append(domains, filepath.Base(cmd.Path)+":"+domain)
+		return prevStart(cmd, domain)
+	}
+	t.Cleanup(func() { startPgClient = prevStart })
+
+	// Capture stderr to verify N4: a succeeding fallback does not print the direct
+	// attempt's retried transaction_timeout error to the operator's terminal.
+	origStderr := os.Stderr
+	rErr, wErr, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.Stderr = wErr
+	runErr := runPgRestoreInto(context.Background(), pgRestore, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", true)
+	_ = wErr.Close()
+	os.Stderr = origStderr
+	stderrBytes, _ := io.ReadAll(rErr)
+	_ = rErr.Close()
+	if runErr != nil {
+		t.Fatalf("runPgRestoreInto PG17->PG16 fallback failed: %v", runErr)
+	}
+	if strings.Contains(string(stderrBytes), `unrecognized configuration parameter "transaction_timeout"`) {
+		t.Errorf("succeeding fallback printed raw direct-attempt transaction_timeout error to stderr:\n%s", stderrBytes)
+	}
+	if !strings.Contains(string(stderrBytes), "retrying restore atomically through psql") {
+		t.Errorf("succeeding fallback missing single retry notice on stderr:\n%s", stderrBytes)
+	}
+	gotDumpArgv := string(readFileOrFatal(t, dumpArgv))
+	for _, want := range []string{"--no-owner", "--no-privileges", "--single-transaction", "--clean", "--if-exists", "--file=-", "dump.pgcustom"} {
+		if !strings.Contains(gotDumpArgv, want+"\n") {
+			t.Errorf("pg_restore --file=- missing %q:\n%s", want, gotDumpArgv)
+		}
+	}
+	gotPsqlArgv := string(readFileOrFatal(t, psqlArgv))
+	for _, want := range []string{"--no-psqlrc", "--set=ON_ERROR_STOP=1", "--dbname", "service=olivares"} {
+		if !strings.Contains(gotPsqlArgv, want+"\n") {
+			t.Errorf("psql missing %q:\n%s", want, gotPsqlArgv)
+		}
+	}
+	if strings.Contains(gotPsqlArgv, "--single-transaction\n") {
+		t.Errorf("psql must not also pass --single-transaction (pg_restore owns the single transaction to suppress inner large-object commits):\n%s", gotPsqlArgv)
+	}
+	gotSQL := string(readFileOrFatal(t, psqlStdin))
+	wantSQL := "BEGIN;\nSET statement_timeout = 0;\nCREATE TABLE public.events (body text);\nCOPY public.events (body) FROM stdin;\nSET transaction_timeout = 0;\nCOMMIT;\n\\.\nCOMMIT;\n"
+	if gotSQL != wantSQL {
+		t.Fatalf("psql stdin mismatch:\ngot:\n%s\nwant:\n%s", gotSQL, wantSQL)
+	}
+	if !strings.Contains(strings.Join(domains, ","), "psql:"+coreconfine.PgBackupDomain) {
+		t.Errorf("psql did not run in %s: %v", coreconfine.PgBackupDomain, domains)
+	}
+
+	// Failure in psql fallback still reports single-transaction rollback and lock hint.
+	t.Setenv("TEST_PSQL_FAIL", "ERROR: out of shared memory\nHINT: You might need to increase max_locks_per_transaction.")
+	err = runPgRestoreInto(context.Background(), pgRestore, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", true)
+	if err == nil {
+		t.Fatal("failed psql fallback reported success")
+	}
+	if errors.Is(err, errPgRestoreOutcomeUnknown) {
+		t.Fatalf("definite server SQL error must not be reported as unknown outcome: %v", err)
+	}
+	if !strings.Contains(err.Error(), "SINGLE TRANSACTION") || !strings.Contains(err.Error(), "NONE of the backup's objects or rows were written") || !strings.Contains(err.Error(), "raise max_locks_per_transaction") {
+		t.Fatalf("psql fallback error missing single-transaction rollback or lock hint: %v", err)
+	}
+
+	// N1: connection lost / COMMIT in doubt must report UNKNOWN outcome (not "NONE").
+	t.Setenv("TEST_PSQL_FAIL", "DETAIL:  The transaction has already committed locally, but might not have been replicated to the standby.\nconnection to server was lost")
+	err = runPgRestoreInto(context.Background(), pgRestore, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", false)
+	if err == nil {
+		t.Fatal("connection-lost psql fallback reported success")
+	}
+	if !errors.Is(err, errPgRestoreOutcomeUnknown) {
+		t.Fatalf("connection-lost psql fallback missing errPgRestoreOutcomeUnknown: %v", err)
+	}
+	if strings.Contains(err.Error(), "NONE of the backup's objects or rows were written") || !strings.Contains(err.Error(), "UNKNOWN") {
+		t.Fatalf("connection-lost psql fallback must report UNKNOWN rather than NONE: %v", err)
+	}
+
+	// N1 on direct pg_restore path: Command was: COMMIT / connection lost reports UNKNOWN.
+	directInDoubtBin, _ := fakePgRestore(t, "pg_restore: error: could not execute query: server closed the connection unexpectedly\nCommand was: COMMIT")
+	err = runPgRestoreInto(context.Background(), directInDoubtBin, "postgres://u:p@127.0.0.1:1/db", "dump.pgcustom", false)
+	if err == nil || !errors.Is(err, errPgRestoreOutcomeUnknown) || strings.Contains(err.Error(), "NONE of the backup's objects or rows were written") {
+		t.Fatalf("direct pg_restore commit-in-doubt must report UNKNOWN rather than NONE: %v", err)
+	}
+
+	// If pg_restore prints its entire script INCLUDING COMMIT; and then exits 1,
+	// COMMIT; must never reach psql and psql must be killed before seeing EOF.
+	eofMarker := filepath.Join(dir, "psql.saw-eof")
+	commitSeenMarker := filepath.Join(dir, "psql.saw-commit")
+	midFailDir := t.TempDir()
+	midFailRestore := filepath.Join(midFailDir, "pg_restore")
+	midFailRestoreScript := `#!/bin/sh
+if [ "$1" = --list ]; then
+  printf '215; 1259 16390 TABLE public events olivares_owner\n'
+  exit 0
+fi
+for a in "$@"; do
+  if [ "$a" = --file=- ]; then
+    printf 'BEGIN;\nSET statement_timeout = 0;\nSET transaction_timeout = 0;\nCREATE TABLE public.partial (id text);\nCOMMIT;\n'
+    printf 'pg_restore: error: could not read from input file: end of file\n' >&2
+    exit 1
+  fi
+done
+printf 'pg_restore: error: could not execute query: ERROR:  unrecognized configuration parameter "transaction_timeout"\n' >&2
+exit 1
+`
+	if err := os.WriteFile(midFailRestore, []byte(midFailRestoreScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	midFailPsql := filepath.Join(midFailDir, "psql")
+	midFailPsqlScript := `#!/bin/sh
+while IFS= read -r line; do
+  if [ "$line" = "COMMIT;" ]; then
+    printf 'COMMIT\n' > '` + commitSeenMarker + `'
+  fi
+done
+printf 'COMMITTED\n' > '` + eofMarker + `'
+exit 0
+`
+	if err := os.WriteFile(midFailPsql, []byte(midFailPsqlScript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = runPgRestoreInto(context.Background(), midFailRestore, "postgres://u:p@127.0.0.1:1/db", "corrupt.pgcustom", false)
+	if err == nil {
+		t.Fatal("mid-stream pg_restore failure reported success")
+	}
+	if !strings.Contains(err.Error(), "could not read from input file: end of file") {
+		t.Fatalf("mid-stream failure did not surface pg_restore stderr: %v", err)
+	}
+	if _, statErr := os.Stat(commitSeenMarker); !os.IsNotExist(statErr) {
+		t.Fatalf("psql received COMMIT; before pg_restore exited 0 (marker %s exists)", commitSeenMarker)
+	}
+	if _, statErr := os.Stat(eofMarker); !os.IsNotExist(statErr) {
+		t.Fatalf("psql observed EOF and committed after pg_restore exited 1 (marker %s exists)", eofMarker)
 	}
 }

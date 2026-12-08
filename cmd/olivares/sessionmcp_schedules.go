@@ -25,6 +25,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	orchestrationschema "github.com/olivaresai/olivares/modules/schema/orchestration"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // SessionOneShotScheduleMinEdition is the minimum edition required for one-shot
@@ -1394,6 +1395,10 @@ func (e *engine) fireSessionScheduleRow(ctx context.Context, tenant model.Tenant
 			claimedDueSlot = true
 		}
 		launchedRef, lerr := e.launchScheduledFreshSession(ctx, tenant, row, launcherPrincipal)
+		if errors.Is(lerr, errScheduleOriginUnreadable) {
+			_ = e.pauseSessionScheduleWithReason(ctx, tenant, row, "run_deleted")
+			return "", errors.New("the session that made this schedule no longer exists; schedule paused")
+		}
 		if lerr != nil {
 			return "", lerr
 		}
@@ -1510,6 +1515,10 @@ func (e *engine) pauseSessionScheduleWithReason(ctx context.Context, tenant mode
 	})
 }
 
+// errScheduleOriginUnreadable says the session that made a schedule of fresh sessions can no
+// longer be read: what it may start cannot be known, so nothing is started.
+var errScheduleOriginUnreadable = errors.New("the session that made this schedule cannot be read")
+
 func (e *engine) launchScheduledFreshSession(ctx context.Context, tenant model.TenantID, row sessionScheduleRow, launcher auth.Principal) (string, error) {
 	if e != nil && e.sessionLaunchOverride != nil {
 		return e.sessionLaunchOverride(ctx, launcher, row.FolderRef)
@@ -1517,30 +1526,33 @@ func (e *engine) launchScheduledFreshSession(ctx context.Context, tenant model.T
 	if e == nil || e.api == nil {
 		return "", errors.New("session API unavailable")
 	}
-	createPayload := map[string]any{}
-	if e.sessionsMod != nil && row.SessionRun != "" {
-		if defaults, err := e.sessionsMod.ReadRunLaunchDefaults(ctx, tenant, row.WorkspaceID, row.SessionRun); err == nil {
-			if defaults.ProviderProfileRef != "" {
-				createPayload["provider_profile_ref"] = defaults.ProviderProfileRef
-			}
-			if defaults.WorkspaceRef != "" {
-				createPayload["workspace_ref"] = defaults.WorkspaceRef
-			}
-			if defaults.Transport != "" {
-				createPayload["transport"] = defaults.Transport
-			}
-			if defaults.Isolation != "" {
-				createPayload["isolation"] = defaults.Isolation
-			}
-			if defaults.PermissionMode != "" {
-				createPayload["permission_mode"] = defaults.PermissionMode
-			}
-			if defaults.Model != "" {
-				createPayload["model"] = defaults.Model
-			}
-			if defaults.Effort != "" {
-				createPayload["effort"] = defaults.Effort
-			}
+	// The session that made the schedule starts the fresh one, as it would start it itself:
+	// never wider than it is when the schedule fires, under its template only at the revision it
+	// runs (sessions.AgentStartGrant.StartTerms), and the launch is held to that
+	// (sessions.WithAgentStart). A session that can no longer be read starts nothing.
+	if e.sessionsMod == nil || row.SessionRun == "" {
+		return "", errScheduleOriginUnreadable
+	}
+	defaults, grant, err := e.sessionsMod.AgentScheduledStart(ctx, tenant, row.WorkspaceID, row.SessionRun)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", errScheduleOriginUnreadable
+		}
+		return "", err
+	}
+	mode, template, err := grant.StartTerms("")
+	if err != nil {
+		return "", err
+	}
+	ctx = sessions.WithAgentStart(ctx, grant)
+	createPayload := map[string]any{"permission_mode": mode}
+	for key, value := range map[string]string{
+		"provider_profile_ref": defaults.ProviderProfileRef, "workspace_ref": defaults.WorkspaceRef,
+		"transport": defaults.Transport, "isolation": defaults.Isolation, "template_id": template,
+		"model": defaults.Model, "effort": defaults.Effort,
+	} {
+		if value != "" {
+			createPayload[key] = value
 		}
 	}
 	if fr := strings.TrimSpace(row.FolderRef); fr != "" && fr != row.SessionRun && createPayload["workspace_ref"] == nil {

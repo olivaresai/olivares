@@ -317,9 +317,7 @@ func TestReceiptWrittenUnderARestrictiveUmaskStillVerifies(t *testing.T) {
 				if state := listState(t, eng, req.DestRoot); state != StateDamaged {
 					t.Fatalf("%s lists as %s, want damaged", what, state)
 				}
-				if _, _, err := eng.InstallV2(context.Background(), req, nil, nil); KindOf(err) != KindDamaged {
-					t.Fatalf("revalidation: %v, want damaged", err)
-				}
+				requireRepairedV2(t, eng, req, nil)
 			})
 		}
 	}

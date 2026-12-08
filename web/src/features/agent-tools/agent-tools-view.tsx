@@ -25,6 +25,7 @@ import {
   ACP_REGISTRY_SESSION_TOOLS,
   firstHourKeys,
   launchRank,
+  NOT_OFFERED_TOOLS,
 } from '@/features/first-hour/api'
 import { useTenantStore } from '@/stores/tenant'
 import { useReadyTools } from '@/features/first-hour/first-hour'
@@ -288,6 +289,7 @@ function Tools({ epoch }: { epoch: number }) {
   const missing = facts.filter(
     (f) =>
       !f.installed &&
+      !NOT_OFFERED_TOOLS.has(f.driver) &&
       !pinnedDrivers.has(f.driver) &&
       (f.snapshots.length > 0 ||
         (providers.isSuccess && !providers.data.refreshing)),

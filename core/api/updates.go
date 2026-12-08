@@ -89,7 +89,8 @@ type lastUpdateCheck struct {
 type EditionSwitchDTO struct {
 	// To is the edition the license entitles: engineer, business or enterprise (one licensed build).
 	To string `json:"to"`
-	// Install is how this engine was installed: binary, container, package or kubernetes.
+	// Install is how this engine was installed: binary, container, package, appliance, wsl,
+	// kubernetes, or unknown when the package manager could not be asked who owns the binary.
 	Install string `json:"install"`
 	// Command is the exact command for this installation; empty where the manifest does it.
 	Command string `json:"command,omitempty"`

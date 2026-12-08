@@ -154,12 +154,23 @@ func firstNonEmptyEnv(flagVal string, envs ...string) string {
 // carries the code and delegates Error() to the wrapped error, so the two tests
 // that compare this string still compare the same string.
 func resolveTenant(flagVal string) (string, error) {
-	tenant := firstNonEmptyEnv(flagVal, "OLIVARES_TENANT", "OLIVARES_HOOK_PEP_TENANT")
+	tenant := configuredTenant(flagVal)
 	if tenant == "" {
-		tenant = localContextTenant()
-	}
-	if tenant == "" {
-		return "", exitcode.New(exitcode.Usage, errors.New("tenant required: pass --tenant or set $OLIVARES_TENANT"))
+		return "", errTenantRequired()
 	}
 	return tenant, nil
+}
+
+// configuredTenant is the tenant the flag, the environment or the saved client context
+// names, or "" when none does.
+func configuredTenant(flagVal string) string {
+	if tenant := firstNonEmptyEnv(flagVal, "OLIVARES_TENANT", "OLIVARES_HOOK_PEP_TENANT"); tenant != "" {
+		return tenant
+	}
+	return localContextTenant()
+}
+
+// errTenantRequired is resolveTenant's refusal.
+func errTenantRequired() error {
+	return exitcode.New(exitcode.Usage, errors.New("tenant required: pass --tenant or set $OLIVARES_TENANT"))
 }

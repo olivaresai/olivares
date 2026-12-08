@@ -5,11 +5,10 @@
 // THE SMALL CONTROLS OF THE COMPOSER'S FOOTER that act on the turn: commands and skills,
 // Plan first, Stop, and bringing back a draft set aside. Each only draws and reports a press; the
 // composer owns what it does.
-import { ArchiveRestore, Square } from 'lucide-react'
+import { ArchiveRestore } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
-import type { TurnInterrupt } from '@/features/agentops/turn-interrupt'
 
 /** A picker of the composer's footer: a flat combo, a quiet word and a chevron, its menu
  * on click; 30 px high, 44 px at phone width, where the chevron goes. Plan first is
@@ -83,27 +82,6 @@ export function CommandsButton({
       <span aria-hidden className="text-body-l leading-none">
         /
       </span>
-    </Button>
-  )
-}
-
-/** Stops the turn that is running and keeps the session, beside Send. */
-export function StopButton({ turn }: { turn: TurnInterrupt }) {
-  const { t } = useTranslation('agentops')
-  if (!turn.offered || !turn.allowed) return null
-  return (
-    <Button
-      type="button"
-      variant="secondary"
-      size="icon"
-      className="rounded-full"
-      disabled={turn.pending}
-      aria-label={t('live.interrupt')}
-      title={t('live.interruptHint')}
-      data-testid="composer-stop"
-      onClick={turn.interrupt}
-    >
-      <Square aria-hidden className="fill-current" />
     </Button>
   )
 }

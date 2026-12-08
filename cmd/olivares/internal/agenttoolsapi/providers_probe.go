@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
@@ -98,6 +99,12 @@ func (p *prober) run(driver string) error {
 	if driver == "antigravity" {
 		return p.antigravity()
 	}
+	if driver == "kimi-code" || driver == "muse-code" {
+		return p.loginFile(driver)
+	}
+	if driver == "github-copilot" {
+		return p.copilot()
+	}
 	version, err := p.version()
 	if err != nil {
 		return err
@@ -114,16 +121,6 @@ func (p *prober) run(driver string) error {
 		}
 		p.snap.State, p.snap.AuthMethod = stateUnknown, st.Method
 		p.note("Gemini CLI's native Google login is present; token validity, plan, usage and models are not reported by a status command.")
-		return nil
-	}
-	if driver == "github-copilot" {
-		st := copilotSignInStatus(SignInStatus{}, p.cfgDir)
-		if !st.SignedIn {
-			p.snap.State, p.snap.NextCommand = stateNotSignedIn, p.loginCommand(driver)
-			return nil
-		}
-		p.snap.State, p.snap.AuthMethod = stateUnknown, st.Method
-		p.note("GitHub Copilot CLI's native GitHub login is present; token validity, plan, usage and models are not reported by a status command.")
 		return nil
 	}
 	if driver == "grok" {
@@ -171,12 +168,62 @@ func (p *prober) run(driver string) error {
 	return nil
 }
 
+// loginFile reads a tool that has no status command and keeps its login in a file of its own
+// (Kimi Code, Muse Code, loginFileStatus). Nothing runs: its version is the installed one and
+// its state the file's presence, which says nothing of its account, plan or usage.
+func (p *prober) loginFile(driver string) error {
+	p.snap.Version = p.installedVersion(driver)
+	st, _ := loginFileStatus(SignInStatus{Driver: driver}, p.cfgDir, p.env)
+	if !st.SignedIn {
+		p.snap.State, p.snap.NextCommand = stateNotSignedIn, p.loginCommand(driver)
+		return nil
+	}
+	p.snap.State, p.snap.AuthMethod = stateUnknown, st.Method
+	p.note(toolName(driver) + "'s login is present; its account, token validity, plan, usage and models are not reported by a status command.")
+	return nil
+}
+
+// copilot reads GitHub Copilot CLI, which has no status command, without running it: its
+// version is the installed one and its state its login file (copilotSignInStatus). Its
+// program unpacks its bundled package under XDG_CACHE_HOME on its first start, which a read
+// may not write: `copilot --version` failed there with EACCES on a confined server.
+func (p *prober) copilot() error {
+	p.snap.Version = p.installedVersion("github-copilot")
+	st := copilotSignInStatus(SignInStatus{}, p.cfgDir)
+	if !st.SignedIn {
+		p.snap.State, p.snap.NextCommand = stateNotSignedIn, p.loginCommand("github-copilot")
+		return nil
+	}
+	p.snap.State, p.snap.AuthMethod = stateUnknown, st.Method
+	p.note("GitHub Copilot CLI's native GitHub login is present; token validity, plan, usage and models are not reported by a status command.")
+	return nil
+}
+
+// installedVersion is the version of the driver's installed release, read from the tools
+// inventory, else the ACP Registry snapshot's: what is known without running the tool.
+func (p *prober) installedVersion(driver string) string {
+	if inv, err := p.m.engine.List(p.ctx, p.m.root); err == nil {
+		for _, row := range inv.Installed {
+			if row.Driver == driver && row.State == toolinstall.StateInstalled && row.Version != "" {
+				return row.Version
+			}
+		}
+	}
+	if facts, ok := driverfacts.Lookup(driver); ok && facts.Registry != "" {
+		if reg, ok := driverfacts.Registry(facts.Registry); ok {
+			return reg.Version
+		}
+	}
+	return ""
+}
+
 // loginCommand is the tool's own sign-in command for this instance.
 func (p *prober) loginCommand(driver string) string {
 	if !p.own {
 		return "olivares tool login " + driver
 	}
 	facts, _ := driverfacts.Lookup(driver)
+	facts = facts.ForRelease(p.snap.Version)
 	parts := []string{facts.Program}
 	for _, arg := range facts.LoginArgs {
 		if strings.ContainsRune(arg, ' ') {
@@ -192,7 +239,7 @@ func (p *prober) loginCommand(driver string) string {
 // never "not signed in".
 func (p *prober) status(driver string) (SignInStatus, error) {
 	facts, _ := driverfacts.Lookup(driver)
-	command := cmdLine(p.program, facts.StatusArgs...)
+	command := cmdLine(p.program, facts.ForRelease(p.snap.Version).StatusArgs...)
 	p.sources = append(p.sources, command)
 	st, err := p.m.readNativeStatus(p.ctx, SignInStatus{Driver: driver, Installed: true}, p.program, p.cfgDir, p.env)
 	if err != nil {
@@ -258,7 +305,12 @@ func (p *prober) output(timeout time.Duration, args ...string) (string, error) {
 // models lists what the tool's `models` command prints: one model per line,
 // after the heading when the tool prints one.
 func (p *prober) models(heading string) {
-	out, err := p.output(listTimeout, "models")
+	args := []string{"models"}
+	if p.snap.Driver == "opencode" && driverfacts.AtLeast(p.snap.Version, driverfacts.OpenCode2) {
+		// Without it OpenCode 2 starts its shared background service and leaves it running.
+		args = append(args, "--standalone")
+	}
+	out, err := p.output(listTimeout, args...)
 	if err != nil {
 		p.note(err.Error())
 		return
@@ -292,7 +344,9 @@ func (p *prober) version() (string, error) {
 		}
 		return "", err
 	}
-	return oneLine(firstLine(out), 80), nil
+	version := oneLine(firstLine(out), 80)
+	p.m.rememberRelease(p.snap.Driver, p.program, version)
+	return version, nil
 }
 
 // toolName is a driver's product name for a note, or the driver key when it has none.

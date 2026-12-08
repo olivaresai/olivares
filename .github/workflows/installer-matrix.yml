@@ -23,6 +23,23 @@ on:
         default: false
   release:
     types: [published]
+  # The release train (release-train.yml) qualifies a DRAFT before its publication: every leg installs the draft's
+  # signed assets, which the train fetched into the artifact release-train-draft-<version>, with the production
+  # installer (a private repository's draft, signed with the preprod test key, through the binary route and the
+  # family's native package instead), then runs the service, doctor and session journey on that same binary. Every expression that reads
+  # `inputs.draft_release` below is the empty string, and so the present behavior, on every other event; every
+  # expression that reads `inputs.macos` is the present one when it is null, as it is on every other event.
+  workflow_call:
+    inputs:
+      draft_release:
+        description: 'The draft release version the train qualifies (bare MAJOR.MINOR.PATCH)'
+        required: true
+        type: string
+      macos:
+        description: 'Private repository only: also run the macOS leg on a hosted macOS runner (the public repository always runs it)'
+        required: false
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
     paths:
@@ -46,7 +63,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: installer-matrix-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ inputs.draft_release && format('installer-matrix-draft-{0}', inputs.draft_release) || '' }}installer-matrix-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -66,7 +83,8 @@ jobs:
     # published (a release candidate) qualifies its own installers: see docs/RELEASE-INSTALLER.md.
     if: (!github.event.repository.private || github.event_name != 'pull_request') && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || (github.event.repository.private && github.event_name == 'workflow_dispatch'))
     # A private repository (such as the preprod profile) runs this on our runners on every event:
-    # no hosted minutes there. Outside olivaresai/olivares, honor a configured runner pool for the
+    # no hosted minutes there. The pool is the repository's CI_RUNNER variable, never a label this file
+    # names: unset, the job has no runner and does not start. Outside olivaresai/olivares, honor a configured runner pool for the
     # MAINTAINER DISPATCH only, and keep the hosted default everywhere else. This job also carries a
     # `pull_request` trigger, and pr-ci.yml's standing contract is that a pull request from a
     # fork runs UNTRUSTED code that "must never reach the self-hosted runners, which share a
@@ -105,8 +123,9 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !inputs.draft_release }}  # the draft's own binary is the candidate: nothing to build
         timeout-minutes: 5
         with:
           go-version-file: go.work
@@ -120,6 +139,7 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
       - name: build this commit's static candidate
+        if: ${{ !inputs.draft_release }}
         timeout-minutes: 20
         env:
           CGO_ENABLED: "0"
@@ -130,6 +150,19 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/installer-candidate"
           go build -trimpath -ldflags "$(sh scripts/build-ldflags.sh) -X github.com/olivaresai/olivares/core/license.releasePublicKeyB64=$OLIVARES_LICENSE_PUBKEY -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64=$OLIVARES_OTA_PUBKEY" -o "$RUNNER_TEMP/installer-candidate/olivares" ./cmd/olivares
+      - name: the draft's signed assets (fetched and verified by the release train)
+        if: inputs.draft_release != ''
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-train-draft-${{ inputs.draft_release }}
+          path: ${{ runner.temp }}/draft
+      - name: the draft's own linux binary is the candidate
+        if: inputs.draft_release != ''
+        timeout-minutes: 2
+        env:
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+        run: bash scripts/installer-matrix-draft-candidate.sh "$RUNNER_TEMP/draft" "$DRAFT_RELEASE" linux amd64 "$RUNNER_TEMP/installer-candidate"
       - name: package this PR head's installer archive
         if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)
         run: |
@@ -152,34 +185,47 @@ jobs:
           MATRIX_FAMILY: ${{ matrix.family }}
           MATRIX_IMAGE: ${{ matrix.image }}
           MATRIX_CANDIDATE_ARCHIVE: ${{ (github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)) && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}
-          MATRIX_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_version }}
+          MATRIX_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}
+          MATRIX_RELEASE_ASSETS: ${{ inputs.draft_release && format('{0}/draft', runner.temp) || '' }}
+          MATRIX_RELEASE_REPOSITORY: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.repository || '' }}
+          # D2: a private repository's draft is signed with the preprod test key (release.yml), which install.sh's
+          # keyless identity check refuses: the leg installs it through the binary route and the native package.
+          MATRIX_RELEASE_KEY_SIGNED: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.event.repository.private && 'true' || '' }}
         run: |
           args=(--family "$MATRIX_FAMILY" --image "$MATRIX_IMAGE"
             --candidate "$RUNNER_TEMP/installer-candidate/olivares"
             --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE")
           if [[ -n "$MATRIX_RELEASE_VERSION" ]]; then args+=(--release-version "$MATRIX_RELEASE_VERSION"); fi
+          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--release-assets "$MATRIX_RELEASE_ASSETS"); fi
+          if [[ -n "$MATRIX_RELEASE_REPOSITORY" ]]; then args+=(--release-repository "$MATRIX_RELEASE_REPOSITORY"); fi
+          if [[ -n "$MATRIX_RELEASE_KEY_SIGNED" ]]; then args+=(--release-key-signed); fi
           bash scripts/installer-matrix-ci.sh "${args[@]}"
       - name: macOS leg skipped while the repository is private
-        if: github.event_name == 'workflow_dispatch' && github.event.repository.private && matrix.family == 'debian'
+        if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && github.event.repository.private && !inputs.macos && matrix.family == 'debian'
         run: |
-          echo "macos-installer skipped (our runners cannot run macOS; a private repository spends no hosted minutes)." >> "$GITHUB_STEP_SUMMARY"
+          echo "macos-installer skipped (a private repository runs it only when the release train's dispatch asks for it with macos=true: hosted macOS minutes count at a multiple)." >> "$GITHUB_STEP_SUMMARY"
 
   macos-installer:
     # A hosted macOS runner is the only native macOS machine there is, and it is billed at the
     # macOS rate, so it runs on a maintainer dispatch only (release.yml dispatches this workflow
     # after each publication). No pull_request or release event starts it.
-    # Never in a private repository: no hosted minutes there, and our runners cannot run macOS
-    # (the linux-installer job writes that reason to its job summary).
-    if: github.event_name == 'workflow_dispatch' && !github.event.repository.private && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
-    runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER }}
+    # In a private repository only when the release train's dispatch passes macos=true (once, in the rehearsal
+    # before the switch): hosted macOS minutes count at a multiple, and our runners cannot run macOS (otherwise
+    # the linux-installer job writes that reason to its job summary). There the label comes from the repository's
+    # CI_RUNNER_MACOS variable, never from this file: a private repository names no hosted label of its own.
+    # Unset, the job has no runner and does not start: it never falls back to CI_RUNNER, a Linux pool that
+    # cannot qualify a macOS installer.
+    if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos) && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
+    runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER_MACOS }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
           persist-credentials: false
-          ref: ${{ github.event.pull_request.head.sha || github.ref }}
+          ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: ${{ !inputs.draft_release }}  # the draft's own binary is the candidate: nothing to build
         timeout-minutes: 5
         with:
           go-version-file: go.work
@@ -193,6 +239,7 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
       - name: build this commit's static candidate
+        if: ${{ !inputs.draft_release }}
         timeout-minutes: 20
         env:
           CGO_ENABLED: "0"
@@ -203,6 +250,19 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/installer-candidate"
           go build -trimpath -ldflags "$(sh scripts/build-ldflags.sh) -X github.com/olivaresai/olivares/core/license.releasePublicKeyB64=$OLIVARES_LICENSE_PUBKEY -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64=$OLIVARES_OTA_PUBKEY" -o "$RUNNER_TEMP/installer-candidate/olivares" ./cmd/olivares
+      - name: the draft's signed assets (fetched and verified by the release train)
+        if: inputs.draft_release != ''
+        timeout-minutes: 5
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-train-draft-${{ inputs.draft_release }}
+          path: ${{ runner.temp }}/draft
+      - name: the draft's own macOS binary is the candidate
+        if: inputs.draft_release != ''
+        timeout-minutes: 2
+        env:
+          DRAFT_RELEASE: ${{ inputs.draft_release }}
+        run: bash scripts/installer-matrix-draft-candidate.sh "$RUNNER_TEMP/draft" "$DRAFT_RELEASE" darwin arm64 "$RUNNER_TEMP/installer-candidate"
       - name: package this PR head's installer archive
         if: github.event_name == 'pull_request'
         run: |
@@ -213,9 +273,17 @@ jobs:
         timeout-minutes: 30
         env:
           MATRIX_CANDIDATE_ARCHIVE: ${{ github.event_name == 'pull_request' && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}
-          MATRIX_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_version }}
+          MATRIX_RELEASE_VERSION: ${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}
+          MATRIX_RELEASE_ASSETS: ${{ inputs.draft_release && format('{0}/draft', runner.temp) || '' }}
+          MATRIX_RELEASE_REPOSITORY: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.repository || '' }}
+          # D2: a private repository's draft is signed with the preprod test key (release.yml), which install.sh's
+          # keyless identity check refuses: the leg installs it through the binary route and the native package.
+          MATRIX_RELEASE_KEY_SIGNED: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.event.repository.private && 'true' || '' }}
         run: |
           args=(--family macos --candidate "$RUNNER_TEMP/installer-candidate/olivares"
             --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE")
           if [[ -n "$MATRIX_RELEASE_VERSION" ]]; then args+=(--release-version "$MATRIX_RELEASE_VERSION"); fi
+          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--release-assets "$MATRIX_RELEASE_ASSETS"); fi
+          if [[ -n "$MATRIX_RELEASE_REPOSITORY" ]]; then args+=(--release-repository "$MATRIX_RELEASE_REPOSITORY"); fi
+          if [[ -n "$MATRIX_RELEASE_KEY_SIGNED" ]]; then args+=(--release-key-signed); fi
           bash scripts/installer-matrix-ci.sh "${args[@]}"

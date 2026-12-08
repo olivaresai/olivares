@@ -40,7 +40,7 @@ FUZZ_PARALLEL=1
 # node_modules / web). grep over the workspace source dirs picks up a target
 # added in this branch before it is committed.
 FUZZ_TREES=(cmd core modules connectors sdk clients)
-# cloud/ is hub-internal and absent from the curated public export — include it only
+# cloud/ is development-only and absent from the curated public export — include it only
 # where it exists; every other missing tree still fails the premise check below.
 if [ -d cloud ]; then
 	FUZZ_TREES+=(cloud)

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import { ApiError, NetworkError } from '@/lib/api/errors'
 import { InvariantError } from '@/lib/api/invariant-error'
 import {
   apiFetchRaw,
@@ -201,6 +202,73 @@ const commandKey = (
 const named = <B extends object>(body: B, commandId: string | undefined) =>
   commandId === undefined ? body : { ...body, command_id: commandId }
 
+/**
+ * A session launch carries an `Idempotency-Key` header so a response lost in transit
+ * replays the created session instead of spawning an orphan duplicate. Every launch mints
+ * a fresh key; an ambiguous failure (transport drop, 5xx, 408, 429) retains the key for a
+ * bounded window under its tenant, actor, and payload so a manual retry reuses it too.
+ * Definite 4xx refusals release the key, and two concurrent launches keep distinct keys.
+ */
+const failedRunCreates = new Map<string, { key: string; savedAt: number }>()
+const MAX_FAILED_RUN_CREATES = 50
+const FAILED_RUN_CREATE_TTL_MS = 15 * 60 * 1000
+
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  const record = value as Record<string, unknown>
+  const keys = Object.keys(record)
+    .filter((k) => record[k] !== undefined)
+    .sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableJson(record[k])}`).join(',')}}`
+}
+
+export function runCreateIntentKey(
+  tenant: string | null,
+  actor: string,
+  body: CreateRunRequest,
+): string {
+  return JSON.stringify([tenant ?? '', actor, stableJson(body)])
+}
+
+function isAmbiguousRunCreateFailure(err: unknown): boolean {
+  if (err instanceof NetworkError) return true
+  if (err instanceof ApiError)
+    return err.status >= 500 || err.status === 408 || err.status === 429
+  return false
+}
+
+export async function withRunIdempotencyKey<T>(
+  intentKey: string,
+  send: (idempotencyKey: string | undefined) => Promise<T>,
+): Promise<T> {
+  const now = Date.now()
+  const saved = failedRunCreates.get(intentKey)
+  failedRunCreates.delete(intentKey)
+  let key =
+    saved !== undefined && now - saved.savedAt <= FAILED_RUN_CREATE_TTL_MS
+      ? saved.key
+      : undefined
+  if (
+    key === undefined &&
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  )
+    key = crypto.randomUUID()
+  try {
+    return await send(key)
+  } catch (err) {
+    if (key !== undefined && isAmbiguousRunCreateFailure(err)) {
+      failedRunCreates.set(intentKey, { key, savedAt: Date.now() })
+      for (const oldest of failedRunCreates.keys()) {
+        if (failedRunCreates.size <= MAX_FAILED_RUN_CREATES) break
+        failedRunCreates.delete(oldest)
+      }
+    }
+    throw err
+  }
+}
+
 /** The default page of the two profile-plane lists. A caller may narrow or widen it,
  * but a call that names no ceiling still asks for ONE page — the client never asks
  * the engine for "everything", and a screen that shows a page says so. */
@@ -316,7 +384,20 @@ export const agentOpsApi = {
     body: CreateRunRequest,
     opts: TenantRequestOptions &
       Pick<RequestOptions, 'signal' | 'dispatchGuard'>,
-  ) => http.post<RunDTO>(RUNS, body, opts),
+  ) =>
+    withRunIdempotencyKey(runCreateIntentKey(opts.tenant, '', body), (key) =>
+      http.post<RunDTO>(
+        RUNS,
+        body,
+        key === undefined
+          ? opts
+          : {
+              ...opts,
+              idempotent: true,
+              headers: { 'Idempotency-Key': key },
+            },
+      ),
+    ),
   /** The issue or pull request a start names, read by the engine with the repository
    * credential an administrator registered for the folder's workspace. */
   sourceItem: (

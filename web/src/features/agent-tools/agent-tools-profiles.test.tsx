@@ -715,6 +715,72 @@ describe('AI tools: one boxed list per installed tool', () => {
     await addsOwnProfile(dialog, user, post, 'codex')
   })
 
+  it('does not ask the sign-in status of an installed tool that has no sign-in of its own', async () => {
+    // The route refuses Qwen Code (400): asking it on every load of AI tools only made errors.
+    api.inventory.mockResolvedValue({
+      drivers: ['claude', 'qwen-code'],
+      inventory: {
+        installed: [
+          {
+            driver: 'claude',
+            version: '2.1.295',
+            state: 'installed',
+            executable: '/tools/claude/claude',
+          },
+          {
+            driver: 'qwen-code',
+            version: '0.28.4',
+            state: 'installed',
+            executable: '/tools/qwen-code/qwen',
+          },
+        ],
+        leftovers: [],
+      },
+      read_only: false,
+      jobs: [],
+    })
+    mount()
+    await screen.findByTestId('tool-qwen-code')
+    await waitFor(() =>
+      expect(signIn.status).toHaveBeenCalledWith(
+        'claude',
+        expect.anything(),
+        expect.anything(),
+      ),
+    )
+    expect(
+      signIn.status.mock.calls.filter(([driver]) => driver === 'qwen-code'),
+    ).toEqual([])
+  })
+
+  it('offers a tool with no sign-in of its own only an API key in Add profile, and starts no sign-in for it', async () => {
+    // Qwen Code runs on a key: an account of it would start a sign-in the engine refuses (400).
+    auth.isSuperadmin = false
+    auth.can = (permission) => permission !== 'sessions:account:write'
+    const post = vi.spyOn(http, 'post')
+    const user = userEvent.setup()
+    mount()
+    await user.click(await screen.findByRole('button', { name: 'Add profile' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Qwen Code' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Add a profile' })
+    const method = within(dialog).getByRole('radiogroup', {
+      name: 'Signs in with',
+    })
+    expect(
+      within(method).getByRole('radio', { name: 'Account' }),
+    ).toHaveAttribute('aria-disabled', 'true')
+    expect(
+      within(method).getByRole('radio', { name: 'API key' }),
+    ).toHaveAttribute('aria-checked', 'true')
+    expect(
+      within(dialog).getByText('Qwen Code runs on an API key, not a sign-in.'),
+    ).toBeInTheDocument()
+    expect(
+      within(dialog).queryByRole('button', { name: 'Create and sign in' }),
+    ).toBeNull()
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it("opens the settings of a Developer's own account from Your accounts: its runtime and its models", async () => {
     // Not the deployment administrator: the tool boxes are not theirs, their own account is.
     auth.isSuperadmin = false

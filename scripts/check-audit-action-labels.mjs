@@ -107,7 +107,7 @@ const WORKSPACE_OPS = [
   'delete-recursive', 'read', 'read-denied', 'read-head', 'read-head-denied', 'document-read',
   'document-read-denied', 'document-markdown', 'document-markdown-denied', 'agent', 'agent-denied',
   'archive', 'archive-denied', 'document-convert', 'use-refused', 'source-item', 'git-merge', 'git-rewind',
-  'git-ship',
+  'git-ship', 'upgrade-approval-reset',
 ]
 const GITPUBLISH_EFFECTS = ['push', 'pull_request', 'merge', 'issue_comment']
 const GITPUBLISH_STATES = ['admitted', 'adopted', 'claimed', 'dispatched', 'settled']

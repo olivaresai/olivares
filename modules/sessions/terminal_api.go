@@ -193,6 +193,9 @@ func (m *Module) currentFolderAccess(ctx context.Context, mc api.ModuleContext, 
 	if rec.String(colWsState) == wsDisabled {
 		return mc, forbiddenErr("the folder is disabled")
 	}
+	if err := m.authorizeWorkspaceRight(ctx, mc, permWsContent, auth.TrusteeRead, mc.Resource); err != nil {
+		return mc, err
+	}
 	for _, right := range terminalRights {
 		if err := m.authorizeWorkspaceRight(ctx, mc, permWsWrite, right, mc.Resource); err != nil {
 			return mc, err

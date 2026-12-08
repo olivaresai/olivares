@@ -2063,7 +2063,7 @@ olivares audit verify
 | `--pubkey` | `stringArray` | `[]` | checkpoint public key pin, repeatable (key rotation): raw base64 Ed25519, or "&lt;alg&gt;:&lt;base64 DER SPKI&gt;" for an off-box key (default: the engine's own keys, advisory only; pin OFF-BOX keys for an attacker-resistant check, docs/SECURITY-HARDENING.md §5) |
 | `--pubkey-alg` | `string` | none | algorithm of a SINGLE bare --pubkey (compat form): ed25519 (raw, default) \| ecdsa-p256-sha256 \| ecdsa-p384-sha384 \| rsa-pkcs1-sha256 \| rsa-pss-sha256 (DER SubjectPublicKeyInfo); with multiple --pubkey use the "&lt;alg&gt;:&lt;base64&gt;" form |
 | `--strict` | `bool` | `false` | also exit non-zero when the ledger is not attested yet (8: no signed checkpoint) or carries a recovered incident (1); for on-call cron/CI. A corrupt ledger exits 1 with or without --strict |
-| `--tenant` | `string` | none | tenant id to verify (default $OLIVARES_TENANT) |
+| `--tenant` | `string` | none | tenant id to verify (default $OLIVARES_TENANT, else the only organization of a SQLite installation; required on PostgreSQL) |
 
 #### Command: olivares auth
 
@@ -3094,7 +3094,7 @@ olivares doctor
 | `--dsn` | `string` | none | store DSN, as serve is given it (a file:&lt;path&gt; or env:&lt;VAR&gt; reference too); default the store the data directory records |
 | `--engine` | `string` | `sqlite` | store engine, as serve is given it: sqlite or postgres |
 | `--init` | `string` | `auto` | init adapter: auto \| systemd \| openrc \| launchd |
-| `--mode` | `string` | `auto` | service scope: auto \| user \| system |
+| `--mode` | `string` | `auto` | service scope: auto \| user \| system (auto: system as root, else this account's installation or the host's only one) |
 | `--server` | `string` | `https://127.0.0.1:8443` | local engine origin (default: the bind the running engine recorded in &lt;data-dir&gt;/console.json, else https://127.0.0.1:8443). Passing it wins over the recording and must be an https origin |
 | `--timeout` | `duration` | `10s` | deadline for each init/network subprocess |
 | `--unit` | `string` | none | service unit/plist path (default follows --mode and --init) |
@@ -4501,7 +4501,7 @@ olivares license connect abandon
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
@@ -4518,7 +4518,7 @@ olivares license connect apt-refresh
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--cycle` | `string` | none | the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity; without --cycle, as root: $OLIVARES_DATA_DIR, else the data directory of the service a package or the Server image runs on this host (/etc/olivares/olivares.env, else /var/lib/olivares); on any other host it must be given. With --cycle: default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares |
 
 #### Command: olivares license connect deactivate
 
@@ -4530,7 +4530,7 @@ olivares license connect deactivate
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--deployment` | `string` | none | deployment id (default the one bound to this data directory) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--evidence` | `string` | none | with --owner-approval: current purchase credential for a NEW request (file, or - for stdin); required, the installed license is not used |
@@ -4550,7 +4550,7 @@ olivares license connect dnf-refresh
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--cycle` | `string` | none | the appliance helper's cycle: exactly 32 lowercase hexadecimal characters; without it, the purchaser's run as root |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity; without --cycle, as root: $OLIVARES_DATA_DIR, else the data directory of the service a package or the Server image runs on this host (/etc/olivares/olivares.env, else /var/lib/olivares); on any other host it must be given. With --cycle: default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares |
 
 #### Command: olivares license connect reactivate
 
@@ -4565,7 +4565,7 @@ olivares license connect reactivate
 | `--binding-epoch` | `int64` | `0` | binding epoch of that deployment when the data directory no longer records it |
 | `--business-id` | `string` | none | provider business id shown in the customer portal |
 | `--channel` | `string` | `stable` | release channel the credential and download token are resolved for: stable \| security |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--deployment` | `string` | none | deployment id (default the one recorded in the data directory) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--evidence` | `string` | none | current purchase credential for a NEW request (file, or - for stdin); required, the installed license is not used |
@@ -4591,7 +4591,7 @@ olivares license connect recover
 | `--binding-epoch` | `int64` | `0` | binding epoch of that deployment when the data directory no longer records it |
 | `--business-id` | `string` | none | provider business id shown in the customer portal |
 | `--channel` | `string` | `stable` | release channel the credential and download token are resolved for: stable \| security |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--deployment` | `string` | none | deployment id (default the one recorded in the data directory) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--evidence` | `string` | none | current purchase credential for a NEW request (file, or - for stdin); required, the installed license is not used |
@@ -4615,7 +4615,7 @@ olivares license connect refresh
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--channel` | `string` | `stable` | release channel: stable \| security (default the recorded channel) |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
@@ -4630,7 +4630,7 @@ olivares license connect rotate-key
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
@@ -4647,7 +4647,7 @@ olivares license connect start
 |---|---|---|---|
 | `--business-id` | `string` | none | provider business id shown in the customer portal |
 | `--channel` | `string` | `stable` | release channel the credential and download token are resolved for: stable \| security |
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--evidence` | `string` | none | purchase credential to present (file, or - for stdin; default the installed license, which may be expired) |
 | `--holder-id` | `string` | none | holder (subscription) id shown in the customer portal |
@@ -4669,7 +4669,7 @@ olivares license connect status
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory that holds this deployment's connected identity (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--endpoint` | `string` | none | licensing service origin (default on first use: the origin in /etc/olivares-appliance/licensing-endpoint when the image has one, else https://licenses.olivares.ai; afterwards the one recorded in the data directory) |
 | `--license` | `string` | none | explicit license path the engine is started with; a connected credential is refused while it outranks the data directory |
 | `--timeout` | `duration` | `1m0s` | overall network timeout |
@@ -4684,7 +4684,7 @@ olivares license install <file|->
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory to install into (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory to install into (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--force` | `bool` | `false` | install even though a --license/OLIVARES_LICENSE* override OUTRANKS the data-dir file. Without it the install is REFUSED, because it would change nothing the engine reads; with it the file is staged and the warning says so |
 | `--pubkey` | `string` | none | base64 Ed25519 public key to verify against instead of the data directory's license trust |
 
@@ -4736,7 +4736,7 @@ Aliases: `show`
 |---|---|---|---|
 | `--allow-cleartext` | `bool` | `false` | _hidden_. allow sending the credential to a non-loopback host over plain HTTP (DANGEROUS: it travels readable) |
 | `--ca-cert` | `string` | none | _hidden_. PEM file containing an additional trusted root CA (default: current context) |
-| `--data-dir` | `string` | none | data directory holding the license (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory holding the license (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (DANGEROUS; development only) |
 | `--license` | `string` | none | explicit license file path (highest precedence, like serve --license) |
 | `--manifest` | `string` | none | OTA channel manifest to read the license CRL from (its signature must verify) |
@@ -4770,7 +4770,7 @@ olivares license trust fence
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory whose license trust to change (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory whose license trust to change (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--min-key-epoch` | `int` | `0` | **required**. minimum accepted key_epoch (0 = no fence) |
 
 #### Command: olivares license trust set
@@ -4783,7 +4783,7 @@ olivares license trust set
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory whose license trust to change (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory whose license trust to change (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `--epoch` | `int` | `0` | key_epoch the key's credentials must carry (0 = not pinned) |
 | `--kid` | `string` | none | key id (sha256:&lt;hex&gt;) of a key that is already trusted |
 | `--public-key` | `string` | none | base64 Ed25519 license public key, or @file (public material only) |
@@ -4801,7 +4801,7 @@ olivares license trust status
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory whose license trust to show (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--data-dir` | `string` | none | data directory whose license trust to show (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 
 #### Command: olivares license uninstall
 
@@ -4813,7 +4813,7 @@ olivares license uninstall
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--data-dir` | `string` | none | data directory holding the license (default $OLIVARES_DATA_DIR or ./olivares-data) |
+| `--data-dir` | `string` | none | data directory holding the license (default $OLIVARES_DATA_DIR; else, on a host where a package or the Server image runs the service, the service's data directory (/etc/olivares/olivares.env, else /var/lib/olivares), unless this account runs an engine of its own at ./olivares-data or ~/.local/share/olivares; else an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
 | `-y`, `--yes` | `bool` | `false` | proceed without the confirmation prompt (required in a non-interactive session) |
 
 #### Command: olivares license verify
@@ -6991,7 +6991,7 @@ olivares tool install [tool] [--from URL --version VERSION]
 Sign an agent tool in with its own login (Claude, ChatGPT, xAI, Google or OpenCode account)
 
 ```
-olivares tool login <claude|codex|grok|opencode|gemini|cursor|antigravity|github-copilot>
+olivares tool login <claude|codex|grok|opencode|gemini|cursor|antigravity|muse-code|kimi-code|github-copilot>
 ```
 
 | Flag | Type | Default | Description |

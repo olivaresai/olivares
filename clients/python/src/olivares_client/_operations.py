@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "ae4d401ec0420065951113b90eb0ebef05cb16fc55f15f04728b34adb0154a75"
+SPEC_HASH = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -1432,7 +1432,7 @@ class OperationsMixin:
         return self._do_json_required("PATCH", "/v1/m/sessions/provider-profiles/{ref}", "/v1/m/sessions/provider-profiles/" + quote(str(ref), safe=""), body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_provider_profiles_by_ref_configuration(self, ref, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
+        """GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.
 
         Stability: stable.
         """
@@ -2090,7 +2090,7 @@ class OperationsMixin:
         return self._do("GET", "/v1/m/sessions/workspaces/{ref}/files/stat", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/files/stat", query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_workspaces_by_ref_project_config(self, ref, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
+        """GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.
 
         Stability: stable.
         """
@@ -2104,7 +2104,7 @@ class OperationsMixin:
         return self._do_json_required("POST", "/v1/m/sessions/workspaces/{ref}/project-config/approve", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/project-config/approve", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_workspaces_by_ref_remote(self, ref, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.
+        """GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
 
         Stability: stable.
         """
@@ -2118,7 +2118,7 @@ class OperationsMixin:
         return self._do_json_required("PUT", "/v1/m/sessions/workspaces/{ref}/remote", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/remote", body=body, query=query, headers=headers, tenant=tenant)
 
     def delete_v1_m_sessions_workspaces_by_ref_remote(self, ref, *, tenant=None, headers=None, **query):
-        """DELETE /v1/m/sessions/workspaces/{ref}/remote — Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.
+        """DELETE /v1/m/sessions/workspaces/{ref}/remote — Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».
 
         Stability: stable.
         """

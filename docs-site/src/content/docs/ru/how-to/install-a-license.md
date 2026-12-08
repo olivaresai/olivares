@@ -217,7 +217,13 @@ sudo systemctl restart olivares
 
    Перед следующим платным обновлением пакета снова выполните `apt-refresh` или `dnf-refresh`, установите обновление и снова удалите файл канала.
 
-В Windows WSL 2 сначала выполните активацию из Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`, затем `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), после чего выполните блок переключения WSL 2 на странице **Downloads** портала (он проверяет ключ, запускает `apt-refresh`, устанавливает `olivares-business` и удаляет 24-часовые файлы канала).
+В Windows WSL 2 сначала выполните активацию из Windows PowerShell (`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`, `wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`, затем `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`), после чего смените пакет из того же PowerShell. Первая команда загружает ключ через `curl.exe` из Windows, поэтому ничего не требует от среды Linux, проверяет там его SHA-256 и устанавливает его; вторая запускает `apt-refresh` и устанавливает `olivares-business`; третья удаляет 24-часовые файлы канала. `--exec` передаёт каждую команду в среду Linux без изменений, поэтому сбой любого шага оставляет ненулевой `$LASTEXITCODE`:
+
+```powershell
+curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
+wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+```
 
 `zypper` не поддерживается для платного переключения в 1.0.0<!-- release-fixed -->; используйте команду с `--target /usr/bin/olivares` ниже.
 

@@ -168,6 +168,9 @@ typeattribute olivares_container_hook_exec_t entry_type;
 type olivares_tool_claude_exec_t;
 corecmd_executable_file(olivares_tool_claude_exec_t)
 typeattribute olivares_tool_claude_exec_t entry_type;
+type olivares_tool_opencode_exec_t;
+corecmd_executable_file(olivares_tool_opencode_exec_t)
+typeattribute olivares_tool_opencode_exec_t entry_type;
 type olivares_person_dir_t;
 files_type(olivares_person_dir_t)
 type olivares_person_home_t;
@@ -383,6 +386,10 @@ allow olivares_tool_t olivares_tool_claude_exec_t:file { entrypoint execute exec
 type_transition olivares_t olivares_tool_claude_exec_t:process olivares_tool_t;
 allow olivares_t olivares_tool_claude_exec_t:file { create execute getattr lock open read rename setattr unlink write };
 type_transition olivares_t olivares_tool_exec_t:file olivares_tool_claude_exec_t "claude.part";
+allow olivares_tool_t olivares_tool_opencode_exec_t:file { entrypoint execute execute_no_trans getattr map open read };
+type_transition olivares_t olivares_tool_opencode_exec_t:process olivares_tool_t;
+allow olivares_t olivares_tool_opencode_exec_t:file { create execute getattr lock open read rename setattr unlink write };
+type_transition olivares_t olivares_tool_exec_t:file olivares_tool_opencode_exec_t "opencode";
 allow olivares_t olivares_tool_rg_exec_t:dir { add_name create getattr open read remove_name rename reparent rmdir search setattr write };
 allow olivares_tool_t olivares_tool_rg_exec_t:dir { getattr search };
 allow olivares_tool_t shell_exec_t:file execute;
@@ -604,6 +611,8 @@ allow olivares_container_relay_t container_file_t:file execute;
 allow olivares_container_relay_t self:tcp_socket { read write };
 allow olivares_container_relay_t olivares_tool_claude_exec_t:file { execute getattr map open read };
 type_transition olivares_container_relay_t olivares_tool_claude_exec_t:process olivares_tool_t;
+allow olivares_container_relay_t olivares_tool_opencode_exec_t:file { execute getattr map open read };
+type_transition olivares_container_relay_t olivares_tool_opencode_exec_t:process olivares_tool_t;
 allow olivares_container_relay_t olivares_workspace_t:dir { getattr search };
 allow olivares_container_relay_t olivares_workspace_t:file getattr;
 allow olivares_container_relay_t container_file_t:dir getattr;
@@ -670,6 +679,7 @@ allow olivares_t olivares_person_home_t:dir { create getattr setattr };
 allow olivares_terminal_t olivares_tool_exec_t:dir { getattr open read search };
 allow olivares_terminal_t olivares_tool_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t olivares_tool_claude_exec_t:file { execute execute_no_trans getattr map open read };
+allow olivares_terminal_t olivares_tool_opencode_exec_t:file { execute execute_no_trans getattr map open read };
 allow olivares_terminal_t self:process execmem;
 allow olivares_terminal_t self:tcp_socket { connect create getattr getopt read setopt shutdown write };
 allow olivares_terminal_t http_port_t:tcp_socket name_connect;
@@ -849,6 +859,8 @@ allow olivares_t tmpfs_t:filesystem remount;
 allow olivares_t tmpfs_t:dir rmdir;
 allow olivares_t etc_t:dir mounton;
 allow olivares_t tmpfs_t:dir { open read };
+allow olivares_t tmpfs_t:dir setattr;
+allow olivares_t olivares_workspace_t:dir mounton;
 role system_r types olivares_tool_t;
 role system_r types olivares_gitpub_t;
 role system_r types olivares_git_import_t;

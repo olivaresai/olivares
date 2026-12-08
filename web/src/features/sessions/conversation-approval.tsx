@@ -13,6 +13,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Check,
+  ChevronRight,
   ExternalLink,
   Eye,
   EyeOff,
@@ -89,16 +90,16 @@ function ApprovalCard({ id, run }: { id: string; run: RunDTO }) {
       data-trust-chrome=""
       aria-labelledby={titleId}
       data-testid="conversation-approval"
-      className="my-3 flex min-w-0 flex-col gap-3 rounded-card border border-warn/60 bg-warn-soft p-4 text-foreground"
+      className="my-3 flex min-w-0 flex-col gap-2.5 rounded-card border border-line-strong bg-surface p-3 text-foreground"
     >
       <h3
         id={titleId}
-        className="flex items-center gap-2 text-body font-semibold text-text"
+        className="flex items-center gap-2 text-body font-medium text-text"
       >
         {isSecretRequest ? (
-          <KeyRound aria-hidden className="size-4 shrink-0" />
+          <KeyRound aria-hidden className="size-4 shrink-0 text-warning" />
         ) : (
-          <ShieldCheck aria-hidden className="size-4 shrink-0" />
+          <ShieldCheck aria-hidden className="size-4 shrink-0 text-warning" />
         )}
         {isSecretRequest ? t('approval.secret.title') : t('approval.title')}
       </h3>
@@ -375,52 +376,6 @@ function ApprovalBody({
       ) : (
         <>
           <ApprovalWhatRuns approval={approval} />
-          {/* One column of labels, as the request reads: Why, Rule, Reach, Requested by. */}
-          <KvList className="[&_dt]:w-28 [&_dt]:shrink-0">
-            {why ? (
-              <KvRow label={t('approval.why')} align="start">
-                <span className="break-words">{why}</span>
-              </KvRow>
-            ) : null}
-            {rule ? (
-              <KvRow label={t('approval.rule')} align="start">
-                <span className="break-words">{rule}</span>
-              </KvRow>
-            ) : null}
-            <KvRow label={t('approval.reach')} align="start">
-              {reach.length > 0 ? (
-                <ul className="flex min-w-0 flex-col">
-                  {reach.map((r, index) => (
-                    <li key={index} className="min-w-0 break-words">
-                      {'path' in r ? (
-                        <Trans
-                          i18nKey={`preview.reachFolder.${r.access}`}
-                          ns="governance"
-                          components={{
-                            path: <PathText value={r.path} copy={false} wrap />,
-                          }}
-                        />
-                      ) : (
-                        r.text
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                t('approval.reachUnknown')
-              )}
-            </KvRow>
-            <KvRow label={t('approval.requestedBy')} align="start">
-              <span className="break-words">
-                {[tool, asker].filter(Boolean).join(' · ')}
-              </span>
-            </KvRow>
-          </KvList>
-          {pending && approval.subject_kind !== 'claude.tool' ? (
-            <p className="text-caption text-text-2">
-              {t('approval.feedbackUnsupported')}
-            </p>
-          ) : null}
           {pending ? (
             mayDecide ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -429,6 +384,7 @@ function ApprovalBody({
                     <Button
                       key={opt.id}
                       variant={index === 0 ? 'primary' : 'secondary'}
+                      size="sm"
                       disabled={deciding}
                       onClick={() => approveRequest(undefined, opt.id)}
                     >
@@ -444,6 +400,7 @@ function ApprovalBody({
                   <>
                     <Button
                       variant="primary"
+                      size="sm"
                       disabled={deciding}
                       aria-keyshortcuts={approveKeys}
                       onClick={() => approveRequest()}
@@ -461,16 +418,10 @@ function ApprovalBody({
                         className="invisible pointer-fine:group-focus-within/approval:visible"
                       />
                     </Button>
-                    {!approval.session_scope_allowed &&
-                    (approval.policy_ref ||
-                      approval.subject_kind === 'claude.tool') ? (
-                      <p className="text-caption text-text-2">
-                        {tg('approvals.sessionPolicy')}
-                      </p>
-                    ) : null}
                     {approval.session_scope_allowed && (
                       <Button
-                        variant="secondary"
+                        variant="ghost"
+                        size="sm"
                         disabled={deciding}
                         onClick={() => approveRequest('session')}
                       >
@@ -486,7 +437,11 @@ function ApprovalBody({
                     )}
                   </>
                 )}
-                <Button variant="danger" onClick={() => setDenyOpen(true)}>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={() => setDenyOpen(true)}
+                >
                   {tg('approvals.deny')}
                 </Button>
                 <DenyDialog
@@ -521,6 +476,79 @@ function ApprovalBody({
                   : t('approval.ended')}
             </p>
           )}
+          {pending && approval.subject_kind !== 'claude.tool' ? (
+            <p className="text-caption text-text-2">
+              {t('approval.feedbackUnsupported')}
+            </p>
+          ) : null}
+          {/* THE FACTS ARE ONE CLICK AWAY, not in the way: why, the rule, what it reaches and
+              who asks, under the decision, so opening them moves no button. */}
+          <details
+            data-testid="approval-details"
+            className="group/details text-caption text-text-2"
+          >
+            <summary className="inline-flex min-h-6 cursor-pointer list-none items-center gap-1 rounded-ctl outline-none hover:text-text focus-ring max-[760px]:min-h-11 [&::-webkit-details-marker]:hidden">
+              {t('approval.details')}
+              <ChevronRight
+                aria-hidden
+                className="size-3.5 shrink-0 transition-transform group-open/details:rotate-90 motion-reduce:transition-none"
+              />
+            </summary>
+            <div className="mt-2 flex flex-col gap-2 text-body text-text">
+              {/* One column of labels, as the request reads: Why, Rule, Reach, Requested by. */}
+              <KvList className="[&_dt]:w-28 [&_dt]:shrink-0">
+                {why ? (
+                  <KvRow label={t('approval.why')} align="start">
+                    <span className="break-words">{why}</span>
+                  </KvRow>
+                ) : null}
+                {rule ? (
+                  <KvRow label={t('approval.rule')} align="start">
+                    <span className="break-words">{rule}</span>
+                  </KvRow>
+                ) : null}
+                <KvRow label={t('approval.reach')} align="start">
+                  {reach.length > 0 ? (
+                    <ul className="flex min-w-0 flex-col">
+                      {reach.map((r, index) => (
+                        <li key={index} className="min-w-0 break-words">
+                          {'path' in r ? (
+                            <Trans
+                              i18nKey={`preview.reachFolder.${r.access}`}
+                              ns="governance"
+                              components={{
+                                path: (
+                                  <PathText value={r.path} copy={false} wrap />
+                                ),
+                              }}
+                            />
+                          ) : (
+                            r.text
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    t('approval.reachUnknown')
+                  )}
+                </KvRow>
+                <KvRow label={t('approval.requestedBy')} align="start">
+                  <span className="break-words">
+                    {[tool, asker].filter(Boolean).join(' · ')}
+                  </span>
+                </KvRow>
+              </KvList>
+              {pending &&
+              mayDecide &&
+              !approval.session_scope_allowed &&
+              (approval.policy_ref ||
+                approval.subject_kind === 'claude.tool') ? (
+                <p className="text-caption text-text-2">
+                  {tg('approvals.sessionPolicy')}
+                </p>
+              ) : null}
+            </div>
+          </details>
         </>
       )}
     </div>

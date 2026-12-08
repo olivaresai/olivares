@@ -87,6 +87,11 @@ type Policy struct {
 	// tool reaches directly: the proxy environment's NO_PROXY names exactly them. A
 	// tool that calls its own local server (OpenCode's ACP mode) needs one.
 	LoopbackPorts []int `json:",omitempty"`
+	// Loopback: the tool reaches every port of the loopback of the session's own network
+	// directly, and NO_PROXY names 127.0.0.1, localhost and ::1. The session's network
+	// namespace has a loopback of its own, so only the session's own listeners are there: a
+	// tool whose local server takes a port it picks at start (OpenCode 2) needs it.
+	Loopback bool `json:",omitempty"`
 	// CredentialSHA256 is the digest of the one credential the session presents to
 	// its bound endpoint: its session token when ProviderKey is set, else the key it
 	// holds. All zero means no credential is checked. Only the first provider, the

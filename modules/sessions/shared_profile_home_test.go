@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -167,6 +168,119 @@ func TestSharedProfileGivesEachPersonTheirOwnToolState(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Every session driver that binds to an organization key isolates HOME, configuration home,
+// confinement grants, and tool state environment variables per person.
+func TestSharedProfileIsolatesToolStateForEveryKeyBackedDriver(t *testing.T) {
+	checked := 0
+	for _, facts := range driverfacts.All() {
+		if !facts.Session || len(facts.Bindings) == 0 {
+			continue
+		}
+		checked++
+		t.Run(facts.Key, func(t *testing.T) {
+			data, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			opts := []Option{
+				WithConfinement([]string{data}, false),
+				WithProviderDriver(NewOpenCodeDriver()),
+				WithProviderDriver(NewCodexDriver()),
+				WithProviderDriver(NewGeminiDriver()),
+				WithProviderDriver(NewCursorDriver()),
+				WithProviderDriver(NewGrokDriver()),
+				WithProviderSecretVault(newFakeVault()),
+			}
+			for _, key := range ACPDriverKeys() {
+				if d, derr := NewACPDriver(key); derr == nil {
+					opts = append(opts, WithProviderDriver(d))
+				}
+			}
+			m, _, tenant, _ := newRuntimeHarness(t, opts...)
+			m.UseExecutionEnvironmentRef(testEnvRef)
+			m.UseProfileHomesRoot(filepath.Join(data, "profile-homes"))
+			m.UseAccountsRoot(filepath.Join(data, "accounts"))
+			in := CreateProviderRecordInput{Kind: facts.Bindings[0].Kind, DisplayName: "Org " + facts.Key, APIKey: testProviderKey}
+			if in.Kind == ProviderKindOpenAICompatible {
+				in.BaseURL = "https://lab.example/v1"
+			}
+			rec := mustCreateRecord(t, m, tenant, in)
+			prof, err := m.CreateProfile(context.Background(), tenant, CreateProfileInput{
+				Driver: facts.Key, DisplayName: "Org " + facts.Key,
+				AuthSource: AuthSourceManagedInjection, ProviderRecordRef: rec.Ref,
+			})
+			if err != nil {
+				t.Fatalf("create shared profile for %s: %v", facts.Key, err)
+			}
+			ivan, pedro := model.NewID().String(), model.NewID().String()
+			launch := func(person string) CreateRunParams {
+				p := CreateRunParams{ProviderProfileRef: prof.Ref, Actor: "user:" + person, ActorKind: model.ActorUser}
+				if err := m.resolveLaunchProfileInto(context.Background(), tenant, &p); err != nil {
+					t.Fatalf("%s launch on %s: %v", person, facts.Key, err)
+				}
+				return p
+			}
+			a, b := launch(ivan), launch(pedro)
+			if a.ProviderHome.UserHome == b.ProviderHome.UserHome || a.ProviderHome.ConfigHome == b.ProviderHome.ConfigHome {
+				t.Fatalf("%s: two people share HOME %q or ConfigHome %q", facts.Key, b.ProviderHome.UserHome, b.ProviderHome.ConfigHome)
+			}
+			if pathsOverlap(a.ProviderHome.UserHome, b.ProviderHome.UserHome) || pathsOverlap(prof.UserHome, b.ProviderHome.UserHome) {
+				t.Fatalf("%s: Pedro's home %q overlaps Ivan's %q or shared %q", facts.Key, b.ProviderHome.UserHome, a.ProviderHome.UserHome, prof.UserHome)
+			}
+			workdir := t.TempDir()
+			b.WorkspaceDir = workdir
+			spec := m.childSpec(b, childDecision{})
+			if spec.Confinement == nil {
+				t.Fatalf("%s: childSpec returned nil Confinement", facts.Key)
+			}
+			grants := grantsOf(spec)
+			if len(grants) == 0 {
+				t.Fatalf("%s: childSpec confinement has no grants", facts.Key)
+			}
+			hasOwnHomeGrant := false
+			for _, grant := range grants {
+				if within(b.ProviderHome.UserHome, grant) || grant == b.ProviderHome.UserHome {
+					hasOwnHomeGrant = true
+				}
+				for _, foreign := range []string{a.ProviderHome.UserHome, a.ProviderHome.ConfigHome, prof.UserHome, prof.ConfigHome} {
+					if pathsOverlap(grant, foreign) {
+						t.Fatalf("%s: Pedro's session is granted %q, overlapping %q", facts.Key, grant, foreign)
+					}
+				}
+			}
+			if !hasOwnHomeGrant {
+				t.Fatalf("%s: Pedro's confinement grants %v never include his own home %q", facts.Key, grants, b.ProviderHome.UserHome)
+			}
+			env := envMap(spec.Env)
+			if env[envUserHome] != b.ProviderHome.UserHome {
+				t.Fatalf("%s: HOME=%q, want %q", facts.Key, env[envUserHome], b.ProviderHome.UserHome)
+			}
+			if facts.ConfigHomeEnv != "" {
+				value, set := env[facts.ConfigHomeEnv]
+				if !set || value == "" {
+					t.Fatalf("%s: expected %s to be set in child env, got %v", facts.Key, facts.ConfigHomeEnv, env)
+				}
+				if !within(b.ProviderHome.UserHome, value) {
+					t.Fatalf("%s: %s=%q outside Pedro's home %q", facts.Key, facts.ConfigHomeEnv, value, b.ProviderHome.UserHome)
+				}
+			}
+			xdgVars := []string{envXDGDataHome, envXDGConfigHome, envXDGStateHome, envXDGCacheHome}
+			for _, name := range xdgVars {
+				value, set := env[name]
+				if facts.Key == providerDriverOpenCode && (!set || value == "") {
+					t.Fatalf("%s: expected %s to be set in child env", facts.Key, name)
+				}
+				if set && !within(b.ProviderHome.UserHome, value) {
+					t.Fatalf("%s: %s=%q outside Pedro's home %q", facts.Key, name, value, b.ProviderHome.UserHome)
+				}
+			}
+		})
+	}
+	if checked < 9 {
+		t.Fatalf("checked only %d key-backed session drivers, want at least 9", checked)
 	}
 }
 

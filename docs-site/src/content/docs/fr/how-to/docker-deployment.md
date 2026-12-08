@@ -29,8 +29,8 @@ usage unique et TLS activé par défaut. Le port de l'hôte est publié sur tout
 interfaces, car c'est un serveur — restreignez-le délibérément, comme ci-dessous.
 
 <!-- release -->
-:::note[Olivares AI 1.0.0]
-Les images de conteneur Olivares AI `1.0.0` ainsi que leurs signatures et sommes de contrôle sont publiées sur Docker Hub et GHCR. Vérifiez chaque condensat avant utilisation en production.
+:::note[Olivares AI 1.0.1]
+Les images de conteneur Olivares AI `1.0.1` ainsi que leurs signatures et sommes de contrôle sont publiées sur Docker Hub et GHCR. Vérifiez chaque condensat avant utilisation en production.
 :::
 <!-- /release -->
 
@@ -45,7 +45,7 @@ Le pull de conteneur primaire est **Docker Hub** :
 
 <!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.0
+docker pull docker.io/olivaresai/olivares:1.0.1
 ```
 <!-- /release -->
 
@@ -54,8 +54,8 @@ digest, utilisé comme sauvegarde et comme registre de build. Docker Hub appliqu
 de débit aux pulls **anonymes** ; ghcr.io n'impose aucune limite sur les pulls anonymes
 d'images publiques — `docker login` ou la coordonnée ghcr.io est donc la porte de sortie si un
 nœud de CI ou une flotte importante atteint le plafond. Les tags ne portent
-**aucun `v` initial** : <!-- release -->`:1.0.0`<!-- /release --> épingle une release, `:latest` flotte, et <!-- release -->
-`:1.0.0-fips`<!-- /release --> / <!-- release -->`:1.0.0-stig`<!-- /release --> sont les variantes durcies. Les tags de base et
+**aucun `v` initial** : <!-- release -->`:1.0.1`<!-- /release --> épingle une release, `:latest` flotte, et <!-- release -->
+`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> sont les variantes durcies. Les tags de base et
 `:latest` sont multi-arch (`linux/amd64`, `linux/arm64`) ; `fips`/`stig` sont
 `amd64`-only.
 
@@ -68,7 +68,7 @@ même :
 <!-- release -->
 ```bash
 IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.0")"
+DIGEST="$(crane digest "$IMAGE:1.0.1")"
 REF="$IMAGE@$DIGEST"
 
 cosign verify "$REF" \
@@ -98,10 +98,10 @@ avec toutes les capabilities retirées :
 <!-- release -->
 ```bash
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.0 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.0) &&
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.0 \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
@@ -195,7 +195,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 La ligne `printf` enregistre une fois dans `deploy/compose/.env` l'adresse que l'on ouvre depuis d'autres machines : le nom complet de cet hôte donné par `hostname -f`, celui qu'affichent les paquets. Dans le conteneur, le serveur ne voit que le nom du conteneur lui-même : son certificat, l'adresse qu'il affiche et ses passkeys suivent donc `OLIVARES_PUBLIC_URL`. Si l'on joint le serveur par un autre nom, modifiez cette ligne de `deploy/compose/.env` avant `up`.
 
-Le fichier de base met par défaut l'image à <!-- release -->`docker.io/olivaresai/olivares:1.0.0`<!-- /release --> (Docker Hub) ;
+Le fichier de base met par défaut l'image à <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker Hub) ;
 pour un déploiement de production vérifiable, définissez `OLIVARES_IMAGE` dans
 `deploy/compose/.env` à une référence épinglée par digest (voir
 [§8](#8-épingler-par-digest-pour-la-production)). Les données persistent dans le volume
@@ -375,7 +375,7 @@ et re-vérifiez la nouvelle image avant de recréer.
 
 ## 8. Épingler par digest pour la production
 
-Les tags mutables (<!-- release -->`:1.0.0`<!-- /release -->, `:latest`) sont pour l'évaluation. En production, épinglez
+Les tags mutables (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) sont pour l'évaluation. En production, épinglez
 le **digest** que vous avez vérifié — un digest est immuable et correspond exactement à
 ce que vous avez validé :
 

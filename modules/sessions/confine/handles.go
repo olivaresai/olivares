@@ -190,6 +190,10 @@ func ReadFileOf(path string, info fs.FileInfo) ReadFile { return coreconfine.Rea
 // are applied in a mount namespace of the child's own, before Landlock.
 type Mounts = coreconfine.Mounts
 
+// DirIsolate hides sibling entries under Root in the child's mount namespace, keeping at most
+// Keep visible at its canonical path.
+type DirIsolate = coreconfine.DirIsolate
+
 // Node is a directory or file that WrapMounts makes, when it is missing, before
 // it binds it.
 type Node = coreconfine.Node

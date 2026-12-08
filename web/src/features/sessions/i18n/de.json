@@ -1231,6 +1231,8 @@
     "exportMarkdown": "Als Markdown exportieren"
   },
   "approval": {
+    "details": "Details",
+    "declinePlaceholder": "Hier schreiben, um abzulehnen und dem Agenten zu sagen, was er stattdessen tun soll",
     "declineSend": "Ablehnen und senden",
     "feedbackUnsupported": "Dieses Werkzeug kann Ihr Feedback nicht empfangen. Ihre Antwort wird mit der Ablehnung gespeichert.",
     "title": "Genehmigung erforderlich",

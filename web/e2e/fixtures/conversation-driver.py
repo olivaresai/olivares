@@ -21,6 +21,15 @@ person's message as a user record, as Claude Code does with --replay-user-messag
 (the message navigator reaches the row of a message the tool has taken).
 If that file contains a transcript path, new user records are appended there too.
 
+When a file named .fixture-live sits beside the driver, every turn runs as Claude Code runs
+one under --include-partial-messages and --replay-user-messages, over a few seconds: the
+person's message comes back as a user record, a thought and then the reply arrive as
+stream_event deltas before each whole block, and a Bash call goes through the PreToolUse
+hook command of the --settings document the engine wrote (Supervised then waits for the
+person's decision), runs, and is followed by a streamed answer. The session views measure
+streaming and approvals on it. FIXTURE_LIVE_PACE (seconds between deltas, default 0.06)
+sets the pace.
+
 It reports the model it was launched with (`--model`, else fixture-claude) on its init
 and replies; like Claude Code, its result footer names none. When the session folder holds a file named .fixture-model, the turns
 after it run on the model that file names, with no other word of it: the change of model
@@ -30,12 +39,14 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import threading
 import time
 import uuid
 
 SIGNED_IN = os.path.exists(os.path.join(os.path.dirname(os.path.realpath(__file__)), '.fixture-signed-in'))
+LIVE = os.path.exists(os.path.join(os.path.dirname(os.path.realpath(__file__)), '.fixture-live'))
 
 if '--version' in sys.argv:
     print('2.1.296 (Claude Code)')
@@ -76,6 +87,8 @@ ECHO_USER_FILE = os.path.join(CWD, ".fixture-echo-user")
 MODEL_FILE = os.path.join(CWD, ".fixture-model")
 _ARGS = sys.argv[1:]
 LAUNCH_MODEL = _ARGS[_ARGS.index("--model") + 1] if "--model" in _ARGS[:-1] else "fixture-claude"
+# Like Claude Code, its init reports the permission mode it was launched with.
+LAUNCH_PERMISSION = _ARGS[_ARGS.index("--permission-mode") + 1] if "--permission-mode" in _ARGS[:-1] else "default"
 
 
 def turn_model() -> str:
@@ -136,6 +149,132 @@ while os.path.exists(hold):
     time.sleep(0.05)
 
 
+LIVE_PACE = float(os.environ.get("FIXTURE_LIVE_PACE") or "0.06")
+LIVE_THOUGHT = (
+    "The person wants to know what is in this folder. I will list it with a command, "
+    "then say what I found and what to do next."
+)
+LIVE_OPENING = (
+    "I'll look at this folder first. Listing it shows what is there before I change anything, "
+    "and it tells me whether this is already a project with its own tooling.\n\n"
+    "Here is what I will do:\n\n"
+    "1. **List the folder** with its hidden files.\n"
+    "2. **Read what it holds** and say which files matter.\n"
+    "3. Suggest the next step."
+)
+LIVE_ANSWER = (
+    "The folder is ready to work in. It holds:\n\n"
+    "- `.` and `..`, the folder itself and its parent\n"
+    "- no project files yet, so there is no build to run\n\n"
+    "```sh\nls -la\n```\n\n"
+    "Tell me what you would like to create here and I will start with its first file."
+)
+
+
+def _settings_hook(event: str) -> str | None:
+    """The hook command the engine's --settings document names for event, as Claude Code reads it."""
+    if "--settings" not in _ARGS[:-1]:
+        return None
+    path = _ARGS[_ARGS.index("--settings") + 1]
+    try:
+        with open(path, encoding="utf-8") as handle:
+            document = json.load(handle)
+    except (OSError, ValueError):
+        try:
+            document = json.loads(path)  # a container launch passes the document inline
+        except ValueError:
+            return None
+    for matcher in (document.get("hooks") or {}).get(event) or []:
+        for hook in matcher.get("hooks") or []:
+            if hook.get("type") == "command" and hook.get("command"):
+                return str(hook["command"])
+    return None
+
+
+def _run_hook(event: str, tool: str, tool_use_id: str, tool_input: dict[str, object]) -> tuple[str, str]:
+    """Run one hook as Claude Code does: the payload on stdin, the decision on stdout, exit 2 blocks."""
+    command = _settings_hook(event)
+    if not command:
+        return "allow", ""
+    payload = json.dumps({
+        "session_id": SID, "transcript_path": "", "cwd": CWD, "permission_mode": LAUNCH_PERMISSION,
+        "hook_event_name": event, "tool_name": tool, "tool_use_id": tool_use_id, "tool_input": tool_input,
+    })
+    try:
+        done = subprocess.run(["/bin/sh", "-c", command], input=payload, capture_output=True, text=True, timeout=1800)
+    except subprocess.TimeoutExpired:
+        return "allow", ""  # Claude Code lets a call proceed when its hook times out
+    if done.returncode == 2:
+        return "deny", (done.stderr or "blocked by a hook").strip()
+    try:
+        output = json.loads(done.stdout or "{}").get("hookSpecificOutput") or {}
+    except ValueError:
+        output = {}
+    return str(output.get("permissionDecision") or "allow"), str(output.get("permissionDecisionReason") or "")
+
+
+def _stream_block(message_id: str, model: str, index: int, kind: str, text: str) -> None:
+    """One content block as partial-message deltas, then the whole block as Claude Code emits it."""
+    def event(body: dict[str, object]) -> None:
+        emit({"type": "stream_event", "session_id": SID, "parent_tool_use_id": None,
+              "uuid": str(uuid.uuid4()), "event": body})
+
+    start = {"type": "thinking", "thinking": ""} if kind == "thinking" else {"type": "text", "text": ""}
+    event({"type": "content_block_start", "index": index, "content_block": start})
+    words = text.split(" ")
+    for position, word in enumerate(words):
+        piece = word if position == len(words) - 1 else word + " "
+        delta = {"type": "thinking_delta", "thinking": piece} if kind == "thinking" else {"type": "text_delta", "text": piece}
+        event({"type": "content_block_delta", "index": index, "delta": delta})
+        time.sleep(LIVE_PACE)
+    event({"type": "content_block_stop", "index": index})
+    block = {"type": "thinking", "thinking": text, "signature": "fixture"} if kind == "thinking" else {"type": "text", "text": text}
+    emit({"type": "assistant", "session_id": SID, "parent_tool_use_id": None,
+          "message": {"id": message_id, "type": "message", "role": "assistant", "model": model, "content": [block]}})
+
+
+def live_turn(request: dict[str, object]) -> None:
+    started = time.monotonic()
+    message = request.get("message") or {}
+    if "--replay-user-messages" in _ARGS:
+        emit({"type": "user", "session_id": SID, "parent_tool_use_id": None,
+              "message": {"role": "user", "content": message.get("content", "") if isinstance(message, dict) else ""}})
+    model = turn_model()
+
+    def message_start(message_id: str) -> None:
+        emit({"type": "stream_event", "session_id": SID, "parent_tool_use_id": None, "uuid": str(uuid.uuid4()),
+              "event": {"type": "message_start", "message": {"id": message_id, "type": "message", "role": "assistant",
+                                                             "model": model, "content": [],
+                                                             "usage": {"input_tokens": 1200, "output_tokens": 1}}}})
+
+    first = "msg_live_" + uuid.uuid4().hex[:12]
+    message_start(first)
+    _stream_block(first, model, 0, "thinking", LIVE_THOUGHT)
+    _stream_block(first, model, 1, "text", LIVE_OPENING)
+    tool_use_id = "toolu_live_" + uuid.uuid4().hex[:12]
+    tool_input = {"command": "ls -la", "description": "List the folder with its hidden files"}
+    emit({"type": "assistant", "session_id": SID, "parent_tool_use_id": None,
+          "message": {"id": first, "type": "message", "role": "assistant", "model": model,
+                      "content": [{"type": "tool_use", "id": tool_use_id, "name": "Bash", "input": tool_input}]}})
+    decision, reason = _run_hook("PreToolUse", "Bash", tool_use_id, tool_input)
+    if decision in ("allow", ""):
+        listed = subprocess.run(["ls", "-la"], cwd=CWD, capture_output=True, text=True, timeout=10)
+        result = {"type": "tool_result", "tool_use_id": tool_use_id, "content": listed.stdout or listed.stderr}
+        _run_hook("PostToolUse", "Bash", tool_use_id, tool_input)
+    else:
+        result = {"type": "tool_result", "tool_use_id": tool_use_id, "is_error": True,
+                  "content": reason or "Permission to use Bash was denied."}
+    emit({"type": "user", "session_id": SID, "parent_tool_use_id": None,
+          "message": {"role": "user", "content": [result]}})
+    second = "msg_live_" + uuid.uuid4().hex[:12]
+    message_start(second)
+    _stream_block(second, model, 0, "text", LIVE_ANSWER)
+    emit({"type": "result", "subtype": "success", "is_error": False, "session_id": SID,
+          "result": LIVE_ANSWER, "duration_ms": int((time.monotonic() - started) * 1000),
+          "num_turns": 2, "total_cost_usd": 0.0123,
+          "usage": {"input_tokens": 2400, "output_tokens": 310}})
+
+
 emit(
     {
         "type": "system",
@@ -144,7 +283,7 @@ emit(
         "cwd": CWD,
         "tools": ["Read", "Bash"],
         "model": LAUNCH_MODEL,
-        "permissionMode": "default",
+        "permissionMode": LAUNCH_PERMISSION,
     }
 )
 
@@ -171,6 +310,9 @@ while True:
                     },
                 }
             )
+        continue
+    if LIVE:
+        live_turn(request)
         continue
     # A refused provider turn for the session-list journey. The engine persists the
     # failed process; no browser response is intercepted to invent its state.

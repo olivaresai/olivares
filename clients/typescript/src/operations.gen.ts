@@ -1806,7 +1806,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile to its owner and superadmins only, omitting both homes for anyone else; this is the only read that exposes paths, and it never exposes a credential value.
+   * GET /v1/m/sessions/provider-profiles/{ref}/configuration — Returns the stored canonical homes of one provider profile to its owner (for a person's own profile) or to superadmins (for a profile nobody owns), omitting both homes for anyone else; another person's own profile returns 404.
    *
    * Stability: stable.
    */
@@ -2668,7 +2668,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether a person approved it; the files are read and never executed.
+   * GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.
    *
    * Stability: stable.
    */
@@ -2686,7 +2686,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders; can_set says whether the caller may set it.
+   * GET /v1/m/sessions/workspaces/{ref}/remote — Answers the folder's remote, never its credential, to whoever may read the folder and to an administrator of folders (excluding another active person's «My files»); can_set says whether the caller may set it.
    *
    * Stability: stable.
    */
@@ -2704,7 +2704,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * DELETE /v1/m/sessions/workspaces/{ref}/remote — Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders for any folder.
+   * DELETE /v1/m/sessions/workspaces/{ref}/remote — Removes the folder's remote and destroys its credential: its registrar, or an administrator of folders except on another active person's «My files».
    *
    * Stability: stable.
    */

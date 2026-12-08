@@ -215,7 +215,7 @@ plan, Alpine OpenRC ou conteneur avec `--device /dev/net/tun`), tout protocole s
 par SSH, une base de données de votre réseau, tout TCP ou UDP. La boucle locale du serveur
 lui-même (son API, une base de données locale) est hors de portée d’une session, et rien du
 serveur n’est redirigé vers une session. Sans `/dev/net/tun` (y compris sur les
-installations systemd empaquetées de <!-- release -->`1.0.0`<!-- /release --> en `.deb`, `.rpm`, Arch et Olivares AI Server,
+installations systemd empaquetées de <!-- release -->`1.0.1`<!-- /release --> en `.deb`, `.rpm`, Arch et Olivares AI Server,
 où `olivares.service` définit `PrivateDevices=true`), les sessions natives et les terminaux
 de dossier n’atteignent que HTTP et HTTPS par le proxy de session.
 

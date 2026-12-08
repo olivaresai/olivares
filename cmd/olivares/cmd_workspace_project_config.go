@@ -96,6 +96,7 @@ func printProjectConfig(cmd *cobra.Command, raw []byte) error {
 		} `json:"files"`
 		SHA256   string `json:"sha256"`
 		Approved bool   `json:"approved"`
+		Notice   string `json:"notice"`
 		Approval *struct {
 			Actor string `json:"actor"`
 			At    string `json:"at"`
@@ -131,6 +132,8 @@ func printProjectConfig(cmd *cobra.Command, raw []byte) error {
 		switch {
 		case report.Approved && report.Approval != nil:
 			approval = "approved by " + termSafe(report.Approval.Actor) + " at " + termSafe(report.Approval.At)
+		case report.Notice != "":
+			approval = termSafe(report.Notice)
 		case report.Approval != nil:
 			approval = "required: the last approval covers other content"
 		}

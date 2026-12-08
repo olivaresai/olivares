@@ -36,9 +36,9 @@ accepts() { [ -x "${1:-}" ] && [ "$(digest "$1")" = "$BIN_SHA" ]; }
 # --- THE DESTINATION IS A FACT OF THE EXECUTION ENVIRONMENT, NOT A FIXED PATH (2026-09-16) ----------
 # `dest=/workspace/.olivares-bin` was the path of ONE container. On the VM runners and on the
 # GitHub-hosted ones `/workspace` does not exist and cannot be created, and the gate answered «could not
-# look» instead of looking: mainline-ci 35127191064 job control-plane on home-vm-1-2 and 35127694552
-# on ubuntu-latest, `mkdir: cannot create directory '/workspace': Permission denied` → rc 2 →
-# red job, with the SAME tree green four hours earlier on a Hetzner runner. A verdict that
+# look» instead of looking: one run on a VM runner and one on ubuntu-latest,
+# `mkdir: cannot create directory '/workspace': Permission denied` → rc 2 →
+# red job, with the SAME tree green four hours earlier on a container runner. A verdict that
 # depends on which machine the job lands on is not a verdict. The destination is chosen, in this order:
 #   1. OLIVARES_BIN_DIR              explicit; if it cannot be written it is REFUSED by name, it does not
 #                                    silently fall back to a place the caller did not ask for

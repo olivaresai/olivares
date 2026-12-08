@@ -26,15 +26,15 @@ import (
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
-// The official OpenCode ACP driver (CLI v1.18.30), over ACP on the owned child's
-// stdio.
+// The official OpenCode ACP driver (CLI v1.18.30, and OpenCode 2 from 2.2.0), over ACP on
+// the owned child's stdio.
 //
 // WIRE. NDJSON over stdio, JSON-RPC 2.0 WITH the `"jsonrpc":"2.0"` member. The
 // existing owned rpcConn is the transport; this file does not introduce a second
 // RPC framework, an HTTP client, or a new schema.
 //
-// OWNERSHIP. The spawn is always `acp --hostname 127.0.0.1 --print-logs --log-level ERROR [--cwd <WorkDir>]` as
-// OUR child. serve, web, attach, mDNS and an external listener are not operate
+// OWNERSHIP. The spawn is always `acp --hostname 127.0.0.1 --print-logs --log-level ERROR [--cwd <WorkDir>]`
+// (OpenCode 2: `acp`) as OUR child. serve, web, attach, mDNS and an external listener are not operate
 // forms. The counterpart itself opens loopback HTTP for its internal ACP service;
 // that is observed counterpart behavior, not an Olivares server-adoption interface.
 //
@@ -72,6 +72,15 @@ func (openCodeDriver) DefaultProgram() string {
 }
 
 func (openCodeDriver) LaunchArgs(l DriverLaunch) []string {
+	if openCode2(l.ToolVersion) {
+		// OpenCode 2 refuses every flag below (--hostname, --cwd and --port are gone, and
+		// --log-level takes lower case only), and its acp runs a private server that opens
+		// no ACP port. It ends a failed prompt with an ACP error naming the failure
+		// (provider.transport, measured on 2.4.5), so its logs are not read: --print-logs
+		// would publish its server's INFO lines whatever the level. The session folder is
+		// the cwd of session/new.
+		return []string{"acp"}
+	}
 	// --print-logs --log-level ERROR is the tool's own switch that writes its errors to
 	// stderr: a failed model call is said nowhere else (1.19.3 sends no ACP update and
 	// never ends the prompt), and openCodeSession.Deliver reads it from there.
@@ -91,6 +100,9 @@ func (openCodeDriver) LaunchArgs(l DriverLaunch) []string {
 // other request, loopback included, to the proxy, and matches NO_PROXY by host and
 // port (measured,).
 const openCodeACPPort = 4096
+
+// openCode2 reports whether the --version line version is an OpenCode 2 release or later.
+func openCode2(version string) bool { return driverfacts.AtLeast(version, driverfacts.OpenCode2) }
 
 func (openCodeDriver) TransportProfile() DriverTransportProfile {
 	return DriverTransportProfile{

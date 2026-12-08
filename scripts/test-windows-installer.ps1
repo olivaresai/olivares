@@ -224,8 +224,29 @@ $people = try { @(Select-OlivaresProfilePaths $listed) -join ',' } catch { 'no p
 Check 'the profiles are people''s: no service account, Default, Default User, Public or All Users' ($people -eq 'C:\Users\ana,C:\Users\ben')
 
 # On Windows the removal is the handle-pinned one (OlivaresUserData): it compiles as Windows PowerShell 5.1 compiles it.
-$compiled = try { Add-Type -TypeDefinition $OlivaresUserDataSource -CompilerOptions '-langversion:5'; [bool]('OlivaresUserData' -as [type]) } catch { Write-Host $_; $false }
+# PowerShell 7+ enforces C# 5 via -CompilerOptions; Windows PowerShell 5.1 compiles as C# 5 natively and lacks that parameter.
+$compiled = try {
+  if ($PSVersionTable.PSVersion.Major -ge 7) {
+    Add-Type -TypeDefinition $OlivaresUserDataSource -CompilerOptions '-langversion:5'
+  } else {
+    Add-Type -TypeDefinition $OlivaresUserDataSource
+  }
+  [bool]('OlivaresUserData' -as [type])
+} catch { Write-Host $_; $false }
 Check 'the Windows removal compiles as C# 5 (Windows PowerShell 5.1)' $compiled
+
+# Firefox CA trust race: only a Firefox process started before the CA was trusted needs a restart notice.
+$caAt = [datetime]::SpecifyKind([datetime]'2026-12-03T11:02:36', [DateTimeKind]::Utc)
+$beforeCa = [datetime]::SpecifyKind([datetime]'2026-12-03T11:00:10', [DateTimeKind]::Utc)
+$afterCa = [datetime]::SpecifyKind([datetime]'2026-12-03T11:03:00', [DateTimeKind]::Utc)
+Check 'Firefox ProgId detected' (Test-OlivaresFirefoxDefaultBrowser 'FirefoxURL-308046B0AF4A39CB')
+Check 'Edge ProgId is not Firefox' (-not (Test-OlivaresFirefoxDefaultBrowser 'MSEdgeHTM'))
+Check 'stale Firefox started before CA trust needs restart' (Test-OlivaresFirefoxNeedsRestart 'FirefoxURL-308046B0AF4A39CB' @($beforeCa) $caAt)
+Check 'fresh Firefox started after CA trust does not need restart' (-not (Test-OlivaresFirefoxNeedsRestart 'FirefoxURL-308046B0AF4A39CB' @($afterCa) $caAt))
+Check 'no running Firefox does not need restart' (-not (Test-OlivaresFirefoxNeedsRestart 'FirefoxURL-308046B0AF4A39CB' @() $caAt))
+Check 'non-Firefox default browser never triggers Firefox restart' (-not (Test-OlivaresFirefoxNeedsRestart 'ChromeHTML' @($beforeCa) $caAt))
+$setupText = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../packaging/windows/setup.ps1') -Raw
+Check 'setup.ps1 never closes Firefox windows without asking' ($setupText -notmatch 'CloseMainWindow')
 
 if ($failed) { Write-Host "$failed check(s) failed"; exit 1 }
 Write-Host 'all checks passed'

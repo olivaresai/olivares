@@ -326,6 +326,31 @@ func (m *Module) ReadRunLaunchDefaults(ctx context.Context, tenant model.TenantI
 	if err != nil {
 		return RunLaunchDefaults{}, err
 	}
+	return runLaunchDefaults(rec), nil
+}
+
+// AgentScheduledStart reads, through the same confined lookup, the session runRef that made a
+// schedule of fresh sessions, as it is when the schedule fires: the defaults of the session it
+// starts, and the grant that bounds it as an agent's start is bounded (StartTerms,
+// WithAgentStart). A session that cannot be read starts nothing.
+func (m *Module) AgentScheduledStart(ctx context.Context, tenant model.TenantID, workspace model.ID, runRef string) (RunLaunchDefaults, AgentStartGrant, error) {
+	rec, err := m.readConfinedRun(ctx, tenant, workspace, runRef)
+	if err != nil {
+		return RunLaunchDefaults{}, AgentStartGrant{}, err
+	}
+	grant := AgentStartGrant{
+		ParentRunRef: rec.String(colRunRef), WorkspaceRef: rec.String(colWorkspaceRef), ProfileRef: rec.String(colRunProfileID),
+		PermissionMode: rec.String(colPermissionMode), Isolation: rec.String(colIsolation), Transport: rec.String(colTransport),
+	}
+	if grant.secretEnv, err = decodeSecretEnv(rec.String(colRunSecretEnv)); err != nil {
+		return RunLaunchDefaults{}, AgentStartGrant{}, err
+	}
+	grant.TemplateID, grant.TemplateVersion, grant.TemplateHeld = m.agentStartTemplate(ctx, tenant, rec)
+	return runLaunchDefaults(rec), grant, nil
+}
+
+// runLaunchDefaults are the launch parameters recorded on rec.
+func runLaunchDefaults(rec model.Record) RunLaunchDefaults {
 	return RunLaunchDefaults{
 		ProviderProfileRef: rec.String(colRunProfileID),
 		WorkspaceRef:       rec.String(colWorkspaceRef),
@@ -334,7 +359,7 @@ func (m *Module) ReadRunLaunchDefaults(ctx context.Context, tenant model.TenantI
 		PermissionMode:     rec.String(colPermissionMode),
 		Model:              rec.String(colModelRef),
 		Effort:             rec.String(colEffort),
-	}, nil
+	}
 }
 
 // ReadRunWorkspacePath returns the working directory recorded for one run

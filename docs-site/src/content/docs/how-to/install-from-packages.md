@@ -8,19 +8,19 @@ description: >-
 draft: false
 ---
 
-Olivares AI <!-- release -->`1.0.0`<!-- /release --> ships `.deb`, `.rpm`, and `.apk` packages for `linux/amd64` and `linux/arm64`. Verify each package against the signed `checksums.txt` manifest before installing it.
+Olivares AI ships `.deb`, `.rpm`, and `.apk` packages for `linux/amd64` and `linux/arm64`. Verify each package against the signed `checksums.txt` manifest before installing it.
 
 :::note[Published package names]
-The Olivares AI <!-- release -->1.0.0<!-- /release --> GitHub release publishes `.deb`, `.rpm` and `.apk` assets for both `amd64`
+Each Olivares AI GitHub release publishes `.deb`, `.rpm` and `.apk` assets for both `amd64`
 and `arm64`, with `checksums.txt`, `checksums.txt.sig` and `checksums.txt.pem`. The
-commands below use the literal `amd64` names from that release; replace `amd64` with
-`arm64` on a 64-bit ARM host.
+commands below use the `amd64` file names; replace `amd64` with `arm64` on a 64-bit
+ARM host.
 
 **Installer qualification.** When a release is published, CI installs it with the verified
 shell installer (`install.sh`) and runs its service and doctor checks in Debian stable,
 Ubuntu 24.04 LTS, Fedora, openSUSE Leap and Alpine container userlands and on macOS 14.
 That qualification does not certify native package-manager installation: installing a
-package file with `apt`, `dnf`, `zypper`, `pacman` or `apk`, as this guide does, is not part of it.
+package file with `apt`, `dnf`, `pacman` or `apk`, as this guide does, is not part of it.
 
 **The package repository.** Signed APT (`deb822`), DNF (`rpm-md`), and APK package
 repositories are live at `https://packages.olivares.ai` (OpenPGP fingerprint
@@ -28,10 +28,15 @@ repositories are live at `https://packages.olivares.ai` (OpenPGP fingerprint
 and [the package repository section](#from-the-package-repository-apt-dnf-and-apk) shows how
 to add it to a host. The verified GitHub Release assets below remain available as a direct
 fallback.
+
+**Qualified host systems.** The release install gate qualifies only the host systems listed in
+`packaging/supported-systems.json`: AlmaLinux 10, Debian 12 and 13, and Ubuntu 24.04 and 26.04.
+The `.apk` (Alpine) and `.pkg.tar.zst` (Arch) packages below are published release packages
+outside that qualified list.
 :::
 
 This is the path for a normal Linux host where you want the engine as a service, not in a
-container. Debian/Ubuntu and RHEL/Fedora/SUSE default to **systemd**. Alpine's default init
+container. Debian, Ubuntu and AlmaLinux 10 default to **systemd**. Alpine's default init
 is **OpenRC**, not systemd. For containers see [Docker deployment](/how-to/docker-deployment/);
 for a host with no route out at all, [Install in an air-gapped environment](/how-to/air-gap-install/),
 which this page links back to at the upgrade step.
@@ -74,7 +79,7 @@ Install from the signed package repository (`https://packages.olivares.ai`, Open
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
+# AlmaLinux 10 (dnf)
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -89,25 +94,24 @@ sudo apt update && sudo apt install olivares
 sudo systemctl enable --now olivares
 ```
 
-Or install directly from a verified GitHub Release package file:
+Or install directly from the package file you verified in step 1, in a directory that holds no
+package file of another release:
 
-<!-- release -->
 ```bash
 # Debian / Ubuntu
 sudo apt-get update
-sudo apt-get install -y ./olivares_1.0.0_linux_amd64.deb
+sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# RHEL / AlmaLinux / Fedora (SUSE: sudo zypper install ./olivares_1.0.0_linux_amd64.rpm)
+# AlmaLinux 10
 # With the SELinux policy package the rpm requires on a host with SELinux's targeted policy
-sudo dnf install -y ./olivares-selinux_1.0.0_linux_noarch.rpm ./olivares_1.0.0_linux_amd64.rpm
+sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux (amd64 only; start the service as shown below)
-sudo pacman -U ./olivares_1.0.0_linux_amd64.pkg.tar.zst
+sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
 
-# Alpine
-sudo apk add --allow-untrusted olivares_1.0.0_linux_amd64.apk
+# Alpine (as root)
+apk add --allow-untrusted ./olivares_*_linux_amd64.apk
 ```
-<!-- /release -->
 
 The Arch Linux package is published for `amd64` only and is not in the Arch repositories or on the AUR. It
 carries the same binary and the systemd unit at `/usr/lib/systemd/system/olivares.service`, creates
@@ -127,7 +131,7 @@ that was running, after a pre-migration snapshot, and leaves a stopped one stopp
 
 ### Start the engine
 
-On Debian/Ubuntu and RHEL/Fedora/SUSE, a new install on a running systemd host has already started
+On Debian, Ubuntu and AlmaLinux 10, a new install on a running systemd host has already started
 the service: `systemctl status olivares` shows it. Where the package did not start it (the cases above),
 and on Arch Linux, whose package never enables or starts the service:
 
@@ -138,16 +142,14 @@ sudo systemctl enable --now olivares
 On **OpenRC** (`.apk` built from this source):
 
 ```bash
-sudo rc-service olivares start
-# optional; the package does not do this:
-sudo rc-update add olivares default
+rc-update add olivares default && rc-service olivares start
 ```
 
 On a systemd package the one-time setup token is in no log and not in the journal: mint it on
 your terminal, as root, with `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`.
 The same command mints a new one while no administrator exists. On OpenRC, the first start writes the token
-to `/var/log/olivares.log`, which only root and the `olivares` account read (0640):
-`sudo sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Extra flags in
+to `/var/log/olivares.log`, which only root and the `olivares` account read (0640); as root:
+`sed -n '/FIRST-BOOT SETUP/,/========================/p' /var/log/olivares.log`. Extra flags in
 `OLIVARES_EXTRA_ARGS` are appended with globbing disabled and split on spaces;
 nested quoting is not interpreted, and the env file is not sourced as shell.
 
@@ -155,7 +157,7 @@ nested quoting is not interpreted, and the env file is not sourced as shell.
 
 The service listens on every interface: port 8443 for the console and the API, and port 8444 for the gRPC
 listener that collectors use. The package opens nothing in a host firewall. On a host that runs firewalld,
-the default of an AlmaLinux, RHEL and Fedora Server install, the console stays unreachable from another
+the default of an AlmaLinux 10 Server install, the console stays unreachable from another
 machine until you open the ports. The `.deb` and `.rpm` ship a firewalld service named `olivares`
 (`/usr/lib/firewalld/services/olivares.xml`, 8443/tcp and 8444/tcp):
 
@@ -197,8 +199,8 @@ every other namespace type is denied), `RestrictSUIDSGID=true`, `RestrictRealtim
 `LockPersonality=true`, `SystemCallArchitectures=native`, a `@system-service` syscall
 filter that drops `@privileged` and `@resources` and then admits by name what the session helper and a person's own tools need (`capset`, `mount`, `setpriority`, the `chown` and `setuid` families, `setgroups`, `setrlimit`, `sched_setaffinity` and `ioprio_set`; the kernel still refuses each use that needs a capability, which the engine never passes on), and `UMask=0027`.
 
-:::note[Known limit in <!-- release -->`1.0.0`<!-- /release -->: `PrivateDevices=true` and non-HTTP session traffic]
-Because the shipped unit sets `PrivateDevices=true`, `/dev/net/tun` is hidden from the engine on `.deb`, `.rpm`, Arch and Olivares AI Server installs in <!-- release -->`1.0.0`<!-- /release -->. Native sessions and folder terminals reach HTTP and HTTPS through the per-session proxy, and do not carry non-HTTP TCP/UDP traffic such as Git over SSH or direct database connections. Scoped TUN access for packaged units follows in a later patch release.
+:::note[Known limit: `PrivateDevices=true` and non-HTTP session traffic]
+Because the shipped unit sets `PrivateDevices=true`, `/dev/net/tun` is hidden from the engine on `.deb`, `.rpm` and Olivares AI Server installs in `1.0.0`<!-- release-fixed -->. Native sessions and folder terminals reach HTTP and HTTPS through the per-session proxy, and do not carry non-HTTP TCP/UDP traffic such as Git over SSH or direct database connections. For non-HTTP session traffic, use [Docker deployment](/how-to/docker-deployment/) with `--device /dev/net/tun`.
 :::
 
 The unit sets neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`. Each of them covers
@@ -410,7 +412,7 @@ it. For Alpine apk, you store `olivares-packages-apk.rsa.pub` and add the `stabl
 repository URL.
 
 ```bash
-# AlmaLinux / RHEL / Rocky Linux / Fedora
+# AlmaLinux 10
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
   -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
 sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
@@ -439,10 +441,14 @@ SHA-256 below are the checks that do not depend on that address. Compare them be
 install; `gpg` prints the OpenPGP fingerprint in groups of four.
 
 ```bash
-sudo apt install -y curl gnupg    # Debian/Ubuntu; AlmaLinux/RHEL/Rocky: sudo dnf install -y gnupg2
+sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
 curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
+```
 
+On Alpine, as root, after the Alpine block's `curl` line has saved the APK key:
+
+```bash
 sha256sum /etc/apk/keys/olivares-packages-apk.rsa.pub
 # 467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0
 ```
@@ -455,7 +461,7 @@ does not remove them. The repository file you installed names the stored key fil
 so a later `dnf upgrade`, with or without `-y`, and `dnf-automatic` never ask the repository for a
 key: metadata signed by another key is refused. To move to a new key, compare its fingerprint and
 replace that file yourself. After that, `sudo apt-get update && sudo apt-get install --only-upgrade olivares`,
-`sudo dnf upgrade`, and `apk upgrade olivares` move the host to the newest release, and
+`sudo dnf upgrade`, and, as root, `apk upgrade olivares` move the host to the newest release, and
 `dnf-automatic` does it on a schedule.
 Use that apt command, not `apt-get upgrade`: when a release adds a dependency (git, since 1.0),
 `apt-get upgrade` keeps it back and the host stays on the old version.

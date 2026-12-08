@@ -226,9 +226,7 @@ func TestCursorReceiptCatchesAChangedFile(t *testing.T) {
 	if err != nil || len(inv.Installed) != 1 || inv.Installed[0].State != StateDamaged {
 		t.Fatalf("a changed file must list as damaged: %+v %v", inv, err)
 	}
-	if _, _, err := eng.InstallV2(context.Background(), req, nil, nil); KindOf(err) != KindDamaged {
-		t.Fatalf("second install over a changed file: %v", err)
-	}
+	requireRepairedV2(t, eng, req, nil)
 }
 
 func TestCursorInstallRefusesUnsafePackages(t *testing.T) {

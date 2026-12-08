@@ -48,7 +48,8 @@ case "$command_name" in
 			install -m 0755 "$work/archive/olivares" "$home_dir/.local/bin/olivares" || fail "cannot install PR archive binary"
 		else
 			root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
-			release_base="https://github.com/olivaresai/olivares/releases/download/$release_version"
+			# install.sh's own base (OLIVARES_GITHUB_URL): the release train serves a draft's assets from a directory.
+			release_base="${OLIVARES_GITHUB_URL:-https://github.com}/olivaresai/olivares/releases/download/$release_version"
 			if ! curl -fsSL --range 0-0 "$release_base/checksums.txt" -o /dev/null; then
 				env OLIVARES_OS="$os_name" /bin/sh "$root/scripts/install.sh" \
 					--version "$release_version" --bindir "$home_dir/.local/bin" --dry-run || exit $?
@@ -71,6 +72,41 @@ case "$command_name" in
 			fail "PR archive does not contain executable payload and service helper"
 		cmp -s "$2" "$3/olivares" || fail "PR archive binary differs from this head's candidate"
 		printf 'installer-matrix: PR archive binary and service assets OK (unsigned development payload)\n'
+		;;
+	package-route)
+		# D2: a key-signed draft (the preprod rehearsal) is installed through the family's native package as well.
+		# The package is the one checksums.txt lists, installed as root by the family's package manager, and the binary
+		# it installs must be the draft archive's binary, reporting the draft's version.
+		[[ "$#" -eq 4 ]] || blind "package-route needs FAMILY DRAFT_DIR CANDIDATE VERSION"
+		family="$1" dir="$2" candidate="$3" version="$4"
+		need awk
+		need sha256sum
+		need cmp
+		[[ "$(id -u)" == 0 ]] || blind "a native package installs as root; this leg runs as uid $(id -u)"
+		case "$family" in
+			debian|ubuntu) pkg="olivares_${version}_linux_amd64.deb" ;;
+			fedora|opensuse-leap) pkg="olivares_${version}_linux_amd64.rpm" ;;
+			alpine) pkg="olivares_${version}_linux_amd64.apk" ;;
+			*) blind "no native package route for '$family'" ;;
+		esac
+		[[ -f "$dir/checksums.txt" && -f "$dir/$pkg" ]] || fail "the draft's assets lack checksums.txt or $pkg"
+		want="$(awk -v n="$pkg" '$2 == n || $2 == "*" n { print $1 }' "$dir/checksums.txt")"
+		[[ "$want" =~ ^[0-9a-f]{64}$ ]] || fail "checksums.txt does not list $pkg exactly once"
+		have="$(sha256sum "$dir/$pkg")" || blind "sha256sum failed on $pkg"
+		have="${have%% *}"
+		[[ "$have" == "$want" ]] || fail "$pkg has sha256 $have, checksums.txt lists $want"
+		[[ ! -e /usr/bin/olivares ]] || fail "/usr/bin/olivares exists before $pkg installs"
+		case "$family" in
+			debian|ubuntu) env DEBIAN_FRONTEND=noninteractive apt-get install -y "$dir/$pkg" ;;
+			fedora) dnf install -y "$dir/$pkg" ;;
+			opensuse-leap) zypper --non-interactive install --allow-unsigned-rpm "$dir/$pkg" ;;
+			alpine) apk add --allow-untrusted "$dir/$pkg" ;;
+		esac || fail "the $family package manager did not install $pkg"
+		[[ -f /usr/bin/olivares && -x /usr/bin/olivares ]] || fail "$pkg did not install an executable /usr/bin/olivares"
+		cmp -s /usr/bin/olivares "$candidate" || fail "the /usr/bin/olivares $pkg installed is not the draft archive's binary"
+		out="$(/usr/bin/olivares version 2>&1)" || fail "/usr/bin/olivares version failed: $out"
+		[[ "$out" == *"$version"* ]] || fail "/usr/bin/olivares did not report $version: $out"
+		printf 'installer-matrix: native package route OK — %s installs /usr/bin/olivares, the draft archive binary, reporting %s\n' "$pkg" "$version"
 		;;
 	binary)
 		[[ "$#" -eq 2 ]] || blind "binary needs FILE EXPECTED_UID"

@@ -18,7 +18,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 )
 
 // Layout is where a worktree folder's git metadata lives, links resolved.
@@ -104,15 +103,24 @@ func NamesItself(gitDir string) bool {
 	if err != nil || !st.Mode().IsRegular() || st.Size() > 4 {
 		return false
 	}
-	raw, err := os.ReadFile(file)
-	return err == nil && strings.TrimRight(string(raw), "\r\n") == "."
+	f, err := openRegularNoBlockNoFollow(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	fst, err := f.Stat()
+	if err != nil || !fst.Mode().IsRegular() || fst.Size() > 4 {
+		return false
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, 5))
+	return err == nil && len(raw) <= 4 && strings.TrimRight(string(raw), "\r\n") == "."
 }
 
 // readPointer returns the resolved path a git pointer file names after
 // prefix, or "". Git's pointer files are short regular text files: a FIFO
 // never blocks the read, and nothing longer than 8 KiB is read.
 func readPointer(file, prefix string) string {
-	f, err := os.OpenFile(file, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := openRegularNoBlockNoFollow(file)
 	if err != nil {
 		return ""
 	}

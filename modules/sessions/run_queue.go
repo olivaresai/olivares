@@ -902,6 +902,8 @@ func (m *Module) handleRunQueueOrder(w http.ResponseWriter, r *http.Request, mc 
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
+	// Asked before the transaction: admission reads the store.
+	canReadOutput := mc.Admits(r.Context(), permRunOutput, mc.Resource)
 	var out runQueueDTO
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
 		rows, err := queueRows(r.Context(), sc, run.String(colRunRef))
@@ -934,8 +936,12 @@ func (m *Module) handleRunQueueOrder(w http.ResponseWriter, r *http.Request, mc 
 			}
 			ordered = append(ordered, row)
 		}
+		items := api.JSONArray[queuedMessageDTO]{}
+		if canReadOutput && readsContent(run, mc.Principal) {
+			items = queuedDTOs(ordered)
+		}
 		out = runQueueDTO{
-			RunRef: run.String(colRunRef), Items: queuedDTOs(ordered),
+			RunRef: run.String(colRunRef), Items: items,
 			Hold: m.queueHold(run), CanSteer: queueCanSteer(run),
 			CanInterruptAndSend: queueCanInterruptAndSend(run),
 		}
@@ -948,6 +954,8 @@ func (m *Module) handleRunQueueOrder(w http.ResponseWriter, r *http.Request, mc 
 
 // handleRunQueueRemove takes one message out of the queue without sending it.
 func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	// Asked before the transaction: admission reads the store.
+	canReadOutput := mc.Admits(r.Context(), permRunOutput, mc.Resource)
 	var out runQueueDTO
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
 		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id"), m.now()); err != nil {
@@ -955,6 +963,9 @@ func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc
 		}
 		var err error
 		out, err = m.queueState(r.Context(), sc, run)
+		if err == nil && (!canReadOutput || !readsContent(run, mc.Principal)) {
+			out.Items = api.JSONArray[queuedMessageDTO]{}
+		}
 		return err
 	}) {
 		return

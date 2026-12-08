@@ -894,35 +894,42 @@ function PaletteBody() {
                 <KeyHint keys={askKeys} />
               </CommandItem>
             ) : null}
-            {fileActions.map(({ mode, command, label, Icon }) => (
-              <CommandItem
-                key={command}
-                value={`${command} ${label}`}
-                disabled={fileSearchBlocked !== null}
-                onSelect={() => {
-                  if (fileSearchBlocked) return
-                  const opener = useCommandStore.getState().opener
-                  setOpen(false)
-                  useWorkspaceSearchStore.getState().show(mode, opener)
-                }}
-              >
-                <Icon />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate" data-slot="palette-name">
-                    {markMatch(label, matchQuery)}
-                  </span>
-                  {fileSearchBlocked ? (
-                    <span
-                      className="truncate text-caption leading-4 text-muted-foreground"
-                      data-slot="palette-context"
-                    >
-                      {`${fileSearchBlocked.reason} ${fileSearchBlocked.help}`}
+            {fileActions.map(({ mode, command, label, Icon }) => {
+              const blockedReason =
+                mode === 'content'
+                  ? (fileSearchBlocked ??
+                    refusal('sessions:workspace-content:read'))
+                  : fileSearchBlocked
+              return (
+                <CommandItem
+                  key={command}
+                  value={`${command} ${label}`}
+                  disabled={blockedReason !== null}
+                  onSelect={() => {
+                    if (blockedReason) return
+                    const opener = useCommandStore.getState().opener
+                    setOpen(false)
+                    useWorkspaceSearchStore.getState().show(mode, opener)
+                  }}
+                >
+                  <Icon />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate" data-slot="palette-name">
+                      {markMatch(label, matchQuery)}
                     </span>
-                  ) : null}
-                </span>
-                <KeyHint keys={keysOf(command)} />
-              </CommandItem>
-            ))}
+                    {blockedReason ? (
+                      <span
+                        className="truncate text-caption leading-4 text-muted-foreground"
+                        data-slot="palette-context"
+                      >
+                        {`${blockedReason.reason} ${blockedReason.help}`}
+                      </span>
+                    ) : null}
+                  </span>
+                  <KeyHint keys={keysOf(command)} />
+                </CommandItem>
+              )
+            })}
             {actionItems}
             {besideSessions.map((row) => (
               <CommandItem

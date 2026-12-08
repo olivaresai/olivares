@@ -56,7 +56,7 @@ olivares upgrade --check
 
 <!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.0
+olivares upgrade --check --current-version 1.0.1
 ```
 <!-- /release -->
 
