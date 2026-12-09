@@ -46,21 +46,20 @@ olivares upgrade --check
 *已安装版本*作出的判断，因此两者都无法求值。命令会拒绝继续，不会猜测。声明你确定
 已经安装的版本，所有保护仍会启用：
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## 发布渠道
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` 跟随一个发布**渠道**。共有 **3** 个，按稳定性递增顺序声明在
+`olivares upgrade` 跟随一个发布**渠道**。共有 **4** 个，按稳定性递增顺序声明在
 `core/release/manifest.go` 中：
 
 | `--channel` 值 | 声明为 |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -106,7 +105,8 @@ olivares upgrade
    未验证路径。
 2. **拒绝后退。** 安装比当前运行版本更旧的版本会被阻止，除非传入
    `--force-rollback`；该操作会写入审计记录。
-3. 在执行任何字节前，**将制品绑定到清单签名的 SHA-256**。
+3. 在执行任何字节前，**将制品绑定到清单签名的 SHA-256**。制品在下载时写入二进制文件旁边的一个文件，新的二进制文件从该文件中解包，
+   因此升级所用的内存不会随版本大小而增长；该目录需要容纳下载文件、新的二进制文件和备份的空间。
 4. **探测候选文件**，然后进行原子替换，并保留被替换二进制文件的带时间戳备份。
    如果新安装的二进制文件无法运行，命令会自行恢复该备份。
 5. **不干扰正在运行的进程。** 替换只改变磁盘上的文件。服务重启后，新代码才会接管。
@@ -237,6 +237,8 @@ olivares upgrade --check
 同一秒完成的安装会覆盖彼此的回滚备份，失败一方的自动回滚随后会恢复*另一个*二进制
 文件并报告成功。就在替换前，命令还会重新读取目标字节；如果它们不是计划所依据的
 字节，命令就会拒绝继续，因为防回滚和最低版本判断是针对某个特定已安装文件的判断。
+未完成就结束的运行（被终止或断电）不会占用任何东西：内核已随其进程释放了锁，下一次运行会用
+一行说明这一点，并删除它留在二进制文件旁边的文件。
 
 其他问题请使用通用[故障排除](/zh/how-to/troubleshooting/)路径；控制台的 **Logs**
 屏幕（`/logs`）会流式显示引擎自己的日志。

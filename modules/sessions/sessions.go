@@ -241,6 +241,8 @@ func (m *Module) Start(ctx context.Context) error {
 	// And any pre-upgrade non-owner setup or project-config approval on a person's own
 	// folder stops counting and surfaces a notice to the owner.
 	m.reconcileOwnedFolderApprovals(ctx)
+	// Prepare canonical profiles for assigned organization provider keys on installed tools.
+	m.reconcileAssignedProviderProfiles(ctx)
 	m.RecoverWaitingLaunchesForAllTenants(ctx)
 	return nil
 }

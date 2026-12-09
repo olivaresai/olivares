@@ -1,5 +1,4 @@
 <div align="center">
-
 <a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
 # Olivares AI
@@ -36,7 +35,9 @@ Olivares AI führt die offiziellen KI-Coding-Agenten und Ihre lokalen Modelle au
 
 Olivares AI läuft auf einem Linux-Server, und die Menschen nutzen es im Browser auf jedem System. Jedes Release ist mit Sigstore signiert.
 
-**AlmaLinux 10.** Das `.rpm`-Paket legt einen gehärteten `olivares`-Dienst mit seiner SELinux-Richtlinie an, bringt `git` mit und startet den Dienst auf einem laufenden systemd-Host selbst.
+**AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 und Fedora 45.** Das `.rpm`-Paket legt einen gehärteten `olivares`-Dienst mit seiner SELinux-Richtlinie an, bringt `git` mit und startet den Dienst auf einem laufenden systemd-Host selbst.
+
+**openSUSE Leap 16.0.** Dasselbe `.rpm`, mit `zypper` zusammen mit seiner SELinux-Richtlinie installiert, legt denselben gehärteten `olivares`-Dienst an und startet ihn auf einem laufenden systemd-Host selbst.
 
 **Debian 12, Debian 13, Ubuntu 24.04 LTS und Ubuntu 26.04 LTS.** Das `.deb`-Paket legt einen gehärteten `olivares`-Dienst an und startet ihn auf einem laufenden systemd-Host selbst. Unter Ubuntu 24.04 und neuer lädt es außerdem das AppArmor-Profil, das Sitzungen brauchen.
 
@@ -54,7 +55,7 @@ Wie alles zusammenpasst: [`ARCHITECTURE.md`](../ARCHITECTURE.md). Alle Konnektor
 
 ## Sicherheit
 
-Eine Schwachstelle gefunden? Melden Sie sie vertraulich über [`SECURITY.md`](../../SECURITY.md). Olivares AI hat keine verpflichtende Telemetrie. Olivares AI Community ruft Olivares AI nie auf. Eine online erworbene Lizenz für Olivares AI Engineer oder Olivares AI Business wird online beim Lizenzdienst aktiviert und erneuert alle 12 Stunden eine 72-Stunden-Lease; ein mit einer Offline-Vertragsdatei lizenzierter Server von Olivares AI Enterprise stellt keine Verbindung her. Kann eine Prüfung an einem der vier deny-closed Enforcement Points nicht entscheiden, läuft die Aktion nicht. [Sicherheitsmodell](https://docs.olivares.ai/de/explanation/security/security-model/) · [Eine Installation härten](https://docs.olivares.ai/de/how-to/security-hardening/).
+Eine Schwachstelle gefunden? Melden Sie sie vertraulich über [`SECURITY.md`](../../SECURITY.md). Olivares AI hat keine verpflichtende Telemetrie. Olivares AI Community ruft Olivares AI nie auf. Eine Self-Serve-Lizenz für Olivares AI Engineer oder Olivares AI Business erfordert eine einmalige Online-Aktivierung beim Lizenzdienst (`licenses.olivares.ai`) und erneuert alle 12 Stunden eine 72-Stunden-Lease, solange der Dienst erreichbar ist; Update- und Paketkanal-Befehle kontaktieren den Dienst ebenfalls bei Ausführung. Für den Betrieb ohne ausgehende Verbindungen zu Olivares AI nutzen Sie Olivares AI Community oder eine Offline-Vertragslizenz von Olivares AI Enterprise. Kann eine Prüfung an einem der vier deny-closed Enforcement Points nicht entscheiden, läuft die Aktion nicht. [Sicherheitsmodell](https://docs.olivares.ai/de/explanation/security/security-model/) · [Eine Installation härten](https://docs.olivares.ai/de/how-to/security-hardening/).
 
 ## Mitwirken
 

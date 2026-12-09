@@ -112,9 +112,8 @@ function Tools({ epoch }: { epoch: number }) {
   const [addingTo, setAddingTo] = useState<string | null>(null)
   const tenant = useTenantStore((s) => s.activeTenant)
   const scope = [...agentToolsKeys.all, epoch]
-  const inventoryKey = [...scope, 'inventory']
   const inventory = useQuery({
-    queryKey: inventoryKey,
+    queryKey: agentToolsKeys.inventory(tenant, epoch),
     queryFn: ({ signal }) => agentToolsApi.inventory(signal),
     enabled: isSuperadmin,
   })
@@ -227,17 +226,23 @@ function Tools({ epoch }: { epoch: number }) {
   })
   useEffect(() => {
     if (job.data && job.data.state !== 'running') {
-      void qc.invalidateQueries({ queryKey: inventoryKey })
+      void qc.invalidateQueries({
+        queryKey: agentToolsKeys.inventory(tenant, epoch),
+      })
       // The profile rows read the tool's own status and what it runs on: a finished
       // install changes both (acceptance: "Not installed" stayed next to "Installed" until a
       // reload).
       void qc.invalidateQueries({ queryKey: firstHourKeys.all(tenant) })
       void qc.invalidateQueries({ queryKey: [...scope, 'providers', tenant] })
+      void qc.invalidateQueries({ queryKey: [...scope, 'pins', tenant] })
+      void qc.invalidateQueries({
+        queryKey: agentOpsKeys.accounts(activeTenant, epoch),
+      })
       void qc.invalidateQueries({
         queryKey: engineToolsQuery(activeTenant).queryKey,
       })
     }
-  }, [job.data?.state, qc, epoch, tenant, activeTenant])
+  }, [job.data?.id, job.data?.state, qc, epoch, tenant, activeTenant])
   useEffect(
     () => () => {
       void qc.cancelQueries({ queryKey: scope })
@@ -328,6 +333,9 @@ function Tools({ epoch }: { epoch: number }) {
                 // The profile rows read each login from the tool itself.
                 void qc.invalidateQueries({
                   queryKey: firstHourKeys.all(tenant),
+                })
+                void qc.invalidateQueries({
+                  queryKey: agentOpsKeys.accounts(activeTenant, epoch),
                 })
               }}
               disabled={inventory.isFetching}

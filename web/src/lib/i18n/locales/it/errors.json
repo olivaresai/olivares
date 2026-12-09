@@ -27,6 +27,13 @@
     "grantedByOwner": "Un proprietario di questa organizzazione può concederti l'accesso.",
     "grantedByAnotherOwner": "Un altro proprietario di questa organizzazione può verificare i tuoi permessi di accesso."
   },
+  "selinuxFolder": {
+    "title": "SELinux blocca l'accesso a questa cartella",
+    "descriptionAdd": "SELinux su questo server impedisce a Olivares di accedere a {{folder}} perché l'etichetta attuale è {{selinuxType}} invece di {{requiredType}}. Etichettala sul server e riprova.",
+    "descriptionOpen": "SELinux su questo server impedisce a Olivares di aprire {{folder}} perché l'etichetta attuale è {{selinuxType}} invece di {{requiredType}}. Etichettala sul server e riprova.",
+    "descriptionGeneric": "SELinux su questo server impedisce a Olivares di accedere a questa cartella. Etichettala sul server e riprova.",
+    "commandLabel": "Esegui sul server"
+  },
   "systemAdminOnly": "Questa impostazione riguarda l'intera installazione. Chiedi a un amministratore di sistema di vederla o modificarla.",
   "serverError": {
     "title": "Qualcosa è andato storto",

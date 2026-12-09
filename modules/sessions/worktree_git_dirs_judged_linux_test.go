@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/model"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -135,14 +136,18 @@ func worktreeSessionGuard(t *testing.T, elsewhere bool) (said, repo string, laun
 		if out, err := exec.Command("cp", "-a", git, filepath.Join(other, ".git")).CombinedOutput(); err != nil {
 			t.Fatalf("copy the Git directory: %v\n%s", err, out)
 		}
+		layer, ok := coreconfine.CommandMounts(cmd)
 		moved := false
-		for i, arg := range cmd.Args {
-			if strings.HasPrefix(arg, `{"ReadOnly":`) && strings.Contains(arg, ws.rootReal+"/") {
-				cmd.Args[i], moved = strings.ReplaceAll(arg, ws.rootReal+"/", other+"/"), true
+		for i, path := range layer.ReadOnly {
+			if strings.HasPrefix(path, ws.rootReal+"/") {
+				layer.ReadOnly[i], moved = other+"/"+strings.TrimPrefix(path, ws.rootReal+"/"), true
 			}
 		}
-		if !moved {
-			t.Fatalf("the launch carries no mount layer for the repository: %q", cmd.Args)
+		if !ok || !moved {
+			t.Fatalf("the launch carries no mount layer for the repository: %+v", layer)
+		}
+		if err := coreconfine.ReplaceCommandMounts(cmd, layer); err != nil {
+			t.Fatal(err)
 		}
 	}
 	out, launchErr := cmd.CombinedOutput()

@@ -969,6 +969,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/console/license/activate — Activate a paid edition with a license key and optionally switch the server in place.
+   *
+   * Stability: stable.
+   */
+  postV1ConsoleLicenseActivate(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/console/license/activate", "/v1/console/license/activate", body, opts);
+  }
+
+  /**
    * GET /v1/console/logs/buffer — The engine log's ring-buffer snapshot, newest last, with the match total and whether older matches were left out.
    *
    * Stability: stable.

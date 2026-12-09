@@ -27,6 +27,13 @@
     "grantedByOwner": "An owner of this organization can grant it.",
     "grantedByAnotherOwner": "Another owner of this organization can review your access."
   },
+  "selinuxFolder": {
+    "title": "SELinux blocks access to this folder",
+    "descriptionAdd": "SELinux on this server prevents Olivares from accessing {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
+    "descriptionOpen": "SELinux on this server prevents Olivares from opening {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
+    "descriptionGeneric": "SELinux on this server prevents Olivares from accessing this folder. Label it on the server, then try again.",
+    "commandLabel": "Run on the server"
+  },
   "systemAdminOnly": "This is set for the whole installation. Ask a system administrator to view or change it.",
   "serverError": {
     "title": "Something went wrong",

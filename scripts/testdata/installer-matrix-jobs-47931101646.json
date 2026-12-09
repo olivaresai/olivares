@@ -1,0 +1,692 @@
+{
+    "total_count": 6,
+    "jobs": [
+        {
+            "id": 147019430707,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwp7Mw",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019430707",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019430707",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-07T22:10:16Z",
+            "started_at": "2026-12-07T22:10:19Z",
+            "completed_at": "2026-12-07T22:15:34Z",
+            "name": "linux-installer (ubuntu, ubuntu:24.04@sha256:2198e4c65076e9cb0b3d695219df667c0e3b0072da64ca3c2648...",
+            "steps": [
+                {
+                    "name": "Set up job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 1,
+                    "started_at": "2026-12-07T22:10:20Z",
+                    "completed_at": "2026-12-07T22:10:21Z"
+                },
+                {
+                    "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 2,
+                    "started_at": "2026-12-07T22:10:21Z",
+                    "completed_at": "2026-12-07T22:10:32Z"
+                },
+                {
+                    "name": "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 3,
+                    "started_at": "2026-12-07T22:10:32Z",
+                    "completed_at": "2026-12-07T22:10:34Z"
+                },
+                {
+                    "name": "Run ./.github/actions/install-cosign",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 4,
+                    "started_at": "2026-12-07T22:10:34Z",
+                    "completed_at": "2026-12-07T22:10:36Z"
+                },
+                {
+                    "name": "assert reviewed cosign bytes",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 5,
+                    "started_at": "2026-12-07T22:10:36Z",
+                    "completed_at": "2026-12-07T22:10:36Z"
+                },
+                {
+                    "name": "build this commit's static candidate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 6,
+                    "started_at": "2026-12-07T22:10:36Z",
+                    "completed_at": "2026-12-07T22:14:25Z"
+                },
+                {
+                    "name": "package this PR head's installer archive",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 7,
+                    "started_at": "2026-12-07T22:14:25Z",
+                    "completed_at": "2026-12-07T22:14:34Z"
+                },
+                {
+                    "name": "load the session AppArmor profile on a GitHub-hosted runner",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 8,
+                    "started_at": "2026-12-07T22:14:34Z",
+                    "completed_at": "2026-12-07T22:14:34Z"
+                },
+                {
+                    "name": "qualify installer payload \u2014 ubuntu",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 9,
+                    "started_at": "2026-12-07T22:14:34Z",
+                    "completed_at": "2026-12-07T22:15:20Z"
+                },
+                {
+                    "name": "macOS leg skipped while the repository is private",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "number": 10,
+                    "started_at": "2026-12-07T22:15:20Z",
+                    "completed_at": "2026-12-07T22:15:20Z"
+                },
+                {
+                    "name": "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 19,
+                    "started_at": "2026-12-07T22:15:20Z",
+                    "completed_at": "2026-12-07T22:15:31Z"
+                },
+                {
+                    "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 20,
+                    "started_at": "2026-12-07T22:15:31Z",
+                    "completed_at": "2026-12-07T22:15:31Z"
+                },
+                {
+                    "name": "Complete job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 21,
+                    "started_at": "2026-12-07T22:15:31Z",
+                    "completed_at": "2026-12-07T22:15:31Z"
+                }
+            ],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019430707",
+            "labels": [
+                "ubuntu-latest"
+            ],
+            "runner_id": 1000022152,
+            "runner_name": "GitHub Actions 1000022152",
+            "runner_group_id": 0,
+            "runner_group_name": "GitHub Actions"
+        },
+        {
+            "id": 147019431036,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwp8fA",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019431036",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019431036",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-07T22:10:16Z",
+            "started_at": "2026-12-07T22:10:19Z",
+            "completed_at": "2026-12-07T22:14:23Z",
+            "name": "linux-installer (debian, debian:stable-slim@sha256:fbfb4059d2127120aa05b6e6064523d2102552f0cf0026...",
+            "steps": [
+                {
+                    "name": "Set up job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 1,
+                    "started_at": "2026-12-07T22:10:20Z",
+                    "completed_at": "2026-12-07T22:10:21Z"
+                },
+                {
+                    "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 2,
+                    "started_at": "2026-12-07T22:10:21Z",
+                    "completed_at": "2026-12-07T22:10:28Z"
+                },
+                {
+                    "name": "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 3,
+                    "started_at": "2026-12-07T22:10:28Z",
+                    "completed_at": "2026-12-07T22:10:30Z"
+                },
+                {
+                    "name": "Run ./.github/actions/install-cosign",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 4,
+                    "started_at": "2026-12-07T22:10:30Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "assert reviewed cosign bytes",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 5,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "build this commit's static candidate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 6,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:13:38Z"
+                },
+                {
+                    "name": "package this PR head's installer archive",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 7,
+                    "started_at": "2026-12-07T22:13:38Z",
+                    "completed_at": "2026-12-07T22:13:44Z"
+                },
+                {
+                    "name": "load the session AppArmor profile on a GitHub-hosted runner",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 8,
+                    "started_at": "2026-12-07T22:13:44Z",
+                    "completed_at": "2026-12-07T22:13:44Z"
+                },
+                {
+                    "name": "qualify installer payload \u2014 debian",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 9,
+                    "started_at": "2026-12-07T22:13:44Z",
+                    "completed_at": "2026-12-07T22:14:12Z"
+                },
+                {
+                    "name": "macOS leg skipped while the repository is private",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "number": 10,
+                    "started_at": "2026-12-07T22:14:12Z",
+                    "completed_at": "2026-12-07T22:14:12Z"
+                },
+                {
+                    "name": "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 19,
+                    "started_at": "2026-12-07T22:14:12Z",
+                    "completed_at": "2026-12-07T22:14:20Z"
+                },
+                {
+                    "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 20,
+                    "started_at": "2026-12-07T22:14:20Z",
+                    "completed_at": "2026-12-07T22:14:21Z"
+                },
+                {
+                    "name": "Complete job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 21,
+                    "started_at": "2026-12-07T22:14:21Z",
+                    "completed_at": "2026-12-07T22:14:21Z"
+                }
+            ],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019431036",
+            "labels": [
+                "ubuntu-latest"
+            ],
+            "runner_id": 1000022155,
+            "runner_name": "GitHub Actions 1000022155",
+            "runner_group_id": 0,
+            "runner_group_name": "GitHub Actions"
+        },
+        {
+            "id": 147019431140,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwp85A",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019431140",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019431140",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-07T22:10:16Z",
+            "started_at": "2026-12-07T22:10:19Z",
+            "completed_at": "2026-12-07T22:14:29Z",
+            "name": "linux-installer (opensuse-leap, opensuse/leap:latest@sha256:a4115e2f5aea9712a7c73974fd94000a034fc...",
+            "steps": [
+                {
+                    "name": "Set up job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 1,
+                    "started_at": "2026-12-07T22:10:20Z",
+                    "completed_at": "2026-12-07T22:10:20Z"
+                },
+                {
+                    "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 2,
+                    "started_at": "2026-12-07T22:10:20Z",
+                    "completed_at": "2026-12-07T22:10:28Z"
+                },
+                {
+                    "name": "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 3,
+                    "started_at": "2026-12-07T22:10:28Z",
+                    "completed_at": "2026-12-07T22:10:29Z"
+                },
+                {
+                    "name": "Run ./.github/actions/install-cosign",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 4,
+                    "started_at": "2026-12-07T22:10:29Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "assert reviewed cosign bytes",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 5,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "build this commit's static candidate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 6,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:13:40Z"
+                },
+                {
+                    "name": "package this PR head's installer archive",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 7,
+                    "started_at": "2026-12-07T22:13:40Z",
+                    "completed_at": "2026-12-07T22:13:46Z"
+                },
+                {
+                    "name": "load the session AppArmor profile on a GitHub-hosted runner",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 8,
+                    "started_at": "2026-12-07T22:13:46Z",
+                    "completed_at": "2026-12-07T22:13:46Z"
+                },
+                {
+                    "name": "qualify installer payload \u2014 opensuse-leap",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 9,
+                    "started_at": "2026-12-07T22:13:46Z",
+                    "completed_at": "2026-12-07T22:14:18Z"
+                },
+                {
+                    "name": "macOS leg skipped while the repository is private",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "number": 10,
+                    "started_at": "2026-12-07T22:14:18Z",
+                    "completed_at": "2026-12-07T22:14:18Z"
+                },
+                {
+                    "name": "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 19,
+                    "started_at": "2026-12-07T22:14:18Z",
+                    "completed_at": "2026-12-07T22:14:27Z"
+                },
+                {
+                    "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 20,
+                    "started_at": "2026-12-07T22:14:27Z",
+                    "completed_at": "2026-12-07T22:14:27Z"
+                },
+                {
+                    "name": "Complete job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 21,
+                    "started_at": "2026-12-07T22:14:27Z",
+                    "completed_at": "2026-12-07T22:14:27Z"
+                }
+            ],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019431140",
+            "labels": [
+                "ubuntu-latest"
+            ],
+            "runner_id": 1000022154,
+            "runner_name": "GitHub Actions 1000022154",
+            "runner_group_id": 0,
+            "runner_group_name": "GitHub Actions"
+        },
+        {
+            "id": 147019431172,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwp9BA",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019431172",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019431172",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-07T22:10:16Z",
+            "started_at": "2026-12-07T22:10:19Z",
+            "completed_at": "2026-12-07T22:14:30Z",
+            "name": "linux-installer (fedora, fedora:latest@sha256:a7d72ba2745b100a3351087472e5ee7b2450af7cf331e767300...",
+            "steps": [
+                {
+                    "name": "Set up job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 1,
+                    "started_at": "2026-12-07T22:10:19Z",
+                    "completed_at": "2026-12-07T22:10:20Z"
+                },
+                {
+                    "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 2,
+                    "started_at": "2026-12-07T22:10:20Z",
+                    "completed_at": "2026-12-07T22:10:28Z"
+                },
+                {
+                    "name": "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 3,
+                    "started_at": "2026-12-07T22:10:28Z",
+                    "completed_at": "2026-12-07T22:10:29Z"
+                },
+                {
+                    "name": "Run ./.github/actions/install-cosign",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 4,
+                    "started_at": "2026-12-07T22:10:29Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "assert reviewed cosign bytes",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 5,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:10:31Z"
+                },
+                {
+                    "name": "build this commit's static candidate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 6,
+                    "started_at": "2026-12-07T22:10:31Z",
+                    "completed_at": "2026-12-07T22:13:44Z"
+                },
+                {
+                    "name": "package this PR head's installer archive",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 7,
+                    "started_at": "2026-12-07T22:13:44Z",
+                    "completed_at": "2026-12-07T22:13:51Z"
+                },
+                {
+                    "name": "load the session AppArmor profile on a GitHub-hosted runner",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 8,
+                    "started_at": "2026-12-07T22:13:51Z",
+                    "completed_at": "2026-12-07T22:13:51Z"
+                },
+                {
+                    "name": "qualify installer payload \u2014 fedora",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 9,
+                    "started_at": "2026-12-07T22:13:51Z",
+                    "completed_at": "2026-12-07T22:14:21Z"
+                },
+                {
+                    "name": "macOS leg skipped while the repository is private",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "number": 10,
+                    "started_at": "2026-12-07T22:14:21Z",
+                    "completed_at": "2026-12-07T22:14:21Z"
+                },
+                {
+                    "name": "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 19,
+                    "started_at": "2026-12-07T22:14:21Z",
+                    "completed_at": "2026-12-07T22:14:29Z"
+                },
+                {
+                    "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 20,
+                    "started_at": "2026-12-07T22:14:29Z",
+                    "completed_at": "2026-12-07T22:14:29Z"
+                },
+                {
+                    "name": "Complete job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 21,
+                    "started_at": "2026-12-07T22:14:29Z",
+                    "completed_at": "2026-12-07T22:14:29Z"
+                }
+            ],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019431172",
+            "labels": [
+                "ubuntu-latest"
+            ],
+            "runner_id": 1000022153,
+            "runner_name": "GitHub Actions 1000022153",
+            "runner_group_id": 0,
+            "runner_group_name": "GitHub Actions"
+        },
+        {
+            "id": 147019431265,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwp9YQ",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019431265",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019431265",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": "2026-12-07T22:10:16Z",
+            "started_at": "2026-12-07T22:10:20Z",
+            "completed_at": "2026-12-07T22:14:13Z",
+            "name": "linux-installer (alpine, alpine:latest@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d22...",
+            "steps": [
+                {
+                    "name": "Set up job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 1,
+                    "started_at": "2026-12-07T22:10:21Z",
+                    "completed_at": "2026-12-07T22:10:23Z"
+                },
+                {
+                    "name": "Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 2,
+                    "started_at": "2026-12-07T22:10:23Z",
+                    "completed_at": "2026-12-07T22:10:37Z"
+                },
+                {
+                    "name": "Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 3,
+                    "started_at": "2026-12-07T22:10:37Z",
+                    "completed_at": "2026-12-07T22:10:40Z"
+                },
+                {
+                    "name": "Run ./.github/actions/install-cosign",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 4,
+                    "started_at": "2026-12-07T22:10:40Z",
+                    "completed_at": "2026-12-07T22:10:42Z"
+                },
+                {
+                    "name": "assert reviewed cosign bytes",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 5,
+                    "started_at": "2026-12-07T22:10:42Z",
+                    "completed_at": "2026-12-07T22:10:42Z"
+                },
+                {
+                    "name": "build this commit's static candidate",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 6,
+                    "started_at": "2026-12-07T22:10:42Z",
+                    "completed_at": "2026-12-07T22:13:30Z"
+                },
+                {
+                    "name": "package this PR head's installer archive",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 7,
+                    "started_at": "2026-12-07T22:13:30Z",
+                    "completed_at": "2026-12-07T22:13:36Z"
+                },
+                {
+                    "name": "load the session AppArmor profile on a GitHub-hosted runner",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 8,
+                    "started_at": "2026-12-07T22:13:36Z",
+                    "completed_at": "2026-12-07T22:13:36Z"
+                },
+                {
+                    "name": "qualify installer payload \u2014 alpine",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 9,
+                    "started_at": "2026-12-07T22:13:36Z",
+                    "completed_at": "2026-12-07T22:13:53Z"
+                },
+                {
+                    "name": "macOS leg skipped while the repository is private",
+                    "status": "completed",
+                    "conclusion": "skipped",
+                    "number": 10,
+                    "started_at": "2026-12-07T22:13:53Z",
+                    "completed_at": "2026-12-07T22:13:53Z"
+                },
+                {
+                    "name": "Post Run actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 19,
+                    "started_at": "2026-12-07T22:13:53Z",
+                    "completed_at": "2026-12-07T22:14:10Z"
+                },
+                {
+                    "name": "Post Run actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 20,
+                    "started_at": "2026-12-07T22:14:10Z",
+                    "completed_at": "2026-12-07T22:14:11Z"
+                },
+                {
+                    "name": "Complete job",
+                    "status": "completed",
+                    "conclusion": "success",
+                    "number": 21,
+                    "started_at": "2026-12-07T22:14:11Z",
+                    "completed_at": "2026-12-07T22:14:11Z"
+                }
+            ],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019431265",
+            "labels": [
+                "ubuntu-latest"
+            ],
+            "runner_id": 1000022156,
+            "runner_name": "GitHub Actions 1000022156",
+            "runner_group_id": 0,
+            "runner_group_name": "GitHub Actions"
+        },
+        {
+            "id": 147019432969,
+            "run_id": 47931101646,
+            "workflow_name": "installer-matrix",
+            "head_branch": "sync/20261207T2203Z",
+            "run_url": "https://api.github.com/repos/olivaresai/olivares/actions/runs/47931101646",
+            "run_attempt": 1,
+            "node_id": "CR_kwDOS5yES88AAAAiOwqECQ",
+            "head_sha": "e2905a40de83e9fa61d44eb6850160670fa8847b",
+            "url": "https://api.github.com/repos/olivaresai/olivares/actions/jobs/147019432969",
+            "html_url": "https://github.com/olivaresai/olivares/actions/runs/47931101646/job/147019432969",
+            "status": "completed",
+            "conclusion": "skipped",
+            "created_at": "2026-12-07T22:10:17Z",
+            "started_at": "2026-12-07T22:10:17Z",
+            "completed_at": "2026-12-07T22:10:16Z",
+            "name": "macos-installer",
+            "steps": [],
+            "check_run_url": "https://api.github.com/repos/olivaresai/olivares/check-runs/147019432969",
+            "labels": [
+                "macos-14"
+            ],
+            "runner_id": null,
+            "runner_name": null,
+            "runner_group_id": null,
+            "runner_group_name": null
+        }
+    ]
+}

@@ -30,7 +30,8 @@ to add it to a host. The verified GitHub Release assets below remain available a
 fallback.
 
 **Qualified host systems.** The release install gate qualifies only the host systems listed in
-`packaging/supported-systems.json`: AlmaLinux 10, Debian 12 and 13, and Ubuntu 24.04 and 26.04.
+`packaging/supported-systems.json`: AlmaLinux 10, Rocky Linux 10, Red Hat Enterprise Linux 10
+(UBI), Fedora 44 and 45, openSUSE Leap 16.0, Debian 12 and 13, and Ubuntu 24.04 and 26.04.
 The `.apk` (Alpine) and `.pkg.tar.zst` (Arch) packages below are published release packages
 outside that qualified list.
 :::
@@ -80,31 +81,28 @@ Install from the signed package repository (`https://packages.olivares.ai`, Open
 
 ```bash
 # AlmaLinux 10 (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`).
 
 Or install directly from the package file you verified in step 1, in a directory that holds no
 package file of another release:
 
 ```bash
 # Debian / Ubuntu
-sudo apt-get update
-sudo apt-get install -y ./olivares_*_linux_amd64.deb
+sudo apt-get update && sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# AlmaLinux 10
+# RHEL / AlmaLinux / Fedora
 # With the SELinux policy package the rpm requires on a host with SELinux's targeted policy
 sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
+
+# openSUSE Leap 16 (SELinux's targeted policy too). The release signs checksums.txt, not each rpm:
+# --allow-unsigned-rpm only after the cosign and sha256sum checks
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux (amd64 only; start the service as shown below)
 sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
@@ -189,19 +187,16 @@ takes it out of what it passes on when it starts, so a person's shell, an agent 
 holds no capability at all, and `NoNewPrivileges=true` keeps anything it launches from
 gaining one. On top of that it carries
 `ProtectSystem=full` (`/usr`, `/boot`, `/efi` and `/etc` are read-only),
-`PrivateDevices=true`, `ProtectClock=true`, `ProtectKernelModules=true`,
+`PrivateDevices=true` with one device put back, `BindPaths=-/dev/net/tun` and `DeviceAllow=/dev/net/tun rw` (the TUN device a session's route to your network needs; read and write, no other device), `ProtectClock=true`, `ProtectKernelModules=true`,
 `ProtectControlGroups=true`, `ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`,
-`RestrictNamespaces=user net mnt pid ipc` (a session gets its own user and network namespace,
+`RestrictNamespaces=user net mnt pid ipc uts` (a session gets its own user and network namespace,
 the helper that keeps a folder's Git hooks and configuration read-only gets its own mount
 namespace, where the syscall filter allows `mount`, and on a server of two or more people
 every session also gets its own PID and IPC namespace, where it sees only its own processes;
+pasta, a session's route to your network, puts its own daemon in a UTS namespace;
 every other namespace type is denied), `RestrictSUIDSGID=true`, `RestrictRealtime=true`,
 `LockPersonality=true`, `SystemCallArchitectures=native`, a `@system-service` syscall
-filter that drops `@privileged` and `@resources` and then admits by name what the session helper and a person's own tools need (`capset`, `mount`, `setpriority`, the `chown` and `setuid` families, `setgroups`, `setrlimit`, `sched_setaffinity` and `ioprio_set`; the kernel still refuses each use that needs a capability, which the engine never passes on), and `UMask=0027`.
-
-:::note[Known limit: `PrivateDevices=true` and non-HTTP session traffic]
-Because the shipped unit sets `PrivateDevices=true`, `/dev/net/tun` is hidden from the engine on `.deb`, `.rpm` and Olivares AI Server installs in `1.0.0`<!-- release-fixed -->. Native sessions and folder terminals reach HTTP and HTTPS through the per-session proxy, and do not carry non-HTTP TCP/UDP traffic such as Git over SSH or direct database connections. For non-HTTP session traffic, use [Docker deployment](/how-to/docker-deployment/) with `--device /dev/net/tun`.
-:::
+filter that drops `@privileged` and `@resources` and then admits by name what the session helper and a person's own tools need (`capset`, `mount`, `setpriority`, pasta's `pivot_root` and `umount2` in its own mount namespace, the `chown` and `setuid` families, `setgroups`, `setrlimit`, `sched_setaffinity` and `ioprio_set`; the kernel still refuses each use that needs a capability, which the engine never passes on), and `UMask=0027`.
 
 The unit sets neither `ProtectKernelTunables=` nor `ProtectKernelLogs=`. Each of them covers
 entries of `/proc`, and the kernel then refuses a session a `/proc` of its own, so no session
@@ -413,27 +408,16 @@ repository URL.
 
 ```bash
 # AlmaLinux 10
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 
 # Alpine Linux (as root)
-apk add --no-cache ca-certificates curl
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
-  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
-apk update && apk add olivares
-rc-update add olivares default && rc-service olivares start
+apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes the file at that path (on an existing install this is harmless for `dnf`, which already imported the key, while on `apt` it removes `/etc/apt/sources.list.d/olivares.sources` until the next verified run).
 
 **What you trust.** The keys come from the same address as the repository files, so the host
 trusts `https://packages.olivares.ai` on first use. The OpenPGP fingerprint and APK key
@@ -441,8 +425,7 @@ SHA-256 below are the checks that do not depend on that address. Compare them be
 install; `gpg` prints the OpenPGP fingerprint in groups of four.
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+sudo apt update && sudo apt install -y ca-certificates curl gnupg && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2 && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 ```
 
@@ -557,21 +540,21 @@ Stated plainly, because software that is vague here does not deserve the install
   prints `systemctl enable --now olivares` (`rc-service olivares start` on OpenRC, which it does not
   `rc-update add`; the Arch Linux package never enables or starts the service). An upgrade restarts a service that was
   running; an inactive service stays inactive.
-- **Olivares AI Community needs no license and never calls Olivares AI.** In the open AGPL
-  build, license validation is offline Ed25519 attestation only, there is no remote kill
-  switch, and no license key gates or degrades that build. (An Olivares AI Engineer or
-  Olivares AI Business license bought online is activated online with `licenses.olivares.ai`
-  and renews a 72-hour lease every 12 hours; an offline Olivares AI Enterprise contract
-  license makes no call to the license service.)
-  There is **no mandatory telemetry and no outbound calls to Olivares AI by default in
-  Community: what crosses
-  your perimeter is what you configure to cross it**: calls to your model APIs, the
-  SIEM/webhook outputs you wire, an external embedding provider if you provision one, and
-  any source a connector polls (its `addr`, `base_url` or `endpoint`) at the interval you set.
-- **But `olivares upgrade` does make a network call, deliberately, when you run it**,
+- **Olivares AI Community never calls Olivares AI; self-serve paid licenses activate once and renew their lease.**
+  License signature verification is local Ed25519, and no license key gates or degrades the
+  AGPL Olivares AI Community build. A self-serve Olivares AI Engineer or Olivares AI Business
+  license requires one online activation with `licenses.olivares.ai` (`olivares license connect start`)
+  and renews a 72-hour lease every 12 hours and at each start while reachable; `apt-refresh`, `dnf-refresh`, and
+  `olivares upgrade` also contact the service when you run them. To run without outbound calls
+  to Olivares AI, use Olivares AI Community or an offline Olivares AI Enterprise contract license.
+  There is **no mandatory telemetry**: beyond the licensing calls above on self-serve paid
+  installations, what crosses your perimeter is what you configure to cross it: calls to your
+  model APIs, the SIEM/webhook outputs you wire, an external embedding provider if you provision
+  one, and any source a connector polls (its `addr`, `base_url` or `endpoint`) at the interval you set.
+- **`olivares upgrade` makes a network call when you run it**,
   that is the point of an update check, and `--check` shows you the plan before anything
-  moves. Downloading updates or commercial packages connects to Olivares AI; use `--bundle`
-  if you want the update path to make no call either.
+  moves. Use `--bundle` (Olivares AI Enterprise) if you want the update path to make
+  no network call either.
 - **It opens a port to the network.** The unit binds every interface until you restrict
   it yourself.
 

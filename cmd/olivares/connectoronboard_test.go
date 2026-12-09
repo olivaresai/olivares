@@ -7,15 +7,11 @@ package main
 import (
 	"context"
 	"errors"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
-	"strconv"
 	"testing"
 	"time"
 
@@ -396,48 +392,6 @@ func TestResolveTestConfig(t *testing.T) {
 	if resolved.Settings["token"] != "TYPED-NOW" {
 		t.Fatalf("inline token resolved to %q, want the typed literal", resolved.Settings["token"])
 	}
-}
-
-// switchCaseKinds parses a composition-root file and returns every case label
-// (kind string) of the named builder function's switch. Reading the source is
-// deliberate: Go cannot enumerate a switch at runtime, and a maintained shadow list
-// would itself drift — the AST is the ground truth the catalogs must cover.
-func switchCaseKinds(t *testing.T, filename, funcName string) []string {
-	t.Helper()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, filename, nil, 0)
-	if err != nil {
-		t.Fatalf("parse %s: %v", filename, err)
-	}
-	var kinds []string
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name != funcName {
-			continue
-		}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			cc, ok := n.(*ast.CaseClause)
-			if !ok {
-				return true
-			}
-			for _, expr := range cc.List {
-				lit, ok := expr.(*ast.BasicLit)
-				if !ok || lit.Kind != token.STRING {
-					continue
-				}
-				kind, uerr := strconv.Unquote(lit.Value)
-				if uerr != nil {
-					t.Fatalf("unquote case label %s: %v", lit.Value, uerr)
-				}
-				kinds = append(kinds, kind)
-			}
-			return true
-		})
-	}
-	if len(kinds) == 0 {
-		t.Fatalf("found no case kinds in %s (did the function move out of %s?)", funcName, filename)
-	}
-	return kinds
 }
 
 // Canonical source kinds are offered once; aliases still construct without cards.

@@ -161,7 +161,44 @@
     "modulesOff_one": "Tu plan incluye {{names}}, desactivado en este servidor.",
     "modulesOff_other": "Tu plan incluye {{names}}, desactivados en este servidor.",
     "modulesOff_many": "Tu plan incluye {{names}}, desactivados en este servidor.",
-    "modulesOffLink": "Activar en Ajustes › Módulos"
+    "modulesOffLink": "Activar en Ajustes › Módulos",
+    "key": {
+      "title": "Activar con una clave de licencia",
+      "description": "Pega la clave de activación del correo de tu licencia o del portal de clientes. Con un clic se verifica la licencia y este servidor cambia a la edición contratada.",
+      "label": "Clave de licencia",
+      "submit": "Activar",
+      "submitAndSwitch": "Activar y cambiar",
+      "activated": "{{edition}} está activa en este servidor.",
+      "finishCommunity": "Ejecuta este comando una vez en el servidor para cambiar el paquete a {{edition}}. Tus datos almacenados permanecen intactos.",
+      "commandLabel": "Ejecutar en el servidor",
+      "transferConfirm": "Transferir a este servidor",
+      "transferCancel": "Cancelar",
+      "result": {
+        "invalid_key": "Esta clave de licencia no es válida o ya no está activa. Revisa el correo de tu licencia o el portal de clientes.",
+        "in_use": "Esta clave ya está activa en otro servidor. Transfiérela a este servidor (máximo 3 transferencias cada 30 días) o desactiva primero el otro servidor.",
+        "transfer_limit": "Esta clave alcanzó el límite de 3 transferencias en 30 días. Libérala en el otro servidor con sudo olivares deactivate.",
+        "unreachable": "No se pudo contactar con el servicio de licencias desde este servidor. No se cambió nada; comprueba el acceso HTTPS saliente e inténtalo de nuevo."
+      },
+      "state": {
+        "active": "{{edition}} está activa en este servidor. Se renueva automáticamente; próxima actualización {{date}}.",
+        "unfinished": "{{edition}} está activada, pero el cambio de paquete aún no ha finalizado. Ejecuta este comando en el servidor:",
+        "stopped": "El servicio de licencias ya no acepta la licencia de {{edition}} de este servidor. Las funciones de pago se detuvieron; los datos almacenados siguen siendo legibles, exportables y eliminables.",
+        "failing": "La última actualización no pudo contactar con el servicio de licencias. La licencia local sigue funcionando hasta su vencimiento."
+      },
+      "switch": {
+        "inProgress": "Cambiando este servidor a {{edition}}...",
+        "reconnecting": "Reiniciando el servicio, reconectando...",
+        "done": "{{edition}} está activa en este servidor.",
+        "phase": {
+          "checking": "Verificando licencia y canal de paquetes...",
+          "configuring_channel": "Configurando repositorio privado de paquetes...",
+          "installing": "Instalando paquete licenciado...",
+          "restarting": "Reiniciando el servicio Olivares AI...",
+          "done": "Cambio de edición completado.",
+          "failed": "El cambio de edición falló."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Invitar",
@@ -200,6 +237,7 @@
     "lastActive": "Última actividad",
     "neverActive": "Nunca ha iniciado sesión",
     "password": "Contraseña",
+    "invited": "Invitación pendiente",
     "externalManagedNotice": "Las cuentas aprovisionadas por IdP pueden volver a reconciliarse desde el proveedor de identidad después de habilitarlas o deshabilitarlas localmente.",
     "idpManagedConfirm": "Esta cuenta está aprovisionada por un IdP. El IdP puede volver a reconciliar el estado active en su siguiente sincronización.",
     "noGroups": "Sin grupos",
@@ -246,7 +284,8 @@
       "active": "Activo",
       "inactive": "Inactivo",
       "error": "Error",
-      "suspended": "Suspendida"
+      "suspended": "Suspendida",
+      "invited": "Invitado"
     },
     "roles": {
       "viewer": "Lector",

@@ -127,7 +127,15 @@ function stateOfObservation(access: CapabilityAccess): ViewAccessState {
  * request rather than five.
  */
 export function useViewAccess(): ViewAccess {
-  const { can, principal, activeTenant, confinedWorkspace } = useAuth()
+  const {
+    can,
+    principal,
+    activeTenant,
+    activeRole,
+    isSuperadmin,
+    confinedWorkspace,
+  } = useAuth()
+  const isMemberOnly = activeRole === 'member' && !isSuperadmin
   // A view placed above the edition held here leaves the navigation (places.ts); one that
   // reads below its edition still opens at its address, but is not listed.
   const opens = useViewOpens()
@@ -200,8 +208,11 @@ export function useViewAccess(): ViewAccess {
               : 'unknown'
         }
         if (view.id !== administrationView?.id) return 'unknown'
-        return stateOfObservation(observation.access)
+        const adminState = stateOfObservation(observation.access)
+        if (isMemberOnly && adminState !== 'allowed') return 'denied'
+        return adminState
       }
+      if (isMemberOnly && view.id === 'sessionsInWork') return 'denied'
       // ⛔ THE ONE `can()` OVER THE WHOLE REGISTRY. Every consumer's own
       //    `can(view.permission)` moved here, so the reflection is evaluated once and
       //    identically. `view.permission` still resolves to the registry's literals, which
@@ -236,6 +247,7 @@ export function useViewAccess(): ViewAccess {
     return { state, navigable, listed }
   }, [
     can,
+    isMemberOnly,
     opens,
     listedAt,
     standIn,

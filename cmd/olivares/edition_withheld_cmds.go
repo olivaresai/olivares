@@ -112,25 +112,9 @@ var withheldCommands = map[string]withheldCommandRow{
 // withheldCommandBuilders holds the builder of each withheld command the tree carries.
 var withheldCommandBuilders = map[string]func() *cobra.Command{}
 
-// registerWithheldCommand is called from the init of a withheld command's file; path is the
-// command's path without the binary («finops», «compliance holds»).
-func registerWithheldCommand(path string, build func() *cobra.Command) {
-	if _, listed := withheldCommands[path]; !listed {
-		panic("registerWithheldCommand: " + path + " is not in withheldCommands")
-	}
-	withheldCommandBuilders[path] = build
-}
-
 // withheldFlaggedBuilders holds the builder of each withheld subcommand that reads the
 // connection flags its group declares (authClientFlags.addPersistent on the group).
 var withheldFlaggedBuilders = map[string]func(*authClientFlags) *cobra.Command{}
-
-// registerWithheldFlaggedCommand is registerWithheldCommand for a subcommand built on its
-// group's connection flags: the group calls withheldFlaggedCommand with them.
-func registerWithheldFlaggedCommand(path string, build func(*authClientFlags) *cobra.Command) {
-	registerWithheldCommand(path, func() *cobra.Command { return build(&authClientFlags{}) })
-	withheldFlaggedBuilders[path] = build
-}
 
 // withheldFlaggedCommand builds the subcommand at path on its group's flags where the tree
 // carries its file; nil where it does not, so the group holds no node for it.

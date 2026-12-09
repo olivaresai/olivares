@@ -366,3 +366,67 @@ func TestVerifyChannelAdvance(t *testing.T) {
 		}
 	})
 }
+
+func TestReleaseVerifyChannelAdvanceNightly(t *testing.T) {
+	t.Run("nightly advances strictly over rolling nightly feed tag", func(t *testing.T) {
+		sg := newSigner(t)
+		var seenPaths []string
+		liveBytes := chanManifest(t, release.ChannelNightly, "1.0.1-nightly.20261207.1")
+		sig := sg.sign(liveBytes)
+		mux := http.NewServeMux()
+		mux.HandleFunc("/olivaresai/olivares/releases/download/nightly/nightly-manifest.json", func(w http.ResponseWriter, r *http.Request) {
+			seenPaths = append(seenPaths, r.URL.Path)
+			_, _ = w.Write(liveBytes)
+		})
+		mux.HandleFunc("/olivaresai/olivares/releases/download/nightly/nightly-manifest.json.sig", func(w http.ResponseWriter, r *http.Request) {
+			seenPaths = append(seenPaths, r.URL.Path)
+			_, _ = w.Write([]byte(sig))
+		})
+		srv := httptest.NewServer(mux)
+		t.Cleanup(srv.Close)
+		endpoint := srv.URL + "/olivaresai/olivares/releases/latest/download"
+
+		cand := writeManifestFile(t, chanManifest(t, release.ChannelNightly, "1.0.1-nightly.20261207.2"))
+		out, err := runChannelAdvance(t, "--candidate", cand, "--channel", release.ChannelNightly,
+			"--endpoint", endpoint, "--pubkey", sg.pub)
+		if err != nil {
+			t.Fatalf("nightly advance failed: %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "ADVANCES the nightly channel from 1.0.1-nightly.20261207.1") {
+			t.Fatalf("unexpected output:\n%s", out)
+		}
+		if len(seenPaths) != 2 {
+			t.Fatalf("expected requests to /releases/download/nightly/..., got %v", seenPaths)
+		}
+	})
+
+	t.Run("nightly refuses equal or regressed candidate", func(t *testing.T) {
+		sg := newSigner(t)
+		endpoint := liveChannel(t, release.ChannelNightly, chanManifest(t, release.ChannelNightly, "1.0.1-nightly.20261207.2"), sg, liveChannelOpts{})
+		for _, candVer := range []string{"1.0.1-nightly.20261207.2", "1.0.1-nightly.20261207.1", "1.0.0"} {
+			cand := writeManifestFile(t, chanManifest(t, release.ChannelNightly, candVer))
+			_, err := runChannelAdvance(t, "--candidate", cand, "--channel", release.ChannelNightly,
+				"--endpoint", endpoint, "--pubkey", sg.pub)
+			if err == nil {
+				t.Fatalf("nightly candidate %s must be refused against 1.0.1-nightly.20261207.2", candVer)
+			}
+			if code := exitcode.From(err); code != exitcode.Err {
+				t.Fatalf("nightly candidate %s exit=%d want %d: %v", candVer, code, exitcode.Err, err)
+			}
+		}
+	})
+
+	t.Run("stable channel refuses nightly version candidate", func(t *testing.T) {
+		sg := newSigner(t)
+		endpoint := liveChannel(t, release.ChannelStable, chanManifest(t, release.ChannelStable, "1.0.0"), sg, liveChannelOpts{})
+		cand := writeManifestFile(t, chanManifest(t, release.ChannelStable, "1.0.1-nightly.20261207.1"))
+		_, err := runChannelAdvance(t, "--candidate", cand, "--channel", release.ChannelStable,
+			"--endpoint", endpoint, "--pubkey", sg.pub)
+		if err == nil {
+			t.Fatal("stable channel accepted a nightly version candidate")
+		}
+		if code := exitcode.From(err); code != exitcode.Usage {
+			t.Fatalf("stable nightly candidate exit=%d want USAGE (%d): %v", code, exitcode.Usage, err)
+		}
+	})
+}

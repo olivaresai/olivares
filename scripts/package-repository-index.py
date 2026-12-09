@@ -47,8 +47,13 @@ BUCKETS = ("olivares-packages", "olivares-packages-sandbox")
 HTML_TYPE = "text/html; charset=utf-8"
 CACHE = "public, max-age=300"
 ROOT_KEY = "index.html"
-INSTALL = "https://github.com/olivaresai/olivares#install"
+REPO = "https://github.com/olivaresai/olivares"
+INSTALL = f"{REPO}#install"
+SUPPORTED_SYSTEMS = f"{REPO}/blob/main/packaging/supported-systems.json"
 DOCS = "https://docs.olivares.ai/"
+CODE_LINKS = {
+    "packaging/supported-systems.json": SUPPORTED_SYSTEMS,
+}
 # A browser's user agent: the check asks what a person gets, and Cloudflare answers clients by what they say they are.
 BROWSER_UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 PATH_RE = re.compile(r"^[A-Za-z0-9._+~-]+(/[A-Za-z0-9._+~-]+)*$")
@@ -75,19 +80,27 @@ class Blind(Exception):
 
 # --- the README ---------------------------------------------------------------------------------------------------
 
-def install_blocks(readme: str) -> tuple[list[tuple[str, str]], str]:
-    """([(systems, commands)], the key sentence): every README block that adds the signed package repository, with the
-    bold systems line before it, and the sentence that gives the keys' fingerprints. Refuses a README without them."""
+def install_blocks(readme: str) -> tuple[list[tuple[str, str, str]], str]:
+    """([(systems, qualifier, commands)], the key sentence): every README block that adds the signed package repository,
+    with the bold systems line and any parenthetical qualification before it, and the sentence that gives the keys'
+    fingerprints. Refuses a README without them."""
     blocks = []
-    for match in re.finditer(r"(?m)^(?P<lead>[^\n*]*\*\*(?P<systems>[^*\n]+)\*\*[^\n]*, from the signed package repository[^\n]*:)\s*\n+"
+    for match in re.finditer(r"(?m)^(?P<lead>[^\n*]*\*\*(?P<systems>[^*\n]+)\*\*(?P<qual>[^\n]*), from the signed package repository[^\n]*:)\s*\n+"
                              r"```sh\n(?P<body>.*?)\n```", readme, re.S):
         body = match["body"]
         if f"{ORIGIN}/" not in body:
             raise Refused(f"the README's block for {match['systems']} does not name {ORIGIN}")
-        blocks.append((match["systems"].strip(), body))
+        qual = match["qual"].strip()
+        if qual.startswith("(") and qual.endswith(")"):
+            qual = qual[1:-1].strip()
+        if qual:
+            qual = qual[0].upper() + qual[1:]
+            if not qual.endswith("."):
+                qual += "."
+        blocks.append((match["systems"].strip(), qual, body))
     families = {"dnf": "dnf install", "apt": "apt install", "apk": "apk add"}
     for family, needle in families.items():
-        if not any(needle in body for _, body in blocks):
+        if not any(needle in body for _, _, body in blocks):
             raise Refused(f"the README gives no {family} command block from the signed package repository")
     keys = re.search(r"(?m)^The OpenPGP repository key's fingerprint is .*$", readme)
     if not keys:
@@ -96,9 +109,17 @@ def install_blocks(readme: str) -> tuple[list[tuple[str, str]], str]:
 
 
 def inline(markdown: str) -> str:
-    """Escaped text with `code` spans; nothing else of markdown is needed for the one sentence it carries."""
+    """Escaped text with `code` spans (linking published repository files); nothing else of markdown is needed."""
     parts = re.split(r"`([^`]+)`", markdown)
-    return "".join(f"<code>{html.escape(p)}</code>" if i % 2 else html.escape(p) for i, p in enumerate(parts))
+    out = []
+    for i, p in enumerate(parts):
+        if i % 2:
+            code = f"<code>{html.escape(p)}</code>"
+            href = CODE_LINKS.get(p)
+            out.append(f'<a href="{html.escape(href)}">{code}</a>' if href else code)
+        else:
+            out.append(html.escape(p))
+    return "".join(out)
 
 
 # --- pages --------------------------------------------------------------------------------------------------------
@@ -224,14 +245,16 @@ def folder_page(folder: str, entry: dict) -> str:
     return page(f"Olivares AI packages {title}", "\n".join(body))
 
 
-def root_page(entry: dict, blocks: list[tuple[str, str]], keys_sentence: str) -> str:
+def root_page(entry: dict, blocks: list[tuple[str, str, str]], keys_sentence: str) -> str:
     body = [
         "<h1>Olivares AI package repositories</h1>",
         "<p>Signed apt, dnf and apk repositories of Olivares AI Community. Add the repository to your system with the "
         "commands for it below.</p>",
     ]
-    for systems, commands in blocks:
+    for systems, qualifier, commands in blocks:
         body.append(f"<h2>{html.escape(systems)}</h2>")
+        if qualifier:
+            body.append(f'<p class="mu">{inline(qualifier)}</p>')
         if "apk add" in commands and "sudo " not in commands:
             body.append('<p class="mu">Run as root (a new Alpine has no <code>sudo</code>).</p>')
         body.append(f"<pre><code>{html.escape(commands)}</code></pre>")
@@ -248,7 +271,7 @@ def root_page(entry: dict, blocks: list[tuple[str, str]], keys_sentence: str) ->
     if entry["files"]:
         body += ["<h2>Files</h2>", file_table(entry["files"])]
     body += ["<h2>More</h2>", "<ul>", f"<li>{a(DOCS, 'Documentation')}</li>",
-             f"<li>{a('https://github.com/olivaresai/olivares', 'Source code')}</li>", "</ul>"]
+             f"<li>{a(REPO, 'Source code')}</li>", "</ul>"]
     return page("Olivares AI package repositories", "\n".join(body))
 
 

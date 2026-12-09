@@ -37,6 +37,9 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(RunHelperWithReady(os.Args[3:], os.NewFile(uintptr(fd), "stage-ready")))
 	}
+	if len(os.Args) > 2 && os.Args[1] == fsizeStage {
+		os.Exit(runFsizeStage(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == HelperArg {
 		// The stages modules/sessions/confine runs in the engine: probe, mount layer, policy.
 		if IsMountsProbe(os.Args[2:]) {

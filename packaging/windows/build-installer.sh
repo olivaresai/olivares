@@ -54,6 +54,20 @@ for icon in icon-16.png icon-24.png icon-32.png icon-48.png icon-128.png icon-25
 done
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
+deb_abs="$(cd "$(dirname "$deb")" && pwd)/$(basename "$deb")"
+# Refuse early if the input .deb omits the release disclaimer or dependency NOTICE.
+if ! docker run --rm -v "$deb_abs:/w/olivares.deb:ro" "$DEBIAN_IMAGE" sh -ec '
+  for name in DISCLAIMER.md NOTICE; do
+    if (dpkg-deb --fsys-tarfile /w/olivares.deb | tar -xOf - "./usr/share/doc/olivares/$name" 2>/dev/null | grep -q .) \
+       || (dpkg-deb --fsys-tarfile /w/olivares.deb | tar -xOf - "usr/share/doc/olivares/$name" 2>/dev/null | grep -q .); then
+      continue
+    fi
+    printf "build-installer: error: /usr/share/doc/olivares/%s is missing or empty in %s\n" "$name" "/w/olivares.deb" >&2
+    exit 1
+  done
+'; then
+  err "input .deb must carry non-empty /usr/share/doc/olivares/DISCLAIMER.md and /usr/share/doc/olivares/NOTICE: $deb"
+fi
 epoch="${SOURCE_DATE_EPOCH:-$(git -C "$repo" log -1 --format=%ct 2>/dev/null || date +%s)}"
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/olivares-windows.XXXXXX")"
@@ -83,7 +97,8 @@ if [ -n "$pfx" ]; then
 fi
 docker run --rm -e SOURCE_DATE_EPOCH="$epoch" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   -e OLIVARES_SIGN_TIMESTAMP_URL="$ts_url" \
-  -v "$work:/w" -v "$here:/src:ro" -v "$repo/LICENSE:/src-license/LICENSE:ro" \
+  -v "$work:/w" -v "$here:/src:ro" \
+  -v "$repo/LICENSE:/src-license/LICENSE:ro" \
   -v "$here/icons:/src-icons:ro" -v "$out:/out" \
   "$DEBIAN_IMAGE" bash /src/compile.sh
 echo "build-installer: done:"

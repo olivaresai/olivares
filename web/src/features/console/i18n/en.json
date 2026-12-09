@@ -160,7 +160,44 @@
     },
     "modulesOff_one": "Your plan includes {{names}}, turned off on this server.",
     "modulesOff_other": "Your plan includes {{names}}, turned off on this server.",
-    "modulesOffLink": "Turn on in Settings › Modules"
+    "modulesOffLink": "Turn on in Settings › Modules",
+    "key": {
+      "title": "Activate with a license key",
+      "description": "Paste the activation key from your license email or customer portal. One click verifies the license and switches this server to the edition it pays for.",
+      "label": "License key",
+      "submit": "Activate",
+      "submitAndSwitch": "Activate and switch",
+      "activated": "{{edition}} is active on this server.",
+      "finishCommunity": "Run this command once on the server to switch packages to {{edition}}. Your stored data stays intact.",
+      "commandLabel": "Run on the server",
+      "transferConfirm": "Transfer to this server",
+      "transferCancel": "Cancel",
+      "result": {
+        "invalid_key": "This license key is not valid or is no longer active. Check your license email or customer portal.",
+        "in_use": "This license key is already active on another server. Transfer it to this server (at most 3 transfers per 30 days) or deactivate the other server first.",
+        "transfer_limit": "This license key has reached the limit of 3 transfers in 30 days. Free it on the server holding it with sudo olivares deactivate.",
+        "unreachable": "The license service could not be reached from this server. Nothing was changed; check outbound HTTPS and try again."
+      },
+      "state": {
+        "active": "{{edition}} is active on this server. Renews automatically; next refresh {{date}}.",
+        "unfinished": "{{edition}} is activated, and the package switch has not completed yet. Run this command on the server:",
+        "stopped": "The license service no longer accepts the {{edition}} license on this server. Paid features are stopped; all stored data remains readable, exportable, and removable.",
+        "failing": "The last refresh could not reach the license service. Your local license continues working until it expires."
+      },
+      "switch": {
+        "inProgress": "Switching this server to {{edition}}...",
+        "reconnecting": "Restarting service, reconnecting...",
+        "done": "{{edition}} is active on this server.",
+        "phase": {
+          "checking": "Verifying license and package channel...",
+          "configuring_channel": "Configuring private package repository...",
+          "installing": "Installing licensed package...",
+          "restarting": "Restarting Olivares AI service...",
+          "done": "Edition switch complete.",
+          "failed": "Edition switch failed."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Invite",
@@ -199,6 +236,7 @@
     "lastActive": "Last active",
     "neverActive": "Never signed in",
     "password": "Password",
+    "invited": "Pending invite",
     "externalManagedNotice": "IdP-provisioned accounts can be reconciled back by the identity provider after a local enable or disable.",
     "idpManagedConfirm": "This account is provisioned by an IdP. The IdP may reconcile the active state back on its next sync.",
     "noGroups": "No groups",
@@ -245,7 +283,8 @@
       "active": "Active",
       "inactive": "Inactive",
       "error": "Error",
-      "suspended": "Suspended"
+      "suspended": "Suspended",
+      "invited": "Invited"
     },
     "roles": {
       "viewer": "Viewer",
@@ -1430,7 +1469,7 @@
     "source": {
       "file": "Operator file"
     },
-    "fileOwned": "The operator file governs MCP on its configured listener. This view is read-only. Stored configuration stays inactive; nothing is merged or overridden.",
+    "fileOwned": "The operator file manages MCP on its configured listener. This view is read-only. Stored configuration stays inactive; nothing is merged or overridden.",
     "sessionTitle": "Session tools",
     "sessionHint": "Sessions can message each other and use their assigned work. It gives sessions no new permissions.",
     "tools": "Tools ({{count}})",

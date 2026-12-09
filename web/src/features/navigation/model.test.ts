@@ -371,8 +371,10 @@ describe('visibility is the union of authorized leaves', () => {
             'system',
           ],
     )
-    // Every leaf asks for a permission, so an empty set opens no area.
-    expect(visibleAreas(deny).map((a) => a.id)).toEqual([])
+    // Every leaf but Vault asks for a permission, so an empty set opens only Vault's area:
+    // every person with a role keeps a personal vault, and the engine admits each to their
+    // own items and to the shared vaults they hold.
+    expect(visibleAreas(deny).map((a) => a.id)).toEqual(['system'])
     // A principal holding ONLY the binding read: the AI area appears, with that one door.
     // The permission-only adapter: these cases are about the AREA algebra, not about
     // where a view's answer comes from. Production builds its gate in
@@ -380,8 +382,8 @@ describe('visibility is the union of authorized leaves', () => {
     const bindingOnly = permissionGate(
       (p: string) => p === 'sessions:profile-binding:read',
     )
-    // AI through that one door, and nothing else.
-    expect(visibleAreas(bindingOnly).map((a) => a.id)).toEqual(['ai'])
+    // AI through that one door, and nothing else but Vault's area, which every person opens.
+    expect(visibleAreas(bindingOnly).map((a) => a.id)).toEqual(['ai', 'system'])
     expect(authorizedSections('ai', bindingOnly)).toEqual([
       {
         sectionId: 'environments',

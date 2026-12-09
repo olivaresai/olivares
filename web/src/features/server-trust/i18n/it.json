@@ -172,7 +172,7 @@
     "howto": "Come installarlo",
     "passwordShort": "Usa almeno 8 caratteri.",
     "hostTitle": "Crea il tuo account host",
-    "hostBody": "Con questo account accedi a Cockpit su {{url}}, dove gestisci la macchina, e via SSH. Può diventare root con sudo. Si crea una sola volta, ora; il token di configurazione viene poi consumato.",
+    "hostBody": "Con questo account accedi via SSH e a Cockpit su {{url}} (tramite un tunnel SSH o da una rete associata alla zona firewall olivares-management), dove gestisci la macchina. Può diventare root con sudo. Si crea una sola volta, ora; il token di configurazione viene poi consumato.",
     "hostAccount": "Nome account",
     "hostAccountHelp": "Lettere minuscole, cifre, _ e -; non un account di sistema come root.",
     "hostAccountInvalid": "Usa lettere minuscole, cifre, _ e -, iniziando con una lettera, e non il nome di un account di sistema.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Ripeti la password",
     "hostMismatch": "Le password non coincidono.",
     "hostCreate": "Crea l'account host",
-    "hostDone": "Account host {{account}} creato. Accedi a Cockpit su {{url}} o via SSH.",
+    "hostDone": "Account host {{account}} creato. Accedi via SSH o apri Cockpit su {{url}} tramite un tunnel SSH o dalla zona firewall olivares-management.",
     "hostAlready": "Questa macchina ha già un amministratore host: accedi con esso a Cockpit o via SSH.",
     "hostFailed": "L'account host non è stato creato. Sulla console della macchina, journalctl -u olivares-host-admin dice perché."
   },

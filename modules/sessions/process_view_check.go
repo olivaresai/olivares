@@ -183,13 +183,13 @@ func processViewRemedy(deployment, refusal string) string {
 	case DeploymentUnit:
 		switch {
 		case clone:
-			return "set RestrictNamespaces=user net mnt pid ipc in the engine's systemd unit (the unit of this version has it; an older unit or a local override that says \"user net mnt\" refuses the PID and IPC namespaces): systemctl edit olivares, then systemctl restart olivares"
+			return "set RestrictNamespaces=user net mnt pid ipc uts in the engine's systemd unit (the unit of this version has it; an older unit or a local override that says \"user net mnt\" refuses the PID and IPC namespaces): systemctl edit olivares, then systemctl restart olivares"
 		case proc:
 			return "the engine's systemd unit covers entries of /proc, and the kernel then refuses a child a /proc of its own: the unit of this version sets neither ProtectKernelTunables= nor ProtectKernelLogs=, so an older unit or a local override does; set ProtectKernelTunables=false and ProtectKernelLogs=false (systemctl edit olivares), then systemctl restart olivares"
 		case module:
 			return "a security module of this host (SELinux or AppArmor) refuses the engine a mount of the view in the child's own namespaces: read the refusal (ausearch -m avc -c olivares, or the kernel log for AppArmor) and allow the engine's domain or profile the proc, tmpfs and devpts mounts"
 		}
-		return "the engine's systemd unit refuses a mount the view makes in the child's own namespaces: the unit needs SystemCallFilter=mount and RestrictNamespaces=user net mnt pid ipc; compare a local override (systemctl cat olivares) with the packaged unit, then systemctl restart olivares"
+		return "the engine's systemd unit refuses a mount the view makes in the child's own namespaces: the unit needs SystemCallFilter=mount and RestrictNamespaces=user net mnt pid ipc uts; compare a local override (systemctl cat olivares) with the packaged unit, then systemctl restart olivares"
 	case DeploymentContainer:
 		switch {
 		case clone:
@@ -199,7 +199,7 @@ func processViewRemedy(deployment, refusal string) string {
 		}
 		return "a security module of the container's host refuses the mounts of the view in this container. On an AppArmor host, load and select the image's AppArmor profile, /usr/share/olivares/olivares-sessions.conf (--security-opt apparmor=olivares-sessions; INSTALL.md shows the commands). A container that SELinux confines is not supported for a server of two or more people in this version"
 	case DeploymentAppliance:
-		return "the appliance allows the view from olivares-selinux 1.0.0-46, whose policy rows PVIEW-01 to PVIEW-09 let olivares_t mount a session's /proc, /dev/shm and /dev/pts, with the unit of this version (RestrictNamespaces=user net mnt pid ipc, no ProtectKernelTunables= or ProtectKernelLogs=): compare rpm -q olivares-selinux, update the appliance, and read a refusal with ausearch -m avc -c olivares"
+		return "the appliance allows the view from olivares-selinux 1.0.0-46, whose policy rows PVIEW-01 to PVIEW-09 let olivares_t mount a session's /proc, /dev/shm and /dev/pts, with the unit of this version (RestrictNamespaces=user net mnt pid ipc uts, no ProtectKernelTunables= or ProtectKernelLogs=): compare rpm -q olivares-selinux, update the appliance, and read a refusal with ausearch -m avc -c olivares"
 	}
 	return "allow the engine unprivileged user, mount, PID and IPC namespaces and the /proc, tmpfs and devpts mounts in them (on Ubuntu, the AppArmor profile the package installs)"
 }

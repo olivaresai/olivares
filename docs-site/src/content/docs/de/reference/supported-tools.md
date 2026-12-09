@@ -57,7 +57,7 @@ kombinieren lassen. Cursor hat außerdem keine gesteuerte Bereitstellung eines S
 
 Jede Sitzung läuft in einem eigenen Netzwerk-Namespace hinter dem Sitzungs-Proxy, mit einem
 Socket-Filter, und ebenso ein in einem Ordner geöffnetes Terminal. Sie erreicht das Netzwerk Ihrer
-Organisation und das Internet so, wie dieser Server es täte (über jedes Protokoll, wenn die Engine über `/dev/net/tun` und `pasta` oder `slirp4netns` verfügt; auf paketierten systemd-Installationen von <!-- release -->`1.0.1`<!-- /release -->, bei denen `PrivateDevices=true` `/dev/net/tun` verbirgt, nur HTTP und HTTPS über den Sitzungs-Proxy), aber nie das
+Organisation und das Internet so, wie dieser Server es täte (über jedes Protokoll, wenn die Engine über `/dev/net/tun` und `pasta` oder `slirp4netns` verfügt; auf einem Host oder in einem Container ohne `/dev/net/tun` nur HTTP und HTTPS über den Sitzungs-Proxy), aber nie das
 eigene Loopback dieses Servers, seine eigenen Adressen oder den Cloud-Metadatendienst
 (169.254.169.254), außer den Endpunkten, die ihr Start deklariert (das Inferenz-Gateway dieses
 Servers, ein Anbieterdatensatz oder eine Registry auf diesem Server); sie öffnet keinen Unix-Socket.

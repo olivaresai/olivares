@@ -1594,3 +1594,44 @@ it("says in the row when the installed release is outside the supported range, i
     get.mockRestore()
   }
 })
+
+it('hides retired uninstalled Gemini CLI from Not installed and the Install menu while offering Antigravity', async () => {
+  const user = userEvent.setup()
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'antigravity', 'gemini-cli'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.0',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [
+      snap('claude'),
+      { ...snap('antigravity'), installed: false, state: 'not_installed' },
+      { ...snap('gemini-cli'), installed: false, state: 'not_installed' },
+    ],
+  })
+  mount()
+  const notInstalled = await screen.findByTestId('not-installed')
+  expect(notInstalled).toHaveTextContent('Antigravity')
+  expect(notInstalled).not.toHaveTextContent('Gemini CLI')
+
+  await user.click(
+    within(notInstalled).getByRole('button', { name: 'Install' }),
+  )
+  expect(
+    await screen.findByRole('menuitem', { name: 'Install Antigravity' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Install Gemini CLI' }),
+  ).toBeNull()
+})

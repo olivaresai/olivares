@@ -52,21 +52,20 @@ minimale portent *sur* cette version installée ; aucune ne peut donc être éva
 refuse de deviner. Déclarez la version que vous savez installée et les protections resteront
 actives :
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Canaux de publication
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` suit un **canal** de publication. Il y en a **3**, déclarés dans
+`olivares upgrade` suit un **canal** de publication. Il y en a **4**, déclarés dans
 `core/release/manifest.go` par ordre de stabilité croissante :
 
 | Valeur de `--channel` | Déclarée comme |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -120,7 +119,10 @@ Voici ce que fait la commande, dans l'ordre, et la raison de chaque étape :
    aucune voie non vérifiée n'existe.
 2. **Elle refuse de revenir en arrière.** L'installation d'une version antérieure à celle en
    cours est bloquée sauf si vous passez `--force-rollback`, ce qui inscrit une entrée d'audit.
-3. **Elle lie l'artefact au SHA-256 signé du manifeste** avant que les octets ne soient exécutés.
+3. **Elle lie l'artefact au SHA-256 signé du manifeste** avant que les octets ne soient exécutés. L'artefact est écrit dans un fichier à côté du binaire au fil de son arrivée, et le nouveau
+   binaire est extrait de ce fichier : la mémoire qu'utilise une mise à niveau ne croît pas avec la
+   taille de la version. Ce répertoire doit avoir la place du téléchargement, du nouveau binaire et
+   de la sauvegarde.
 4. **Elle sonde le candidat**, puis le remplace atomiquement en conservant une sauvegarde
    horodatée du binaire remplacé. Si le nouveau binaire ne démarre pas, la commande rétablit
    elle-même cette sauvegarde.
@@ -276,6 +278,9 @@ retour, puis le retour automatique de la perdante restaurait *l'autre* binaire t
 annonçant un succès. Juste avant le remplacement, la commande relit également les octets de
 la cible et refuse de continuer s'ils diffèrent de ceux sur lesquels le plan a été établi,
 car les verdicts anti-retour et de version minimale portent sur un fichier installé précis.
+Une exécution interrompue avant sa fin (tuée, ou coupure de courant) ne retient rien : le noyau a
+libéré son verrou avec elle, et l'exécution suivante le signale en une ligne et supprime les
+fichiers laissés à côté du binaire.
 
 Pour tout autre problème, [Résolution des problèmes](/fr/how-to/troubleshooting/) est la voie
 générale, et l'écran **Logs** de la console (`/logs`) diffuse le log du moteur.

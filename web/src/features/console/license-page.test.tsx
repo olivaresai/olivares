@@ -822,7 +822,9 @@ describe('LicenseTab', () => {
     wrap(<LicenseTab />)
     expect(await screen.findByText('Expires')).toBeInTheDocument()
     expect(screen.getByText(/10\/12\/2027/)).toBeInTheDocument()
-    expect(screen.getByText('Lease until')).toBeInTheDocument()
+    const leaseLabel = screen.getByText('Lease until')
+    expect(leaseLabel).toBeInTheDocument()
+    expect(leaseLabel.closest('details')).toBeNull()
     expect(screen.getByText(/10\/15\/2026/)).toBeInTheDocument()
     // The lease of a connected purchase renews itself; the note asks for nothing.
     expect(

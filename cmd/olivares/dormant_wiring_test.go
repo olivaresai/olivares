@@ -58,6 +58,14 @@ type stubSessionEngine struct {
 // takes none.
 func bootStubSessionEngine(t *testing.T, dormant bool, selectModules ...string) stubSessionEngine {
 	t.Helper()
+	return bootStubSessionEngineAs(t, false, dormant, selectModules...)
+}
+
+// bootStubSessionEngineAs is bootStubSessionEngine booted as serve boots (serve true): what
+// only serve owns at startup, such as recovering the tenants' waiting launches and preparing
+// the profiles of assigned provider keys, is wired.
+func bootStubSessionEngineAs(t *testing.T, serve, dormant bool, selectModules ...string) stubSessionEngine {
+	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is not installed")
@@ -92,7 +100,7 @@ func bootStubSessionEngine(t *testing.T, dormant bool, selectModules ...string) 
 	}
 
 	prepareCompositionTestBoot(t)
-	eng, err := boot(t.Context(), bootConfig{DataDir: dir, Engine: "sqlite", Version: version, Logger: discardLogger(), ApplyModuleProfile: true})
+	eng, err := boot(t.Context(), bootConfig{DataDir: dir, Engine: "sqlite", Version: version, Logger: discardLogger(), ApplyModuleProfile: true, ServeMode: serve})
 	if err != nil {
 		t.Fatal(err)
 	}

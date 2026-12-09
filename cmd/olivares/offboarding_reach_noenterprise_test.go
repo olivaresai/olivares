@@ -46,8 +46,19 @@ import (
 // for the Business build's). The tenant's record gives the list back after they are gone, and the
 // administrator's what-to-replace names the same items, "<vault> / <item>". No value is in it.
 func TestWhatToReplaceKeepsTheVaultsAPersonCouldRead(t *testing.T) {
-	f := newReachFixture(t, license.EditionEngineer)
-	ivanID, _ := f.d.personWithRole("ivan", auth.RoleEditor)
+	secretGrantEdition(t, license.EditionEngineer)
+	d := newDepartmentEngine(t)
+	entitled(t)
+	admin := secretAdministrator(t, d.s.eng, func() string { return d.login(mcpReachAdmin) })
+	d.registeredSecret(admin)
+	ws := d.s.do("POST", "/v1/m/sessions/workspaces", map[string]any{"root_path": t.TempDir(), "name": "facturas"}, http.StatusCreated)
+	if res, _ := ws["resource_id"].(string); res == "" {
+		t.Fatalf("the registered folder names no resource: %v", ws)
+	}
+	if ref, _ := ws["workspace_ref"].(string); ref == "" {
+		t.Fatalf("the registered folder names no workspace: %v", ws)
+	}
+	ivanID, _ := d.personWithRole("ivan", auth.RoleEditor)
 	vaults := []auth.VaultCouldRead{
 		{ID: model.NewID().String(), Name: "Suppliers", Items: []string{"bank"}, Through: []auth.VaultReadThrough{
 			{Kind: "department", Name: "Accounting", SubjectRef: model.NewID().String(), Role: auth.RoleViewer, Workspace: model.NewID().String()},
@@ -56,14 +67,14 @@ func TestWhatToReplaceKeepsTheVaultsAPersonCouldRead(t *testing.T) {
 	}
 	asked := 0
 	thisEdition.vaultsCouldRead = func(_ context.Context, _ *governance.Module, tenant model.TenantID, user model.ID) ([]auth.VaultCouldRead, error) {
-		if tenant != f.d.tenant || user != ivanID {
+		if tenant != d.tenant || user != ivanID {
 			return nil, nil
 		}
 		asked++
 		return vaults, nil
 	}
 
-	if code, _, raw := f.d.as(f.admin, "DELETE", "/v1/members/"+ivanID.String(), nil); code != http.StatusNoContent {
+	if code, _, raw := d.as(admin, "DELETE", "/v1/members/"+ivanID.String(), nil); code != http.StatusNoContent {
 		t.Fatalf("the administrator removes Ivan = %d %s, want 204", code, raw)
 	}
 	if asked != 1 {
@@ -73,7 +84,7 @@ func TestWhatToReplaceKeepsTheVaultsAPersonCouldRead(t *testing.T) {
 		kept  api.KeptToReplace
 		found bool
 	)
-	if err := f.d.s.eng.store.View(context.Background(), f.d.tenant, func(sc store.Scope) (err error) {
+	if err := d.s.eng.store.View(context.Background(), d.tenant, func(sc store.Scope) (err error) {
 		kept, found, err = api.NewestToReplace(context.Background(), sc, ivanID)
 		return err
 	}); err != nil || !found {
@@ -83,7 +94,7 @@ func TestWhatToReplaceKeepsTheVaultsAPersonCouldRead(t *testing.T) {
 		t.Errorf("the record keeps the vaults %+v, want %+v", kept.Vaults, vaults)
 	}
 
-	code, body, raw := f.d.as(f.admin, "GET", "/v1/members/"+ivanID.String()+"/to-replace", nil)
+	code, body, raw := d.as(admin, "GET", "/v1/members/"+ivanID.String()+"/to-replace", nil)
 	if code != http.StatusOK {
 		t.Fatalf("the administrator reads what to replace after Ivan left = %d %s, want 200", code, raw)
 	}

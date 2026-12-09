@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -563,7 +564,7 @@ func TestReleaseV1BoundedReresolution(t *testing.T) {
 			t.Fatal(err)
 		}
 		_ = sig
-		_, err = src.fetchArtifact(ctx, m, m.Artifacts[0])
+		err = src.fetchArtifact(ctx, m, m.Artifacts[0], io.Discard)
 		if err == nil || !strings.Contains(err.Error(), "changed AGAIN") {
 			t.Fatalf("the run's single re-resolution was spent on the signature; the artifact conflict must terminate, got %v", err)
 		}
@@ -643,7 +644,7 @@ func TestUpgradeTimerPreservesTheSelectedDownloadProtocol(t *testing.T) {
 	t.Run("an invalid protocol or channel is refused before any unit is written", func(t *testing.T) {
 		for _, args := range [][]string{
 			{"--install-timer", "--enterprise", "--download-protocol", "release-v2"},
-			{"--install-timer", "--channel", "nightly"},
+			{"--install-timer", "--channel", "canary"},
 		} {
 			dir := filepath.Join(t.TempDir(), "units")
 			_, err := runUpgradeCmd(t, append(args, "--timer-dir", dir, "--target", "/owned/olivares", "--data-dir", t.TempDir())...)
@@ -710,7 +711,7 @@ func TestReleaseV1ReresolutionAppliesFreshSignedPolicy(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = src.fetchArtifact(ctx, m, m.Artifacts[0])
+		err = src.fetchArtifact(ctx, m, m.Artifacts[0], io.Discard)
 		if !errors.Is(err, errFreshVerifiedManifest) {
 			t.Fatalf("want errFreshVerifiedManifest so the command re-plans, got %v", err)
 		}

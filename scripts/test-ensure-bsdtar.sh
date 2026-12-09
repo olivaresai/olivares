@@ -679,5 +679,124 @@ run_scratch_case scratch-producer-foreign 'does not own'
 mktemp_variant "printf '%s\\n' '$scratch/test-ensure-bsdtar.ZZZZZZ'; exit 0"
 run_scratch_case scratch-producer-absent 'not a plain directory'
 
+# A FIXED DESTINATION UNDER $RUNNER_TEMP IS A STUCK RED. The runner's cleanup of _temp can stop part way (a link it cannot
+# remove, left by a killed job): it deletes every file and keeps every directory. A later job that names the same fixed
+# --dest finds the hollow root, which the helper rightly refuses as an existing root, and that runner's step stays red.
+# So every workflow call of a helper that refuses an existing bad root passes a --dest its own step made with mktemp -d:
+# the assignment is looked for between the start of the call's step and the call, and a call split over lines with a
+# trailing backslash is read as one line. A step starts at any list item of a key («- name:», «- id:», «- if:», …).
+# dest_verdicts DIR: one line per call in DIR/*.yml, «OK <what>» or «BAD <what>».
+dest_verdicts() {
+	local wf_file wf_line step_line wf_text where dest_var
+	while IFS=$'\t' read -r wf_file wf_line step_line wf_text; do
+		where="${wf_file##*/}:$wf_line"
+		if ((step_line == 0)); then
+			printf 'BAD %s is not inside a step (no «- <key>:» before it)\n' "$where"
+		elif [[ "$wf_text" =~ --dest[[:space:]]+\"\$([A-Za-z_][A-Za-z0-9_]*)\" ]]; then
+			dest_var=${BASH_REMATCH[1]}
+			if sed -n "${step_line},$((wf_line - 1))p" -- "$wf_file" | grep -qE "^[[:space:]]*${dest_var}=\"\\\$\(mktemp -d "; then
+				printf 'OK %s passes --dest "$%s" made by mktemp -d in its step\n' "$where" "$dest_var"
+			else
+				printf 'BAD %s passes --dest "$%s" with no %s="$(mktemp -d ...)" between its step'"'"'s start (line %s) and the call\n' \
+					"$where" "$dest_var" "$dest_var" "$step_line"
+			fi
+		else
+			printf 'BAD %s names no --dest made in its step: %s\n' "$where" "${wf_text#"${wf_text%%[![:space:]]*}"}"
+		fi
+	done < <(awk -v OFS='\t' '
+		FNR == 1 { step = 0; buf = "" }
+		buf == "" && /^[[:space:]]*-[[:space:]]+[A-Za-z_][A-Za-z0-9_-]*:/ { step = FNR }
+		{
+			line = $0
+			if (buf == "") start = FNR
+			if (line ~ /\\[[:space:]]*$/) { sub(/\\[[:space:]]*$/, "", line); buf = buf line " "; next }
+			full = buf line; buf = ""
+			if (full !~ /^[[:space:]]*#/ && full ~ /scripts\/ensure-(bsdtar|pitr-pg-binaries)\.sh/) print FILENAME, start, step, full
+		}' "$1"/*.yml)
+}
+
+# The guard itself, on six workflows made for it: a fixed --dest on a continuation line, an assignment in the step
+# before, a well-made call split over lines, an assignment after the call, and steps that start with «- id:» or «- if:».
+# mktemp-keep: dest YAML fixture string inside heredoc, never executed by this script
+gfix="$scratch/fixed-dest-fixtures"
+mkdir -p "$gfix"
+cat >"$gfix/split-fixed.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: split call with a fixed destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-bsdtar.sh \
+            --dest "$RUNNER_TEMP/bsdtar-fixed"
+YML
+cat >"$gfix/other-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: makes the destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+      - name: uses it in another step
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+cat >"$gfix/split-good.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: split call with its own destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-pitr-pg-binaries.sh \
+            --dest "$dest" >> "$GITHUB_ENV"
+YML
+cat >"$gfix/after-call.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: assigns after the call
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+YML
+cat >"$gfix/if-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: makes the destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+      - if: always()
+        name: uses it in a step that starts with its condition
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+cat >"$gfix/id-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - id: own
+        name: its own destination, in a step that starts with its id
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+gv="$(dest_verdicts "$gfix")"
+for want in 'BAD split-fixed.yml:7 names no --dest' 'BAD other-step.yml:9 passes --dest "$dest" with no' \
+	'OK split-good.yml:7 passes --dest "$dest"' 'BAD after-call.yml:6 passes --dest "$dest" with no' \
+	'BAD if-step.yml:10 passes --dest "$dest" with no' 'OK id-step.yml:8 passes --dest "$dest"'; do
+	if grep -qF -- "$want" <<<"$gv"; then ok "fixed-dest guard: $want"; else bad "fixed-dest guard: $want (got: ${gv//$'\n'/ | })"; fi
+done
+[[ "$(grep -c . <<<"$gv")" == 6 ]] && ok 'fixed-dest guard: one verdict per call' || bad "fixed-dest guard: one verdict per call (got: ${gv//$'\n'/ | })"
+
+dest_calls=0
+while IFS= read -r v; do
+	[[ -n "$v" ]] || continue
+	dest_calls=$((dest_calls + 1))
+	case "$v" in OK\ *) ok "fixed-dest: ${v#OK }" ;; *) bad "fixed-dest: ${v#BAD }" ;; esac
+done <<<"$(dest_verdicts "$root_dir/.github/workflows")"
+((dest_calls > 0)) || bad 'fixed-dest: found no workflow call of ensure-bsdtar.sh or ensure-pitr-pg-binaries.sh to check'
+
 printf '\n%s: %d ok, %d not ok\n' "$me" "$pass" "$fail"
 [[ "$fail" == 0 ]] || exit 1

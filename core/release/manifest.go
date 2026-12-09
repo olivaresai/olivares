@@ -38,16 +38,19 @@ import (
 // (newer? min-version reachable? in the rollout cohort? a security release?), and
 // the artifact bytes are still bound to a signed SHA-256 before execution.
 
-// Channel names. These are the three semantic channels (design): the default
-// GA line, the out-of-band security line, and the backport-only long-term line.
+// Channel names. These are the four recognized channels in escalating-stability
+// order: opt-in nightly prereleases, the default GA line, the out-of-band security
+// line, and the backport-only long-term line. Stable installs never follow nightly
+// unless explicitly configured to ChannelNightly.
 const (
+	ChannelNightly  = "nightly"
 	ChannelStable   = "stable"
 	ChannelSecurity = "security"
 	ChannelLTS      = "lts"
 )
 
 // Channels lists the recognized channels in escalating-stability order.
-var Channels = []string{ChannelStable, ChannelSecurity, ChannelLTS}
+var Channels = []string{ChannelNightly, ChannelStable, ChannelSecurity, ChannelLTS}
 
 // ValidChannel reports whether name is a recognized channel.
 func ValidChannel(name string) bool {
@@ -210,14 +213,14 @@ func ParseManifest(b []byte) (Manifest, error) {
 	if !ValidChannel(m.Channel) {
 		return Manifest{}, manifestErr("release: manifest channel %q is not one of %s", m.Channel, strings.Join(Channels, "|"))
 	}
-	if _, err := ParseVersion(m.Version); err != nil || IsUnstamped(m.Version) {
+	if _, err := ParseChannelVersion(m.Channel, m.Version); err != nil {
 		return Manifest{}, manifestErr("release: manifest version %q is not a valid semver", m.Version)
 	}
 	if m.Edition != "" && !validEdition(m.Edition) {
 		return Manifest{}, manifestErr("release: manifest edition %q is not a lowercase slug of at most 32 characters", m.Edition)
 	}
 	if m.MinVersion != "" {
-		if _, err := ParseVersion(m.MinVersion); err != nil || IsUnstamped(m.MinVersion) {
+		if _, err := ParseChannelVersion(m.Channel, m.MinVersion); err != nil {
 			return Manifest{}, manifestErr("release: manifest min_version %q is not a valid semver", m.MinVersion)
 		}
 	}
@@ -622,10 +625,10 @@ func (m Manifest) CheckPolicy(now time.Time, b PolicyBounds) (warnings []string,
 
 	// --- min_version: the fleet-wide "nobody may upgrade" lever. ----------------
 	if mv := strings.TrimSpace(m.MinVersion); mv != "" {
-		minV, perr := ParseVersion(mv)
+		minV, perr := ParseChannelVersion(m.Channel, mv)
 		if perr != nil {
 			refuse("min_version %q is not a valid semver", mv)
-		} else if tgt, terr := ParseVersion(m.Version); terr == nil && Compare(minV, tgt) >= 0 {
+		} else if tgt, terr := ParseChannelVersion(m.Channel, m.Version); terr == nil && Compare(minV, tgt) >= 0 {
 			// EQUAL is a kill switch too, not just GREATER: MinTooOld is
 			// Compare(current, min) < 0, so min_version == version fails every node
 			// that is not already on the release — and one that IS already on it
@@ -967,7 +970,7 @@ func (m Manifest) PlanUpgrade(currentVersionStr, goos, goarch, installID string,
 	if err != nil {
 		return UpgradePlan{}, err
 	}
-	tgt, err := ParseVersion(m.Version)
+	tgt, err := ParseChannelVersion(m.Channel, m.Version)
 	if err != nil {
 		return UpgradePlan{}, err
 	}
@@ -993,7 +996,7 @@ func (m Manifest) PlanUpgrade(currentVersionStr, goos, goarch, installID string,
 	// minimum. When the current version is unknown the caller must refuse on
 	// CurrentKnown, not read a comparison that was never meaningful.
 	if mv := strings.TrimSpace(m.MinVersion); mv != "" {
-		plan.MinVersion, _ = ParseVersion(mv)
+		plan.MinVersion, _ = ParseChannelVersion(m.Channel, mv)
 		plan.MinTooOld = plan.CurrentKnown && Compare(cur, plan.MinVersion) < 0
 	}
 	plan.Artifact, plan.HasArtifact = m.ArtifactFor(goos, goarch)

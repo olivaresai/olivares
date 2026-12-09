@@ -305,8 +305,9 @@ func (m *Module) settleRunTurns(ctx context.Context, lr *liveRun, state string, 
 	return err
 }
 
-// Keep interrupted rows until their result arrives. A late result must consume
-// that turn, rather than close a queued successor.
+// A driver keeps an interrupted row until its result arrives. A late result must
+// consume that turn, rather than close a queued successor. (Claude Code's rows settle at
+// the interrupt's confirmation instead: interruptClaudeTurns.)
 func (lr *liveRun) durableTurn(pop bool) model.ID {
 	lr.mu.Lock()
 	defer lr.mu.Unlock()

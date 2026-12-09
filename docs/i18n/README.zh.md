@@ -1,5 +1,4 @@
 <div align="center">
-
 <a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
 # Olivares AI
@@ -36,7 +35,9 @@ Olivares AI 在你自己的 Linux 服务器上运行官方 AI 编程智能体和
 
 Olivares AI 运行在 Linux 服务器上，人们在任何系统的浏览器中使用它。每个版本都使用 Sigstore 签名。
 
-**AlmaLinux 10。** `.rpm` 包会添加一个带 SELinux 策略的加固 `olivares` 服务，并带上 `git`；在运行中的 systemd 主机上会自行启动该服务。
+**AlmaLinux 10、Rocky Linux 10、RHEL 10 (UBI)、Fedora 44和Fedora 45。** `.rpm` 包会添加一个带 SELinux 策略的加固 `olivares` 服务，并带上 `git`；在运行中的 systemd 主机上会自行启动该服务。
+
+**openSUSE Leap 16.0。** 用 `zypper` 将同一个 `.rpm` 与其 SELinux 策略一起安装，会添加同样加固的 `olivares` 服务，并在运行中的 systemd 主机上自行启动它。
 
 **Debian 12、Debian 13、Ubuntu 24.04 LTS和Ubuntu 26.04 LTS。** `.deb` 包会添加一个加固的 `olivares` 服务，并且在运行中的 systemd 主机上会自行启动它。在 Ubuntu 24.04 及更高版本上，它还会加载会话所需的 AppArmor 配置文件。
 
@@ -54,7 +55,7 @@ Olivares AI 运行在 Linux 服务器上，人们在任何系统的浏览器中�
 
 ## 安全
 
-发现漏洞？请通过 [`SECURITY.md`](../../SECURITY.md) 私下报告。Olivares AI 没有强制遥测。Olivares AI Community 从不联系 Olivares AI。在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证需通过许可证服务在线激活，并每 12 小时续订一次 72 小时租约；使用离线合同文件授权的 Olivares AI Enterprise 服务器不会发起任何调用。当四个 deny-closed 执行点之一的检查无法做出判断时，该动作不会执行。[安全模型](https://docs.olivares.ai/zh/explanation/security/security-model/) · [加固安装](https://docs.olivares.ai/zh/how-to/security-hardening/)。
+发现漏洞？请通过 [`SECURITY.md`](../../SECURITY.md) 私下报告。Olivares AI 没有强制遥测。Olivares AI Community 从不联系 Olivares AI。自助购买的 Olivares AI Engineer 或 Olivares AI Business 许可证需要向许可服务（`licenses.olivares.ai`）完成一次在线激活，并在可连通时每 12 小时续订一次 72 小时租约；运行更新和软件包渠道命令时也会联系该服务。如需在不向 Olivares AI 发起任何出站请求的情况下运行，请使用 Olivares AI Community 或离线 Olivares AI Enterprise 合同许可证。当四个 deny-closed 执行点之一的检查无法做出判断时，该动作不会执行。[安全模型](https://docs.olivares.ai/zh/explanation/security/security-model/) · [加固安装](https://docs.olivares.ai/zh/how-to/security-hardening/)。
 
 ## 参与贡献
 

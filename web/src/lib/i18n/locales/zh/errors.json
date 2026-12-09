@@ -27,6 +27,13 @@
     "grantedByOwner": "此组织的所有者可以授予权限。",
     "grantedByAnotherOwner": "此组织的其他所有者可以检查你的访问权限。"
   },
+  "selinuxFolder": {
+    "title": "SELinux 阻止访问此文件夹",
+    "descriptionAdd": "此服务器上的 SELinux 阻止 Olivares 访问 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
+    "descriptionOpen": "此服务器上的 SELinux 阻止 Olivares 打开 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
+    "descriptionGeneric": "此服务器上的 SELinux 阻止 Olivares 访问此文件夹。请在服务器上为其设置标签后重试。",
+    "commandLabel": "在服务器上运行"
+  },
   "systemAdminOnly": "这是整个安装的设置。请联系系统管理员查看或更改。",
   "serverError": {
     "title": "出现问题",

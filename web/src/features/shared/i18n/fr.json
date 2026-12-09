@@ -68,5 +68,31 @@
   },
   "folders": {
     "distinct": "{{folder}} · {{detail}}"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "Personne",
+      "department": "Département",
+      "group": "Groupe d'annuaire",
+      "role": "Rôle"
+    },
+    "sections": {
+      "user": "Personnes",
+      "department": "Départements",
+      "group": "Groupes d'annuaire"
+    },
+    "placeholder": "Choisir une personne, un département ou un groupe d'annuaire",
+    "placeholderUser": "Choisir une personne",
+    "search": "Rechercher par nom, adresse e-mail ou département",
+    "searchUser": "Rechercher par nom ou adresse e-mail",
+    "empty": "Aucune personne, aucun département ni aucun groupe d'annuaire disponible.",
+    "emptyUser": "Aucune personne disponible.",
+    "noMatch": "Aucune personne, aucun département ni aucun groupe d'annuaire ne correspond.",
+    "noMatchUser": "Aucune personne ne correspond.",
+    "load": {
+      "user": "les personnes",
+      "department": "les départements",
+      "group": "les groupes d'annuaire"
+    }
   }
 }

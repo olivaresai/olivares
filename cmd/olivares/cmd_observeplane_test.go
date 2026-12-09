@@ -765,6 +765,8 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 		{"olivares governance rbac permission-groups get", false, false},
 		{"olivares governance rbac grants ls", false, false},
 		{"olivares governance rbac grants get", false, false},
+		{"olivares governance rbac grants add", false, false},
+		{"olivares governance rbac grants rm", false, false},
 		{"olivares governance rbac filters ls", false, false},
 		{"olivares governance rbac filters get", false, false},
 		{"olivares governance rbac filters set", false, false},
@@ -793,6 +795,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 	// reads neither a cursor nor a limit, and the four `governance rbac filters`
 	// 109 since `governance approvals approve`/`reject` and `reporting signing
 	// status`/`enable`/`disable`; none of the five reads a cursor or a limit.
+	// Two more since `governance rbac grants add`/`rm`, which read neither.
 	if thisEdition.name != "enterprise" {
 		cases = slices.DeleteFunc(cases, func(c PagingFlagsExistOnlyWhereTheEngineReadsThemCase) bool {
 			return operationsExportCLIArgs(strings.Fields(c.path)[1:])

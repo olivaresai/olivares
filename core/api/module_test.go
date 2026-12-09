@@ -8,8 +8,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -420,6 +422,107 @@ func TestDisabledPlacedModuleAnswersEditionRequiredBeforeModuleNotEnabled(t *tes
 		}
 		if r := h.do("POST", "/v1/m/knowledge/kbs", admin, nil, tenantHdr(tenant)); r.code != http.StatusForbidden {
 			t.Errorf("POST /v1/m/knowledge/kbs (enabled) = %d %s, want 403 edition_required", r.code, r.raw)
+		}
+	})
+
+	t.Run("disabled business modules without placedModules title answer 403 edition_required on community and engineer, 404 on business", func(t *testing.T) {
+		bizMods := []api.Module{
+			routedPlacedModule{ns: "reporting", routes: [][2]string{{"GET", "/reports"}}},
+			routedPlacedModule{ns: "compliance", routes: [][2]string{{"GET", "/holds"}}},
+			routedPlacedModule{ns: "orchestration", routes: [][2]string{{"GET", "/workflows"}}},
+			routedPlacedModule{ns: "redteam", routes: [][2]string{{"GET", "/campaigns"}}},
+			routedPlacedModule{ns: "recording", routes: [][2]string{{"GET", "/sessions"}}},
+		}
+		for _, ed := range []string{license.EditionCommunity, license.EditionEngineer} {
+			h := newHarnessOpts(t, func(o *api.Options) {
+				o.Edition = ed
+				o.ModuleEnabled = func(string) bool { return false }
+				o.EditionRouteGate = func(method, pattern string) error {
+					return api.EditionRouteRefusal(ed, method, pattern)
+				}
+			}, bizMods...)
+			admin := h.adminLogin()
+			tenant := h.createOrg(admin, "disabled-biz-"+ed)
+			for _, tc := range []struct {
+				path, capability, title string
+			}{
+				{"/v1/m/reporting/reports", "reporting", "Reporting"},
+				{"/v1/m/compliance/holds", "compliance", "Compliance evidence"},
+				{"/v1/m/orchestration/workflows", "orchestration", "Orchestration"},
+				{"/v1/m/redteam/campaigns", "redteam", "Red team"},
+				{"/v1/m/recording/sessions", "recording", "Session recording"},
+			} {
+				r := h.do("GET", tc.path, admin, nil, tenantHdr(tenant))
+				e, _ := r.body["error"].(map[string]any)
+				wantMsg := tc.title + " is part of Olivares AI Business."
+				if r.code != http.StatusForbidden || e["code"] != "edition_required" || e["edition"] != license.EditionBusiness ||
+					e["capability"] != tc.capability || e["message"] != wantMsg {
+					t.Errorf("%s GET %s = %d %s, want 403 edition_required (business, %s, %q)", ed, tc.path, r.code, r.raw, tc.capability, wantMsg)
+				}
+			}
+		}
+
+		// On Business, a disabled Business module still answers 404 module_not_enabled so the admin can enable it.
+		hBiz := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionBusiness
+			o.ModuleEnabled = func(string) bool { return false }
+			o.EditionRouteGate = func(method, pattern string) error {
+				return api.EditionRouteRefusal(license.EditionBusiness, method, pattern)
+			}
+		}, bizMods...)
+		adminBiz := hBiz.adminLogin()
+		tenantBiz := hBiz.createOrg(adminBiz, "disabled-biz-business")
+		if r := hBiz.do("GET", "/v1/m/reporting/reports", adminBiz, nil, tenantHdr(tenantBiz)); r.code != http.StatusNotFound || r.body["error"].(map[string]any)["code"] != "module_not_enabled" {
+			t.Errorf("business disabled reporting = %d %s, want 404 module_not_enabled", r.code, r.raw)
+		}
+
+		// When a licensed build holds an unactivated Business license, EditionRouteGate answers 403 license_not_activated.
+		hUnact := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionCommunity
+			o.ModuleEnabled = func(string) bool { return false }
+			o.EditionRouteGate = func(method, pattern string) error {
+				if err := api.EditionRouteRefusal(license.EditionCommunity, method, pattern); err != nil {
+					return err
+				}
+				if ns, ok := strings.CutPrefix(pattern, "/v1/m/"); ok && !strings.Contains(ns, "/") {
+					if err := api.DisabledModuleEditionRefusal(license.EditionCommunity, ns); err != nil {
+						return fmt.Errorf("%w: %w", license.ErrNotActivated, err)
+					}
+				}
+				return nil
+			}
+		}, bizMods...)
+		adminUnact := hUnact.adminLogin()
+		tenantUnact := hUnact.createOrg(adminUnact, "disabled-biz-unactivated")
+		rUnact := hUnact.do("GET", "/v1/m/reporting/reports", adminUnact, nil, tenantHdr(tenantUnact))
+		eUnact, _ := rUnact.body["error"].(map[string]any)
+		if rUnact.code != http.StatusForbidden || eUnact["code"] != "license_not_activated" || eUnact["edition"] != license.EditionBusiness {
+			t.Errorf("unactivated business disabled reporting = %d %s, want 403 license_not_activated (business)", rUnact.code, rUnact.raw)
+		}
+	})
+
+	t.Run("unmounted method on subrouter mount point does not answer 403 unclassified_route", func(t *testing.T) {
+		h := newHarnessOpts(t, func(o *api.Options) {
+			o.Edition = license.EditionCommunity
+			o.RegisteredRouteGate = func(method, pattern string) error {
+				if strings.HasPrefix(pattern, "/v1/console/mcp-gateway") && method != http.MethodGet {
+					return api.ErrUnclassifiedRoute
+				}
+				return nil
+			}
+			o.EditionRouteGate = func(method, pattern string) error {
+				if err := api.EditionRouteRefusal(license.EditionCommunity, method, pattern); err != nil {
+					return fmt.Errorf("%w: %w", license.ErrNotActivated, err)
+				}
+				return nil
+			}
+		})
+		admin := h.adminLogin()
+		tenant := h.createOrg(admin, "mcp-gateway-stub")
+		r := h.do(http.MethodPut, "/v1/console/mcp-gateway", admin, nil, tenantHdr(tenant))
+		e, _ := r.body["error"].(map[string]any)
+		if r.code != http.StatusForbidden || e["code"] != "license_not_activated" || e["edition"] != license.EditionEngineer {
+			t.Fatalf("PUT /v1/console/mcp-gateway = %d %s, want 403 license_not_activated (engineer)", r.code, r.raw)
 		}
 	})
 }

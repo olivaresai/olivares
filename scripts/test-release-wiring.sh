@@ -77,16 +77,17 @@ check "PUBLISH_LATEST governs promote-latest" "load-bearing switch" $?
 job provenance-binaries "$R" | grep "run_slsa == 'true'" >/dev/null &&
 	job provenance-image "$R" | grep "run_slsa == 'true'" >/dev/null
 check "RUN_SLSA governs both provenance jobs" "load-bearing switch" $?
-# The «latest» surfaces move in phase 2, after the publication. promote-latest and publish-homebrew
-# need publish-ota-manifest, run only on the phase-2 dispatch and read every need through GitHub's implicit
-# success(). The mirrors run once the release is published (the versioned tag is a documented pull coordinate),
-# and mirror latest only when promote-latest moved it. Each job checks, by itself, that the release is the latest
-# published one and that the train qualified its draft before it moves a «latest» surface (structure in
-# scripts/test-release-train-off.py; here, the wiring).
-job promote-latest "$R" | grep -Fx '    needs: [preflight, publish-ota-manifest]' >/dev/null
-check "release.yml job 'promote-latest' waits for the publication" "publication before alias" $?
-job publish-homebrew "$R" | grep -Fx '    needs: [preflight, publish-ota-manifest]' >/dev/null
-check "release.yml job 'publish-homebrew' waits for the publication" "publication before the tap" $?
+# The «latest» surfaces move in phase 2, after the publication and the published-bytes installer proof.
+# promote-latest and publish-homebrew need publish-ota-manifest and qualify-published-installer, run only on the
+# phase-2 dispatch and read every need through GitHub's implicit success(). The mirrors run once the release is
+# published (the versioned tag is a documented pull coordinate), and mirror latest only when promote-latest moved it.
+# Each job checks, by itself, that the release is the latest published one and was proven on every supported system
+# for this exact commit before it moves a «latest» surface (structure in scripts/test-release-train-off.py; here, the
+# wiring).
+job promote-latest "$R" | grep -Fx '    needs: [preflight, publish-ota-manifest, qualify-published-installer]' >/dev/null
+check "release.yml job 'promote-latest' waits for publication and installer proof" "publication and proof before alias" $?
+job publish-homebrew "$R" | grep -Fx '    needs: [preflight, publish-ota-manifest, qualify-published-installer]' >/dev/null
+check "release.yml job 'publish-homebrew' waits for publication and installer proof" "publication and proof before the tap" $?
 for j in promote-latest publish-homebrew; do
 	job "$j" "$R" | grep -E '^    if: ' | grep -F "github.event_name == 'workflow_dispatch'" | grep -vE 'failure\(\)|always\(\)|cancelled\(\)' >/dev/null
 	check "release.yml job '$j' runs only in phase 2, and only when every need succeeded" "phase 2, implicit success()" $?
@@ -100,8 +101,8 @@ done
 # shellcheck disable=SC2016 # the workflow's own text, its variables unexpanded, is what each job must carry
 for j in promote-latest mirror-dockerhub mirror-preprod publish-homebrew; do
 	job "$j" "$R" | grep -F 'python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"' >/dev/null &&
-		job "$j" "$R" | grep -F 'python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"' >/dev/null
-	check "release.yml job '$j' checks the latest published release and the train's qualification itself" "never down, never before the matrix" $?
+		job "$j" "$R" | grep -F 'python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT"' >/dev/null
+	check "release.yml job '$j' checks the latest published release and installer proof on this commit" "never down, never before the matrix" $?
 done
 for f in "$R"; do
 	[ -f "$f" ] || continue

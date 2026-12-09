@@ -521,6 +521,9 @@ type liveRun struct {
 	claudeTurnDone     chan struct{}
 	turnSettledCh      chan struct{}
 	claudePendingTurns int
+	claudeTurnReplays  int  // inputs Claude replayed since its last result: one result can end several (a steer joins the running turn)
+	claudeResultOwed   bool // a confirmed interrupt ended the running turn; the tool's own result for it ends nothing more (endClaudeTurns)
+	claudeOwedTurnKey  string
 	driverInputStarted bool // this process generation attempted input; handshake/replay output is not input
 	driverTurnEnded    bool // a driver's last turn ended and no input has started the next (waitingForInput)
 	claudeOutputOpen   bool // Claude produced turn output since its last result (waitingForInput)

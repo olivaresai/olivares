@@ -181,7 +181,7 @@ jobs:
       - name: install go-task (pinned)
         uses: ./.github/actions/olivares-tool-cache
       # Development runners rebuild from the pinned head instead of transferring artifacts.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
@@ -630,7 +630,7 @@ jobs:
       - name: install go-task (pinned)
         uses: ./.github/actions/olivares-tool-cache
       # Development runners rebuild from the pinned head instead of transferring artifacts.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
@@ -827,7 +827,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
@@ -885,16 +885,17 @@ jobs:
         # The journey starts a bound session, which fails closed (502) where the host refuses
         # the boundary: a hosted runner does, until this clears its AppArmor switch.
         run: bash scripts/ci-session-boundary.sh
-      # The reload budget needs a seeded estate to sign in to, so it runs against the demo engine
-      # built above (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs
-      # proves nothing). Best of three reloads to a composer that takes typing; then every route the
-      # shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the fold
-      # and panel keys across a reload. ONE list: two proofs never replace each other.
-      - name: console proofs on the seeded demo engine (reload to a usable composer, every route at 390 px)
+      # These proofs need a seeded estate to sign in to, so they run against the demo engine built above
+      # (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs proves nothing): every
+      # route the shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the
+      # fold and panel keys across a reload. ONE list: two proofs never replace each other. The timed proofs (reload
+      # to a usable composer, first paint) are not here: they judge raw time on CPUs nothing else uses, which a
+      # hosted or shared runner does not give, so they run in console-first-use's console-proofs on the speed runner.
+      - name: console proofs on the seeded demo engine (every route at 390 px, shell header)
         timeout-minutes: 30
         env:
           OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
-          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
+          E2E_DEMO_SPECS: e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
         run: bash scripts/web-e2e-demo.sh
       - name: first-use console journey (fresh setup, model, folder, panes, stop)
         id: journey
@@ -1025,7 +1026,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1249,7 +1250,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1279,7 +1280,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1323,7 +1324,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version

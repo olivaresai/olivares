@@ -482,8 +482,15 @@ func (s *Server) editionRoutes(next http.Handler) http.Handler {
 		}
 		if gate != nil && s.mux != nil {
 			rctx := chi.NewRouteContext()
-			if s.mux.Match(rctx, method, routePath) {
-				pattern := canonicalRoutePattern(rctx.RoutePattern())
+			matched := s.mux.Match(rctx, method, routePath)
+			pattern := ""
+			if matched {
+				pattern = canonicalRoutePattern(rctx.RoutePattern())
+				if !s.isLeafRoute(method, pattern) && s.isSubrouterMountStub(pattern) {
+					matched = false
+				}
+			}
+			if matched {
 				if err := gate(method, pattern); err != nil {
 					if !authenticated {
 						next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), pendingRouteRefusal{}, err)))
@@ -549,6 +556,34 @@ func (s *Server) editionNamespace(ns string, next http.Handler) http.Handler {
 	})
 }
 
+func collectLeafRoutes(r chi.Routes) (map[string]bool, map[string]bool) {
+	routes := map[string]bool{}
+	prefixes := map[string]bool{}
+	_ = chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		route = canonicalRoutePattern(strings.ReplaceAll(route, "/*/", "/"))
+		routes[method+" "+route] = true
+		for p := path.Dir(route); p != "/" && p != "." && p != ""; p = path.Dir(p) {
+			prefixes[p] = true
+		}
+		return nil
+	})
+	return routes, prefixes
+}
+
+func (s *Server) isLeafRoute(method, pattern string) bool {
+	if len(s.leafRoutes) == 0 {
+		return true
+	}
+	return s.leafRoutes[method+" "+pattern]
+}
+
+// isSubrouterMountStub reports whether pattern is a strict parent prefix of at least one
+// walked chi leaf route (a v1.Route("/prefix", sub) mount stub). Non-leaf matches outside
+// mountPrefixes stay matched so a plain http.Handler mounted via r.Mount cannot fail open.
+func (s *Server) isSubrouterMountStub(pattern string) bool {
+	return s.mountPrefixes[pattern]
+}
+
 func (s *Server) requestMatchesOpenRoute(method, routePath string) bool {
 	if s.mux != nil {
 		rctx := chi.NewRouteContext()
@@ -589,6 +624,14 @@ func (s *Server) refuseDisabledPlacedModule(ns string, w http.ResponseWriter, r 
 		writeEditionRouteRefusal(w, err)
 		return true
 	}
+	running := s.edition
+	if running == "" {
+		running = license.EditionCommunity
+	}
+	if err := DisabledModuleEditionRefusal(running, ns); err != nil {
+		writeEditionRouteRefusal(w, err)
+		return true
+	}
 	return false
 }
 
@@ -623,6 +666,25 @@ func (s *Server) namespaceRefusal(m NamespaceRefuser) http.Handler {
 		}
 		WriteJSON(w, status, ErrorBody(code, message))
 	})
+}
+
+// WriteEditionRefusal writes an edition or license-state refusal (403 edition_required,
+// license_not_activated, license_not_renewed or license_renewal_refused) and reports
+// whether err carried one. Handlers outside the router middleware use it so a wrapped
+// license activation refusal is never flattened into edition_required.
+func WriteEditionRefusal(w http.ResponseWriter, err error) bool {
+	if err == nil {
+		return false
+	}
+	var placed *EditionRequiredError
+	if errors.Is(err, license.ErrNotActivated) ||
+		errors.Is(err, license.ErrNotRenewed) ||
+		errors.Is(err, license.ErrRenewalRefused) ||
+		errors.As(err, &placed) {
+		writeEditionRouteRefusal(w, err)
+		return true
+	}
+	return false
 }
 
 // writeEditionRouteRefusal is the answer of the edition route gate: 403 edition_required naming

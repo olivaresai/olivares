@@ -49,7 +49,7 @@ type Mounts struct {
 	// the files named, written by the child, so they belong to its user. A program that trusts
 	// a file only when root or its own user owns it (OpenSSH's Include) refuses root's files
 	// in the child's user namespace, where root has no mapping; the copies keep their text.
-	// The caller vets what is copied (SSHClientConfigCopy): nothing the child could not read.
+	// The caller vets what is copied (SSHClientConfigCopies): nothing the child could not read.
 	Copies []DirCopy `json:",omitempty"`
 }
 
@@ -95,7 +95,8 @@ var ErrNodeDirectoryChanged = errors.New("confine: the directory of a node to ma
 var ErrMountsUnavailable = errors.New("confine: this host does not allow unprivileged user and mount namespaces")
 
 const (
-	mountsArg      = "--mounts-v1"
+	// mountsArg is followed by the number of the descriptor that holds the layer (putMountsLayer).
+	mountsArg      = "--mounts-fd-v1"
 	mountsProbeArg = "--mounts-probe-v1"
 
 	// mountsHideProbeArg also covers the probe's directory, as a run covers a user

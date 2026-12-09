@@ -32,20 +32,22 @@ if [[ -n "$tags_on_head" || "${GITHUB_REF:-}" == "refs/tags/$version" ]]; then
 	baseline_args+=(--release-cut)
 fi
 ensure_pg_client() {
-	# The PostgreSQL leg backs the estate up and restores it on a clean PostgreSQL 16 server: pg_dump and
-	# pg_restore must be major 16. An older client refuses the server, and a newer one writes settings 16
-	# rejects (pg_dump 17 emits SET transaction_timeout = 0, as on GitHub-hosted Ubuntu runners). The
-	# runner's own client when it is major 16, else the SHA-256-pinned PGDG 16 client; a runner without
-	# pg_dump takes the pinned one too.
-	local pg_major pg_lines
-	pg_major="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p' || true)"
-	if [[ "$pg_major" != 16 ]]; then
-		pg_lines="$(bash scripts/ensure-pitr-pg-binaries.sh --dest "$USERSPACE_OUT/pg-client")"
-		USERSPACE_PG_BINDIR="$(sed -n 's/^OLIVARES_TEST_PITR_BINDIRS=.*16=\([^,]*\).*/\1/p' <<<"$pg_lines")"
-		[[ -x "$USERSPACE_PG_BINDIR/pg_dump" ]] || { echo "compat.sh: no PostgreSQL 16 client for the restore leg" >&2; exit 1; }
+	# The PostgreSQL leg backs the estate up and restores it on a clean PostgreSQL 16 server: pg_dump,
+	# pg_restore and psql must be major 16. An older client refuses the server, and a newer one writes
+	# settings 16 rejects (pg_dump 17+ emits SET transaction_timeout = 0, as on GitHub-hosted Ubuntu
+	# runners). Reuse the runner's own client only when all three tools are major 16; otherwise stage
+	# the SHA-256-pinned PostgreSQL 16 client (no server binaries, no libxml2/libicu74 dependency, no
+	# sudo, and LD_LIBRARY_PATH scoped strictly inside the client wrappers).
+	local pg_dump_major pg_restore_major psql_major tool
+	pg_dump_major="$(pg_dump --version 2>/dev/null | sed -n 's/^pg_dump (PostgreSQL) \([0-9]*\).*/\1/p' || true)"
+	pg_restore_major="$(pg_restore --version 2>/dev/null | sed -n 's/^pg_restore (PostgreSQL) \([0-9]*\).*/\1/p' || true)"
+	psql_major="$(psql --version 2>/dev/null | sed -n 's/^psql (PostgreSQL) \([0-9]*\).*/\1/p' || true)"
+	if [[ "$pg_dump_major" != 16 || "$pg_restore_major" != 16 || "$psql_major" != 16 ]]; then
+		USERSPACE_PG_BINDIR="$(bash scripts/userspace/ensure-pg16-client.sh --dest "$USERSPACE_OUT/pg-client")"
+		for tool in pg_dump pg_restore psql; do
+			[[ -x "$USERSPACE_PG_BINDIR/$tool" ]] || { echo "compat.sh: no PostgreSQL 16 $tool for the restore leg" >&2; exit 1; }
+		done
 		export USERSPACE_PG_BINDIR
-		LD_LIBRARY_PATH="$(sed -n 's/^LD_LIBRARY_PATH=//p' <<<"$pg_lines")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-		export LD_LIBRARY_PATH
 	fi
 }
 

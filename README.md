@@ -1,5 +1,4 @@
 <div align="center">
-
 <a href="https://olivares.ai"><picture>
   <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme-hero-dark.webp">
   <img src=".github/assets/readme-hero-light.webp" width="840" alt="Olivares AI. Every AI tool. One server. Any browser. Where your AI comes together. The Olivares AI console Overview at example.olivares.ai showing inline approval, six concurrent sessions across workspaces, ready tools and a verified signed record, with Claude Code, Antigravity, OpenCode, Kimi Code, Codex, Grok Build, Qwen Code, Mistral Vibe and Ollama">
@@ -79,26 +78,18 @@ Olivares AI runs on Linux, macOS, Windows and Docker, and as its own Server imag
 <picture><source media="(prefers-color-scheme: dark)" srcset=".github/assets/systems/server-dark.png"><img src=".github/assets/systems/server-light.png" height="34" alt="Olivares AI Server"></picture>
 </p>
 
-<img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> **AlmaLinux 10**, from the signed package repository:
+<img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> **AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45**, from the signed package repository:
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
-The `.rpm` package adds a hardened `olivares` service with its SELinux policy, brings `git`, and on a running systemd host it starts the service. Its SELinux policy needs the policy of version 10, so version 9 cannot install it.
+The `.rpm` package adds a hardened `olivares` service with its SELinux policy, brings `git`, and on a running systemd host it starts the service. On Enterprise Linux, its SELinux policy needs version 10, so version 9 cannot install it.
 
 <img src=".github/assets/marks/debian.svg" width="20" height="20" align="absmiddle" alt=""> <img src=".github/assets/marks/ubuntu.svg" width="20" height="20" align="absmiddle" alt=""> **Debian 12 and 13, Ubuntu 24.04 and 26.04**, from the signed package repository:
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install -y olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
 
 The `.deb` package adds a hardened `olivares` service, and on a running systemd host it starts it. On Ubuntu 24.04 and later it also loads the AppArmor profile that sessions need.
@@ -106,13 +97,10 @@ The `.deb` package adds a hardened `olivares` service, and on a running systemd 
 <img src=".github/assets/marks/alpine.svg" width="20" height="20" align="absmiddle" alt=""> **Alpine Linux** (published release package outside the qualified host list in `packaging/supported-systems.json`), from the signed package repository, as root (a new Alpine has no `sudo`):
 
 ```sh
-apk add --no-cache ca-certificates curl
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
-  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
-apk update && apk add olivares
-rc-update add olivares default && rc-service olivares start
+apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`).
 
 The OpenPGP repository key's fingerprint is `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`, and the APK public key `olivares-packages-apk.rsa.pub` has SHA-256 `467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0`. Each release then arrives with the system's own updates.
 
@@ -120,20 +108,21 @@ The OpenPGP repository key's fingerprint is `AE27B5B818C9BCFE485B4D8B155E5EC6550
 
 <!-- release -->
 ```sh
-docker pull docker.io/olivaresai/olivares:1.0.1
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1)
+docker pull docker.io/olivaresai/olivares:1.0.1 &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
 cosign verify "$img" \
   --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
-docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json > olivares-sessions.json
-apparmor=
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
+docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json > olivares-sessions.json &&
+apparmor= &&
 if [ -r /sys/kernel/security/apparmor/features/namespaces/mask ] &&
    grep -qw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
+fi &&
 docker run -d --name olivares --hostname olivares --restart unless-stopped -p 8443:8443 -p 8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
   --security-opt systempaths=unconfined --device /dev/net/tun \
@@ -165,7 +154,7 @@ irm https://olivares.ai/olivares/install.ps1 | iex
 Every other route:
 
 <details>
-<summary><img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> <b>The <code>.rpm</code> file</b> · AlmaLinux 10, with its SELinux policy</summary>
+<summary><img src=".github/assets/marks/almalinux.svg" width="20" height="20" align="absmiddle" alt=""> <b>The <code>.rpm</code> file</b> · AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45, with its SELinux policy</summary>
 
 ```sh
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
@@ -182,6 +171,27 @@ sudo dnf install -y ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}
 ```
 
 On a running systemd host the package starts the service itself. On ARM servers, use the `arm64` file.
+
+</details>
+
+<details>
+<summary><img src=".github/assets/marks/opensuse.svg" width="20" height="20" align="absmiddle" alt=""> <b>openSUSE Leap 16</b> · the <code>.rpm</code> file with <code>zypper</code>, with its SELinux policy</summary>
+
+```sh
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+
+The release signs `checksums.txt`, not each `.rpm`, so `zypper` needs `--allow-unsigned-rpm`; it is safe only after the `cosign` and `sha256sum` checks above. On a running systemd host the package starts the service itself.
 
 </details>
 
@@ -231,7 +241,7 @@ Our own package, for amd64. It never starts the service; the last command does.
 As root:
 
 ```sh
-apk add curl cosign
+apk add curl cosign &&
 tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
 curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.apk" \
   -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
@@ -255,8 +265,7 @@ The package adds an OpenRC service. `--allow-untrusted` only skips the package's
 On macOS, Olivares AI runs the CLI and the web console; agent sessions need a Linux host, or Docker Desktop on the Mac ([Docker Desktop on macOS](deploy/compose/README.md#session-confinement-on-docker-desktop)).
 
 ```sh
-brew install olivaresai/tap/olivares
-olivares quickstart
+brew install olivaresai/tap/olivares && olivares quickstart
 ```
 
 The one-command installer above and the `darwin` archive below install the same signed binary.
@@ -425,7 +434,7 @@ Everything is at [docs.olivares.ai](https://docs.olivares.ai):
 
 ## Security
 
-Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI has no mandatory telemetry. Olivares AI Community never calls Olivares AI. An Olivares AI Engineer or Olivares AI Business license bought online is activated online with the license service and renews a 72-hour lease every 12 hours; an Olivares AI Enterprise server licensed by an offline contract file makes no call. When a check at one of the four deny-closed enforcement points cannot decide, the action does not run. [Security model](https://docs.olivares.ai/explanation/security/security-model/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/).
+Found a vulnerability? Report it privately through [`SECURITY.md`](SECURITY.md). Olivares AI has no mandatory telemetry. Olivares AI Community never calls Olivares AI. A self-serve Olivares AI Engineer or Olivares AI Business license requires one online activation with the licensing service (`licenses.olivares.ai`) and renews a 72-hour lease every 12 hours while reachable; update and package-channel commands also contact the service when you run them. To run without outbound calls to Olivares AI, use Olivares AI Community or an offline Olivares AI Enterprise contract license. When a check at one of the four deny-closed enforcement points cannot decide, the action does not run. [Security model](https://docs.olivares.ai/explanation/security/security-model/) · [Harden an install](https://docs.olivares.ai/how-to/security-hardening/).
 
 ## Contribute
 

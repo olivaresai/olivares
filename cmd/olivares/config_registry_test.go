@@ -389,6 +389,17 @@ func TestConfigEffectiveStrict(t *testing.T) {
 			t.Fatalf("config effective --strict rejected a clean environment: %v", err)
 		}
 	})
+
+	t.Run("accepts license service and hides test-only repository key", func(t *testing.T) {
+		clearOlivaresEnv(t)
+		const serviceURL = "https://licenses.olivares.ai"
+		t.Setenv("OLIVARES_LICENSE_SERVICE", serviceURL)
+		t.Setenv("OLIVARES_PACKAGE_REPOSITORY_KEY", "/tmp/dev-repo-key.asc")
+		out := assertConfigVerbsAccept(t, map[string]string{"OLIVARES_LICENSE_SERVICE": serviceURL})
+		if strings.Contains(out, "OLIVARES_PACKAGE_REPOSITORY_KEY") {
+			t.Fatalf("config effective displayed test-only key OLIVARES_PACKAGE_REPOSITORY_KEY:\n%s", out)
+		}
+	})
 }
 
 func TestConfigValidateRejectsUnknownKey(t *testing.T) {

@@ -112,7 +112,7 @@ func isConnected(dataDir string) bool {
 // downloadTokenNeeded reports that the licensed download has no token to present: none in the
 // environment and no connected identity to fetch one. The step then says where to get it.
 func downloadTokenNeeded(dataDir string) bool {
-	return strings.TrimSpace(osGetenv("OLIVARES_UPGRADE_TOKEN")) == "" && !isConnected(dataDir)
+	return strings.TrimSpace(osGetenv("OLIVARES_UPGRADE_TOKEN")) == "" && !isConnected(dataDir) && !hasV2ChannelCredential(dataDir)
 }
 
 // tokenNote is the sentence a step carries while the licensed binary download has no token.

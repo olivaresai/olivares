@@ -9,7 +9,7 @@ const APIVersion = "v1"
 
 // SpecHash binds the OpenAPI snapshots the operation layer was generated
 // from (the stable core + beta module-route documents under web/openapi).
-const SpecHash = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f"
+const SpecHash = "2d762f064ca07f6bb4bb9f30a7c3bd58dbcd722f3721d4b57a2a8c6e26285188"
 
 // StabilityPolicy is the public versioning/deprecation/sunset commitment
 // governing this surface.

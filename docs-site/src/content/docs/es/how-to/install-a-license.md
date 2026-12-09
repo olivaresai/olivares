@@ -13,7 +13,7 @@ comercial sin reinstalar nada.
 
 :::note[La licencia, no el binario, activa las funciones comerciales]
 **El build con licencia (Olivares AI Engineer y Olivares AI Business son un solo build) ejecuta una función comercial solo mientras haya instalada una licencia
-válida cuyos derechos la incluyan.** Verifica la firma de la licencia localmente en la máquina; los servidores de autoservicio con Olivares AI Engineer y Olivares AI Business renuevan además su activación temporal de 72 horas cada 12 horas y en cada arranque con `licenses.olivares.ai` (más abajo).
+válida cuyos derechos la incluyan.** Verifica la firma de la licencia localmente en la máquina; los servidores de autoservicio con Olivares AI Engineer y Olivares AI Business renuevan además su activación temporal de 72 horas cada 12 horas y en cada arranque con `licenses.olivares.ai` (más abajo), y `olivares upgrade`, `apt-refresh` y `dnf-refresh` también contactan el servicio cuando los ejecutas. Para usar capacidades de pago sin llamadas salientes a Olivares AI, utiliza una licencia por contrato offline de Olivares AI Enterprise.
 Sin licencia, o con una caducada o revocada, el trabajo nuevo de esa función responde
 `403 edition_required`; leer, verificar y exportar tus datos sigue funcionando, y ninguna
 licencia limita las cuentas de usuario: los usuarios autoalojados son ilimitados en todos los
@@ -170,7 +170,7 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
   --business-id <id> --holder-id <id> --license-id <id>
 ```
 
-Los tres identificadores son los que el portal de clientes muestra para la compra. El comando crea la clave propia del servidor, pide al servicio de licencias que la vincule e imprime una URL de aprobación y la huella de la clave. El propietario de la compra abre la URL en cualquier navegador con sesión iniciada en el portal de clientes, comprueba que muestra la misma huella y aprueba. Después ejecuta el mismo comando otra vez: completa el vínculo. `olivares license connect status` muestra el vínculo. El servidor necesita una ruta al servicio de licencias (`https://licenses.olivares.ai`; `--endpoint` indica otro origen en la primera ejecución). Solo estos comandos hacen la conexión, nunca el arranque. Un cambio de edición sin conexión o en una red aislada es un asunto de Olivares AI Enterprise por contrato.
+Los tres identificadores son los que el portal de clientes muestra para la compra. El comando crea la clave propia del servidor, pide al servicio de licencias que la vincule e imprime una URL de aprobación y la huella de la clave. El propietario de la compra abre la URL en cualquier navegador con sesión iniciada en el portal de clientes, comprueba que muestra la misma huella y aprueba. Después ejecuta el mismo comando otra vez: completa el vínculo. `olivares license connect status` muestra el vínculo. El servidor necesita una ruta al servicio de licencias para la activación (`https://licenses.olivares.ai`; `--endpoint` indica otro origen en la primera ejecución y el directorio de datos lo conserva). Una vez activado, un servidor de autoservicio con Engineer o Business renueva su concesión de 72 horas cada 12 horas y en cada arranque mientras haya conexión, y `olivares upgrade`, `apt-refresh` y `dnf-refresh` llaman al servicio cuando los ejecutas. Funcionar sin llamadas salientes a Olivares AI está disponible en Olivares AI Community o con una licencia por contrato offline de Olivares AI Enterprise.
 
 Con una licencia instalada, el binario comercial está a una descarga de distancia. No se
 reinstala nada ni se mueve ningún dato:
@@ -239,6 +239,10 @@ y reinicia después (`sudo systemctl restart olivares`, o `sudo rc-service oliva
 La base de datos de paquetes dejará de coincidir con ese archivo y una actualización posterior volverá a instalar Community: ejecuta el comando de nuevo tras ella. `--check` sigue mostrando el plan.
 
 En Olivares AI Server 1.0.0<!-- release-fixed -->, el cambio de edición se hace con nosotros: escribe a `enterprise@olivares.ai` con tu número de pedido tras conectar el servidor arriba.
+:::
+
+:::danger[Las actualizaciones de paquetes sobrescriben el binario alternativo con Community]
+Usar `--target /usr/bin/olivares` en un host gestionado por paquetes deja el paquete Community `olivares` instalado en la base de datos de paquetes. La siguiente actualización de paquetes (incluidas `unattended-upgrades`, `apt-get upgrade` o `dnf upgrade`) sustituye `/usr/bin/olivares` en silencio por el binario de Olivares AI Community y detiene las capacidades de Engineer y Business hasta que vuelvas a cambiarlo o pases al paquete `olivares-business`. En Debian y Ubuntu bloquea el paquete Community con `sudo apt-mark hold olivares` (y ejecuta `sudo apt-mark unhold olivares` antes de instalar `olivares-business`); en AlmaLinux 10 instala el plugin versionlock y bloquéalo con `sudo dnf install -y 'dnf-command(versionlock)' && sudo dnf versionlock add olivares` (y ejecuta `sudo dnf versionlock delete olivares` antes de cambiar a `olivares-business`).
 :::
 
 Descarga la compilación comercial firmada para tu plataforma y **verifica la firma

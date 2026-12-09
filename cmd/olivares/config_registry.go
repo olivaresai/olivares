@@ -232,6 +232,7 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_LICENSE",
 	"OLIVARES_LICENSE_PATH",
 	"OLIVARES_LICENSE_PUBKEY",
+	"OLIVARES_LICENSE_SERVICE",
 	"OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS",
 	"OLIVARES_LOGIN_ENFORCEMENT", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
 	"OLIVARES_LOGIN_TRUSTED_PROXIES",
@@ -406,6 +407,9 @@ var (
 	testOnlyConfigEnvKeys = []string{
 		"OLIVARES_DEFINITELY_UNSET_KEY_XYZ",
 		"OLIVARES_E2E_MARKER_OK",
+		// Compiled only in !release development builds (core/license/entitledrepo/key_dev.go)
+		// to test against a non-production package repository key; release builds ignore it.
+		"OLIVARES_PACKAGE_REPOSITORY_KEY",
 	}
 	testOnlyConfigEnvPrefixes = []string{
 		"OLIVARES_E2E_",

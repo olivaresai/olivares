@@ -68,11 +68,21 @@ def dependency_notice(name: str, version: str, license_path: Path, module_dir: P
     module_dir = module_dir.resolve()
     license_path.relative_to(module_dir)
     text = f'\n=== {name} {version} ===\n\n' + license_path.read_text()
-    # A module may ship package-specific Apache notices below its shared license.
+    # A module may ship package-specific Apache notices or third-party notice files
+    # (such as modernc.org/libc's LICENSE-3RD-PARTY.md) below its shared license.
+    # Uncompiled testdata/ fixtures are excluded.
+    supplemental = (
+        'NOTICE', 'NOTICE.TXT', 'NOTICE.MD',
+        'LICENSE-3RD-PARTY', 'LICENSE-3RD-PARTY.MD', 'LICENSE-3RD-PARTY.TXT',
+    )
     for notice in sorted(module_dir.rglob('*')):
-        if notice.is_file() and notice.name.upper() in ('NOTICE', 'NOTICE.TXT', 'NOTICE.MD'):
-            notice.resolve().relative_to(module_dir)
-            text += f'\n\n--- {notice.relative_to(module_dir)} ---\n' + notice.read_text()
+        if not notice.is_file() or notice.name.upper() not in supplemental:
+            continue
+        relative = notice.relative_to(module_dir)
+        if 'testdata' in relative.parts:
+            continue
+        notice.resolve().relative_to(module_dir)
+        text += f'\n\n--- {relative} ---\n' + notice.read_text()
     return text + '\n'
 
 

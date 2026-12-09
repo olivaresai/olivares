@@ -170,22 +170,36 @@ export function isEngineStoppedRun(run: RunDTO): boolean {
  * backend is the source of truth and refuses regardless.
  */
 export function isResumableRun(run: RunDTO): boolean {
-  return (
-    RESUMABLE_RUN_STATES.includes(run.state) && !hostIsolationUnavailable(run)
-  )
+  return RESUMABLE_RUN_STATES.includes(run.state) && !hostBoundaryBlocked(run)
 }
+
+const NETWORK_BOUNDARY_PREFIX =
+  'the session was not started because its network boundary could not be set up:'
 
 /** The engine's namespace refusal requires a host change before another launch. */
 export function hostIsolationUnavailable(run: RunDTO): boolean {
   return (
     run.state === 'failed' &&
-    !!run.reason?.startsWith(
-      'the session was not started because its network boundary could not be set up:',
-    ) &&
+    !!run.reason?.startsWith(NETWORK_BOUNDARY_PREFIX) &&
     /unprivileged user(?: and network|\/network) namespaces and Landlock/.test(
       run.reason,
     )
   )
+}
+
+/** SELinux enforcing policy refused the session's isolation boundary on the host. */
+export function hostSELinuxBoundaryRefused(run: RunDTO): boolean {
+  return (
+    run.state === 'failed' &&
+    !!run.reason?.startsWith(NETWORK_BOUNDARY_PREFIX) &&
+    /SELinux enforcing policy refused the session boundary/.test(run.reason)
+  )
+}
+
+/** True when the host refused to construct the session's isolation boundary,
+ * whether for namespaces/Landlock or for SELinux enforcing policy. */
+export function hostBoundaryBlocked(run: RunDTO): boolean {
+  return hostIsolationUnavailable(run) || hostSELinuxBoundaryRefused(run)
 }
 
 /** True when continuing this run starts a new conversation rather than resuming one. */

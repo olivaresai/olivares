@@ -41,14 +41,21 @@ done
 for name in archlinux-postinstall.sh archlinux-preremove.sh archlinux-postremove.sh; do
 	[[ -f "$nfpm/$name" ]] || could_not_look "missing $nfpm/$name"
 done
-scratch_parent="${TMPDIR:-}"
-[[ "$scratch_parent" == /* && -d "$scratch_parent" ]] || could_not_look 'TMPDIR must be an existing absolute directory'
+sweep_lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/scratch-sweep.sh"
+[[ -f "$sweep_lib" ]] || could_not_look "missing $sweep_lib"
+# shellcheck source=lib/scratch-sweep.sh
+. "$sweep_lib"
+scratch_parent="$(scratch_parent_of "${TMPDIR:-}")" ||
+	could_not_look "TMPDIR must be an existing absolute directory other than / (got '${TMPDIR:-}')"
+# Each box links /proc; scripts/lib/scratch-sweep.sh marks this run's scratch and removes what a killed run left.
 scratch="$(mktemp -d "$scratch_parent/arch-record-custody.XXXXXX")"
 cleanup() {
 	chmod -R u+w "$scratch" 2>/dev/null || true
 	case "$scratch" in "$scratch_parent"/arch-record-custody.*) rm -rf -- "$scratch" ;; esac
 }
 trap cleanup EXIT INT TERM
+scratch_stamp "$scratch" || printf '%s: note: could not mark %s with its owner; it is left to the day rule\n' "$me" "$scratch" >&2
+scratch_sweep "$scratch_parent" arch-record-custody "$scratch"
 
 cells=0 failures=0
 ok() { cells=$((cells + 1)); printf 'ok %d - %s\n' "$cells" "$*"; }

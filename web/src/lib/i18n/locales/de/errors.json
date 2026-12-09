@@ -27,6 +27,13 @@
     "grantedByOwner": "Ein Eigentümer dieser Organisation kann ihn gewähren.",
     "grantedByAnotherOwner": "Ein anderer Eigentümer dieser Organisation kann Ihre Zugriffsrechte überprüfen."
   },
+  "selinuxFolder": {
+    "title": "SELinux blockiert den Zugriff auf diesen Ordner",
+    "descriptionAdd": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf {{folder}}, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "descriptionOpen": "SELinux auf diesem Server verhindert das Öffnen von {{folder}} durch Olivares, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "descriptionGeneric": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf diesen Ordner. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "commandLabel": "Auf dem Server ausführen"
+  },
   "systemAdminOnly": "Das gilt für die gesamte Installation. Bitten Sie einen Systemadministrator, es anzusehen oder zu ändern.",
   "serverError": {
     "title": "Etwas ist schiefgelaufen",

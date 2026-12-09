@@ -11,11 +11,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
 // The governed-data lane's test harness.
@@ -145,12 +146,18 @@ func datalaneArgs(rec *datalaneRecorder, words ...string) []string {
 	return append(append([]string{}, words...), datalaneConn(rec)...)
 }
 
-// writeTestFile / readTestFile keep the table tests readable.
-func writeTestFile(path, content string) error {
-	return os.WriteFile(path, []byte(content), 0o600)
-}
-
-func readTestFile(path string) (string, error) {
-	raw, err := os.ReadFile(path) // #nosec G304 -- a path this test just created
-	return string(raw), err
+func TestDatalaneEditionRequiredExitsNine(t *testing.T) {
+	body := []byte(`{"error":{"code":"edition_required","edition":"business","message":"This capability is part of Olivares AI Business."}}`)
+	for _, family := range []string{"catalog", "knowledge", "sourcescope"} {
+		t.Run(family, func(t *testing.T) {
+			err := datalaneHTTPError(family, http.StatusForbidden, body)
+			if got := exitcode.From(err); got != exitcode.Edition {
+				t.Fatalf("datalaneHTTPError(%q, 403 edition_required) exit = %d, want %d (%v)", family, got, exitcode.Edition, err)
+			}
+		})
+	}
+	nonEdition := []byte(`{"error":{"code":"forbidden","message":"permission denied"}}`)
+	if err := datalaneHTTPError("catalog", http.StatusForbidden, nonEdition); exitcode.From(err) == exitcode.Edition {
+		t.Fatalf("datalaneHTTPError(403 forbidden) must not exit %d (%v)", exitcode.Edition, err)
+	}
 }

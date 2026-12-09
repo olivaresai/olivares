@@ -689,6 +689,78 @@ describe('usePrivilegedMutation: a write refused by edition', () => {
   })
 })
 
+describe('usePrivilegedMutation: host SELinux folder refusal (folder_selinux_denied)', () => {
+  beforeEach(() => {
+    toast.success.mockClear()
+    toast.error.mockClear()
+    toast.warning.mockClear()
+    toast.info.mockClear()
+    useStepUpStore.setState({ request: null })
+  })
+
+  const selinux403 = () =>
+    new ApiError(
+      403,
+      'folder_selinux_denied',
+      'SELinux denies access to /srv/proj',
+      'req-selinux-1',
+      {
+        folder: '/srv/proj',
+        selinux_type: 'var_t',
+        required_type: 'olivares_workspace_t',
+        command:
+          "sudo semanage fcontext -a -t olivares_workspace_t '/srv/proj(/.*)?' && sudo restorecon -Rv /srv/proj",
+        action: 'add',
+      },
+    )
+
+  it('lets the dialog claim 403 folder_selinux_denied inline instead of showing "not authorized"', async () => {
+    const claimed = vi.fn().mockReturnValue(true)
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw selinux403()
+          },
+          successMessage: 'unused',
+          onError: claimed,
+        }),
+      { wrapper: makeWrapper(createTestQueryClient()) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() => expect(claimed).toHaveBeenCalledOnce())
+    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('shows a localized SELinux toast with the labeling command when no inline handler claims it', async () => {
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw selinux403()
+          },
+          successMessage: 'unused',
+        }),
+      { wrapper: makeWrapper(createTestQueryClient()) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce())
+    const [title, opts] = toast.warning.mock.calls[0] as [
+      string,
+      { description?: string },
+    ]
+    expect(title).toBe('SELinux blocks access to this folder')
+    expect(opts?.description).toContain('/srv/proj')
+    expect(opts?.description).toContain('var_t')
+    expect(opts?.description).toContain('olivares_workspace_t')
+    expect(opts?.description).toContain('semanage fcontext')
+    expect(opts?.description).toContain('restorecon')
+    expect(title).not.toMatch(/not authorized/i)
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+})
+
 // A WRITE OUTSIDE THE HELPER says an edition refusal as the helper does, and only that: the
 // function says whether it did, so every other failure keeps the words its view had.
 describe('reportEditionRefusal', () => {

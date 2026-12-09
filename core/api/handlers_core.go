@@ -55,8 +55,9 @@ func (s *Server) handleServerInfo(w http.ResponseWriter, r *http.Request, mc Mod
 	if lic.RenewedBy != "" {
 		license["renewed_by"] = lic.RenewedBy
 	}
+	backupKeyRequired := s.applianceDR && !s.hostAdminOpen(r.Context())
 	info := map[string]any{
-		"backup_key_required": s.applianceDR,
+		"backup_key_required": backupKeyRequired,
 		"version":             s.version,
 		"engine":              string(s.st.Engine()),
 		"setup_required":      !s.setupCompleteNow(r),

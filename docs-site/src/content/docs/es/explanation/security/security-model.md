@@ -184,39 +184,34 @@ de cliente verificado. El cifrado en reposo lo proporciona el despliegue — de 
 completo, a nivel de sistema de ficheros o de base de datos — en lugar de un pragma a
 nivel de producto, con permisos de fichero estrictos sobre el directorio de datos.
 
-## La licencia es solo atestación — el núcleo abierto nunca se bloquea
+## La licencia es solo atestación en el núcleo abierto
 
-En el **núcleo abierto (AGPL)**, Olivares AI Community no necesita clave de licencia, no tiene
-kill switch remoto y trata cualquier archivo de licencia instalado como una **atestación Ed25519
-offline, no como un gate de funciones**: nada del producto abierto se apaga jamás por una comprobación
-de licencia, y Olivares AI Community nunca llama a Olivares AI. Los módulos comerciales se licencian
-por un período pagado. Una licencia de Olivares AI Engineer u Olivares AI Business comprada en línea
-verifica localmente su firma Ed25519, activa el servidor en línea con `licenses.olivares.ai` (aprobado
-una vez en el portal de clientes) y renueva un arrendamiento de 72 horas cada 12 horas (si no puede
-comunicarse con `licenses.olivares.ai`, las capacidades de pago continúan hasta que expire el
-arrendamiento actual de 72 horas; cuando se deniega la renovación para ese servidor, las capacidades
-de pago se detienen en esa renovación mientras Olivares AI Community y los datos almacenados siguen
-disponibles). Cuando un contrato de Olivares AI Enterprise proporciona un archivo de licencia sin
-conexión, el servidor lo verifica localmente en la máquina y no hace ninguna llamada al servicio de
-licencias. Descargar compilaciones, paquetes y actualizaciones comerciales también conecta con
-Olivares AI (consulta [autoalojamiento](/es/how-to/self-hosting/)). Incluso cuando termina una
-licencia o arrendamiento comercial, Olivares AI Community sigue funcionando y los datos almacenados
-siguen siendo legibles.
+La firma de la licencia comercial se verifica **localmente** con Ed25519, y en el
+**núcleo abierto (AGPL)** (Olivares AI Community) es una **atestación, no un bloqueo de funciones**:
+nada del producto abierto se apaga jamás por una comprobación de licencia y Olivares AI Community
+nunca llama a Olivares AI. En el build comercial, las licencias de autoservicio de Olivares AI
+Engineer y Olivares AI Business requieren una activación en línea con `licenses.olivares.ai`
+(`olivares license connect start`) y renuevan una concesión de 72 horas cada 12 horas y en cada
+arranque mientras haya conexión; `olivares upgrade`, `apt-refresh` y `dnf-refresh` también
+contactan el servicio cuando los ejecutas. Para usar capacidades comerciales completamente sin
+conexión y sin llamadas salientes a Olivares AI, utiliza una licencia por contrato offline de
+Olivares AI Enterprise. Con independencia del estado de la licencia, los datos almacenados siguen
+siendo legibles, exportables y eliminables, y el producto sigue cumpliendo su labor central de
+registro y auditoría.
 
 <a id="autoalojado-los-datos-permanecen-dentro-del-perímetro-del-cliente"></a>
 
 ## Autoalojado: el cliente decide qué cruza su perímetro
 
-La propiedad estructural más fuerte del diseño es que **no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada**. Solo cruza el perímetro del cliente
-lo que este configura para que lo cruce: llamadas a sus API de modelos, las salidas
-SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno.
-Olivares AI corre en los propios hosts del cliente; el
-plano de datos (los colectores) **siempre** corre en infraestructura del cliente; y
-**no hay telemetría-a-casa** — no se envía nada a Olivares AI como efecto de ejecutar. Al
-proveedor solo se llega para `olivares upgrade`, descargas de paquetes o compilaciones comerciales y la
-renovación cada 12 horas del arrendamiento de un servidor activado con una licencia en línea de
-Olivares AI Engineer u Olivares AI Business, y el proveedor no ve el
-access map del cliente.
+**No hay telemetría obligatoria**: no se envía nada a Olivares AI como analítica de uso.
+Olivares AI Community no realiza ninguna llamada saliente a Olivares AI. En una instalación de
+autoservicio de Engineer o Business, las únicas llamadas a Olivares AI son la activación única,
+las renovaciones de concesión cada 12 horas y al arrancar mientras haya conexión, y los comandos
+explícitos de actualización o canal de paquetes (`olivares upgrade`, `apt-refresh`, `dnf-refresh`).
+Todo lo demás que cruza tu perímetro es lo que configuras: llamadas a tus API de modelos, salidas
+SIEM/webhook, un proveedor externo de embeddings si aprovisionas uno y los conectores configurados.
+Olivares AI corre en tus propios hosts y Olivares AI nunca ve tu access map ni el contenido de tus
+sesiones.
 
 Esa es una respuesta directa y defendible a los requisitos de **RGPD y residencia de
 datos**: cada cruce es uno que el cliente ha aprovisionado, por lo que es el cliente quien
@@ -243,10 +238,10 @@ brecha del producto podría siquiera exponer. Los tokens opacos, la ausencia de
 credenciales por defecto, el RBAC deny-by-default y una junta ABAC que solo restringe
 hacen que la autoridad sea pequeña, revocable e imposible de ampliar por accidente. El
 ledger hash-chained, firmado y exportado externamente hace que la propia honestidad del
-producto sea **verificable** en lugar de meramente prometida. Y el autoalojamiento implica
-que no hay telemetría obligatoria ni llamadas salientes al proveedor de forma predeterminada.
-Solo cruza el perímetro del cliente lo que este configura para que lo cruce: sus API de
-modelos, las salidas SIEM/webhook que conecta y un proveedor externo de embeddings si
-aprovisiona uno. La postura es el argumento
+producto sea **verificable** en lugar de meramente prometida. Y el autoalojamiento implica que no hay telemetría obligatoria (Olivares AI Community nunca llama
+a Olivares AI, y las instalaciones de pago en autoservicio solo contactan `licenses.olivares.ai`
+para activación, renovación de concesión y actualizaciones explícitas): todo lo demás que cruza el
+perímetro del cliente es lo que este configura para que lo cruce: sus API de modelos, las salidas
+SIEM/webhook que conecta y un proveedor externo de embeddings si aprovisiona uno. La postura es el argumento
 de seguridad; el [modelo de amenazas](/es/explanation/security/threat-model/) es donde cada
 una de estas se contrasta contra una amenaza concreta.

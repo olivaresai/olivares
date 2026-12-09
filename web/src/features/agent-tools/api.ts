@@ -100,7 +100,11 @@ export type ProviderSnapshot = ProvidersBody['providers'][number]
 const ROOT = '/v1/m/agenttools'
 type Options = Pick<RequestOptions, 'signal' | 'dispatchGuard'>
 /** Every AI tools read (the installs, their jobs, the Ollama panel) sits under this key. */
-export const agentToolsKeys = { all: ['agent-tools'] as const }
+export const agentToolsKeys = {
+  all: ['agent-tools'] as const,
+  inventory: (tenant: string | null, epoch: number) =>
+    ['agent-tools', epoch, 'inventory', tenant] as const,
+}
 /** Tail of the key under which Models > Available keeps its own read of the Ollama status
  * (under the auth boundary, so a boundary move ends it). Start, Stop and a finished download
  * refresh every entry that carries it. */

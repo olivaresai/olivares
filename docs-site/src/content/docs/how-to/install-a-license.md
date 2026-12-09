@@ -16,11 +16,13 @@ without reinstalling anything.
 commercial capability only while a valid license whose grants include it is installed.** It verifies
 the license signature locally on the machine; self-serve Olivares AI Engineer and Olivares AI Business
 servers also renew a 72-hour online activation lease every 12 hours and at each start with
-`licenses.olivares.ai` (see below). With no
+`licenses.olivares.ai` (see below), and `olivares upgrade`, `apt-refresh`, and `dnf-refresh` contact
+the service when you run them. To run paid capabilities with no outbound calls to Olivares AI, use an
+offline Olivares AI Enterprise contract license. With no
 license, or an expired or revoked one, that capability's new work answers
 `403 edition_required`; reading, verifying and exporting your data keep working, and no
 license caps user accounts: self-hosted users are unlimited in every tier. The Olivares AI Community
-binary never reads a license to turn anything on or off.
+binary never calls Olivares AI and never reads a license to turn anything on or off.
 
 **A live license grants access to commercial artifacts.** Offline bundle installation (`olivares upgrade --bundle`) requires the Olivares AI Enterprise binary. Olivares AI Enterprise installs a signed Olivares AI Community bundle without a license; a commercial bundle requires a live license, verified offline. Olivares AI Community, Olivares AI Engineer and Olivares AI Business support `--bundle --check` without reading a license or installing the bundle.
 :::
@@ -191,9 +193,8 @@ The purchase owner opens the URL in any browser signed in to the customer portal
 fingerprint, and approves. Then run the same command again: it learns of the approval, completes the binding and
 installs the verified credential. `olivares license connect status` shows the binding without calling the service.
 
-The server needs a route to the licensing service for this (`https://licenses.olivares.ai`; `--endpoint` names
-another origin at the first run, and the data directory keeps it). The connection is made only by the commands on
-this page and never at boot. An offline or air-gapped edition change is an Olivares AI Enterprise matter by contract.
+The server needs a route to the licensing service for activation (`https://licenses.olivares.ai`; `--endpoint` names
+another origin at the first run, and the data directory keeps it). Once activated, a self-serve Engineer or Business server renews its 72-hour lease every 12 hours and at each start while reachable, and `olivares upgrade`, `apt-refresh`, and `dnf-refresh` call the service when you run them. Running without outbound calls to Olivares AI is available on Olivares AI Community or with an offline Olivares AI Enterprise contract license.
 
 With a license installed, the licensed binary is one command away. Nothing is
 reinstalled and no data moves. `olivares license install` and `olivares license status`
@@ -294,6 +295,10 @@ The package database then no longer matches that file, and a later package upgra
 Olivares AI Community build back: run the command again after it. `--check` still shows the plan.
 
 On Olivares AI Server 1.0.0<!-- release-fixed -->, the edition switch is done with us: write to `enterprise@olivares.ai` with your order number after connecting the server above.
+:::
+
+:::danger[Package updates overwrite the fallback binary with Community]
+Using `--target /usr/bin/olivares` on a package-managed host leaves the `olivares` Community package installed in the package database. The next package update (including automatic `unattended-upgrades`, `apt-get upgrade`, or `dnf upgrade`) silently replaces `/usr/bin/olivares` with the Olivares AI Community binary and stops Engineer and Business capabilities until you swap again or switch to the `olivares-business` package. On Debian and Ubuntu, hold the Community package with `sudo apt-mark hold olivares` (and run `sudo apt-mark unhold olivares` before installing `olivares-business`); on AlmaLinux 10, install the versionlock plugin and lock it with `sudo dnf install -y 'dnf-command(versionlock)' && sudo dnf versionlock add olivares` (and run `sudo dnf versionlock delete olivares` before swapping to `olivares-business`).
 :::
 
 :::note[Olivares AI Business and the commercial artifact channel]

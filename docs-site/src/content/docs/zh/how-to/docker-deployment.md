@@ -22,11 +22,9 @@ x86-64-v2。在不支持的 CPU 上启动时，容器会说明原因并停止。
 每条路径都保持相同的安全默认值：无默认凭据、一次性 setup token、默认开启 TLS，
 以及默认启用的 TLS。主机端口默认发布在所有网络接口上，因为这是一台服务器——请按下文有意识地加以限制。
 
-<!-- release -->
-:::note[Olivares AI 1.0.1]
-Olivares AI `1.0.1` 容器镜像及其签名和校验证明已发布至 Docker Hub 与 GHCR。生产使用前请校验所拉取镜像的摘要（digest）。
+:::note[已发布的容器镜像]
+Olivares AI 容器镜像及其签名和校验证明会随每个版本发布至 Docker Hub 与 GHCR。生产使用前请校验所拉取镜像的摘要（digest）。
 :::
-<!-- /release -->
 
 要从决策页的角度查看所有部署选项及其默认值，参见
 [自托管 Olivares AI](/how-to/self-hosting/)。对于断网站点，参见
@@ -37,17 +35,16 @@ Olivares AI `1.0.1` 容器镜像及其签名和校验证明已发布至 Docker H
 
 主要的容器拉取来源是 **Docker Hub**：
 
-<!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.1
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag"
 ```
-<!-- /release -->
 
 相同的内容也发布到 `ghcr.io/olivaresai/olivares`——按 digest 完全一致，
 用作备份和构建 registry。Docker Hub 对**匿名**拉取施加速率限制；ghcr.io 不对公共镜像的匿名拉取
 限速——因此当 CI 节点或大规模集群触及上限时，可以先 `docker login`，或改用 ghcr.io 坐标。
-Tag **不带前导 `v`**： <!-- release -->
-`:1.0.1`<!-- /release --> 固定一个版本，`:latest` 浮动，而 <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release -->
+Tag **不带前导 `v`**：
+`:<version>` 固定一个版本，`:latest` 浮动，而 `:<version>-fips` / `:<version>-stig`
 是加固变体。基础 tag 和 `:latest` 是多架构的
 （`linux/amd64`、`linux/arm64`）；`fips`/`stig` 仅有 `amd64`。
 
@@ -56,20 +53,19 @@ Olivares AI 运行在你自己的主机上，所以运行前先验证。签名�
 并且对任一 registry 工作方式相同——签名与证明（attestation）通过
 `cosign copy` 复制到 Docker Hub，因此 digest 相同：
 
-<!-- release -->
 ```bash
-IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.1")"
-REF="$IMAGE@$DIGEST"
-
+# fallback: ghcr.io/olivaresai/olivares (same digest)
+IMAGE=docker.io/olivaresai/olivares
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
-<!-- /release -->
 
 完整的信任链——校验和签名、SBOM、OpenVEX、SLSA provenance——在
 [验证你下载的内容](/how-to/verify-a-release/)中。验证完成后，
@@ -84,20 +80,21 @@ cosign verify-attestation "$REF" --type spdxjson \
 主机侧端口映射决定暴露面：下面发布在所有主机接口上——改用 `-p 127.0.0.1:8443:8443` 可把控制台留在本机。以非 root、只读、丢弃所有
 capabilities 的方式运行：
 
-<!-- release -->
 ```bash
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.1 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
@@ -122,7 +119,6 @@ docker run -d --restart unless-stopped --name olivares \
     --data-dir=/var/lib/olivares \
     --checkpoint-interval=1h
 ```
-<!-- /release -->
 
 代码块用 cosign 验证你刚拉取的 digest，验证失败就停止（需要已安装 cosign）。随后它按该 digest 运行镜像，而不是按 tag。
 
@@ -182,7 +178,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 `printf` 这一行把从其他机器打开的地址一次性写入 `deploy/compose/.env`：即 `hostname -f` 给出的本主机完整名称，与软件包显示的名称相同。在容器内，服务器只能看到容器自身的名称，因此它的证书、它显示的地址和它的通行密钥都以 `OLIVARES_PUBLIC_URL` 为准。如果通过其他名称访问服务器，请在 `up` 之前修改 `deploy/compose/.env` 中的这一行。
 
-基础文件将镜像默认设为 <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release -->（Docker Hub）；
+基础文件将镜像默认设为该版本在 `docker.io/olivaresai/olivares`（Docker Hub）上的 tag；
 若要进行可验证的生产部署，请在 `deploy/compose/.env` 中将 `OLIVARES_IMAGE`
 设为一个 digest 固定的引用（参见 [§8](#8-生产环境按-digest-固定)）。
 数据持久化在 `olivares-data` 卷中。
@@ -348,7 +344,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 生产环境按 digest 固定
 
-可变 tag（<!-- release -->`:1.0.1`<!-- /release -->、`:latest`）用于评估。在生产环境中，请固定你所验证的
+可变 tag（`:<version>`、`:latest`）用于评估。在生产环境中，请固定你所验证的
 **digest**——digest 不可变，且正是你签字确认过的东西：
 
 ```bash

@@ -300,7 +300,7 @@
   },
   "gov": {
     "title": "Governance posture",
-    "subtitle": "What governs this session right now.",
+    "subtitle": "What applies to this session right now.",
     "pep": "Inline PEP (tool-calls)",
     "pepProvisioned": "Governed — every tool-call is policed in line",
     "pepDenyClosed": "Deny-closed — no PEP provisioned, so every tool-call is denied",
@@ -630,7 +630,7 @@
     },
     "disable": {
       "success": "Profile disabled",
-      "hint": "A disabled profile refuses new launches, resumes and bindings; a session it already governs keeps running. Reversible."
+      "hint": "A disabled profile refuses new launches, resumes and bindings; a session already using it keeps running. Reversible."
     },
     "enable": {
       "success": "Profile enabled"

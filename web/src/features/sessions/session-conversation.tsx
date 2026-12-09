@@ -115,7 +115,7 @@ import {
 } from './trigger-message'
 import { MessageBar, MessageRail } from './message-navigator'
 import { useMessageNavigator } from './use-message-navigator'
-import { hostIsolationUnavailable, isLiveRun } from './provenance'
+import { hostBoundaryBlocked, isLiveRun } from './provenance'
 import {
   sentTurnAt,
   settleTurns,
@@ -864,7 +864,7 @@ function ConversationBody({
   const firstMessage =
     items.length === 0 &&
     pending.length === 0 &&
-    !hostIsolationUnavailable(run) &&
+    !hostBoundaryBlocked(run) &&
     status === 'open' &&
     run.state === 'idle'
   const askedFirst = useRef<string | null>(null)
@@ -1146,7 +1146,7 @@ function ConversationBody({
               {items.length === 0 &&
               pending.length === 0 &&
               delegated.all.length === 0 &&
-              !hostIsolationUnavailable(run) &&
+              !hostBoundaryBlocked(run) &&
               status !== 'error' &&
               status !== 'connecting' &&
               // The composer draws its field, and with it the words, only for a person who may write.

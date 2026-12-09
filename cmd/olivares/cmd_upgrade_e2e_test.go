@@ -105,7 +105,7 @@ func strconvQuote(s string) string {
 }
 
 // tarGzBinary wraps a binary in a goreleaser-style .tar.gz with the executable at
-// the archive root named `olivares` (what extractBinary looks for).
+// the archive root named `olivares` (what extractBinaryTo looks for).
 func tarGzBinary(t *testing.T, bin []byte) []byte {
 	t.Helper()
 	var gzBuf bytes.Buffer
@@ -118,7 +118,7 @@ func tarGzBinary(t *testing.T, bin []byte) []byte {
 	if _, err := tw.Write(bin); err != nil {
 		t.Fatal(err)
 	}
-	// A second file (LICENSE) to prove extractBinary picks the executable, not the first entry.
+	// A second file (LICENSE) to prove extractBinaryTo picks the executable, not the first entry.
 	lic := []byte("AGPL")
 	if err := tw.WriteHeader(&tar.Header{Name: "LICENSE", Mode: 0o644, Size: int64(len(lic)), Typeflag: tar.TypeReg}); err != nil {
 		t.Fatal(err)

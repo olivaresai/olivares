@@ -51,21 +51,20 @@ the anti-rollback guard and the minimum-version gate are claims *about* the inst
 version, so neither can be evaluated. The command refuses rather than guessing. Declare the
 version you know is there and the guards stay armed:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Release channels
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` follows a release **channel**. There are **3**, and they are declared in
+`olivares upgrade` follows a release **channel**. There are **4**, and they are declared in
 `core/release/manifest.go` in escalating-stability order:
 
 | `--channel` value | Declared as |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -117,7 +116,9 @@ What the command does, in order, and why each step is there:
 2. **Refuses to go backwards.** Installing an older version than the running one is
    blocked unless you pass `--force-rollback`, which records an audit entry.
 3. **Binds the artifact to the manifest's signed SHA-256** before the bytes are ever
-   executed.
+   executed. The artifact is written to a file beside the binary as it arrives and the new binary is
+   unpacked from that file, so the memory an upgrade uses does not grow with the size of the
+   release; that directory needs room for the download, the new binary and the backup.
 4. **Probes the candidate**, then swaps atomically, keeping a timestamped backup of the
    binary it replaced. If the newly installed binary does not run, it reverts to that
    backup on its own.
@@ -269,6 +270,9 @@ rollback backup, and the loser's automatic rollback would then restore the *othe
 report success. Immediately before it swaps, the command also re-reads the target's bytes and
 refuses if they are not the ones it planned against, because the anti-rollback and
 minimum-version verdicts are claims about a specific installed file.
+A run that ended before it finished (killed, or the power went) holds nothing: the kernel
+released its lock with it, and the next run says so in one line and removes the files it left
+beside the binary.
 
 For anything else, [Troubleshooting](/how-to/troubleshooting/) is the general path, and the
 console's **Logs** screen (`/logs`) streams the engine's own log.

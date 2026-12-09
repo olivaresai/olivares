@@ -8,6 +8,10 @@
 # after a dry-run and never turns into a green content assertion. Pull requests
 # use their own archives, which are unsigned development payloads.
 name: installer-matrix
+# Bind every run's API display_title to the effective release version it installs (and mark
+# private unsigned candidate dispatches separately) so post-publication verdict readers can
+# refuse a run on a tag that tested another version or an unsigned candidate.
+run-name: installer-matrix (${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}${{ github.event.repository.private && inputs.candidate && ' candidate' || '' }})
 
 on:
   workflow_dispatch:
@@ -33,6 +37,10 @@ on:
     inputs:
       draft_release:
         description: 'The draft release version the train qualifies (bare MAJOR.MINOR.PATCH)'
+        required: true
+        type: string
+      draft_commit:
+        description: "The draft release's own commit (40 hex), as the train resolved it: the draft legs check out and run exactly this commit"
         required: true
         type: string
       macos:
@@ -62,9 +70,11 @@ on:
 permissions:
   contents: read
 
+# Scope concurrency by effective version and cancel in-progress runs only for pull requests:
+# a dispatch for another version on the same tag must never cancel a release qualification run.
 concurrency:
-  group: ${{ inputs.draft_release && format('installer-matrix-draft-{0}', inputs.draft_release) || '' }}installer-matrix-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ${{ inputs.draft_release && format('installer-matrix-draft-{0}', inputs.draft_release) || '' }}installer-matrix-${{ github.event.pull_request.number || github.ref }}-${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 defaults:
   run:
@@ -72,6 +82,7 @@ defaults:
 
 jobs:
   linux-installer:
+    name: linux-installer (${{ matrix.family }})
     # In the private repository a pull request never runs a job of this workflow, whatever the
     # preprod variable says (75 minutes a leg and five userlands would run on every pull request
     # that touches cmd/olivares or core), and only a maintainer dispatch runs the Linux legs there,
@@ -122,14 +133,37 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
+          # On pull_request this is empty and checks out refs/pull/<N>/merge (the PR's own changes); on
+          # workflow_dispatch and release it is empty and checks out the workflow's own commit. The release
+          # train's draft qualification is called from the default branch, so it names the release's own commit,
+          # which the train resolved: the installer and the service files the legs run are the release's, the
+          # ones its signed archive carries. Never a tag name and never a pull request's head.
+          ref: ${{ inputs.draft_commit }}
           persist-credentials: false
-          ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}
+      - name: the draft legs run the release's own commit
+        if: inputs.draft_release != ''
+        timeout-minutes: 1
+        env:
+          DRAFT_COMMIT: ${{ inputs.draft_commit }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DRAFT_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::a draft qualification needs the release's commit as 40 hex characters; got '${DRAFT_COMMIT}'"
+            exit 1
+          fi
+          head="$(git rev-parse HEAD)"
+          if [[ "$head" != "$DRAFT_COMMIT" ]]; then
+            echo "::error::the checkout is ${head}, not the release's commit ${DRAFT_COMMIT}"
+            exit 1
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ !inputs.draft_release }}  # the draft's own binary is the candidate: nothing to build
+        # Only pull requests and private candidate dispatches compile this checkout's binary;
+        # published runs qualify the signed release bytes, and draft qualifications use the draft's own binary.
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)
         timeout-minutes: 5
         with:
           go-version-file: go.work
-          cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
+          cache: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}   # self-hosted runners keep Go caches locally; non-PR runs never write a Go cache
           cache-dependency-path: go.work.sum
       - uses: ./.github/actions/install-cosign
         timeout-minutes: 5
@@ -139,7 +173,7 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
       - name: build this commit's static candidate
-        if: ${{ !inputs.draft_release }}
+        if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)
         timeout-minutes: 20
         env:
           CGO_ENABLED: "0"
@@ -192,11 +226,15 @@ jobs:
           # keyless identity check refuses: the leg installs it through the binary route and the native package.
           MATRIX_RELEASE_KEY_SIGNED: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.event.repository.private && 'true' || '' }}
         run: |
+          if [[ "$GITHUB_REF_TYPE" == tag && -z "$MATRIX_CANDIDATE_ARCHIVE" && "$MATRIX_RELEASE_VERSION" != "$GITHUB_REF_NAME" ]]; then
+            printf '::error::installer-matrix: tag ref %s requires matching release_version (got %s)\n' "$GITHUB_REF_NAME" "${MATRIX_RELEASE_VERSION:-<empty>}" >&2
+            exit 1
+          fi
           args=(--family "$MATRIX_FAMILY" --image "$MATRIX_IMAGE"
-            --candidate "$RUNNER_TEMP/installer-candidate/olivares"
             --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE")
+          if [[ -n "$MATRIX_CANDIDATE_ARCHIVE" ]]; then args+=(--candidate "$RUNNER_TEMP/installer-candidate/olivares"); fi
           if [[ -n "$MATRIX_RELEASE_VERSION" ]]; then args+=(--release-version "$MATRIX_RELEASE_VERSION"); fi
-          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--release-assets "$MATRIX_RELEASE_ASSETS"); fi
+          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--candidate "$RUNNER_TEMP/installer-candidate/olivares" --release-assets "$MATRIX_RELEASE_ASSETS"); fi
           if [[ -n "$MATRIX_RELEASE_REPOSITORY" ]]; then args+=(--release-repository "$MATRIX_RELEASE_REPOSITORY"); fi
           if [[ -n "$MATRIX_RELEASE_KEY_SIGNED" ]]; then args+=(--release-key-signed); fi
           bash scripts/installer-matrix-ci.sh "${args[@]}"
@@ -206,6 +244,7 @@ jobs:
           echo "macos-installer skipped (a private repository runs it only when the release train's dispatch asks for it with macos=true: hosted macOS minutes count at a multiple)." >> "$GITHUB_STEP_SUMMARY"
 
   macos-installer:
+    name: macos-installer
     # A hosted macOS runner is the only native macOS machine there is, and it is billed at the
     # macOS rate, so it runs on a maintainer dispatch only (release.yml dispatches this workflow
     # after each publication). No pull_request or release event starts it.
@@ -216,16 +255,37 @@ jobs:
     # Unset, the job has no runner and does not start: it never falls back to CI_RUNNER, a Linux pool that
     # cannot qualify a macOS installer.
     if: (github.event_name == 'workflow_dispatch' || inputs.draft_release != '') && (!github.event.repository.private || inputs.macos) && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
-    runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER_MACOS }}
+    runs-on: ${{ !github.event.repository.private && 'macos-15' || vars.CI_RUNNER_MACOS }}
     timeout-minutes: 80
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         timeout-minutes: 3
         with:
+          # On pull_request this is empty and checks out refs/pull/<N>/merge (the PR's own changes); on
+          # workflow_dispatch and release it is empty and checks out the workflow's own commit. The release
+          # train's draft qualification is called from the default branch, so it names the release's own commit,
+          # which the train resolved: the installer and the service files the legs run are the release's, the
+          # ones its signed archive carries. Never a tag name and never a pull request's head.
+          ref: ${{ inputs.draft_commit }}
           persist-credentials: false
-          ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}
+      - name: the draft legs run the release's own commit
+        if: inputs.draft_release != ''
+        timeout-minutes: 1
+        env:
+          DRAFT_COMMIT: ${{ inputs.draft_commit }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DRAFT_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::a draft qualification needs the release's commit as 40 hex characters; got '${DRAFT_COMMIT}'"
+            exit 1
+          fi
+          head="$(git rev-parse HEAD)"
+          if [[ "$head" != "$DRAFT_COMMIT" ]]; then
+            echo "::error::the checkout is ${head}, not the release's commit ${DRAFT_COMMIT}"
+            exit 1
+          fi
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: ${{ !inputs.draft_release }}  # the draft's own binary is the candidate: nothing to build
+        if: github.event_name == 'pull_request'
         timeout-minutes: 5
         with:
           go-version-file: go.work
@@ -239,7 +299,7 @@ jobs:
         timeout-minutes: 2
         run: bash scripts/assert-cosign-binary.sh --isolate
       - name: build this commit's static candidate
-        if: ${{ !inputs.draft_release }}
+        if: github.event_name == 'pull_request'
         timeout-minutes: 20
         env:
           CGO_ENABLED: "0"
@@ -280,10 +340,14 @@ jobs:
           # keyless identity check refuses: the leg installs it through the binary route and the native package.
           MATRIX_RELEASE_KEY_SIGNED: ${{ inputs.draft_release && github.repository != 'olivaresai/olivares' && github.event.repository.private && 'true' || '' }}
         run: |
-          args=(--family macos --candidate "$RUNNER_TEMP/installer-candidate/olivares"
-            --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE")
+          if [[ "$GITHUB_REF_TYPE" == tag && -z "$MATRIX_CANDIDATE_ARCHIVE" && "$MATRIX_RELEASE_VERSION" != "$GITHUB_REF_NAME" ]]; then
+            printf '::error::installer-matrix: tag ref %s requires matching release_version (got %s)\n' "$GITHUB_REF_NAME" "${MATRIX_RELEASE_VERSION:-<empty>}" >&2
+            exit 1
+          fi
+          args=(--family macos --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE")
+          if [[ -n "$MATRIX_CANDIDATE_ARCHIVE" ]]; then args+=(--candidate "$RUNNER_TEMP/installer-candidate/olivares"); fi
           if [[ -n "$MATRIX_RELEASE_VERSION" ]]; then args+=(--release-version "$MATRIX_RELEASE_VERSION"); fi
-          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--release-assets "$MATRIX_RELEASE_ASSETS"); fi
+          if [[ -n "$MATRIX_RELEASE_ASSETS" ]]; then args+=(--candidate "$RUNNER_TEMP/installer-candidate/olivares" --release-assets "$MATRIX_RELEASE_ASSETS"); fi
           if [[ -n "$MATRIX_RELEASE_REPOSITORY" ]]; then args+=(--release-repository "$MATRIX_RELEASE_REPOSITORY"); fi
           if [[ -n "$MATRIX_RELEASE_KEY_SIGNED" ]]; then args+=(--release-key-signed); fi
           bash scripts/installer-matrix-ci.sh "${args[@]}"

@@ -1,5 +1,4 @@
 <div align="center">
-
 <a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
 # Olivares AI
@@ -36,7 +35,9 @@ Olivares AI는 공식 AI 코딩 에이전트와 로컬 모델을 직접 소유�
 
 Olivares AI는 Linux 서버에서 실행되고, 사람들은 어떤 시스템에서든 브라우저로 사용합니다. 모든 릴리스는 Sigstore로 서명됩니다.
 
-**AlmaLinux 10.** `.rpm` 패키지는 SELinux 정책과 함께 보안이 강화된 `olivares` 서비스를 추가하고 `git`도 함께 설치하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다.
+**AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 및 Fedora 45.** `.rpm` 패키지는 SELinux 정책과 함께 보안이 강화된 `olivares` 서비스를 추가하고 `git`도 함께 설치하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다.
+
+**openSUSE Leap 16.0.** 같은 `.rpm`을 SELinux 정책과 함께 `zypper`로 설치하면 같은 보안 강화 `olivares` 서비스가 추가되며, 실행 중인 systemd 호스트에서는 서비스가 시작됩니다.
 
 **Debian 12, Debian 13, Ubuntu 24.04 LTS 및 Ubuntu 26.04 LTS.** `.deb` 패키지는 보안이 강화된 `olivares` 서비스를 추가하며, 실행 중인 systemd 호스트에서는 서비스를 자동으로 시작합니다. Ubuntu 24.04 이상에서는 세션에 필요한 AppArmor 프로파일도 불러옵니다.
 
@@ -54,7 +55,7 @@ Olivares AI는 Linux 서버에서 실행되고, 사람들은 어떤 시스템에
 
 ## 보안
 
-취약점을 발견했나요? [`SECURITY.md`](../../SECURITY.md)에 따라 비공개로 신고해 주세요. Olivares AI에는 필수 텔레메트리가 없습니다. Olivares AI Community는 Olivares AI에 연결하지 않습니다. 온라인으로 구매한 Olivares AI Engineer 또는 Olivares AI Business 라이선스는 라이선스 서비스에서 온라인으로 활성화되며 12시간마다 72시간 리스를 갱신하고, 오프라인 계약 파일로 라이선스를 적용한 Olivares AI Enterprise 서버는 어떤 호출도 하지 않습니다. 4개의 deny-closed 시행 지점 중 어느 곳에서든 검사가 결정을 내리지 못하면 동작은 실행되지 않습니다. [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [설치 강화](https://docs.olivares.ai/how-to/security-hardening/) (영어).
+취약점을 발견했나요? [`SECURITY.md`](../../SECURITY.md)에 따라 비공개로 신고해 주세요. Olivares AI에는 필수 텔레메트리가 없습니다. Olivares AI Community는 Olivares AI에 연결하지 않습니다. 셀프 서비스 Olivares AI Engineer 또는 Olivares AI Business 라이선스는 라이선스 서비스(`licenses.olivares.ai`)에서 온라인 활성화가 1회 필요하며, 연결 가능한 동안 12시간마다 72시간 리스를 갱신합니다. 업데이트 및 패키지 채널 명령도 실행 시 서비스에 연결합니다. Olivares AI로의 외부 호출 없이 운영하려면 Olivares AI Community 또는 오프라인 Olivares AI Enterprise 계약 라이선스를 사용하세요. 4개의 deny-closed 시행 지점 중 어느 곳에서든 검사가 결정을 내리지 못하면 동작은 실행되지 않습니다. [보안 모델](https://docs.olivares.ai/explanation/security/security-model/) · [설치 강화](https://docs.olivares.ai/how-to/security-hardening/) (영어).
 
 ## 기여하기
 

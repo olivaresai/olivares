@@ -10,7 +10,7 @@
 // not read (no permission, the read refused or unwired, an answer without the engine's row) the
 // line says only that releases are signed, which claims nothing of this build.
 import { useQuery } from '@tanstack/react-query'
-import { BadgeCheck, ShieldAlert } from 'lucide-react'
+import { BadgeCheck, Info, ShieldAlert } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 import { attestationApi, attestationKeys } from '@/features/attestation/api'
 import type { EvidenceComponent } from '@/features/attestation/types'
@@ -37,14 +37,19 @@ export function BuildVerdict() {
   if (!engine)
     return <p className="text-caption">{t('console:license.signedRelease')}</p>
   const verified = VERIFIED.has(engine.status)
-  const Icon = verified ? BadgeCheck : ShieldAlert
-  // Evidence that does not match is the alarm; evidence not read or not verifiable (a build
-  // from source, an installation without its release identity) is worth noticing, no more.
+  const unpinned =
+    engine.status === 'not_verifiable' && engine.reason === 'trust_unavailable'
+  const Icon = verified ? BadgeCheck : unpinned ? Info : ShieldAlert
+  // Evidence that does not match is the alarm; a standard package or archive install has
+  // no local release trust pin by default, so that state is informational with the next
+  // step rather than an error.
   const tone = verified
     ? 'text-success'
     : engine.status === 'mismatch'
       ? 'text-danger'
-      : 'text-warning'
+      : unpinned
+        ? 'text-muted-foreground'
+        : 'text-warning'
   // The status is a word beside its icon, never a color alone; a verified build names the key
   // that signed it (the channel of the release it is), any other answer says why.
   const detail = verified
@@ -55,17 +60,24 @@ export function BuildVerdict() {
       )
     : t(`attestation:supply.reason.${engine.reason}`)
   return (
-    <p
-      className="flex flex-wrap items-center justify-end gap-1 text-caption"
+    <div
+      className="flex flex-col items-end gap-0.5 text-caption"
       data-testid="build-verdict"
       data-status={engine.status}
     >
-      <Icon aria-hidden="true" className={`size-3.5 ${tone}`} />
-      <span className="text-text">
-        {t(`attestation:supply.status.${engine.status}`)}
-      </span>
-      <span aria-hidden="true">·</span>
-      <span>{detail}</span>
-    </p>
+      <p className="flex flex-wrap items-center justify-end gap-1">
+        <Icon aria-hidden="true" className={`size-3.5 ${tone}`} />
+        <span className="text-text">
+          {t(`attestation:supply.status.${engine.status}`)}
+        </span>
+        <span aria-hidden="true">·</span>
+        <span>{detail}</span>
+      </p>
+      {unpinned && (
+        <p className="text-caption text-muted-foreground">
+          {t('attestation:supply.nextStep.trust_unavailable')}
+        </p>
+      )}
+    </div>
   )
 }

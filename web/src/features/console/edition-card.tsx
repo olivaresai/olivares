@@ -165,6 +165,14 @@ export function LicenseFacts({
           </Row>
         )}
         {term && <Row label={t('console:license.expires')}>{date(term)}</Row>}
+        {license.lease_until && license.status !== 'expired' && (
+          <Row label={t('console:license.leaseUntil')}>
+            {date(license.lease_until)}
+            <span className="ml-2 text-caption text-text-2">
+              {t('console:license.leaseNote')}
+            </span>
+          </Row>
+        )}
         {/* How the next term reaches this server: by itself, or by the next licence
             file before the installed one stops. Nothing when the engine says nothing. */}
         {!historic && license.renewed_by === 'service' && (
@@ -204,7 +212,6 @@ export function LicenseFacts({
 function hasSourceFacts(license: LicenseStatusDTO, showSupport: boolean) {
   return (
     (showSupport && !!license.support_tier) ||
-    (!!license.lease_until && license.status !== 'expired') ||
     !!license.issued_at ||
     license.source !== 'none'
   )
@@ -230,14 +237,6 @@ function LicenseSourceDetails({
         {showSupport && license.support_tier && (
           <Row label={t('console:license.supportTier')}>
             {license.support_tier}
-          </Row>
-        )}
-        {license.lease_until && license.status !== 'expired' && (
-          <Row label={t('console:license.leaseUntil')}>
-            {date(license.lease_until)}
-            <span className="ml-2 text-caption text-text-2">
-              {t('console:license.leaseNote')}
-            </span>
           </Row>
         )}
         {license.issued_at && (

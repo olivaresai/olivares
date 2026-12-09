@@ -23,9 +23,10 @@ Community, работающий как сервис, первый админис
 
 ## Предварительные требования
 
-- Хост Linux с systemd и `curl`.
+- Хост Linux с systemd и `curl` (и `cosign`, если вы устанавливаете из архива релиза).
+- Не менее **2 ГиБ ОЗУ**; на хостах с объёмом памяти менее 4 ГиБ добавьте **1 ГиБ подкачки (swap)**. Измерено на Arch Linux (2 ГиБ ОЗУ, 1 ГиБ swap): движок в режиме простоя после первого запуска занял около 300 МиБ. Каждая сессия добавляет расход памяти; см. [расчёт ресурсов](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md).
 - Вторая машина в той же сети с браузером.
-- **Go 1.26+**, если предпочитаете собирать из исходников; иначе загрузите и проверьте опубликованный бинарный файл Olivares AI {/* release */}`1.0.1`{/* /release */}.
+- **Go 1.26+**, если предпочитаете собирать из исходников; иначе загрузите и проверьте последний опубликованный архив релиза Olivares AI (`olivares_<version>_linux_amd64.tar.gz` или `olivares_<version>_linux_arm64.tar.gz`).
 
 ## 1. Сборка и установка бинарного файла
 
@@ -37,18 +38,29 @@ Community, работающий как сервис, первый админис
 
 ```sh
 # AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
+```
+
+Выполняйте команду в POSIX-совместимой оболочке (`bash`, `sh` или `zsh`, но не `fish`).
+
+Или загрузите, проверьте и установите архив релиза (`linux_amd64` или `linux_arm64`, для Arch Linux или любого другого хоста Linux с systemd):
+
+```bash
+arch=amd64 # or arm64
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_${arch}.tar.gz" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_${arch}.tar.gz\$" checksums.txt | sha256sum -c &&
+mkdir -p olivares-release && tar -xzf "olivares_${tag}_linux_${arch}.tar.gz" -C olivares-release && cd olivares-release &&
+sudo install -m 0755 olivares /usr/bin/olivares
 ```
 
 Или соберите и установите из исходного кода:
@@ -63,24 +75,25 @@ sudo systemctl enable --now olivares
    ./bin/olivares version
    ```
 
-2. Установите его и создайте сервисного пользователя:
+2. Установите бинарный файл:
 
    ```bash
    sudo install -m 0755 bin/olivares /usr/bin/olivares
-   sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
 ## 2. Запуск как сервиса systemd
 
-В репозитории есть юнит сервиса, который устанавливают пакеты Debian и RPM. Он
-запускает движок от имени пользователя `olivares`:
+И распакованный архив релиза, и клон репозитория содержат `scripts/install-service.sh`
+и `packaging/service/systemd.service`. Запустите установщик сервиса из этого каталога:
+он создаст пользователя `olivares` и каталог `/var/lib/olivares`, создаст
+`/etc/olivares/olivares.env` при его отсутствии, установит
+`/etc/systemd/system/olivares.service`, включит linger для лимитов сессий и запустит
+сервис:
 
 ```bash
-sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now olivares
+sudo sh scripts/install-service.sh --system --binary /usr/bin/olivares --start
 ```
 
 Юнит запускает `olivares serve --data-dir=/var/lib/olivares --listen=:8443

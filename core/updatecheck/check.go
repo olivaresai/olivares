@@ -67,7 +67,7 @@ type Config struct {
 	// static mirror base. Which layout it means is resolved by release.ResolveChannel, so
 	// this indicator reads exactly the URL `olivares upgrade` reads.
 	Endpoint       string
-	Channel        string            // stable | security (default stable; lts validates, nothing publishes it)
+	Channel        string            // nightly | stable | security (default stable; lts validates, nothing publishes it)
 	CurrentVersion string            // the running binary version
 	InstallID      string            // stable rollout-bucket identity (not a secret)
 	PubKey         ed25519.PublicKey // the embedded OTA key

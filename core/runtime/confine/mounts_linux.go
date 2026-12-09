@@ -326,7 +326,8 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 		}
 	}
 	rest := cmd.Args[2:]
-	if earlier, ok := mountsLayer(cmd); ok {
+	slot := -1
+	if earlier, at, ok := mountsLayerAt(cmd); ok {
 		// A layer an earlier call put in front (the user bus, hidden by every confined
 		// command) is joined, not wrapped again: the helper consumes one.
 		m = Mounts{
@@ -337,18 +338,120 @@ func WrapMounts(cmd *exec.Cmd, m Mounts) error {
 			Isolate:       append(slices.Clone(earlier.Isolate), m.Isolate...),
 			Copies:        append(slices.Clone(earlier.Copies), m.Copies...),
 		}
-		rest = cmd.Args[4:]
+		rest, slot = cmd.Args[4:], at
 	}
 	rest, err := recordGuard(rest, m.ReadOnly, m.Pin)
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(m)
+	fd, err := putMountsLayer(cmd, m, slot)
 	if err != nil {
 		return err
 	}
-	cmd.Args = append([]string{cmd.Args[0], HelperArg, mountsArg, string(payload)}, rest...)
+	cmd.Args = append([]string{cmd.Args[0], HelperArg, mountsArg, strconv.Itoa(fd)}, rest...)
 	enterMountNamespace(cmd)
+	return nil
+}
+
+// maxMountsPayload bounds a mount layer: the copies (sshConfigCopyLimit of text, base64 in the
+// JSON) and the paths, with room to spare. A layer beyond it is refused, by both ends.
+const maxMountsPayload = 4 << 20
+
+// putMountsLayer hands m to the helper on a sealed anonymous memory file (memfd), never on its
+// command line: an argument is readable by every account on the host in /proc/<pid>/cmdline of
+// each stage that carries it for the session's life (the session guard, the network
+// supervisor), and Linux refuses one longer than 128 KiB (MAX_ARG_STRLEN) with E2BIG. The file
+// takes slot in cmd.ExtraFiles, replacing the earlier layer's, or the next one (slot < 0), and
+// its descriptor number in the child is returned; every stage before the helper passes it on at
+// that number, and the helper closes it before the program runs. The engine's copy is closed
+// when a later layer replaces it, or with cmd.
+func putMountsLayer(cmd *exec.Cmd, m Mounts, slot int) (int, error) {
+	payload, err := json.Marshal(m)
+	if err != nil {
+		return 0, err
+	}
+	if len(payload) > maxMountsPayload {
+		return 0, fmt.Errorf("confine: the mount layer takes %d bytes, more than %d", len(payload), maxMountsPayload)
+	}
+	f, err := sealedFile("olivares-mounts", payload)
+	if err != nil {
+		return 0, fmt.Errorf("confine: the mount layer: %w", err)
+	}
+	if slot >= 0 {
+		_ = cmd.ExtraFiles[slot].Close()
+		cmd.ExtraFiles[slot] = f
+	} else {
+		slot = len(cmd.ExtraFiles)
+		cmd.ExtraFiles = append(cmd.ExtraFiles, f)
+	}
+	return 3 + slot, nil
+}
+
+// sealedFile is a memfd, close-on-exec in this process, holding data and sealed against any
+// write, growth, shrink or further seal: what the helper reads is what was written here. It is
+// also sealed against execution where the kernel knows how (MFD_NOEXEC_SEAL, Linux 6.3), which a
+// host with vm.memfd_noexec=2 requires.
+func sealedFile(name string, data []byte) (*os.File, error) {
+	fd, err := unix.MemfdCreate(name, unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING|unix.MFD_NOEXEC_SEAL)
+	if errors.Is(err, unix.EINVAL) {
+		fd, err = unix.MemfdCreate(name, unix.MFD_CLOEXEC|unix.MFD_ALLOW_SEALING)
+	}
+	if err != nil {
+		return nil, err
+	}
+	f := os.NewFile(uintptr(fd), name)
+	if err := writeAll(fd, data); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if _, err := unix.FcntlInt(uintptr(fd), unix.F_ADD_SEALS, unix.F_SEAL_SEAL|unix.F_SEAL_SHRINK|unix.F_SEAL_GROW|unix.F_SEAL_WRITE); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// readMountsLayer reads the layer f holds from its start, without moving its offset. f must be
+// sealed against writing, growing and shrinking (sealedFile), so nothing between WrapMounts and
+// the helper can have changed it, and no larger than maxMountsPayload.
+func readMountsLayer(f *os.File) (Mounts, error) {
+	seals, err := unix.FcntlInt(f.Fd(), unix.F_GET_SEALS, 0)
+	const want = unix.F_SEAL_SHRINK | unix.F_SEAL_GROW | unix.F_SEAL_WRITE
+	if err != nil || seals&want != want {
+		return Mounts{}, errors.New("the descriptor is not a sealed mount layer")
+	}
+	payload, err := io.ReadAll(io.NewSectionReader(f, 0, maxMountsPayload+1))
+	if err != nil {
+		return Mounts{}, err
+	}
+	if len(payload) > maxMountsPayload {
+		return Mounts{}, fmt.Errorf("the layer is larger than %d bytes", maxMountsPayload)
+	}
+	var m Mounts
+	if err := json.Unmarshal(payload, &m); err != nil {
+		return Mounts{}, fmt.Errorf("invalid payload: %w", err)
+	}
+	return m, nil
+}
+
+// writeAll writes all of data to fd. write(2) may write less than asked (a file size limit
+// reached, RLIMIT_FSIZE, whose SIGXFSZ the Go runtime ignores; a filesystem that fills up): the
+// rest is written again, and the error that stops it is returned, so a file is never left
+// short without one.
+func writeAll(fd int, data []byte) error {
+	for len(data) > 0 {
+		n, err := unix.Write(fd, data)
+		if errors.Is(err, unix.EINTR) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
 	return nil
 }
 
@@ -391,13 +494,38 @@ func recordGuard(rest, readOnly, pin []string) ([]string, error) {
 	return append([]string{rest[0], string(payload)}, rest[2:]...), nil
 }
 
-// mountsLayer is the mount layer WrapMounts put in front of cmd's helper arguments.
-func mountsLayer(cmd *exec.Cmd) (Mounts, bool) {
-	var m Mounts
-	if len(cmd.Args) < 4 || cmd.Args[1] != HelperArg || cmd.Args[2] != mountsArg || json.Unmarshal([]byte(cmd.Args[3]), &m) != nil {
-		return Mounts{}, false
+// CommandMounts is the mount layer WrapMounts gave cmd, read back from its sealed file.
+func CommandMounts(cmd *exec.Cmd) (Mounts, bool) {
+	m, _, ok := mountsLayerAt(cmd)
+	return m, ok
+}
+
+// ReplaceCommandMounts puts m in place of the mount layer WrapMounts gave cmd, at the same
+// descriptor number, without merging the two.
+func ReplaceCommandMounts(cmd *exec.Cmd, m Mounts) error {
+	if _, slot, ok := mountsLayerAt(cmd); !ok {
+		return errors.New("the command carries no mount layer")
+	} else if _, err := putMountsLayer(cmd, m, slot); err != nil {
+		return err
 	}
-	return m, true
+	return nil
+}
+
+// mountsLayerAt is CommandMounts and the slot of cmd.ExtraFiles that holds it.
+func mountsLayerAt(cmd *exec.Cmd) (Mounts, int, bool) {
+	if len(cmd.Args) < 4 || cmd.Args[1] != HelperArg || cmd.Args[2] != mountsArg {
+		return Mounts{}, -1, false
+	}
+	fd, err := strconv.Atoi(cmd.Args[3])
+	slot := fd - 3
+	if err != nil || slot < 0 || slot >= len(cmd.ExtraFiles) || cmd.ExtraFiles[slot] == nil {
+		return Mounts{}, -1, false
+	}
+	m, err := readMountsLayer(cmd.ExtraFiles[slot])
+	if err != nil {
+		return Mounts{}, -1, false
+	}
+	return m, slot, true
 }
 
 // userManagerSockets are the sockets, relative to a runtime directory, a user manager
@@ -430,7 +558,7 @@ func UserBusDirs() []string {
 // UserBusExposed reports whether the engine user has a user bus that a child started with
 // cmd can reach: no mount layer of cmd's covers one of UserBusDirs.
 func UserBusExposed(cmd *exec.Cmd) bool {
-	layer, _ := mountsLayer(cmd)
+	layer, _ := CommandMounts(cmd)
 	for _, dir := range UserBusDirs() {
 		if !slices.Contains(layer.Hide, dir) {
 			return true
@@ -439,74 +567,182 @@ func UserBusExposed(cmd *exec.Cmd) bool {
 	return false
 }
 
-// SSHClientConfigDir is the directory of drop-ins OpenSSH's client includes on the
-// distributions that ship one (Debian, Ubuntu, Fedora, AlmaLinux: Include in ssh_config).
-var SSHClientConfigDir = "/etc/ssh/ssh_config.d"
+// SSHClientConfigDirs are the directories of drop-ins OpenSSH's client includes: /etc/ssh/ssh_config.d
+// on the distributions that ship one (Debian, Ubuntu, Fedora, AlmaLinux: Include in ssh_config), and
+// /usr/etc/ssh/ssh_config.d, where openSUSE (Tumbleweed, Leap 16) ships its vendor drop-ins and its
+// /usr/etc/ssh/ssh_config includes them beside the administrator's in /etc.
+var SSHClientConfigDirs = []string{"/etc/ssh/ssh_config.d", "/usr/etc/ssh/ssh_config.d"}
 
 // sshTrustedOwner is the owner OpenSSH trusts for a system drop-in besides the user (root).
 var sshTrustedOwner uint32
 
+// sshConfigCopyLimit bounds the text of all ssh client copies together.
 const sshConfigCopyLimit = 256 << 10
 
-// SSHClientConfigCopy is what a confined child's ssh must find in SSHClientConfigDir:
-// OpenSSH reads each drop-in only when root or the user owns it and nobody else may write
-// it, and in the child's user namespace root owns nothing it can see, so ssh stops at the
-// first one ("Bad owner or permissions"). The copy holds the drop-ins OpenSSH would trust
-// on the host (a regular file, owned by root, writable by no one else, in a directory the
-// same holds for), with their text, judged here, outside the namespace, where owners are
-// real. A link is followed, as OpenSSH follows it (Ubuntu 26.04's systemd drop-in is a link
-// into /usr/lib/systemd/ssh_config.d), and what it leads to is judged. A file any other
-// account could write, or one the engine cannot read, is left out. ok is false when there
-// is nothing to copy (no such directory, no drop-in).
-func SSHClientConfigCopy() (c DirCopy, ok bool) {
-	dir := SSHClientConfigDir
-	trusted := func(st *unix.Stat_t, kind uint32) bool {
-		return st.Mode&unix.S_IFMT == kind && st.Uid == sshTrustedOwner && st.Mode&0o022 == 0
-	}
-	var st unix.Stat_t
-	if unix.Lstat(dir, &st) != nil || !trusted(&st, unix.S_IFDIR) {
-		return DirCopy{}, false
-	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return DirCopy{}, false
-	}
+// SSHClientConfigCopies is what a confined child's ssh must find in each of SSHClientConfigDirs:
+// OpenSSH reads an included file only when root or the user owns it and nobody else may write it,
+// and in the child's user namespace root owns nothing it can see, so ssh stops at the first one
+// ("Bad owner or permissions"). A copy holds the drop-ins OpenSSH would trust on the host (a
+// regular file, owned by root, writable by no one else, in a directory the same holds for), with
+// their text, judged here, outside the namespace, where owners are real. A link is followed, as
+// OpenSSH follows it (Ubuntu 26.04's systemd drop-in is a link into /usr/lib/systemd/ssh_config.d),
+// and what it leads to is judged. A file any other account could write, or one the engine cannot
+// read, is left out. A drop-in's own Include of one such file elsewhere is replaced by that file's
+// text (sshInlineIncludes). A directory that does not exist, holds no such drop-in, or is the same
+// directory as one before it (a bind or the same inode) gives no copy; the text of all copies
+// together stays within sshConfigCopyLimit.
+func SSHClientConfigCopies() []DirCopy {
+	type dirID struct{ dev, ino uint64 }
+	var copies []DirCopy
+	seen := map[dirID]bool{}
 	total := 0
-	c.Path = dir
-	for _, e := range entries {
-		path := filepath.Join(dir, e.Name())
-		fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0) // a link is followed, as ssh does
+	for _, dir := range SSHClientConfigDirs {
+		var st unix.Stat_t
+		if unix.Lstat(dir, &st) != nil || !sshTrusted(&st, unix.S_IFDIR) || seen[dirID{uint64(st.Dev), st.Ino}] {
+			continue
+		}
+		seen[dirID{uint64(st.Dev), st.Ino}] = true
+		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
 		}
-		var fst unix.Stat_t
-		if unix.Fstat(fd, &fst) != nil || !trusted(&fst, unix.S_IFREG) || fst.Size > sshConfigCopyLimit || total+int(fst.Size) > sshConfigCopyLimit {
-			_ = unix.Close(fd)
-			continue
+		c := DirCopy{Path: dir}
+		for _, e := range entries {
+			content, ok := readTrustedFile(filepath.Join(dir, e.Name()), sshConfigCopyLimit-total)
+			if !ok {
+				continue
+			}
+			content = sshInlineIncludes(content, sshConfigCopyLimit-total)
+			total += len(content)
+			c.Files = append(c.Files, FileCopy{Name: e.Name(), Content: content})
 		}
-		f := os.NewFile(uintptr(fd), path)
-		content, err := io.ReadAll(io.LimitReader(f, sshConfigCopyLimit+1))
-		_ = f.Close()
-		if err != nil || len(content) > sshConfigCopyLimit {
-			continue
+		if len(c.Files) > 0 {
+			copies = append(copies, c)
 		}
-		total += len(content)
-		c.Files = append(c.Files, FileCopy{Name: e.Name(), Content: content})
 	}
-	return c, len(c.Files) > 0
+	return copies
+}
+
+// sshTrusted reports whether st, of the kind given, is what OpenSSH trusts in a system file: owned
+// by root and writable by no one else.
+func sshTrusted(st *unix.Stat_t, kind uint32) bool {
+	return st.Mode&unix.S_IFMT == kind && st.Uid == sshTrustedOwner && st.Mode&0o022 == 0
+}
+
+// readTrustedFile is the text of path, a link followed, when what it opens is a file OpenSSH would
+// trust and its text fits in limit bytes.
+func readTrustedFile(path string, limit int) ([]byte, bool) {
+	if limit < 0 {
+		return nil, false
+	}
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0) // a link is followed, as ssh does
+	if err != nil {
+		return nil, false
+	}
+	var st unix.Stat_t
+	if unix.Fstat(fd, &st) != nil || !sshTrusted(&st, unix.S_IFREG) || st.Size > int64(limit) {
+		_ = unix.Close(fd)
+		return nil, false
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	content, err := io.ReadAll(io.LimitReader(f, int64(limit)+1))
+	if err != nil || len(content) > limit {
+		return nil, false
+	}
+	return content, true
+}
+
+// sshInlineIncludes replaces, in a drop-in's text, each Include of one file by that file's text,
+// so ssh in the child does not have to open it. Fedora's, AlmaLinux's and openSUSE's drop-ins
+// include the system's crypto policy (Include /etc/crypto-policies/back-ends/openssh.config), which
+// OpenSSH judges like a drop-in: in the child, where root's files belong to nobody, ssh stopped at
+// it once it read the drop-in. Covering that directory instead would hide from the child the
+// back-ends other programs read there (OpenSSL's, GnuTLS's), or show them under a label they may
+// not read. Only a line whose one argument is an absolute path without a pattern or token, to a
+// file OpenSSH would trust that holds options alone (no Host, Match or Include, whose scope a file
+// bounds), is replaced; any other Include stays as it is, and so does the text when the result
+// would not fit in limit bytes.
+func sshInlineIncludes(text []byte, limit int) []byte {
+	lines := strings.SplitAfter(string(text), "\n")
+	changed := false
+	for i, line := range lines {
+		fields := sshConfigFields(line)
+		if len(fields) != 2 || !strings.EqualFold(fields[0], "Include") {
+			continue
+		}
+		path := fields[1]
+		if !filepath.IsAbs(path) || strings.ContainsAny(path, "*?[~%") {
+			continue
+		}
+		included, ok := readTrustedFile(path, limit)
+		if !ok || !sshOptionsOnly(included) {
+			continue
+		}
+		body := string(included)
+		if body != "" && !strings.HasSuffix(body, "\n") {
+			body += "\n"
+		}
+		lines[i], changed = "# Include "+path+" (its text, copied as ssh would read it)\n"+body, true
+	}
+	if !changed {
+		return text
+	}
+	inlined := []byte(strings.Join(lines, ""))
+	if len(inlined) > limit {
+		return text
+	}
+	return inlined
+}
+
+// sshConfigFields are the keyword and arguments of one ssh_config line, as OpenSSH splits them:
+// at spaces, tabs or an equals sign, a double-quoted argument as one, up to a comment.
+func sshConfigFields(line string) []string {
+	var fields []string
+	rest := strings.TrimSpace(line)
+	for rest != "" && !strings.HasPrefix(rest, "#") {
+		var field string
+		if rest[0] == '"' {
+			end := strings.IndexByte(rest[1:], '"')
+			if end < 0 {
+				return nil // an unterminated quote: OpenSSH refuses the line, and so it is left alone
+			}
+			field, rest = rest[1:1+end], rest[2+end:]
+		} else {
+			end := strings.IndexAny(rest, " \t=")
+			if end < 0 {
+				end = len(rest)
+			}
+			field, rest = rest[:end], rest[end:]
+		}
+		fields = append(fields, field)
+		rest = strings.TrimLeft(rest, " \t=")
+	}
+	return fields
+}
+
+// sshOptionsOnly reports whether an ssh_config text holds options alone: no Host, Match or Include.
+func sshOptionsOnly(text []byte) bool {
+	for _, line := range strings.Split(string(text), "\n") {
+		if fields := sshConfigFields(line); len(fields) > 0 &&
+			(strings.EqualFold(fields[0], "Host") || strings.EqualFold(fields[0], "Match") || strings.EqualFold(fields[0], "Include")) {
+			return false
+		}
+	}
+	return true
 }
 
 // OwnSSHClientConfig gives cmd, a confinement helper command, the system's ssh client
-// drop-ins as its own (SSHClientConfigCopy), so ssh in a confined child keeps the
-// administrator's client settings instead of refusing them. It fails like WrapMounts does;
-// a host without user and mount namespaces leaves cmd as it was, and there the child sees
-// the drop-ins as root's, which it can then still trust.
+// drop-ins as its own (SSHClientConfigCopies), so ssh in a confined child keeps the
+// administrator's and the distribution's client settings instead of refusing them. It fails
+// like WrapMounts does; a host without user and mount namespaces leaves cmd as it was, and
+// there the child sees the drop-ins as root's, which it can then still trust.
 func OwnSSHClientConfig(cmd *exec.Cmd) error {
-	c, ok := SSHClientConfigCopy()
-	if !ok {
+	copies := SSHClientConfigCopies()
+	if len(copies) == 0 {
 		return nil
 	}
-	return WrapMounts(cmd, Mounts{Copies: []DirCopy{c}})
+	return WrapMounts(cmd, Mounts{Copies: copies})
 }
 
 // HideUserBus makes cmd, a confinement helper command, see an empty directory where the
@@ -674,16 +910,23 @@ func RunMountsProbe(args []string) int {
 // arguments and returns the arguments that follow it. Arguments without the
 // layer come back unchanged, so the first stage that still holds the
 // capability (the network supervisor or the filesystem helper) can call it.
+//
+// The layer comes on the descriptor the arguments name (putMountsLayer), which is closed here
+// whatever happens, so the program never inherits it. A stage that passes its descriptors on to
+// a child (the network supervisor) leaves that one out (MountsFD).
 func ConsumeMounts(args []string) ([]string, error) {
 	if len(args) == 0 || args[0] != mountsArg {
 		return args, nil
 	}
-	var m Mounts
-	if len(args) < 2 {
-		return nil, errors.New("mount layer: no payload")
+	fd, ok := MountsFD(args)
+	if !ok {
+		return nil, errors.New("mount layer: no valid descriptor")
 	}
-	if err := json.Unmarshal([]byte(args[1]), &m); err != nil {
-		return nil, fmt.Errorf("mount layer: invalid payload: %w", err)
+	f := os.NewFile(uintptr(fd), "mount-layer")
+	m, err := readMountsLayer(f)
+	_ = f.Close()
+	if err != nil {
+		return nil, fmt.Errorf("mount layer: %w", err)
 	}
 	if err := applyMounts(m); err != nil {
 		return nil, fmt.Errorf("mount layer: %w", err)
@@ -692,6 +935,19 @@ func ConsumeMounts(args []string) ([]string, error) {
 		return nil, fmt.Errorf("mount layer: %w", err)
 	}
 	return args[2:], nil
+}
+
+// MountsFD is the descriptor that holds the mount layer in front of a helper's arguments, when
+// they carry one with a valid number.
+func MountsFD(args []string) (int, bool) {
+	if len(args) < 2 || args[0] != mountsArg {
+		return 0, false
+	}
+	fd, err := strconv.Atoi(args[1])
+	if err != nil || fd < 3 || fd > maxHelperFD {
+		return 0, false
+	}
+	return fd, true
 }
 
 func applyMounts(m Mounts) error {
@@ -735,7 +991,7 @@ func applyMounts(m Mounts) error {
 // coverWithCopies covers the directory c.Path with a tmpfs of the child's own, writes c's
 // files into it (the child's user owns them, 0644) and makes it read-only. Like hide it
 // mounts through /proc/self/fd on the node it holds, then writes through the new mount.
-func coverWithCopies(c DirCopy) error {
+func coverWithCopies(c DirCopy) (retErr error) {
 	node, err := openNode(c.Path)
 	if err != nil {
 		return err
@@ -751,12 +1007,17 @@ func coverWithCopies(c DirCopy) error {
 		return fmt.Errorf("cover %s: %w", c.Path, err)
 	}
 	defer unix.Close(dir)
+	restoreLabel, err := setCoverFileCreateLabel(SSHCoverSELinuxType)
+	if err != nil {
+		return fmt.Errorf("cover %s: %w", c.Path, err)
+	}
+	defer func() { retErr = errors.Join(retErr, restoreLabel()) }()
 	for _, f := range c.Files {
 		fd, err := unix.Openat(dir, f.Name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0o644)
 		if err != nil {
 			return fmt.Errorf("cover %s: %s: %w", c.Path, f.Name, err)
 		}
-		_, werr := unix.Write(fd, f.Content)
+		werr := writeAll(fd, f.Content)
 		cerr := unix.Close(fd)
 		if werr != nil || cerr != nil {
 			return fmt.Errorf("cover %s: %s: %w", c.Path, f.Name, errors.Join(werr, cerr))

@@ -49,6 +49,14 @@ func (sourcescopeWiring) bindAccessExpiryPump(b *bootState) *accessPump {
 
 func (sourcescopeWiring) bindDepartmentStandards(*bootState) {}
 
+func (sourcescopeWiring) bindProfilePreparation(*bootState) {}
+
+func (sourcescopeWiring) assignedProviderRecords(data api.ModuleData) func(context.Context, model.TenantID) ([]string, error) {
+	return func(ctx context.Context, tenant model.TenantID) ([]string, error) {
+		return listAssignedProviderRecordRefs(ctx, data, tenant)
+	}
+}
+
 func (sourcescopeWiring) snapshotScope() workspaceSnapshotScope {
 	return inertWorkspaceSnapshotScope{}
 }
@@ -299,10 +307,17 @@ func (a storedProfileAccess) AssignedTool(ctx context.Context, tenant model.Tena
 	return d.assigned && err == nil, err
 }
 
-func (a storedProfileAccess) resolveProviderReach(ctx context.Context, tenant model.TenantID, person auth.Principal, profileRef, driver string) ([]providerReachVia, bool, error) {
+func (a storedProfileAccess) resolveProviderReach(ctx context.Context, tenant model.TenantID, person auth.Principal, profileRef, recordRef, driver string) ([]providerReachVia, bool, error) {
 	var vias []providerReachVia
 	byRole := false
-	for _, source := range []struct{ kind, ref string }{{schemasourcescope.SourceProfile, profileRef}, {schemasourcescope.SourceTool, driver}} {
+	for _, source := range []struct{ kind, ref string }{
+		{schemasourcescope.SourceProfile, profileRef},
+		{schemasourcescope.SourceProfile, recordRef},
+		{schemasourcescope.SourceTool, driver},
+	} {
+		if source.ref == "" {
+			continue
+		}
 		d, err := a.resolve(ctx, tenant, person, source.kind, source.ref)
 		if err != nil {
 			return nil, false, err

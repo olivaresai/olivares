@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-使用前请依据已签名的 `checksums.txt` 清单、SBOM、OpenVEX 和 SLSA 来源证明校验每个 Olivares AI <!-- release -->`1.0.1`<!-- /release --> 归档、软件包与容器镜像。
+使用前请依据已签名的 `checksums.txt` 清单、SBOM、OpenVEX 和 SLSA 来源证明校验每个 Olivares AI 版本的归档、软件包与容器镜像。
 
 Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首先应做的，就是 **证明它确实是项目所发布的那一个**。Olivares AI 的发布会随附你做加密验证所需的一切：对校验和的签名、一份 SLSA 来源证明，以及各一份对容器镜像做了证明的 SBOM（SPDX）和 OpenVEX 文档 — 全部 **按 digest 引用，绝不按标签**。
 
@@ -34,7 +34,6 @@ Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首�
 
 仓库提供了 `scripts/verify-release.sh`，它会运行完整链条：验证对 `checksums.txt` 的签名，重新计算每个产物的 SHA-256，并验证 SLSA 来源证明。其中每个归档文件的 SBOM 和 OpenVEX 步骤会报告为已跳过：该发布改为把这两份文档证明到容器镜像上（见下文）。
 
-<!-- release -->
 ```bash
 # The verifier is in a source checkout of the release tag, not a release asset; running it
 # trusts the checkout. Without one, INSTALL.md shows the cosign + sha256sum commands.
@@ -43,8 +42,9 @@ Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首�
 # Default: keyless (Sigstore). Needs Rekor and Sigstore trusted-root material.
 /path/to/olivares/scripts/verify-release.sh
 
-# Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
+# Pin the SLSA provenance to the latest (or a specific) source tag.
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+/path/to/olivares/scripts/verify-release.sh --source-tag "$tag"
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -53,7 +53,6 @@ Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首�
 # Skip the SLSA provenance on purpose. The script says provenance was NOT verified.
 /path/to/olivares/scripts/verify-release.sh --no-provenance
 ```
-<!-- /release -->
 
 无论发布版本是多少，来源证明这一步都是失败即关闭的。当 [slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation) 未安装、目录中没有该发布的 `multiple.intoto.jsonl`，或没有可用于核对的 `.tar.gz` 或 `.zip` 归档时，脚本会报错退出。错误信息会说明来源证明**未经验证**（英文为 `provenance was NOT verified`），以及应当怎么做。唯一能有意跳过来源证明的方式是 `--no-provenance`；此时脚本会说明 provenance NOT verified，最后一行也会以此代替成功行。不要对你即将运行的发布使用该选项。SBOM 和 OpenVEX 步骤不同：这两步会报告为已跳过，运行仍然成功，因为该发布把这两份文档证明到容器镜像上（见下文）。
 
@@ -102,27 +101,27 @@ Olivares AI 运行在你自己的主机上，因此你拿到一个发布后首�
 
 ```bash
 IMAGE=docker.io/olivaresai/olivares
-DIGEST="$(crane digest "$IMAGE:<version>")"
-REF="$IMAGE@$DIGEST"
-
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type openvex \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 slsa-verifier verify-image "$REF" \
-  --source-uri github.com/olivaresai/olivares --source-tag <version>
+  --source-uri github.com/olivaresai/olivares --source-tag "$tag"
 ```
 
 始终 **按 digest** 部署镜像（`@sha256:…`），绝不按可变标签。
 
 ## 验证 Server 镜像
 
-从 <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release --> 下载**同一版本**的 ISO 以及 `SHA256SUMS-server`、`SHA256SUMS-server.sig` 和 `SHA256SUMS-server.pem`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含相同的校验和文件、发布说明以及指向每个镜像的链接。Server 镜像使用不同于 Olivares AI Community 归档包的签名工作流。检查镜像文件之前，请先验证校验和表：
+从 [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/) 下载**同一版本**的 ISO 以及 `SHA256SUMS-server`、`SHA256SUMS-server.sig` 和 `SHA256SUMS-server.pem`，并保存在同一目录中。GitHub 发布中的文件不能超过 2 GiB，因此镜像从这里提供。[Olivares AI Server 发布页](https://github.com/olivaresai/olivares-server/releases)上该版本的页面包含相同的校验和文件、发布说明以及指向每个镜像的链接。Server 镜像使用不同于 Olivares AI Community 归档包的签名工作流。检查镜像文件之前，请先验证校验和表：
 
 ```bash
 set -euo pipefail

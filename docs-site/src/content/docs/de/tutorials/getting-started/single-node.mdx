@@ -23,9 +23,10 @@ dass der Server als Service läuft, der sich selbst neu startet.
 
 ## Voraussetzungen
 
-- Ein Linux-Host mit systemd und `curl`.
+- Ein Linux-Host mit systemd und `curl` (sowie `cosign`, falls Sie aus dem Release-Archiv installieren).
+- Mindestens **2 GiB RAM**; auf Hosts mit weniger als 4 GiB fügen Sie **1 GiB Swap** hinzu. Gemessen unter Arch Linux (2 GiB RAM, 1 GiB Swap): Die Engine im Leerlauf belegte nach dem ersten Start etwa 300 MiB. Jede Sitzung benötigt zusätzlichen Speicher; siehe [Dimensionierung](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md).
 - Ein zweiter Rechner im selben Netzwerk mit einem Browser.
-- **Go 1.26+**, falls Sie aus dem Quellcode bauen möchten; andernfalls laden Sie das veröffentlichte Binary Olivares AI {/* release */}`1.0.1`{/* /release */} herunter und prüfen Sie es.
+- **Go 1.26+**, falls Sie aus dem Quellcode bauen möchten; andernfalls laden Sie das neueste veröffentlichte Release-Archiv von Olivares AI (`olivares_<version>_linux_amd64.tar.gz` oder `olivares_<version>_linux_arm64.tar.gz`) herunter und prüfen Sie es.
 
 ## 1. Das Binary bauen und installieren
 
@@ -37,18 +38,29 @@ Schritt 2 nach der Paketinstallation):
 
 ```sh
 # AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
+```
+
+In einer POSIX-Shell ausführen (`bash`, `sh` oder `zsh`; nicht `fish`).
+
+Oder laden Sie das Release-Archiv herunter, prüfen Sie es und installieren Sie es (`linux_amd64` oder `linux_arm64`, für Arch Linux oder jeden anderen Linux-Host mit systemd):
+
+```bash
+arch=amd64 # or arm64
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_${arch}.tar.gz" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_${arch}.tar.gz\$" checksums.txt | sha256sum -c &&
+mkdir -p olivares-release && tar -xzf "olivares_${tag}_linux_${arch}.tar.gz" -C olivares-release && cd olivares-release &&
+sudo install -m 0755 olivares /usr/bin/olivares
 ```
 
 Oder bauen und installieren Sie aus dem Quellcode:
@@ -63,24 +75,25 @@ Oder bauen und installieren Sie aus dem Quellcode:
    ./bin/olivares version
    ```
 
-2. Installieren Sie es und legen Sie den Service-Benutzer an:
+2. Installieren Sie das Binary:
 
    ```bash
    sudo install -m 0755 bin/olivares /usr/bin/olivares
-   sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
 ## 2. Als systemd-Service ausführen
 
-Das Repository liefert die Service-Unit mit, die die Debian- und RPM-Pakete installieren.
-Sie führt die Engine als Benutzer `olivares` aus:
+Sowohl das entpackte Release-Archiv als auch ein Quellcode-Checkout enthalten
+`scripts/install-service.sh` und `packaging/service/systemd.service`. Führen Sie den
+Service-Installer aus diesem Verzeichnis aus: Er legt den Dienstbenutzer `olivares`,
+`/var/lib/olivares` und (falls noch nicht vorhanden) `/etc/olivares/olivares.env` an,
+installiert `/etc/systemd/system/olivares.service`, aktiviert Linger für
+Sitzungsobergrenzen und startet den Dienst:
 
 ```bash
-sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now olivares
+sudo sh scripts/install-service.sh --system --binary /usr/bin/olivares --start
 ```
 
 Die Unit startet `olivares serve --data-dir=/var/lib/olivares --listen=:8443

@@ -150,6 +150,7 @@ GET	/v1/console/reach	Returns what a person, a group or a department reaches and
 DELETE	/v1/console/license	Removes the installed license and reverts the deployment to the community build.
 GET	/v1/console/license	Returns the current license status and the entitlements it grants.
 POST	/v1/console/license	Installs a commercial license from the posted document.
+POST	/v1/console/license/activate	Activates a paid edition with a Stage 2 activation key and initiates an in-place edition switch when available.
 DELETE	/v1/console/notify-destinations	Removes one added notification destination by the name carried in the body, closes it in the running engine and deletes its sealed settings. A destination provisioned in the operator file is refused with 404.
 GET	/v1/console/notify-destinations	Lists every notification destination, added and operator file, with whether it is open and the host it sends to, plus the kinds that can be added and their settings. A secret setting is never returned.
 PUT	/v1/console/notify-destinations	Creates or updates a Slack, Teams, signed webhook, email (SMTP) or Twilio destination: a Slack or Teams URL is checked against the vendor's hosts, a webhook or SMTP host must not resolve to a private or reserved address, secret settings are sealed, and the definition is stored in the deployment settings and opened without a restart. A blank secret keeps the stored one.

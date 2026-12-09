@@ -53,7 +53,7 @@
     "reason": {
       "ok": "검증됨",
       "unreadable": "설치된 증거가 없거나 읽을 수 없습니다",
-      "trust_unavailable": "이 설치에는 프로비저닝된 릴리스 ID가 없습니다",
+      "trust_unavailable": "이 호스트에는 로컬 릴리스 신뢰 핀이 설치되어 있지 않습니다",
       "invalid_record": "레코드 형식이 잘못되었습니다",
       "incomplete_evidence": "증거가 불완전합니다",
       "unsupported": "레코드 형식이 지원되지 않습니다",
@@ -61,6 +61,9 @@
       "identity_mismatch": "레코드가 다른 릴리스나 구성 요소의 것입니다",
       "subject_mismatch": "실행 파일이 레코드가 서명한 파일이 아닙니다",
       "document_mismatch": "문서가 레코드와 일치하지 않습니다"
+    },
+    "nextStep": {
+      "trust_unavailable": "공급망에서 서명된 릴리스 체크섬과 설치된 바이너리를 대조하거나 로컬 신뢰 핀을 설치하세요."
     }
   },
   "live": {

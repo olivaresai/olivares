@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Verificado",
       "unreadable": "No hay evidencia instalada o no se puede leer",
-      "trust_unavailable": "Esta instalación no tiene una identidad de versión aprovisionada",
+      "trust_unavailable": "No hay ningún pin local de confianza de versión instalado en este host",
       "invalid_record": "El registro está mal formado",
       "incomplete_evidence": "La evidencia está incompleta",
       "unsupported": "El formato del registro no se admite",
@@ -61,6 +61,9 @@
       "identity_mismatch": "El registro es de otra versión u otro componente",
       "subject_mismatch": "El ejecutable no es el que firma el registro",
       "document_mismatch": "Un documento no coincide con su registro"
+    },
+    "nextStep": {
+      "trust_unavailable": "Comprueba el binario instalado con las sumas de verificación firmadas de la versión en Cadena de suministro o instala un pin local de confianza."
     }
   },
   "live": {

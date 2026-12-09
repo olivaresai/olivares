@@ -10,7 +10,7 @@ description: >-
 的情况下将 Olivares AI Community 二进制文件切换为 Olivares AI Business 二进制文件。
 
 :::note[开启商业功能的是许可证，而不是二进制文件]
-**已授权构建（Olivares AI Engineer 和 Olivares AI Business 是同一个构建）只有在安装了权益包含该功能的有效许可证时，才会运行该商业功能。** 它在本机校验许可证签名；自助购买的 Olivares AI Engineer 和 Olivares AI Business 服务器还会每 12 小时以及每次启动时向 `licenses.olivares.ai` 续期 72 小时在线激活租约（见下文）。没有许可证，或许可证已过期或被吊销时，该功能的新工作会返回
+**已授权构建（Olivares AI Engineer 和 Olivares AI Business 是同一个构建）只有在安装了权益包含该功能的有效许可证时，才会运行该商业功能。** 它在本机校验许可证签名；自助购买的 Olivares AI Engineer 和 Olivares AI Business 服务器还会每 12 小时以及每次启动时向 `licenses.olivares.ai` 续期 72 小时在线激活租约（见下文），运行 `olivares upgrade`、`apt-refresh` 和 `dnf-refresh` 时也会联系该服务。如需在不向 Olivares AI 发起出站调用的情况下运行付费功能，请使用离线 Olivares AI Enterprise 合同许可证。没有许可证，或许可证已过期或被吊销时，该功能的新工作会返回
 `403 edition_required`；读取、校验和导出你的数据仍然可用，任何许可证也都不会限制用户账户——
 所有层级的自托管用户数量均不受限。Olivares AI Community 二进制文件从不读取许可证来开启或关闭任何功能。
 
@@ -151,7 +151,7 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
   --business-id <id> --holder-id <id> --license-id <id>
 ```
 
-这三个标识符由客户门户为该购买显示。该命令会创建服务器自己的密钥，请求许可服务绑定它，并打印批准链接和密钥指纹。购买所有者在任意已登录客户门户的浏览器中打开该链接，核对显示的指纹相同，然后批准。之后再运行同一条命令：它会完成绑定。`olivares license connect status` 显示绑定情况。服务器需要能够访问许可服务（`https://licenses.olivares.ai`；`--endpoint` 可在首次运行时指定其他来源）。只有这些命令会建立连接，启动时从不连接。离线或隔离网络中的版本变更，按合同属于 Olivares AI Enterprise 的范围。
+这三个标识符由客户门户为该购买显示。该命令会创建服务器自己的密钥，请求许可服务绑定它，并打印批准链接和密钥指纹。购买所有者在任意已登录客户门户的浏览器中打开该链接，核对显示的指纹相同，然后批准。之后再运行同一条命令：它会完成绑定。`olivares license connect status` 显示绑定情况。激活时服务器需要能够访问许可服务（`https://licenses.olivares.ai`；`--endpoint` 可在首次运行时指定其他来源，数据目录会保留该设置）。激活后，自助购买的 Engineer 或 Business 服务器会在网络可达时每 12 小时以及每次启动时续期其 72 小时租约，运行 `olivares upgrade`、`apt-refresh` 和 `dnf-refresh` 时也会调用该服务。不向 Olivares AI 发起出站调用的运行方式适用于 Olivares AI Community 或离线 Olivares AI Enterprise 合同许可证。
 
 安装许可证后，下载 Olivares AI Business 二进制文件即可。无需重新安装任何内容，也不会移动任何数据：
 
@@ -219,6 +219,10 @@ wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitl
 此后软件包数据库将不再与该文件一致，后续软件包更新会恢复 Community 构建，更新后请重新运行该命令。`--check` 仍会显示计划。
 
 在 Olivares AI Server 1.0.0<!-- release-fixed --> 上，版本切换由我们协助完成：完成上方服务器连接后，请附订单号发邮件至 `enterprise@olivares.ai`。
+:::
+
+:::danger[软件包更新会将备选二进制文件覆盖回 Community]
+在通过软件包管理器维护的主机上使用 `--target /usr/bin/olivares` 后，软件包数据库中安装的仍然是 Community 软件包 `olivares`。下一次软件包更新（包括自动 `unattended-upgrades`、`apt-get upgrade` 或 `dnf upgrade`）会静默将 `/usr/bin/olivares` 恢复为 Olivares AI Community 二进制文件，导致 Engineer 和 Business 功能停止，直到你再次替换或切换到 `olivares-business` 软件包。在 Debian 和 Ubuntu 上请运行 `sudo apt-mark hold olivares` 锁定 Community 软件包（安装 `olivares-business` 前运行 `sudo apt-mark unhold olivares` 解除锁定）；在 AlmaLinux 10 上请先安装 versionlock 插件并锁定软件包：`sudo dnf install -y 'dnf-command(versionlock)' && sudo dnf versionlock add olivares`（切换到 `olivares-business` 前运行 `sudo dnf versionlock delete olivares` 解除锁定）。
 :::
 
 该命令会获取适用于你所在平台的已签名 Olivares AI Business 构建，并**离线验证签名**——遭篡改的制品会

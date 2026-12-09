@@ -25,6 +25,7 @@
   "features/backups/api.ts#createBackup",
   "features/backups/api.ts#deleteBackup",
   "features/backups/api.ts#updateSchedule",
+  "features/console/api.ts#activateLicenseKey",
   "features/console/api.ts#deleteConnector",
   "features/console/api.ts#installLicense",
   "features/console/api.ts#issueToken",

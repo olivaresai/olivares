@@ -86,8 +86,10 @@ const (
 	// withheld (EDITIONS R27), the circuit-breaker rule and state tables cite
 	// cmd/olivares/internal/inferencepep/circuitbreakergate.go (8). With orchestration withheld
 	// (EDITIONS R31), the provider profile's session work grant cites
-	// modules/sessions/orchestration_work.go, which mints and confines it (2).
-	exportedNoneCitationSkips = 40
+	// modules/sessions/orchestration_work.go, which mints and confines it (2). With workstation
+	// inventory withheld (EDITIONS fleet check-in), the workstation_tool table cites
+	// modules/governance/workstation_inventory.go (3).
+	exportedNoneCitationSkips = 43
 	// exportedDoorTestSkips: tests named by a session door's row whose files the export
 	// withholds (TestEveryPublishedOperationThatNamesASessionIsClassified).
 	exportedDoorTestSkips = 32

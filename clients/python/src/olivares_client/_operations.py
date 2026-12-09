@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f"
+SPEC_HASH = "2d762f064ca07f6bb4bb9f30a7c3bd58dbcd722f3721d4b57a2a8c6e26285188"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -779,6 +779,13 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("DELETE", "/v1/console/license", "/v1/console/license", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_console_license_activate(self, body=None, *, tenant=None, headers=None, **query):
+        """POST /v1/console/license/activate — Activate a paid edition with a license key and optionally switch the server in place.
+
+        Stability: stable.
+        """
+        return self._do("POST", "/v1/console/license/activate", "/v1/console/license/activate", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_console_logs_buffer(self, *, tenant=None, headers=None, **query):
         """GET /v1/console/logs/buffer — The engine log's ring-buffer snapshot, newest last, with the match total and whether older matches were left out.

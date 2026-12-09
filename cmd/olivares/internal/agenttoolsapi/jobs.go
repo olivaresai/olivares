@@ -190,12 +190,23 @@ func (m *Module) run(j *savedJob, p *Plan, mc api.ModuleContext) {
 		outcome.Error = "The final installation outcome could not be retained. Check inventory before retrying."
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	j.Job = outcome.Job
 	m.active = false
 	for key := range m.statusReads {
 		if key.driver == p.Driver {
 			delete(m.statusReads, key)
 		}
+	}
+	for key := range m.providerEntries {
+		if strings.HasPrefix(key, p.Driver+"\x00") {
+			delete(m.providerEntries, key)
+		}
+	}
+	sessionsMod := m.sessions
+	m.mu.Unlock()
+	if outcome.State == "succeeded" && sessionsMod != nil {
+		prepCtx, prepDone := context.WithTimeout(context.WithoutCancel(m.ctx), 10*time.Second)
+		sessionsMod.PrepareAssignedToolProfiles(prepCtx, p.Driver)
+		prepDone()
 	}
 }

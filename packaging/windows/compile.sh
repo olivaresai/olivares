@@ -52,8 +52,25 @@ mv /w/rootfs/olivares-wsl.tar "$payload/"
 cp "$deb" "$payload/olivares.deb"
 printf '%s\n' "$version" >"$payload/olivares.version"
 cp /src/setup.ps1 /src/wsl.conf "$payload/"
-# The license page shows the text as it is; Windows wants CRLF.
-sed 's/$/\r/' /src-license/LICENSE >"$payload/LICENSE.txt"
+# The license page shows the text as it is; Windows wants CRLF. DISCLAIMER.md and NOTICE
+# must come from /usr/share/doc/olivares/ inside the release .deb (carrying full dependency
+# attributions); refuse instead of falling back silently to the repository root.
+to_crlf() { sed 's/\r$//; s/$/\r/' "$1" >"$2"; }
+deb_doc() {
+  local name="$1" out="$2"
+  if dpkg-deb --fsys-tarfile "$deb" | tar -xOf - "./usr/share/doc/olivares/$name" >"$payload/.doc.tmp" 2>/dev/null && [ -s "$payload/.doc.tmp" ]; then
+    to_crlf "$payload/.doc.tmp" "$out"
+  elif dpkg-deb --fsys-tarfile "$deb" | tar -xOf - "usr/share/doc/olivares/$name" >"$payload/.doc.tmp" 2>/dev/null && [ -s "$payload/.doc.tmp" ]; then
+    to_crlf "$payload/.doc.tmp" "$out"
+  else
+    rm -f "$payload/.doc.tmp"
+    err "/usr/share/doc/olivares/$name is missing or empty in $deb"
+  fi
+  rm -f "$payload/.doc.tmp"
+}
+to_crlf /src-license/LICENSE "$payload/LICENSE.txt"
+deb_doc DISCLAIMER.md "$payload/DISCLAIMER.txt"
+deb_doc NOTICE "$payload/NOTICE.txt"
 # The wizard's artwork from the product icon: the Welcome and Finish side image (164x314) and the
 # page header (150x57), 24-bit BMP as NSIS requires.
 convert -size 164x314 xc:white \( /src-icons/icon-128.png -resize 104x104 \) -gravity north -geometry +0+72 \

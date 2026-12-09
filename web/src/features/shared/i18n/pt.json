@@ -68,5 +68,31 @@
   },
   "folders": {
     "distinct": "{{folder}} · {{detail}}"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "Pessoa",
+      "department": "Departamento",
+      "group": "Grupo de diretório",
+      "role": "Função"
+    },
+    "sections": {
+      "user": "Pessoas",
+      "department": "Departamentos",
+      "group": "Grupos de diretório"
+    },
+    "placeholder": "Escolher uma pessoa, departamento ou grupo de diretório",
+    "placeholderUser": "Escolher uma pessoa",
+    "search": "Pesquisar por nome, e-mail ou departamento",
+    "searchUser": "Pesquisar por nome ou e-mail",
+    "empty": "Nenhuma pessoa, departamento ou grupo de diretório disponível.",
+    "emptyUser": "Nenhuma pessoa disponível.",
+    "noMatch": "Nenhuma pessoa, departamento ou grupo de diretório corresponde.",
+    "noMatchUser": "Nenhuma pessoa corresponde.",
+    "load": {
+      "user": "as pessoas",
+      "department": "os departamentos",
+      "group": "os grupos de diretório"
+    }
   }
 }

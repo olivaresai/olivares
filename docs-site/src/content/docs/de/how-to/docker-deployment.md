@@ -26,11 +26,9 @@ Container den Grund und hält an. Jeder Pfad behält dieselben sicheren Standard
 ein einmaliges Setup-Token und TLS standardmäßig aktiv. Der Host-Port wird auf allen
 Schnittstellen veröffentlicht, denn dies ist ein Server — beschränken Sie ihn bewusst, wie unten.
 
-<!-- release -->
-:::note[Olivares AI 1.0.1]
-Container-Images für Olivares AI `1.0.1` sowie Prüf- und Signaturnachweise sind auf Docker Hub und GHCR veröffentlicht. Prüfen Sie vor dem Einsatz jeden gezogenen Digest.
+:::note[Veröffentlichte Container-Images]
+Container-Images für Olivares AI sowie Prüf- und Signaturnachweise sind für jedes Release auf Docker Hub und GHCR veröffentlicht. Prüfen Sie vor dem Einsatz jeden gezogenen Digest.
 :::
-<!-- /release -->
 
 Für die Entscheidungsseiten-Übersicht aller Deployment-Optionen und ihrer Standardwerte siehe
 [Olivares AI selbst hosten](/de/how-to/self-hosting/). Für getrennte Standorte siehe
@@ -41,18 +39,17 @@ den Kubernetes/Helm-Pfad unten.
 
 Der primäre Container-Pull ist **Docker Hub**:
 
-<!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.1
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag"
 ```
-<!-- /release -->
 
 Derselbe Inhalt wird auch auf `ghcr.io/olivaresai/olivares` veröffentlicht — identisch per
 Digest, verwendet als Backup und als Build-Registry. Docker Hub begrenzt die Rate **anonymer**
 Pulls; ghcr.io begrenzt anonyme Pulls öffentlicher Images nicht — `docker login` oder die
 ghcr.io-Koordinate ist daher der Ausweg, wenn ein CI-Knoten oder eine große Flotte an die
-Grenze stößt. Tags tragen **kein führendes `v`**: <!-- release -->
-`:1.0.1`<!-- /release --> pinnt ein Release, `:latest` floatet, und <!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> sind
+Grenze stößt. Tags tragen **kein führendes `v`**:
+`:<version>` pinnt ein Release, `:latest` floatet, und `:<version>-fips` / `:<version>-stig` sind
 die gehärteten Varianten. Die Basis- und `:latest`-Tags sind multi-arch
 (`linux/amd64`, `linux/arm64`); `fips`/`stig` sind ausschließlich `amd64`.
 
@@ -61,20 +58,19 @@ Olivares AI läuft auf Ihren Hosts, also verifizieren Sie vor dem Ausführen. Da
 identisch gegen beide Registries — die Signaturen und Attestierungen werden per
 `cosign copy` zu Docker Hub kopiert, sodass der Digest derselbe ist:
 
-<!-- release -->
 ```bash
-IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.1")"
-REF="$IMAGE@$DIGEST"
-
+# fallback: ghcr.io/olivaresai/olivares (same digest)
+IMAGE=docker.io/olivaresai/olivares
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
-<!-- /release -->
 
 Die vollständige Kette — Checksums-Signatur, SBOM, OpenVEX, SLSA-Provenance — finden Sie in
 [Verifizieren, was Sie heruntergeladen haben](/de/how-to/verify-a-release/). Sobald verifiziert, deployen Sie über den
@@ -88,20 +84,21 @@ Der Standardbefehl des Images bindet `0.0.0.0` **innerhalb des Containers**, sod
 Ingress davorschalten können; das Host-seitige Port-Mapping entscheidet über die Exposition. Unten veröffentlicht es auf allen Host-Schnittstellen — mit `-p 127.0.0.1:8443:8443` bleibt die Konsole auf dem Host. Führen Sie es
 als Non-Root, read-only und mit gedroppten Capabilities aus:
 
-<!-- release -->
 ```bash
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.1 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
@@ -126,7 +123,6 @@ docker run -d --restart unless-stopped --name olivares \
     --data-dir=/var/lib/olivares \
     --checkpoint-interval=1h
 ```
-<!-- /release -->
 
 Der Block prüft den Digest, den Sie gerade geladen haben, mit cosign und bricht ab, wenn die Prüfung fehlschlägt (cosign muss installiert sein). Danach führt er das Image über diesen Digest aus, nicht über den Tag.
 
@@ -186,7 +182,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 Die `printf`-Zeile trägt die Adresse, die von anderen Rechnern aus geöffnet wird, einmalig in `deploy/compose/.env` ein: den vollständigen Namen dieses Hosts aus `hostname -f`, denselben, den die Pakete ausgeben. Im Container sieht der Server nur den eigenen Namen des Containers; sein Zertifikat, die Adresse, die er ausgibt, und seine Passkeys richten sich daher nach `OLIVARES_PUBLIC_URL`. Wird der Server unter einem anderen Namen erreicht, ändern Sie diese Zeile in `deploy/compose/.env` vor `up`.
 
-Die Basisdatei setzt das Image standardmäßig auf <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker Hub); für ein
+Die Basisdatei setzt das Image standardmäßig auf das Tag des jeweiligen Releases auf `docker.io/olivaresai/olivares` (Docker Hub); für ein
 verifizierbares Produktions-Deployment setzen Sie `OLIVARES_IMAGE` in `deploy/compose/.env` auf eine
 Digest-gepinnte Referenz (siehe [§8](#8-für-die-produktion-per-digest-pinnen)). Daten persistieren im
 `olivares-data`-Volume.
@@ -359,7 +355,7 @@ Image erneut, bevor Sie es neu erstellen.
 
 ## 8. Für die Produktion per Digest pinnen
 
-Veränderbare Tags (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) sind für die Evaluierung. In Produktion pinnen Sie den
+Veränderbare Tags (`:<version>`, `:latest`) sind für die Evaluierung. In Produktion pinnen Sie den
 **Digest**, den Sie verifiziert haben — ein Digest ist unveränderlich und ist genau das, was Sie abgesegnet haben:
 
 ```bash

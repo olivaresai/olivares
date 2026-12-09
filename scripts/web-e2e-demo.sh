@@ -281,8 +281,10 @@ fi
 for private in e2e/grants-reach.spec.ts e2e/console-func-l4-business.spec.ts; do
   [ -f "$private" ] && SPECS+=("$private")
 done
-# A reload returns to a usable composer within our own budget (area 4949 row 3).
-SPECS+=(e2e/session-reload-speed.spec.ts)
+# The timed proofs are not in this list: a reload to a usable composer (area 4949 row 3) and a cold load's
+# first paint (row 1) are timings, taken only on CPUs the proof has to itself, and on a shared runner they
+# can only answer «could not measure». The workflows name them, with their self-test e2e/quiet-cpu.spec.ts,
+# on the speed runner (console-first-use's console-proofs).
 # The shell: the bar's controls at 390 px do not overlap, and Ctrl+B and Ctrl+Alt+B survive a reload
 # (R2 and row 3 of the shell area). It skips without DEMO_TENANT, which this script sets.
 SPECS+=(e2e/navigation-places.spec.ts)

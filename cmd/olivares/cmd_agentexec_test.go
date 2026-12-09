@@ -66,53 +66,14 @@ func newLot3Server(t *testing.T, handler func(w http.ResponseWriter, r *http.Req
 	return cs
 }
 
-func (c *lot3Server) lastPath() string  { s, _ := c.path.Load().(string); return s }
-func (c *lot3Server) lastQuery() string { s, _ := c.query.Load().(string); return s }
-func (c *lot3Server) lastBody() string  { s, _ := c.body.Load().(string); return s }
+func (c *lot3Server) lastPath() string { s, _ := c.path.Load().(string); return s }
+func (c *lot3Server) lastBody() string { s, _ := c.body.Load().(string); return s }
 
 // lot3OK is the handler for the "with the right, it works" half of every pair.
 func lot3OK(payload string) func(http.ResponseWriter, *http.Request) {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, payload)
 	}
-}
-
-// lot3WriteTempJSON drops a document on disk for the --*-file flags. The file path,
-// not stdin, is the default in these tests: execRoot leaves stdin as the process
-// stdin, and a test that relied on it would be reading whatever the test binary
-// was launched with.
-func lot3WriteTempJSON(t *testing.T, content string) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "doc.json")
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
-		t.Fatalf("write temp document: %v", err)
-	}
-	return path
-}
-
-// lot3Field reads ONE ROW of a rendered key/value block: the value this command
-// printed under key, and whether the block named that key at all.
-//
-// These commands print through termrender.Fields, which UPPER-CASES the key and
-// pads it to the widest key in the block (termrender.go:303-321) — a key is a
-// short label, and the renderer's design says so. So a test that searched the
-// whole output for the lowercase key was asserting the casing of a presentation
-// package, and one that searched for the VALUE alone would pass on a value
-// printed under some other key entirely. The pair on one row is the claim.
-//
-// The cut is at the first run of two spaces, which is the column separator the
-// block is built from: everything before it is the padded key, everything after
-// it is the value.
-func lot3Field(out, key string) (string, bool) {
-	want := strings.ToUpper(strings.TrimSpace(key))
-	for _, line := range strings.Split(out, "\n") {
-		k, v, ok := strings.Cut(line, "  ")
-		if !ok || strings.TrimSpace(k) != want {
-			continue
-		}
-		return strings.TrimSpace(v), true
-	}
-	return "", false
 }
 
 // lot3TransportVerb keeps shared transport checks active in Community and
@@ -893,5 +854,51 @@ func TestDenialMessageStripsControlBytesFromEveryEngineSuppliedField(t *testing.
 					"in the message; got %q", tc.field, "a b", msg)
 			}
 		})
+	}
+}
+
+func TestAgentExecEditionRequiredExitsNine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		if strings.HasSuffix(r.URL.Path, "/forbidden") {
+			_, _ = io.WriteString(w, `{"error":{"code":"forbidden","message":"permission denied"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"error":{"code":"edition_required","edition":"business","message":"This capability is part of Olivares AI Business."}}`)
+	}))
+	defer srv.Close()
+
+	t.Setenv(cliConfigOverrideEnv, filepath.Join(t.TempDir(), "missing-config.yaml"))
+	t.Setenv("OLIVARES_SERVER_URL", srv.URL)
+	t.Setenv("OLIVARES_TOKEN", "test-token")
+	t.Setenv("OLIVARES_TENANT", "tenant-a")
+
+	flags := &authClientFlags{
+		allowCleartext: true,
+	}
+	cmd := newRootCmd()
+	cmd.SetContext(t.Context())
+	for _, mod := range []string{deployModule, redteamModule, recordingModule} {
+		t.Run(mod+"_edition_required", func(t *testing.T) {
+			_, err := (agentExecCall{
+				flags:  flags,
+				module: mod,
+				method: http.MethodGet,
+				path:   "/items",
+			}).do(cmd)
+			if got := exitcode.From(err); got != exitcode.Edition {
+				t.Fatalf("agentExecCall(%s, 403 edition_required) exit = %d, want %d (%v)", mod, got, exitcode.Edition, err)
+			}
+		})
+	}
+	_, err := (agentExecCall{
+		flags:  flags,
+		module: deployModule,
+		method: http.MethodGet,
+		path:   "/forbidden",
+	}).do(cmd)
+	if got := exitcode.From(err); got == exitcode.Edition {
+		t.Fatalf("agentExecCall(403 forbidden) must not exit %d (%v)", exitcode.Edition, err)
 	}
 }

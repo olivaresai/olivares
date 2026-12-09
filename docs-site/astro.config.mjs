@@ -297,6 +297,17 @@ export default defineConfig({
       // the reading scale (Starlight --sl-text-* / --sl-text-h* and splash/button sizing).
       // motion.css is hand-authored component selectors. Both load after brand.css so the
       // generated file stays purely token-derived and can be regenerated without losing anything.
+      // Wrap long shell one-liners (such as the SHA-256-verified package-repository commands)
+      // so visitors can read the full command before pasting, without altering Markdown fences
+      // or wrapping plain-text diagrams.
+      expressiveCode: {
+        defaultProps: {
+          overridesByLang: {
+            sh: { wrap: true },
+            bash: { wrap: true },
+          },
+        },
+      },
       customCss: ['./src/styles/brand.css', './src/styles/type.css', './src/styles/motion.css'],
       // The site ships from the public repository: every page links to its own
       // source for edits and contributions.

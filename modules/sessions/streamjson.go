@@ -42,6 +42,29 @@ type streamJSONFrame struct {
 	// system/status frame Claude Code sends when the mode changes: a word about the
 	// session, not its content.
 	PermissionMode string `json:"permissionMode"`
+	// IsReplay marks Claude Code's echo of an input it read (--replay-user-messages);
+	// ParentToolUseID is set when the frame belongs to a subagent's conversation. Origin
+	// and IsSynthetic mark a message the tool wrote itself, such as the notice that a
+	// background task or a subagent finished (origin.kind "task-notification", recorded
+	// from Claude Code 2.1.309). They are kept raw and read leniently: an unexpected shape
+	// there must not cost the frame (a result ends a turn). Only the envelope is read.
+	IsReplay        lenientBool     `json:"isReplay"`
+	ParentToolUseID json.RawMessage `json:"parent_tool_use_id"`
+	Origin          json.RawMessage `json:"origin"`
+	IsSynthetic     lenientBool     `json:"isSynthetic"`
+}
+
+// inputReplay reports Claude Code's echo of one input of the session itself: the tool
+// read it, into a new turn or into the turn that is running. A subagent's message and a
+// message the tool wrote itself are not inputs.
+func (f streamJSONFrame) inputReplay() bool {
+	return f.Type == "user" && bool(f.IsReplay) && !bool(f.IsSynthetic) && absentJSON(f.ParentToolUseID) && absentJSON(f.Origin)
+}
+
+// absentJSON reports a field that is missing or null.
+func absentJSON(raw json.RawMessage) bool {
+	raw = bytes.TrimSpace(raw)
+	return len(raw) == 0 || bytes.Equal(raw, []byte("null"))
 }
 
 // refusedCredential reports an api_retry for a credential the provider refused:

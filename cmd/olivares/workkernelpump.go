@@ -109,23 +109,6 @@ func newWorkOutboxPump(getenv func(string) string, st store.Store, sm *sessions.
 	return p
 }
 
-// useCommunication attaches the K3 lane the composition decided on: the
-// module-bound authority this pump reports on, and the witness when the lane
-// was composed (nil when activation was not requested or custody is missing).
-// Until a witness is attached AND registered, every K3 family stays unclaimed
-// and K1/K2 keep draining.
-func (p *workOutboxPump) useCommunication(witness *communicationPumpWitness, authority *communicationOutboxAuthority) {
-	if p == nil {
-		return
-	}
-	p.authority = authority
-	if witness == nil {
-		return
-	}
-	p.communication = witness
-	witness.attach(p.interval)
-}
-
 func (p *workOutboxPump) register(rt periodicScheduler) error {
 	// interval 0: the periodic drain is disabled; register still owns
 	// the insert nudge below, so fresh rows keep draining.
@@ -371,17 +354,6 @@ func newCommunicationOutboxAuthority(sm *sessions.Module) *communicationOutboxAu
 	return &communicationOutboxAuthority{sessions: sm}
 }
 
-// composeLane records the K3 lane the composition decided on. A nil witness
-// with blockers is a REQUESTED activation whose custody is unavailable: the
-// blockers become the visible refusal reason. A nil witness without blockers
-// is an activation that was not requested.
-func (a *communicationOutboxAuthority) composeLane(witness *communicationPumpWitness, blockers []string) { //nolint:unused // used by cmd/olivares/communicationcomposition.go (//go:build enterprise)
-	a.mu.Lock()
-	a.witness = witness
-	a.blockers = append([]string(nil), blockers...)
-	a.mu.Unlock()
-}
-
 func (a *communicationOutboxAuthority) lane() (*communicationPumpWitness, []string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -518,31 +490,6 @@ type communicationPumpStatus struct {
 func (s communicationPumpStatus) String() string {
 	return fmt.Sprintf("attached=%t registered=%t stopped=%t sink=%t store=%t fencer=%t leader=%t interval=%s",
 		s.Attached, s.Registered, s.Stopped, s.SinkBound, s.StoreSupported, s.FencerBound, s.Leader, s.Interval)
-}
-
-func newCommunicationPumpWitness(ctx context.Context, st store.Store, sinkBound bool) *communicationPumpWitness { //nolint:unused // used by cmd/olivares/communicationcomposition.go (//go:build enterprise)
-	w := &communicationPumpWitness{sinkBound: sinkBound}
-	if st == nil {
-		return w
-	}
-	if statuser, ok := st.(store.DirectoryStatuser); ok {
-		if _, supported, err := statuser.DirectoryStatus(ctx); err == nil && supported {
-			w.storeSupported = true
-		}
-	}
-	if leader := st.Leader(); leader != nil {
-		w.isLeader = leader.IsLeader
-		if fencer, ok := leader.(store.EpochFencer); ok {
-			w.fencer = fencer
-		}
-	}
-	return w
-}
-
-func (w *communicationPumpWitness) attach(interval time.Duration) {
-	w.mu.Lock()
-	w.attached, w.interval = true, interval
-	w.mu.Unlock()
 }
 
 func (w *communicationPumpWitness) markRegistered() {

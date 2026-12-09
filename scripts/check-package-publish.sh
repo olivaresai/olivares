@@ -190,7 +190,9 @@ assert publisher.index('for rel in "${content_files[@]}"') < publisher.index('fo
 # The two files a host adds the repository with: one canonical origin in the assembler, and the
 # publisher refuses a tree whose files differ from what the assembler writes before any R2 access.
 assert 'CANONICAL_ORIGIN = "https://packages.olivares.ai"' in assembler
+assert "--check-pins" in assembler
 assert publisher.index("--check-user-files") < publisher.index("DRY-RUN")
+assert publisher.index("--check-pins") < publisher.index("DRY-RUN")
 for name in ("olivares.sources", "olivares.repo"):
     assert name in publisher, name
 # The pacman checks run before the dry-run exit, so an unsigned database never stages.

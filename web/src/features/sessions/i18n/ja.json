@@ -386,6 +386,7 @@
     "noObservationYet": "このセッションにはまだ活動がありません。",
     "failureReasonMissing": "このセッションは失敗しました。サーバーは理由を報告していません。",
     "hostIsolationRemedy": "サーバー管理者に、非特権ユーザーとネットワークの名前空間、および Landlock を許可するよう依頼してから、セッションを再開してください。",
+    "hostSELinuxRemedy": "サーバー管理者に SELinux 監査ログの確認と olivares-selinux ポリシーパッケージの検証を依頼してから、セッションを再開してください。",
     "actionFailed": "操作を完了できませんでした。",
     "activeRun": "操作対象",
     "pickRun": "このセッションを複数の実行が駆動しています。接続・統制・停止する実行を選んでください。",
@@ -481,6 +482,8 @@
   "narrative": {
     "noneTitle": "セッションを選択してください",
     "noneDescription": "レールでセッションを選ぶと、その作業内容と根拠が並んで表示されます。",
+    "notFoundTitle": "セッションが見つかりません",
+    "notFoundDescription": "このセッションは存在しないか、アクセス権限がありません。",
     "openDetail": "セッションの詳細",
     "notReadTitle": "このセッションを読み取れませんでした",
     "menu": "{{name}} の操作",

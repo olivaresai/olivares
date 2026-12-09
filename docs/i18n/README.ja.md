@@ -1,5 +1,4 @@
 <div align="center">
-
 <a href="https://olivares.ai"><img src="../../.github/assets/olivares-icon-badge.svg" alt="Olivares AI" width="64" height="64"></a>
 
 # Olivares AI
@@ -36,7 +35,9 @@ Olivares AI は、公式の AI コーディングエージェントとローカ�
 
 Olivares AI は Linux サーバーで動作し、利用者はどのシステムのブラウザーからでも使えます。すべてのリリースは Sigstore で署名されています。
 
-**AlmaLinux 10。** `.rpm` パッケージは SELinux ポリシー付きの堅牢化された `olivares` サービスを追加し、`git` もインストールします。稼働中の systemd ホストではサービスを自動で起動します。
+**AlmaLinux 10、Rocky Linux 10、RHEL 10 (UBI)、Fedora 44、Fedora 45。** `.rpm` パッケージは SELinux ポリシー付きの堅牢化された `olivares` サービスを追加し、`git` もインストールします。稼働中の systemd ホストではサービスを自動で起動します。
+
+**openSUSE Leap 16.0。** 同じ `.rpm` を SELinux ポリシーとともに `zypper` でインストールすると、同じ堅牢化された `olivares` サービスが追加され、稼働中の systemd ホストではサービスが起動します。
 
 **Debian 12、Debian 13、Ubuntu 24.04 LTS、Ubuntu 26.04 LTS。** `.deb` パッケージは堅牢化された `olivares` サービスを追加し、稼働中の systemd ホストではサービスを自動で起動します。Ubuntu 24.04 以降では、セッションに必要な AppArmor プロファイルも読み込みます。
 
@@ -54,7 +55,7 @@ Olivares AI は Linux サーバーで動作し、利用者はどのシステム�
 
 ## セキュリティ
 
-脆弱性を見つけた場合は、[`SECURITY.md`](../../SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。オンラインで購入した Olivares AI Engineer または Olivares AI Business のライセンスはライセンスサービスでオンライン有効化され、72 時間のリースを 12 時間ごとに更新します。オフライン契約ファイルでライセンスされた Olivares AI Enterprise サーバーは通信を行いません。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
+脆弱性を見つけた場合は、[`SECURITY.md`](../../SECURITY.md) の手順で非公開で報告してください。Olivares AI に必須のテレメトリーはありません。Olivares AI Community が Olivares AI に通信することはありません。セルフサービスの Olivares AI Engineer または Olivares AI Business ライセンスは、ライセンスサービス（`licenses.olivares.ai`）でのオンラインアクティベーションが1回必要で、到達可能な間は72時間のリースを12時間ごとに更新します。更新コマンドおよびパッケージチャネルコマンドも実行時に同サービスへ通信します。Olivares AI への外部通信なしで運用するには、Olivares AI Community またはオフライン契約の Olivares AI Enterprise ライセンスをご利用ください。4つの deny-closed エンフォースメントポイントのいずれかでチェックが判断できないときは、その動作は実行されません。[セキュリティモデル](https://docs.olivares.ai/ja/explanation/security/security-model/) · [インストールの堅牢化](https://docs.olivares.ai/ja/how-to/security-hardening/)。
 
 ## コントリビュート
 

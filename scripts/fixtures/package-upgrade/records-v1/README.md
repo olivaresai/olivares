@@ -4,6 +4,12 @@ The grammar is the agreed m-5 schema, pkg-l1-m5-schema/RESPONSE-D-M5-CONTRAST.md
 check-records-v1.py parses by it. The shipped maintainer scripts write exactly these forms:
 - `/run/olivares.pkg-phases`: one v1 line per script run, in the fixed key order.
 - `/run/olivares.pkg-{upgrade-state,deconfigured,pending}`: key=value records.
+- `/run/olivares.pkg-replaced`: the RPM `%pre` of a package that replaces another package of the family records the
+  service's state before the replacement (`stage=preinstall`: enabled, active, linger); its `%post` writes it again
+  (`stage=postinstall`) with the account flags and the manifest it placed, for the `%posttrans` (`script=posttrans`
+  in pkg-phases), which restores them once the replaced package is erased.
+- `/run/olivares.pkg-erased`: the RPM `%preun` of an erase records the service's state before it stops it (enabled,
+  active, linger), for its `%postun`, which restores it when another package of the family still provides the unit.
 - `/var/lib/olivares-package/install-state`: a key=value record.
 
 Each record begins with its `schema=` line and the common fields.

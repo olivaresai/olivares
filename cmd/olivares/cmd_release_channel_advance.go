@@ -114,7 +114,7 @@ func newReleaseVerifyChannelAdvanceCmd() *cobra.Command {
 	f.StringVar(&o.candidate, "candidate", "", "the manifest JSON about to be published (required)")
 	f.StringVar(&o.endpoint, "endpoint", defaultCommunityEndpoint,
 		"the channel to read: a GitHub repository, one of its releases, or a static mirror base")
-	f.StringVar(&o.channel, "channel", release.ChannelStable, "channel to compare (stable | security | lts)")
+	f.StringVar(&o.channel, "channel", release.ChannelStable, "channel to compare (nightly | stable | security | lts)")
 	f.StringVar(&o.pubkey, "pubkey", "",
 		"base64 or @file Ed25519 OTA key; when set the LIVE manifest's signature is verified before its version is believed")
 	f.DurationVar(&o.timeout, "timeout", 60*time.Second, "network timeout for reading the live channel")
@@ -150,18 +150,18 @@ func runReleaseVerifyChannelAdvance(cmd *cobra.Command, o *channelAdvanceOptions
 	if got := strings.TrimSpace(cand.Channel); got != o.channel {
 		return usage("--candidate declares channel %q but --channel is %q: comparing a manifest against another channel's live version would bless a publication nobody checked", got, o.channel)
 	}
-	candV, err := release.ParseVersion(cand.Version)
-	if err != nil {
-		return usage("--candidate version %q: %v", cand.Version, err)
-	}
 	if release.IsUnstamped(cand.Version) {
 		return usage("--candidate declares version %q, which has no position in the ordering: an unstamped candidate cannot be shown to advance anything", cand.Version)
+	}
+	candV, err := release.ParseChannelVersion(o.channel, cand.Version)
+	if err != nil {
+		return usage("--candidate version %q: %v", cand.Version, err)
 	}
 
 	// ⛔ THE KEY IS RESOLVED BEFORE ANYTHING IS FETCHED, and its absence is a refusal to answer
 	// rather than a cheaper answer. See the header: an unauthenticated live version can be
 	// forged in the direction that produces a FALSE ADVANCE.
-	key, keyName, kerr := resolveReleaseKey(o.pubkey)
+	key, keyName, kerr := resolveReleaseKeyForChannel(o.pubkey, o.channel)
 	if kerr != nil {
 		return indeterminate("no OTA key to authenticate the live channel with (%v). This build embeds none, so pass --pubkey. Comparing against unauthenticated bytes is not a cheaper answer: a replayed OLDER live manifest would make this report an advance while the real head is newer", kerr)
 	}
@@ -244,12 +244,12 @@ func runReleaseVerifyChannelAdvance(cmd *cobra.Command, o *channelAdvanceOptions
 	if got := strings.TrimSpace(live.Channel); got != o.channel {
 		return indeterminate("the live manifest declares channel %q, not %q: the endpoint serves a different channel than the one asked for, so nothing here compares what it claims to", got, o.channel)
 	}
-	liveV, err := release.ParseVersion(live.Version)
-	if err != nil {
-		return indeterminate("the live %s version %q does not parse: %v", o.channel, live.Version, err)
-	}
 	if release.IsUnstamped(live.Version) {
 		return indeterminate("the live %s manifest declares version %q, which has no position in the ordering", o.channel, live.Version)
+	}
+	liveV, err := release.ParseChannelVersion(o.channel, live.Version)
+	if err != nil {
+		return indeterminate("the live %s version %q does not parse: %v", o.channel, live.Version, err)
 	}
 
 	fmt.Fprintf(out, "live version:  %s\ncandidate:     %s\n", live.Version, cand.Version)

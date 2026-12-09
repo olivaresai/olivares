@@ -172,7 +172,7 @@
     "howto": "Cómo instalarlo",
     "passwordShort": "Usa al menos 8 caracteres.",
     "hostTitle": "Crea tu cuenta del equipo",
-    "hostBody": "Con esta cuenta entras en Cockpit en {{url}}, donde gestionas la máquina, y por SSH. Puede hacerse root con sudo. Se crea una sola vez, ahora; el token de configuración se gasta cuando existe.",
+    "hostBody": "Con esta cuenta entras por SSH y en Cockpit en {{url}} (mediante un túnel SSH o desde una red vinculada a la zona de cortafuegos olivares-management), donde gestionas la máquina. Puede hacerse root con sudo. Se crea una sola vez, ahora; el token de configuración se gasta cuando existe.",
     "hostAccount": "Nombre de la cuenta",
     "hostAccountHelp": "Minúsculas, dígitos, _ y -; no una cuenta del sistema como root.",
     "hostAccountInvalid": "Usa minúsculas, dígitos, _ y -, empezando por una letra, y no el nombre de una cuenta del sistema.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Repite la contraseña",
     "hostMismatch": "Las contraseñas no coinciden.",
     "hostCreate": "Crear la cuenta del equipo",
-    "hostDone": "Cuenta del equipo {{account}} creada. Entra en Cockpit en {{url}} o por SSH.",
+    "hostDone": "Cuenta del equipo {{account}} creada. Entra por SSH o accede a Cockpit en {{url}} mediante un túnel SSH o desde la zona de cortafuegos olivares-management.",
     "hostAlready": "Esta máquina ya tiene un administrador del equipo: entra con él en Cockpit o por SSH.",
     "hostFailed": "La cuenta del equipo no se creó. En la consola de la máquina, journalctl -u olivares-host-admin dice por qué."
   },

@@ -71,6 +71,8 @@ type facturas struct {
 	encoding string // a Content-Encoding the answer says although nobody asked for it
 	// gzipWhenAsked compresses the answer when the request accepts gzip, as most services do.
 	gzipWhenAsked bool
+	// breakOff starts the answer and closes the connection mid-body (breakingOff).
+	breakOff bool
 }
 
 func newFacturas(t *testing.T, host string) *facturas {
@@ -81,7 +83,7 @@ func newFacturas(t *testing.T, host string) *facturas {
 		f.seen = append(f.seen, seenRequest{header: r.Header.Clone(), url: r.URL.String()})
 		f.upstream.mu.Unlock()
 		f.mu.Lock()
-		token, echo, echoBody, trailing, encoding, gzipWhenAsked := f.token, f.echo, f.echoBody, f.trailing, f.encoding, f.gzipWhenAsked
+		token, echo, echoBody, trailing, encoding, gzipWhenAsked, breakOff := f.token, f.echo, f.echoBody, f.trailing, f.encoding, f.gzipWhenAsked, f.breakOff
 		f.mu.Unlock()
 		if echo {
 			w.Header().Set("X-Received-Authorization", r.Header.Get("Authorization"))
@@ -90,6 +92,10 @@ func newFacturas(t *testing.T, host string) *facturas {
 		scheme, bearer, _ := strings.Cut(r.Header.Get("Authorization"), " ")
 		if (!strings.EqualFold(scheme, "bearer") || bearer != token) && r.Header.Get("X-Api-Key") != token {
 			http.Error(w, "unknown token", http.StatusUnauthorized)
+			return
+		}
+		if breakOff {
+			breakingOff(t).ServeHTTP(w, r)
 			return
 		}
 		if encoding != "" {

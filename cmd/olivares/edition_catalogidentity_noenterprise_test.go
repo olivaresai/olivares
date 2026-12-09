@@ -5,7 +5,4 @@
 
 package main
 
-import "testing"
-
-func editionRosterCatalogKinds(*testing.T) []string  { return nil }
 func editionDirectoryAliasesTest() map[string]string { return nil }

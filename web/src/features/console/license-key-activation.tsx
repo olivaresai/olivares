@@ -1,0 +1,467 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+//
+// Stage 2 Web Console 1-click activation & edition switch (STAGE2-SPEC §5.3):
+// - Paste the OAI-... activation key -> Activate & switch.
+// - On 409 in_use -> explicit "Transfer to this server" confirmation (`transfer: true`).
+// - On 1-click switch -> live 2s polling of GET /v1/console/license tracking
+//   `edition_switch_status` phases (checking -> configuring_channel -> installing ->
+//   restarting -> done/failed) with seamless reconnect across service restart.
+// - When the host disabled `olivares-edition-switch.path` (`edition_switch_available === false`),
+//   displays the single fallback command (`sudo olivares edition-switch`).
+import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { CheckCircle2, KeyRound, ShieldAlert } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Button } from '@/components/ui/button'
+import { CodeLine } from '@/components/ui/code-line'
+import { Field } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Spinner } from '@/components/ui/spinner'
+import { ApiError } from '@/lib/api/errors'
+import { queryKeys } from '@/lib/api/query'
+import { formatDateTime } from '@/lib/format'
+import { useFailedActionReporter } from '@/lib/hooks/use-privileged-mutation'
+import { useResumeGuard } from '@/lib/hooks/use-resume-guard'
+import { nameOfEdition, type EditionKey } from '@/lib/edition'
+import {
+  consoleApi,
+  consoleKeys,
+  type EditionSwitchStatusDTO,
+  type LicenseKeyActivationDTO,
+  type LicenseKeyActivationResultDTO,
+  type LicenseStatusDTO,
+} from './api'
+
+const ACTIVE_SWITCH_PHASES = new Set<EditionSwitchStatusDTO['phase']>([
+  'checking',
+  'configuring_channel',
+  'installing',
+  'restarting',
+])
+
+const SWITCH_POLL_MS = 2000
+
+function isEditionKey(value: string | undefined): value is EditionKey {
+  return (
+    value === 'community' ||
+    value === 'engineer' ||
+    value === 'business' ||
+    value === 'enterprise'
+  )
+}
+
+/** The state of this server's Stage 2 key activation, in the customer's words. */
+export function LicenseKeyActivationState({
+  activation,
+  switchStatus,
+  switchAvailable,
+}: {
+  activation: LicenseKeyActivationDTO
+  switchStatus?: EditionSwitchStatusDTO
+  switchAvailable?: boolean
+}) {
+  const { t } = useTranslation(['console', 'settings'])
+  const edition = nameOfEdition(activation.edition, t)
+  const inProgress =
+    switchStatus !== undefined && ACTIVE_SWITCH_PHASES.has(switchStatus.phase)
+  const words =
+    activation.state === 'stopped'
+      ? t('console:license.key.state.stopped', { edition })
+      : activation.state === 'unfinished'
+        ? inProgress
+          ? t('console:license.key.switch.inProgress', { edition })
+          : t('console:license.key.state.unfinished', { edition })
+        : t('console:license.key.state.active', {
+            edition,
+            date: formatDateTime(activation.next_refresh),
+          })
+  return (
+    <div
+      className="flex flex-col gap-2 rounded-card border border-line bg-surface p-3"
+      data-slot="license-key-state"
+      data-state={activation.state}
+    >
+      <p className="flex items-start gap-2 text-body text-text">
+        {activation.state === 'stopped' ? (
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+        ) : (
+          <KeyRound className="mt-0.5 size-4 shrink-0" aria-hidden />
+        )}
+        {words}
+      </p>
+      {activation.state === 'unfinished' && !inProgress ? (
+        <CodeLine
+          command={
+            switchAvailable === false
+              ? 'sudo olivares edition-switch'
+              : 'sudo olivares activate'
+          }
+          label={t('console:license.key.commandLabel')}
+        />
+      ) : null}
+      {activation.state === 'active' && activation.refresh_failing ? (
+        <p className="text-caption text-text-2">
+          {t('console:license.key.state.failing')}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+/** Whether the panel offers the key field: always, except while a finished activation runs here. */
+export function offersKeyField(license: LicenseStatusDTO | undefined) {
+  const a = license?.key_activation
+  return !a || a.state !== 'active'
+}
+
+export function LicenseKeyActivation({
+  switchAvailable,
+  initialSwitchStatus,
+  pollIntervalMs = SWITCH_POLL_MS,
+}: {
+  switchAvailable?: boolean
+  initialSwitchStatus?: EditionSwitchStatusDTO
+  pollIntervalMs?: number
+}) {
+  const { t } = useTranslation(['console', 'settings'])
+  const queryClient = useQueryClient()
+  const fieldId = useId()
+  const [key, setKey] = useState('')
+  const [pendingTransferKey, setPendingTransferKey] = useState<string | null>(
+    null,
+  )
+  const [result, setResult] = useState<LicenseKeyActivationResultDTO | null>(
+    null,
+  )
+  const [switchStatus, setSwitchStatus] = useState<
+    EditionSwitchStatusDTO | undefined
+  >(initialSwitchStatus)
+  const [polling, setPolling] = useState(
+    () =>
+      initialSwitchStatus !== undefined &&
+      ACTIVE_SWITCH_PHASES.has(initialSwitchStatus.phase),
+  )
+  const [reconnecting, setReconnecting] = useState(false)
+  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const reportFailure = useFailedActionReporter('license')
+  const guardResume = useResumeGuard()
+  const activateRef = useRef<
+    ((v: { key: string; transfer?: boolean }) => void) | null
+  >(null)
+  const pollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const refreshQueries = () => {
+    void queryClient.invalidateQueries({ queryKey: consoleKeys.license() })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.serverInfo })
+  }
+
+  const activate = useMutation({
+    mutationFn: (vars: { key: string; transfer?: boolean }) =>
+      consoleApi.activateLicenseKey(vars),
+    onSuccess: (res, vars) => {
+      setErrorMessage(null)
+      setResult(res)
+      if (res.result === 'in_use') {
+        setPendingTransferKey(vars.key)
+        return
+      }
+      setPendingTransferKey(null)
+      if (res.result === 'activated') {
+        setKey('')
+        if (res.license?.edition_switch_status) {
+          setSwitchStatus(res.license.edition_switch_status)
+        }
+        if (res.switching && !res.finished) {
+          setPolling(true)
+          setReconnecting(false)
+        } else {
+          refreshQueries()
+        }
+      }
+    },
+    onError: (err, vars) => {
+      if (err instanceof ApiError && err.isStepUpRequired) {
+        reportFailure(
+          err,
+          guardResume(() => activateRef.current?.(vars)),
+        )
+        return
+      }
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : t('console:license.key.result.unreachable'),
+      )
+    },
+  })
+
+  useEffect(() => {
+    activateRef.current = activate.mutate
+  }, [activate.mutate])
+
+  // Live 2s polling during 1-click edition switch, resilient to temporary restart drops.
+  useEffect(() => {
+    if (!polling) return
+    let cancelled = false
+
+    const tick = async () => {
+      try {
+        const st = await consoleApi.getLicense()
+        if (cancelled) return
+        setReconnecting(false)
+        const sw = st.edition_switch_status
+        if (sw) setSwitchStatus(sw)
+
+        if (
+          st.edition !== 'community' ||
+          sw?.phase === 'done' ||
+          sw?.phase === 'failed'
+        ) {
+          setPolling(false)
+          if (st.edition !== 'community' && (!sw || sw.phase !== 'failed')) {
+            const targetEdition = st.licensed_edition || st.edition
+            setSwitchStatus({
+              phase: 'done',
+              edition: targetEdition,
+              message: t('console:license.key.switch.done', {
+                edition: isEditionKey(targetEdition)
+                  ? nameOfEdition(targetEdition, t)
+                  : targetEdition,
+              }),
+            })
+          }
+          refreshQueries()
+          return
+        }
+      } catch {
+        if (cancelled) return
+        // Expected during `restarting` phase while systemd/OTA restarts the engine.
+        setReconnecting(true)
+      }
+      if (!cancelled) {
+        pollTimerRef.current = setTimeout(() => {
+          void tick()
+        }, pollIntervalMs)
+      }
+    }
+
+    pollTimerRef.current = setTimeout(() => {
+      void tick()
+    }, pollIntervalMs)
+
+    return () => {
+      cancelled = true
+      if (pollTimerRef.current) {
+        clearTimeout(pollTimerRef.current)
+        pollTimerRef.current = null
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [polling, pollIntervalMs])
+
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault()
+    const trimmed = key.trim()
+    if (!trimmed || activate.isPending) return
+    setResult(null)
+    setErrorMessage(null)
+    activate.mutate({ key: trimmed, transfer: false })
+  }
+
+  const confirmTransfer = () => {
+    if (!pendingTransferKey || activate.isPending) return
+    setErrorMessage(null)
+    activate.mutate({ key: pendingTransferKey, transfer: true })
+  }
+
+  const editionName = result?.edition ? nameOfEdition(result.edition, t) : ''
+  const phaseLabel = (phase: EditionSwitchStatusDTO['phase']) => {
+    if (reconnecting) return t('console:license.key.switch.reconnecting')
+    switch (phase) {
+      case 'idle':
+        return ''
+      case 'checking':
+        return t('console:license.key.switch.phase.checking')
+      case 'configuring_channel':
+        return t('console:license.key.switch.phase.configuring_channel')
+      case 'installing':
+        return t('console:license.key.switch.phase.installing')
+      case 'restarting':
+        return t('console:license.key.switch.phase.restarting')
+      case 'done':
+        return t('console:license.key.switch.phase.done')
+      case 'failed':
+        return t('console:license.key.switch.phase.failed')
+    }
+  }
+  const showSwitchProgress =
+    polling || (switchStatus !== undefined && switchStatus.phase !== 'idle')
+  const displayedPhase: EditionSwitchStatusDTO['phase'] =
+    switchStatus && switchStatus.phase !== 'idle'
+      ? switchStatus.phase
+      : 'checking'
+
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-card border border-line bg-surface p-4"
+      data-slot="license-key-activation"
+    >
+      <div className="flex flex-col gap-1">
+        <h3 className="text-section font-semibold text-text">
+          {t('console:license.key.title')}
+        </h3>
+        <p className="text-body text-text-2">
+          {t('console:license.key.description')}
+        </p>
+      </div>
+
+      <form
+        onSubmit={submit}
+        className="flex flex-col gap-3 sm:flex-row sm:items-end"
+      >
+        <div className="flex-1">
+          <Field htmlFor={fieldId} label={t('console:license.key.label')}>
+            <Input
+              id={fieldId}
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="OAI-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"
+              disabled={activate.isPending || polling}
+            />
+          </Field>
+        </div>
+        <Button
+          type="submit"
+          disabled={!key.trim() || activate.isPending || polling}
+        >
+          {activate.isPending ? <Spinner size="sm" aria-hidden /> : null}
+          {switchAvailable === false
+            ? t('console:license.key.submit')
+            : t('console:license.key.submitAndSwitch')}
+        </Button>
+      </form>
+
+      {errorMessage ? (
+        <p role="alert" className="text-body text-danger">
+          {errorMessage}
+        </p>
+      ) : null}
+
+      {/* 409 in_use: explicit 1-click Transfer confirmation */}
+      {result?.result === 'in_use' && pendingTransferKey ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-card border border-line bg-surface-2 p-3"
+          data-slot="license-key-transfer-confirm"
+        >
+          <p className="text-body text-text">
+            {t('console:license.key.result.in_use')}
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              onClick={confirmTransfer}
+              disabled={activate.isPending}
+            >
+              {t('console:license.key.transferConfirm')}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setPendingTransferKey(null)
+                setResult(null)
+              }}
+              disabled={activate.isPending}
+            >
+              {t('console:license.key.transferCancel')}
+            </Button>
+          </div>
+          {result.command ? (
+            <CodeLine
+              command={result.command}
+              label={t('console:license.key.commandLabel')}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Non-activated error results */}
+      {result && result.result !== 'activated' && result.result !== 'in_use' ? (
+        <p role="alert" className="text-body text-danger">
+          {t(`console:license.key.result.${result.result}`)}
+        </p>
+      ) : null}
+
+      {/* Live 1-click switch progress */}
+      {showSwitchProgress ? (
+        <div
+          className="flex flex-col gap-2 rounded-card border border-line bg-surface-2 p-3"
+          data-slot="license-switch-progress"
+          data-phase={displayedPhase}
+        >
+          <p className="flex items-center gap-2 text-body font-medium text-text">
+            {displayedPhase === 'done' ? (
+              <CheckCircle2
+                className="size-4 shrink-0 text-success"
+                aria-hidden
+              />
+            ) : displayedPhase === 'failed' ? (
+              <ShieldAlert
+                className="size-4 shrink-0 text-danger"
+                aria-hidden
+              />
+            ) : (
+              <Spinner />
+            )}
+            <span>{phaseLabel(displayedPhase)}</span>
+          </p>
+          {switchStatus?.phase !== 'idle' && switchStatus?.message ? (
+            <p className="text-caption text-text-2">{switchStatus.message}</p>
+          ) : null}
+          {displayedPhase === 'failed' ? (
+            <CodeLine
+              command="sudo olivares edition-switch"
+              label={t('console:license.key.commandLabel')}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {/* Activated immediately (already on paid build) */}
+      {result?.result === 'activated' && result.finished ? (
+        <p className="text-body text-success" data-slot="license-key-done">
+          {t('console:license.key.activated', { edition: editionName })}
+        </p>
+      ) : null}
+
+      {/* Activated on Community with 1-click switch disabled or noexec volume -> fallback command */}
+      {result?.result === 'activated' &&
+      !result.finished &&
+      !result.switching &&
+      result.command ? (
+        <div
+          className="flex flex-col gap-2 rounded-card border border-line bg-surface-2 p-3"
+          data-slot="license-key-fallback"
+        >
+          <p className="text-body text-text">
+            {result.error_code === 'ota_volume_noexec'
+              ? result.message
+              : t('console:license.key.finishCommunity', {
+                  edition: editionName,
+                })}
+          </p>
+          <CodeLine
+            command={result.command}
+            label={t('console:license.key.commandLabel')}
+          />
+        </div>
+      ) : null}
+    </section>
+  )
+}

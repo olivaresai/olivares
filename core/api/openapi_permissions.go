@@ -171,6 +171,7 @@ var corePermissions = map[string]string{
 	"getLicenseStatus":     "system:admin",
 	"installLicense":       "system:admin",
 	"uninstallLicense":     "system:admin",
+	"activateLicenseKey":   "system:admin",
 	"listConnectorCatalog": "system:admin",
 	"putConnector":         "system:admin",
 	"deleteConnector":      "system:admin",

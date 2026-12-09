@@ -74,25 +74,27 @@ What the boundary enforces on every non-offline native session and folder termin
   `setns`, `unshare`, namespace `clone`/`clone3`, `ptrace`, `process_vm_readv/writev`,
   `pidfd_getfd` and `io_uring`. Connected anonymous `AF_UNIX` `SOCK_STREAM` and
   `SOCK_SEQPACKET` `socketpair` calls remain permitted for subprocess IPC.
-- **Organization network reach (HTTP/HTTPS vs non-HTTP protocols in <!-- release -->`1.0.1`<!-- /release -->).**
+- **Organization network reach (HTTP/HTTPS and non-HTTP protocols).**
   Destinations not declared in the session policy are forwarded to the organization's
   network and the internet through the proxy (plain `http://` forwarded; `https://` and
   `wss://` carried as opaque `CONNECT` tunnels without TLS decryption; plaintext HTTP
   WebSocket upgrades are refused). When `/dev/net/tun` and `pasta` (`passt`) or
-  `slirp4netns` are available to the engine (as in a foreground binary, Alpine OpenRC
-  install, or Docker/Compose run with `--device /dev/net/tun`), the engine also attaches
+  `slirp4netns` are available to the engine (as in the packages' systemd unit, a foreground
+  binary, an Alpine OpenRC install, or a Docker/Compose run with `--device /dev/net/tun`), the engine also attaches
   a user-mode network stack (`169.254.1.0/24`, `--no-map-gw` / `--disable-host-loopback`,
   with dynamic kernel `prohibit` routes blocking server interfaces, container bridges,
   link-local and metadata ranges) so non-HTTP TCP and UDP traffic (such as Git over SSH
   or direct database connections) routes to the organization's network.
-  - **Known <!-- release -->`1.0.1`<!-- /release --> limit on packaged systemd installs and Olivares AI Server:** the
-    shipped systemd unit (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`,
-    Arch, `install-service.sh --system` and Olivares AI Server) sets
-    `PrivateDevices=true`, which hides `/dev/net/tun` from the engine. On those installs
-    in <!-- release -->`1.0.1`<!-- /release -->, neither `pasta` nor `slirp4netns` attaches: native sessions and folder
-    terminals reach HTTP and HTTPS through the session proxy only, and non-HTTP protocols
-    such as Git over SSH do not route out. Scoped TUN access for packaged units is
-    tracked for a later patch release.
+  - **TUN in the packaged unit.** The shipped systemd unit
+    (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`, Arch,
+    `install-service.sh --system` and Olivares AI Server) keeps `PrivateDevices=true` and
+    puts back one device, `BindPaths=-/dev/net/tun` with `DeviceAllow=/dev/net/tun rw`.
+    Opening it creates no interface without `CAP_NET_ADMIN`, which the engine does not hold
+    on the host; `pasta` and `slirp4netns` use it inside the session's own user and network
+    namespaces. A session's tool cannot reach the namespace calls pasta needs for itself:
+    its seccomp filter denies `unshare` and `setns`, and Landlock denies it `mount`,
+    `umount2` and `pivot_root`. Without the device (a host without TUN, a container run
+    without `--device /dev/net/tun`), sessions keep the HTTP and HTTPS route only.
 - **Offline sessions.** Stopped-session Git commands and terminals of stopped sessions
   run with `Offline` policy inside the same namespace boundary and reach no external host.
 - **Server-held provider keys and granted secrets.** For sessions bound to a stored
@@ -148,9 +150,11 @@ services; this boundary does not constrain upstream providers.
 Requirements: Linux amd64 or arm64 with Landlock and unprivileged user and network
 namespaces.
 
-- The systemd units shipped in the packages allow exactly five namespace types
-  (`RestrictNamespaces=user net mnt pid ipc`), with the `mount` system call: those two, a
-  mount namespace, and a PID and an IPC namespace. The last two are for the private view
+- The systemd units shipped in the packages allow exactly six namespace types
+  (`RestrictNamespaces=user net mnt pid ipc uts`), with the `mount` system call: those two, a
+  mount namespace, a PID and an IPC namespace, and a UTS namespace that only `pasta`, a
+  session's route to the organization's network, puts its own daemon in, with `pivot_root`
+  and `umount2` to jail that daemon in an empty filesystem (`chroot` stays refused). The last two are for the private view
   of processes: on a server of two or more people every session, terminal, SFTP session,
   Git command and MCP server runs in its own PID and IPC namespace, where it sees only its
   own processes, and a child that cannot be given that view is not started. In those

@@ -70,6 +70,10 @@ type consoleState struct {
 	// inventing a second set that can drift from them. The list is omitted
 	// because first-boot prints the addresses itself, in its own layout.
 	Advice string `json:"advice,omitempty"`
+	// SELinux is the engine's own context at this boot, empty where SELinux is off. SELinuxUnconfined is true where
+	// SELinux enforces, the policy package is installed and the engine is not in olivares_t (selinux_confinement.go).
+	SELinux           string `json:"selinux,omitempty"`
+	SELinuxUnconfined bool   `json:"selinux_unconfined,omitempty"`
 }
 
 // newConsoleState builds the record from the resolved address. It takes the

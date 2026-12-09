@@ -27,6 +27,13 @@
     "grantedByOwner": "この組織のオーナーが付与できます。",
     "grantedByAnotherOwner": "この組織の別のオーナーがアクセス権限を確認できます。"
   },
+  "selinuxFolder": {
+    "title": "SELinux がこのフォルダーへのアクセスを拒否しています",
+    "descriptionAdd": "このサーバーの SELinux により、{{folder}} の現在のラベルが {{requiredType}} ではなく {{selinuxType}} であるため、Olivares からアクセスできません。サーバーでラベルを設定してから再試行してください。",
+    "descriptionOpen": "このサーバーの SELinux により、{{folder}} の現在のラベルが {{requiredType}} ではなく {{selinuxType}} であるため、Olivares から開けません。サーバーでラベルを設定してから再試行してください。",
+    "descriptionGeneric": "このサーバーの SELinux により、Olivares からこのフォルダーにアクセスできません。サーバーでラベルを設定してから再試行してください。",
+    "commandLabel": "サーバーで実行"
+  },
   "systemAdminOnly": "これはインストール全体の設定です。表示や変更はシステム管理者に依頼してください。",
   "serverError": {
     "title": "問題が発生しました",

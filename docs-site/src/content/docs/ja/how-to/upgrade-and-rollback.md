@@ -54,21 +54,20 @@ olivares upgrade --check
 あるため、どちらも評価できません。コマンドは推測せず拒否します。存在すると分かっている
 バージョンを宣言すれば、ガードは有効なままです。
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## リリースチャネル
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` はリリース**チャネル**に従います。チャネルは **3** つであり、
+`olivares upgrade` はリリース**チャネル**に従います。チャネルは **4** つであり、
 `core/release/manifest.go` に安定性が高くなる順で宣言されています。
 
 | `--channel` の値 | 宣言 |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -123,7 +122,10 @@ olivares upgrade
    `--force-rollback` を指定しない限りブロックされます。この指定は監査エントリに
    記録されます。
 3. バイトが実行される前に、**アーティファクトをマニフェストの署名済み SHA-256 に
-   結び付けます**。
+   結び付けます**。アーティファクトは受信しながらバイナリと同じディレクトリのファイルに
+   書き込まれ、新しいバイナリはそのファイルから展開されます。そのため、アップグレードが使う
+   メモリはリリースのサイズに比例して増えません。このディレクトリには、ダウンロード、
+   新しいバイナリ、バックアップのための空き容量が必要です。
 4. **候補をプローブ**してからアトミックに置き換え、置き換えたバイナリの
    タイムスタンプ付きバックアップを残します。新しくインストールしたバイナリが
    実行できなければ、自動的にそのバックアップへ戻します。
@@ -276,6 +278,9 @@ core スキーマ検査や最低バージョンゲートを回避せず、デー
 コマンドは置き換えの直前にも対象のバイトを読み直し、計画対象と異なれば拒否します。
 アンチロールバックと最低バージョンの判定は、特定のインストール済みファイルについての
 判定だからです。
+完了前に終了した実行（強制終了や停電）は何も保持しません。ロックはそのプロセスとともに
+カーネルが解放しており、次の実行はそのことを 1 行で伝え、バイナリの横に残されたファイルを
+削除します。
 
 それ以外の問題は[トラブルシューティング](/ja/how-to/troubleshooting/)から確認できます。
 コンソールの **Logs** 画面（`/logs`）では、エンジン自身のログをストリーム表示します。

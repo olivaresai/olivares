@@ -64,6 +64,7 @@ changing files.
 EOF
 }
 
+main() {
 tag="${OLIVARES_VERSION:-}"
 bindir="${OLIVARES_BINDIR:-}"
 cosign_bin="${OLIVARES_COSIGN:-}"
@@ -138,74 +139,103 @@ if [ -z "$tag" ] && [ "$noninteractive" -eq 1 ]; then
   err "non-interactive installation must pin --version MAJOR.MINOR"
 fi
 
-dl() {
-  if have curl; then curl -fsSL "$1" -o "$2"
-  elif have wget; then wget -qO "$2" "$1"
-  else err "curl or wget is required"; fi
-}
-dl_stdout() {
-  if have curl; then curl -fsSL "$1"
-  elif have wget; then wget -qO- "$1"
-  else err "curl or wget is required"; fi
-}
-resolve_latest_tag() { # resolve_latest_tag <url> -> tag from /releases/tag/<tag> redirect
-  latest_url="$1"
-  effective=""
-  if have curl; then
-    effective="$(curl -fsSLI --max-redirs 5 -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
-  elif have wget; then
-    effective="$(wget -S --spider "$latest_url" 2>&1 | tr -d '\r' |
-      sed -n \
-        -e 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*\([^[:space:]]*\).*/\1/p' \
-        -e 's/^[[:space:]]*HTTP response 200[[:space:]]*\[\([^]]*\)\].*/\1/p' |
-      tail -n 1 || true)"
-  else
-    err "curl or wget is required"
-  fi
-  effective="${effective%%\?*}"
-  effective="${effective%%#*}"
-  effective="${effective%/}"
-  case "$effective" in
-    */releases/tag/*) printf '%s' "${effective##*/releases/tag/}" ;;
-    *) return 1 ;;
-  esac
-}
-sha256_of() { # sha256_of <file> -> lowercase hex digest
-  if have sha256sum; then sha256sum "$1" | awk '{print tolower($1)}'
-  elif have shasum; then shasum -a 256 "$1" | awk '{print tolower($1)}'
-  else err "sha256sum or shasum is required"; fi
-}
-# resolve_cosign sets cosign_bin: OLIVARES_COSIGN, then PATH, then a pinned copy fetched
-# into $tmp and used only if its SHA-256 equals the digest embedded in this script.
-resolve_cosign() {
-  if [ -n "$cosign_bin" ]; then
-    [ -x "$cosign_bin" ] || err "OLIVARES_COSIGN is not an executable file: $cosign_bin"
-    if [ "${OLIVARES_COSIGN_TEMPORARY:-0}" = 1 ]; then cosign_temporary=1; fi
-    return 0
-  fi
-  if have cosign; then
-    cosign_bin="$(command -v cosign)"
-    return 0
-  fi
-  want="$(cosign_digest "$os" "$arch")" ||
-    err "cosign is not on PATH and this bootstrap pins no cosign for $os/$arch; install cosign (https://docs.sigstore.dev/cosign/system_config/installation/) and retry"
-  say "==> cosign is not on PATH: fetching the pinned cosign $COSIGN_VERSION for $os/$arch into a temporary directory (about 120 MB; checked against its pinned SHA-256 before use)"
-  dl "$COSIGN_RELEASE/$COSIGN_VERSION/cosign-$os-$arch" "$tmp/cosign"
-  got="$(sha256_of "$tmp/cosign")"
-  [ "$want" = "$got" ] ||
-    err "the downloaded cosign does not match its pinned SHA-256 (pinned $want, obtained $got); it was not executed"
-  chmod 0755 "$tmp/cosign"
-  if "$tmp/cosign" version >/dev/null 2>&1; then
-    cosign_bin="$tmp/cosign"
-  else
-    # ${TMPDIR:-/tmp} may be mounted noexec: stage the verified copy where binaries can run.
-    exedir="${XDG_CACHE_HOME:-${HOME:-/tmp}/.cache}/olivares-install.$$"
-    mkdir -p "$exedir" && mv "$tmp/cosign" "$exedir/cosign" && "$exedir/cosign" version >/dev/null 2>&1 ||
-      err "the verified cosign cannot execute from $tmp or $exedir (noexec mount?); set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
-    cosign_bin="$exedir/cosign"
-  fi
-  cosign_temporary=1
-}
+  dl() {
+    if have curl; then curl -fsSL "$1" -o "$2"
+    elif have wget; then wget -qO "$2" "$1"
+    else err "curl or wget is required"; fi
+  }
+  dl_stdout() {
+    if have curl; then curl -fsSL "$1"
+    elif have wget; then wget -qO- "$1"
+    else err "curl or wget is required"; fi
+  }
+  resolve_latest_tag() { # resolve_latest_tag <url> -> tag from /releases/tag/<tag> redirect
+    latest_url="$1"
+    effective=""
+    if have curl; then
+      effective="$(curl -fsSLI --max-redirs 5 -o /dev/null -w '%{url_effective}' "$latest_url" 2>/dev/null || true)"
+    elif have wget; then
+      effective="$(wget -S --spider "$latest_url" 2>&1 | tr -d '\r' |
+        sed -n \
+          -e 's/^[[:space:]]*[Ll][Oo][Cc][Aa][Tt][Ii][Oo][Nn]:[[:space:]]*\([^[:space:]]*\).*/\1/p' \
+          -e 's/^[[:space:]]*HTTP response 200[[:space:]]*\[\([^]]*\)\].*/\1/p' |
+        tail -n 1 || true)"
+    else
+      err "curl or wget is required"
+    fi
+    effective="${effective%%\?*}"
+    effective="${effective%%#*}"
+    effective="${effective%/}"
+    case "$effective" in
+      */releases/tag/*) printf '%s' "${effective##*/releases/tag/}" ;;
+      *) return 1 ;;
+    esac
+  }
+  sha256_of() { # sha256_of <file> -> lowercase hex digest
+    if have sha256sum; then sha256sum "$1" | awk '{print tolower($1)}'
+    elif have shasum; then shasum -a 256 "$1" | awk '{print tolower($1)}'
+    else err "sha256sum or shasum is required"; fi
+  }
+  # cache_parent_owned <dir>: dir is an existing directory (not a symlink) owned by
+  # the current effective user and not world-writable, so another local user cannot
+  # rename a staged temporary directory inside it.
+  cache_parent_owned() (
+    set -f
+    p=$1
+    [ ! -L "$p" ] && [ -d "$p" ] || exit 1
+    line="$(LC_ALL=C ls -ldn -- "$p" 2>/dev/null)" || exit 1
+    # shellcheck disable=SC2086 # the fields of one ls line
+    set -- $line
+    [ "$#" -ge 3 ] && [ "$3" = "$(id -u)" ] || exit 1
+    case "$1" in ????????w*) exit 1 ;; esac
+  )
+  # resolve_cosign sets cosign_bin: OLIVARES_COSIGN, then PATH, then a pinned copy fetched
+  # into $tmp and used only if its SHA-256 equals the digest embedded in this script.
+  resolve_cosign() {
+    if [ -n "$cosign_bin" ]; then
+      [ -x "$cosign_bin" ] || err "OLIVARES_COSIGN is not an executable file: $cosign_bin"
+      if [ "${OLIVARES_COSIGN_TEMPORARY:-0}" = 1 ]; then cosign_temporary=1; fi
+      return 0
+    fi
+    if have cosign; then
+      cosign_bin="$(command -v cosign)"
+      return 0
+    fi
+    want="$(cosign_digest "$os" "$arch")" ||
+      err "cosign is not on PATH and this bootstrap pins no cosign for $os/$arch; install cosign (https://docs.sigstore.dev/cosign/system_config/installation/) and retry"
+    say "==> cosign is not on PATH: fetching the pinned cosign $COSIGN_VERSION for $os/$arch into a temporary directory (about 120 MB; checked against its pinned SHA-256 before use)"
+    dl "$COSIGN_RELEASE/$COSIGN_VERSION/cosign-$os-$arch" "$tmp/cosign"
+    got="$(sha256_of "$tmp/cosign")"
+    [ "$want" = "$got" ] ||
+      err "the downloaded cosign does not match its pinned SHA-256 (pinned $want, obtained $got); it was not executed"
+    chmod 0755 "$tmp/cosign"
+    if "$tmp/cosign" version >/dev/null 2>&1; then
+      cosign_bin="$tmp/cosign"
+    else
+      # ${TMPDIR:-/tmp} may be mounted noexec: stage the verified copy where binaries can run,
+      # refusing any cache parent the current user does not own.
+      if [ -n "${XDG_CACHE_HOME:-}" ]; then
+        exebase="$XDG_CACHE_HOME"
+      elif [ -n "${HOME:-}" ]; then
+        exebase="$HOME/.cache"
+      else
+        err "the verified cosign cannot execute from $tmp (noexec mount?) and neither XDG_CACHE_HOME nor HOME is set; set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+      fi
+      [ ! -L "$exebase" ] ||
+        err "refusing to stage cosign under symlink $exebase; set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+      if [ ! -e "$exebase" ]; then
+        mkdir -p "$exebase" ||
+          err "the verified cosign cannot execute from $tmp and $exebase could not be created; set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+      fi
+      cache_parent_owned "$exebase" ||
+        err "refusing to stage cosign under $exebase: directory must be owned by the current user and not world-writable; set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+      exedir="$(mktemp -d "$exebase/olivares-install.XXXXXX")" &&
+        mv "$tmp/cosign" "$exedir/cosign" && "$exedir/cosign" version >/dev/null 2>&1 ||
+        err "the verified cosign cannot execute from $tmp or ${exedir:-$exebase} (noexec mount?); set TMPDIR to an executable filesystem or OLIVARES_COSIGN=/path/to/cosign"
+      cosign_bin="$exedir/cosign"
+    fi
+    cosign_temporary=1
+  }
 
 if [ -z "$tag" ]; then
   if [ -n "$API" ]; then
@@ -313,3 +343,6 @@ set -- /bin/sh "$tmp/$name" --version "$tag"
 stage_path="$PATH"
 [ "$cosign_temporary" -eq 0 ] || stage_path="${cosign_bin%/*}:$PATH"
 PATH="$stage_path" OLIVARES_COSIGN="$cosign_bin" OLIVARES_COSIGN_TEMPORARY="$cosign_temporary" "$@"
+}
+
+main "$@"

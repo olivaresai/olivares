@@ -20,7 +20,7 @@ func TestTheProcessViewRemedyNamesTheSettingOfEachDeployment(t *testing.T) {
 	const apparmor = "confine: this host does not give a child a private view of processes: exit status 126: make the mount namespace private: permission denied"
 	const module = "confine: this host does not give a child a private view of processes: exit status 126: mount a /proc of the namespace: permission denied"
 	for _, c := range []struct{ deployment, refusal, names string }{
-		{DeploymentUnit, clone, "RestrictNamespaces=user net mnt pid ipc"},
+		{DeploymentUnit, clone, "RestrictNamespaces=user net mnt pid ipc uts"},
 		{DeploymentUnit, proc, "ProtectKernelTunables=false and ProtectKernelLogs=false"},
 		{DeploymentContainer, clone, "olivares-sessions.json"},
 		{DeploymentContainer, clone, "CLONE_NEWPID and CLONE_NEWIPC"},

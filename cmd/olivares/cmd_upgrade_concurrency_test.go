@@ -427,3 +427,23 @@ func TestUpgradeStillInstallsWhenNothingTouchesTheTarget(t *testing.T) {
 	}
 	rel()
 }
+
+// atomicSwap installs newBytes at target the way an upgrade does: written beside it, then
+// atomicSwapStaged.
+func atomicSwap(target string, newBytes []byte) (string, string, error) {
+	tmp, err := os.CreateTemp(filepath.Dir(target), ".olivares-upgrade-new-*")
+	if err != nil {
+		return "", "", err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.Write(newBytes); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return "", "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return "", "", err
+	}
+	return atomicSwapStaged(target, tmpName)
+}

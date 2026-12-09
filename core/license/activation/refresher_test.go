@@ -1,0 +1,283 @@
+// SPDX-FileCopyrightText: 2026 Olivares AI
+// SPDX-License-Identifier: AGPL-3.0-only
+// Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+package activation
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/core/license"
+)
+
+type fakeRefreshClient struct {
+	fn func(ctx context.Context, req RefreshRequest) (Refreshed, error)
+}
+
+func (f fakeRefreshClient) Refresh(ctx context.Context, req RefreshRequest) (Refreshed, error) {
+	return f.fn(ctx, req)
+}
+
+func signTestCred(t *testing.T, priv ed25519.PrivateKey, instID string, now time.Time, ttl time.Duration) string {
+	t.Helper()
+	pub := priv.Public().(ed25519.PublicKey)
+	kid, err := license.KeyID(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nowUTC := now.UTC().Truncate(time.Second)
+	exp := nowUTC.Add(ttl)
+	payload, err := json.Marshal(map[string]any{
+		"schema":          "olivares.commercial.credential.v3",
+		"serial":          "OLV-REF-1",
+		"issue_seq":       1,
+		"key_id":          kid,
+		"key_epoch":       1,
+		"issued_at":       nowUTC.Format(time.RFC3339),
+		"not_before":      nowUTC.Format(time.RFC3339),
+		"entity_id":       "cus_ref",
+		"deployment_id":   instID,
+		"purpose":         "production",
+		"licensee":        map[string]string{"display_name": "Refresh Test"},
+		"support_profile": "business",
+		"max_users":       0,
+		"clock_policy":    "local",
+		"grants": []map[string]any{{
+			"grant_id":                "gr_biz",
+			"order_line_id":           "ol_biz",
+			"product_id":              "self_hosted.business",
+			"kind":                    "base",
+			"cadence":                 "month",
+			"paid_through":            exp.Format(time.RFC3339),
+			"expires_at":              exp.Format(time.RFC3339),
+			"issuance_phase":          "term",
+			"guarantee_deadline":      nil,
+			"promotion_hold_deadline": nil,
+			"lease_until":             nil,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(ed25519.Sign(priv, payload))
+}
+
+func signTestOch2(t *testing.T, priv ed25519.PrivateKey, instID string, now time.Time) string {
+	t.Helper()
+	raw, err := json.Marshal(ChannelTokenClaims{
+		Version:   2,
+		Subject:   instID,
+		LicenseID: "lic_ref",
+		Set:       "biz",
+		IssuedAt:  now.Unix(),
+		ExpiresAt: now.Add(24 * time.Hour).Unix(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := ed25519.Sign(priv, raw)
+	return ChannelTokenPrefix + base64.RawURLEncoding.EncodeToString(raw) + "." + base64.RawURLEncoding.EncodeToString(sig)
+}
+
+func TestRefresherRenewsWritesFilesAndTouchesLicenseChanged(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "public"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	instID := "inst_0123456789abcdef01234567"
+	rt := "ort_" + strings.Repeat("a", 64)
+	if err := WriteRefreshState(dir, &RefreshState{
+		InstanceID:   instID,
+		RefreshToken: rt,
+		RefreshAfter: now.Add(-time.Minute), // due
+		Edition:      "business",
+		State:        StateActive,
+		ActivatedAt:  now.Add(-24 * time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	newLic := signTestCred(t, priv, instID, now, 72*time.Hour)
+	newTok := signTestOch2(t, priv, instID, now)
+	var gotReq RefreshRequest
+	reloaded := false
+	r := &Refresher{
+		DataDir: dir,
+		Client: func() (RefreshClient, error) {
+			return fakeRefreshClient{fn: func(_ context.Context, req RefreshRequest) (Refreshed, error) {
+				gotReq = req
+				return Refreshed{
+					License:           newLic,
+					RefreshAfter:      now.Add(12 * time.Hour),
+					PackageCredential: &PackageCredential{Username: "license", Password: newTok},
+				}, nil
+			}}, nil
+		},
+		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		Now:         func() time.Time { return now },
+		OnReload:    func(context.Context) { reloaded = true },
+	}
+
+	res, err := r.RefreshOnce(context.Background(), false, 0)
+	if err != nil {
+		t.Fatalf("RefreshOnce failed: %v", err)
+	}
+	if res.Outcome != RefreshOutcomeRenewed {
+		t.Fatalf("outcome = %q, want renewed", res.Outcome)
+	}
+	if gotReq.RefreshToken != rt || gotReq.Key != "" {
+		t.Fatalf("SP-4 violation: req = %+v", gotReq)
+	}
+	if !reloaded {
+		t.Fatal("OnReload was not called")
+	}
+	gotLic, _ := os.ReadFile(filepath.Join(dir, "license.key"))
+	if strings.TrimSpace(string(gotLic)) != newLic {
+		t.Fatal("license.key was not updated")
+	}
+	gotTok, _ := os.ReadFile(filepath.Join(dir, ChannelCredentialFile))
+	if strings.TrimSpace(string(gotTok)) != newTok {
+		t.Fatal("channel-credential.tok was not updated")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "public", LicenseChangedFile)); err != nil {
+		t.Fatalf("public/%s was not touched: %v", LicenseChangedFile, err)
+	}
+}
+
+func TestRefresher403RefusalRemovesLicenseAndChannelToken(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "public"), 0o755)
+	instID := "inst_0123456789abcdef01234567"
+	_ = os.WriteFile(filepath.Join(dir, "license.key"), []byte(signTestCred(t, priv, instID, now, 72*time.Hour)+"\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(dir, ChannelCredentialFile), []byte(signTestOch2(t, priv, instID, now)+"\n"), 0o600)
+	_ = WriteRefreshState(dir, &RefreshState{
+		InstanceID:   instID,
+		RefreshToken: "ort_" + strings.Repeat("b", 64),
+		RefreshAfter: now.Add(-time.Minute),
+		Edition:      "business",
+		State:        StateActive,
+		ActivatedAt:  now.Add(-24 * time.Hour),
+	})
+
+	reloaded := false
+	r := &Refresher{
+		DataDir: dir,
+		Client: func() (RefreshClient, error) {
+			return fakeRefreshClient{fn: func(context.Context, RefreshRequest) (Refreshed, error) {
+				return Refreshed{}, &Refused{Reason: "license_inactive", Message: "refunded"}
+			}}, nil
+		},
+		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		Now:         func() time.Time { return now },
+		OnReload:    func(context.Context) { reloaded = true },
+	}
+
+	res, err := r.RefreshOnce(context.Background(), false, 0)
+	if err == nil {
+		t.Fatal("expected refusal error")
+	}
+	if res.Outcome != RefreshOutcomeRefused || res.Reason != "license_inactive" {
+		t.Fatalf("res = %+v, want refused/license_inactive", res)
+	}
+	if !reloaded {
+		t.Fatal("OnReload must run immediately on 403 refusal")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "license.key")); !os.IsNotExist(err) {
+		t.Fatal("license.key must be removed on 403 refusal")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ChannelCredentialFile)); !os.IsNotExist(err) {
+		t.Fatal("channel-credential.tok must be removed on 403 refusal")
+	}
+	st, ok, err := ReadRefreshState(dir)
+	if err != nil || !ok || st.State != StateRefused {
+		t.Fatalf("refresh state = %+v (ok=%v err=%v), want state=refused", st, ok, err)
+	}
+}
+
+func TestRefresher5xxKeepsLocalLicenseAndBacksOff(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	dir := t.TempDir()
+	instID := "inst_0123456789abcdef01234567"
+	lic := signTestCred(t, priv, instID, now, 72*time.Hour)
+	_ = os.WriteFile(filepath.Join(dir, "license.key"), []byte(lic+"\n"), 0o600)
+	_ = WriteRefreshState(dir, &RefreshState{
+		InstanceID:   instID,
+		RefreshToken: "ort_" + strings.Repeat("c", 64),
+		RefreshAfter: now.Add(-time.Minute),
+		Edition:      "business",
+		State:        StateActive,
+		ActivatedAt:  now.Add(-24 * time.Hour),
+	})
+
+	r := &Refresher{
+		DataDir: dir,
+		Client: func() (RefreshClient, error) {
+			return fakeRefreshClient{fn: func(context.Context, RefreshRequest) (Refreshed, error) {
+				return Refreshed{}, &ServiceError{Kind: ErrUnreachable, Status: 503, Cause: errors.New("boom")}
+			}}, nil
+		},
+		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
+		Now:         func() time.Time { return now },
+	}
+
+	wantWaits := []time.Duration{1 * time.Minute, 5 * time.Minute, 15 * time.Minute, 1 * time.Hour, 1 * time.Hour}
+	for i, want := range wantWaits {
+		res, err := r.RefreshOnce(context.Background(), false, i)
+		if err == nil || res.Outcome != RefreshOutcomeUnreachable || res.NextWait != want {
+			t.Fatalf("attempt %d: res=%+v err=%v, want unreachable with NextWait=%v", i, res, err, want)
+		}
+	}
+	// Local license MUST remain intact on transient failures!
+	gotLic, err := os.ReadFile(filepath.Join(dir, "license.key"))
+	if err != nil || strings.TrimSpace(string(gotLic)) != lic {
+		t.Fatal("local license was disturbed during transient 5xx failure")
+	}
+	// RefreshState.LastError must be populated so Console displays the offline refresh warning banner.
+	stAfterFail, ok, err := ReadRefreshState(dir)
+	if err != nil || !ok || stAfterFail.LastError == "" {
+		t.Fatalf("expected LastError populated after transient 5xx failure, got st=%+v ok=%v err=%v", stAfterFail, ok, err)
+	}
+	// Once connectivity returns, LastError is cleared cleanly.
+	r.Client = func() (RefreshClient, error) {
+		return fakeRefreshClient{fn: func(context.Context, RefreshRequest) (Refreshed, error) {
+			return Refreshed{
+				License:      signTestCred(t, priv, instID, now, 72*time.Hour),
+				RefreshAfter: now.Add(12 * time.Hour),
+			}, nil
+		}}, nil
+	}
+	if res, err := r.RefreshOnce(context.Background(), true, 0); err != nil || res.Outcome != RefreshOutcomeRenewed {
+		t.Fatalf("recovery refresh failed: res=%+v err=%v", res, err)
+	}
+	stRecovered, ok, err := ReadRefreshState(dir)
+	if err != nil || !ok || stRecovered.LastError != "" {
+		t.Fatalf("expected LastError cleared after recovery refresh, got st=%+v ok=%v err=%v", stRecovered, ok, err)
+	}
+}

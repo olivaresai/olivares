@@ -192,39 +192,35 @@ chiffrement de disque complet, de système de fichiers ou au niveau base de donn
 plutôt que par un pragma au niveau produit, avec des permissions de fichiers strictes
 sur le répertoire de données.
 
-## La licence est purement attestation — le cœur ouvert n'est jamais conditionné
+## La licence est purement attestation dans le cœur ouvert
 
-Dans le **cœur ouvert (AGPL)**, Olivares AI Community n'a besoin d'aucune clé de licence, ne
-comporte aucun kill switch distant et traite tout fichier de licence installé comme une **attestation
-Ed25519 hors ligne, non comme un verrou de fonctionnalité** : rien dans le produit ouvert ne se
-désactive jamais sur une vérification de licence, et Olivares AI Community n'appelle jamais
-Olivares AI. Les modules commerciaux sont licenciés pour une période payée. Une licence Olivares AI
-Engineer ou Olivares AI Business achetée en ligne vérifie localement sa signature Ed25519, active le
-serveur en ligne auprès de `licenses.olivares.ai` (approuvé une fois dans le portail client) et
-renouvelle un bail de 72 heures toutes les 12 heures (si `licenses.olivares.ai` est injoignable, les
-capacités payantes continuent jusqu'à l'expiration du bail actuel de 72 heures ; lorsqu'un
-renouvellement est refusé pour ce serveur, les capacités payantes s'arrêtent à ce renouvellement
-tandis qu'Olivares AI Community et les données stockées restent disponibles). Lorsqu'un contrat
-Olivares AI Enterprise fournit un fichier de licence hors ligne, le serveur le vérifie localement sur
-la machine et n'effectue aucun appel au service de licences. Le téléchargement des builds, paquets et
-mises à jour commerciaux se connecte également à Olivares AI (voir [auto-hébergement](/fr/how-to/self-hosting/)).
-Même lorsqu'une licence commerciale ou un bail prend fin, Olivares AI Community continue de fonctionner
-et les données stockées restent lisibles.
+La signature de la licence commerciale est vérifiée **localement** avec Ed25519, et dans le
+**cœur ouvert (AGPL)** (Olivares AI Community) c'est une **attestation, non un verrou de
+fonctionnalité** : rien dans le produit ouvert ne se désactive jamais sur une vérification de
+licence, et Olivares AI Community n'appelle jamais Olivares AI. Dans le build commercial, les
+licences en libre-service Olivares AI Engineer et Olivares AI Business nécessitent une activation
+en ligne auprès de `licenses.olivares.ai` (`olivares license connect start`) et renouvellent un
+bail de 72 heures toutes les 12 heures et à chaque démarrage tant que le service est joignable ;
+`olivares upgrade`, `apt-refresh` et `dnf-refresh` contactent aussi le service lorsque vous les
+exécutez. Pour exécuter des capacités commerciales entièrement hors ligne sans aucun appel sortant
+vers Olivares AI, utilisez une licence sous contrat hors ligne Olivares AI Enterprise. Quel que
+soit l'état de la licence, les données stockées restent lisibles, exportables et supprimables, et
+le produit continue d'assurer son rôle central d'enregistrement et d'audit.
 
 <a id="auto-hébergé--les-données-restent-à-lintérieur-du-périmètre-du-client"></a>
 
 ## Auto-hébergé : le client décide de ce qui franchit son périmètre
 
-La propriété structurelle la plus forte de la conception est qu'il n'y a **pas de
-télémétrie obligatoire et, par défaut, aucun appel sortant vers l'éditeur**. Ne franchit
-le périmètre du client que ce que celui-ci configure à cette fin : les appels à ses API
-de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en provisionne un, un
-fournisseur externe d'embeddings. Olivares AI s'exécute sur les propres
-hôtes du client ; le plan de données (les collecteurs) s'exécute **toujours** sur
-l'infrastructure du client ; et il n'y a **aucun retour de télémétrie** — rien n'est envoyé à
-Olivares AI comme effet de bord de l'exécution. L'éditeur n'est contacté que pour `olivares upgrade`, le téléchargement de paquets ou builds
-commerciaux et le renouvellement toutes les 12 heures du bail d'un serveur activé avec une licence
-en ligne Olivares AI Engineer ou Olivares AI Business, et il ne voit pas la carte d'accès du client.
+Il n'y a **pas de télémétrie obligatoire** : rien n'est envoyé à Olivares AI à titre d'analytique
+d'utilisation. Olivares AI Community n'effectue aucun appel sortant vers Olivares AI. Sur une
+installation Engineer ou Business en libre-service, les seuls appels vers Olivares AI sont
+l'activation unique, les renouvellements de bail toutes les 12 heures et au démarrage tant que le
+service est joignable, ainsi que les commandes explicites de mise à jour ou de canal de paquets
+(`olivares upgrade`, `apt-refresh`, `dnf-refresh`). Tout le reste de ce qui franchit votre
+périmètre correspond à ce que vous configurez : appels à vos API de modèles, sorties SIEM/webhook,
+fournisseur externe d'embeddings si vous en provisionnez un et connecteurs configurés. Olivares AI
+s'exécute sur vos propres hôtes et Olivares AI ne voit jamais votre carte d'accès ni le contenu de
+vos sessions.
 
 C'est une réponse directe et défendable aux exigences de **RGPD et de résidence des
 données** : chaque franchissement est provisionné par le client, qui détermine et produit
@@ -253,10 +249,11 @@ compromission du produit pourrait même exposer. Les tokens opaques, l'absence d
 credentials par défaut, le RBAC en refus par défaut et une couture ABAC qui ne fait que
 restreindre signifient que l'autorité est petite, révocable, et impossible à élargir par
 accident. Le journal à chaînage de hachage, signé, exporté en externe rend la propre
-honnêteté du produit **vérifiable** plutôt que simplement promise. Et l'auto-hébergement
-signifie qu'il n'y a pas de télémétrie obligatoire et, par défaut, aucune sortie du plan de
-contrôle. Ne franchit le périmètre du client que ce que celui-ci configure à cette fin :
-ses API de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en provisionne un,
-un fournisseur externe d'embeddings. La posture est l'argument de
+honnêteté du produit **vérifiable** plutôt que simplement promise. Et l'auto-hébergement signifie qu'il n'y a pas de télémétrie obligatoire (Olivares AI Community
+n'appelle jamais Olivares AI, et les installations payantes en libre-service ne contactent
+`licenses.olivares.ai` que pour l'activation, le renouvellement du bail et les mises à jour
+explicites) : tout le reste de ce qui franchit le périmètre du client est ce que celui-ci
+configure à cette fin : ses API de modèles, les sorties SIEM/webhook qu'il raccorde et, s'il en
+provisionne un, un fournisseur externe d'embeddings. La posture est l'argument de
 sécurité ; le [modèle de menace](/fr/explanation/security/threat-model/) est là où chacun de
 ces points est confronté à une menace concrète.

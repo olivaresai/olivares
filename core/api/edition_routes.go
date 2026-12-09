@@ -549,6 +549,48 @@ var placedModules = func() map[string]modulespec.Spec {
 	return placed
 }()
 
+// disabledModuleTitles names the paid modules that omit a placedModules title because
+// they carry their own refusal when enabled, so the disabled-module gate can still name
+// what requires the higher edition instead of sending the caller to enable them.
+var disabledModuleTitles = map[string]string{
+	"agentroles":    "Agent roles",
+	"aiterms":       "AI terms",
+	"compliance":    "Compliance evidence",
+	"deploy":        "Deployment management",
+	"finops":        "FinOps spend analysis",
+	"orchestration": "Orchestration",
+	"posture":       "Posture export",
+	"recording":     "Session recording",
+	"redteam":       "Red team",
+	"reporting":     "Reporting",
+}
+
+var moduleSpecsByNamespace = func() map[string]modulespec.Spec {
+	byNS := make(map[string]modulespec.Spec)
+	for _, spec := range modulespec.All() {
+		byNS[spec.Namespace] = spec
+	}
+	return byNS
+}()
+
+// DisabledModuleEditionRefusal answers whether a disabled module ns belongs to an edition
+// above runningEdition, including modules omitted from placedModules because they keep
+// their own refusal when enabled.
+func DisabledModuleEditionRefusal(runningEdition, ns string) error {
+	spec, ok := moduleSpecsByNamespace[ns]
+	if !ok || spec.Edition == "" || license.EditionCovers(runningEdition, spec.Edition) {
+		return nil
+	}
+	title := spec.Title
+	if title == "" {
+		title = disabledModuleTitles[ns]
+	}
+	if title == "" {
+		title = ns
+	}
+	return NewEditionRequired(spec.Edition, ns, title)
+}
+
 // editionPlacement is the engine's own table as a read: the minimum edition of each placed
 // module (with reads_below) and the placed routes outside the modules (with their verbs).
 // server-info publishes it, so the console keeps no hand copy of where a capability lives.

@@ -280,6 +280,15 @@ export type EffectiveRightsRemoval =
 /** The live edition/license view: the build edition, the license's lifecycle and
  * attested claims, how it renews and whether it is active on this server. It counts no
  * people (EDITIONS.md rule 6). */
+export type LicenseKeyActivationDTO =
+  components['schemas']['LicenseKeyActivation']
+
+export type EditionSwitchStatusDTO =
+  components['schemas']['EditionSwitchStatus']
+
+export type LicenseKeyActivationResultDTO =
+  components['schemas']['LicenseKeyActivationResult']
+
 export type LicenseStatusDTO = components['schemas']['LicenseStatus']
 
 // --- enterprise activation ----------------------------------------------
@@ -754,6 +763,11 @@ export const consoleApi = {
     http.get<EditionSummaryDTO>('/v1/console/edition/summary'),
   installLicense: (input: { license: string; acknowledge?: boolean }) =>
     http.post<LicenseStatusDTO>('/v1/console/license', input),
+  activateLicenseKey: (input: { key: string; transfer?: boolean }) =>
+    http.post<LicenseKeyActivationResultDTO>(
+      '/v1/console/license/activate',
+      input,
+    ),
   uninstallLicense: (acknowledge: boolean) =>
     http.delete<LicenseStatusDTO>('/v1/console/license', undefined, {
       query: acknowledge ? { acknowledge: true } : undefined,

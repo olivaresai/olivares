@@ -20,7 +20,7 @@
 
 Name:           olivares-selinux
 Version:        1.0.0
-Release:        52%{?dist}
+Release:        55%{?dist}
 Summary:        SELinux policy module of Olivares AI
 License:        AGPL-3.0-only
 URL:            https://github.com/olivaresai/olivares
@@ -36,6 +36,8 @@ BuildArch:      noarch
 BuildRequires:  selinux-policy-devel
 BuildRequires:  bzip2
 BuildRequires:  make
+# /usr/libexec/selinux/hll/pp, which turns the built module into the CIL the package ships.
+BuildRequires:  policycoreutils
 Requires:       selinux-policy-%{selinuxtype}
 Requires:       container-selinux
 # The session route runs pasta in its own domain (ROUTE rows): passt-selinux declares it.
@@ -87,29 +89,51 @@ cp -p %{SOURCE3} %{SOURCE4} %{SOURCE5} .
 %endif
 
 %build
+# The packages ship each module as CIL, which semodule compiles on the host with the host's own libsepol. A compiled
+# module (.pp) carries the module policy version of the libsepol that wrote it, and semodule turns a .pp into CIL with
+# the host's converter, which reads only the versions its libsepol knows: a newer builder's libsepol writes module
+# policy version 24, which older libsepol releases on Fedora 43 and openSUSE Leap cannot read. The CIL is what
+# that converter would have made of the .pp; the builder's own converter makes it here. The rules are the same.
 make -f %{_datadir}/selinux/devel/Makefile %{modulename}.pp
-bzip2 -9 %{modulename}.pp
+%{_libexecdir}/selinux/hll/pp %{modulename}.pp %{modulename}.cil
+bzip2 -9 %{modulename}.cil
 %if %{with appliance}
 make -f %{_datadir}/selinux/devel/Makefile %{appliancemodule}.pp
-bzip2 -9 %{appliancemodule}.pp
+%{_libexecdir}/selinux/hll/pp %{appliancemodule}.pp %{appliancemodule}.cil
+bzip2 -9 %{appliancemodule}.cil
 %endif
 
 %install
-install -D -m 0644 %{modulename}.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.pp.bz2
+install -D -m 0644 %{modulename}.cil.bz2 %{buildroot}%{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
 install -D -p -m 0644 %{modulename}.if %{buildroot}%{_datadir}/selinux/devel/include/distributed/%{modulename}.if
 %if %{with appliance}
-install -D -m 0644 %{appliancemodule}.pp.bz2 %{buildroot}%{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.pp.bz2
+install -D -m 0644 %{appliancemodule}.cil.bz2 %{buildroot}%{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.cil.bz2
 install -D -p -m 0644 %{appliancemodule}.if %{buildroot}%{_datadir}/selinux/devel/include/distributed/%{appliancemodule}.if
 %endif
 
 %pre
+# selinux_relabel_pre saves the file contexts under rpm's state directory, which rpm creates on the RHEL family and
+# not on openSUSE, where the copy then failed and with it the install.
+install -d -m 0755 %{_localstatedir}/lib/rpm-state
 %selinux_relabel_pre -s %{selinuxtype}
 
 %post
+# The module olivares names types of the modules container and pasta (container_runtime_t, pasta_t), which
+# container-selinux and passt-selinux install. On the RHEL family they do it in their %%post, before this one; on
+# openSUSE in their %%posttrans, after it in the same transaction, and semodule refused the module here (openSUSE Leap 16.0:
+# "Failed to resolve typeattributeset statement", zypper exit 107). Until the store holds both, the module, its check
+# and the port records wait for this package's %%posttrans, which runs after theirs (this package requires them).
+before=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull 2>/dev/null) || before=
+names=$(echo "$before" | awk '{ print $2 }')
+if ! echo "$names" | grep -qx container || ! echo "$names" | grep -qx pasta; then
+exit 0
+fi
 # Without a loaded policy (an image build, a container) semanage writes the store and does not reload (-N). A failed
 # import is named on stderr and the scriptlet still exits 0; the next upgrade repairs it.
 if selinuxenabled; then reload=; else reload=-N; fi
-if [ "$1" -ge 2 ] && ! %{_sbindir}/semodule -s %{selinuxtype} -lfull | grep -Eq '^[0-9]+ %{appliancemodule}[[:space:]]'; then
+# Whether the store held the module before this transaction (a store semodule cannot list counts as without it).
+if echo "$before" | grep -Eq '^200 %{modulename}[[:space:]]'; then had=1; else had=; fi
+if [ "$1" -ge 2 ] && ! echo "$before" | grep -Eq '^[0-9]+ %{appliancemodule}[[:space:]]'; then
 # An upgrade from the release whose one module olivares held the appliance too: the record of tcp 81 names
 # olivares_app_admin_port_t, which olivares no longer declares, and semodule would refuse the new module. It is
 # deleted first; olivares-appliance-selinux, which this package requires on a Server, records it again.
@@ -118,14 +142,38 @@ if [ -n "$stale" ]; then
 echo "$stale" | %{_sbindir}/semanage import -S %{selinuxtype} $reload || echo "olivares-selinux: semanage could not delete the record of tcp 81 that the appliance's module now holds (see semanage port -l -C)" >&2
 fi
 fi
-%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.pp.bz2
-# The macro ignores semodule's exit status. A module semodule refused (its error is printed above) leaves the
-# product with no Olivares domain, so the scriptlet fails, which rpm reports, and the image build's check stops.
+%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
+# The macro ignores semodule's exit status. A module semodule refused (its error is printed above) leaves the engine
+# outside olivares_t: the scriptlet says so in one sentence and exits 0, as the distribution's guideline asks of every
+# scriptlet (rpm cannot undo a %%post: the package stays installed, with its engine started either way). The
+# engine says the same at every start, and in olivares first-boot and olivares doctor, until the module loads; the
+# Server image build checks the store itself (kiwi config.sh).
 # shortcut: an upgrade whose new module is refused keeps the previous one at 200 and passes here; compare the stored
 # module (semodule -E) with the shipped one once the image carries bzip2 and diffutils.
-if ! %{_sbindir}/semodule -s %{selinuxtype} -lfull | grep -Eq '^200 %{modulename}[[:space:]]'; then
-echo "olivares-selinux: the policy module %{modulename} is not installed at priority 200 (semodule -lfull): the product has no Olivares domain" >&2
-exit 1
+modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull) || modules=
+if ! echo "$modules" | grep -Eq '^200 %{modulename}[[:space:]]'; then
+if command -v dnf >/dev/null 2>&1 && ! command -v zypper >/dev/null 2>&1; then
+reinstall="sudo dnf reinstall olivares-selinux && sudo systemctl restart olivares (or, from the directory holding the verified package, sudo dnf reinstall ./olivares-selinux_*_linux_noarch.rpm && sudo systemctl restart olivares)"
+elif command -v zypper >/dev/null 2>&1 && ! command -v dnf >/dev/null 2>&1; then
+reinstall="from the directory holding the verified package, sudo zypper install -f --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm && sudo systemctl restart olivares"
+else
+reinstall="reinstall olivares-selinux (with dnf: sudo dnf reinstall olivares-selinux, or from the directory holding the verified package: sudo dnf reinstall ./olivares-selinux_*_linux_noarch.rpm; on openSUSE, from the directory holding the verified package: sudo zypper install -f --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm) and run sudo systemctl restart olivares"
+fi
+echo "olivares-selinux: SELinux refused the policy module %{modulename} (semodule's error is above), so SELinux does not confine Olivares AI on this host; olivares doctor fails until it does. Fix the cause, then: $reinstall" >&2
+exit 0
+fi
+# State an engine wrote while the store held no olivares module (for example on Fedora 43, whose SELinux refused an
+# earlier release's module) has its folders' types, var_lib_t and etc_t, which olivares_t cannot read. The engine's package,
+# installed after this one in the same transaction, restarts the engine in olivares_t, so the state is labeled here,
+# as soon as the module is in the store: labeled only in %%posttrans, the engine failed until a reboot.
+if [ -z "$had" ] && selinuxenabled; then
+if [ -d /var/lib/olivares ]; then
+if [ -d /var/lib/olivares/ollama ] && [ ! -L /var/lib/olivares/ollama ]; then exclude="-e /var/lib/olivares/ollama"; else exclude=; fi
+%{_sbindir}/restorecon -R $exclude /var/lib/olivares || echo "olivares-selinux: could not label engine state; the engine cannot read it in olivares_t until restorecon -R -e /var/lib/olivares/ollama /var/lib/olivares" >&2
+fi
+if [ -d /etc/olivares ]; then
+%{_sbindir}/restorecon -R /etc/olivares || echo "olivares-selinux: could not label /etc/olivares; the engine may not read its configuration in olivares_t until restorecon -R /etc/olivares" >&2
+fi
 fi
 # Install and upgrade alike: each of the product's ports gets its record with port -a when no record holds it, and
 # keeps a record of another type, which this package never modifies: the base policy has exact records
@@ -166,6 +214,62 @@ fi
 fi
 
 %posttrans
+# The module %%post left to this scriptlet (see there): the store holds container and pasta now. The store lacks the
+# module olivares only on a first install (an upgrade keeps the previous one), so the port records are a first
+# install's. The lines from the install macro to the port records are %%post's own.
+deferred=
+modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull 2>/dev/null) || modules=
+names=$(echo "$modules" | awk '{ print $2 }')
+if ! echo "$modules" | grep -Eq '^200 %{modulename}[[:space:]]' && echo "$names" | grep -qx container && echo "$names" | grep -qx pasta; then
+deferred=yes
+set -- 1
+if selinuxenabled; then reload=; else reload=-N; fi
+%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
+# The macro ignores semodule's exit status. A module semodule refused (its error is printed above) leaves the engine
+# outside olivares_t: the scriptlet says so in one sentence and exits 0, as the distribution's guideline asks of every
+# scriptlet (rpm cannot undo a %%post: the package stays installed, with its engine started either way). The
+# engine says the same at every start, and in olivares first-boot and olivares doctor, until the module loads; the
+# Server image build checks the store itself (kiwi config.sh).
+# shortcut: an upgrade whose new module is refused keeps the previous one at 200 and passes here; compare the stored
+# module (semodule -E) with the shipped one once the image carries bzip2 and diffutils.
+modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull) || modules=
+if ! echo "$modules" | grep -Eq '^200 %{modulename}[[:space:]]'; then
+if command -v dnf >/dev/null 2>&1 && ! command -v zypper >/dev/null 2>&1; then
+reinstall="sudo dnf reinstall olivares-selinux && sudo systemctl restart olivares (or, from the directory holding the verified package, sudo dnf reinstall ./olivares-selinux_*_linux_noarch.rpm && sudo systemctl restart olivares)"
+elif command -v zypper >/dev/null 2>&1 && ! command -v dnf >/dev/null 2>&1; then
+reinstall="from the directory holding the verified package, sudo zypper install -f --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm && sudo systemctl restart olivares"
+else
+reinstall="reinstall olivares-selinux (with dnf: sudo dnf reinstall olivares-selinux, or from the directory holding the verified package: sudo dnf reinstall ./olivares-selinux_*_linux_noarch.rpm; on openSUSE, from the directory holding the verified package: sudo zypper install -f --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm) and run sudo systemctl restart olivares"
+fi
+echo "olivares-selinux: SELinux refused the policy module %{modulename} (semodule's error is above), so SELinux does not confine Olivares AI on this host; olivares doctor fails until it does. Fix the cause, then: $reinstall" >&2
+exit 0
+fi
+# Install and upgrade alike: each of the product's ports gets its record with port -a when no record holds it, and
+# keeps a record of another type, which this package never modifies: the base policy has exact records
+# for 8443 (http_port_t), 1234 (monopd_port_t), 8000 (soundd_port_t) and 8080 (http_cache_port_t); 8444 and 11434
+# lie only in the unreserved range. On first install, a port left to another type is named on stderr with the boolean
+# through which the engine reaches it there; an upgrade adds what is missing and names nothing again.
+records=$(%{_sbindir}/semanage port -l -n 2>/dev/null || :)
+add=$(while read -r type proto port boolean; do
+holders=$(echo "$records" | awk -v proto="$proto" -v port="$port" '$2 == proto { for (i = 3; i <= NF; i++) { p = $i; sub(",", "", p); if (p == port) print $1 } }')
+if [ -z "$holders" ]; then
+echo "port -a -t $type -p $proto $port"
+elif [ "$1" -eq 1 ] && ! echo "$holders" | grep -qx "$type"; then
+echo "olivares-selinux: $proto $port already belongs to $(echo $holders), which keeps it; the engine reaches it through the boolean $boolean" >&2
+fi
+done <<'OLIVARES_PORTS'
+olivares_grpc_port_t tcp 8444 -
+olivares_model_runtime_port_t tcp 11434 -
+olivares_console_port_t tcp 8443 olivares_engine_bind_http
+olivares_model_runtime_port_t tcp 1234 olivares_engine_connect_local_models
+olivares_model_runtime_port_t tcp 8000 olivares_engine_connect_local_models
+olivares_model_runtime_port_t tcp 8080 olivares_engine_connect_local_models
+OLIVARES_PORTS
+)
+if [ -n "$add" ]; then
+echo "$add" | %{_sbindir}/semanage import -S %{selinuxtype} $reload || echo "olivares-selinux: semanage could not add the port records of the product's ports; the engine cannot bind or reach them until it does (see semanage port -l -C)" >&2
+fi
+fi
 %selinux_relabel_post -s %{selinuxtype}
 # The diff-only macro skips unchanged contexts. Repair state left with old labels too,
 # including account homes, workspaces, tool scratch and installed executables.
@@ -188,13 +292,33 @@ if [ -e "$program" ]; then
 %{_sbindir}/restorecon "$program" || echo "olivares-selinux: could not label $program; the engine runs unconfined until restorecon $program" >&2
 fi
 done
+# The product's package started the engine before the module installed above was in the store, so it runs without
+# its domain: it restarts, relabeled, in olivares_t. An engine that is not running starts there when it starts.
+# On other hosts, an engine that runs outside olivares_t while the module is in the store enters it at a restart,
+# which this transaction gives it (for example an earlier unconfined install on Fedora 43, upgraded by this package alone).
+if [ -n "$deferred" ] && systemctl -q is-active olivares.service 2>/dev/null; then
+systemctl try-restart olivares.service || echo "olivares-selinux: could not restart olivares.service; the engine runs unconfined until it restarts (systemctl restart olivares)" >&2
+elif selinuxenabled; then
+modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull) || modules=
+pid=$(systemctl show -p MainPID --value olivares.service 2>/dev/null) || pid=
+if echo "$modules" | grep -Eq '^200 %{modulename}[[:space:]]' && [ -n "$pid" ] && [ "$pid" != 0 ]; then
+label=$(ps -o label= -p "$pid" 2>/dev/null) || label=
+case "$label" in
+*:olivares_t:*|"") ;;
+*) systemctl try-restart olivares.service || echo "olivares-selinux: could not restart olivares, which runs as $label; it enters olivares_t at its next start (sudo systemctl restart olivares)" >&2 ;;
+esac
+fi
+fi
 
 %if %{with appliance}
 %pre -n olivares-appliance-selinux
+# selinux_relabel_pre saves the file contexts under rpm's state directory, which rpm creates on the RHEL family and
+# not on openSUSE, where the copy then failed and with it the install.
+install -d -m 0755 %{_localstatedir}/lib/rpm-state
 %selinux_relabel_pre -s %{selinuxtype}
 
 %post -n olivares-appliance-selinux
-%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.pp.bz2
+%selinux_modules_install -s %{selinuxtype} %{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.cil.bz2
 if ! %{_sbindir}/semodule -s %{selinuxtype} -lfull | grep -Eq '^200 %{appliancemodule}[[:space:]]'; then
 echo "olivares-appliance-selinux: the policy module %{appliancemodule} is not installed at priority 200 (semodule -lfull): the appliance has no Olivares domain" >&2
 exit 1
@@ -257,13 +381,13 @@ fi
 %endif
 
 %files
-%{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.pp.bz2
+%{_datadir}/selinux/packages/%{selinuxtype}/%{modulename}.cil.bz2
 %{_datadir}/selinux/devel/include/distributed/%{modulename}.if
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{modulename}
 
 %if %{with appliance}
 %files -n olivares-appliance-selinux
-%{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.pp.bz2
+%{_datadir}/selinux/packages/%{selinuxtype}/%{appliancemodule}.cil.bz2
 %{_datadir}/selinux/devel/include/distributed/%{appliancemodule}.if
 %ghost %verify(not md5 size mode mtime) %{_sharedstatedir}/selinux/%{selinuxtype}/active/modules/200/%{appliancemodule}
 %endif

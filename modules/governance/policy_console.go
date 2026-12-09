@@ -189,22 +189,6 @@ func validSurface(s string) bool {
 	return ok && e.family == surfaceFamilyManaged
 }
 
-// ManagedSurface reports whether name is a managed-* surface of the claude-policy console: a
-// base surface, or a per-department one such as managed-instructions@<department>. The CLI asks
-// it so a typo costs a usage error and no request, with the engine's own rule.
-func ManagedSurface(name string) bool { return validSurface(name) }
-
-// managedSurfaceNames lists the managed-* authoring surfaces in registry order.
-func managedSurfaceNames() []string {
-	var names []string
-	for _, e := range surfaces.entries {
-		if e.family == surfaceFamilyManaged {
-			names = append(names, e.name)
-		}
-	}
-	return names
-}
-
 // managedSurfaceBase selects the native file format, retaining the full surface as its audience.
 func managedSurfaceBase(surface string) string {
 	if e, _, ok := surfaces.resolve(surface); ok {

@@ -133,6 +133,8 @@ builds:
       # A DEDICATED OTA anchor authenticates update manifests. It must never be
       # the license key whose private half is online in the fulfilment Worker.
       - -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64={{ .Env.OLIVARES_OTA_PUBKEY }}
+      # Optional domain-separated OTA anchor for the opt-in nightly channel.
+      - -X github.com/olivaresai/olivares/core/release.nightlyVerifyKeyB64={{ if index .Env "OLIVARES_NIGHTLY_OTA_PUBKEY" }}{{ .Env.OLIVARES_NIGHTLY_OTA_PUBKEY }}{{ end }}
     # Pin the embedded timestamp to the commit so the same source → same bytes.
     # NOTE: the embedded pubkey is now part of the reproducible input vector — a
     # third-party rebuild must pass -tags release AND both published public anchors
@@ -191,6 +193,8 @@ builds:
       # A DEDICATED OTA anchor authenticates update manifests. It must never be
       # the license key whose private half is online in the fulfilment Worker.
       - -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64={{ .Env.OLIVARES_OTA_PUBKEY }}
+      # Optional domain-separated OTA anchor for the opt-in nightly channel.
+      - -X github.com/olivaresai/olivares/core/release.nightlyVerifyKeyB64={{ if index .Env "OLIVARES_NIGHTLY_OTA_PUBKEY" }}{{ .Env.OLIVARES_NIGHTLY_OTA_PUBKEY }}{{ end }}
     # Pin the embedded timestamp to the commit so the same source → same bytes.
     # NOTE: the embedded pubkey is now part of the reproducible input vector — a
     # third-party rebuild must pass -tags release AND both published public anchors

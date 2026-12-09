@@ -1792,6 +1792,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/console/license/activate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Activate a paid edition with a license key and optionally switch the server in place
+     * @description Activates a paid edition with a Stage 2 activation key and initiates an in-place edition switch when available.
+     */
+    post: operations['activateLicenseKey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/console/logs/buffer': {
     parameters: {
       query?: never
@@ -45930,6 +45950,23 @@ export interface components {
         edition: 'engineer' | 'business' | 'enterprise'
       }[]
     }
+    /** @description Live progress of an in-flight or recently completed Stage 2 package or OTA edition switch. */
+    EditionSwitchStatus: {
+      edition?: string
+      error_code?: string
+      message?: string
+      /** @enum {string} */
+      phase:
+        | 'idle'
+        | 'checking'
+        | 'configuring_channel'
+        | 'installing'
+        | 'restarting'
+        | 'done'
+        | 'failed'
+      /** Format: date-time */
+      updated_at?: string
+    }
     EffectiveConfigEntry: {
       key: string
       redacted: boolean
@@ -46351,6 +46388,48 @@ export interface components {
       /** @enum {string} */
       source?: 'env' | 'file'
     }
+    /** @description This server's Stage 2 activation with a license key. Display only. */
+    LicenseKeyActivation: {
+      /** @enum {string} */
+      edition: 'engineer' | 'business' | 'enterprise'
+      /** Format: date-time */
+      last_refresh?: string
+      /** Format: date-time */
+      next_refresh?: string
+      /** @description The license service's reason when state is stopped. */
+      reason?: string
+      /** @description True when the last renewal could not reach the license service; local lease keeps running. */
+      refresh_failing?: boolean
+      /**
+       * @description active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable.
+       * @enum {string}
+       */
+      state: 'active' | 'unfinished' | 'stopped'
+    }
+    LicenseKeyActivationResult: {
+      /** @description Fallback command when 1-click switch is unavailable. */
+      command?: string
+      /** @enum {string} */
+      edition?: 'engineer' | 'business' | 'enterprise'
+      /** @description True when 1-click edition switching is available on this server. */
+      edition_switch_available?: boolean
+      /** @description Structured error code such as ota_volume_noexec. */
+      error_code?: string
+      /** @description True when this build already runs the activated edition. */
+      finished: boolean
+      license?: components['schemas']['LicenseStatus']
+      /** @description Human-readable result summary. */
+      message: string
+      /** @enum {string} */
+      result:
+        | 'activated'
+        | 'invalid_key'
+        | 'in_use'
+        | 'transfer_limit'
+        | 'unreachable'
+      /** @description True when a 1-click edition switch has started in the background. */
+      switching?: boolean
+    }
     /** @description The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer. */
     LicenseStatus: {
       /**
@@ -46371,6 +46450,9 @@ export interface components {
       )[]
       /** @description The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change. */
       edition: string
+      /** @description True when 1-click edition switching is active on this server. */
+      edition_switch_available?: boolean
+      edition_switch_status?: components['schemas']['EditionSwitchStatus']
       /** Format: date-time */
       expires_at?: string
       /** @description The capabilities the license attests. */
@@ -46391,6 +46473,7 @@ export interface components {
       instance_lease_until?: string
       /** Format: date-time */
       issued_at?: string
+      key_activation?: components['schemas']['LicenseKeyActivation']
       /** Format: date-time */
       lease_until?: string
       /** @description SHA256 of the verified signed licence source after Go strings.TrimSpace removes leading and trailing whitespace. Interior bytes are unchanged; no payload decoding or reserialization. Omitted for absent or unverified material. Not an issuer-key fingerprint. */
@@ -56928,6 +57011,101 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Bad request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Request abandoned: the caller went away before the engine answered */
+      408: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Conflict / setup required */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  activateLicenseKey: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /**
+           * Format: password
+           * @description The OAI-... activation key from the purchase email or customer portal
+           */
+          key: string
+          /** @description Move the license here from another server (at most 3 times in 30 days) */
+          transfer?: boolean
+        }
+      }
+    }
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LicenseKeyActivationResult']
+        }
       }
       /** @description Bad request */
       400: {

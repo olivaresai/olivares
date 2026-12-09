@@ -276,6 +276,15 @@ func writeAtomic0600(path string, data []byte) error {
 
 // writeAtomicMode is writeAtomic0600 with the file mode chosen by the caller.
 func writeAtomicMode(path string, data []byte, perm os.FileMode) error {
+	return writeAtomicFrom(path, perm, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// writeAtomicFrom is writeAtomicMode for content that fill writes as a stream, so a file of any
+// size is published without being held in memory. A fill that fails publishes nothing.
+func writeAtomicFrom(path string, perm os.FileMode, fill func(io.Writer) error) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -292,7 +301,7 @@ func writeAtomicMode(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Chmod(perm); err != nil {
 		return discard(fmt.Errorf("chmod staged %s: %w", path, err))
 	}
-	if _, err := tmp.Write(data); err != nil {
+	if err := fill(tmp); err != nil {
 		return discard(fmt.Errorf("write staged %s: %w", path, err))
 	}
 	if err := tmp.Sync(); err != nil {

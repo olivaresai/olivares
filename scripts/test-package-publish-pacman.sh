@@ -178,7 +178,8 @@ base_tree() {
 		mkdir -p "$dir/$(dirname "$rel")"
 		printf 'fixture %s\n' "$rel" >"$dir/$rel"
 	done
-	cp -- "$dir/olivares-packages.asc" "$dir/keys/olivares-package-repository.asc"
+	cp -- "$root/packaging/windows/olivares-package-repository.asc" "$dir/olivares-packages.asc"
+	cp -- "$root/packaging/windows/olivares-package-repository.asc" "$dir/keys/olivares-package-repository.asc"
 	python3 "$root/scripts/assemble-package-repository-publish-tree.py" --write-user-files "$dir"
 }
 # pacman_fixture DIR [KEY]: this battery's own signed pacman repositories in DIR.

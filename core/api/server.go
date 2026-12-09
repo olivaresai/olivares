@@ -401,6 +401,7 @@ type Server struct {
 	hostAdmin             HostAdmin
 	hostAdminMu           sync.Mutex
 	afterSetup            func(context.Context)
+	afterSetupTenant      atomic.Pointer[func(context.Context, model.TenantID)]
 	log                   *slog.Logger
 	clock                 model.Clock
 	build                 *BuildInfo
@@ -647,6 +648,12 @@ type Server struct {
 	// by mountModules; server-info's placement reads it, since such a namespace reads
 	// nothing below its edition (editionNamespace).
 	routelessNamespaces map[string]bool
+	// leafRoutes and mountPrefixes record every walked method+pattern and strict parent
+	// subrouter prefix on s.mux at boot (chi.Walk skips mALL|mSTUB Mount nodes), so
+	// editionRoutes treats an unmounted method on a chi subrouter mount stub as unmatched
+	// without failing open for any hypothetical non-subrouter Mount handler.
+	leafRoutes    map[string]bool
+	mountPrefixes map[string]bool
 	// deprecations: the route-deprecation table indexed for the request
 	// hot path; empty keeps the deprecationHeaders middleware out of the chain.
 	// mux is the built router, kept so the deprecation writer can resolve the
@@ -843,6 +850,19 @@ func New(opts Options) (*Server, error) {
 	s.rolePerms = buildRolePerms(buildPermCatalog(opts.Modules, s.searchKinds))
 	s.unconditionalGrants = opts.UnconditionalGrants
 	return s, nil
+}
+
+// SetAfterSetupTenant registers an optional callback that runs alongside AfterSetup once
+// first-boot setup creates the first organization and superadmin, receiving the newly
+// provisioned tenant ID. Serve uses it to sign an initial audit checkpoint before setup
+// returns so a fresh install is attested immediately rather than waiting for the first
+// periodic checkpoint tick.
+func (s *Server) SetAfterSetupTenant(fn func(context.Context, model.TenantID)) {
+	if fn == nil {
+		s.afterSetupTenant.Store(nil)
+		return
+	}
+	s.afterSetupTenant.Store(&fn)
 }
 
 // forwardedTrustKey marks a request whose transport peer is a configured
@@ -1261,6 +1281,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "GET", "/", s.systemRoute("system:admin"), s.handleLicenseStatus)
 		coreRoute(r, "POST", "/", s.systemRoute("system:admin"), s.handleInstallLicense)
 		coreRoute(r, "DELETE", "/", s.systemRoute("system:admin"), s.handleUninstallLicense)
+		coreRoute(r, "POST", "/activate", s.systemRoute("system:admin"), s.handleActivateLicenseKey)
 	})
 	// What runs above the running edition, read live (changes nothing).
 	v1.Route("/console/edition", func(r chi.Router) {
@@ -1522,6 +1543,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		return nil, err
 	}
 	s.mux = r
+	s.leafRoutes, s.mountPrefixes = collectLeafRoutes(r)
 	return r, nil
 }
 

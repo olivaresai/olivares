@@ -24,8 +24,8 @@ RECORD_MAX = 1024   # bytes, the whole record
 V = r"[0-9A-Za-z.+~:-]{1,40}"
 UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
 UTC = r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z"
-SCRIPT = r"postinstall|preremove|postremove|apk-preupgrade"
-RECORD_NAMES = r"upgrade-state|deconfigured|pending|install-state"
+SCRIPT = r"postinstall|preremove|postremove|apk-preupgrade|posttrans"
+RECORD_NAMES = r"upgrade-state|deconfigured|pending|install-state|replaced|erased"
 BATCH = r"[0-9a-f]{32}\.[1-9][0-9]{0,19}|absent|none"
 PID = r"[1-9][0-9]{0,9}"
 START = r"[0-9]{1,20}|unknown"
@@ -76,6 +76,20 @@ OWN = {
         ("instruction", r"[ -~]{0,400}"),
     ],
     "install-state": [("group_created", r"true|false"), ("user_created", r"true|false")],
+    # The RPM %pre writes the stage before the unpack, with what it can read then; the %post writes
+    # it again with the accounts and the manifest it placed.
+    "replaced": [
+        ("stage", r"preinstall|postinstall"),
+        ("enabled", r"[a-z-]{1,64}"),
+        ("active", r"[a-z-]{1,64}"),
+        ("linger", r"yes|no|unknown"),
+        ("group_created", r"true|false"),
+        ("user_created", r"true|false"),
+        ("manifest_ino", r"[0-9]{1,20}"),
+        ("manifest_mtime", r"[0-9_:.+-]{1,64}"),
+    ],
+    # The RPM %preun of an erase, for its %postun when another package still provides the unit.
+    "erased": [("enabled", r"[a-z-]{1,64}"), ("active", r"[a-z-]{1,64}"), ("linger", r"yes|no|unknown")],
 }
 
 
@@ -111,6 +125,8 @@ def check_record(text, strict):
     if lines[1:] == ["result=record-too-large"]:
         return None
     fields = COMMON + OWN[name]
+    if name == "replaced" and lines[1 + len(COMMON):2 + len(COMMON)] == ["stage=preinstall"]:
+        fields = COMMON + OWN[name][:4]
     if len(lines) - 1 != len(fields):
         return "want %d fields after schema=, found %d" % (len(fields), len(lines) - 1)
     for (key, rx), got in zip(fields, lines[1:]):

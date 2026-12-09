@@ -65,6 +65,14 @@ PrivateTmp=false
 RuntimeDirectory=olivares
 RuntimeDirectoryMode=0755
 PrivateDevices=true
+# A session's route to the network (git over SSH, a database, any TCP or UDP) is a user-mode stack,
+# pasta or slirp4netns, that the engine attaches to the session's own network namespace and that
+# gives it a tap device: it needs /dev/net/tun. PrivateDevices= leaves it out of the engine's /dev
+# and its device policy refuses to open it, so this one device is put back in both, read and
+# write only (no mknod). Creating an interface with it takes CAP_NET_ADMIN, which the engine has
+# only inside the session's namespace, never on the host. A host without the device starts as before.
+BindPaths=-/dev/net/tun
+DeviceAllow=/dev/net/tun rw
 ProtectClock=true
 ProtectKernelModules=true
 ProtectControlGroups=true
@@ -84,8 +92,11 @@ ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing
 # hooks and configuration read-only. On a server of two or more people every
 # session, terminal, SFTP session, Git command and MCP server also runs in its
 # own PID and IPC namespace, so it sees only its own processes; without pid and
-# ipc here each of them is refused. Every other namespace type is denied.
-RestrictNamespaces=user net mnt pid ipc
+# ipc here each of them is refused. pasta, the session's route to the network,
+# puts its own daemon in new mount, IPC, UTS and PID namespaces before it serves the
+# session (uts here for it alone; without it pasta refuses to start). Every other
+# namespace type is denied.
+RestrictNamespaces=user net mnt pid ipc uts
 RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true
@@ -105,6 +116,12 @@ SystemCallFilter=capset
 # where it holds only namespace-local capability. The engine holds no CAP_SYS_ADMIN,
 # so a mount outside that namespace still fails.
 SystemCallFilter=mount
+# pasta jails its own daemon in an empty filesystem: pivot_root into it and umount2 of
+# the old root, in the mount namespace it has just made, where it alone holds
+# CAP_SYS_ADMIN; without either call it refuses to start. On the host both still need
+# CAP_SYS_ADMIN, which the engine never holds, and a session's programs run under
+# Landlock, which refuses them both. chroot stays refused.
+SystemCallFilter=pivot_root umount2
 # The session helper raises each tool's nice value (+10) before it executes the
 # tool. setpriority is in @resources; raising one's own nice value needs no
 # privilege, and lowering it needs CAP_SYS_NICE, which the bounding set below

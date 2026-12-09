@@ -2068,3 +2068,61 @@ it('shows no skills preview in a console without the Skills fill, whatever the l
   expect(screen.queryByText('This session gets 0 skills')).toBeNull()
   expect(selection).not.toHaveBeenCalled()
 })
+
+it('keeps the ready tool selected when choosing another folder even with an uninstalled Codex account', async () => {
+  runs([])
+  workspaces([
+    REPO,
+    {
+      workspace_ref: 'ws_dept',
+      name: 'Department project',
+      root_path: '/srv/dept',
+      state: 'active',
+      mount_mode: 'rw',
+    },
+  ])
+  vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue({
+    tools: [
+      { driver: 'claude', ready: true, reason: 'own_login' },
+      {
+        driver: 'codex',
+        ready: false,
+        code: 'tool_not_installed',
+        message: 'Codex is not installed.',
+      },
+    ],
+  })
+  vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue({
+    items: [
+      {
+        account_ref: 'ppf_codex_key',
+        name: 'codex-key',
+        driver: 'codex',
+        auth_source: 'managed_injection',
+        provider_record_ref: 'prov_openai',
+        state: 'active',
+      } as never,
+    ],
+    has_more: false,
+  })
+  useClientSettings.setState({
+    sessionDefaults: {
+      tool: 'codex',
+      account: 'ppf_codex_key',
+      model: '',
+      effort: '',
+      folder: '',
+    },
+  })
+  wrap(<StartSessionForm />)
+  const user = userEvent.setup()
+  await waitFor(() =>
+    expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked(),
+  )
+  await user.click(await screen.findByRole('combobox', { name: 'Folder' }))
+  await user.click(
+    await screen.findByRole('option', { name: /Department project/ }),
+  )
+  expect(screen.getByRole('radio', { name: 'Claude Code' })).toBeChecked()
+  expect(screen.getByRole('button', { name: 'Start' })).toBeEnabled()
+})

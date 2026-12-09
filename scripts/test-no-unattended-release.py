@@ -152,12 +152,17 @@ def problems(doc, name):
     return out
 
 
-# Two workflows act and keep a non-dispatch trigger, each for a stated reason that the test re-checks so the
+# Four workflows act and keep a non-dispatch trigger, each for a stated reason that the test re-checks so the
 # exception cannot widen without this file changing:
 # * release.yml is the PUBLIC repository's release (olivaresai/olivares): there a release tag is the publication
 #   act, and only Root creates it. In this repository every acting job of it runs only when
 #   `github.repository == 'olivaresai/olivares'` or the variable OLIVARES_RELEASE_PROFILE is `preprod`. That
 #   variable is unset in the Community source and must stay unset; the tag ruleset «release-tags» refuses tag creation here.
+# * nightly.yml publishes PUBLIC Community nightly prereleases (olivaresai/olivares) on schedule/dispatch only when
+#   `github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true'`.
+#   It may use ONLY the domain-separated `nightly-ota` environment (never `ota-release-ceremony` or `release-train`),
+#   runs both `check-release-pubkey.sh` and `license-gate.py`, never marks a release as Latest, and prunes only tags
+#   matching the strict nightly prerelease regex.
 # * regenerate.yml pushes the regenerated files to the head branch of a pull request of THIS repository, when the
 #   label `regen` is added: no tag, no release, no other repository.
 # * release-train.yml: the release's authorization is the release tag, which the tag ruleset lets only the
@@ -169,14 +174,36 @@ TRAIN = '.github/workflows/release-train.yml'
 TRAIN_GATE = ("vars.RELEASE_TRAIN == 'true' && (github.repository == 'olivaresai/olivares' || "
               "(github.event.repository.private && vars.OLIVARES_RELEASE_PROFILE == 'preprod'))")
 # What each stage may dispatch, and nothing else: phase 2 of release.yml only after the draft qualified; the packages
-# only after a successful phase 2 published the release; the documentation and the first-hour report only after the
-# packages' clean clients verified the promoted channels.
+# only after a successful phase 2 published the release; the documentation only after the packages' clean clients
+# verified the promoted channels.
 TRAIN_DISPATCHES = {'qualify': {'release.yml'}, 'packages': {'publish-packages.yml'},
-                    'verify': {'docs-site-deploy.yml', 'release-first-hour.yml'}}
+                    'verify': {'docs-site-deploy.yml'}}
 PINNED = re.compile(r'^(?:\./[\w./-]+|[\w.-]+/[\w./-]+@[0-9a-f]{40})$')
+NIGHTLY_PRIVACY_CLAUSE = "(github.event_name == 'schedule' || github.event.repository.private == false)"
+NIGHTLY_REQUIRED_GUARDS = (
+    PUBLIC_ONLY,
+    NIGHTLY_PRIVACY_CLAUSE,
+    "vars.NIGHTLY_ENABLED == 'true'",
+)
+NIGHTLY_ALLOWED_ENV = 'nightly-ota'
+NIGHTLY_FORBIDDEN_ACTS = re.compile(
+    r'\bcosign\s+sign\b|\bdocker\s+push\b|\bwrangler\s+(?:deploy|publish|pages\s+deploy|r2\s+object\s+put)\b'
+    r'|\b(?:helm|oras)\s+push\b|\bcrane\s+(?:push|copy|tag)\b'
+    r'|\b(?:aws\s+s3\s+(?:cp|sync|mv)|rclone\s+(?:copy|sync|move))\b'
+    r'|ota-release-ceremony|release-train|packages-publish|release-finalize-stable|scripts/publish[\w.-]*\.(?:sh|py)\b'
+    r'|OLIVARES_OTA_PRIV|OLIVARES_LICENSE_PRIV'
+    r'|--latest(?:=|\s+)true\b|make_latest[\'"\s:=]+true\b',
+    re.I,
+)
+NIGHTLY_TAG_GUARD_FRAGMENT = r'^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$'
 # export-closure: absent-by-design .github/workflows/regenerate.yml — a name in the exception set, and read below only where the tree carries it; the export withholds it
 # export-closure: absent-by-design .github/workflows/release-candidate.yml — read below only where the tree carries it; the export withholds it
-EXCEPTIONS = {'.github/workflows/release.yml', '.github/workflows/regenerate.yml', TRAIN}
+EXCEPTIONS = {
+    '.github/workflows/release.yml',
+    '.github/workflows/nightly.yml',
+    '.github/workflows/regenerate.yml',
+    TRAIN,
+}
 
 
 
@@ -276,6 +303,57 @@ def exception_holds(doc, rel):
                 if ACTS.search(line) and not line.strip().startswith('git push origin "HEAD:refs/heads/$HEAD_REF"'):
                     bad.append(f'{rel}: job `{j}` acts beyond pushing the pull request branch: {line.strip()}')
         return bad
+    if rel.endswith('nightly.yml'):
+        has_pubkey_check = False
+        has_license_gate = False
+        for j, job in sorted(jobs.items()):
+            env_val = job.get('environment')
+            env_name = env_val.get('name') if isinstance(env_val, dict) else env_val
+            if env_name and env_name != NIGHTLY_ALLOWED_ENV:
+                bad.append(f'{rel}: job `{j}` declares forbidden environment {env_name!r}; nightly may only use {NIGHTLY_ALLOWED_ENV!r}')
+            cond = str(job.get('if') or '')
+            for guard in NIGHTLY_REQUIRED_GUARDS:
+                if guard not in cond:
+                    bad.append(f'{rel}: job `{j}` is missing required public nightly guard {guard!r}')
+            if '||' in cond.replace(NIGHTLY_PRIVACY_CLAUSE, ''):
+                bad.append(f'{rel}: job `{j}` condition uses `||` outside the schedule privacy guard, which can bypass required public nightly guards')
+            job_signs = False
+            for st in job.get('steps') or []:
+                run = str(st.get('run') or '')
+                step_env = st.get('env') or {}
+                if 'scripts/check-release-pubkey.sh' in run:
+                    has_pubkey_check = True
+                if 'scripts/license-gate.py' in run:
+                    has_license_gate = True
+                if 'sign-manifest' in run or any('NIGHTLY_OTA_PRIV' in str(k) or 'NIGHTLY_OTA_PRIV' in str(v) for k, v in step_env.items()):
+                    job_signs = True
+                for env_k, env_v in step_env.items():
+                    if NIGHTLY_FORBIDDEN_ACTS.search(f'{env_k}={env_v}'):
+                        bad.append(f'{rel}: job `{j}` step {st.get("name")!r} references forbidden production signing env {env_k!r}')
+                if NIGHTLY_FORBIDDEN_ACTS.search(run):
+                    bad.append(f'{rel}: job `{j}` step {st.get("name")!r} performs a production signing/publishing act forbidden in nightly')
+                if 'gh release create' in run:
+                    for block in re.split(r'(?=\bgh\s+release\s+create\b)', run):
+                        if not re.match(r'\bgh\s+release\s+create\b', block):
+                            continue
+                        if '--prerelease' not in block or '--latest=false' not in block:
+                            bad.append(f'{rel}: job `{j}` gh release create must pass both --prerelease and --latest=false')
+                for upload_line in re.findall(r'gh\s+release\s+upload\s+([^\n]+)', run):
+                    tokens = upload_line.strip().split()
+                    if not tokens or tokens[0] != 'nightly':
+                        bad.append(f'{rel}: job `{j}` gh release upload may only target the rolling `nightly` tag: {upload_line.strip()}')
+                if 'gh release delete' in run or '/git/refs/tags/' in run:
+                    if NIGHTLY_TAG_GUARD_FRAGMENT not in run:
+                        bad.append(f'{rel}: job `{j}` tag/release cleanup must enforce strict nightly tag regex {NIGHTLY_TAG_GUARD_FRAGMENT}')
+            if job_signs and env_name != NIGHTLY_ALLOWED_ENV:
+                bad.append(f'{rel}: job `{j}` signs nightly manifests without declaring environment: {NIGHTLY_ALLOWED_ENV}')
+        if not has_pubkey_check:
+            bad.append(f'{rel}: nightly build must run scripts/check-release-pubkey.sh (fail-closed key anchor check)')
+        if not has_license_gate:
+            bad.append(f'{rel}: nightly build must run scripts/license-gate.py to enforce license policy and generate third-party NOTICE')
+        if not acting:
+            bad.append(f'{rel}: expected at least one acting nightly publish/prune job')
+        return bad
     for j in sorted(acting):
         seen, stack, guarded = set(), [j], False
         while stack:
@@ -315,7 +393,7 @@ class TheTree(unittest.TestCase):
         # A pattern that stops matching would turn the rule green by seeing nothing. These act today.
         for rel in ('.github/workflows/release-candidate.yml', '.github/workflows/publish-packages.yml',
                     '.github/workflows/docs-site-deploy.yml', '.github/workflows/release.yml',
-                    '.github/workflows/regenerate.yml', TRAIN):
+                    '.github/workflows/nightly.yml', '.github/workflows/regenerate.yml', TRAIN):
             if not (ROOT / rel).exists() and public_export():
                 continue  # the Community export withholds the development repository's release workflows
             doc = yaml.safe_load((ROOT / rel).read_text())
@@ -332,6 +410,46 @@ class TheTree(unittest.TestCase):
         self.assertEqual(exception_holds(doc, '.github/workflows/release.yml'), [])
         doc['jobs']['goreleaser']['if'] = "github.event_name == 'push'"
         self.assertTrue(exception_holds(doc, '.github/workflows/release.yml'))
+
+    def test_the_public_nightly_exception_is_checked(self):
+        raw = (ROOT / '.github/workflows/nightly.yml').read_text()
+        doc = yaml.safe_load(raw)
+        self.assertEqual(exception_holds(doc, '.github/workflows/nightly.yml'), [])
+
+        # Removing any required guard fails closed.
+        for guard in NIGHTLY_REQUIRED_GUARDS:
+            mutated = yaml.safe_load(raw)
+            mutated['jobs']['publish']['if'] = mutated['jobs']['publish']['if'].replace(guard, 'true')
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'missing guard {guard}')
+
+        # Adding a forbidden production environment fails closed.
+        for bad_env in ('ota-release-ceremony', 'release-train', 'packages-publish'):
+            mutated = yaml.safe_load(raw)
+            mutated['jobs']['publish']['environment'] = bad_env
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'allowed {bad_env}')
+
+        # Dropping environment: nightly-ota from the signing job fails closed.
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish'].pop('environment', None)
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
+
+        # Omitting check-release-pubkey.sh or license-gate.py fails closed.
+        for req in ('scripts/check-release-pubkey.sh', 'scripts/license-gate.py'):
+            mutated = yaml.safe_load(raw.replace(req, 'true'))
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'omitted {req}')
+
+        # Marking nightly as latest or omitting --prerelease fails closed.
+        for needle, repl in (('--prerelease', ''), ('--latest=false', '--latest=true')):
+            mutated = yaml.safe_load(raw.replace(needle, repl))
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'mutated {needle}')
+
+        # Signing with cosign or referencing stable OTA private key in nightly fails closed.
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish']['steps'].append({'name': 'bad', 'run': 'cosign sign-blob checksums.txt'})
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish']['steps'][0]['env'] = {'OLIVARES_OTA_PRIVKEY': '${{ secrets.OLIVARES_OTA_PRIVKEY }}'}
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
 
 
 class TheTrainException(unittest.TestCase):

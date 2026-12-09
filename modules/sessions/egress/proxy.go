@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stripe/goproxy"
 	"github.com/stripe/smokescreen/pkg/smokescreen"
 	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
 	"github.com/stripe/smokescreen/pkg/smokescreen/conntrack"
@@ -769,6 +770,17 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		return nil, last
 	}
 	upstream.Logger = log.New(io.Discard, "", 0)
+	// goproxy copies an answer's body and drops the copy's error (it only logs it): an
+	// answer the endpoint's side broke off mid-stream would reach the session as a whole
+	// one. Each body records how its reading ended (upstreamRead), for serve to tell.
+	upstream.OnResponse().DoFunc(func(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
+		if resp != nil && resp.Body != nil && ctx != nil && ctx.Req != nil {
+			if read, ok := ctx.Req.Context().Value(upstreamReadKey{}).(*upstreamRead); ok {
+				resp.Body = &recordedBody{ReadCloser: resp.Body, read: read}
+			}
+		}
+		return resp
+	})
 	upstream.Tr.Proxy = nil
 	upstream.ConnectDial = nil
 	upstream.Tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -840,7 +852,9 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 		// A secret that agents use: its stand-in is replaced by the value at the secret's
 		// own address after the grant was asked, and refused anywhere else.
-		if p.guard != nil && p.serveSecret(w, r, d, upstream) {
+		if p.guard != nil && p.serveSecret(w, r, d, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serveUpstream(upstream, w, r)
+		})) {
 			return
 		}
 		// A provider accepts any key; only the session's own is forwarded to it, and
@@ -875,7 +889,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				r.Header.Del("If-Range")
 				r.Header.Del("Accept-Encoding")
 				answer := &keyAnswerWriter{streamingWriter: streamingWriter{respWriter}, scrub: newAnswerScrubber(answerForms(key, token))}
-				upstream.ServeHTTP(answer, r)
+				serveUpstream(upstream, answer, r)
 				answer.finish()
 				return
 			}
@@ -886,7 +900,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				return
 			}
 		}
-		upstream.ServeHTTP(streamingWriter{respWriter}, r)
+		serveUpstream(upstream, streamingWriter{respWriter}, r)
 	}
 	p.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -909,6 +923,55 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 	}()
 	return p, nil
+}
+
+// upstreamReadKey carries, in the request a session sent, the record of how reading the
+// endpoint's answer to it ended (upstreamRead).
+type upstreamReadKey struct{}
+
+// upstreamRead is the first error reading an answer's body met, other than its end.
+type upstreamRead struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (u *upstreamRead) failed() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.err
+}
+
+// recordedBody is an answer's body that records the first error its reading meets.
+type recordedBody struct {
+	io.ReadCloser
+	read *upstreamRead
+}
+
+func (b *recordedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.read.mu.Lock()
+		if b.read.err == nil {
+			b.read.err = err
+		}
+		b.read.mu.Unlock()
+	}
+	return n, err
+}
+
+// serveUpstream carries r to its endpoint and its answer to w. When reading the answer broke
+// off before its end, the session's answer is aborted (net/http's ErrAbortHandler: the
+// connection closes without the end of the body), so the session sees an answer that was cut,
+// never a shorter one that looks whole. A caller that holds the end of the answer back
+// (keyAnswerWriter.finish, secretAnswerWriter.finish) never reaches it then. Every answer the
+// proxy carries through goproxy goes through here: a provider's, with or without its key, and
+// a secret's address's.
+func serveUpstream(upstream http.Handler, w http.ResponseWriter, r *http.Request) {
+	read := &upstreamRead{}
+	upstream.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), upstreamReadKey{}, read)))
+	if read.failed() != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // goproxy copies HTTP response bodies without flushing; model and MCP event

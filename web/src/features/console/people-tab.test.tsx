@@ -1048,9 +1048,10 @@ describe('PeopleTab — the people table', () => {
       'Owner',
       'Admin',
       'Developer',
-      'Member',
+      expect.stringMatching(/^Member/),
       'Viewer',
     ])
+    expect(within(rows[3]).getByText('Olivares AI Business')).toBeVisible()
     expect(rows[1]).toHaveTextContent(
       "Adds and removes people, changes their roles and changes this organization's settings.",
     )
@@ -2381,4 +2382,42 @@ describe('PeopleTab — a paused write keeps its tenant', () => {
       tenant: 't2',
     })
   })
+})
+
+it('displays a pending local invite as Invited instead of Single sign-on · Active without IdP notice', async () => {
+  api.listInvites.mockResolvedValue({
+    items: [
+      {
+        id: 'inv-1',
+        email: 'pending@acme.io',
+        role: 'member',
+        created_at: '2026-06-03T12:00:00Z',
+        expires_at: '2026-06-10T12:00:00Z',
+      },
+    ],
+    has_more: false,
+  })
+  api.memberRoster.mockResolvedValue({
+    items: [
+      {
+        ...member,
+        user_id: 'u-pending',
+        email: 'pending@acme.io',
+        display_name: '',
+        sso_only: false,
+        external_id: undefined,
+        status: 'active',
+        active_sessions: 0,
+      },
+    ],
+    has_more: false,
+  })
+  wrap(<PeopleTab />)
+  const table = await screen.findByRole('table', { name: 'Active members' })
+  const row = within(table).getByText('pending@acme.io').closest('tr')!
+  expect(within(row).getByText('Pending invite')).toBeVisible()
+  expect(within(row).getByText('Invited')).toBeVisible()
+  expect(within(row).queryByText('Single sign-on')).toBeNull()
+  expect(within(row).queryByText('Active')).toBeNull()
+  expect(screen.queryByText(en.members.externalManagedNotice)).toBeNull()
 })

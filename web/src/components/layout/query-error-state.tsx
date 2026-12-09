@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next'
 import type { StateSize } from '@/components/ui/empty-state'
 import { ForbiddenState, errorDetail } from '@/components/ui/error-state'
 import { StateBlock } from '@/components/ui/state-block'
+import { SELinuxFolderRefusalAlert } from '@/components/layout/selinux-folder-refusal'
 import { StepUpRequiredState } from '@/components/layout/step-up-state'
 import { useModuleName } from '@/features/settings/module-names'
 import {
@@ -27,6 +28,7 @@ import {
   isEvidenceUnavailable,
   isOpenCoreSeam,
   isModuleNotEnabled,
+  selinuxFolderRefusal,
 } from '@/lib/api/errors'
 import { remedyText } from '@/lib/api/remedy'
 import { networkErrorText } from '@/lib/api/network-error-text'
@@ -163,6 +165,14 @@ export function QueryErrorState({
   const refusal = editionRefusal(error)
   if (refusal)
     return <EditionRefusalNote refusal={refusal} className={className} />
+  if (selinuxFolderRefusal(error))
+    return (
+      <SELinuxFolderRefusalAlert
+        error={error}
+        onRetry={retry}
+        className={className}
+      />
+    )
   if (
     error instanceof ApiError &&
     error.isForbidden &&

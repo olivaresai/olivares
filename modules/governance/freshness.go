@@ -104,45 +104,6 @@ func parseFreshnessTime(raw, field string) (time.Time, error) {
 	return ts.UTC(), nil
 }
 
-func freshnessRecordValues(in FreshnessRecord) model.Record {
-	rec := model.Record{
-		colFreshRefreshedAt:     model.NewTimestamp(in.RefreshedAt).String(),
-		colFreshMaxStaleness:    "",
-		colFreshAdoptedRevision: in.AdoptedRevision,
-		colFreshAdoptedCreated:  nil,
-	}
-	if in.MaxStaleness > 0 {
-		rec[colFreshMaxStaleness] = in.MaxStaleness.String()
-	}
-	if !in.AdoptedCreatedAt.IsZero() {
-		rec[colFreshAdoptedCreated] = model.NewTimestamp(in.AdoptedCreatedAt).String()
-	}
-	return rec
-}
-
-// upsertPolicyFreshness replaces the complete record. Adoption uses it because the
-// signed bundle authoritatively supplies the clock, bound and replay anchors together.
-func upsertPolicyFreshness(ctx context.Context, sc store.Scope, in FreshnessRecord) error {
-	repo, err := sc.Ext(policyFreshnessKind)
-	if err != nil {
-		return err
-	}
-	existing, found, err := findOne(ctx, repo)
-	if err != nil {
-		return err
-	}
-	values := freshnessRecordValues(in)
-	if !found {
-		_, err = repo.Create(ctx, values)
-		return err
-	}
-	for key, value := range values {
-		existing[key] = value
-	}
-	_, err = repo.Update(ctx, existing)
-	return err
-}
-
 // upsertPolicyRefreshedAt deliberately changes ONLY refreshed_at: an authoritative
 // local publish/reprojection refreshes policy, but must not erase a bundle-supplied
 // bound or its anti-replay anchors.

@@ -5,7 +5,7 @@
 ; The Olivares AI setup for Windows: Welcome, License, Install, Finish. build-installer.sh compiles it
 ; with makensis and these defines: VERSION (the package version), FILEVERSION (four numbers),
 ; PAYLOAD (folder with olivares-wsl.tar, olivares.deb, olivares.version, setup.ps1, LICENSE.txt,
-; olivares.ico, launcher.exe), OUTFILE, and SIGNCMD (the signing command; %1 is the file).
+; DISCLAIMER.txt, NOTICE.txt, olivares.ico, launcher.exe), OUTFILE, and SIGNCMD (the signing command; %1 is the file).
 ;
 ; Command line (documented in docs-site how-to/install-on-windows, "Silent install"):
 ;   /S or /quiet        no window; Windows restarts by itself when it must, unless /norestart
@@ -296,6 +296,8 @@ Section "Olivares AI" SecMain
   File "${PAYLOAD}\setup.ps1"
   File "${PAYLOAD}\olivares.ico"
   File "${PAYLOAD}\LICENSE.txt"
+  File "${PAYLOAD}\DISCLAIMER.txt"
+  File "${PAYLOAD}\NOTICE.txt"
   File "/oname=Olivares AI.exe" "${PAYLOAD}\launcher.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortCut "$SMPROGRAMS\${PRODUCT}.lnk" "$INSTDIR\Olivares AI.exe" "" "$INSTDIR\olivares.ico" 0 SW_SHOWNORMAL "" "$(ShortcutText)"
@@ -375,6 +377,8 @@ Section "Uninstall"
   Delete "$INSTDIR\setup.ps1"
   Delete "$INSTDIR\olivares.ico"
   Delete "$INSTDIR\LICENSE.txt"
+  Delete "$INSTDIR\DISCLAIMER.txt"
+  Delete "$INSTDIR\NOTICE.txt"
   Delete "$INSTDIR\Olivares AI.exe"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"

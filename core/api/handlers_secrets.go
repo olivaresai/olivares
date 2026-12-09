@@ -131,11 +131,12 @@ func (s *Server) secretScope(w http.ResponseWriter, r *http.Request) (auth.Princ
 		s.badRequest(w, r, "scope must be tenant or omitted for the global store")
 		return auth.Principal{}, model.TenantID(""), false
 	}
-	// A person placed in (confined to) a department is admitted as every member is: each name
-	// is then decided on its own. A vault name by its owner or by the share at its vault
-	// (mayUseVaultItem); every other name only by an administrator of the organization, which a
-	// confined person never is here (isTenantAdmin).
-	return s.authzTenant(w, r, "tenant:read")
+	// Every person with a role in the tenant is admitted, the member role and a person placed in
+	// (confined to) a department included: each name is then decided on its own. A vault name by
+	// its owner or by the share at its vault (mayUseVaultItem); every other name only by an
+	// administrator of the organization (isTenantAdmin). A token, a session's or an agent's
+	// credential still needs tenant:read itself (authzTenantMember).
+	return s.authzTenantMember(w, r, "tenant:read", "tenant:read")
 }
 
 // A person's own namespace in the tenant scope is auth.PersonalVaultPrefix

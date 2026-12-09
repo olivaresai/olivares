@@ -508,10 +508,10 @@ func runDeploymentParityChildStage(t *testing.T, stage, rawSpec string) {
 		if err := applyUnitRulesAndNamespaces(rules, allowedCloneFlags); err != nil {
 			t.Fatalf("apply systemd unit rules: %v", err)
 		}
-		// Sanity-check that a forbidden namespace (CLONE_NEWUTS) and a forbidden syscall (chroot)
+		// Sanity-check that a forbidden namespace (CLONE_NEWCGROUP) and a forbidden syscall (chroot)
 		// are both refused with EPERM on this engine process.
-		if _, _, errno := unix.RawSyscall(unix.SYS_UNSHARE, uintptr(syscall.CLONE_NEWUTS), 0, 0); errno == 0 {
-			t.Fatalf("systemd unit simulation allowed CLONE_NEWUTS")
+		if _, _, errno := unix.RawSyscall(unix.SYS_UNSHARE, uintptr(unix.CLONE_NEWCGROUP), 0, 0); errno == 0 {
+			t.Fatalf("systemd unit simulation allowed CLONE_NEWCGROUP")
 		}
 		cpath, _ := unix.BytePtrFromString(spec.RootDir)
 		if _, _, errno := unix.RawSyscall(unix.SYS_CHROOT, uintptr(unsafe.Pointer(cpath)), 0, 0); errno != unix.EPERM {
@@ -722,6 +722,7 @@ func parseUnitRestrictNamespaces(unit string) (uint64, error) {
 		"net":  syscall.CLONE_NEWNET,
 		"pid":  syscall.CLONE_NEWPID,
 		"ipc":  syscall.CLONE_NEWIPC,
+		"uts":  syscall.CLONE_NEWUTS,
 	}
 	var mask uint64
 	found := false

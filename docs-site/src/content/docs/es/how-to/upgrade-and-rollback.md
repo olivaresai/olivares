@@ -52,21 +52,20 @@ de versión mínima afirman algo *sobre* esa versión instalada, por lo que ning
 El comando se niega a adivinar. Declara la versión que sabes que está instalada y las
 protecciones seguirán activas:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Canales de release
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` sigue un **canal** de release. Hay **3**, declarados en
+`olivares upgrade` sigue un **canal** de release. Hay **4**, declarados en
 `core/release/manifest.go` por orden creciente de estabilidad:
 
 | Valor de `--channel` | Declarado como |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -118,7 +117,10 @@ Esto es lo que hace el comando, en orden, y el motivo de cada paso:
    no existe una vía sin verificar.
 2. **Se niega a retroceder.** Instalar una versión más antigua que la que se está ejecutando se
    bloquea salvo que pases `--force-rollback`, lo que registra una entrada de auditoría.
-3. **Vincula el artefacto al SHA-256 firmado del manifiesto** antes de ejecutar sus bytes.
+3. **Vincula el artefacto al SHA-256 firmado del manifiesto** antes de ejecutar sus bytes. El artefacto se escribe en un archivo junto al binario a medida que llega y el binario nuevo
+   se extrae de ese archivo, así que la memoria que usa una actualización no crece con el tamaño de
+   la versión; ese directorio necesita espacio para la descarga, el binario nuevo y la copia de
+   seguridad.
 4. **Sondea el candidato** y luego lo sustituye de forma atómica, conservando una copia con
    timestamp del binario reemplazado. Si el binario recién instalado no arranca, el comando
    vuelve por sí solo a esa copia.
@@ -273,6 +275,9 @@ automática de la perdedora restauraba entonces el *otro* binario y declaraba el
 antes de sustituirlo, el comando vuelve a leer los bytes del destino y se niega a continuar si
 no son aquellos sobre los que preparó el plan, porque los veredictos antirretroceso y de
 versión mínima afirman algo sobre un archivo instalado concreto.
+Una ejecución que terminó antes de acabar (la mataron o se fue la luz) no retiene nada: el núcleo
+liberó su bloqueo con ella, y la siguiente ejecución lo dice en una línea y elimina los archivos
+que dejó junto al binario.
 
 Para cualquier otro problema, [Resolución de problemas](/es/how-to/troubleshooting/) es la vía
 general, y la pantalla **Logs** de la consola (`/logs`) transmite el log del propio motor.

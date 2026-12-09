@@ -558,6 +558,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorInferenceRouting(deps))
 	add(doctorSessionLaunchGate(deps))
 	add(doctorSessionConfinement(deps, o.dataDir))
+	add(doctorSELinuxConfinement(deps, o.dataDir))
 	add(doctorSessionCeilings(deps, o.dataDir))
 	add(doctorContainerRuntime(ctx, deps))
 	add(doctorFirstHourNextStep(deps, agentHour, pepHour))
@@ -681,6 +682,54 @@ func doctorVerdict(report *doctorReport) int {
 	return exitcode.OK
 }
 
+// doctorSELinuxConfinement reports whether SELinux confines the engine where this host enforces it and has the
+// product's policy package. It reads the context the engine recorded at its last start (console.json): this command
+// runs outside the engine's unit, so its own context would not answer for the engine. A failed check makes doctor
+// unhealthy, which an engine left in unconfined_service_t by a refused policy module is.
+func doctorSELinuxConfinement(deps doctorDeps, dataDir string) doctorCheck {
+	c := doctorCheck{Name: "selinux-confinement", Status: "not_applicable"}
+	if deps.readFile == nil || deps.stat == nil || dataDir == "" {
+		c.Status, c.Detail = "unknown", "this run cannot read the host's SELinux state and the engine's record of its context"
+		c.Remediation = "run olivares doctor as root on the engine host, with its --data-dir"
+		return c
+	}
+	enforce, err := deps.readFile(selinuxEnforcePath)
+	switch {
+	case err != nil:
+		c.Detail = "SELinux is off on this host"
+		return c
+	case strings.TrimSpace(string(enforce)) != "1":
+		c.Detail = "SELinux is permissive on this host, so it confines nothing"
+		return c
+	case !selinuxPolicyPackageInstalled(deps.stat):
+		c.Detail = "the Olivares AI SELinux policy package (olivares-selinux) is not installed on this host"
+		return c
+	}
+	body, err := deps.readFile(filepath.Join(dataDir, consoleStateFile))
+	var state consoleState
+	if err == nil {
+		state, err = parseConsoleState(dataDir, body)
+	}
+	if err != nil {
+		c.Status, c.Detail = "unknown", "the engine's record of its SELinux context could not be read: "+err.Error()
+		c.Remediation = "run olivares doctor as root on the engine host once the engine has started"
+		return c
+	}
+	if state.SELinux == "" {
+		c.Status, c.Detail = "unknown", "the engine's record has no SELinux context: it was written by an engine before this version"
+		c.Remediation = "restart the engine (sudo systemctl restart olivares), then run olivares doctor again"
+		return c
+	}
+	started := state.BootedAt.Format(time.RFC3339)
+	if selinuxContextType(state.SELinux) != selinuxEngineType {
+		c.Status, c.Detail = "fail", "the engine started at "+started+" as "+state.SELinux+", not in "+selinuxEngineType
+		c.Remediation = selinuxUnconfinedAdvice(state.SELinux)
+		return c
+	}
+	c.Status, c.Detail = "pass", "the engine started at "+started+" in "+state.SELinux
+	return c
+}
+
 // doctorSessionCeilings reports whether a native session gets its memory and task ceilings,
 // as the engine found it in its own context when it started or at its last launch (it records
 // that in dataDir: sessions.SessionCeilingsFile). This command runs outside the engine's unit
@@ -710,6 +759,9 @@ func doctorSessionCeilings(deps doctorDeps, dataDir string) doctorCheck {
 		c.Status, c.Detail = "pass", "each session runs in a systemd scope of its own, under its memory and task ceilings (the engine checked at "+at+")"
 	case sessions.CeilingsMissing:
 		c.Status = "fail"
+		if sessions.CeilingsNoSystemd(found.Reason) {
+			c.Status = "warn"
+		}
 		c.Detail = "sessions run without their memory and task ceilings: " + found.Reason + " (the engine checked at " + at + "); one session can take all the memory or fork without bound"
 		c.Remediation = found.Remedy
 	case sessions.CeilingsShared:
@@ -823,7 +875,7 @@ func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 		case err != nil:
 			c.Status = "warn"
 			c.Detail += "; a confined child cannot get a private view of processes (" + err.Error() + ")" + refused + single
-			c.Remediation = "allow unprivileged user, mount, IPC and PID namespaces for the engine, and the /proc, tmpfs and devpts mounts in them (in the package's unit, RestrictNamespaces=user net mnt pid ipc; in a container, the seccomp profile this version's image ships; on Ubuntu, the AppArmor profile the package installs)"
+			c.Remediation = "allow unprivileged user, mount, IPC and PID namespaces for the engine, and the /proc, tmpfs and devpts mounts in them (in the package's unit, RestrictNamespaces=user net mnt pid ipc uts; in a container, the seccomp profile this version's image ships; on Ubuntu, the AppArmor profile the package installs)"
 		default:
 			// This command could build the view, but it is not under the engine's unit, profile
 			// or policy: it does not say the engine can.

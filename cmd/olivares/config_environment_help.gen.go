@@ -357,6 +357,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the license document on disk. Takes effect before the inline form.\n" +
 	"  OLIVARES_LICENSE_PUBKEY\n" +
 	"    Public key the engine verifies the license signature against.\n" +
+	"  OLIVARES_LICENSE_SERVICE\n" +
+	"    Base URL of the license activation service. Must be an HTTPS address (HTTP is accepted only for loopback addresses in tests). Licenses still verify against the public key embedded in the build. Default: https://licenses.olivares.ai.\n" +
 	"  OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS\n" +
 	"    Set to `1` to make live ingest inspect observed references, which costs more per event.\n" +
 	"  OLIVARES_LOGIN_ENFORCEMENT\n" +

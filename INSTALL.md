@@ -45,6 +45,11 @@ from that list:
 | Route | System | Qualified by the release install gate |
 | --- | --- | --- |
 | Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | AlmaLinux 10 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Rocky Linux 10 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | RHEL 10 (UBI) | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Fedora 44 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Fedora 45 | yes |
+| Native package, `.rpm` with zypper (`zypper install --allow-unsigned-rpm ./olivares-selinux_*.rpm ./olivares_*.rpm`) | openSUSE Leap 16.0 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Debian 12 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Debian 13 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Ubuntu 24.04 LTS | yes |
@@ -134,20 +139,18 @@ Git publication is on by default on a fresh installation, and it runs the `git` 
 ## Install
 
 <!-- install-methods -->
-### Native package: `.rpm` (AlmaLinux 10)
+### Native package: `.rpm` (AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45)
 
 Install from the signed package repository (`https://packages.olivares.ai`, OpenPGP fingerprint
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
-Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10), verify it
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository` (harmless on an existing install, where `rpm` already imported the key).
+
+Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `dnf`, which brings its
 dependencies:
 
@@ -171,16 +174,50 @@ On AlmaLinux `sftp-server` comes only with `openssh-server`, which the `.rpm` su
 installs, because the default preset enables `sshd` at the next boot; install `openssh-server`
 yourself for SFTP.
 
-**SELinux (AlmaLinux 10).** On a host with SELinux's targeted policy the `.rpm` requires
+**SELinux (AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45).** On a host with SELinux's targeted policy the `.rpm` requires
 `olivares-selinux`, the product's policy module, which the release publishes beside it as
 `olivares-selinux_<version>_linux_noarch.rpm`: download both files and install them together, as the block above does.
 The engine then runs in its own SELinux domain (`olivares_t`), and each session, terminal and tool in a confined one.
-The package changes no port record another service holds, and there is nothing to relabel by hand. Two booleans, on by
+The package changes no port record another service holds. It labels what it installs and the folders the engine makes
+under `/var/lib/olivares`; a folder you add elsewhere (under `/srv`, for example) keeps the type its path has, which the
+engine may not use, so label it once, as root, before you add it (`semanage` is in `policycoreutils-python-utils`):
+`sudo semanage fcontext -a -t olivares_workspace_t '/srv/team(/.*)?' && sudo restorecon -RF /srv/team`. The console's
+refusal of an unlabeled folder names this command with the folder's path, and `olivares dr restore` labels the
+folders it restores outside `/var/lib/olivares` this way. Two booleans, on by
 default, let the product use the ports the base policy keeps: `olivares_engine_bind_http` lets the engine listen on
 8443 (`http_port_t`), and `olivares_engine_connect_local_models` lets a session use a local model runtime on 1234, 8000
 or 8080 (LM Studio, vLLM and llama.cpp's defaults): the engine and the session's tool connect to it, and the session
 listens on its port inside its own network namespace. If you do not need one, turn it
 off with `sudo setsebool -P <boolean> off`. Erasing `olivares-selinux` removes its module and its port records.
+
+### Native package: `.rpm` with zypper (openSUSE Leap 16.0)
+
+The release install gate qualifies the `.rpm` with `zypper` on openSUSE Leap 16.0. openSUSE Leap 16 runs SELinux with
+the targeted policy, so the `.rpm` requires `olivares-selinux`, the product's policy module: download both files,
+verify them ([Verifying a release](#verifying-a-release)) and install them together:
+
+```sh
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+
+The release signs `checksums.txt`, not each `.rpm`, so `zypper` sees packages with no signature of their own and
+refuses them unless told otherwise: `--allow-unsigned-rpm` is safe only after the `cosign` and `sha256sum` checks
+above have passed. `zypper` brings the dependencies from the distribution's repositories (`container-selinux`,
+`passt-selinux` and `policycoreutils-python-utils` among them). The engine then runs in its own SELinux domain
+(`olivares_t`), as on the RHEL family, with the same two booleans. On a running systemd host the package starts the
+service; the last command does when it did not. If firewalld runs, open the port with
+`sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. SUSE Linux Enterprise Server is
+not qualified by the release install gate.
 
 ### Native package: `.deb` (Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS)
 
@@ -188,12 +225,10 @@ Install from the signed package repository (`https://packages.olivares.ai`, Open
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/apt/sources.list.d/olivares.sources` (on an existing install, this removes the repository configuration until the next verified run).
 
 Or download the release `.deb` directly (qualified by the release install gate on Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `apt-get` after
@@ -337,7 +372,7 @@ Run it: secure by default (TLS on, no default credentials, a one-time setup toke
 persistent data volume:
 
 ```sh
-tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker pull docker.io/olivaresai/olivares:$tag &&
 img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
 cosign verify "$img" \
@@ -346,8 +381,9 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&

@@ -57,6 +57,7 @@ case "$format" in
   spdx-json)
     jq '.creationInfo.comment = "Generation context: during build - generated from the release artifact by the release pipeline (post-build, pre-publish)."' \
       "$tmp" > "$edited"
+    python3 "$script_dir/sbom-curate.py" "$edited"
     ;;
   cyclonedx-json@1.6)
     jq '.metadata = ((.metadata // {}) + {lifecycles: [{phase: "build"}]})' \

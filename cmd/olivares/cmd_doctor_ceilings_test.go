@@ -45,6 +45,50 @@ func TestDoctorReportsWhetherSessionsGetTheirCeilings(t *testing.T) {
 		t.Fatalf("session-ceilings where sessions run without them = %+v (exit %d), want a failure that names the step", check, code)
 	}
 
+	// Real systemd failures keep failing with exit code 1.
+	record(`{"checked_at":"2026-11-18T09:00:00Z","state":"missing","reason":"systemd-run failed: Failed to connect to bus",` +
+		`"remedy":"the user manager of olivares refused the scope"}`)
+	if check, code := run(); check.Status != "fail" || code != exitcode.Err {
+		t.Fatalf("session-ceilings on a broken systemd scope = %+v (exit %d), want fail and exitcode.Err", check, code)
+	}
+
+	// Hosts without systemd (such as Alpine OpenRC) warn with the same sentence
+	// and remedy instead of calling a working server unhealthy.
+	for _, tc := range []struct {
+		name   string
+		reason string
+		remedy string
+	}{
+		{
+			name:   "OpenRC",
+			reason: "this host runs OpenRC, not systemd: no systemd scope gives a session its own ceilings",
+			remedy: "a session gets no ceilings of its own under OpenRC; cap the engine's service, which every session shares, with rc_cgroup_settings in /etc/conf.d/olivares",
+		},
+		{
+			name:   "no systemd-run",
+			reason: "this host has no systemd-run: no systemd scope gives a session its own ceilings",
+			remedy: "run the engine on a host with systemd",
+		},
+		{
+			name:   "systemd not running",
+			reason: "systemd is not running on this host (no /run/systemd/system): no systemd scope gives a session its own ceilings",
+			remedy: "run the engine on a host with systemd",
+		},
+		{
+			name:   "no systemd and no control groups",
+			reason: "this system has no systemd and no control groups: no scope gives a session its own ceilings",
+			remedy: "run the server on Linux with systemd",
+		},
+	} {
+		record(`{"checked_at":"2026-11-18T09:00:00Z","state":"missing","reason":"` + tc.reason + `","remedy":"` + tc.remedy + `"}`)
+		check, code := run()
+		if check.Status != "warn" || code != exitcode.OK ||
+			!strings.Contains(check.Detail, "without their memory and task ceilings: "+tc.reason) ||
+			!strings.Contains(check.Remediation, tc.remedy) {
+			t.Fatalf("%s: session-ceilings = %+v (exit %d), want warn and exitcode.OK with same sentence and remedy", tc.name, check, code)
+		}
+	}
+
 	record(`{"checked_at":"2026-11-18T09:00:00Z","state":"applied"}`)
 	if check, _ := run(); check.Status != "pass" || !strings.Contains(check.Detail, "under its memory and task ceilings") {
 		t.Fatalf("session-ceilings where each session gets its scope = %+v, want pass", check)

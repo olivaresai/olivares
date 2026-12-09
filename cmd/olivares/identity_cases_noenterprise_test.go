@@ -74,7 +74,7 @@ func editionLaneReadVerbs() []laneReadVerb {
 }
 
 func editionPagingCounts() pagingCounts {
-	counts := pagingCounts{110, 20, 22}
+	counts := pagingCounts{112, 20, 22}
 	if governanceGuardianCmd != nil {
 		counts.rows += 2
 		counts.cursor += 2

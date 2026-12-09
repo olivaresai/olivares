@@ -78,3 +78,42 @@ func TestAPersonPlacedInADepartmentKeepsTheirVaultAndReachesNoOrganizationSecret
 		t.Fatalf("after the refusals the administrator lists %v, want the two organization secrets and her item", names)
 	}
 }
+
+// A person holding the built-in member role (confined to a department) keeps a personal
+// vault and reaches no organization secret: secretScope admits every tenant member via the
+// member door while enforcing per-item vault ownership and tenant-admin checks.
+func TestMemberRolePlacedInADepartmentKeepsTheirVaultAndReachesNoOrganizationSecret(t *testing.T) {
+	f := newVaultFixture(t)
+	f.h.authr.SetMemberRoleGate(func() error { return nil })
+	f.put(f.alice, "env/GITHUB_TOKEN", "org-env-secret-0452")
+	f.put(f.alice, "mcp/github", "org-mcp-secret-0452")
+	aliceItem := f.item(f.aliceID, "bank")
+	f.put(f.alice, aliceItem, bobValue)
+
+	token, id := f.confinedMember("member@legal.vault.io", auth.RoleMember)
+	own := f.item(id, "notary")
+	if got := f.put(token, own, vaultValue); got.code != http.StatusOK {
+		t.Fatalf("a confined member keeping an item in their own vault = %d %s, want 200", got.code, got.raw)
+	}
+	if got := f.reveal(token, own); got.code != http.StatusOK || !strings.Contains(got.raw, vaultText) {
+		t.Fatalf("a confined member reading their own item = %d %s, want it", got.code, got.raw)
+	}
+	if got := f.h.do("POST", "/v1/console/secrets/generate?scope=tenant", token, map[string]any{}, tenantHdr(f.tenant)); got.code != http.StatusOK {
+		t.Fatalf("a confined member generating a password = %d %s, want 200", got.code, got.raw)
+	}
+	names := listed(t, f.list(token))
+	if _, mine := names[own]; len(names) != 1 || !mine {
+		t.Fatalf("a confined member lists %v, want only their own item", names)
+	}
+	for _, name := range []string{"env/GITHUB_TOKEN", "mcp/github", "env/NEW", "credential/new", aliceItem} {
+		for verb, got := range map[string]resp{
+			"put":    f.put(token, name, "confined-value"),
+			"delete": f.h.do("DELETE", vaultScopePath, token, map[string]any{"name": name}, tenantHdr(f.tenant)),
+			"reveal": f.reveal(token, name),
+		} {
+			if got.code != http.StatusForbidden || strings.Contains(got.raw, "0452") || strings.Contains(got.raw, vaultText) {
+				t.Errorf("a confined member: %s %s = %d %s, want 403 without a value", verb, name, got.code, got.raw)
+			}
+		}
+	}
+}

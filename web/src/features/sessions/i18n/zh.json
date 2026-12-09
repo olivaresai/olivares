@@ -386,6 +386,7 @@
     "noObservationYet": "此会话尚无活动。",
     "failureReasonMissing": "此会话失败了。服务器未报告原因。",
     "hostIsolationRemedy": "请让服务器管理员允许非特权用户和网络命名空间以及 Landlock，然后重新启动会话。",
+    "hostSELinuxRemedy": "请让服务器管理员检查 SELinux 审计日志并核验 olivares-selinux 策略包，然后重新启动会话。",
     "actionFailed": "操作未能完成。",
     "activeRun": "当前操作",
     "pickRun": "有多个运行在驱动该会话。选择其中一个来接入、治理或停止它。",
@@ -481,6 +482,8 @@
   "narrative": {
     "noneTitle": "请选择一个会话",
     "noneDescription": "在工作栏中选择一个会话，即可查看它做了什么，旁边附有证据。",
+    "notFoundTitle": "未找到会话",
+    "notFoundDescription": "此会话不存在，或您无权访问。",
     "openDetail": "会话详情",
     "notReadTitle": "无法读取该会话",
     "menu": "{{name}} 的操作",

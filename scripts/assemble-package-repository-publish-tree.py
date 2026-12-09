@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -27,6 +29,7 @@ PRIVATE_ORIGIN_RULE = Path(__file__).resolve().parent / "lib/private-origin.sh"
 # cannot hand a trusting host another key. It is the path the appliance image pins the same key at.
 RPM_KEY_PATH = "/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository"
 REPO_TEMPLATE = Path(__file__).resolve().parent.parent / "packaging/repositories/dnf-repo.template"
+INSTALL_SCRIPT = Path(__file__).resolve().parent / "install.sh"
 
 
 class ContractError(Exception):
@@ -83,6 +86,47 @@ def check_user_files(tree: Path, origin: str = CANONICAL_ORIGIN) -> None:
     for name, expected in user_files(tree, origin).items():
         if (tree / name).read_text(encoding="utf-8") != expected:
             raise ContractError(f"{name} is not what the assembler writes for {origin}")
+
+
+def read_install_pins(install_script: Path = INSTALL_SCRIPT) -> dict[str, str]:
+    """Read the production repository digests pinned in scripts/install.sh."""
+    try:
+        text = install_script.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise ContractError(f"cannot read install pins from {install_script}: {exc}") from exc
+    pins = {}
+    for key, func in (
+        ("repo_asc", "repo_asc_digest"),
+        ("apt_sources", "apt_sources_digest"),
+        ("apk_pub", "apk_pub_digest"),
+    ):
+        match = re.search(rf"^{func}\(\)\s*\{{\s*printf '%s' ([0-9a-f]{{64}});\s*\}}$", text, re.M)
+        if not match:
+            raise ContractError(f"{install_script} lacks pinned {func}")
+        pins[key] = match.group(1)
+    return pins
+
+
+def check_install_pins(tree: Path, *, check_apk: bool = False, install_script: Path = INSTALL_SCRIPT) -> None:
+    """Refuse a production publish tree whose key or olivares.sources differs from scripts/install.sh."""
+    pins = read_install_pins(install_script)
+    checks = [
+        ("olivares-packages.asc", pins["repo_asc"], "repo_asc_digest"),
+        ("olivares.sources", pins["apt_sources"], "apt_sources_digest"),
+    ]
+    if check_apk:
+        checks.append(("keys/olivares-packages-apk.rsa.pub", pins["apk_pub"], "apk_pub_digest"))
+        if (tree / "olivares-packages-apk.rsa.pub").exists():
+            checks.append(("olivares-packages-apk.rsa.pub", pins["apk_pub"], "apk_pub_digest"))
+    for name, expected, pin_name in checks:
+        path = tree / name
+        if not path.is_file() or path.is_symlink():
+            raise ContractError(f"publish tree lacks a regular file: {name}")
+        actual = hashlib.sha256(path.read_bytes()).hexdigest()
+        if actual != expected:
+            raise ContractError(
+                f"{name} sha256 {actual} differs from scripts/install.sh {pin_name} {expected}"
+            )
 
 
 def regular(path: Path, label: str) -> None:
@@ -191,9 +235,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--origin", help="candidate only: the private staging origin its user files name")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--check-user-files", type=Path, metavar="TREE")
+    modes.add_argument("--check-pins", type=Path, metavar="TREE")
     modes.add_argument("--write-user-files", type=Path, metavar="TREE")
     args = parser.parse_args()
-    if not (args.check_user_files or args.write_user_files) and not (args.stable and args.security and args.key_dir and args.out):
+    if not (args.check_user_files or args.check_pins or args.write_user_files) and not (args.stable and args.security and args.key_dir and args.out):
         parser.error("assembling needs --stable, --security, --key-dir and --out")
     return args
 
@@ -204,6 +249,10 @@ def main() -> int:
         if args.check_user_files:
             check_user_files(args.check_user_files)
             print("assemble-package-repository-publish-tree: user files OK")
+            return 0
+        if args.check_pins:
+            check_install_pins(args.check_pins)
+            print("assemble-package-repository-publish-tree: install pins OK")
             return 0
         if args.write_user_files:
             write_user_files(args.write_user_files)
@@ -262,6 +311,8 @@ def main() -> int:
         copy_regular(args.key_dir / apk_name, args.out / apk_name)
         write_user_files(args.out, origin)
         check_user_files(args.out, origin)
+        if args.inventory == "release" and dict(stable_manifest.get("keys", {})).get("environment") == "production":
+            check_install_pins(args.out, check_apk=True)
         count = sum(1 for path in args.out.rglob("*") if path.is_file())
         if count < minimum_files:
             raise ContractError(f"assembled tree has only {count} files")

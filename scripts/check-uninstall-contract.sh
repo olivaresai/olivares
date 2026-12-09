@@ -27,7 +27,8 @@ for path in \
 	scripts/check-release-index.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/nfpm/rpm-posttrans.sh \
+	packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	packaging/nfpm/package-init-openrc.txt packaging/nfpm/package-init-systemd.txt \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh \
@@ -42,7 +43,8 @@ for script in \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/nfpm/rpm-posttrans.sh \
+	packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh; do
 	bash -n "$root/$script"
 done
@@ -296,6 +298,8 @@ assert nfpm[0]["apk"]["scripts"]["preupgrade"] == "packaging/nfpm/apk-preupgrade
 assert nfpm[0]["overrides"]["deb"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
 assert nfpm[0]["overrides"]["rpm"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
 assert "preinstall" not in nfpm[0]["scripts"]
+assert nfpm[0]["rpm"]["scripts"] == {"posttrans": "packaging/nfpm/rpm-posttrans.sh"}
+assert "posttrans" not in nfpm[0]["scripts"]
 assert nfpm[0]["apk"]["scripts"]["postupgrade"] == "packaging/nfpm/postinstall.sh"
 assert "scripts/test-nfpm-openrc.sh" in taskfile
 assert "scripts/nfpm-apk-postinstall-runtime.sh" in taskfile

@@ -417,7 +417,8 @@ func rbacGrantsCmd(flags *authClientFlags) *cobra.Command {
 		Use:         "grants",
 		Short:       "The scoped grants in force: who holds what, where",
 		Example: "  olivares governance rbac grants ls\n" +
-			"  olivares governance rbac grants get g-4711",
+			"  olivares governance rbac grants get g-4711\n" +
+			"  olivares governance rbac grants add --department 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b13 --folder \"Finance reports\" --role editor",
 		Long: "Read with `governance pdp active`: that verb says whether positive grants have\n" +
 			"expired past the offline-staleness bound, and this one says which grants those are.",
 	}
@@ -512,7 +513,145 @@ func rbacGrantsCmd(flags *authClientFlags) *cobra.Command {
 			}, observeJSON(res.raw))
 		},
 	})
+	cmd.AddCommand(rbacGrantsAddCmd(flags), rbacGrantsRemoveCmd(flags))
 	return cmd
+}
+
+// rbacGrantsAddCmd grants a folder to a person, a directory group or a department: the
+// same route and refusal as Files › Grant access in the console.
+func rbacGrantsAddCmd(flags *authClientFlags) *cobra.Command {
+	var who secretGrantSubjectFlags
+	var folder, role, expires, note string
+	cmd := &cobra.Command{
+		Annotations: map[string]string{"changes_data": "write"},
+		Use:         "add",
+		Short:       "Grant a folder to a person, a group or a department",
+		Long: "add grants one registered folder, to read (--role viewer) or to work (--role editor), to a\n" +
+			"person (--user), a directory group (--group) or a department (--department). --folder takes\n" +
+			"the folder's name as Files shows it, or its resource id. Granting a folder to a person is\n" +
+			"Olivares AI Engineer; to a group or a department, and an end date (--expires),\n" +
+			"Olivares AI Business. The engine refuses what this edition does not hold, and a folder\n" +
+			"that holds the server's own data.",
+		Example: "  olivares governance rbac grants add --department 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b13 --folder \"Finance reports\" --role editor\n" +
+			"  olivares governance rbac grants add --user 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b11 --folder \"Finance reports\" --role viewer",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			subject, err := who.subject()
+			if err != nil {
+				return err
+			}
+			if strings.TrimSpace(folder) == "" || strings.TrimSpace(role) == "" {
+				return sentence(exitcode.Usage, "Name the folder and the access: --folder <name or id> --role viewer|editor.")
+			}
+			resource, err := grantFolderResource(cmd, flags, folder)
+			if err != nil {
+				return err
+			}
+			body := map[string]string{
+				"subject_kind": subject["subject_kind"], "subject_ref": subject["subject_ref"],
+				"role": role, "scope_tree": "folder", "scope_ref": resource,
+			}
+			if expires != "" {
+				body["expires_at"] = expires
+			}
+			if note != "" {
+				body["note"] = note
+			}
+			res, err := observeCall{
+				flags: flags, ns: governanceNS, method: http.MethodPost, path: "/rbac/grants", body: body,
+			}.do(cmd)
+			if err != nil {
+				return err
+			}
+			var g cliScopedGrant
+			if err := res.decode(&g); err != nil {
+				return err
+			}
+			return renderOut(cmd, func(out io.Writer) error {
+				_, err := fmt.Fprintf(out, "Granted %s as %s to %s %s: grant %s.\n", termSafe(folder),
+					observeCell(g.Role), observeCell(g.SubjectKind), observeCell(g.SubjectRef), observeCell(g.ID))
+				return err
+			}, observeJSON(res.raw))
+		},
+	}
+	who.add(cmd)
+	cmd.Flags().StringVar(&folder, "folder", "", "the folder's name, as Files shows it, or its resource id")
+	cmd.Flags().StringVar(&role, "role", "", "viewer to read, editor to work")
+	cmd.Flags().StringVar(&expires, "expires", "", "when the grant ends, RFC 3339 (Olivares AI Business)")
+	cmd.Flags().StringVar(&note, "note", "", "why it was granted, for the people who review it")
+	return cmd
+}
+
+// grantFolderResource is the resource id of the registered folder arg names: by resource id,
+// workspace reference or name, as the caller's folder list reports it.
+func grantFolderResource(cmd *cobra.Command, flags *authClientFlags, arg string) (string, error) {
+	type folderRow struct {
+		Ref        string `json:"workspace_ref"`
+		ResourceID string `json:"resource_id"`
+		Name       string `json:"name"`
+	}
+	var named []folderRow
+	q := url.Values{"pagination": {"cursor"}, "limit": {"200"}}
+	for {
+		res, err := observeCall{flags: flags, ns: "sessions", method: http.MethodGet, path: "/workspaces", query: q}.do(cmd)
+		if err != nil {
+			return "", err
+		}
+		var page struct {
+			Items   []folderRow `json:"items"`
+			Cursor  string      `json:"cursor"`
+			HasMore bool        `json:"has_more"`
+		}
+		if err := res.decode(&page); err != nil {
+			return "", err
+		}
+		for _, f := range page.Items {
+			if f.ResourceID == "" {
+				continue
+			}
+			if f.ResourceID == arg || f.Ref == arg {
+				return f.ResourceID, nil
+			}
+			if f.Name == arg {
+				named = append(named, f)
+			}
+		}
+		if !page.HasMore || page.Cursor == "" {
+			break
+		}
+		q.Set("cursor", page.Cursor)
+	}
+	switch len(named) {
+	case 1:
+		return named[0].ResourceID, nil
+	case 0:
+		return "", sentence(exitcode.NotFound, "No registered folder is named %s. List them: olivares agent workspace ls", termSafe(arg))
+	}
+	return "", sentence(exitcode.Usage, "%d folders are named %s. Name it by its resource id: olivares agent workspace ls -o json", len(named), termSafe(arg))
+}
+
+func rbacGrantsRemoveCmd(flags *authClientFlags) *cobra.Command {
+	return &cobra.Command{
+		Annotations: map[string]string{"changes_data": "delete"},
+		Use:         "rm <id>",
+		Aliases:     []string{"remove", "revoke"},
+		Short:       "Remove a scoped grant",
+		Long: "rm removes one grant by its id (`governance rbac grants ls`). What it gave ends at once:\n" +
+			"a session that worked on a folder through it no longer reaches it.",
+		Example: "  olivares governance rbac grants rm 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b30",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, err := (observeCall{
+				flags: flags, ns: governanceNS, method: http.MethodDelete, path: "/rbac/grants/" + url.PathEscape(args[0]),
+			}).do(cmd); err != nil {
+				return err
+			}
+			return renderOut(cmd, func(out io.Writer) error {
+				_, err := fmt.Fprintf(out, "Removed grant %s.\n", termSafe(args[0]))
+				return err
+			}, map[string]any{"id": args[0], "revoked": true})
+		},
+	}
 }
 
 // effectiveRightsPath is the engine's one effective-rights read (handlers_effective_rights.go).

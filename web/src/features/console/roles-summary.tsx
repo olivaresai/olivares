@@ -8,6 +8,8 @@
 import { useTranslation } from 'react-i18next'
 import { XScroll } from '@/components/data/scroll-edges'
 import { StaticTable } from '@/components/data/static-table'
+import { EditionTag } from '@/components/ui/edition-note'
+import { useGivenRoles } from './roles-given'
 
 const SUMMARIZED_ROLES = [
   'owner',
@@ -19,6 +21,7 @@ const SUMMARIZED_ROLES = [
 
 export function RolesSummary() {
   const { t } = useTranslation('console')
+  const gives = useGivenRoles()
   return (
     <section data-testid="roles-summary" className="flex flex-col gap-2 pt-2">
       <div>
@@ -42,7 +45,12 @@ export function RolesSummary() {
               {SUMMARIZED_ROLES.map((role) => (
                 <tr key={role}>
                   <th scope="row" className="font-medium text-foreground">
-                    {t(`members.roles.${role}`)}
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      {t(`members.roles.${role}`)}
+                      {role === 'member' && !gives('member') && (
+                        <EditionTag edition="business" />
+                      )}
+                    </span>
                   </th>
                   <td className="text-muted-foreground">
                     {t(`members.rolesSummary.sentences.${role}`)}

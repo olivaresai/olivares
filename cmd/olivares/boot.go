@@ -2907,6 +2907,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	// (LICENSING.md); it persists/observes/hot-applies the artifact and enforces the
 	// downgrade-acknowledge guard against the LIVE active estate.
 	b.licSvc = newLicenseService(licHolder, b.authr, b.cfg.DataDir, b.cfg.LicenseFile, osGetenv, thisEdition.name, b.log)
+	b.licSvc.restart = restartRequester(b.cfg.Restart)
 
 	// the enterprise activation service backs the console /v1/console/activation
 	// surface (per-add-on state + enable/disable/promote). It is enterprise-only — the
@@ -2986,11 +2987,11 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		updateRefreshFn func(context.Context) updatecheck.Status
 	)
 	if ep := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_ENDPOINT")); b.cfg.ServeMode && ep != "" {
-		if pk := release.EmbeddedKey(); pk != nil {
-			ch := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_CHANNEL"))
-			if ch == "" {
-				ch = release.ChannelStable
-			}
+		ch := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_CHANNEL"))
+		if ch == "" {
+			ch = release.ChannelStable
+		}
+		if pk := release.EmbeddedKeyForChannel(ch); pk != nil {
 			checker := updatecheck.NewChecker(updatecheck.Config{
 				Endpoint: ep, Channel: ch, CurrentVersion: b.cfg.Version,
 				InstallID: resolveInstallID(b.cfg.DataDir), PubKey: pk,
@@ -3000,7 +3001,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 			updateRefreshFn = checker.Refresh
 			b.log.Info("update check enabled (console indicator)", "endpoint", ep, "channel", ch)
 		} else {
-			b.log.Warn("OLIVARES_UPDATE_ENDPOINT set but this build embeds no release key; update checking disabled")
+			b.log.Warn("OLIVARES_UPDATE_ENDPOINT set but this build embeds no release key for channel; update checking disabled", "channel", ch)
 		}
 	}
 
@@ -3758,6 +3759,7 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	b.set.sessionDependencies.SeatAssignments = retireSeatSharing
 	// In Business the organization's providers are granted or do not exist (editionPorts.providersGranted).
 	b.set.sessionDependencies.ProvidersGranted = thisEdition.providersGranted
+	b.set.sessionDependencies.AssignedProviderRecords = b.set.assignedProviderRecords(b.data)
 	b.set.sessionDependencies.ActiveUserCount = b.authr.ActiveUserCount
 	// The same count decides, for every confined child this process starts (a session, its
 	// setup command, a terminal, SFTP, a tool read, an MCP server), whether it gets a private
@@ -3801,6 +3803,7 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	// are given and the template a launch that names none starts from. With none stored, a launch
 	// is what it always was.
 	b.set.bindDepartmentStandards(b)
+	b.set.bindProfilePreparation(b)
 	// A turn its tool metered and did not price (Codex) is priced at list price.
 	b.set.sessionDependencies.ListPricer = sessionListPrice
 	// A usage limit whose tool named no reset time takes it from the login's windows.

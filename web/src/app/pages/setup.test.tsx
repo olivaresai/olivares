@@ -305,6 +305,7 @@ describe('SetupPage', () => {
     expect(
       screen.getByText(/cockpit at https:\/\/.*:9090.*ssh/i),
     ).toBeInTheDocument()
+    expect(screen.getByText(/olivares-management/i)).toBeInTheDocument()
     // The token is the one typed above: the step does not ask for it again.
     expect(screen.queryByLabelText(/setup token/i)).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/account name/i), 'ana')

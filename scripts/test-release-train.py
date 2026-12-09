@@ -18,13 +18,16 @@
 - Command: exit codes (0 answer, 1 refusal, 2 could not look) and the output the workflow reads.
 """
 import contextlib
+import copy
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import re
 import tempfile
 import unittest
+import urllib.parse
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location("release_train", HERE / "release-train.py")
@@ -77,6 +80,22 @@ def published(version, draft=False, prerelease=False):
 
 def runs_page(workflow, items):
     return {f"repos/{REPO}/actions/workflows/{workflow}/runs?per_page=100&page=1": {"total_count": len(items), "workflow_runs": items}}
+
+
+def installer_runs_path(version="1.0.1", sha=C, repo=REPO, actor="github-actions[bot]", page=1):
+    q = f"&head_sha={sha}&branch={version}&event=workflow_dispatch"
+    if actor:
+        q += f"&actor={urllib.parse.quote(actor, safe='')}"
+    return f"repos/{repo}/actions/workflows/installer-matrix.yml/runs?per_page=100&page={page}{q}"
+
+
+def installer_runs_page(items, version="1.0.1", sha=C, repo=REPO, actor="github-actions[bot]", total=None):
+    return {
+        installer_runs_path(version=version, sha=sha, repo=repo, actor=actor): {
+            "total_count": len(items) if total is None else total,
+            "workflow_runs": list(items),
+        }
+    }
 
 
 def releases_page(items):
@@ -178,7 +197,7 @@ class Stage(Base):
             T.decide_run(REPO, "7")
 
     def test_a_dispatch_needs_its_exact_confirmation(self):
-        self.use(tag("1.0.1"), published("1.0.1"))
+        self.use(tag("1.0.1"), published("1.0.1"), releases_page([rel("1.0.1")]))
         self.assertEqual(T.decide_dispatch(REPO, "qualify", "1.0.1", "train qualify 1.0.1"), ("qualify", "1.0.1", C))
         self.assertEqual(T.decide_dispatch(REPO, "packages", "1.0.1", "train packages 1.0.1"), ("packages", "1.0.1", C))
         for stage, version, confirm in (("qualify", "1.0.1", "train qualify 1.0.2"), ("qualify", "1.0.1", ""),
@@ -186,6 +205,15 @@ class Stage(Base):
             with self.subTest(stage=stage, confirm=confirm):
                 with self.assertRaises(T.Refused):
                     T.decide_dispatch(REPO, stage, version, confirm)
+
+    def test_qualify_dispatch_allows_latest_or_newer_and_refuses_older(self):
+        self.use(tag("1.0.1"), releases_page([rel("1.0.1"), rel("1.0.0")]))
+        self.assertEqual(T.decide_dispatch(REPO, "qualify", "1.0.1", "train qualify 1.0.1"), ("qualify", "1.0.1", C))
+        self.use(tag("1.0.2"), releases_page([rel("1.0.1"), rel("1.0.0")]))
+        self.assertEqual(T.decide_dispatch(REPO, "qualify", "1.0.2", "train qualify 1.0.2"), ("qualify", "1.0.2", C))
+        self.use(tag("1.0.0"), releases_page([rel("1.0.1"), rel("1.0.0")]))
+        with self.assertRaisesRegex(T.Refused, "older"):
+            T.decide_dispatch(REPO, "qualify", "1.0.0", "train qualify 1.0.0")
 
     def test_packages_or_verify_by_dispatch_need_a_published_release(self):
         self.use(tag("1.0.1"), published("1.0.1", draft=True))
@@ -248,11 +276,28 @@ class Publication(Base):
                     T.publication(REPO, "1.0.1", C)
 
     def test_never_for_a_version_that_is_not_newer(self):
-        for latest in ("1.0.1", "1.0.2", "1.1.0", "2.0.0"):
+        for latest in ("1.0.2", "1.1.0", "2.0.0"):
             with self.subTest(latest=latest):
                 self.use(releases_page([rel(latest), rel("1.0.0")]), runs_page("release.yml", []))
                 with self.assertRaisesRegex(T.Refused, "not newer"):
                     T.publication(REPO, "1.0.1", C)
+
+    def test_latest_published_release_answers_published_and_requests_nothing(self):
+        # Repair by the route: `train qualify <latest>` finishes without requesting phase 2 again.
+        self.use(tag("1.0.1"), releases_page([rel("1.0.1"), rel("1.0.0")]), runs_page("release.yml", []))
+        self.assertEqual(T.publication(REPO, "1.0.1", C), ("published", None))
+        # A moved tag on the latest published release is still refused.
+        self.use(tag("1.0.1", commit=D), releases_page([rel("1.0.1"), rel("1.0.0")]), runs_page("release.yml", []))
+        with self.assertRaisesRegex(T.Refused, "no longer names"):
+            T.publication(REPO, "1.0.1", C)
+        # A published prerelease is refused (never published or repaired by the train).
+        self.use(tag("1.0.1"), releases_page([rel("1.0.1", prerelease=True), rel("1.0.0")]), runs_page("release.yml", []))
+        with self.assertRaisesRegex(T.Refused, "prerelease"):
+            T.publication(REPO, "1.0.1", C)
+        # And phase 2's own `newer` guard still refuses re-publishing the latest published release.
+        self.use(releases_page([rel("1.0.1"), rel("1.0.0")]))
+        with self.assertRaisesRegex(T.Refused, "not newer"):
+            T.newer(REPO, "1.0.1")
 
     def test_drafts_and_prereleases_are_not_the_latest(self):
         self.use(releases_page([rel("1.0.2", draft=True), rel("1.0.3", prerelease=True), rel("1.0.0")]),
@@ -364,18 +409,65 @@ def drafts(run_id, *names):
             {"total_count": len(names), "artifacts": [{"name": name} for name in names]}}
 
 
-class Qualified(Base):
-    """The «latest» surfaces used to move in phase 1, before the draft was installed anywhere and before the
-    approval. Now they move only once the train installed this draft on every supported system after its last
-    build (`qualified`), and phase 2 publishes only above the latest published release (`newer`)."""
+def matrix_run_item(run_id=50, version="1.0.1", event="workflow_dispatch", sha=C, status="completed",
+                    conclusion="success", created="2026-12-06T10:05:00Z", repo=REPO, display_title=None,
+                    actor="github-actions[bot]"):
+    item = {
+        "id": run_id,
+        "head_branch": version,
+        "head_sha": sha,
+        "event": event,
+        "status": status,
+        "conclusion": conclusion,
+        "created_at": created,
+        "html_url": f"https://github.com/{repo}/actions/runs/{run_id}",
+        "repository": {"full_name": repo},
+        "actor": {"login": actor} if actor is not None else None,
+    }
+    item["display_title"] = f"installer-matrix ({version})" if display_title is None else display_title
+    return item
 
-    def answer(self, builds, trains, *extra):
-        self.use(runs_page("release.yml", builds), runs_page("release-train.yml", trains), *extra)
-        return T.qualified(REPO, "1.0.1")
+
+def matrix_jobs_page(run_id=50, overrides=None, include_macos=True, repo=REPO):
+    overrides = overrides or {}
+    names = [f"linux-installer ({fam})" for fam in T.LINUX_INSTALLER_FAMILIES]
+    if include_macos:
+        names.append("macos-installer")
+    jobs = [{"name": n, "status": "completed", "conclusion": overrides.get(n, "success")} for n in names]
+    return {f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page=1": {"total_count": len(jobs), "jobs": jobs}}
+
+
+class Qualified(Base):
+    """One rule, two proofs: a «latest» surface moves only after this version's installer was proven on every
+    supported system after its last build — either by the train's qualification of its draft (or post-publication
+    repair run), or by phase 2's published-bytes installer-matrix run — and phase 2 publishes only above the latest
+    published release (`newer`)."""
+
+    def answer(self, builds, trains, *extra, matrix=(), commit="", rel_info=None, tag_info=None):
+        self.use(
+            tag_info if tag_info is not None else tag("1.0.1"),
+            rel_info if rel_info is not None else published("1.0.1"),
+            runs_page("release.yml", builds),
+            runs_page("release-train.yml", trains),
+            installer_runs_page(matrix),
+            *extra,
+        )
+        return T.qualified(REPO, "1.0.1", commit)
 
     def test_a_qualification_after_the_last_build(self):
-        self.assertEqual(self.answer([built()], [train_run(9)], drafts(9, "release-train-draft-1.0.1")), 9)
-        self.assertEqual(self.answer([built()], [train_run(8), train_run(9)], drafts(8), drafts(9, "release-train-draft-1.0.1")), 9)
+        self.assertEqual(self.answer([built()], [train_run(9)], drafts(9, "release-train-draft-1.0.1")),
+                         ("release-train", 9, ""))
+        self.assertEqual(
+            self.answer([built()], [train_run(8), train_run(9)], drafts(8), drafts(9, "release-train-draft-1.0.1"),
+                        commit=C),
+            ("release-train", 9, ""),
+        )
+
+    def test_published_bytes_proof_qualifies_when_train_is_off(self):
+        self.assertEqual(
+            self.answer([built()], [], matrix_jobs_page(50), matrix=[matrix_run_item(50)], commit=C),
+            ("installer-matrix", 50, f"https://github.com/{REPO}/actions/runs/50"),
+        )
 
     def test_no_qualification_is_no(self):
         for name, trains, extra in (
@@ -388,8 +480,29 @@ class Qualified(Base):
                 ("another stage of the train", [train_run(9)], drafts(9)),
                 ("another version's draft", [train_run(9)], drafts(9, "release-train-draft-1.0.0"))):
             with self.subTest(name):
-                with self.assertRaisesRegex(T.Refused, "not installed on every supported system"):
+                with self.assertRaisesRegex(T.Refused, "not proven on every supported system"):
                     self.answer([built()], trains, extra)
+
+    def test_published_bytes_proof_refuses_wrong_version_commit_time_or_legs(self):
+        cases = (
+            ("another version title", [built()], [matrix_run_item(50, display_title="installer-matrix (1.0.0)")], matrix_jobs_page(50), C, None),
+            ("another branch", [built()], [matrix_run_item(50, version="1.0.0")], matrix_jobs_page(50), C, None),
+            ("another commit in matrix", [built()], [matrix_run_item(50, sha=D)], matrix_jobs_page(50), C, None),
+            ("wrong requested commit", [built()], [matrix_run_item(50)], matrix_jobs_page(50), D, None),
+            ("build on another commit", [built(sha=D)], [matrix_run_item(50)], matrix_jobs_page(50), C, None),
+            ("before publication", [built()], [matrix_run_item(50, created="2026-12-06T09:59:59Z")], matrix_jobs_page(50), C, None),
+            ("older than last build even if after publication", [built(updated="2026-12-06T10:10:00Z")],
+             [matrix_run_item(50, created="2026-12-06T10:05:00Z")], matrix_jobs_page(50), C, None),
+            ("draft release only", [built()], [matrix_run_item(50)], matrix_jobs_page(50), C, published("1.0.1", draft=True)),
+            ("missing macOS in public repo", [built()], [matrix_run_item(50)], matrix_jobs_page(50, include_macos=False), C, None),
+            ("missing alpine leg", [built()], [matrix_run_item(50)], matrix_jobs_page(50, overrides={"linux-installer (alpine)": "skipped"}), C, None),
+            ("failed matrix run", [built()], [matrix_run_item(50, conclusion="failure")], matrix_jobs_page(50, overrides={"linux-installer (debian)": "failure"}), C, None),
+            ("in-progress matrix run", [built()], [matrix_run_item(50, status="in_progress", conclusion=None)], matrix_jobs_page(50), C, None),
+        )
+        for name, builds, matrix, jobs, commit, rel_info in cases:
+            with self.subTest(name):
+                with self.assertRaises(T.Refused):
+                    self.answer(builds, [], jobs, matrix=matrix, commit=commit, rel_info=rel_info)
 
     def test_a_rebuild_after_the_qualification_needs_a_new_one(self):
         # A re-run of phase 1 keeps its id and replaces the draft; the qualification of the old draft is not this one.
@@ -399,6 +512,10 @@ class Qualified(Base):
             with self.subTest(builds=builds):
                 with self.assertRaises(T.Refused):
                     self.answer(builds, [train_run(9)], drafts(9, "release-train-draft-1.0.1"))
+        # Same for a published-bytes proof created before the latest build finished.
+        with self.assertRaises(T.Refused):
+            self.answer([built(updated="2026-12-06T11:00:00Z")], [], matrix_jobs_page(50),
+                        matrix=[matrix_run_item(50, created="2026-12-06T10:05:00Z")])
 
     def test_only_a_successful_tag_push_run_is_a_build(self):
         for builds in ([], [built(conclusion="failure")], [built(status="in_progress", conclusion=None)],
@@ -412,6 +529,7 @@ class Qualified(Base):
         for name, builds, trains, extra in (
                 ("a build without its end", [built(updated=None)], [], {}),
                 ("a build without an id", [rel_run(None, "1.0.1", "push", updated_at=BUILT)], [], {}),
+                ("a build without a commit", [built(sha=None)], [], {}),
                 ("a train run without a time", [built()], [train_run(9, "yesterday")], {}),
                 ("a train run without an id", [built()], [train_run(True)], {}),
                 ("its artifacts unanswered", [built()], [train_run(9)], {}),
@@ -419,6 +537,25 @@ class Qualified(Base):
             with self.subTest(name):
                 with self.assertRaises(T.Blind):
                     self.answer(builds, trains, extra)
+        # An unreadable published-bytes proof (runs, jobs, or release unanswered) stays Blind, never Refused.
+        for name, answers in (
+            ("tag unreadable", {**runs_page("release.yml", [built()]), **runs_page("release-train.yml", [])}),
+            ("installer-matrix runs unanswered", {**tag("1.0.1"), **published("1.0.1"),
+                                                  **runs_page("release.yml", [built()]),
+                                                  **runs_page("release-train.yml", [])}),
+            ("installer-matrix jobs unanswered", {**tag("1.0.1"), **published("1.0.1"),
+                                                  **runs_page("release.yml", [built()]),
+                                                  **runs_page("release-train.yml", []),
+                                                  **installer_runs_page([matrix_run_item(50)])}),
+            ("published release unanswered", {**tag("1.0.1"),
+                                              **runs_page("release.yml", [built()]),
+                                              **runs_page("release-train.yml", []),
+                                              **installer_runs_page([matrix_run_item(50)])}),
+        ):
+            with self.subTest(name):
+                self.use(answers)
+                with self.assertRaises(T.Blind):
+                    T.qualified(REPO, "1.0.1")
 
     def test_phase_2_publishes_only_above_the_latest_published_release(self):
         self.use(releases_page([rel("1.0.2", draft=True), rel("1.0.3", prerelease=True), rel("1.0.0")]))
@@ -504,7 +641,7 @@ class Docs(Base):
 class DraftAssets(Base):
     NAMES = ["olivares_1.0.1_linux_amd64.tar.gz", "olivares_1.0.1_darwin_arm64.tar.gz"]
 
-    def draft(self, tamper=None, size_off=0, draft=True, extra=()):
+    def draft(self, tamper=None, size_off=0, draft=True, prerelease=False, published_at="2026-12-08T19:02:51Z", extra=()):
         blobs = {name: f"bytes of {name}".encode() for name in self.NAMES}
         sums = "".join(f"{hashlib.sha256(b).hexdigest()}  {n}\n" for n, b in blobs.items())
         if tamper:
@@ -514,7 +651,10 @@ class DraftAssets(Base):
         for i, (name, data) in enumerate(blobs.items(), start=100):
             assets.append({"id": i, "name": name, "size": len(data) + (size_off if name == self.NAMES[0] else 0)})
             answers[f"repos/{REPO}/releases/assets/{i}"] = data
-        answers.update(releases_page([rel("1.0.1", draft=draft, assets=assets), *extra]))
+        entry = rel("1.0.1", draft=draft, prerelease=prerelease, assets=assets)
+        if not draft and published_at is not None:
+            entry["published_at"] = published_at
+        answers.update(releases_page([entry, *extra]))
         answers.update(tag("1.0.1"))
         return answers
 
@@ -536,9 +676,23 @@ class DraftAssets(Base):
         with self.assertRaises(T.Blind):
             self.fetch(self.draft(size_off=7))
 
-    def test_a_published_release_is_not_a_draft_to_qualify(self):
-        with self.assertRaisesRegex(T.Refused, "not a draft"):
-            self.fetch(self.draft(draft=False))
+    def test_latest_published_release_assets_may_be_qualified_for_repair(self):
+        # Repair by the route: the latest published release's own signed assets pass by exact ID and checksum.
+        self.assertEqual(len(self.fetch(self.draft(draft=False, extra=[rel("1.0.0")]))), 5)
+        with self.assertRaisesRegex(T.Refused, "sha256"):
+            self.fetch(self.draft(draft=False, tamper=self.NAMES[0]))
+        with self.assertRaises(T.Blind):
+            self.fetch(self.draft(draft=False, size_off=5))
+        with self.assertRaisesRegex(T.Refused, "published_at"):
+            self.fetch(self.draft(draft=False, published_at=None))
+
+    def test_non_latest_published_release_older_draft_and_prerelease_are_refused(self):
+        with self.assertRaisesRegex(T.Refused, "not the latest published release"):
+            self.fetch(self.draft(draft=False, extra=[rel("1.0.2")]))
+        with self.assertRaisesRegex(T.Refused, "not newer"):
+            self.fetch(self.draft(draft=True, extra=[rel("1.0.2")]))
+        with self.assertRaisesRegex(T.Refused, "prerelease"):
+            self.fetch(self.draft(draft=False, prerelease=True))
 
     def test_two_releases_with_one_tag_are_refused(self):
         with self.assertRaisesRegex(T.Refused, "2 releases"):
@@ -690,6 +844,599 @@ class PackagesEnvironment(Base):
             T.packages_environment(REPO, TRAIN_ENV, TRAIN_POLICIES)
 
 
+class PublishedInstaller(Base):
+    """Post-publication installer-matrix verdict: fail closed on red, cancelled, absent, or incomplete runs."""
+
+    PUBLISHED_AT = "2026-12-06T10:00:00Z"
+    AFTER = "2026-12-06T10:05:00Z"
+    BEFORE = "2026-12-06T09:59:59Z"
+
+    def setUp(self):
+        self.clock = [0.0]
+        self.slept = []
+        self._saved_sleep, T._sleep = T._sleep, self._fake_sleep
+        self._saved_mono, T._monotonic = T._monotonic, lambda: self.clock[0]
+        self.addCleanup(lambda: setattr(T, "_sleep", self._saved_sleep))
+        self.addCleanup(lambda: setattr(T, "_monotonic", self._saved_mono))
+
+    def _fake_sleep(self, seconds):
+        self.slept.append(seconds)
+        self.clock[0] += seconds
+
+    _UNSET = object()
+
+    def matrix_run(self, run_id=50, version="1.0.1", event="workflow_dispatch", sha=C,
+                   status="completed", conclusion="success", created=AFTER, repo=REPO,
+                   display_title=_UNSET, actor="github-actions[bot]"):
+        title = T.expected_installer_title(version) if display_title is self._UNSET else display_title
+        item = {
+            "id": run_id,
+            "head_branch": version,
+            "head_sha": sha,
+            "event": event,
+            "status": status,
+            "conclusion": conclusion,
+            "created_at": created,
+            "html_url": f"https://github.com/{repo}/actions/runs/{run_id}",
+            "repository": {"full_name": repo},
+            "actor": {"login": actor} if actor is not None else None,
+        }
+        if title is not None:
+            item["display_title"] = title
+        return item
+
+    def all_jobs(self, run_id=50, overrides=None, include_macos=True, repo=REPO):
+        overrides = overrides or {}
+        names = [f"linux-installer ({fam})" for fam in T.LINUX_INSTALLER_FAMILIES]
+        if include_macos:
+            names.append("macos-installer")
+        jobs = [{"name": n, "status": "completed", "conclusion": overrides.get(n, "success")} for n in names]
+        return {f"repos/{repo}/actions/runs/{run_id}/jobs?per_page=100&page=1":
+                {"total_count": len(jobs), "jobs": jobs}}
+
+    def test_passing_post_publication_run_succeeds(self):
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50)]),
+                 self.all_jobs(50))
+        rid, url = T.published_installer(REPO, "1.0.1", C)
+        self.assertEqual(rid, 50)
+        self.assertEqual(url, f"https://github.com/{REPO}/actions/runs/50")
+
+    def test_private_repo_without_macos_leg_succeeds_when_all_five_linux_legs_pass(self):
+        priv = "example/rehearsal"
+        self.use(
+            {f"repos/{priv}/git/ref/tags/1.0.1": {"ref": "refs/tags/1.0.1", "object": {"type": "commit", "sha": C}},
+             f"repos/{priv}/releases/tags/1.0.1": {"tag_name": "1.0.1", "draft": False, "prerelease": False,
+                                                   "published_at": self.PUBLISHED_AT}},
+            installer_runs_page([self.matrix_run(50, repo=priv)], version="1.0.1", sha=C, repo=priv),
+            self.all_jobs(50, include_macos=False, repo=priv),
+        )
+        rid, _ = T.published_installer(priv, "1.0.1", C)
+        self.assertEqual(rid, 50)
+
+    def test_red_cancelled_or_timed_out_run_fails_closed_naming_run_and_jobs(self):
+        for conclusion, overrides in (
+            ("failure", {"linux-installer (debian)": "failure"}),
+            ("cancelled", {"linux-installer (debian)": "failure", "macos-installer": "cancelled"}),
+            ("timed_out", {"linux-installer (alpine)": "timed_out"}),
+            ("skipped", {}),
+        ):
+            with self.subTest(conclusion=conclusion):
+                self.use(tag("1.0.1"), published("1.0.1"),
+                         installer_runs_page([self.matrix_run(50, conclusion=conclusion)]),
+                         self.all_jobs(50, overrides=overrides))
+                with self.assertRaises(T.Refused) as ctx:
+                    T.published_installer(REPO, "1.0.1", C)
+                msg = str(ctx.exception)
+                self.assertIn("50", msg)
+                self.assertIn(f"https://github.com/{REPO}/actions/runs/50", msg)
+                self.assertIn(conclusion, msg)
+                for job_name in overrides:
+                    self.assertIn(job_name, msg)
+
+    def test_absent_pre_publication_or_wrong_commit_run_fails_closed(self):
+        cases = (
+            ("none", []),
+            ("before publication", [self.matrix_run(49, created=self.BEFORE)]),
+            ("wrong commit", [self.matrix_run(50, sha=D)]),
+            ("wrong branch", [self.matrix_run(50, version="1.0.0")]),
+            ("pull_request event", [self.matrix_run(50, event="pull_request")]),
+            ("wrong actor", [self.matrix_run(50, actor="someone")]),
+            ("missing actor", [self.matrix_run(50, actor=None)]),
+            ("wrong repository", [self.matrix_run(50, repo="someone/other")]),
+            ("at or below after_run_id", [self.matrix_run(50)]),
+        )
+        for name, items in cases:
+            with self.subTest(name):
+                self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page(items))
+                with self.assertRaisesRegex(T.Refused, "no post-publication installer-matrix.yml run"):
+                    T.published_installer(REPO, "1.0.1", C, after_run_id=50 if name == "at or below after_run_id" else 0)
+
+    def test_public_run_missing_macos_or_linux_leg_fails_closed_even_if_run_conclusion_is_success(self):
+        for name, jobs in (
+            ("macos skipped", self.all_jobs(50, overrides={"macos-installer": "skipped"})),
+            ("macos absent", self.all_jobs(50, include_macos=False)),
+            ("alpine skipped", self.all_jobs(50, overrides={"linux-installer (alpine)": "skipped"})),
+            ("empty jobs", {f"repos/{REPO}/actions/runs/50/jobs?per_page=100&page=1": {"total_count": 0, "jobs": []}}),
+        ):
+            with self.subTest(name):
+                self.use(tag("1.0.1"), published("1.0.1"),
+                         installer_runs_page([self.matrix_run(50)]),
+                         jobs)
+                with self.assertRaises(T.Refused):
+                    T.published_installer(REPO, "1.0.1", C)
+
+    def test_in_progress_without_wait_fails_closed(self):
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50, status="in_progress", conclusion=None)]))
+        with self.assertRaisesRegex(T.Refused, "in_progress"):
+            T.published_installer(REPO, "1.0.1", C, wait=False)
+
+    def test_wait_mode_polls_until_run_appears_and_completes_green(self):
+        listings = iter([
+            {"total_count": 1, "workflow_runs": [self.matrix_run(40)]},
+            {"total_count": 2, "workflow_runs": [self.matrix_run(55, status="queued", conclusion=None), self.matrix_run(40)]},
+        ])
+        polls = iter([
+            self.matrix_run(55, status="in_progress", conclusion=None),
+            self.matrix_run(55, status="completed", conclusion="success"),
+        ])
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            {installer_runs_path(): lambda: next(listings),
+             f"repos/{REPO}/actions/runs/55": lambda: next(polls)},
+            self.all_jobs(55),
+        )
+        rid, url = T.published_installer(REPO, "1.0.1", C, after_run_id=40, wait=True, timeout=120, poll=10, appear_timeout=60)
+        self.assertEqual((rid, url), (55, f"https://github.com/{REPO}/actions/runs/55"))
+        self.assertEqual(self.slept, [10, 10, 10])
+
+    def test_wait_mode_times_out_when_run_never_appears_or_never_finishes(self):
+        self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([]))
+        with self.assertRaisesRegex(T.Refused, "no post-publication installer-matrix.yml run"):
+            T.published_installer(REPO, "1.0.1", C, wait=True, timeout=60, poll=10, appear_timeout=20)
+        self.clock[0] = 0.0
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            installer_runs_page([self.matrix_run(55, status="in_progress", conclusion=None)]),
+            {f"repos/{REPO}/actions/runs/55": self.matrix_run(55, status="in_progress", conclusion=None)},
+        )
+        with self.assertRaisesRegex(T.Refused, "timed out"):
+            T.published_installer(REPO, "1.0.1", C, wait=True, timeout=20, poll=10, appear_timeout=10)
+
+    def test_narrowed_api_query_and_blind_retry_inside_wait_bound(self):
+        # Addendum item 1: listing uses head_sha + branch + event + actor (one page, never the unfiltered 295+ listing)
+        # and retries transient Blind (e.g. changing count or API blip) inside the wait bound instead of failing at once.
+        p1 = installer_runs_path(page=1)
+        p2 = installer_runs_path(page=2)
+        p1_answers = iter([
+            {"total_count": 101, "workflow_runs": [self.matrix_run(i) for i in range(100)]},
+            {"total_count": 1, "workflow_runs": [self.matrix_run(55, status="in_progress", conclusion=None)]},
+        ])
+        run_answers = iter([
+            None,  # triggers Blind on first refresh
+            self.matrix_run(55, status="completed", conclusion="success"),
+        ])
+        jobs_answers = iter([
+            {"total_count": 101, "jobs": [{"name": "x", "status": "completed", "conclusion": "success"}] * 100},
+            self.all_jobs(55)[f"repos/{REPO}/actions/runs/55/jobs?per_page=100&page=1"],
+        ])
+
+        def refresh_55():
+            v = next(run_answers)
+            if v is None:
+                raise T.Blind("transient 502")
+            return v
+
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            {
+                p1: lambda: next(p1_answers),
+                p2: {"total_count": 102, "workflow_runs": []},  # changes count on first poll -> Blind, then retried
+                f"repos/{REPO}/actions/runs/55": refresh_55,
+                f"repos/{REPO}/actions/runs/55/jobs?per_page=100&page=1": lambda: next(jobs_answers),
+                f"repos/{REPO}/actions/runs/55/jobs?per_page=100&page=2": {"total_count": 102, "jobs": []},
+            },
+        )
+        rid, url = T.published_installer(REPO, "1.0.1", C, wait=True, timeout=120, poll=10, appear_timeout=60)
+        self.assertEqual((rid, url), (55, f"https://github.com/{REPO}/actions/runs/55"))
+        # Only the narrowed query was called; the unfiltered listing was never requested.
+        self.assertIn(p1, self.fake.asked)
+        self.assertNotIn(f"repos/{REPO}/actions/workflows/installer-matrix.yml/runs?per_page=100&page=1", self.fake.asked)
+        # When every listing until the appear bound ends Blind, COULD NOT LOOK (Blind) stays its own answer.
+        self.clock[0] = 0.0
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            {
+                p1: {"total_count": 101, "workflow_runs": [self.matrix_run(i) for i in range(100)]},
+                p2: {"total_count": 102, "workflow_runs": []},
+            },
+        )
+        with self.assertRaisesRegex(T.Blind, "changed while they were read"):
+            T.published_installer(REPO, "1.0.1", C, wait=True, timeout=60, poll=10, appear_timeout=20)
+        # When every run refresh until the wait bound ends Blind, COULD NOT LOOK (Blind) stays its own answer.
+        self.clock[0] = 0.0
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            installer_runs_page([self.matrix_run(55, status="in_progress", conclusion=None)]),
+        )
+        with self.assertRaises(T.Blind):
+            T.published_installer(REPO, "1.0.1", C, wait=True, timeout=20, poll=10, appear_timeout=10)
+
+    def test_plan_adopts_passed_or_active_run_and_refuses_other_releases(self):
+        # Addendum item 2: a re-run adopts a passed or active phase-2 run of this release without re-dispatching.
+        self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([]))
+        self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C), ("dispatch", None, 0))
+        # Prior failed/cancelled run -> dispatch fresh run after its id.
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50, conclusion="failure")]))
+        self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C), ("dispatch", None, 50))
+        # Active run (queued or in_progress) -> adopt without dispatching a second run behind it.
+        for status in ("queued", "in_progress"):
+            with self.subTest(active=status):
+                self.use(tag("1.0.1"), published("1.0.1"),
+                         installer_runs_page([self.matrix_run(50, status=status, conclusion=None)]))
+                self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C), ("adopt", 50, 0))
+        # Already passed green run (all legs verified) -> passed, adopt without dispatching.
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50)]), self.all_jobs(50))
+        self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C), ("passed", 50, 0))
+        # A completed/success run missing macos-installer is NOT adopted; dispatches a fresh run.
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50)]), self.all_jobs(50, include_macos=False))
+        self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C), ("dispatch", None, 50))
+        # Runs from another actor, commit, tag, version title, event, repo, or pre-publication are NEVER adopted.
+        for label, bad in (
+            ("other actor", self.matrix_run(50, actor="someone")),
+            ("other commit", self.matrix_run(50, sha=D)),
+            ("other branch", self.matrix_run(50, version="1.0.0")),
+            ("other version title", self.matrix_run(50, display_title="installer-matrix (1.0.0)")),
+            ("pull_request event", self.matrix_run(50, event="pull_request")),
+            ("other repo", self.matrix_run(50, repo="someone/other")),
+            ("before publication", self.matrix_run(50, created=self.BEFORE)),
+        ):
+            with self.subTest(reject_adopt=label):
+                self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([bad]), self.all_jobs(50))
+                action, rid, after = T.published_installer_plan(REPO, "1.0.1", C)
+                self.assertEqual((action, rid), ("dispatch", None))
+                self.assertEqual(after, 50)
+        # Transient Blind during plan with wait=True retries and succeeds; persistent Blind raises Blind.
+        p1, p2 = installer_runs_path(page=1), installer_runs_path(page=2)
+        p1_iter = iter([
+            {"total_count": 101, "workflow_runs": [self.matrix_run(i) for i in range(100)]},
+            {"total_count": 1, "workflow_runs": [self.matrix_run(50, status="in_progress", conclusion=None)]},
+        ])
+        self.clock[0] = 0.0
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 {p1: lambda: next(p1_iter), p2: {"total_count": 102, "workflow_runs": []}})
+        self.assertEqual(T.published_installer_plan(REPO, "1.0.1", C, wait=True, timeout=60, poll=10), ("adopt", 50, 0))
+        self.clock[0] = 0.0
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 {p1: {"total_count": 101, "workflow_runs": [self.matrix_run(i) for i in range(100)]},
+                  p2: {"total_count": 102, "workflow_runs": []}})
+        with self.assertRaises(T.Blind):
+            T.published_installer_plan(REPO, "1.0.1", C, wait=True, timeout=20, poll=10)
+
+    def test_pending_replacement_recovers_and_green_run_is_never_shadowed(self):
+        # Addendum item 4:
+        # (a) If a watched queued run (51) is cancelled because a newer pending run (52) replaced it,
+        #     wait mode re-locks onto 52 inside the same bound and succeeds when 52 passes.
+        listings = iter([
+            {"total_count": 1, "workflow_runs": [self.matrix_run(51, status="queued", conclusion=None)]},
+            {"total_count": 2, "workflow_runs": [
+                self.matrix_run(52, status="in_progress", conclusion=None),
+                self.matrix_run(51, status="completed", conclusion="cancelled"),
+            ]},
+        ])
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            {
+                installer_runs_path(): lambda: next(listings),
+                f"repos/{REPO}/actions/runs/51": self.matrix_run(51, status="completed", conclusion="cancelled"),
+                f"repos/{REPO}/actions/runs/52": self.matrix_run(52, status="completed", conclusion="success"),
+            },
+            self.all_jobs(52),
+        )
+        rid, url = T.published_installer(REPO, "1.0.1", C, after_run_id=50, wait=True, timeout=120, poll=10, appear_timeout=60)
+        self.assertEqual((rid, url), (52, f"https://github.com/{REPO}/actions/runs/52"))
+        # (b) When both an in_progress run (50) and a queued run (51) exist, wait mode prefers in_progress (50)
+        #     so pending replacement of 51 cannot interrupt the wait.
+        self.clock[0] = 0.0
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            installer_runs_page([
+                self.matrix_run(51, status="queued", conclusion=None),
+                self.matrix_run(50, status="in_progress", conclusion=None),
+            ]),
+            {f"repos/{REPO}/actions/runs/50": self.matrix_run(50, status="completed", conclusion="success")},
+            self.all_jobs(50),
+        )
+        rid, _ = T.published_installer(REPO, "1.0.1", C, wait=True, timeout=120, poll=10)
+        self.assertEqual(rid, 50)
+        # (c) A newer queued or cancelled run cannot shadow an already-green run of the same published release.
+        for newer in (
+            self.matrix_run(51, status="queued", conclusion=None),
+            self.matrix_run(51, status="completed", conclusion="cancelled"),
+        ):
+            with self.subTest(newer=newer["status"] + "/" + str(newer["conclusion"])):
+                self.use(
+                    tag("1.0.1"),
+                    published("1.0.1"),
+                    runs_page("release.yml", [built()]),
+                    runs_page("release-train.yml", []),
+                    installer_runs_page([newer, self.matrix_run(50)]),
+                    self.all_jobs(50),
+                )
+                rid, _ = T.published_installer(REPO, "1.0.1", C)
+                self.assertEqual(rid, 50)
+                self.assertEqual(T.qualified(REPO, "1.0.1", C), ("installer-matrix", 50, f"https://github.com/{REPO}/actions/runs/50"))
+        # (d) A cancelled run with no green or active replacement still refuses fail-closed.
+        self.clock[0] = 0.0
+        self.use(
+            tag("1.0.1"),
+            published("1.0.1"),
+            installer_runs_page([self.matrix_run(51, status="completed", conclusion="cancelled")]),
+            self.all_jobs(51, overrides={"macos-installer": "cancelled"}),
+        )
+        with self.assertRaisesRegex(T.Refused, "cancelled"):
+            T.published_installer(REPO, "1.0.1", C, wait=True, timeout=60, poll=10)
+
+    def test_draft_release_or_mismatched_commit_or_blind_api(self):
+        self.use(tag("1.0.1"), published("1.0.1", draft=True))
+        with self.assertRaises(T.Refused):
+            T.published_installer(REPO, "1.0.1", C)
+        self.use(tag("1.0.1", commit=D), published("1.0.1"))
+        with self.assertRaises(T.Refused):
+            T.published_installer(REPO, "1.0.1", C)
+        self.use(tag("1.0.1"), published("1.0.1"))
+        with self.assertRaises(T.Blind):
+            T.published_installer(REPO, "1.0.1", C)
+
+    def test_min_created_refuses_run_older_than_last_build(self):
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50, created=self.AFTER)]),
+                 self.all_jobs(50))
+        with self.assertRaisesRegex(T.Refused, "no post-publication installer-matrix.yml run"):
+            T.published_installer(REPO, "1.0.1", C, min_created=T.instant("2026-12-06T10:10:00Z", "build"))
+
+    def test_command_exits_0_1_2(self):
+        out, err = io.StringIO(), io.StringIO()
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50)]),
+                 self.all_jobs(50))
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer", "--repository", REPO, "--version", "1.0.1", "--commit", C])
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), f"published_installer=1.0.1\nrun_id=50\nrun_url=https://github.com/{REPO}/actions/runs/50\n")
+        self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([]))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer", "--repository", REPO, "--version", "1.0.1"])
+        self.assertEqual(rc, 1)
+        self.assertIn("no post-publication installer-matrix.yml run", err.getvalue())
+        self.use()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer", "--repository", REPO, "--version", "1.0.1"])
+        self.assertEqual(rc, 2)
+        self.assertIn("COULD NOT LOOK", err.getvalue())
+        # published-installer-plan CLI answers for the shell: dispatch, adopt, passed, refusal (1), blind (2).
+        self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([self.matrix_run(50)]), self.all_jobs(50))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer-plan", "--repository", REPO, "--version", "1.0.1", "--commit", C])
+        self.assertEqual((rc, out.getvalue()), (0, "action=passed\nrun_id=50\nafter_id=0\n"))
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(50, status="in_progress", conclusion=None)]))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer-plan", "--repository", REPO, "--version", "1.0.1", "--commit", C])
+        self.assertEqual((rc, out.getvalue()), (0, "action=adopt\nrun_id=50\nafter_id=0\n"))
+        self.use(tag("1.0.1"), published("1.0.1"), installer_runs_page([self.matrix_run(50, conclusion="failure")]))
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer-plan", "--repository", REPO, "--version", "1.0.1", "--commit", C])
+        self.assertEqual((rc, out.getvalue()), (0, "action=dispatch\nafter_id=50\n"))
+        self.use()
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            rc = T.main(["published-installer-plan", "--repository", REPO, "--version", "1.0.1"])
+        self.assertEqual(rc, 2)
+        self.assertIn("COULD NOT LOOK", err.getvalue())
+
+    def test_real_github_green_run_47931101646_jobs_fixture(self):
+        # Recorded verbatim via GET from olivaresai/olivares run 47931101646: all five Linux matrix
+        # jobs are truncated by GitHub to 100 chars ("linux-installer (<family>, <image>...").
+        fixture = json.loads((HERE / "testdata/installer-matrix-jobs-47931101646.json").read_text(encoding="utf-8"))
+        linux_names = [j["name"] for j in fixture["jobs"] if j["name"].startswith("linux-installer (")]
+        self.assertEqual(len(linux_names), 5)
+        self.assertTrue(all(len(n) == 100 and n.endswith("...") for n in linux_names))
+        # Verbatim fixture passes all 5 Linux legs (macos-installer was skipped on that PR run).
+        T.verify_installer_jobs(REPO, 47931101646, f"https://github.com/{REPO}/actions/runs/47931101646",
+                                "1.0.1", "success", fixture["jobs"], require_macos=False)
+        # In olivaresai/olivares with macos-installer skipped (verbatim), refusal is strictly for macOS, not Linux.
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(47931101646)]),
+                 {f"repos/{REPO}/actions/runs/47931101646/jobs?per_page=100&page=1": fixture})
+        with self.assertRaisesRegex(T.Refused, "did not pass macos-installer"):
+            T.published_installer(REPO, "1.0.1", C)
+        # With macos-installer green and GitHub's exact 100-char truncated Linux job names verbatim: green.
+        with_macos = copy.deepcopy(fixture)
+        for job in with_macos["jobs"]:
+            if job["name"] == "macos-installer":
+                job["conclusion"] = "success"
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(47931101646)]),
+                 {f"repos/{REPO}/actions/runs/47931101646/jobs?per_page=100&page=1": with_macos})
+        rid, _ = T.published_installer(REPO, "1.0.1", C)
+        self.assertEqual(rid, 47931101646)
+        # Planted completeness defects on the real fixture: dropping any family or renaming a prefix refuses.
+        for fam in T.LINUX_INSTALLER_FAMILIES:
+            with self.subTest(drop_family=fam):
+                dropped = copy.deepcopy(with_macos)
+                dropped["jobs"] = [j for j in dropped["jobs"] if T.linux_installer_family(j["name"]) != fam]
+                dropped["total_count"] = len(dropped["jobs"])
+                self.use(tag("1.0.1"), published("1.0.1"),
+                         installer_runs_page([self.matrix_run(47931101646)]),
+                         {f"repos/{REPO}/actions/runs/47931101646/jobs?per_page=100&page=1": dropped})
+                with self.assertRaisesRegex(T.Refused, rf"linux-installer \({re.escape(fam)}\)"):
+                    T.published_installer(REPO, "1.0.1", C)
+        renamed = copy.deepcopy(with_macos)
+        for job in renamed["jobs"]:
+            if T.linux_installer_family(job["name"]) == "debian":
+                job["name"] = job["name"].replace("(debian,", "(debian-extra,", 1)
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([self.matrix_run(47931101646)]),
+                 {f"repos/{REPO}/actions/runs/47931101646/jobs?per_page=100&page=1": renamed})
+        with self.assertRaisesRegex(T.Refused, r"linux-installer \(debian\)"):
+            T.published_installer(REPO, "1.0.1", C)
+
+    def test_real_github_red_run_47517727481_jobs_fixture_refuses(self):
+        # Recorded verbatim via GET from olivaresai/olivares 1.0.0 run 47517727481 (5 Linux failures + macOS cancelled).
+        fixture = json.loads((HERE / "testdata/installer-matrix-jobs-47517727481.json").read_text(encoding="utf-8"))
+        self.use(tag("1.0.0"), published("1.0.0"),
+                 installer_runs_page([self.matrix_run(47517727481, version="1.0.0", conclusion="cancelled")], version="1.0.0"),
+                 {f"repos/{REPO}/actions/runs/47517727481/jobs?per_page=100&page=1": fixture})
+        with self.assertRaises(T.Refused) as ctx:
+            T.published_installer(REPO, "1.0.0", C)
+        msg = str(ctx.exception)
+        self.assertIn("47517727481", msg)
+        self.assertIn("cancelled", msg)
+        self.assertIn("macos-installer: cancelled", msg)
+        for fam in T.LINUX_INSTALLER_FAMILIES:
+            self.assertIn(f"linux-installer ({fam},", msg)
+
+    @staticmethod
+    def _job_block(text, job_name):
+        m = re.search(rf"^  {re.escape(job_name)}:\n(.*?)(?=^  [a-zA-Z0-9_-]+:\n|\Z)", text, re.M | re.S)
+        assert m, f"job {job_name!r} not found"
+        return m.group(1)
+
+    def test_installer_matrix_workflow_job_names_tie_to_reader(self):
+        text = (HERE.parent / ".github/workflows/installer-matrix.yml").read_text(encoding="utf-8")
+        linux_block = self._job_block(text, "linux-installer")
+        macos_block = self._job_block(text, "macos-installer")
+        m_linux = re.search(r"^    name: (.+)$", linux_block, re.M)
+        m_macos = re.search(r"^    name: (.+)$", macos_block, re.M)
+        self.assertIsNotNone(m_linux)
+        self.assertIsNotNone(m_macos)
+        linux_name = m_linux.group(1).strip()
+        self.assertEqual(linux_name, "linux-installer (${{ matrix.family }})")
+        self.assertEqual(m_macos.group(1).strip(), "macos-installer")
+        families = tuple(re.findall(r"^\s+- family: ([a-z0-9-]+)\s*$", linux_block, re.M))
+        self.assertEqual(families, T.LINUX_INSTALLER_FAMILIES)
+        for fam in families:
+            rendered = linux_name.replace("${{ matrix.family }}", fam)
+            self.assertEqual(T.linux_installer_family(rendered), fam)
+        for bad in ("linux-installer (debian-extra)", "linux-installer (debian, )", "other (debian)", "linux-installer ()"):
+            self.assertNotIn(T.linux_installer_family(bad), T.LINUX_INSTALLER_FAMILIES)
+
+    def test_run_on_tag_testing_another_version_or_missing_title_is_refused(self):
+        for label, title in (
+            ("other version W on tag X", "installer-matrix (1.0.0)"),
+            ("empty release_version", "installer-matrix ()"),
+            ("unbound legacy title", "installer-matrix"),
+            ("private unsigned candidate", "installer-matrix (1.0.1 candidate)"),
+            ("missing display_title", None),
+        ):
+            with self.subTest(label):
+                self.use(tag("1.0.1"), published("1.0.1"),
+                         installer_runs_page([self.matrix_run(50, display_title=title)]),
+                         self.all_jobs(50))
+                with self.assertRaises(T.Refused) as ctx:
+                    T.published_installer(REPO, "1.0.1", C)
+                msg = str(ctx.exception)
+                self.assertIn("no post-publication installer-matrix.yml run bound to version 1.0.1", msg)
+                self.assertIn("run 50", msg)
+
+    def test_wrong_version_dispatch_cannot_shadow_the_real_version_run(self):
+        # Run 50 tested 1.0.1; a later dispatch 51 on tag 1.0.1 tested 1.0.0. The reader must pick 50, not 51.
+        self.use(tag("1.0.1"), published("1.0.1"),
+                 installer_runs_page([
+                     self.matrix_run(51, version="1.0.1", display_title="installer-matrix (1.0.0)"),
+                     self.matrix_run(50, version="1.0.1", display_title="installer-matrix (1.0.1)"),
+                 ]),
+                 self.all_jobs(50))
+        rid, _ = T.published_installer(REPO, "1.0.1", C)
+        self.assertEqual(rid, 50)
+
+    def test_real_github_red_run_47517727481_unbound_title_refuses(self):
+        # Run 47517727481 predates run-name (display_title="installer-matrix") and concluded cancelled.
+        self.use(tag("1.0.0"), published("1.0.0"),
+                 installer_runs_page([
+                     self.matrix_run(47517727481, version="1.0.0", conclusion="cancelled",
+                                     display_title="installer-matrix"),
+                 ], version="1.0.0"))
+        with self.assertRaises(T.Refused) as ctx:
+            T.published_installer(REPO, "1.0.0", C)
+        msg = str(ctx.exception)
+        self.assertIn("47517727481", msg)
+        self.assertIn("installer-matrix", msg)
+        self.assertIn("completed/cancelled", msg)
+
+    def test_installer_matrix_workflow_binds_run_name_and_protects_release_concurrency(self):
+        text = (HERE.parent / ".github/workflows/installer-matrix.yml").read_text(encoding="utf-8")
+        m_run_name = re.search(r"^run-name: (.+)$", text, re.M)
+        self.assertIsNotNone(m_run_name)
+        self.assertEqual(
+            m_run_name.group(1).strip(),
+            "installer-matrix (${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}"
+            "${{ github.event.repository.private && inputs.candidate && ' candidate' || '' }})",
+        )
+        m_conc = re.search(r"^concurrency:\n((?:  .*\n)+)", text, re.M)
+        self.assertIsNotNone(m_conc)
+        conc = m_conc.group(1)
+        self.assertIn("inputs.release_version", conc)
+        self.assertIn("  cancel-in-progress: ${{ github.event_name == 'pull_request' }}", conc)
+        for job_name in ("linux-installer", "macos-installer"):
+            block = self._job_block(text, job_name)
+            self.assertIn('"$MATRIX_RELEASE_VERSION" != "$GITHUB_REF_NAME"', block)
+
+    def test_checkouts_name_only_the_release_commit_and_no_job_writes_a_go_cache_outside_a_pull_request(self):
+        matrix = (HERE.parent / ".github/workflows/installer-matrix.yml").read_text(encoding="utf-8")
+        for job_name in ("linux-installer", "macos-installer"):
+            block = self._job_block(matrix, job_name)
+            steps = re.findall(r"(      - (?:uses|name): .*?)(?=\n      - |\Z)", block, re.S)
+            checkouts = [i for i, step in enumerate(steps) if step.startswith("      - uses: actions/checkout@")]
+            self.assertEqual(len(checkouts), 1, job_name)
+            checkout = steps[checkouts[0]]
+            # The only ref a leg may name is the release's own commit, which the train resolved and passes on its
+            # call; it is empty on every other event. Never a tag name and never a pull request's head.
+            self.assertEqual(re.findall(r"^          ref: (.+)$", checkout, re.M), ["${{ inputs.draft_commit }}"], job_name)
+            # The step directly after the checkout proves the commit before any checked-out script runs.
+            guard = steps[checkouts[0] + 1]
+            self.assertIn("      - name: the draft legs run the release's own commit\n", guard, job_name)
+            self.assertIn("        if: inputs.draft_release != ''\n", guard, job_name)
+            self.assertIn("          DRAFT_COMMIT: ${{ inputs.draft_commit }}\n", guard, job_name)
+            self.assertIn('if [[ ! "$DRAFT_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then', guard, job_name)
+            self.assertIn('head="$(git rev-parse HEAD)"', guard, job_name)
+            self.assertIn('if [[ "$head" != "$DRAFT_COMMIT" ]]; then', guard, job_name)
+            self.assertEqual(guard.count("exit 1"), 2, job_name)
+            for setup_go in re.findall(r"(      - uses: actions/setup-go@.*?)(?=\n      - |\Z)", block, re.S):
+                m_if = re.search(r"^        if: (.+)$", setup_go, re.M)
+                m_cache = re.search(r"^          cache: (.+)$", setup_go, re.M)
+                cond = m_if.group(1).strip() if m_if else ""
+                cache = m_cache.group(1).strip() if m_cache else ""
+                self.assertTrue(
+                    cond == "github.event_name == 'pull_request'"
+                    or "github.event_name == 'pull_request'" in cache,
+                    f"{job_name}: setup-go may write cache outside pull_request (if={cond!r}, cache={cache!r})",
+                )
+        release = (HERE.parent / ".github/workflows/release.yml").read_text(encoding="utf-8")
+        for job_name in ("promote-latest", "mirror-dockerhub", "mirror-preprod", "publish-homebrew", "qualify-published-installer"):
+            block = self._job_block(release, job_name)
+            checkouts = re.findall(r"(      - uses: actions/checkout@.*?)(?=\n      - |\Z)", block, re.S)
+            self.assertEqual(len(checkouts), 1, job_name)
+            self.assertIsNone(re.search(r"^          ref:", checkouts[0], re.M), job_name)
+
+
 class Command(Base):
     def main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
@@ -729,6 +1476,10 @@ class Command(Base):
         self.use(releases_page([]), runs_page("release.yml", []))
         rc, out, _ = self.main("publication", "--repository", REPO, "--version", "1.0.1", "--commit", C)
         self.assertEqual((rc, out), (0, "request=yes\n"))
+        self.use(tag("1.0.1"), releases_page([rel("1.0.1")]), runs_page("release.yml", []))
+        rc, out, err = self.main("publication", "--repository", REPO, "--version", "1.0.1", "--commit", C)
+        self.assertEqual((rc, out), (0, "request=published\n"))
+        self.assertIn("already published", err)
         self.use(releases_page([]), runs_page("release.yml", [rel_run(4, "1.0.2", "push", "in_progress", None)]))
         rc, out, _ = self.main("publication", "--repository", REPO, "--version", "1.0.1", "--commit", C)
         self.assertEqual((rc, out), (1, ""))
@@ -748,13 +1499,29 @@ class Command(Base):
         self.assertEqual(self.main("latest", "--repository", REPO, "--version", "1.0.0")[:2], (1, ""))
         self.assertEqual(self.main("unpublished", "--repository", REPO, "--version", "1.0.2")[:2], (0, "unpublished=1.0.2\n"))
         self.assertEqual(self.main("unpublished", "--repository", REPO, "--version", "1.0.1")[:2], (1, ""))
-        self.use(runs_page("release.yml", [built()]), runs_page("release-train.yml", [train_run(9)]),
+        self.use(tag("1.0.1"), published("1.0.1"), runs_page("release.yml", [built()]),
+                 runs_page("release-train.yml", [train_run(9)]), installer_runs_page([]),
                  drafts(9, "release-train-draft-1.0.1"))
-        rc, out, err = self.main("qualified", "--repository", REPO, "--version", "1.0.1")
+        rc, out, err = self.main("qualified", "--repository", REPO, "--version", "1.0.1", "--commit", C)
         self.assertEqual((rc, out), (0, "qualified=1.0.1\n"))
         self.assertIn("release-train run 9", err)
-        self.use(runs_page("release.yml", [built()]), runs_page("release-train.yml", []))
+        self.use(tag("1.0.1"), published("1.0.1"), runs_page("release.yml", [built()]),
+                 runs_page("release-train.yml", []),
+                 installer_runs_page([matrix_run_item(50)]),
+                 matrix_jobs_page(50))
+        rc, out, err = self.main("qualified", "--repository", REPO, "--version", "1.0.1", "--commit", C)
+        self.assertEqual((rc, out), (0, "qualified=1.0.1\n"))
+        self.assertIn("installer-matrix run 50", err)
+        rc, out, _ = self.main("qualified", "--repository", REPO, "--version", "1.0.1", "--commit", D)
+        self.assertEqual((rc, out), (1, ""))
+        self.use(tag("1.0.1"), published("1.0.1"), runs_page("release.yml", [built()]),
+                 runs_page("release-train.yml", []), installer_runs_page([]))
         self.assertEqual(self.main("qualified", "--repository", REPO, "--version", "1.0.1")[:2], (1, ""))
+        self.use(tag("1.0.1"), published("1.0.1"), runs_page("release.yml", [built()]),
+                 runs_page("release-train.yml", []))
+        rc, out, err = self.main("qualified", "--repository", REPO, "--version", "1.0.1")
+        self.assertEqual((rc, out), (2, ""))
+        self.assertIn("COULD NOT LOOK", err)
         self.use(releases_page([rel("1.0.0")]))
         self.assertEqual(self.main("newer", "--repository", REPO, "--version", "1.0.1")[:2], (0, "newer=1.0.1\n"))
         self.assertEqual(self.main("newer", "--repository", REPO, "--version", "1.0.0")[:2], (1, ""))

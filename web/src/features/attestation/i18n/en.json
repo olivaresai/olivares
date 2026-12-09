@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Verified",
       "unreadable": "No evidence installed, or it cannot be read",
-      "trust_unavailable": "This installation has no provisioned release identity",
+      "trust_unavailable": "No local release trust pin is installed on this host",
       "invalid_record": "The record is malformed",
       "incomplete_evidence": "The evidence is incomplete",
       "unsupported": "The record's format is not supported",
@@ -61,6 +61,9 @@
       "identity_mismatch": "The record is for another release or component",
       "subject_mismatch": "The executable is not the one the record signs",
       "document_mismatch": "A document does not match its record"
+    },
+    "nextStep": {
+      "trust_unavailable": "Check the installed binary against the signed release checksums in Supply chain, or install a local trust pin."
     }
   },
   "live": {

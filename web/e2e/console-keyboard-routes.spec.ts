@@ -209,6 +209,12 @@ test.describe('keyboard on the named routes', () => {
           'button, a[href], input, select, textarea',
         )) {
           const node = el as HTMLElement
+          if (
+            node.getAttribute('aria-hidden') === 'true' ||
+            Boolean(node.closest('[aria-hidden="true"]'))
+          ) {
+            continue
+          }
           const name = (
             node.getAttribute('aria-label') ||
             node.getAttribute('aria-labelledby') ||
