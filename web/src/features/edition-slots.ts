@@ -14,6 +14,7 @@ import type {
 import type { MCPGatewaySnapshot, MCPServer } from './console/mcp-gateway-api'
 import type { ProviderRecordDTO } from './providers/types'
 import type { EstateNode, EstatePage } from './estate/types'
+import type { SubjectPickerError } from './shared/subject-picker'
 import type { SessionSecretDTO } from './governance/types'
 import type { ConsoleAccessExtension } from './panels'
 import type {
@@ -490,6 +491,8 @@ export type SecretHolderKind = 'user' | 'group' | 'department'
 export interface SecretHolderChoice {
   id: string
   label: string
+  /** Optional secondary detail (for example the department a directory group belongs to). */
+  detail?: string
   /** Further terms the picker's filter matches (a person's address and name). */
   keywords?: string[]
 }
@@ -497,6 +500,12 @@ export interface SecretHolderChoice {
 export interface SecretGrantFormProps extends SecretGrantControlProps {
   secret: SessionSecretDTO
   choices: Record<SecretHolderKind, SecretHolderChoice[]>
+  /** Which subject kinds the caller is allowed to choose from. */
+  kinds?: readonly SecretHolderKind[]
+  /** True while one or more subject sources are still fetching. */
+  loading?: boolean
+  /** Failed subject source reads, surfaced with Retry inside the picker. */
+  errors?: readonly SubjectPickerError[]
 }
 
 /** What the MCP servers' tab gives its management controls. */

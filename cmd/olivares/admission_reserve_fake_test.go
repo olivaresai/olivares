@@ -5,15 +5,7 @@
 package main
 
 import (
-	"context"
-	"testing"
-
 	coreadmission "github.com/olivaresai/olivares/core/admission"
-	"github.com/olivaresai/olivares/core/eventbus"
-	"github.com/olivaresai/olivares/core/model"
-	"github.com/olivaresai/olivares/core/store"
-	"github.com/olivaresai/olivares/sdk/event"
-	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
 // fakeAdmissionReserve maps a CheckBudget stub onto Reserve, so the gate tests that program
@@ -37,29 +29,4 @@ func fakeAdmissionReserve(chk coreadmission.BudgetCheck, checkErr error, req cor
 		BudgetName: chk.BudgetName, Reason: chk.Reason,
 		EstimateMicroUSD: req.EstimateMicroUSD,
 	}, nil
-}
-
-// createBudgetPolicy writes a budget as a core Policy{kind:budget} (the shape the FinOps
-// budget API persists) and returns its id.
-func createBudgetPolicy(t *testing.T, st store.Store, tenant model.TenantID, name string, spec map[string]any) model.ID {
-	t.Helper()
-	var id model.ID
-	if err := st.Mutate(context.Background(), tenant, func(sc store.Scope) error {
-		p, err := sc.Policies().Create(context.Background(), model.Policy{
-			Name: name, Kind: "budget", Enabled: true, Spec: spec,
-		})
-		id = p.ID
-		return err
-	}); err != nil {
-		t.Fatalf("create budget policy %q: %v", name, err)
-	}
-	return id
-}
-
-// publishCost emits one cost sample on the bus (the production ingestion channel).
-func publishCost(t *testing.T, bus eventbus.Bus, tenant model.TenantID, c sdkmodel.CostSample) {
-	t.Helper()
-	if err := bus.Publish(context.Background(), event.FromObservation(tenant.String(), "src:budget-test", c)); err != nil {
-		t.Fatalf("publish cost: %v", err)
-	}
 }

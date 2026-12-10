@@ -6,6 +6,7 @@ package main
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -51,13 +52,14 @@ import (
 type updateSource interface {
 	// fetchManifest returns the raw manifest bytes and its detached signature.
 	fetchManifest(ctx context.Context) (manifest, sig []byte, err error)
-	// fetchArtifact returns the bytes of one manifest artifact. It receives the
+	// fetchArtifact streams the bytes of one manifest artifact into w: an artifact is as large as
+	// the release, so it is never held in memory (UPGRADE-OOM-137). It receives the
 	// VERIFIED manifest as well as the artifact entry because a transport may need a
 	// signed field to locate the bytes — the release-asset layout derives its tag from
 	// m.Version rather than reading a mutable "latest" pointer a second time.
 	// Transports that do not need it ignore it; passing the manifest is what keeps
 	// that derivation on data whose signature has already been checked.
-	fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact) ([]byte, error)
+	fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact, w io.Writer) error
 	// describe is a short human label for logs (never carries a secret).
 	describe() string
 }
@@ -118,6 +120,8 @@ func (s communitySource) missingChannelHint() string {
 	which := "the latest release"
 	if t := s.layout.Tag(); t != "" {
 		which = displayReleaseTag(t)
+	} else if ch == release.ChannelNightly && s.layout.ReleaseAssets() {
+		which = "the rolling " + release.NightlyFeedTag + " release"
 	}
 	if !s.layout.ReleaseAssets() {
 		which = "this endpoint"
@@ -130,12 +134,12 @@ func (s communitySource) missingChannelHint() string {
 		which, ch, ch, ch)
 }
 
-func (s communitySource) fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact) ([]byte, error) {
+func (s communitySource) fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact, w io.Writer) error {
 	u, err := s.layout.ArtifactURL(m.Version, a.Filename)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return httpGet(ctx, s.client, u)
+	return httpGetTo(ctx, s.client, u, w)
 }
 
 func (s communitySource) describe() string {
@@ -150,6 +154,8 @@ func (s communitySource) describe() string {
 	where := "latest release"
 	if t := s.layout.Tag(); t != "" {
 		where = "release " + displayReleaseTag(t)
+	} else if s.layout.Channel() == release.ChannelNightly {
+		where = "rolling release " + release.NightlyFeedTag
 	}
 	return "public channel " + s.layout.Channel() + " (release assets of " + loc + ", " + where + ")"
 }
@@ -396,45 +402,47 @@ func (s *gatedSource) corroborateVerified(m release.Manifest) error {
 	return nil
 }
 
-func (s *gatedSource) fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact) ([]byte, error) {
+func (s *gatedSource) fetchArtifact(ctx context.Context, m release.Manifest, a release.Artifact, w io.Writer) error {
 	if s.legacy() {
 		// The gate serves THE enterprise binary for the token's os/arch/channel; the version is
 		// the one the caller just verified, and the bytes are bound to the signed digest next.
-		return downloadGated(ctx, s.client, s.o, "", m.Version)
+		return downloadGatedTo(ctx, s.client, s.o, "", m.Version, w)
 	}
 	if !s.resolved {
-		return nil, fmt.Errorf("release-v1 artifact requested before the manifest was resolved")
+		return fmt.Errorf("release-v1 artifact requested before the manifest was resolved")
 	}
 	if m.Version != s.tuple.version {
-		return nil, fmt.Errorf("release-v1 artifact requested for version %q while the resolved tuple names %q", m.Version, s.tuple.version)
+		return fmt.Errorf("release-v1 artifact requested for version %q while the resolved tuple names %q", m.Version, s.tuple.version)
 	}
-	body, hdr, err := downloadReleaseV1(ctx, s.client, s.o, "", &s.tuple)
-	if err == nil {
+	_, err := downloadReleaseV1To(ctx, s.client, s.o, "", &s.tuple, func(hdr http.Header) (io.Writer, error) {
 		if cerr := corroborateV1Headers(hdr, s.tuple, "artifact"); cerr != nil {
 			return nil, cerr
 		}
 		// The worker echoes the signed descriptor's digest when the manifest carries one; it
-		// must be the digest this run verified. (VerifyArtifactSHA256 over the bytes follows
-		// in the caller regardless — this catches a served-for-another-descriptor answer
-		// before 500 MiB are hashed, it does not replace the hash.)
+		// must be the digest this run verified. (The digest of the bytes is checked by the
+		// caller regardless — this refuses a served-for-another-descriptor answer before its
+		// body is read, it does not replace the hash.)
 		if declared := hdr.Get(hdrArtifactSHA256); declared != "" && declared != a.SHA256 {
 			return nil, fmt.Errorf("release-v1 artifact response declares a digest that does not match the verified descriptor for %s/%s; refusing bytes described by another manifest", a.OS, a.Arch)
 		}
-		return body, nil
+		return w, nil
+	})
+	if err == nil {
+		return nil
 	}
 	if sameVersionConflict(err) {
 		if !s.spendReresolution() {
-			return nil, fmt.Errorf("%w — the publication or the entitlement changed AGAIN after one fresh resolution; not retried further, re-run when the release has settled", err)
+			return fmt.Errorf("%w — the publication or the entitlement changed AGAIN after one fresh resolution; not retried further, re-run when the release has settled", err)
 		}
 		if rerr := s.reresolveForArtifact(ctx, m, a); rerr != nil {
-			return nil, rerr
+			return rerr
 		}
 		// Do not fetch bytes against the new tuple here. The caller planned against
 		// the previous verified manifest; runUpgrade must re-apply that same
 		// policy/plan authority to `s.refreshed` before any installation.
-		return nil, errFreshVerifiedManifest
+		return errFreshVerifiedManifest
 	}
-	return nil, err
+	return err
 }
 
 func (s *gatedSource) takeRefreshedVerifiedManifest() (release.Manifest, bool) {
@@ -518,15 +526,20 @@ func (s bundleSource) fetchManifest(_ context.Context) ([]byte, []byte, error) {
 	return m, sig, nil
 }
 
-func (s bundleSource) fetchArtifact(_ context.Context, _ release.Manifest, a release.Artifact) ([]byte, error) {
+func (s bundleSource) fetchArtifact(_ context.Context, _ release.Manifest, a release.Artifact, w io.Writer) error {
 	// A bundle carries artifacts by their manifest leaf name. Reject any path
 	// separators in the (signed) filename before joining — defense in depth against
 	// a crafted manifest name, even though the bytes are SHA-bound afterwards.
 	name := filepath.Base(a.Filename)
 	if name != a.Filename || strings.ContainsRune(a.Filename, '/') || strings.ContainsRune(a.Filename, '\\') {
-		return nil, fmt.Errorf("bundle artifact name %q must be a bare filename", a.Filename)
+		return fmt.Errorf("bundle artifact name %q must be a bare filename", a.Filename)
 	}
-	return os.ReadFile(filepath.Join(s.dir, name))
+	f, err := os.Open(filepath.Join(s.dir, name))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	return copyBounded(w, f, maxArtifactBytes)
 }
 
 func (s bundleSource) describe() string { return "air-gap bundle " + s.dir }
@@ -543,29 +556,27 @@ func openBundle(pathArg string) (dir string, cleanup func(), err error) {
 	if fi.IsDir() {
 		return pathArg, nil, nil
 	}
-	data, err := os.ReadFile(pathArg)
+	// Streamed, entry by entry: a bundle is as large as the release it carries.
+	r, closeBundle, err := openArtifactStream(func() (io.ReadCloser, error) { return os.Open(pathArg) })
 	if err != nil {
 		return "", nil, err
 	}
-	raw, err := maybeGunzip(data)
-	if err != nil {
-		return "", nil, err
-	}
+	defer closeBundle()
 	tmp, err := os.MkdirTemp("", "olivares-bundle-*")
 	if err != nil {
 		return "", nil, err
 	}
-	if err := untarToDir(raw, tmp); err != nil {
+	if err := untarToDir(r, tmp); err != nil {
 		_ = os.RemoveAll(tmp)
 		return "", nil, err
 	}
 	return tmp, func() { _ = os.RemoveAll(tmp) }, nil
 }
 
-// untarToDir extracts every regular file of a tar into dst, rejecting any member
+// untarToDir extracts every regular file of a tar stream into dst, rejecting any member
 // path that would escape dst.
-func untarToDir(tarBytes []byte, dst string) error {
-	tr := tar.NewReader(bytes.NewReader(tarBytes))
+func untarToDir(r io.Reader, dst string) error {
+	tr := tar.NewReader(r)
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
@@ -716,25 +727,33 @@ func stallCause(ctx context.Context, err error) error {
 // the wire). Operator-facing errors name a display-only endpoint and never a
 // remote body or a nested *url.Error string. Unwrap keeps the original chain.
 func httpGet(ctx context.Context, client *http.Client, u string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := httpGetTo(ctx, client, u, &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// httpGetTo is httpGet streaming the body into w.
+func httpGetTo(ctx context.Context, client *http.Client, u string, w io.Writer) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, wrapUpgradeTransport(u, err)
+		return wrapUpgradeTransport(u, err)
 	}
 	req.Header.Set("User-Agent", "olivares-upgrade")
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, wrapUpgradeTransport(u, err)
+		return wrapUpgradeTransport(u, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
-		return nil, &httpStatusError{status: resp.StatusCode, url: displayEndpoint(u)}
+		return &httpStatusError{status: resp.StatusCode, url: displayEndpoint(u)}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxArtifactBytes))
-	if err != nil {
-		return nil, wrapUpgradeTransport(u, err)
+	if err := copyBounded(w, resp.Body, maxArtifactBytes); err != nil {
+		return wrapDownloadCopy(u, err)
 	}
-	return body, nil
+	return nil
 }
 
 const (
@@ -849,20 +868,110 @@ func upgradeInnerMessage(err error) string {
 	return "network error"
 }
 
-// extractBinary turns a downloaded artifact into the raw executable to install. It
-// handles the two shapes the pipeline produces: a community `.tar.gz` archive
-// (goreleaser: the binary lives at the archive root as `wantName`) and an
-// enterprise single (optionally gzip'd) executable. tar member paths are validated
-// so a crafted archive cannot path-escape; the exec-probe is still the final gate.
-func extractBinary(data []byte, wantName string) ([]byte, error) {
-	raw, err := maybeGunzip(data)
+// extractBinaryTo writes the executable inside the artifact open reads into w, entry by entry,
+// so memory stays bounded whatever the size of the release (UPGRADE-OOM-137). It handles the two
+// shapes the pipeline produces: a community `.tar.gz` archive (goreleaser: the binary lives at the
+// archive root as wantName) and an enterprise single (optionally gzip'd) executable. tar member
+// paths are validated so a crafted archive cannot path-escape; the exec-probe is still the final
+// gate. open is called once more when the archive has to be read twice: a root-level wantName
+// wins over one in a subdirectory wherever it sits in the archive, and a stream cannot be rewound.
+func extractBinaryTo(open func() (io.ReadCloser, error), wantName string, w io.Writer) error {
+	r, closeAll, err := openArtifactStream(open)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	if !looksLikeTar(raw) {
-		return raw, nil // a bare executable
+	if !looksLikeTarStream(r) {
+		defer closeAll()
+		return copyBounded(w, r, maxArtifactBytes) // a bare executable
 	}
-	return untarBinary(raw, wantName)
+	pick, err := pickTarBinary(r, wantName)
+	closeAll()
+	if err != nil {
+		return err
+	}
+	r, closeAll, err = openArtifactStream(open)
+	if err != nil {
+		return err
+	}
+	defer closeAll()
+	tr := tar.NewReader(r)
+	for i := 0; ; i++ {
+		h, err := tr.Next()
+		if err != nil {
+			return fmt.Errorf("read update archive: %w", err)
+		}
+		if i == pick {
+			// The entry the first read chose, or the archive changed between the two reads.
+			if clean, err := safeTarName(h.Name); err != nil || h.Typeflag != tar.TypeReg || path.Base(clean) != wantName || h.Size > maxArtifactBytes {
+				return errors.New("update archive changed while it was read")
+			}
+			return copyBounded(w, tr, maxArtifactBytes)
+		}
+	}
+}
+
+// openArtifactStream opens the artifact and undoes its gzip wrapping, when it has one.
+func openArtifactStream(open func() (io.ReadCloser, error)) (*bufio.Reader, func(), error) {
+	f, err := open()
+	if err != nil {
+		return nil, nil, err
+	}
+	br := bufio.NewReaderSize(f, 64<<10)
+	if magic, _ := br.Peek(2); len(magic) == 2 && magic[0] == 0x1f && magic[1] == 0x8b {
+		zr, err := gzip.NewReader(br)
+		if err != nil {
+			_ = f.Close()
+			return nil, nil, err
+		}
+		return bufio.NewReaderSize(zr, 64<<10), func() { _ = zr.Close(); _ = f.Close() }, nil
+	}
+	return br, func() { _ = f.Close() }, nil
+}
+
+// looksLikeTarStream sniffs the POSIX tar "ustar" magic at offset 257 without consuming it.
+func looksLikeTarStream(r *bufio.Reader) bool {
+	b, _ := r.Peek(265)
+	return looksLikeTar(b)
+}
+
+// pickTarBinary returns the index of the tar entry to install: the root-level wantName, else the
+// first regular file whose base name is wantName. Every regular entry's name is validated and
+// its size bounded, as before; entries are skipped, never read into memory.
+func pickTarBinary(r io.Reader, wantName string) (int, error) {
+	tr := tar.NewReader(r)
+	fallback := -1
+	for i := 0; ; i++ {
+		h, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return 0, fmt.Errorf("read update archive: %w", err)
+		}
+		if h.Typeflag != tar.TypeReg {
+			continue
+		}
+		clean, err := safeTarName(h.Name)
+		if err != nil {
+			return 0, fmt.Errorf("update archive: %w", err)
+		}
+		if h.Size > maxArtifactBytes {
+			return 0, fmt.Errorf("update archive entry %q is too large", h.Name)
+		}
+		if path.Base(clean) != wantName {
+			continue
+		}
+		if clean == wantName { // exact root-level match wins immediately
+			return i, nil
+		}
+		if fallback < 0 {
+			fallback = i
+		}
+	}
+	if fallback >= 0 {
+		return fallback, nil
+	}
+	return 0, fmt.Errorf("update archive does not contain a %q executable", wantName)
 }
 
 // safeTarName validates a tar member name and returns its cleaned relative path,
@@ -884,61 +993,4 @@ func safeTarName(name string) (string, error) {
 // looksLikeTar sniffs the POSIX tar "ustar" magic at offset 257.
 func looksLikeTar(b []byte) bool {
 	return len(b) >= 265 && bytes.HasPrefix(b[257:], []byte("ustar"))
-}
-
-// untarBinary returns the bytes of the executable named wantName inside a tar. It
-// prefers an exact root-level match; otherwise the first regular file whose base
-// name is wantName. Entry names are rejected if they escape the archive root.
-func untarBinary(tarBytes []byte, wantName string) ([]byte, error) {
-	tr := tar.NewReader(bytes.NewReader(tarBytes))
-	var fallback []byte
-	for {
-		h, err := tr.Next()
-		if err == io.EOF {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read update archive: %w", err)
-		}
-		if h.Typeflag != tar.TypeReg {
-			continue
-		}
-		clean, err := safeTarName(h.Name)
-		if err != nil {
-			return nil, fmt.Errorf("update archive: %w", err)
-		}
-		if h.Size > maxArtifactBytes {
-			return nil, fmt.Errorf("update archive entry %q is too large", h.Name)
-		}
-		if path.Base(clean) != wantName {
-			continue
-		}
-		b, err := io.ReadAll(io.LimitReader(tr, maxArtifactBytes))
-		if err != nil {
-			return nil, err
-		}
-		if clean == wantName { // exact root-level match wins immediately
-			return b, nil
-		}
-		if fallback == nil {
-			fallback = b
-		}
-	}
-	if fallback != nil {
-		return fallback, nil
-	}
-	return nil, fmt.Errorf("update archive does not contain a %q executable", wantName)
-}
-
-// maybeGunzip decompresses gzip-wrapped data, else returns it unchanged.
-func maybeGunzip(data []byte) ([]byte, error) {
-	if len(data) < 2 || data[0] != 0x1f || data[1] != 0x8b {
-		return data, nil
-	}
-	zr, err := gzip.NewReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = zr.Close() }()
-	return io.ReadAll(io.LimitReader(zr, maxArtifactBytes))
 }

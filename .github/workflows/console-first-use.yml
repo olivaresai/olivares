@@ -52,7 +52,7 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -191,7 +191,7 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -224,7 +224,7 @@ jobs:
         timeout-minutes: 30
         env:
           OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
-          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
+          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/quiet-cpu.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
         run: bash scripts/web-e2e-demo.sh
       # The session view holds still while a turn runs: the fixture driver in live mode streams each turn
       # and asks for its command through the engine's hook, so the seeded session waits on a real approval.

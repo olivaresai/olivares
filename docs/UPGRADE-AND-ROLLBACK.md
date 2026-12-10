@@ -280,16 +280,18 @@ Pull and **verify** the new image/package first (§1), then:
 
 **Docker (`docker run`)**
 ```sh
-docker stop olivares && docker rm olivares      # the named data volume is NOT removed
 docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json   # the new release's session profiles
-apparmor=
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json && # the new release's session profiles
+test -s olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
+fi &&
+docker stop olivares && docker rm olivares && # the named data volume is NOT removed
 docker run -d --restart unless-stopped --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
   --security-opt systempaths=unconfined \

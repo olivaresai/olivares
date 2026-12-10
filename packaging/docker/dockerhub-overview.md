@@ -45,8 +45,9 @@ docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&

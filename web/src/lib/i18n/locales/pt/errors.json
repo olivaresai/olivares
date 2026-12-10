@@ -27,6 +27,13 @@
     "grantedByOwner": "Um proprietário desta organização pode concedê-lo.",
     "grantedByAnotherOwner": "Outro proprietário desta organização pode verificar as suas permissões de acesso."
   },
+  "selinuxFolder": {
+    "title": "O SELinux bloqueia o acesso a esta pasta",
+    "descriptionAdd": "O SELinux neste servidor impede o Olivares de aceder a {{folder}} porque a etiqueta atual é {{selinuxType}} em vez de {{requiredType}}. Aplique a etiqueta no servidor e tente novamente.",
+    "descriptionOpen": "O SELinux neste servidor impede o Olivares de abrir {{folder}} porque a etiqueta atual é {{selinuxType}} em vez de {{requiredType}}. Aplique a etiqueta no servidor e tente novamente.",
+    "descriptionGeneric": "O SELinux neste servidor impede o Olivares de aceder a esta pasta. Aplique a etiqueta no servidor e tente novamente.",
+    "commandLabel": "Executar no servidor"
+  },
   "systemAdminOnly": "Isto é definido para toda a instalação. Peça a um administrador do sistema para o ver ou alterar.",
   "serverError": {
     "title": "Algo correu mal",

@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-Verify every Olivares AI <!-- release -->`1.0.1`<!-- /release --> archive, package, and container image against its signed `checksums.txt` manifest, SBOM, OpenVEX, and SLSA provenance before use.
+Verify every Olivares AI release archive, package, and container image against its signed `checksums.txt` manifest, SBOM, OpenVEX, and SLSA provenance before use.
 
 Olivares AI runs on your hosts, so the first thing you should do with a
 release is **prove it is the one the project published**. Olivares AI releases ship
@@ -42,7 +42,6 @@ verifies the signature over `checksums.txt`, re-computes every artifact's SHA-25
 and verifies the SLSA provenance. Its per-archive SBOM and OpenVEX steps report
 "skipped": the release attests both documents to the container image instead (see below).
 
-<!-- release -->
 ```bash
 # The verifier is in a source checkout of the release tag, not a release asset; running it
 # trusts the checkout. Without one, INSTALL.md shows the cosign + sha256sum commands.
@@ -51,8 +50,9 @@ and verifies the SLSA provenance. Its per-archive SBOM and OpenVEX steps report
 # Default: keyless (Sigstore). Needs Rekor and Sigstore trusted-root material.
 /path/to/olivares/scripts/verify-release.sh
 
-# Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
+# Pin the SLSA provenance to the latest (or a specific) source tag.
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+/path/to/olivares/scripts/verify-release.sh --source-tag "$tag"
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -61,7 +61,6 @@ and verifies the SLSA provenance. Its per-archive SBOM and OpenVEX steps report
 # Skip the SLSA provenance on purpose. The script says provenance was NOT verified.
 /path/to/olivares/scripts/verify-release.sh --no-provenance
 ```
-<!-- /release -->
 
 The provenance step fails closed, whatever the release version. When
 [slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation) is not installed, when the
@@ -128,20 +127,20 @@ attested to the image by digest:
 
 ```bash
 IMAGE=docker.io/olivaresai/olivares
-DIGEST="$(crane digest "$IMAGE:<version>")"
-REF="$IMAGE@$DIGEST"
-
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type openvex \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 slsa-verifier verify-image "$REF" \
-  --source-uri github.com/olivaresai/olivares --source-tag <version>
+  --source-uri github.com/olivaresai/olivares --source-tag "$tag"
 ```
 
 Always deploy the image **by digest** (`@sha256:…`), never by a mutable tag.
@@ -149,7 +148,7 @@ Always deploy the image **by digest** (`@sha256:…`), never by a mutable tag.
 ## Verifying a Server image
 
 Download the ISO and `SHA256SUMS-server`, `SHA256SUMS-server.sig`, and
-`SHA256SUMS-server.pem` of the **same release** from <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release -->.
+`SHA256SUMS-server.pem` of the **same release** from [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/).
 A file of a GitHub release cannot be larger than 2 GiB, so the images are served from there. The
 release's page in [Olivares AI Server releases](https://github.com/olivaresai/olivares-server/releases) carries the same checksum files, the
 release notes and a link to each image. Keep the files in one directory. Server images use a different signing workflow from

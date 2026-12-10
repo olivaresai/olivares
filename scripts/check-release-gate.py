@@ -94,6 +94,15 @@ def check(release, ci):
             s.get('if', PRODUCTION) != PRODUCTION or s.get('continue-on-error', False)
             or s.get('run', '').strip() != 'bash scripts/check-release-environment-tag-policy.sh' for s in tag_policy):
         errors.append('missing or advisory release environment tag policy')
+    first_hour = release['jobs'].get('first-hour', {})
+    fh_needs = first_hour.get('needs', [])
+    fh_steps = [s for s in first_hour.get('steps', []) if s.get('run', '').strip() == 'bash scripts/release-first-hour.sh']
+    want_ref = '${{ needs.goreleaser.outputs.image }}@${{ needs.goreleaser.outputs.digest }}'
+    if (not first_hour or first_hour.get('continue-on-error', False)
+            or not {'preflight', 'goreleaser'} <= set(fh_needs)
+            or len(fh_steps) != 1 or fh_steps[0].get('continue-on-error', False) or 'if' in fh_steps[0]
+            or (fh_steps[0].get('env') or {}).get('FIRST_HOUR_PREBUILT_IMAGE') != want_ref):
+        errors.append('missing or advisory Phase-1 first-hour job on the built image')
     return errors
 
 

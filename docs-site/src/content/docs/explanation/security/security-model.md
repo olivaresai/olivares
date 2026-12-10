@@ -175,36 +175,29 @@ certificate. Encryption at rest is provided by the deployment (full-disk, filesy
 or database-level encryption) rather than by a product-level pragma, with strict file
 permissions on the data directory.
 
-## License is attestation only: the open core is never gated
+## License is attestation only in the open core
 
-In the **open (AGPL) core**, Olivares AI Community needs no license key, has no remote
-kill switch, and treats any installed license file as an offline Ed25519 **attestation,
-not a feature gate**: nothing in the open product switches off on a license check, ever,
-and Community never calls Olivares AI. Commercial modules are licensed for a paid term.
-An Olivares AI Engineer or Olivares AI Business license bought online verifies its Ed25519
-signature locally, activates the server online with `licenses.olivares.ai` (approved once
-in the customer portal), and renews a 72-hour lease every 12 hours (if `licenses.olivares.ai`
-cannot be reached, paid capabilities continue until the current 72-hour lease expires; when
-renewal is denied for that server, paid capabilities stop at that renewal while Olivares AI
-Community and stored data stay available). Where an Olivares AI Enterprise contract provides
-an offline license file, the server verifies it locally on the machine and makes no call to
-the license service. Downloading commercial builds, packages and updates also connects to
-Olivares AI (see [self-hosting](/how-to/self-hosting/)). Even when a commercial license or
-lease ends, Olivares AI Community keeps running and stored data stays readable.
+The commercial license signature is verified **locally** with Ed25519, and in the
+**open (AGPL) core** (Olivares AI Community) it is an **attestation, not a feature gate**: nothing in the open
+product switches off on a license check, ever, and Olivares AI Community never calls Olivares AI.
+In the commercial build, self-serve Olivares AI Engineer and Olivares AI Business licenses require
+one online activation with `licenses.olivares.ai` (`olivares license connect start`) and renew a
+72-hour lease every 12 hours and at each start while reachable; `olivares upgrade`, `apt-refresh`, and `dnf-refresh`
+also contact the service when run. To run commercial capabilities completely offline with no
+outbound calls to Olivares AI, use an offline Olivares AI Enterprise contract license.
+Regardless of license state, stored data stays readable, exportable, and removable, and
+the product keeps doing its core recording and auditing job.
 
-## Self-hosted: what crosses the customer perimeter is what the customer configures
+## Self-hosted: what crosses the customer perimeter
 
-The strongest structural property of the design is that there is **no mandatory
-telemetry and no outbound calls to the vendor by default**: what crosses the customer's
-perimeter is what the customer configures to cross it: calls to their model APIs,
-the SIEM/webhook outputs they wire, an external embedding provider if they provision
-one. Olivares AI runs on the customer's own hosts; the
-data plane (the collectors) **always** runs on customer infrastructure; and there is
-**no telemetry-home**: nothing is sent back to Olivares AI as a side effect of running.
-The vendor is reached only for `olivares upgrade`, commercial package or build downloads, and
-the 12-hour lease renewal of a server activated with an online Olivares AI Engineer or Olivares AI
-Business license, and the vendor does not see
-the customer's access map.
+There is **no mandatory telemetry**: nothing is sent back to Olivares AI as usage analytics.
+Olivares AI Community makes no outbound calls to Olivares AI at all. On a self-serve Engineer
+or Business installation, the only calls to Olivares AI are one-time activation, 12-hour and
+startup lease renewals while reachable, and explicit update or package-channel commands (`olivares upgrade`,
+`apt-refresh`, `dnf-refresh`). Everything else that crosses your perimeter is what you configure:
+calls to your model APIs, SIEM/webhook outputs, an external embedding provider if provisioned,
+and configured connectors. Olivares AI runs on your own hosts, and Olivares AI never sees
+your access map or session content.
 
 That is a direct, defensible answer to **GDPR and data-residency** requirements: every
 crossing is one the customer provisioned, so residency is theirs to determine and to
@@ -231,9 +224,11 @@ product could even expose. Opaque tokens, no default credentials, deny-by-defaul
 and a restrict-only ABAC seam mean authority is small, revocable, and impossible to
 accidentally widen. The hash-chained, signed, externally-exported ledger makes the
 product's own claims **verifiable** rather than merely promised. And self-hosting
-means no mandatory telemetry and no outbound calls to the vendor by default: what crosses the
-customer's perimeter is what the customer configures to cross it: their model APIs, the
-SIEM/webhook outputs they wire, an external embedding provider if they provision one.
+means no mandatory telemetry (Olivares AI Community never calls Olivares AI, and self-serve
+paid installs only contact `licenses.olivares.ai` for activation, lease renewal, and explicit
+updates): everything else that crosses the customer's perimeter is what the customer configures
+to cross it: their model APIs, the SIEM/webhook outputs they wire, an external embedding
+provider if they provision one.
 The posture is the security
 argument; the [threat model](/explanation/security/threat-model/) is where each of
 these is checked against a concrete threat.

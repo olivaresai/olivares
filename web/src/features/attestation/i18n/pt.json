@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Verificado",
       "unreadable": "Nenhuma evidência instalada, ou ilegível",
-      "trust_unavailable": "Esta instalação não tem uma identidade de versão aprovisionada",
+      "trust_unavailable": "Nenhum pin local de confiança de versão está instalado neste host",
       "invalid_record": "O registo está mal formado",
       "incomplete_evidence": "A evidência está incompleta",
       "unsupported": "O formato do registo não é suportado",
@@ -61,6 +61,9 @@
       "identity_mismatch": "O registo é de outra versão ou componente",
       "subject_mismatch": "O executável não é o que o registo assina",
       "document_mismatch": "Um documento não corresponde ao seu registo"
+    },
+    "nextStep": {
+      "trust_unavailable": "Verifique o binário instalado em relação às somas de verificação assinadas da versão em Cadeia de fornecimento ou instale um pin local de confiança."
     }
   },
   "live": {

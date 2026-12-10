@@ -5,7 +5,7 @@
     { "name": "enhancement", "color": "a2eeef", "description": "New feature or improvement" },
     { "name": "connector", "color": "f08000", "description": "A new or improved source/output connector (Apache-2.0, imports only from sdk/)" },
     { "name": "docs", "color": "0075ca", "description": "Documentation: README, docs-site, examples" },
-    { "name": "security", "color": "b60205", "description": "Security-relevant change landing after coordinated disclosure (reports themselves are private, see SECURITY.md)" },
+    { "name": "security", "color": "b60205", "description": "Security-relevant change landing after coordinated disclosure; reports are private (see SECURITY.md)" },
     { "name": "breaking", "color": "d93f0b", "description": "Breaking change - requires a migration note in the PR and CHANGELOG" },
     { "name": "dependencies", "color": "0366d6", "description": "Dependency update (Dependabot or manual)" },
     { "name": "triage", "color": "ededed", "description": "Awaiting maintainer triage" },

@@ -468,11 +468,12 @@ func (m *Module) handlePreviewProfile(w http.ResponseWriter, r *http.Request, mc
 		}
 		got = own
 	} else {
-		got, err = m.PreviewProfile(read, mc.Tenant, driver)
+		got, err = m.PreviewProfileFor(read, mc, driver)
 	}
-	if nothingToRunOn(err) {
-		// The tenant's rule has nothing of its own; a key the caller added still runs the tool.
-		if own, ok, oerr := m.ownKeyOf(r.Context(), mc, r.URL.Query().Get("driver")); oerr != nil {
+	if nothingToRunOn(err) || errors.Is(err, ErrProfileNotAssigned) {
+		// The tenant's rule has nothing of its own for this caller; a key the caller added
+		// still runs the tool.
+		if own, ok, oerr := m.ownKeyOf(r.Context(), mc, driver); oerr != nil {
 			err = oerr
 		} else if ok {
 			got, err = own, nil
@@ -529,17 +530,17 @@ func (m *Module) handleToolsReadiness(w http.ResponseWriter, r *http.Request, mc
 	// with the engine's authority, as a person confined to a department may not read them,
 	// and the filters below still decide for the caller (mc).
 	read := api.DetachRequestContext(r.Context())
-	tools, err := m.ToolsReadiness(read, mc.Tenant)
+	tools, err := m.ToolsReadinessFor(read, mc)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	tools, err = m.visibleOrOwnKey(read, r.Context(), mc, tools)
 	if err == nil {
-		tools, err = m.withUsableKey(read, mc, tools)
+		tools, err = m.withOwnKeys(r.Context(), mc, tools)
 	}
 	if err == nil {
-		tools, err = m.withOwnKeys(r.Context(), mc, tools)
+		tools, err = m.withUsableKey(read, mc, tools)
 	}
 	if err != nil {
 		writeRunErr(w, r, err)

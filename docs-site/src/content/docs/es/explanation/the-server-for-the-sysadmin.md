@@ -208,13 +208,13 @@ proveedor. Lo que llama cada herramienta, para tu cortafuegos, figura en
 
 Una sesión conserva una red propia, que pasta (paquete `passt`), o slirp4netns donde
 pasta falta o no puede unirse a una sesión (el pasta antiguo de Debian 12), encamina a la red del servidor; los paquetes exigen uno de
-los dos. Cuando `/dev/net/tun` es visible para el motor (binario en primer plano, Alpine
+los dos. Cuando `/dev/net/tun` es visible para el motor (la unidad systemd de los paquetes, que
+mantiene `PrivateDevices=true` y monta solo ese dispositivo, binario en primer plano, Alpine
 OpenRC o un contenedor con `--device /dev/net/tun`), sale cualquier protocolo: Git por SSH,
 una base de datos de tu red, cualquier TCP o UDP. El loopback propio del servidor (su API,
 una base de datos local) queda fuera del alcance de una sesión, y nada del servidor se
-reenvía a una sesión. Sin `/dev/net/tun` (incluidas las instalaciones systemd empaquetadas de <!-- release -->`1.0.1`<!-- /release -->
-en `.deb`, `.rpm`, Arch y Olivares AI Server, donde `olivares.service`
-define `PrivateDevices=true`), las sesiones nativas y los terminales de carpeta llegan solo a
+reenvía a una sesión. Sin `/dev/net/tun` (un host o un contenedor sin
+`--device /dev/net/tun` que no lo tenga), las sesiones nativas y los terminales de carpeta llegan solo a
 HTTP y HTTPS a través del proxy de sesión.
 
 ## Quién llega al servidor

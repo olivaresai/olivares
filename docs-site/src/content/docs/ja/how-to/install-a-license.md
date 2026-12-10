@@ -12,7 +12,7 @@ Olivares AI Engineer または Olivares AI Business プランを購入した場�
 
 :::note[商用機能を有効にするのはバイナリではなくライセンスです]
 **ライセンス版ビルド（Olivares AI Engineer と Olivares AI Business は同じビルド）は、その機能を権利に含む有効なライセンスがインストールされている間だけ
-商用機能を実行します。** ライセンス署名はマシン上でローカルに検証され、セルフサービスの Olivares AI Engineer および Olivares AI Business サーバーはさらに 12 時間ごとおよび起動のたびに `licenses.olivares.ai` と 72 時間のオンラインアクティベーションリースを更新します（下記参照）。
+商用機能を実行します。** ライセンス署名はマシン上でローカルに検証され、セルフサービスの Olivares AI Engineer および Olivares AI Business サーバーはさらに 12 時間ごとおよび起動のたびに `licenses.olivares.ai` と 72 時間のオンラインアクティベーションリースを更新します（下記参照）。また、`olivares upgrade`、`apt-refresh`、`dnf-refresh` も実行時にサービスへ通信します。Olivares AI への外向き通信を行わずに有料機能を実行するには、オフラインの Olivares AI Enterprise 契約ライセンスを使用してください。
 ライセンスがない場合、または期限切れや失効したライセンスの場合、その機能の新しい処理は
 `403 edition_required` を返します。データの読み取り、検証、エクスポートは引き続き動作し、
 どのライセンスもユーザーアカウント数を制限しません。セルフホストのユーザー数はどのティアでも
@@ -164,7 +164,7 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
   --business-id <id> --holder-id <id> --license-id <id>
 ```
 
-3 つの識別子は、顧客ポータルがその購入について表示するものです。このコマンドはサーバー自身の鍵を作成し、ライセンスサービスにその紐づけを依頼し、承認用 URL と鍵のフィンガープリントを表示します。購入の所有者が、顧客ポータルにサインインしている任意のブラウザーでその URL を開き、同じフィンガープリントが表示されていることを確認して承認します。その後、同じコマンドをもう一度実行すると、紐づけが完了します。`olivares license connect status` で紐づけを確認できます。サーバーからライセンスサービス（`https://licenses.olivares.ai`。初回実行時に `--endpoint` で別のオリジンを指定できます）への経路が必要です。接続を行うのはこれらのコマンドだけで、起動時には行いません。オフラインまたは隔離ネットワークでのエディション変更は、契約上 Olivares AI Enterprise の扱いです。
+3 つの識別子は、顧客ポータルがその購入について表示するものです。このコマンドはサーバー自身の鍵を作成し、ライセンスサービスにその紐づけを依頼し、承認用 URL と鍵のフィンガープリントを表示します。購入の所有者が、顧客ポータルにサインインしている任意のブラウザーでその URL を開き、同じフィンガープリントが表示されていることを確認して承認します。その後、同じコマンドをもう一度実行すると、紐づけが完了します。`olivares license connect status` で紐づけを確認できます。アクティベーションにはサーバーからライセンスサービス（`https://licenses.olivares.ai`。初回実行時に `--endpoint` で別のオリジンを指定でき、データディレクトリがそれを保持します）への経路が必要です。アクティベーション後、セルフサービスの Engineer または Business サーバーは到達可能な間 12 時間ごとおよび起動のたびに 72 時間のリースを更新し、`olivares upgrade`、`apt-refresh`、`dnf-refresh` も実行時にサービスへ通信します。Olivares AI への外向き通信を行わずに運用できるのは、Olivares AI Community またはオフラインの Olivares AI Enterprise 契約ライセンスです。
 
 ライセンスをインストールすると、商用バイナリをダウンロードできます。
 再インストールは不要で、データも移動しません。
@@ -233,6 +233,10 @@ Alpine (apk)、Arch Linux、または `zypper` の場合（Engineer ライセン
 以後、パッケージデータベースはそのファイルと一致しなくなり、後のパッケージ更新で Community ビルドに戻るため、更新後に再度実行してください。`--check` は引き続き計画を表示します。
 
 Olivares AI Server 1.0.0<!-- release-fixed --> のエディション切り替えは当社が対応します。上記のサーバー接続後、注文番号を添えて `enterprise@olivares.ai` までご連絡ください。
+:::
+
+:::danger[パッケージ更新により代替バイナリが Community に上書きされます]
+パッケージ管理されたホストで `--target /usr/bin/olivares` を使うと、パッケージデータベースには Community パッケージ `olivares` がインストールされたままになります。次回のパッケージ更新（自動の `unattended-upgrades`、`apt-get upgrade`、`dnf upgrade` を含む）により、`/usr/bin/olivares` が警告なしに Olivares AI Community バイナリへ戻され、再度置き換えるか `olivares-business` パッケージへ切り替えるまで Engineer および Business の機能が停止します。Debian および Ubuntu では `sudo apt-mark hold olivares` で保留（`olivares-business` のインストール前に `sudo apt-mark unhold olivares` で解除）、AlmaLinux 10 では versionlock プラグインを導入したうえで `sudo dnf install -y 'dnf-command(versionlock)' && sudo dnf versionlock add olivares` でロックし、`olivares-business` への切り替え前に `sudo dnf versionlock delete olivares` で解除してください。
 :::
 
 プラットフォーム用の署名済み商用ビルドを取得し、**署名をオフラインで

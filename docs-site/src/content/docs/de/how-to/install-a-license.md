@@ -14,7 +14,7 @@ das Olivares AI Community-Binary ohne Neuinstallation gegen das kommerzielle Bin
 **Das lizenzierte Build (Olivares AI Engineer und Olivares AI Business sind ein Build) führt eine kommerzielle Funktion nur aus, solange eine gültige Lizenz
 installiert ist, deren Berechtigungen sie umfassen.** Es verifiziert die Lizenzsignatur lokal
 auf dem Rechner; Self-Serve-Server mit Olivares AI Engineer und Olivares AI Business erneuern
-zudem alle 12 Stunden und bei jedem Start eine 72-Stunden-Online-Aktivierung bei `licenses.olivares.ai` (siehe unten). Ohne Lizenz oder mit einer abgelaufenen oder widerrufenen Lizenz
+zudem alle 12 Stunden und bei jedem Start eine 72-Stunden-Online-Aktivierung bei `licenses.olivares.ai` (siehe unten); auch `olivares upgrade`, `apt-refresh` und `dnf-refresh` kontaktieren den Dienst bei Ausführung. Um bezahlte Funktionen ohne ausgehende Aufrufe an Olivares AI auszuführen, nutzen Sie eine Offline-Vertragslizenz für Olivares AI Enterprise. Ohne Lizenz oder mit einer abgelaufenen oder widerrufenen Lizenz
 antwortet neue Arbeit dieser Funktion mit `403 edition_required`; Lesen, Prüfen und Exportieren
 Ihrer Daten funktionieren weiter, und keine Lizenz begrenzt Benutzerkonten — selbst gehostete
 Benutzer sind in jeder Stufe unbegrenzt. Das Olivares AI Community-Binary liest nie eine Lizenz, um etwas
@@ -174,7 +174,7 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
   --business-id <id> --holder-id <id> --license-id <id>
 ```
 
-Die drei Kennungen zeigt das Kundenportal für den Kauf an. Der Befehl erzeugt den eigenen Schlüssel des Servers, bittet den Lizenzdienst, ihn zu binden, und gibt eine Freigabe-URL und den Fingerabdruck des Schlüssels aus. Der Inhaber des Kaufs öffnet die URL in einem beliebigen Browser, in dem er im Kundenportal angemeldet ist, prüft, dass derselbe Fingerabdruck angezeigt wird, und gibt frei. Führen Sie danach denselben Befehl noch einmal aus: Er schließt die Bindung ab. `olivares license connect status` zeigt die Bindung. Der Server braucht dafür eine Route zum Lizenzdienst (`https://licenses.olivares.ai`; `--endpoint` nennt beim ersten Lauf einen anderen Ursprung). Die Verbindung stellen nur diese Befehle her, nie der Start. Ein Editionswechsel ohne Verbindung oder in einem abgeschotteten Netz ist vertraglich eine Sache von Olivares AI Enterprise.
+Die drei Kennungen zeigt das Kundenportal für den Kauf an. Der Befehl erzeugt den eigenen Schlüssel des Servers, bittet den Lizenzdienst, ihn zu binden, und gibt eine Freigabe-URL und den Fingerabdruck des Schlüssels aus. Der Inhaber des Kaufs öffnet die URL in einem beliebigen Browser, in dem er im Kundenportal angemeldet ist, prüft, dass derselbe Fingerabdruck angezeigt wird, und gibt frei. Führen Sie danach denselben Befehl noch einmal aus: Er schließt die Bindung ab. `olivares license connect status` zeigt die Bindung. Der Server braucht für die Aktivierung eine Route zum Lizenzdienst (`https://licenses.olivares.ai`; `--endpoint` nennt beim ersten Lauf einen anderen Ursprung, den das Datenverzeichnis speichert). Nach der Aktivierung erneuert ein Self-Serve-Server mit Engineer oder Business bei Erreichbarkeit alle 12 Stunden sowie bei jedem Start seine 72-Stunden-Lease, und `olivares upgrade`, `apt-refresh` sowie `dnf-refresh` rufen den Dienst bei Ausführung auf. Der Betrieb ohne ausgehende Aufrufe an Olivares AI ist mit Olivares AI Community oder einer Offline-Vertragslizenz für Olivares AI Enterprise möglich.
 
 Mit installierter Lizenz ist das kommerzielle Binary nur noch einen Download entfernt. Nichts
 wird neu installiert, und keine Daten werden verschoben:
@@ -243,6 +243,10 @@ danach neu starten (`sudo systemctl restart olivares` bzw. unter Alpine OpenRC `
 Die Paketdatenbank passt dann nicht mehr zu dieser Datei, und ein späteres Paket-Update spielt wieder das Community-Build ein: Führen Sie den Befehl danach erneut aus. `--check` zeigt weiterhin den Plan.
 
 Auf Olivares AI Server 1.0.0<!-- release-fixed --> führen wir den Editionswechsel gemeinsam mit Ihnen durch: Schreiben Sie nach der obigen Serververbindung mit Ihrer Bestellnummer an `enterprise@olivares.ai`.
+:::
+
+:::danger[Paketaktualisierungen überschreiben die Ausweich-Binärdatei mit Community]
+Mit `--target /usr/bin/olivares` bleibt auf einem paketverwalteten Host das Community-Paket `olivares` in der Paketdatenbank installiert. Die nächste Paketaktualisierung (einschließlich automatischer `unattended-upgrades`, `apt-get upgrade` oder `dnf upgrade`) überschreibt `/usr/bin/olivares` stillschweigend wieder mit dem Olivares AI Community-Binary und beendet die Engineer- und Business-Funktionen, bis Sie erneut wechseln oder auf das Paket `olivares-business` umsteigen. Sperren Sie das Community-Paket unter Debian und Ubuntu mit `sudo apt-mark hold olivares` (vor der Installation von `olivares-business` mit `sudo apt-mark unhold olivares` wieder freigeben) oder unter AlmaLinux 10 mit `sudo dnf install -y 'dnf-command(versionlock)' && sudo dnf versionlock add olivares` (und heben Sie die Sperre vor dem Wechsel zu `olivares-business` mit `sudo dnf versionlock delete olivares` wieder auf).
 :::
 
 Der Befehl lädt den signierten kommerziellen Build für Ihre Plattform herunter und **verifiziert

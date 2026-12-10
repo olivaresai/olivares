@@ -55,6 +55,7 @@ import { ListTooLongError, READ_ALL_PAGES, readAllPages } from './read-all'
 import { PANEL_EXTENSIONS } from '@/features/extensions'
 import { GRANT_CREATION, useConsoleOperation } from './console-authority'
 import { useConsoleDraft, useDiscardConsoleDraft } from './console-drafts'
+import '@/features/shared/i18n'
 
 /**
  * RolesTab is the FASE X Roles & delegation panel — the console UI over the
@@ -70,7 +71,7 @@ import { useConsoleDraft, useDiscardConsoleDraft } from './console-drafts'
 const ModelGovernanceSection = EDITION_SLOTS.ModelGovernanceSection
 
 export function RolesTab() {
-  const { t } = useTranslation(['console', 'common'])
+  const { t } = useTranslation(['console', 'shared', 'common'])
   const { activeTenant, can } = useAuth()
   const delegation = useConsoleOperation(
     GRANT_CREATION,
@@ -133,8 +134,8 @@ export function RolesTab() {
     enabled: readStored,
   })
   const workspaces = useQuery({
-    queryKey: consoleKeys.workspaces(activeTenant),
-    queryFn: () => consoleApi.listWorkspaces(),
+    queryKey: consoleKeys.workspaces(activeTenant, { limit: 1000 }),
+    queryFn: () => consoleApi.listWorkspaces({ limit: 1000 }),
     enabled: canRead && !departmentOnly && can('tenant:read'),
   })
   const selectedDepartment = useQuery({
@@ -579,7 +580,7 @@ function GrantsSection({
       ? EDITION_SLOTS.FolderGrantForm
       : undefined
   const GrantForm = WholeForm ?? FolderForm
-  const { t } = useTranslation(['console', 'common'])
+  const { t } = useTranslation(['console', 'shared', 'common'])
   const { activeTenant } = useAuth()
   const [createOpen, setCreateOpen] = useConsoleDraft(
     'grant:create:open',
@@ -666,17 +667,27 @@ function GrantsSection({
               {grants.map((g) => (
                 <tr key={g.id} className="align-top">
                   <td>
-                    <span className="text-caption text-foreground">
-                      {g.subject_kind === 'role'
-                        ? `role:${g.subject_ref}`
-                        : g.subject_kind === 'group'
-                          ? (names.group.get(g.subject_ref) ??
-                            `group:${g.subject_ref}`)
-                          : g.subject_kind === 'department'
-                            ? (names.department.get(g.subject_ref) ??
-                              `department:${g.subject_ref}`)
-                            : (names.person.get(g.subject_ref) ??
-                              g.subject_ref)}
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-caption text-foreground">
+                        {g.subject_kind === 'role'
+                          ? `role:${g.subject_ref}`
+                          : g.subject_kind === 'group'
+                            ? (names.group.get(g.subject_ref) ??
+                              `group:${g.subject_ref}`)
+                            : g.subject_kind === 'department'
+                              ? (names.department.get(g.subject_ref) ??
+                                `department:${g.subject_ref}`)
+                              : (names.person.get(g.subject_ref) ??
+                                g.subject_ref)}
+                      </span>
+                      {(g.subject_kind === 'user' ||
+                        g.subject_kind === 'department' ||
+                        g.subject_kind === 'group' ||
+                        g.subject_kind === 'role') && (
+                        <Badge variant="neutral">
+                          {t(`shared:subjectPicker.kind.${g.subject_kind}`)}
+                        </Badge>
+                      )}
                     </span>
                   </td>
                   <td>
@@ -785,7 +796,7 @@ function RolesSection({
   const RoleForm = canAuthor
     ? PANEL_EXTENSIONS.authorizationForms?.RoleForm
     : undefined
-  const { t } = useTranslation(['console', 'common'])
+  const { t } = useTranslation(['console', 'shared', 'common'])
   const { activeTenant } = useAuth()
   const [editing, setEditing] = useState<CustomRoleDTO | null>(null)
   const [createOpen, setCreateOpen] = useState(false)
@@ -979,7 +990,7 @@ function GroupsSection({
   const GroupForm = canAuthor
     ? PANEL_EXTENSIONS.authorizationForms?.GroupForm
     : undefined
-  const { t } = useTranslation(['console', 'common'])
+  const { t } = useTranslation(['console', 'shared', 'common'])
   const { activeTenant } = useAuth()
   const [editing, setEditing] = useState<PermGroupDTO | null>(null)
   const [createOpen, setCreateOpen] = useState(false)

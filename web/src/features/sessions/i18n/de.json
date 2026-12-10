@@ -388,6 +388,7 @@
     "noObservationYet": "Noch keine Aktivität in dieser Sitzung.",
     "failureReasonMissing": "Diese Sitzung ist fehlgeschlagen. Der Server hat keinen Grund angegeben.",
     "hostIsolationRemedy": "Bitten Sie den Serveradministrator, unprivilegierte Benutzer- und Netzwerk-Namensräume sowie Landlock zu erlauben. Starten Sie die Sitzung danach erneut.",
+    "hostSELinuxRemedy": "Bitten Sie den Serveradministrator, das SELinux-Auditprotokoll zu prüfen und das Richtlinienpaket olivares-selinux zu überprüfen. Starten Sie die Sitzung danach erneut.",
     "actionFailed": "Die Aktion konnte nicht abgeschlossen werden.",
     "activeRun": "in Verwendung",
     "pickRun": "Mehrere Läufe steuern diese Sitzung. Wählen Sie einen aus, um sich aufzuschalten, ihn zu regeln oder zu stoppen.",
@@ -485,6 +486,8 @@
   "narrative": {
     "noneTitle": "Sitzung auswählen",
     "noneDescription": "Wählen Sie eine Sitzung in der Leiste, um zu lesen, was sie getan hat — mit ihren Belegen daneben.",
+    "notFoundTitle": "Sitzung nicht gefunden",
+    "notFoundDescription": "Diese Sitzung existiert nicht oder Sie haben keinen Zugriff darauf.",
     "openDetail": "Sitzungsdetails",
     "notReadTitle": "Diese Sitzung konnte nicht gelesen werden",
     "menu": "Aktionen für {{name}}",

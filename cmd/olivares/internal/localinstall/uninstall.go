@@ -7,6 +7,7 @@ package localinstall
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -279,15 +280,8 @@ func Execute(m *Manifest, opts Options) error {
 			}
 		}
 		if opts.Root == "" && m.Mode == "system" && control != serviceForeign {
-			if m.Account.UserCreated {
-				if err := run(opts.Run, "userdel", m.Account.User); err != nil {
-					return fmt.Errorf("remove system user %s: %w", m.Account.User, err)
-				}
-			}
-			if m.Account.GroupCreated {
-				if err := run(opts.Run, "groupdel", m.Account.Group); err != nil {
-					return fmt.Errorf("remove system group %s: %w", m.Account.Group, err)
-				}
+			if err := removeServiceAccount(m.Account, opts.Run, groupExists); err != nil {
+				return err
 			}
 		}
 	}
@@ -848,6 +842,40 @@ func stopServiceWithOps(m *Manifest, runner func(string, ...string) error, look 
 		}
 	}
 	return nil
+}
+
+// removeServiceAccount deletes the account and the group the installation created. Where login.defs sets
+// USERGROUPS_ENAB (openSUSE and SUSE do), userdel already deletes the account's own group, and groupdel then finds
+// none (exit 6): a group that is gone is what the purge asked for, so groupdel runs only while the group exists,
+// or when that cannot be read.
+func removeServiceAccount(a Account, runner func(string, ...string) error, exists func(string) (bool, error)) error {
+	if a.UserCreated {
+		if err := run(runner, "userdel", a.User); err != nil {
+			return fmt.Errorf("remove system user %s: %w", a.User, err)
+		}
+	}
+	if !a.GroupCreated {
+		return nil
+	}
+	if present, err := exists(a.Group); err == nil && !present {
+		return nil
+	}
+	if err := run(runner, "groupdel", a.Group); err != nil {
+		return fmt.Errorf("remove system group %s: %w", a.Group, err)
+	}
+	return nil
+}
+
+// groupExists reads the group database: false only when it answers that the group is unknown.
+func groupExists(name string) (bool, error) {
+	_, err := user.LookupGroup(name)
+	if err == nil {
+		return true, nil
+	}
+	if errors.As(err, new(user.UnknownGroupError)) {
+		return false, nil
+	}
+	return false, err
 }
 
 // releaseUserManager undoes what the package's postinstall gave an account it created:

@@ -136,6 +136,10 @@ var memberModulePerms = map[Permission]struct{}{
 	// route asks the read permission and records only the caller's own acceptance). A member
 	// who could not read them met «AI terms could not be loaded» and no session.
 	"aiterms:terms:read": {},
+	// The shared vaults shared with them or their department (Olivares AI Business): the route
+	// lists only those, and each item is read by the share at its vault. Making a vault or
+	// changing its shares (governance:vault:write) is not theirs.
+	"governance:vault:read": {},
 }
 
 // Verb returns the permission's trailing verb segment.

@@ -250,6 +250,44 @@ func TestDRAppliancePreservesExplicitDefaultRecoveryPath(t *testing.T) {
 	}
 }
 
+type stubHostAdminState struct {
+	state api.HostAdminState
+}
+
+func (s stubHostAdminState) State(context.Context) (api.HostAdminState, error) { return s.state, nil }
+func (s stubHostAdminState) Create(context.Context, api.HostAdminRequest) error {
+	return nil
+}
+
+func TestSetupDefersRecoveryKeyConfirmationWhileHostAdminOpen(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarnessOptsFromStoreSource(t, harnessStoreSource{borrowed: openDRStore(t, dir)}, func(o *api.Options) {
+		o.DR = &api.DRConfig{DataDir: dir, EngineKind: "sqlite", Appliance: true}
+		o.HostAdmin = stubHostAdminState{state: api.HostAdminOpen}
+	})
+	info := h.do("GET", "/v1/server-info", "", nil, nil)
+	if info.code != http.StatusOK {
+		t.Fatalf("server info = %d %s", info.code, info.raw)
+	}
+	if req, _ := info.body["backup_key_required"].(bool); req {
+		t.Fatalf("backup_key_required = true while no host admin exists yet; want false")
+	}
+	if path, _ := info.body["backup_key_path"].(string); path == "" {
+		t.Fatalf("backup_key_path missing from server info: %s", info.raw)
+	}
+	r := h.do("POST", "/v1/setup", "", map[string]any{
+		"token":    h.setupTok,
+		"email":    "admin@example.com",
+		"password": "supersecret1",
+	}, nil)
+	if r.code != http.StatusCreated {
+		t.Fatalf("setup without backup_key_saved while host admin open = %d %s, want 201", r.code, r.raw)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dr-recovery.key")); err != nil {
+		t.Fatalf("dr-recovery.key was not generated: %v", err)
+	}
+}
+
 func TestDRSeedDefaultBackupScheduleSeedsWithoutRunningBackup(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()

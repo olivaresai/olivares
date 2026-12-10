@@ -191,7 +191,11 @@ func (p *proxy) servePassThrough(w http.ResponseWriter, r *http.Request) {
 		p.onResponseHeaders(r.URL.Hostname(), answer.Header.Clone())
 	}
 	w.WriteHeader(answer.StatusCode)
-	_, _ = io.Copy(streamingWriter{w}, answer.Body)
+	if _, err := io.Copy(streamingWriter{w}, answer.Body); err != nil {
+		// The answer broke off (or the session left): the session's answer is aborted, never
+		// ended as if it were whole (serveUpstream).
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // splice copies both ways until either side ends, then closes both.

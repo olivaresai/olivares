@@ -9,6 +9,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"strings"
 	"syscall"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
@@ -64,33 +65,55 @@ const upgradeLockSuffix = ".upgrade-lock"
 // behind a download that may take minutes, because the caller is as likely to be an
 // unattended timer as a person, and a queue of timers is the thing being removed.
 func lockUpgradeTarget(target string) (func(), error) {
+	unlock, _, err := lockUpgradeTargetNoting(target)
+	return unlock, err
+}
+
+// lockHolderNote is what a holder writes in the lock file while it runs, and clears when it
+// releases the lock by finishing. Still there when the next run takes the lock, it names a run
+// that ended without finishing (killed for memory, a power loss): the kernel released that
+// run's lock with its process, and the note is how the next run can say so. A file written by a
+// release before this note existed ("pid N" alone, left after every run) names nothing.
+const lockHolderNote = " upgrading"
+
+// lockUpgradeTargetNoting is lockUpgradeTarget that also returns the earlier holder that ended
+// without finishing ("pid N"), "" when there was none.
+func lockUpgradeTargetNoting(target string) (func(), string, error) {
 	path := target + upgradeLockSuffix
 	// 0o600: the lock carries no secret, but it sits next to a binary in a system
 	// directory and nothing else needs to read it.
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("could not open the upgrade lock %s: %w\nthis path must be writable to serialize upgrades of %s; a read-only directory cannot be upgraded in place", path, err, target)
+		return nil, "", fmt.Errorf("could not open the upgrade lock %s: %w\nthis path must be writable to serialize upgrades of %s; a read-only directory cannot be upgraded in place", path, err, target)
 	}
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		_ = f.Close()
 		if err == syscall.EWOULDBLOCK {
-			return nil, exitcode.New(exitcode.Conflict, fmt.Errorf(
+			return nil, "", exitcode.New(exitcode.Conflict, fmt.Errorf(
 				"another olivares upgrade is already installing to %s (it holds %s)\nREFUSING to run a second one: two concurrent installs overwrite each other's rollback backup, and the loser's automatic rollback would restore the winner's binary and report success\nway out: wait for it to finish and re-run; if you are certain no upgrade is running, the holder died and the kernel has already released the lock, so re-run now",
 				target, path))
 		}
-		return nil, fmt.Errorf("could not take the upgrade lock %s: %w", path, err)
+		return nil, "", fmt.Errorf("could not take the upgrade lock %s: %w", path, err)
 	}
-	// Record who holds it. This is DIAGNOSTIC ONLY and no code reads it back to make a
-	// decision: the kernel owns the answer to "is it held", and a PID in a file is
-	// exactly the unreliable second opinion this design refuses to depend on.
+	// What the previous holder left. The kernel owns the answer to "is it held"; the note only
+	// says, after the fact, that the last holder did not finish.
+	previous := ""
+	buf := make([]byte, 64)
+	if n, _ := f.ReadAt(buf, 0); n > 0 {
+		if line := strings.TrimSpace(string(buf[:n])); strings.HasSuffix(line, lockHolderNote) {
+			previous = strings.TrimSuffix(line, lockHolderNote)
+		}
+	}
+	// Record who holds it, for a person reading the file and for the next run.
 	_ = f.Truncate(0)
-	if _, werr := f.WriteAt([]byte(fmt.Sprintf("pid %d\n", os.Getpid())), 0); werr != nil {
+	if _, werr := f.WriteAt([]byte(fmt.Sprintf("pid %d%s\n", os.Getpid(), lockHolderNote)), 0); werr != nil {
 		// A lock we hold but could not annotate is still a lock we hold.
 		_ = werr
 	}
 	return func() {
-		// Closing the descriptor releases the flock. The file itself stays — see the
-		// comment above on why removing it would break exclusion.
+		// Finishing clears the note, then closing the descriptor releases the flock. The file
+		// itself stays — see the comment above on why removing it would break exclusion.
+		_ = f.Truncate(0)
 		_ = f.Close()
-	}, nil
+	}, previous, nil
 }

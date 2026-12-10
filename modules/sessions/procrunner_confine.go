@@ -237,14 +237,21 @@ func withPrivateProcesses(ctx context.Context, cmd *exec.Cmd, spec LaunchSpec, e
 	// Only this function names the process init's temporary directories: a launch's own value is
 	// never the init's.
 	env = withoutEnv(env, privateTempEnv)
+	terminalNeedsPrivatePts := spec.Confinement != nil && spec.ConfinementExecDomain == confine.TerminalDomain && selinuxEngineConfined()
 	if spec.Confinement == nil || state.Mode != confine.ModeLandlock {
+		if terminalNeedsPrivatePts {
+			return state, env, &runErr{
+				http.StatusBadGateway,
+				"this server confines terminals under SELinux (olivares_terminal_t) and requires a private /dev/pts instance for every terminal; Landlock confinement is unavailable so the terminal was not started",
+			}
+		}
 		return state, env, nil
 	}
 	strictEnv, modeErr := sessionConfinementMode()
 	if modeErr != nil {
 		return state, env, modeErr
 	}
-	requireView := spec.ProcessViewRequired || strictEnv
+	requireView := spec.ProcessViewRequired || strictEnv || terminalNeedsPrivatePts
 	err := privateProcesses(cmd)
 	if errors.Is(err, confine.ErrProcessViewUnavailable) && !requireView && onePersonServer(ctx) {
 		// A host that cannot give the view (one not shipped: SECURITY.md) keeps a server of one
@@ -294,7 +301,9 @@ func withPrivateProcesses(ctx context.Context, cmd *exec.Cmd, spec LaunchSpec, e
 		return state, env, fmt.Errorf("sessions: the child's private view of processes: %w", err)
 	}
 	reason := "this server cannot give a confined child a private view of processes, which keeps it from reading or signaling the processes of another person's sessions; with more than one person on the server every confined child needs it"
-	if requireView && onePersonServer(ctx) {
+	if terminalNeedsPrivatePts && !spec.ProcessViewRequired && !strictEnv {
+		reason = "this server confines terminals under SELinux (olivares_terminal_t) and requires a private /dev/pts instance for every terminal, even on a one-person server, so a terminal cannot open another terminal's PTY"
+	} else if requireView && onePersonServer(ctx) {
 		reason = "this server requires full session process confinement (" + SessionConfinementEnv + "=required) and cannot give a confined child a private view of processes, which keeps it from inspecting the engine's process or other sessions"
 	}
 	if check := lastProcessViewCheck.Load(); check != nil && !check.Available {

@@ -61,7 +61,7 @@ import { useEditorLink } from '@/features/shared/open-in-editor'
 import { folderName, runFolder } from './folder'
 import { registeredFolderName, useFolderWords } from './folder-names'
 import type { Capability, UnifiedSession } from './provenance'
-import { hostIsolationUnavailable } from './provenance'
+import { hostBoundaryBlocked } from './provenance'
 import { IconTip } from './icon-tip'
 import { RunActions } from './run-actions'
 import { SessionGit } from './session-git'
@@ -85,7 +85,7 @@ function terminalCommands(run: RunDTO): string[] {
   return [
     `olivares session follow ${run.run_ref}`,
     `olivares session follow ${run.run_ref} -o json`,
-    ...(hostIsolationUnavailable(run)
+    ...(hostBoundaryBlocked(run)
       ? []
       : [
           `olivares session send ${run.run_ref} "…"`,

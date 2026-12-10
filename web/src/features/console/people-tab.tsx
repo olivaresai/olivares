@@ -397,6 +397,9 @@ export function PeopleTab({
   })
 
   const items = invites.data?.items ?? []
+  const pendingInviteEmails = new Set(
+    items.map((invite) => invite.email.toLowerCase()),
+  )
   const roster = canReadMembers ? (members.data?.items ?? []) : []
   // Directory groups are Business data: a roster without any has no Groups column.
   const showGroups = roster.some((m) => (m.groups?.length ?? 0) > 0)
@@ -755,6 +758,10 @@ export function PeopleTab({
                         <RosterMemberRow
                           key={member.user_id}
                           member={member}
+                          invited={
+                            !member.sso_only &&
+                            pendingInviteEmails.has(member.email.toLowerCase())
+                          }
                           ownAccounts={accountsOf(member.user_id)}
                           canManage={canManageMembers}
                           showGroups={showGroups}
@@ -1202,6 +1209,7 @@ export function PeopleTab({
 
 function RosterMemberRow({
   member,
+  invited = false,
   ownAccounts = [],
   canManage,
   canRemove,
@@ -1227,6 +1235,8 @@ function RosterMemberRow({
   onRoleChange,
 }: {
   member: RosterMemberDTO
+  /** True when the member is a local account whose invitation has not yet been accepted. */
+  invited?: boolean
   /** An administrator of profiles: the person's own accounts, each with its state and Sign out. */
   ownAccounts?: OwnedAccount[]
   canManage: boolean
@@ -1360,7 +1370,9 @@ function RosterMemberRow({
       <td className="text-muted-foreground">
         {member.sso_only
           ? t('console:members.ssoOnly')
-          : t('console:members.password')}
+          : invited
+            ? t('console:members.invited')
+            : t('console:members.password')}
       </td>
       {/* What the members read says, never a guess: an engine that sends neither field
           shows a dash, and a person who never signed in is said so in words. */}
@@ -1399,8 +1411,16 @@ function RosterMemberRow({
         </td>
       ) : null}
       <td>
-        <Badge variant={memberStatusVariant(member.status)}>
-          {t(`console:members.statuses.${member.status}`, member.status)}
+        <Badge
+          variant={
+            invited && member.status === 'active'
+              ? 'neutral'
+              : memberStatusVariant(member.status)
+          }
+        >
+          {invited && member.status === 'active'
+            ? t('console:members.statuses.invited')
+            : t(`console:members.statuses.${member.status}`, member.status)}
         </Badge>
       </td>
       <td className="text-right">

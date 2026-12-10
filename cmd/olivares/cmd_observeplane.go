@@ -113,18 +113,6 @@ func (r observeResult) decode(into any) error {
 	return nil
 }
 
-// isJSON reports whether the answer's media type is JSON, ignoring parameters.
-func (r observeResult) isJSON() bool {
-	if r.contentType == "" {
-		return false
-	}
-	mt, _, err := mime.ParseMediaType(r.contentType)
-	if err != nil {
-		return false
-	}
-	return mt == "application/json"
-}
-
 func (c observeCall) do(cmd *cobra.Command) (observeResult, error) {
 	opts, err := c.flags.resolutionOptions(cmd)
 	if err != nil {
@@ -337,40 +325,6 @@ func observeTruncationNote(w io.Writer, page observePage, cmdPath string) error 
 
 // ---- rendering -----------------------------------------------------------------
 
-// observeValue is the fallback text rendering for a route whose body this CLI
-// does not model field by field: the graph projections, the attestation
-// document, the enterprise report payloads. It prints the JSON the engine sent,
-// indented — which is honest — rather than a hand-picked subset that would go
-// stale the moment the engine adds a field.
-//
-// It exists so `-o json` and `-o text` differ only in framing, never in CONTENT:
-// a command that dropped fields in text mode would quietly answer a different
-// question depending on a flag.
-func observeValue(cmd *cobra.Command, raw []byte, headline string) error {
-	var pretty json.RawMessage = raw
-	if len(bytes.TrimSpace(raw)) == 0 {
-		pretty = json.RawMessage("null")
-	}
-	return renderOut(cmd, func(w io.Writer) error {
-		if headline != "" {
-			if _, err := fmt.Fprintln(w, headline); err != nil {
-				return err
-			}
-		}
-		var buf bytes.Buffer
-		// render-exempt: this IS the text branch renderOut invoked. The indent is
-		// the human framing of bytes the engine already chose; the json branch of
-		// renderOut re-marshals the same RawMessage.
-		if err := json.Indent(&buf, pretty, "", "  "); err != nil {
-			// Not JSON after all — print what arrived rather than claim a parse.
-			_, werr := fmt.Fprintln(w, safeCLIValue(string(raw), ""))
-			return werr
-		}
-		_, werr := fmt.Fprintln(w, buf.String())
-		return werr
-	}, pretty)
-}
-
 // observeJSON is what every verb in this group hands renderOut as its JSON value.
 //
 // IT IS THE ENGINE'S BYTES, NOT THE CLI'S STRUCT, and that is the whole point.
@@ -404,18 +358,6 @@ func observeCell(v string) string {
 	return v
 }
 
-// observeJoinList renders a string slice for a table cell without Go's bracket syntax.
-func observeJoinList(v []string) string {
-	out := ""
-	for i, s := range v {
-		if i > 0 {
-			out += ","
-		}
-		out += s
-	}
-	return out
-}
-
 // observeBool renders a boolean as a word rather than Go's true/false, which
 // reads as a value rather than a state in a status column.
 func observeBool(v bool, yes, no string) string {
@@ -426,19 +368,6 @@ func observeBool(v bool, yes, no string) string {
 }
 
 // ---- artifacts -----------------------------------------------------------------
-
-// observeArtifactFlag declares --out for the three routes in this group that
-// answer with a rendered artifact instead of a document.
-//
-// IT IS REQUIRED, and that is a decision rather than an oversight. A PDF posture
-// report written to a terminal by default is a mangled screen at best; and
-// "sometimes bytes, sometimes a summary, depending on whether stdout is a tty"
-// is precisely the kind of contract a script cannot rely on. `--out -` names
-// stdout explicitly, so the piping case is one word away and unambiguous.
-func observeArtifactFlag(cmd *cobra.Command, out *string) {
-	cmd.Flags().StringVar(out, "out", "",
-		"write the artifact here; '-' means stdout (required: these routes answer with a rendered document, not JSON)")
-}
 
 // writeObserveArtifact stores the bytes and reports what was stored.
 //
@@ -517,20 +446,6 @@ func readObserveDocument(cmd *cobra.Command, path string) ([]byte, error) {
 }
 
 // ---- shared argument checks ------------------------------------------------------
-
-// requireObserveQuery refuses, from the arguments alone, a request the engine
-// would answer 400 for want of a required query parameter.
-//
-// It is the local-refusal half of this group's exit contract: the caller learns
-// the flag is missing at exit 2 with no request sent, instead of exit 1 carrying
-// the engine's 400. It can only ever REFUSE — no path through it authorizes
-// anything.
-func requireObserveQuery(q url.Values, param, flag string) error {
-	if strings.TrimSpace(q.Get(param)) == "" {
-		return exitcode.New(exitcode.Usage, fmt.Errorf("%s is required by this route", flag))
-	}
-	return nil
-}
 
 // observeIDPath joins a path segment safely. Every id in this group arrives as a
 // positional argument, and a positional argument is attacker-adjacent input the

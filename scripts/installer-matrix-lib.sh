@@ -33,6 +33,12 @@ stat_uid() {
 		blind "cannot measure owner of $1"
 }
 
+exact_version_ok() {
+	local line="$1" expected="$2" prog="" reported="" _rest=""
+	read -r prog reported _rest <<<"$line" || return 1
+	[[ "$prog" == olivares && "$reported" == "$expected" ]]
+}
+
 [[ "$#" -ge 1 ]] || blind "missing predicate name"
 command_name="$1"
 shift
@@ -105,8 +111,21 @@ case "$command_name" in
 		[[ -f /usr/bin/olivares && -x /usr/bin/olivares ]] || fail "$pkg did not install an executable /usr/bin/olivares"
 		cmp -s /usr/bin/olivares "$candidate" || fail "the /usr/bin/olivares $pkg installed is not the draft archive's binary"
 		out="$(/usr/bin/olivares version 2>&1)" || fail "/usr/bin/olivares version failed: $out"
-		[[ "$out" == *"$version"* ]] || fail "/usr/bin/olivares did not report $version: $out"
+		first_line="${out%%$'\n'*}"
+		exact_version_ok "$first_line" "$version" || fail "/usr/bin/olivares did not report exact version $version: $out"
 		printf 'installer-matrix: native package route OK — %s installs /usr/bin/olivares, the draft archive binary, reporting %s\n' "$pkg" "$version"
+		;;
+	version)
+		[[ "$#" -eq 2 ]] || blind "version needs VERSION_LOG EXPECTED_VERSION"
+		[[ -f "$1" ]] || fail "version log is absent: $1"
+		expected="$2"
+		[[ "$expected" =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+			blind "expected version is not bare MAJOR.MINOR.PATCH: $expected"
+		first_line=""
+		IFS= read -r first_line <"$1" || [[ -n "$first_line" ]] || fail "version log is empty: $1"
+		exact_version_ok "$first_line" "$expected" ||
+			fail "installed binary did not report exact version $expected (got: $first_line)"
+		printf 'installer-matrix: installed binary version OK (%s)\n' "$expected"
 		;;
 	binary)
 		[[ "$#" -eq 2 ]] || blind "binary needs FILE EXPECTED_UID"

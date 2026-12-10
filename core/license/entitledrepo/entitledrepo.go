@@ -58,12 +58,24 @@ var hostPort = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-
 // Origin returns the scheme and authority of the licensing service the product reports, or an error.
 // Only https is accepted: the credential travels as a Basic password, so a plain http origin is refused.
 func Origin(raw string) (string, error) {
+	return originFor(raw, false)
+}
+
+// originFor validates raw as a licensing service origin. When allowLoopbackHTTP is true (used only
+// when root-owned /etc/olivares/license-trust.json opts into local loopback testing), plain http
+// is permitted exclusively for numeric loopback (127.0.0.1) or localhost.
+func originFor(raw string, allowLoopbackHTTP bool) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", errors.New("entitledrepo: the licensing service origin is not a URL")
 	}
+	schemeOK := u.Scheme == "https"
+	if !schemeOK && allowLoopbackHTTP && u.Scheme == "http" {
+		h := u.Hostname()
+		schemeOK = h == "127.0.0.1" || h == "localhost"
+	}
 	switch {
-	case u.Scheme != "https":
+	case !schemeOK:
 		return "", errors.New("entitledrepo: the licensing service origin must be https")
 	case !hostPort.MatchString(u.Host):
 		return "", errors.New("entitledrepo: the licensing service origin is not a host name and a port")
@@ -72,7 +84,7 @@ func Origin(raw string) (string, error) {
 	case u.Path != "" && u.Path != "/":
 		return "", errors.New("entitledrepo: the licensing service origin carries a path")
 	}
-	return "https://" + u.Host, nil
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // checkIssued refuses a handoff that fails its schema, is not issued or has expired.

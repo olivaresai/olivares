@@ -805,7 +805,7 @@ var honestSeamMessage = map[string]string{
 	"license_unavailable":              "License operations are not wired on this deployment.",
 	"activation_unavailable":           "Activation is not wired on this deployment.",
 	"organizations_unavailable":        "Managing several organizations requires an Olivares AI Enterprise contract. Stored data stays available for export.",
-	"role_unavailable":                 "This server does not give that role. A role already given keeps applying.",
+	"role_unavailable":                 "The member role is part of Olivares AI Business. A role already given keeps applying.",
 	"departments_unavailable":          "Local groups, departments, filing a group in a workspace and nesting groups are in the Olivares AI Business edition. What is already stored stays readable and keeps applying.",
 	"recording_unavailable":            "Session recording is not wired on this deployment.",
 	"entity_authorization_unavailable": "Entity authorization evidence is temporarily unavailable.",

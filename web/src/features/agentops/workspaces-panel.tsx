@@ -7,6 +7,7 @@ import { useMemo, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DataTable, type TableColumn } from '@/components/data/data-table'
 import { QueryErrorState } from '@/components/layout/query-error-state'
+import { SELinuxFolderRefusalAlert } from '@/components/layout/selinux-folder-refusal'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -42,6 +43,7 @@ import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
 import { useUrlState } from '@/lib/hooks/use-url-state'
 import { cn } from '@/lib/utils'
+import { selinuxFolderRefusal } from '@/lib/api/errors'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import {
   mayChoosePermission,
@@ -412,6 +414,7 @@ function ReadOnlyFolders({
   })
   const [draft, setDraft] = useState<string[] | null>(null)
   const [path, setPath] = useState('')
+  const [selinuxError, setSelinuxError] = useState<unknown>(null)
   const folders = draft ?? current.data?.read_only_folders ?? []
   // The tenant travels in the variables, captured at the click (react-query
   // gives a paused mutation the newest render's closure); the hook also refuses
@@ -431,11 +434,22 @@ function ReadOnlyFolders({
       agentOpsKeys.workspaces(activeTenant),
     ],
     successMessage: t('workspaces.readOnly.saved'),
-    onDone: () => setDraft(null),
+    onError: (err) => {
+      if (selinuxFolderRefusal(err)) {
+        setSelinuxError(err)
+        return true
+      }
+      return false
+    },
+    onDone: () => {
+      setDraft(null)
+      setSelinuxError(null)
+    },
   })
   const add = () => {
     if (path && !folders.includes(path)) setDraft([...folders, path])
     setPath('')
+    setSelinuxError(null)
   }
   return (
     <section className="flex flex-col gap-2 rounded-md border border-border p-3">
@@ -507,9 +521,19 @@ function ReadOnlyFolders({
               {t('workspaces.readOnly.add')}
             </Button>
           </form>
+          {selinuxError ? (
+            <SELinuxFolderRefusalAlert error={selinuxError} />
+          ) : null}
           <div className="flex justify-end gap-2">
             {draft !== null && (
-              <Button variant="ghost" size="sm" onClick={() => setDraft(null)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setDraft(null)
+                  setSelinuxError(null)
+                }}
+              >
                 {t('workspaces.readOnly.discard')}
               </Button>
             )}
@@ -517,9 +541,12 @@ function ReadOnlyFolders({
               variant="primary"
               size="sm"
               disabled={draft === null || save.isPending}
-              onClick={() =>
-                draft && save.mutate({ list: draft, tenant: activeTenant })
-              }
+              onClick={() => {
+                if (draft) {
+                  setSelinuxError(null)
+                  save.mutate({ list: draft, tenant: activeTenant })
+                }
+              }}
             >
               {t('workspaces.readOnly.save')}
             </Button>
@@ -702,6 +729,7 @@ function WorkspaceCreateDialog({
   const [dlpMode, setDlpMode] = useState<'label' | 'deny' | 'off'>(
     DEFAULT_DLP_MODE,
   )
+  const [selinuxError, setSelinuxError] = useState<unknown>(null)
 
   const reset = () => {
     setName('')
@@ -711,6 +739,7 @@ function WorkspaceCreateDialog({
     setAllowSubpaths('')
     setMaxRead(String(DEFAULT_MAX_READ))
     setDlpMode(DEFAULT_DLP_MODE)
+    setSelinuxError(null)
   }
 
   // ⛔ HERE THERE WAS A FAILURE REACHABLE TODAY, traced end to end:
@@ -747,6 +776,13 @@ function WorkspaceCreateDialog({
     },
     invalidateKeys: () => [agentOpsKeys.workspaces(activeTenant)],
     successMessage: t('workspaces.create.success'),
+    onError: (err) => {
+      if (selinuxFolderRefusal(err)) {
+        setSelinuxError(err)
+        return true
+      }
+      return false
+    },
     onDone: () => {
       reset()
       onOpenChange(false)
@@ -756,7 +792,11 @@ function WorkspaceCreateDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => (create.isPending ? undefined : onOpenChange(o))}
+      onOpenChange={(o) => {
+        if (create.isPending) return
+        if (!o) setSelinuxError(null)
+        onOpenChange(o)
+      }}
     >
       <DialogContent className="max-w-lg">
         <DialogHeader>
@@ -768,7 +808,10 @@ function WorkspaceCreateDialog({
         <form
           onSubmit={(e) => {
             e.preventDefault()
-            if (!create.isPending) create.mutate(activeTenant)
+            if (!create.isPending) {
+              setSelinuxError(null)
+              create.mutate(activeTenant)
+            }
           }}
           className="flex flex-col gap-3"
         >
@@ -785,7 +828,10 @@ function WorkspaceCreateDialog({
           >
             <Input
               value={rootPath}
-              onChange={(e) => setRootPath(e.target.value)}
+              onChange={(e) => {
+                setRootPath(e.target.value)
+                if (selinuxError) setSelinuxError(null)
+              }}
               placeholder={t('workspaces.create.rootPathPlaceholder')}
               mono
               required
@@ -855,11 +901,17 @@ function WorkspaceCreateDialog({
               mono
             />
           </Field>
+          {selinuxError ? (
+            <SELinuxFolderRefusalAlert error={selinuxError} />
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
               variant="secondary"
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                setSelinuxError(null)
+                onOpenChange(false)
+              }}
               disabled={create.isPending}
               offlineOk
             >

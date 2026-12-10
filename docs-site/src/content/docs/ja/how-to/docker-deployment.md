@@ -24,11 +24,9 @@ x86-64-v2 を与えてください。対応していない CPU で起動する�
 そして TLS はデフォルトで有効です。ホストポートはすべてのインターフェースに公開されます —
 これはサーバーだからです。下記のように意図して制限してください。
 
-<!-- release -->
-:::note[Olivares AI 1.0.1]
-Olivares AI `1.0.1` のコンテナーイメージと署名・チェックサム証明は Docker Hub および GHCR に公開されています。本番利用前に取得したダイジェストを検証してください。
+:::note[公開コンテナーイメージ]
+Olivares AI のコンテナーイメージと署名・チェックサム証明はリリースごとに Docker Hub および GHCR に公開されています。本番利用前に取得したダイジェストを検証してください。
 :::
-<!-- /release -->
 
 すべてのデプロイ選択肢とそのデフォルトを俯瞰する判断ページについては、
 [Olivares AI をセルフホストする](/how-to/self-hosting/) を参照してください。
@@ -40,17 +38,16 @@ Olivares AI `1.0.1` のコンテナーイメージと署名・チェックサム
 
 主要なコンテナのプル元は **Docker Hub** です:
 
-<!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.1
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag"
 ```
-<!-- /release -->
 
 同じ内容は `ghcr.io/olivaresai/olivares` にも公開されています ── ダイジェストで同一であり、
 バックアップ兼ビルドレジストリとして使われます。Docker Hub は**匿名**プルにレート制限を課しますが、
 ghcr.io は公開イメージの匿名プルにレート制限を課しません。CI ノードや大規模なフリートが上限に達した
-場合は `docker login` するか、ghcr.io の座標に切り替えてください。タグには **先頭に `v` が付きません**: <!-- release -->
-`:1.0.1`<!-- /release --> はリリースを固定し、`:latest` は浮動、<!-- release -->`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> は
+場合は `docker login` するか、ghcr.io の座標に切り替えてください。タグには **先頭に `v` が付きません**:
+`:<version>` はリリースを固定し、`:latest` は浮動、`:<version>-fips` / `:<version>-stig` は
 堅牢化されたバリアントです。ベースと `:latest` タグはマルチアーキ
 （`linux/amd64`、`linux/arm64`）で、`fips`/`stig` は `amd64` 専用です。
 
@@ -59,20 +56,19 @@ Olivares AI は自分のホスト上で動くので、実行前に検証して�
 レジストリに対しても同一に機能します ── 署名とアテステーションは `cosign copy` で
 Docker Hub にコピーされるため、ダイジェストは同じです:
 
-<!-- release -->
 ```bash
-IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.1")"
-REF="$IMAGE@$DIGEST"
-
+# fallback: ghcr.io/olivaresai/olivares (same digest)
+IMAGE=docker.io/olivaresai/olivares
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
-<!-- /release -->
 
 完全なチェーン ── チェックサム署名、SBOM、OpenVEX、SLSA provenance ── は
 [ダウンロードしたものを検証する](/how-to/verify-a-release/) にあります。検証したら、
@@ -88,20 +84,21 @@ cosign verify-attestation "$REF" --type spdxjson \
 ホストインターフェースに公開します。コンソールをホストだけに留めるには `-p 127.0.0.1:8443:8443` を使います。
 非 root、読み取り専用、すべての capability を削除して実行してください:
 
-<!-- release -->
 ```bash
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.1 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
@@ -126,7 +123,6 @@ docker run -d --restart unless-stopped --name olivares \
     --data-dir=/var/lib/olivares \
     --checkpoint-interval=1h
 ```
-<!-- /release -->
 
 ブロックは、いま取得したダイジェストを cosign で検証し、検証に失敗すると停止します（cosign のインストールが必要です）。その後、タグではなくそのダイジェストでイメージを実行します。
 
@@ -186,7 +182,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 `printf` の行は、ほかのマシンから開くアドレスを `deploy/compose/.env` に一度だけ記録します。値は `hostname -f` が返すこのホストの完全な名前で、パッケージが表示するものと同じです。コンテナー内のサーバーにはコンテナー自身の名前しか見えないため、証明書、表示するアドレス、パスキーは `OLIVARES_PUBLIC_URL` に従います。別の名前でサーバーに接続する場合は、`up` の前に `deploy/compose/.env` のその行を編集してください。
 
-ベースファイルはイメージを <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release -->（Docker Hub）にデフォルト設定します。
+ベースファイルはイメージをそのリリースの `docker.io/olivaresai/olivares`（Docker Hub）タグにデフォルト設定します。
 検証可能な本番デプロイでは、`deploy/compose/.env` の `OLIVARES_IMAGE` を
 ダイジェスト固定の参照に設定してください（[§8](#8-本番ではダイジェストで固定する) を参照）。
 データは `olivares-data` ボリュームに永続化されます。
@@ -359,7 +355,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. 本番ではダイジェストで固定する
 
-可変タグ（<!-- release -->`:1.0.1`<!-- /release -->、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
+可変タグ（`:<version>`、`:latest`）は評価用です。本番では検証した **ダイジェスト** を固定してください ──
 ダイジェストは不変であり、まさにあなたが承認したものです:
 
 ```bash

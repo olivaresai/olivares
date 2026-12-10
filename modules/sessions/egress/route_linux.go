@@ -146,11 +146,21 @@ func (r router) args(pid int, pidFile string) []string {
 
 // attach starts the stack for the namespace of pid (the session's namespace helper, as the engine
 // sees it) and returns once the namespace has its route.
-func (r router) attach(ctx context.Context, pid int, dir string) (*attachedRoute, error) {
+func (r router) attach(ctx context.Context, pid int) (*attachedRoute, error) {
 	ctx, cancel := context.WithTimeout(ctx, routeTimeout)
 	defer cancel()
 	if r.kind == "pasta" {
-		pidFile := filepath.Join(dir, "route.pid")
+		// The pid file goes where the AppArmor profile passt ships (profile pasta: Debian 13, Ubuntu
+		// 26.04) lets pasta write: /tmp, not the engine's runtime directory (/run/olivares under
+		// its unit), where the profile refuses it and so the route. A directory of its own (0700),
+		// named as the engine's other scratch in /tmp (eg-, which the SELinux policy labels for pasta
+		// to write: ROUTE-05, ROUTE-06), removed once the daemon's pid is read.
+		pidDir, err := os.MkdirTemp("/tmp", "eg-")
+		if err != nil {
+			return nil, fmt.Errorf("pasta pid file: %w", err)
+		}
+		defer os.RemoveAll(pidDir)
+		pidFile := filepath.Join(pidDir, "route.pid")
 		// pasta configures the namespace, then forks to the background and its first process exits
 		// 0: its exit is the namespace's readiness. Its daemon is ended by its pid file.
 		cmd := exec.CommandContext(ctx, r.path, r.args(pid, pidFile)...) // #nosec G204 -- the stack's path is looked up on this host and its arguments are built here
@@ -252,7 +262,7 @@ func (l *limitedWriter) Write(b []byte) (int, error) {
 // it, whatever process namespace the helper is in), attaches the stack to that process's network
 // namespace (each stack in turn until one does), and answers "routed\n" or the reasons it could not.
 // Every other connection is closed unread. The returned route is ended by the caller with the proxy.
-func serveRoute(ctx context.Context, listener *net.UnixListener, key string, routers []router, dir string) (*attachedRoute, error) {
+func serveRoute(ctx context.Context, listener *net.UnixListener, key string, routers []router) (*attachedRoute, error) {
 	for {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
@@ -280,7 +290,7 @@ func serveRoute(ctx context.Context, listener *net.UnixListener, key string, rou
 		var route *attachedRoute
 		var failed []error
 		for _, r := range routers {
-			a, err := r.attach(ctx, int(cred.Pid), dir)
+			a, err := r.attach(ctx, int(cred.Pid))
 			if err == nil {
 				route = a
 				break

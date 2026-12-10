@@ -26,11 +26,11 @@ import (
 // The accounts tree of the data directory holds every person's terminal home,
 // accounts/.persons/<tenant>/<person>/home, which the engine never lists, reads or
 // writes: on the Olivares Server its SELinux domain may not (appliance/selinux,
-// N-ENGINE-PERSON-HOME-LIST, N-ENGINE-PERSON-HOME-FILE). A backup packs that tree, and a
-// restore writes it back, in a child of this program that enters olivares_dr_t, the one
-// domain that reads and makes the persons' homes (coreconfine.StartInDomain). Where
-// SELinux or the Olivares policy is absent the child is a plain process of this program,
-// so the same path runs everywhere.
+// N-ENGINE-PERSON-HOME-LIST, N-ENGINE-PERSON-HOME-FILE). A backup packs that tree, a
+// restore writes it back, and person-home retirement removes a removed person's home,
+// each in a child of this program that enters olivares_dr_t (coreconfine.StartInDomain).
+// Where SELinux or the Olivares policy is absent the child is a plain process of this
+// program, so the same path runs everywhere.
 //
 // The child is `olivares dr tree-pack` or `olivares dr tree-unpack`. It reads its whole
 // request, the KEK in it, as JSON on its standard input (never its arguments, its

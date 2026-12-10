@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -199,4 +201,64 @@ func (m *Module) SharedProfilesUsableBy(ctx context.Context, tenant model.Tenant
 		}
 		q.Cursor = page.Cursor
 	}
+}
+
+// SharedProviderRecordReach is one active organization provider key a person directly
+// reaches and the compatible session tools they may launch on it.
+type SharedProviderRecordReach struct {
+	Record  ProviderRecord
+	Drivers []string
+}
+
+// SharedProviderRecordsUsableBy lists the active organization provider keys directly granted
+// or shared to person, along with the compatible session tools the person may run on each.
+// Keys owned by a person and keys reached only through a specific profile (already returned
+// by SharedProfilesUsableBy) are omitted.
+func (m *Module) SharedProviderRecordsUsableBy(ctx context.Context, tenant model.TenantID, person auth.Principal) ([]SharedProviderRecordReach, error) {
+	if m.Data == nil {
+		return nil, errNoData
+	}
+	read := launchConfig(ctx)
+	mc := api.ModuleContext{Tenant: tenant, Principal: person}
+	records, _, err := m.ListProviderRecords(read, tenant, ProviderRecordActive, "",
+		model.Query{Limit: 500, Sort: []model.Sort{{Column: model.ColCreatedAt}}})
+	if err != nil {
+		return nil, err
+	}
+	var out []SharedProviderRecordReach
+	for _, rec := range records {
+		if rec.State != ProviderRecordActive || rec.OwnerAccountRef != "" || rec.OwnerRef != "" {
+			continue
+		}
+		if m.providersGranted() {
+			if !m.mayAdministerProfiles(read, mc) {
+				err := m.grantedKey(read, mc, rec.Ref, false)
+				if errors.Is(err, ErrProfileNotAssigned) {
+					continue
+				}
+				if err != nil {
+					return nil, err
+				}
+			}
+		} else if !rec.Shared && !m.mayAdministerProviders(read, mc) {
+			continue
+		}
+		var drivers []string
+		for _, f := range driverfacts.All() {
+			if !f.Session || !recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, f.Key) || resolveSkips(f.Key, rec.Kind) {
+				continue
+			}
+			switch err := m.ownToolMayUse(read, tenant, person, f.Key); {
+			case err == nil:
+				drivers = append(drivers, f.Key)
+			case errors.Is(err, ErrProfileNotAssigned):
+			default:
+				return nil, err
+			}
+		}
+		if len(drivers) > 0 {
+			out = append(out, SharedProviderRecordReach{Record: rec, Drivers: drivers})
+		}
+	}
+	return out, nil
 }

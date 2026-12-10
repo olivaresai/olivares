@@ -136,6 +136,16 @@ type codedRunErr struct {
 
 func (e *codedRunErr) Unwrap() error { return e.runErr }
 
+// detailedRunErr wraps a codedRunErr with structured string fields added to the JSON error
+// envelope (for example folder_selinux_denied's folder, selinux_type, required_type, command and
+// action fields) without altering codedRunErr's positional literal shape for errorCodeCensus.
+type detailedRunErr struct {
+	*codedRunErr
+	fields map[string]string
+}
+
+func (e *detailedRunErr) Unwrap() error { return e.codedRunErr }
+
 // addonRunErr is the add-on refusal as a run error: the coded 403 addon_requires_license,
 // and the body core/api answers it with, which names the edition that includes the add-on
 // (error.edition) and the add-on (error.capability).
@@ -252,10 +262,13 @@ func resolveDriver(driverIn string) (string, resolveTool, error) {
 	return driver, tool, nil
 }
 
-// chooseProfileSource applies steps 1-5 of the rule. It reads the tool's sign-in
-// status and the active records and writes nothing, so a page can show the answer
-// (PreviewProfile) without making a profile by being viewed.
-func (m *Module) chooseProfileSource(ctx context.Context, tenant model.TenantID, driverIn string) (resolveChoice, error) {
+// chooseProfileSourceFor applies steps 1-5 of the rule narrowed to the organization provider
+// records allowRecord admits for the caller. It reads the tool's sign-in status and the active
+// records and writes nothing, so a page can show the answer (PreviewProfile) without making a
+// profile by being viewed. When allowRecord is non-nil and refuses every compatible organization
+// record with ErrProfileNotAssigned, it returns ErrProfileNotAssigned rather than picking an
+// inaccessible record or reporting nothingToRunOn.
+func (m *Module) chooseProfileSourceFor(ctx context.Context, tenant model.TenantID, driverIn string, allowRecord func(ProviderRecord) error) (resolveChoice, error) {
 	driver, tool, err := resolveDriver(driverIn)
 	if err != nil {
 		return resolveChoice{}, err
@@ -277,11 +290,31 @@ func (m *Module) chooseProfileSource(ctx context.Context, tenant model.TenantID,
 	if err != nil {
 		return resolveChoice{}, err
 	}
+	var deniedCompatible bool
+	if allowRecord != nil {
+		accessible := make([]ProviderRecord, 0, len(records))
+		for _, rec := range records {
+			if rec.State == ProviderRecordActive && rec.OwnerAccountRef == "" && rec.OwnerRef == "" &&
+				recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) && !resolveSkips(driver, rec.Kind) {
+				if aerr := allowRecord(rec); errors.Is(aerr, ErrProfileNotAssigned) {
+					deniedCompatible = true
+					continue
+				} else if aerr != nil {
+					return resolveChoice{}, aerr
+				}
+			}
+			accessible = append(accessible, rec)
+		}
+		records = accessible
+	}
 	rec := pickRecord(driver, tool, records)
 	if c.serverHome != "" && (rec == nil || rec.ProbeState == ProbeRefused) {
 		return c, nil
 	}
 	if rec == nil {
+		if deniedCompatible {
+			return resolveChoice{}, ErrProfileNotAssigned
+		}
 		if driver == providerDriverOpenCode && len(records) > 0 {
 			facts, _ := driverfacts.Lookup(driver)
 			return resolveChoice{}, &codedRunErr{conflictErr(facts.BindingDescription + "."), resolveCodeNothingToRunOn}
@@ -302,10 +335,33 @@ func (m *Module) chooseProfileSource(ctx context.Context, tenant model.TenantID,
 // refusal is the one ResolveProfile would give. It is what a page shows before the
 // person starts a session.
 func (m *Module) PreviewProfile(ctx context.Context, tenant model.TenantID, driver string) (ResolvedProfile, error) {
+	return m.previewProfileFor(ctx, tenant, driver, nil)
+}
+
+// PreviewProfileFor is PreviewProfile scoped, under Business, to the provider records mc may
+// access.
+func (m *Module) PreviewProfileFor(ctx context.Context, mc api.ModuleContext, driver string) (ResolvedProfile, error) {
+	return m.previewProfileFor(ctx, mc.Tenant, driver, m.grantedRecordsFor(ctx, mc))
+}
+
+// grantedRecordsFor is the record filter of the Business rule: a provider no person owns
+// reaches only the people it was assigned to (grantedProvider), so the rule picks among the
+// keys the caller reaches. Below Business it is nil and the rule picks as it always has; the
+// refusals that follow (requireRecordShare, checkProviderAssignment) answer for the key.
+func (m *Module) grantedRecordsFor(ctx context.Context, mc api.ModuleContext) func(ProviderRecord) error {
+	if !m.providersGranted() {
+		return nil
+	}
+	return func(rec ProviderRecord) error {
+		return m.requireRecordAccess(ctx, mc, rec.Ref)
+	}
+}
+
+func (m *Module) previewProfileFor(ctx context.Context, tenant model.TenantID, driver string, allowRecord func(ProviderRecord) error) (ResolvedProfile, error) {
 	if m.Data == nil {
 		return ResolvedProfile{}, errNoData
 	}
-	c, err := m.chooseProfileSource(ctx, tenant, driver)
+	c, err := m.chooseProfileSourceFor(ctx, tenant, driver, allowRecord)
 	if err != nil {
 		return ResolvedProfile{}, err
 	}
@@ -356,6 +412,10 @@ type ToolReadiness struct {
 	ModelRequired bool            // the tool cannot start on that key without a model
 	Code          string          // set when not ready
 	Message       string          // set when not ready
+	// providerDenied marks a tool whose only compatible organization providers were
+	// inaccessible to the caller; withOwnKeys may still satisfy it with the caller's own
+	// key before withUsableKey drops any remaining denied entry.
+	providerDenied bool
 }
 
 // ToolsReadiness answers, for every tool a session can run, whether a new session can
@@ -364,6 +424,16 @@ type ToolReadiness struct {
 // answer; a refusal is part of the answer, not an error. The tools are asked at once:
 // each asks its own program for its sign-in.
 func (m *Module) ToolsReadiness(ctx context.Context, tenant model.TenantID) ([]ToolReadiness, error) {
+	return m.toolsReadinessFor(ctx, tenant, nil)
+}
+
+// ToolsReadinessFor is ToolsReadiness scoped, under Business, to the provider records mc may
+// access.
+func (m *Module) ToolsReadinessFor(ctx context.Context, mc api.ModuleContext) ([]ToolReadiness, error) {
+	return m.toolsReadinessFor(ctx, mc.Tenant, m.grantedRecordsFor(ctx, mc))
+}
+
+func (m *Module) toolsReadinessFor(ctx context.Context, tenant model.TenantID, allowRecord func(ProviderRecord) error) ([]ToolReadiness, error) {
 	var drivers []string
 	for _, f := range driverfacts.All() {
 		if f.Session {
@@ -387,7 +457,7 @@ func (m *Module) ToolsReadiness(ctx context.Context, tenant model.TenantID) ([]T
 					errs[i] = errors.New("the readiness of " + driver + " could not be read")
 				}
 			}()
-			out[i], errs[i] = m.toolReadiness(ctx, tenant, driver)
+			out[i], errs[i] = m.toolReadinessFor(ctx, tenant, driver, allowRecord)
 		}()
 	}
 	wg.Wait()
@@ -400,11 +470,20 @@ func (m *Module) ToolsReadiness(ctx context.Context, tenant model.TenantID) ([]T
 }
 
 func (m *Module) toolReadiness(ctx context.Context, tenant model.TenantID, driver string) (ToolReadiness, error) {
+	return m.toolReadinessFor(ctx, tenant, driver, nil)
+}
+
+func (m *Module) toolReadinessFor(ctx context.Context, tenant model.TenantID, driver string, allowRecord func(ProviderRecord) error) (ToolReadiness, error) {
 	out := ToolReadiness{Driver: driver}
 	if m.Data == nil {
 		return out, errNoData
 	}
-	c, err := m.chooseProfileSource(ctx, tenant, driver)
+	c, err := m.chooseProfileSourceFor(ctx, tenant, driver, allowRecord)
+	if errors.Is(err, ErrProfileNotAssigned) {
+		out.Code = resolveCodeNothingToRunOn
+		out.providerDenied = true
+		return out, nil
+	}
 	var coded *codedRunErr
 	if errors.As(err, &coded) {
 		out.Code, out.Message = coded.code, coded.msg
@@ -501,10 +580,14 @@ func findResolvedProfile(ctx context.Context, repo store.GenericRepo, c resolveC
 // ResolveProfile answers which profile a new session of this driver uses on this
 // node, reusing or creating it (see the rule above).
 func (m *Module) ResolveProfile(ctx context.Context, tenant model.TenantID, driverIn string) (ResolvedProfile, error) {
+	return m.resolveProfileFor(ctx, tenant, driverIn, nil)
+}
+
+func (m *Module) resolveProfileFor(ctx context.Context, tenant model.TenantID, driverIn string, allowRecord func(ProviderRecord) error) (ResolvedProfile, error) {
 	if m.Data == nil {
 		return ResolvedProfile{}, errNoData
 	}
-	c, err := m.chooseProfileSource(ctx, tenant, driverIn)
+	c, err := m.chooseProfileSourceFor(ctx, tenant, driverIn, allowRecord)
 	if err != nil {
 		return ResolvedProfile{}, err
 	}
@@ -860,4 +943,159 @@ func (m *Module) serverHomedProfileRow(tenant model.TenantID, env, driver, sourc
 		colPPAuthSource:        source,
 		colPPProviderRecordRef: recordRef,
 	}, nil
+}
+
+// toolBinaryInstalled reports whether driver's executable is present on this node without
+// running any subprocess.
+func (m *Module) toolBinaryInstalled(driver string) bool {
+	if m.rt.driverPrograms[driver] != "" {
+		return true
+	}
+	if driver == providerDriverClaude && m.rt.programPinned && m.rt.program != "" {
+		return true
+	}
+	return m.rt.ProgramResolver != nil && m.rt.ProgramResolver(driver) != ""
+}
+
+// ensureManagedProfileForRecord reuses or creates the canonical managed_injection profile
+// for (driver, rec) on this node's execution environment.
+func (m *Module) ensureManagedProfileForRecord(ctx context.Context, tenant model.TenantID, env, driver string, rec ProviderRecord) error {
+	tool, ok := resolveToolFor(driver)
+	if !ok {
+		return nil
+	}
+	c := resolveChoice{driver: driver, tool: tool, source: AuthSourceManagedInjection, recordRef: rec.Ref}
+	found, err := m.findChosenProfile(ctx, tenant, c, env, "")
+	if err != nil || found != nil {
+		return err
+	}
+	err = m.mutateNamingOwner(ctx, tenant, "", func(sc store.Scope) error {
+		repo, _, err := accountHomeAdmission(ctx, sc, tenant)
+		if err != nil {
+			return err
+		}
+		existing, err := findResolvedProfile(ctx, repo, c, env, "")
+		if err != nil || existing != nil {
+			return err
+		}
+		label := rec.DisplayName
+		if label == "" {
+			label = rec.Kind
+		}
+		row, err := m.serverHomedProfileRow(tenant, env, driver, AuthSourceManagedInjection, rec.Ref, "", tool.name+" ("+label+")")
+		if err != nil {
+			return err
+		}
+		keyOwner, err := validateRecordBinding(ctx, sc, driver, rec.Ref)
+		if err != nil {
+			return err
+		}
+		if keyOwner != "" {
+			return nil
+		}
+		_, err = repo.Create(ctx, row)
+		return err
+	})
+	if errors.Is(err, store.ErrConflict) {
+		return nil
+	}
+	return err
+}
+
+// PrepareAssignedProviderProfiles prepares canonical managed_injection profiles on an
+// assigned organization provider key (prv_...) for every compatible session tool currently
+// installed on this node, so department members and confined developers can start a session
+// immediately without holding sessions:profile:write.
+func (m *Module) PrepareAssignedProviderProfiles(ctx context.Context, tenant model.TenantID, providerRef string) error {
+	if m.Data == nil || !validProviderRecordRef(providerRef) {
+		return nil
+	}
+	read := launchConfig(ctx)
+	env, err := m.localEnvironment()
+	if err != nil {
+		return nil
+	}
+	rec, err := m.GetProviderRecord(read, tenant, providerRef)
+	if err != nil {
+		if errors.Is(err, ErrProviderRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	if rec.State != ProviderRecordActive || rec.OwnerAccountRef != "" || rec.OwnerRef != "" {
+		return nil
+	}
+	for _, f := range driverfacts.All() {
+		if !f.Session || !recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, f.Key) || resolveSkips(f.Key, rec.Kind) {
+			continue
+		}
+		if !m.toolBinaryInstalled(f.Key) {
+			continue
+		}
+		if err := m.ensureManagedProfileForRecord(read, tenant, env, f.Key, rec); err != nil {
+			m.warnf("sessions: could not prepare profile for assigned provider", "tenant", tenant.String(), "provider", providerRef, "driver", f.Key, "err", redactErr(err))
+		}
+	}
+	return nil
+}
+
+// PrepareAssignedToolProfiles prepares canonical managed_injection profiles for driver on
+// every organization provider key that carries an active allow assignment in any tenant.
+func (m *Module) PrepareAssignedToolProfiles(ctx context.Context, driver string) {
+	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil || m.rt.AssignedProviderRecords == nil || !m.toolBinaryInstalled(driver) {
+		return
+	}
+	read := launchConfig(ctx)
+	env, err := m.localEnvironment()
+	if err != nil {
+		return
+	}
+	tenants, err := m.rt.ApprovalRecoveryTenants(read)
+	if err != nil {
+		return
+	}
+	for _, tenant := range tenants {
+		refs, err := m.rt.AssignedProviderRecords(read, tenant)
+		if err != nil {
+			continue
+		}
+		for _, ref := range refs {
+			rec, err := m.GetProviderRecord(read, tenant, ref)
+			if err != nil || rec.State != ProviderRecordActive || rec.OwnerAccountRef != "" || rec.OwnerRef != "" {
+				continue
+			}
+			if !recordServesDriver(rec.Kind, rec.BaseURL, rec.Service, driver) || resolveSkips(driver, rec.Kind) {
+				continue
+			}
+			if err := m.ensureManagedProfileForRecord(read, tenant, env, driver, rec); err != nil {
+				m.warnf("sessions: could not prepare profile after tool install", "tenant", tenant.String(), "provider", ref, "driver", driver, "err", redactErr(err))
+			}
+		}
+	}
+}
+
+// reconcileAssignedProviderProfiles runs at startup so an upgraded data directory whose
+// assigned organization provider keys have no profiles yet gets canonical profiles prepared
+// for every installed compatible tool immediately.
+func (m *Module) reconcileAssignedProviderProfiles(ctx context.Context) {
+	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil || m.rt.AssignedProviderRecords == nil {
+		return
+	}
+	read := launchConfig(ctx)
+	tenants, err := m.rt.ApprovalRecoveryTenants(read)
+	if err != nil {
+		return
+	}
+	for _, tenant := range tenants {
+		refs, err := m.rt.AssignedProviderRecords(read, tenant)
+		if err != nil {
+			m.warnf("sessions: could not list assigned providers at startup", "tenant", tenant.String(), "err", redactErr(err))
+			continue
+		}
+		for _, ref := range refs {
+			if err := m.PrepareAssignedProviderProfiles(read, tenant, ref); err != nil {
+				m.warnf("sessions: could not reconcile assigned provider profiles at startup", "tenant", tenant.String(), "provider", ref, "err", redactErr(err))
+			}
+		}
+	}
 }

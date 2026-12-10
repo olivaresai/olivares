@@ -24,7 +24,7 @@ type providerReachVia struct {
 }
 
 type providerReachResolver interface {
-	resolveProviderReach(ctx context.Context, tenant model.TenantID, person auth.Principal, profileRef, driver string) ([]providerReachVia, bool, error)
+	resolveProviderReach(ctx context.Context, tenant model.TenantID, person auth.Principal, profileRef, recordRef, driver string) ([]providerReachVia, bool, error)
 }
 
 // reachReader answers what a person reaches (core/api reach.go). The modules do
@@ -226,7 +226,12 @@ func (n reachNames) throughGroup(group, grant string) api.ReachThrough {
 		way.GrantID = grant
 		return way
 	}
-	g := n.groups[group]
+	g, isGroup := n.groups[group]
+	if department, known := n.departments[group]; !isGroup && known {
+		// A grant to a department by its own id reaches the evaluator as the department's
+		// group (Group::<department id>).
+		return api.ReachThrough{Kind: api.ReachThroughDepartment, GrantID: grant, Ref: department.ID.String(), Name: department.Name}
+	}
 	if department, filed := n.departments[g.WorkspaceID.String()]; filed && !g.WorkspaceID.IsZero() {
 		return api.ReachThrough{Kind: api.ReachThroughDepartment, GrantID: grant, Ref: department.ID.String(), Name: department.Name}
 	}
@@ -314,23 +319,11 @@ func (r reachReader) providers(ctx context.Context, tenant model.TenantID, perso
 	if err != nil {
 		return nil, err
 	}
+	// A provider key a profile already runs on is named by its profiles; a key with none yet
+	// (an assignment made before any session) is named once per tool it can run.
+	covered := make(map[string]bool, len(profiles))
 	rows := make([]api.ReachRow, 0, len(profiles))
-	for _, profile := range profiles {
-		name := profile.AccountName
-		if name == "" {
-			name = profile.DisplayName
-		}
-		if name == "" {
-			name = profile.Ref
-		}
-		row := api.ReachRow{ID: profile.Ref, Name: name, Tool: profile.Driver, InEffect: true}
-		// The two questions the launch asks of the assignments, in its order: the profile,
-		// then its tool. An assignment that matched is the way; a role that opened a
-		// limited one is the role; with neither, nobody was named and everyone has it.
-		vias, byRole, err := r.scopes.resolveProviderReach(ctx, tenant, person, profile.Ref, profile.Driver)
-		if err != nil {
-			return nil, err
-		}
+	addThrough := func(row *api.ReachRow, vias []providerReachVia, byRole bool) {
 		for _, via := range vias {
 			row.Through = append(row.Through, names.throughSubject(via.ScopeTree, via.ScopeRef, via.ID))
 		}
@@ -342,7 +335,54 @@ func (r reachReader) providers(ctx context.Context, tenant model.TenantID, perso
 			row.Through = []api.ReachThrough{{Kind: api.ReachThroughEveryone}}
 		}
 		row.Through = orderedThrough(row.Through)
+	}
+	for _, profile := range profiles {
+		if profile.ProviderRecordRef != "" {
+			covered[profile.ProviderRecordRef] = true
+		}
+		name := profile.AccountName
+		if name == "" {
+			name = profile.DisplayName
+		}
+		if name == "" {
+			name = profile.Ref
+		}
+		row := api.ReachRow{ID: profile.Ref, Name: name, Tool: profile.Driver, InEffect: true}
+		// The three questions the launch asks of the assignments, in its order: the profile,
+		// the provider key it runs on, then its tool. An assignment that matched is the way;
+		// a role that opened a limited one is the role; with neither, nobody was named and
+		// everyone has it.
+		vias, byRole, err := r.scopes.resolveProviderReach(ctx, tenant, person, profile.Ref, profile.ProviderRecordRef, profile.Driver)
+		if err != nil {
+			return nil, err
+		}
+		addThrough(&row, vias, byRole)
 		rows = append(rows, row)
+	}
+	records, err := r.sess.SharedProviderRecordsUsableBy(ctx, tenant, person)
+	if err != nil {
+		return nil, err
+	}
+	for _, rr := range records {
+		if covered[rr.Record.Ref] {
+			continue
+		}
+		name := rr.Record.DisplayName
+		if name == "" {
+			name = rr.Record.Kind
+		}
+		if name == "" {
+			name = rr.Record.Ref
+		}
+		for _, driver := range rr.Drivers {
+			row := api.ReachRow{ID: rr.Record.Ref + ":" + driver, Name: name, Tool: driver, InEffect: true}
+			vias, byRole, err := r.scopes.resolveProviderReach(ctx, tenant, person, "", rr.Record.Ref, driver)
+			if err != nil {
+				return nil, err
+			}
+			addThrough(&row, vias, byRole)
+			rows = append(rows, row)
+		}
 	}
 	return rows, nil
 }

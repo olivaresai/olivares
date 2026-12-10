@@ -172,7 +172,7 @@
     "howto": "So installieren Sie es",
     "passwordShort": "Verwenden Sie mindestens 8 Zeichen.",
     "hostTitle": "Host-Konto anlegen",
-    "hostBody": "Mit diesem Konto melden Sie sich bei Cockpit unter {{url}} an, wo Sie die Maschine verwalten, und per SSH. Es kann mit sudo root werden. Es wird einmal angelegt, jetzt; danach ist das Einrichtungstoken verbraucht.",
+    "hostBody": "Mit diesem Konto melden Sie sich per SSH und bei Cockpit unter {{url}} (über einen SSH-Tunnel oder aus einem Netzwerk in der Firewall-Zone olivares-management) an, wo Sie die Maschine verwalten. Es kann mit sudo root werden. Es wird einmal angelegt, jetzt; danach ist das Einrichtungstoken verbraucht.",
     "hostAccount": "Kontoname",
     "hostAccountHelp": "Kleinbuchstaben, Ziffern, _ und -; kein Systemkonto wie root.",
     "hostAccountInvalid": "Verwenden Sie Kleinbuchstaben, Ziffern, _ und -, beginnend mit einem Buchstaben, und keinen Systemkontonamen.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Passwort wiederholen",
     "hostMismatch": "Die Passwörter stimmen nicht überein.",
     "hostCreate": "Host-Konto anlegen",
-    "hostDone": "Host-Konto {{account}} angelegt. Melden Sie sich bei Cockpit unter {{url}} oder per SSH an.",
+    "hostDone": "Host-Konto {{account}} angelegt. Melden Sie sich per SSH an oder öffnen Sie Cockpit unter {{url}} über einen SSH-Tunnel oder aus der Firewall-Zone olivares-management.",
     "hostAlready": "Diese Maschine hat bereits einen Host-Administrator: Melden Sie sich damit bei Cockpit oder per SSH an.",
     "hostFailed": "Das Host-Konto wurde nicht angelegt. Auf der Konsole der Maschine nennt journalctl -u olivares-host-admin den Grund."
   },

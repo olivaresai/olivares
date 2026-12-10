@@ -159,7 +159,44 @@
       "activeHere": "이 서버에서 활성화됨"
     },
     "modulesOff_other": "플랜에 {{names}}이(가) 포함되어 있지만 이 서버에서는 꺼져 있습니다.",
-    "modulesOffLink": "설정 › 모듈에서 켜기"
+    "modulesOffLink": "설정 › 모듈에서 켜기",
+    "key": {
+      "title": "라이선스 키로 활성화",
+      "description": "라이선스 이메일 또는 고객 포털의 활성화 키를 붙여넣으세요. 한 번의 클릭으로 라이선스를 검증하고 이 서버를 해당 에디션으로 전환합니다.",
+      "label": "라이선스 키",
+      "submit": "활성화",
+      "submitAndSwitch": "활성화 및 전환",
+      "activated": "{{edition}}이(가) 이 서버에서 활성화되었습니다.",
+      "finishCommunity": "{{edition}} 패키지로 전환하려면 서버에서 다음 명령을 한 번 실행하세요. 저장된 데이터는 그대로 유지됩니다.",
+      "commandLabel": "서버에서 실행",
+      "transferConfirm": "이 서버로 이전",
+      "transferCancel": "취소",
+      "result": {
+        "invalid_key": "이 라이선스 키는 유효하지 않거나 만료되었습니다. 라이선스 이메일 또는 고객 포털을 확인하세요.",
+        "in_use": "이 라이선스 키는 이미 다른 서버에서 사용 중입니다. 이 서버로 이전(30일당 최대 3회)하거나 기존 서버에서 먼저 비활성화하세요.",
+        "transfer_limit": "30일 동안 최대 3회 이전 한도에 도달했습니다. 기존 서버에서 sudo olivares deactivate를 실행해 해제하세요.",
+        "unreachable": "이 서버에서 라이선스 서비스에 연결할 수 없습니다. 변경된 내용은 없습니다. 아웃바운드 HTTPS를 확인한 뒤 다시 시도하세요."
+      },
+      "state": {
+        "active": "{{edition}}이(가) 이 서버에서 활성 상태입니다. 자동 갱신되며 다음 갱신 시각은 {{date}}입니다.",
+        "unfinished": "{{edition}}이(가) 활성화되었지만 패키지 전환이 아직 완료되지 않았습니다. 서버에서 다음 명령을 실행하세요:",
+        "stopped": "라이선스 서비스가 이 서버의 {{edition}} 라이선스를 더 이상 수락하지 않습니다. 유료 기능은 중지되었지만 저장된 데이터는 계속 읽기, 내보내기 및 삭제가 가능합니다.",
+        "failing": "마지막 갱신에서 라이선스 서비스에 연결하지 못했습니다. 로컬 라이선스는 만료될 때까지 계속 작동합니다."
+      },
+      "switch": {
+        "inProgress": "이 서버를 {{edition}}(으)로 전환하는 중...",
+        "reconnecting": "서비스 재시작 중, 다시 연결하고 있습니다...",
+        "done": "{{edition}}이(가) 이 서버에서 활성화되었습니다.",
+        "phase": {
+          "checking": "라이선스 및 패키지 채널 확인 중...",
+          "configuring_channel": "비공개 패키지 저장소 구성 중...",
+          "installing": "라이선스 패키지 설치 중...",
+          "restarting": "Olivares AI 서비스 재시작 중...",
+          "done": "에디션 전환이 완료되었습니다.",
+          "failed": "에디션 전환에 실패했습니다."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "초대",
@@ -198,6 +235,7 @@
     "lastActive": "마지막 활동",
     "neverActive": "로그인 기록 없음",
     "password": "비밀번호",
+    "invited": "초대 대기 중",
     "externalManagedNotice": "IdP가 프로비저닝한 계정은 로컬에서 활성화하거나 비활성화한 후 ID 프로바이더가 다시 조정할 수 있습니다.",
     "idpManagedConfirm": "이 계정은 IdP가 프로비저닝합니다. IdP는 다음 동기화에서 활성 상태를 다시 조정할 수 있습니다.",
     "noGroups": "그룹 없음",
@@ -244,7 +282,8 @@
       "active": "활성",
       "inactive": "비활성",
       "error": "오류",
-      "suspended": "정지됨"
+      "suspended": "정지됨",
+      "invited": "초대됨"
     },
     "roles": {
       "viewer": "뷰어",

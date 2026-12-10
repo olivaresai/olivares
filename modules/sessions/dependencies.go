@@ -238,6 +238,12 @@ type Dependencies struct {
 	// account nobody was assigned stay open to whoever holds the route's permission.
 	ProvidersGranted func() bool
 
+	// AssignedProviderRecords lists the organization provider key references (prv_...) in a
+	// tenant that currently carry at least one enabled allow assignment, so startup
+	// reconciliation and tool installation can prepare canonical profiles on those keys for
+	// installed compatible tools. Optional: nil skips automatic profile preparation.
+	AssignedProviderRecords func(context.Context, model.TenantID) ([]string, error)
+
 	// ModelAccess decides who may run which model (provider_model_access.go). Optional: a
 	// build without the models module launches on any model, exactly as before.
 	ModelAccess ModelAccess

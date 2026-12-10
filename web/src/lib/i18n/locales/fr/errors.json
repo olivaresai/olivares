@@ -27,6 +27,13 @@
     "grantedByOwner": "Un propriétaire de cette organisation peut l’accorder.",
     "grantedByAnotherOwner": "Un autre propriétaire de cette organisation peut vérifier vos droits d’accès."
   },
+  "selinuxFolder": {
+    "title": "SELinux bloque l’accès à ce dossier",
+    "descriptionAdd": "SELinux sur ce serveur empêche Olivares d’accéder à {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
+    "descriptionOpen": "SELinux sur ce serveur empêche Olivares d’ouvrir {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
+    "descriptionGeneric": "SELinux sur ce serveur empêche Olivares d’accéder à ce dossier. Étiquetez-le sur le serveur, puis réessayez.",
+    "commandLabel": "Exécuter sur le serveur"
+  },
   "systemAdminOnly": "Ce réglage concerne toute l'installation. Demandez à un administrateur système de le consulter ou de le modifier.",
   "serverError": {
     "title": "Une erreur est survenue",

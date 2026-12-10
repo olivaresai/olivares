@@ -27,7 +27,6 @@ REUSE.toml	The Fedora Project (EPEL 10 public signing key, unmodified)	-	third p
 REUSE.toml	The Inter Project Authors (https://github.com/rsms/inter)	-	third party: the REUSE.toml annotation of web/src/assets/fonts/adwaita-sans/**, web/src/assets/fonts/adwaita-mono/** (OFL-1.1)
 REUSE.toml	The Moby Authors (https://github.com/moby/moby)	-	third party: the REUSE.toml annotation of deploy/apparmor/olivares-sessions.conf (Apache-2.0)
 REUSE.toml	The Moby Authors (https://github.com/moby/profiles)	-	third party: the REUSE.toml annotation of deploy/seccomp/olivares-sessions.json (Apache-2.0)
-appliance/layer/base/almalinux/olivares.repo	Olivares.AI	32815ca375fabb35a5e9e67403b9541e288c0ebd09fa67f657f989e4b409c91f	frozen: its sha256 is pinned in appliance/test/test_anaconda.py
 appliance/server-repo/REUSE.toml	Docker, Inc. (Docker Release (CE rpm) public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/kiwi/RPM-GPG-KEY-docker (LicenseRef-Third-Party-Public-Key)
 appliance/server-repo/REUSE.toml	The Fedora Project (EPEL 10 public signing key, unmodified)	-	third party: the REUSE.toml annotation of appliance/images/toolchain/almalinux10/RPM-GPG-KEY-EPEL-10 (LicenseRef-Third-Party-Public-Key)
 deploy/apparmor/olivares-sessions.conf	The Moby Authors	-	third party: the Docker default AppArmor policy of moby/moby v26.1.5, profiles/apparmor/template.go (Apache-2.0), with the changes the file lists

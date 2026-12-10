@@ -496,13 +496,6 @@ func (f *managedEpochFixture) seedSurface(t *testing.T, surface, content string)
 	})
 }
 
-func (f *managedEpochFixture) seedFreshness(t *testing.T, in FreshnessRecord) { //nolint:unused // used by enterprise overlay modules-overlay/governance/pdp_epoch_internal_enterprise_test.go
-	t.Helper()
-	f.mutate(t, func(sc store.Scope) error {
-		return upsertPolicyFreshness(context.Background(), sc, in)
-	})
-}
-
 func (f *managedEpochFixture) freshness(t *testing.T) (FreshnessRecord, bool) {
 	t.Helper()
 	var out FreshnessRecord

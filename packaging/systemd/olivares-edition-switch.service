@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+[Unit]
+Description=Switch Olivares AI Community package to the licensed package
+Documentation=https://docs.olivares.ai/how-to/install-a-license/
+ConditionPathExists=!/usr/libexec/olivares/olivares-entitled-repo
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/var/lib/olivares
+StartLimitIntervalSec=600
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+EnvironmentFile=-/etc/olivares/proxy.env
+EnvironmentFile=-/etc/olivares/license-service.env
+ExecStart=/usr/libexec/olivares/olivares-edition-switch
+TimeoutStartSec=30min
+TimeoutStopSec=10min
+KillMode=mixed

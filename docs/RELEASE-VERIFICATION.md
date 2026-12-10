@@ -94,23 +94,29 @@ vulnerability gate, builds, scans and signs the artifacts.
 
 `release-install-gate.yml` installs the release candidate's own files by each route the product
 ships and reaches a working product. It runs in the private development repository on our
-self-hosted release-candidate lane, as evidence about a candidate: neither the export of a release
-nor the public release workflow waits on it. Its aggregate job records the candidate's number and
-the lowercase SHA-256 of the producer's sorted inventory of filenames and byte digests after the
-install routes pass. The install gate takes
-`candidate_tag`, the tag of the candidate's draft release in the same repository
-(`community-<version>-rc.N-<sha12>`, made by `release-candidate.yml`; its files carry `<version>-rc.N`); dispatch it on the
-candidate's commit, because the tag must end in that commit's first 12 characters and the draft
-must target it. A dispatch may leave `candidate_tag` empty: the gate then builds the dispatched
-commit itself, the way the candidate is built (with a read-only token; nothing is signed, tagged or
-published), and runs every leg on those files, so any commit of the main branch can be put through
-it with no draft. It runs one leg per system in `packaging/supported-systems.json`, the single list
-INSTALL.md also reproduces:
+self-hosted release-candidate runner: the release route starts it and the development battery's
+hold checks automatically as soon as the release commit is fixed (so both run in parallel with the
+public pull-request checks), and refuses to create a release tag unless both are green on that
+exact commit. `release.yml`, which runs on the public tag, still waits on no private workflow.
+When run with `candidate_tag`, its aggregate job records the candidate's number and the lowercase
+SHA-256 of the producer's sorted inventory of filenames and byte digests after the install routes
+pass. When `candidate_tag` is left empty, a dispatch (`workflow_dispatch`) builds the
+dispatched commit (or an optional `commit` input naming a 40-hex commit on `main`) itself, the way
+the candidate is built (with a read-only token; nothing is signed, tagged or published), runs every
+leg on those files, and records the verified commit identity (`Installed local build commit=<sha40>`)
+in its `release-install-gate` verdict job. The `candidate_tag` input accepts the tag of a draft
+candidate release (`community-<version>-rc.N-<sha12>`, made by `release-candidate.yml`; its files
+carry `<version>-rc.N`) on that commit. The gate runs one leg per system in
+`packaging/supported-systems.json`, the single list INSTALL.md also reproduces:
 
-- **deb** (Debian 12 and 13, Ubuntu 24.04 and 26.04 LTS) and **rpm** (AlmaLinux 10): a systemd
-  container of the system's official image, pinned by its multi-arch index digest, `apt install`
-  or `dnf install` of the local file and the `olivares-selinux` policy package it requires, then
-  `systemctl enable --now olivares`;
+- **deb** (Debian 12 and 13, Ubuntu 24.04 and 26.04 LTS) and **rpm** (AlmaLinux 10, Rocky Linux 10,
+  RHEL 10 in its Universal Base Image, Fedora 44 and 45): a systemd container of the system's official
+  image, pinned by its multi-arch index digest, `apt install` or `dnf install` of the local file and the `olivares-selinux` policy
+  package it requires, then `systemctl enable --now olivares`. On an rpm leg the SELinux module store
+  must then list the `olivares` module at priority 200 (`semodule -lfull`): a system whose SELinux
+  refuses the module turns the leg red, since the engine would run outside `olivares_t`;
+- **zypper** (openSUSE Leap 16.0): the same with `zypper install --allow-unsigned-rpm` of both rpm files
+  and the same `semodule -lfull` module-store check;
 - **container**: `docker run -p 8443` of the candidate image, not Compose, with INSTALL.md's
   `--security-opt no-new-privileges` and the seccomp profile read from the image. The AppArmor profile
   INSTALL.md loads on hosts that restrict user namespaces is not loaded by the gate.
@@ -163,15 +169,17 @@ One more leg runs only when its input is set. It uses the same install, the same
 same cleanup, and the verdict job `release-install-gate` above still reads the four routes and the upgrade-and-rollback leg alone.
 It has its own verdict job, and a skipped verdict job is not a green one.
 
-Before the release is cut, two verdict jobs must be green on the candidate's commit:
-- `release-install-gate`, the four fresh-install routes and, when an earlier 1.x release is published,
-  the upgrade-and-rollback leg;
-- `release-install-handoff`, the browser handoff.
+Before a release tag is created, the release route requires two automated verdicts to be green on
+the exact development commit whose export is being tagged, and refuses on any red, absent,
+cancelled, running, wrong-commit, or unreadable verdict:
+- `release-install-gate`, the fresh-install routes on every supported system and, when an earlier
+  1.x release is published, the upgrade-and-rollback leg;
+- the development battery's hold checks on that commit.
 
-A candidate on which the handoff never ran, or ran red, does not qualify. A failed or absent
-handoff never qualifies a release. It is required by the release procedure; the export enforces
-only the `release-install-gate` verdict, and `release.yml`, which runs on the public tag and cannot
-read this repository's runs, enforces neither.
+In addition, `release-install-handoff` (the browser handoff) is required by the release procedure:
+a candidate on which the handoff never ran, or ran red, does not qualify (the tag route does not
+read it). `release.yml`, which runs on the public tag and cannot read private runs, enforces none
+of these private verdicts.
 
 ### Browser handoff (`handoff_system`)
 

@@ -32,7 +32,9 @@
 # The final removal (Debian purge, RPM erase, APK deinstall) also removes root's
 # own /var/lib/olivares-package: its fixed names, then the directory, and only
 # when it is a real directory owned by root. An upgrade never touches it, and the
-# product's data directory keeps its own purge rule.
+# product's data directory keeps its own purge rule. An RPM erase after which another
+# package of the family still provides the unit is a replacement, not a removal: the
+# package state stays, and the service's state comes back (see olivares_kept below).
 # Any other combination is refused by name.
 set -eu
 
@@ -277,16 +279,114 @@ if [ "$action" = remove ] || [ "$action" = purge ] || [ "$action" = disappear ];
     systemctl daemon-reload >/dev/null 2>&1 || true
   fi
 fi
+# An RPM erase after which the unit is still on disk was not the product's removal: another package
+# of the family owns it too and stays installed ("dnf swap olivares olivares-business" installs it
+# before it erases this package, and an erase of this package alone repeats a replacement that was
+# interrupted after it was installed). This package's %preun stopped and disabled olivares and
+# released the user manager as for a removal; the package state the other package's %post wrote
+# stays. When that package's %posttrans restores the state in this transaction (its replacement
+# record), nothing more is done here. Otherwise, as when the other package is older than that
+# %posttrans or the transaction erases this package alone, the state the %preun recorded comes back
+# here: the user manager, the enablement and a service that ran, which is restarted on the other
+# package's binary; a masked unit is never unmasked, and on the appliance the package-phase bridge
+# owns the enablement and the start. A removal of the product (the unit is gone) leaves neither
+# record behind.
+replaced=/run/olivares.pkg-replaced
+erased=/run/olivares.pkg-erased
+olivares_kept=no
+if [ "$format" = rpm ] && [ "$action" = remove ]; then
+  if [ -e /usr/lib/systemd/system/olivares.service ]; then olivares_kept=yes; else rm -f "$replaced"; fi
+fi
+# olv_same_transaction FILE: written by a scriptlet of this transaction, which the same package
+# manager process runs: the same parent pid, started at the same time.
+olv_same_transaction() {
+  [ "$olv_ppid_start" != unknown ] &&
+    [ "$(sed -n 's/^ppid=//p' "$1")" = "$olv_ppid" ] &&
+    [ "$(sed -n 's/^ppid_start=//p' "$1")" = "$olv_ppid_start" ]
+}
+if [ "$olivares_kept" = yes ]; then
+  echo "Olivares AI: another installed Olivares AI package provides olivares, so its binary and unit stay."
+  if olv_record_ok replaced "$replaced" && grep -qx 'stage=postinstall' "$replaced" && olv_same_transaction "$replaced"; then
+    : # That package's %posttrans restores the state at the end of this transaction.
+  elif olv_record_ok erased "$erased" && olv_same_transaction "$erased"; then
+    rm -f "$replaced"
+    erased_enabled=$(sed -n 's/^enabled=//p' "$erased")
+    erased_active=$(sed -n 's/^active=//p' "$erased")
+    erased_linger=$(sed -n 's/^linger=//p' "$erased")
+    case "$erased_enabled" in ''|*[!a-z-]*) erased_enabled=unknown ;; esac
+    case "$erased_active" in ''|*[!a-z-]*) erased_active=unknown ;; esac
+    olv_prior=$(olv_active "$erased_active")
+    if [ "$erased_linger" = yes ] && command -v loginctl >/dev/null 2>&1; then
+      if ! olv_linger=$(loginctl enable-linger olivares 2>&1); then
+        olv_linger=$(printf '%s' "loginctl enable-linger olivares: ${olv_linger:-failed}" | tr '\n' ' ')
+        echo "olivares package: no-user-manager — the olivares account has no user manager ($olv_linger), so sessions start without their memory and task ceilings; give it one: sudo loginctl enable-linger olivares && sudo systemctl restart olivares (olivares doctor: session-ceilings)" >&2
+      fi
+    fi
+    olivares_state=
+    if [ -x /usr/libexec/olivares/olivares-product-package-phase ]; then
+      olivares_state=appliance
+    elif command -v systemctl >/dev/null 2>&1; then
+      olv_systemd=no
+      if [ ! -d /run/install ]; then
+        case "$(systemctl is-system-running 2>/dev/null || true)" in
+          offline|unknown|'') ;;
+          *) olv_systemd=yes ;;
+        esac
+      fi
+      olv_now_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
+      case "$olv_now_enabled" in ''|*[!a-z-]*) olv_now_enabled=unknown ;; esac
+      case "$erased_enabled/$olv_now_enabled" in
+        */masked|*/masked-runtime) olivares_state=masked ;;
+        enabled/enabled) ;;
+        enabled/*)
+          if ! systemctl enable olivares >/dev/null 2>&1; then
+            echo "Olivares AI: olivares could not be enabled again; enable it with: sudo systemctl enable olivares" >&2
+          fi ;;
+      esac
+      if [ "$olivares_state" != masked ] && [ "$erased_active" = active ]; then
+        if [ "$olv_systemd" = no ]; then
+          olivares_state=no-systemd
+        elif systemctl restart olivares && systemctl is-active olivares >/dev/null 2>&1; then
+          olivares_state=started
+        else
+          olivares_state=start-failed
+        fi
+      fi
+    fi
+    case "$olivares_state" in
+      appliance) ;;
+      started)
+        olv_now_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
+        echo "  olivares runs again, on that package's binary, and is ${olv_now_enabled:-unknown}, as before." ;;
+      masked) echo "  olivares is masked and was not started; unmask it, then start it: sudo systemctl unmask olivares && sudo systemctl start olivares" ;;
+      no-systemd) echo "  olivares ran before this erase; systemd is not running here, so it was not started. Start it with: sudo systemctl start olivares" ;;
+      start-failed) echo "  olivares ran before this erase and did not start again; see: journalctl -u olivares" >&2 ;;
+      *) echo "  olivares was $erased_enabled/$erased_active before this erase and stays stopped; start it with: sudo systemctl start olivares" ;;
+    esac
+  else
+    rm -f "$replaced"
+    echo "  The state olivares had before this erase was not recorded; check it, and start it if it should run: systemctl status olivares" >&2
+  fi
+fi
+if [ "$format" = rpm ] && [ "$action" = remove ]; then rm -f "$erased"; fi
 
 package_state_dir=/var/lib/olivares-package
 # purge is a word only Debian's postrm receives; after "postrm remove" consumed the
-# removal record its format is unknown, and the word alone selects this cleanup.
-case "$format:$action" in
-  deb:purge|unknown:purge|rpm:remove|apk:remove)
+# removal record its format is unknown, and the word alone selects this cleanup. An RPM erase
+# that left the unit in place keeps the package state of the package that provides it.
+case "$format:$action:$olivares_kept" in
+  rpm:remove:no)
+    if [ "$olivares_removed_init" = systemd ] && command -v systemctl >/dev/null 2>&1 &&
+      { [ -f "$package_state_dir/edition-switch-path-configured" ] || [ -e /etc/systemd/system/multi-user.target.wants/olivares-edition-switch.path ]; }; then
+      systemctl disable --now olivares-edition-switch.path >/dev/null 2>&1 || true
+    fi ;;
+esac
+case "$format:$action:$olivares_kept" in
+  deb:purge:no|unknown:purge:no|rpm:remove:no|apk:remove:no)
     if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ] &&
       [ "$(stat -c %u "$package_state_dir" 2>/dev/null)" = "$(id -u)" ]; then
       for olv_name in scripts-contract install-state install-state.tmp install-manifest.json.new \
-        .mv-probe-a .mv-probe-b upgrade-snapshot; do
+        .mv-probe-a .mv-probe-b upgrade-snapshot edition-switch-path-configured; do
         rm -f "$package_state_dir/$olv_name" 2>/dev/null || true
       done
       rmdir "$package_state_dir" 2>/dev/null || true

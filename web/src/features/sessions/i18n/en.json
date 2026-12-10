@@ -388,6 +388,7 @@
     "noObservationYet": "No session activity yet.",
     "failureReasonMissing": "This session failed. The server did not report a reason.",
     "hostIsolationRemedy": "Ask the server administrator to allow unprivileged user and network namespaces and Landlock, then start the session again.",
+    "hostSELinuxRemedy": "Ask the server administrator to inspect the SELinux audit log and verify the olivares-selinux policy package, then start the session again.",
     "actionFailed": "The action could not be completed.",
     "activeRun": "acting on",
     "pickRun": "Several runs drive this session. Pick one to attach, govern or stop it.",
@@ -485,6 +486,8 @@
   "narrative": {
     "noneTitle": "Select a session",
     "noneDescription": "Choose a session in the rail to read what it did, with its evidence beside it.",
+    "notFoundTitle": "Session not found",
+    "notFoundDescription": "This session does not exist or you do not have access to it.",
     "openDetail": "Session details",
     "notReadTitle": "This session could not be read",
     "menu": "Actions for {{name}}",

@@ -15,14 +15,18 @@ part is inert, read from the files themselves:
   expression for null (GitHub's loose equality coerces null and '' to 0, so `inputs.draft_release != ''` is false;
   `null && x` is null; `x || null` is x when x is set, and an unset value renders as ''). Its second input, `macos`
   (a private repository's train asks for the macOS leg), is null there too, and each expression that reads it is
-  rewritten the same way (`!null` is true). After the rewrites no expression reads either input, and the two new
-  environment values are empty and guarded in the shell.
+  rewritten the same way (`!null` is true). Its third input, `draft_commit` (the release's own commit, which the
+  draft legs check out), is null there as well: the checkout's `ref` renders empty, which is the default checkout,
+  and the step that proves the commit is a draft-only step. After the rewrites no expression reads any of the
+  inputs, the two new environment values are empty and guarded in the shell, and no checkout names a ref.
 * release.yml is not callable and reads neither the switch nor the draft input. Its «latest» surfaces (the latest*
-  image tags on both registries and the Homebrew tap) move only in phase 2, after the publication, and only for the
-  latest published release whose draft the train installed on every supported system (the rule of
-  the present route): with the switch off, phase 2 publishes the release and mirrors its versioned image, and
-  those surfaces refuse. Phase 1 refuses, first, a tag whose release is published, and phase 2 publishes only above
-  the latest published release: published assets are never replaced, and nothing moves down.
+  image tags on both registries and the Homebrew tap) move only in phase 2, after the publication and after the
+  published-bytes proof (`qualify-published-installer`), and only for the latest published release whose installer was
+  proven on every supported system — either by the train's qualification of its draft (or post-publication repair run),
+  or by phase 2's own post-publication `installer-matrix.yml` verdict on the published bytes. With neither proof, the
+  surface job refuses and writes the reason and next act to its step summary; an unreadable proof stays `COULD NOT LOOK`
+  (exit 2). Phase 1 refuses, first, a tag whose release is published, and phase 2 publishes only above the latest
+  published release: published assets are never replaced, and nothing moves down.
 * publish-packages.yml answers yes to the present environment shape (one required reviewer, main only) first; the
   train's shape is read only when that answer is no. Its authorize reads the same published-release predicate as
   preflight, and preflight still admits main. Its publish job refuses, as its first step after the checkout, a
@@ -32,7 +36,10 @@ part is inert, read from the files themselves:
 
 The self-tests at the end turn each rule red on a workflow that breaks it.
 """
+import contextlib
 import copy
+import importlib.util
+import io
 import re
 import unittest
 from pathlib import Path
@@ -52,6 +59,8 @@ REWRITES = (
     (re.compile(r"\$\{\{ inputs\.draft_release && github\.repository != 'olivaresai/olivares' && github\.event\.repository\.private && 'true' \|\| '' \}\}"), ''),
     (re.compile(r"inputs\.draft_release && format\('refs/tags/\{0\}', inputs\.draft_release\) \|\| "), ''),
     (re.compile(r" \|\| inputs\.draft_release \}\}"), ' }}'),
+    # The checkout ref: null renders as '', and an empty ref is the default checkout.
+    (re.compile(r"^\$\{\{ inputs\.draft_commit \}\}$"), ''),
     (re.compile(r"\(github\.event_name == 'workflow_dispatch' \|\| inputs\.draft_release != ''\)"), "github.event_name == 'workflow_dispatch'"),
     # inputs.macos: `!null` is true and `x || null` is x, so each is the present expression when it is null.
     (re.compile(r" && !inputs\.macos\b"), ''),
@@ -64,8 +73,13 @@ LATEST_GUARD = 'python3 -I scripts/release-train.py latest --repository "$GITHUB
 PUBLISH_VERSION = '${{ needs.preflight.outputs.version }}'
 RELEASE_TAG_OUT = '${{ needs.preflight.outputs.release_tag }}'
 RELEASE_REPO_OUT = '${{ needs.preflight.outputs.release_github_repo }}'
-SURFACE_GUARDS = ('python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"',
-                  'python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"')
+RELEASE_COMMIT_IN = '${{ inputs.release_commit }}'
+SURFACE_GUARDS = (
+    'python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"',
+    'python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT"',
+)
+COMMIT_BINDING = ('[ "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}" ]', '[ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ]')
+SUMMARY_AND_EXIT = ('$GITHUB_STEP_SUMMARY', 'exit "$rc"')
 UNPUBLISHED_GUARD = 'python3 -I scripts/release-train.py unpublished --repository "$RELEASE_REPO" --version "$RELEASE_TAG"'
 NEWER_GUARD = 'python3 -I scripts/release-train.py newer --repository "$GITHUB_REPOSITORY" --version "$RELEASE_TAG"'
 # What moves a «latest» surface: an alias to latest*, a copy to a mirror, a push to the Homebrew tap.
@@ -157,6 +171,10 @@ def project_off(doc):
     return walk(doc)
 
 
+def checkout_of(doc, job):
+    return next(s for s in doc['jobs'][job]['steps'] if str(s.get('uses', '')).startswith('actions/checkout@'))
+
+
 def matrix_problems(doc):
     out, off = [], project_off(doc)
 
@@ -171,9 +189,12 @@ def matrix_problems(doc):
             yield path, node
 
     out += [f'{path} still reads a train input with the train off: {text[:120]!r}'
-            for path, text in strings(off, '') if 'draft_release' in text or 'inputs.macos' in text]
+            for path, text in strings(off, '')
+            if 'draft_release' in text or 'draft_commit' in text or 'inputs.macos' in text]
     for name, job in (off.get('jobs') or {}).items():
         for step in job.get('steps') or []:
+            if str(step.get('uses', '')).startswith('actions/checkout@') and (step.get('with') or {}).get('ref', '') != '':
+                out.append(f"job {name}: the checkout names the ref {step['with']['ref']!r} with the train off")
             env = step.get('env') or {}
             for key in EMPTY_WHEN_OFF:
                 if key not in env:
@@ -236,21 +257,38 @@ def runs_with(step, commands, env):
 
 
 def surfaces_problems(doc):
-    """The «latest» surfaces move only in phase 2, after the publication, for the latest published release
-    the train qualified; each job checks that itself (a re-run of one job runs none of its needs)."""
+    """The «latest» surfaces move only in phase 2, after the publication and after the installer proof, for the
+    latest published release proven on every supported system (by the train or by phase 2's published-bytes
+    installer-matrix run); each job checks that itself, writes refusal/COULD-NOT-LOOK reason + next act to its
+    step summary, and preserves non-zero exit codes (a re-run of one job runs none of its needs)."""
     out, jobs = [], doc.get('jobs') or {}
-    validated = {'RELEASE_TAG': RELEASE_TAG_OUT, 'RELEASE_REPO': RELEASE_REPO_OUT}
+    validated = {'RELEASE_TAG': RELEASE_TAG_OUT, 'RELEASE_REPO': RELEASE_REPO_OUT, 'RELEASE_COMMIT': RELEASE_COMMIT_IN}
     for name, job in jobs.items():
         if name not in SURFACE_JOBS and any(w in run_of(s) for s in steps_of(job) for w in SURFACE_WRITES):
             out.append(f'release.yml: job {name} moves a «latest» surface outside the phase-2 jobs')
+    qpi = jobs.get('qualify-published-installer') or {}
+    qpi_step = first_after_checkout(steps_of(qpi))
+    qpi_run = run_of(qpi_step)
+    if 'publish-ota-manifest' not in needs_of(qpi) or STATUS_FUNCTION.search(str(qpi.get('if', ''))) \
+            or 'scripts/release-train.py published-installer-plan' not in qpi_run \
+            or 'if [ "$action" = dispatch ]; then' not in qpi_run \
+            or 'scripts/release-train.py published-installer' not in qpi_run or '--wait' not in qpi_run \
+            or '[ "${GITHUB_REF}" = "refs/tags/${MATRIX_RELEASE_TAG}" ]' not in qpi_run \
+            or '[ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ]' not in qpi_run \
+            or not all(t in qpi_run for t in SUMMARY_AND_EXIT) or 'Next:' not in qpi_run:
+        out.append('release.yml: qualify-published-installer does not adopt/wait fail-closed on the published-bytes proof after publication')
     for name in ('promote-latest', 'publish-homebrew'):
         job = jobs.get(name) or {}
         cond = str(job.get('if', ''))
-        if not {'preflight', 'publish-ota-manifest'} <= set(needs_of(job)) or STATUS_FUNCTION.search(cond) \
+        if not {'preflight', 'publish-ota-manifest', 'qualify-published-installer'} <= set(needs_of(job)) \
+                or STATUS_FUNCTION.search(cond) \
                 or "github.event_name == 'workflow_dispatch'" not in (conjuncts(cond) or []):
-            out.append(f'release.yml: {name} does not run only in phase 2, after a successful publication')
-        if not runs_with(first_after_checkout(steps_of(job)), SURFACE_GUARDS, validated):
-            out.append(f'release.yml: {name} does not check first that the release is the latest published one, qualified')
+            out.append(f'release.yml: {name} does not run only in phase 2, after publication and the installer proof')
+        guard_step = first_after_checkout(steps_of(job))
+        guard_run = run_of(guard_step)
+        if not runs_with(guard_step, (*SURFACE_GUARDS, *COMMIT_BINDING, *SUMMARY_AND_EXIT), validated) \
+                or 'Next:' not in guard_run or '|| true' in guard_run:
+            out.append(f'release.yml: {name} does not check first that the release is the latest published one, proven on this commit, preserving exit code and summary')
     for name in ('mirror-dockerhub', 'mirror-preprod'):
         job = jobs.get(name) or {}
         cond, steps = str(job.get('if', '')), steps_of(job)
@@ -261,9 +299,10 @@ def surfaces_problems(doc):
         run = run_of(steps[tags]) if tags is not None else ''
         branch, add = run.find('if [ "${PROMOTED}" = success ]; then'), run.find('tags="${tags} latest"')
         if tags is None or (steps[tags].get('env') or {}).get('PROMOTED') != '${{ needs.promote-latest.result }}' \
-                or not runs_with(steps[tags], SURFACE_GUARDS, validated) or branch < 0 \
+                or not runs_with(steps[tags], (*SURFACE_GUARDS, *COMMIT_BINDING, *SUMMARY_AND_EXIT), validated) \
+                or 'Next:' not in run or '|| true' in run or branch < 0 \
                 or any(not branch < run.find(c) < add for c in SURFACE_GUARDS):
-            out.append(f'release.yml: {name} mirrors latest without checking the latest published release and its qualification')
+            out.append(f'release.yml: {name} mirrors latest without checking the latest published release and its qualification on this commit')
         copies = [i for i, s in enumerate(steps) if 'scripts/cosign-verified.sh copy' in run_of(s)]
         if len(copies) != 1 or tags is None or copies[0] < tags \
                 or (steps[copies[0]].get('env') or {}).get('MIRROR_TAGS') != '${{ steps.tags.outputs.tags }}' \
@@ -276,6 +315,25 @@ def surfaces_problems(doc):
     if not any(NEWER_GUARD in run_of(s) and s.get('if') == "github.event_name == 'workflow_dispatch'" for s in policy) \
             or 'release-environment-policy' not in needs_of(jobs.get('publish-ota-manifest') or {}):
         out.append('release.yml: phase 2 can publish, and mark latest, a release below the latest published one')
+    return out
+
+
+def repair_problems(train):
+    """`train qualify <version>` for the latest published release ends green without dispatching phase 2."""
+    out = []
+    pub = (train.get('jobs') or {}).get('publication') or {}
+    step = first_after_checkout(steps_of(pub))
+    run = run_of(step)
+    if 'if [ "$answer" = request=yes ]; then' not in run \
+            or 'elif [ "$answer" = request=published ]; then' not in run \
+            or 'actions/workflows/release.yml/dispatches' not in run:
+        out.append('release-train.yml: publication does not distinguish request=published from request=yes')
+    else:
+        yes_at = run.find('if [ "$answer" = request=yes ]; then')
+        pub_at = run.find('elif [ "$answer" = request=published ]; then')
+        dispatch_at = run.find('actions/workflows/release.yml/dispatches')
+        if not (yes_at < dispatch_at < pub_at) or 'actions/workflows/release.yml/dispatches' in run[pub_at:]:
+            out.append('release-train.yml: publication can dispatch phase 2 on request=published')
     return out
 
 
@@ -317,10 +375,14 @@ def rerun_problems(train, matrix):
     given = (uploads[0].get('with') or {}) if len(uploads) == 1 else {}
     if len(uploads) != 1 or given.get('overwrite') is not True or 'run_attempt' in str(given.get('name', '')):
         out.append('release-train: a re-run of the qualification does not overwrite the one draft artifact')
+    setup_go_if = {
+        'linux-installer': "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.event.repository.private && inputs.candidate)",
+        'macos-installer': "github.event_name == 'pull_request'",
+    }
     for name in ('linux-installer', 'macos-installer'):
         for s in steps_of((matrix.get('jobs') or {}).get(name)):
-            if str(s.get('uses', '')).startswith('actions/setup-go@') and s.get('if') != '${{ !inputs.draft_release }}':
-                out.append(f'installer-matrix: {name} sets up Go for a draft qualification')
+            if str(s.get('uses', '')).startswith('actions/setup-go@') and s.get('if') != setup_go_if[name]:
+                out.append(f'installer-matrix: {name} sets up Go for a draft or published qualification')
     return out
 
 
@@ -350,6 +412,9 @@ class TheTree(unittest.TestCase):
 
     def test_the_latest_surfaces_move_after_the_matrix_the_approval_and_the_publication(self):
         self.assertEqual(surfaces_problems(load('release.yml')), [])
+
+    def test_train_repair_never_dispatches_phase_2_for_published_release(self):
+        self.assertEqual(repair_problems(load('release-train.yml')), [])
 
     def test_phase_1_never_rebuilds_or_replaces_a_published_release(self):
         self.assertEqual(phase_one_problems(load('release.yml')), [])
@@ -399,6 +464,9 @@ class TheRulesTurnRed(unittest.TestCase):
             lambda d: next(s for s in d['jobs']['linux-installer']['steps'] if s.get('env', {}).get('MATRIX_RELEASE_ASSETS'))
             .__setitem__('run', run['run'] + 'echo "$MATRIX_RELEASE_REPOSITORY"\n'),
             lambda d: d['jobs']['linux-installer']['steps'].append({'if': "inputs.draft_release == ''", 'run': 'true'}),
+            lambda d: checkout_of(d, 'linux-installer')['with'].__setitem__('ref', "${{ inputs.draft_commit || github.event.pull_request.head.sha }}"),
+            lambda d: checkout_of(d, 'macos-installer')['with'].__setitem__('ref', 'refs/heads/main'),
+            lambda d: checkout_of(d, 'macos-installer')['with'].__setitem__('ref', "${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.ref }}"),
             lambda d: d['jobs']['linux-installer'].__setitem__('runs-on', "${{ inputs.macos && 'macos-14' || 'ubuntu-latest' }}"),
             lambda d: d['jobs']['macos-installer'].__setitem__('if', d['jobs']['macos-installer']['if'].replace(
                 '(!github.event.repository.private || inputs.macos)', '(github.event.repository.private || inputs.macos)')),
@@ -445,14 +513,51 @@ class TheRulesTurnRed(unittest.TestCase):
             policy = d['jobs']['release-environment-policy']
             policy['steps'] = [s for s in policy['steps'] if 'release-train.py newer' not in str(s.get('run', ''))]
 
+        def drop_qualified(d, job):
+            s = guard(d, job) if job in ('promote-latest', 'publish-homebrew') else step(d, job, lambda x: x.get('id') == 'tags')
+            s['run'] = s['run'].replace(SURFACE_GUARDS[1], 'true')
+
+        def drop_latest(d, job):
+            s = guard(d, job) if job in ('promote-latest', 'publish-homebrew') else step(d, job, lambda x: x.get('id') == 'tags')
+            s['run'] = s['run'].replace(SURFACE_GUARDS[0], 'true')
+
+        def drop_commit_flag(d, job):
+            s = guard(d, job) if job in ('promote-latest', 'publish-homebrew') else step(d, job, lambda x: x.get('id') == 'tags')
+            s['run'] = s['run'].replace(' --commit "$RELEASE_COMMIT"', '')
+
+        def swallow_blind(d, job):
+            s = guard(d, job)
+            s['run'] = s['run'].replace('exit "$rc"', 'exit 0')
+
         for name, mutate in (
             ('aliases after the build', lambda d: d['jobs']['promote-latest'].__setitem__('needs', ['preflight', 'goreleaser'])),
+            ('aliases before the proof', lambda d: d['jobs']['promote-latest'].__setitem__('needs', ['preflight', 'publish-ota-manifest'])),
+            ('tap before the proof', lambda d: d['jobs']['publish-homebrew'].__setitem__('needs', ['preflight', 'publish-ota-manifest'])),
+            ('aliases past a failed proof', lambda d: d['jobs']['promote-latest'].__setitem__(
+                'if', "github.event_name == 'workflow_dispatch' && !cancelled() && needs.publish-ota-manifest.result == 'success'")),
+            ('proof before publication', lambda d: d['jobs']['qualify-published-installer'].__setitem__('needs', ['preflight'])),
+            ('proof re-dispatches without adopting', lambda d: guard(d, 'qualify-published-installer').__setitem__(
+                'run', guard(d, 'qualify-published-installer')['run'].replace('if [ "$action" = dispatch ]; then', 'if true; then'))),
+            ('proof without waiting', lambda d: guard(d, 'qualify-published-installer').__setitem__(
+                'run', guard(d, 'qualify-published-installer')['run'].replace('--wait', ''))),
             ('aliases on the tag push', lambda d: d['jobs']['promote-latest'].__setitem__('if', "github.event_name == 'push'")),
             ('tap past a failed publication', lambda d: d['jobs']['publish-homebrew'].__setitem__(
                 'if', "always() && github.event_name == 'workflow_dispatch'")),
             ('aliases without their guard', lambda d: d['jobs']['promote-latest']['steps'].remove(guard(d, 'promote-latest'))),
+            ('aliases with neither proof', lambda d: drop_qualified(d, 'promote-latest')),
+            ('tap with neither proof', lambda d: drop_qualified(d, 'publish-homebrew')),
+            ('mirror with neither proof', lambda d: drop_qualified(d, 'mirror-dockerhub')),
+            ('aliases without latest check', lambda d: drop_latest(d, 'promote-latest')),
             ('tap guard that checks nothing', lambda d: guard(d, 'publish-homebrew').__setitem__('run', 'true')),
-            ('guard of an unvalidated tag', lambda d: guard(d, 'promote-latest')['env'].__setitem__('RELEASE_TAG', '${{ inputs.release_tag }}')),
+            ('guard of an unvalidated tag (another version)', lambda d: guard(d, 'promote-latest')['env'].__setitem__('RELEASE_TAG', '${{ inputs.release_tag }}')),
+            ('aliases without commit binding', lambda d: drop_commit_flag(d, 'promote-latest')),
+            ('tap without commit binding', lambda d: drop_commit_flag(d, 'publish-homebrew')),
+            ('mirror without commit binding', lambda d: drop_commit_flag(d, 'mirror-preprod')),
+            ('aliases without GITHUB_SHA binding', lambda d: guard(d, 'promote-latest').__setitem__(
+                'run', guard(d, 'promote-latest')['run'].replace(COMMIT_BINDING[1], 'true'))),
+            ('aliases swallowing unreadable proof (COULD NOT LOOK)', lambda d: swallow_blind(d, 'promote-latest')),
+            ('tap without refusal summary', lambda d: guard(d, 'publish-homebrew').__setitem__(
+                'run', guard(d, 'publish-homebrew')['run'].replace('$GITHUB_STEP_SUMMARY', '/dev/null'))),
             ('mirror past a failed publication', lambda d: d['jobs']['mirror-dockerhub'].__setitem__(
                 'if', d['jobs']['mirror-dockerhub']['if'].replace('!cancelled()', 'always()'))),
             ('mirror after the build', lambda d: d['jobs']['mirror-preprod'].__setitem__('needs', ['preflight', 'goreleaser', 'promote-latest'])),
@@ -469,6 +574,20 @@ class TheRulesTurnRed(unittest.TestCase):
                 d = copy.deepcopy(doc)
                 mutate(d)
                 self.assertTrue(surfaces_problems(d))
+
+    def test_repair_workflow_mutants_turn_red(self):
+        doc = load('release-train.yml')
+        for name, mutate in (
+            ('missing request=published branch', lambda d: first_after_checkout(d['jobs']['publication']['steps']).__setitem__(
+                'run', first_after_checkout(d['jobs']['publication']['steps'])['run'].replace('elif [ "$answer" = request=published ]; then', 'else'))),
+            ('dispatch on request=published', lambda d: first_after_checkout(d['jobs']['publication']['steps']).__setitem__(
+                'run', first_after_checkout(d['jobs']['publication']['steps'])['run'].replace(
+                    'echo "${VERSION} is already', 'gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/dispatches"\n  echo "${VERSION} is already'))),
+        ):
+            with self.subTest(name):
+                d = copy.deepcopy(doc)
+                mutate(d)
+                self.assertTrue(repair_problems(d))
 
     def test_phase_1_that_rebuilds_or_replaces_a_published_release(self):
         # Re-running phase 1 on a published tag rebuilt and replaced its images and assets.
@@ -545,6 +664,187 @@ class TheRulesTurnRed(unittest.TestCase):
             d = copy.deepcopy(doc)
             mutate(d)
             self.assertTrue(packages_problems(d))
+
+
+class TheProofRuleTurnsRed(unittest.TestCase):
+    """Behavior of the one rule / two proofs guard in scripts/release-train.py with fake GitHub answers."""
+
+    REPO = 'olivaresai/olivares'
+    C = 'c' * 40
+    D = 'd' * 40
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('release_train_off_check', ROOT / 'scripts/release-train.py')
+        cls.T = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.T)
+
+    def run_guard(self, answers, *argv):
+        saved = self.T.api
+
+        def fake(path, binary=False):
+            if path not in answers:
+                raise self.T.Blind(f'no answer for {path}')
+            return answers[path]
+
+        self.T.api = fake
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = self.T.main(list(argv))
+        finally:
+            self.T.api = saved
+        return rc, out.getvalue(), err.getvalue()
+
+    def matrix_runs_key(self, version='1.0.1', sha=None):
+        sha = sha or self.C
+        return (
+            f'repos/{self.REPO}/actions/workflows/installer-matrix.yml/runs'
+            f'?per_page=100&page=1&head_sha={sha}&branch={version}&event=workflow_dispatch&actor=github-actions%5Bbot%5D'
+        )
+
+    def base_answers(self, build_updated='2026-12-06T09:00:00Z', build_sha=None, trains=(), matrix=(), jobs=None,
+                     tag_sha=None, published_at='2026-12-06T10:00:00Z', extra=None):
+        tag_sha = tag_sha or self.C
+        build_sha = build_sha or self.C
+        ans = {
+            f'repos/{self.REPO}/git/ref/tags/1.0.1': {'ref': 'refs/tags/1.0.1', 'object': {'type': 'commit', 'sha': tag_sha}},
+            f'repos/{self.REPO}/releases/tags/1.0.1': {'tag_name': '1.0.1', 'draft': False, 'prerelease': False, 'published_at': published_at},
+            f'repos/{self.REPO}/releases?per_page=100&page=1': [{'tag_name': '1.0.1', 'draft': False, 'prerelease': False}],
+            f'repos/{self.REPO}/actions/workflows/release.yml/runs?per_page=100&page=1': {
+                'total_count': 1,
+                'workflow_runs': [{'id': 3, 'head_branch': '1.0.1', 'event': 'push', 'status': 'completed',
+                                   'conclusion': 'success', 'head_sha': build_sha, 'updated_at': build_updated}],
+            },
+            f'repos/{self.REPO}/actions/workflows/release-train.yml/runs?per_page=100&page=1': {
+                'total_count': len(trains), 'workflow_runs': list(trains),
+            },
+            self.matrix_runs_key(sha=tag_sha): {
+                'total_count': len(matrix), 'workflow_runs': list(matrix),
+            },
+        }
+        if jobs is not None:
+            ans[f'repos/{self.REPO}/actions/runs/50/jobs?per_page=100&page=1'] = {'total_count': len(jobs), 'jobs': jobs}
+        if extra:
+            ans.update(extra)
+        return ans
+
+    def good_matrix(self, version='1.0.1', sha=None, created='2026-12-06T10:05:00Z', title=None,
+                    actor='github-actions[bot]'):
+        sha = sha or self.C
+        return {
+            'id': 50, 'head_branch': version, 'head_sha': sha, 'event': 'workflow_dispatch',
+            'status': 'completed', 'conclusion': 'success', 'created_at': created,
+            'display_title': f'installer-matrix ({version})' if title is None else title,
+            'html_url': f'https://github.com/{self.REPO}/actions/runs/50',
+            'repository': {'full_name': self.REPO},
+            'actor': {'login': actor} if actor is not None else None,
+        }
+
+    def all_jobs(self):
+        return [{'name': n, 'status': 'completed', 'conclusion': 'success'}
+                for n in (*[f'linux-installer ({f})' for f in self.T.LINUX_INSTALLER_FAMILIES], 'macos-installer')]
+
+    def test_either_proof_passes(self):
+        # Proof 1: release-train draft qualification.
+        ans = self.base_answers(
+            trains=[{'id': 9, 'head_branch': 'main', 'event': 'workflow_run', 'status': 'completed',
+                     'conclusion': 'success', 'created_at': '2026-12-06T09:05:00Z'}],
+            extra={f'repos/{self.REPO}/actions/runs/9/artifacts?per_page=100&name=release-train-draft-1.0.1':
+                   {'total_count': 1, 'artifacts': [{'name': 'release-train-draft-1.0.1'}]}},
+        )
+        rc, out, err = self.run_guard(ans, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual((rc, out), (0, 'qualified=1.0.1\n'), err)
+        # Proof 2: published-bytes installer-matrix verdict when the train is off.
+        ans = self.base_answers(matrix=[self.good_matrix()], jobs=self.all_jobs())
+        rc, out, err = self.run_guard(ans, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual((rc, out), (0, 'qualified=1.0.1\n'), err)
+
+    def test_neither_proof_not_latest_wrong_version_commit_old_build_and_unreadable_refuse_or_blind(self):
+        # Neither proof -> rc 1.
+        rc, _, _ = self.run_guard(self.base_answers(), 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        # Not the latest published release -> rc 1.
+        ans = self.base_answers()
+        ans[f'repos/{self.REPO}/releases?per_page=100&page=1'] = [
+            {'tag_name': '1.0.2', 'draft': False, 'prerelease': False},
+            {'tag_name': '1.0.1', 'draft': False, 'prerelease': False},
+        ]
+        rc, _, _ = self.run_guard(ans, 'latest', '--repository', self.REPO, '--version', '1.0.1')
+        self.assertEqual(rc, 1)
+        # Proof of another version -> rc 1 (both train artifact and published-bytes title).
+        ans = self.base_answers(matrix=[self.good_matrix(title='installer-matrix (1.0.0)')], jobs=self.all_jobs())
+        rc, _, _ = self.run_guard(ans, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        ans_other_train = self.base_answers(
+            trains=[{'id': 9, 'head_branch': 'main', 'event': 'workflow_run', 'status': 'completed',
+                     'conclusion': 'success', 'created_at': '2026-12-06T09:05:00Z'}],
+            extra={f'repos/{self.REPO}/actions/runs/9/artifacts?per_page=100&name=release-train-draft-1.0.1':
+                   {'total_count': 0, 'artifacts': []}},
+        )
+        rc, _, _ = self.run_guard(ans_other_train, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        # Proof before publication (or release still a draft, with no train proof) -> rc 1.
+        ans_before_pub = self.base_answers(
+            build_updated='2026-12-06T09:00:00Z',
+            published_at='2026-12-06T10:00:00Z',
+            matrix=[self.good_matrix(created='2026-12-06T09:30:00Z')],
+            jobs=self.all_jobs(),
+        )
+        rc, _, _ = self.run_guard(ans_before_pub, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        ans_draft = self.base_answers(matrix=[self.good_matrix()], jobs=self.all_jobs())
+        ans_draft[f'repos/{self.REPO}/releases/tags/1.0.1'] = {'tag_name': '1.0.1', 'draft': True, 'prerelease': False, 'published_at': None}
+        rc, _, _ = self.run_guard(ans_draft, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        # Proof of another commit -> rc 1.
+        for ans, commit in (
+            (self.base_answers(matrix=[self.good_matrix(sha=self.D)], jobs=self.all_jobs()), self.C),
+            (self.base_answers(build_sha=self.D, matrix=[self.good_matrix()], jobs=self.all_jobs()), self.C),
+            (self.base_answers(matrix=[self.good_matrix()], jobs=self.all_jobs()), self.D),
+        ):
+            rc, _, _ = self.run_guard(ans, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', commit)
+            self.assertEqual(rc, 1)
+        # Proof older than the last build -> rc 1 (both train proof and published-bytes proof).
+        ans_old_train = self.base_answers(
+            build_updated='2026-12-06T10:10:00Z',
+            trains=[{'id': 9, 'head_branch': 'main', 'event': 'workflow_run', 'status': 'completed',
+                     'conclusion': 'success', 'created_at': '2026-12-06T09:05:00Z'}],
+            extra={f'repos/{self.REPO}/actions/runs/9/artifacts?per_page=100&name=release-train-draft-1.0.1':
+                   {'total_count': 1, 'artifacts': [{'name': 'release-train-draft-1.0.1'}]}},
+        )
+        rc, _, _ = self.run_guard(ans_old_train, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        ans_old_matrix = self.base_answers(
+            build_updated='2026-12-06T10:10:00Z',
+            matrix=[self.good_matrix(created='2026-12-06T10:05:00Z')],
+            jobs=self.all_jobs(),
+        )
+        rc, _, _ = self.run_guard(ans_old_matrix, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        # Proof from another actor -> rc 1.
+        ans_actor = self.base_answers(matrix=[self.good_matrix(actor='someone')], jobs=self.all_jobs())
+        rc, _, _ = self.run_guard(ans_actor, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 1)
+        # Proof that could not be read -> rc 2 (COULD NOT LOOK, never 0 or 1).
+        for drop_key in (
+            f'repos/{self.REPO}/actions/workflows/release-train.yml/runs?per_page=100&page=1',
+            self.matrix_runs_key(),
+            f'repos/{self.REPO}/actions/runs/50/jobs?per_page=100&page=1',
+        ):
+            with self.subTest(unreadable=drop_key):
+                ans = self.base_answers(matrix=[self.good_matrix()], jobs=self.all_jobs())
+                del ans[drop_key]
+                rc, _, err = self.run_guard(ans, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+                self.assertEqual(rc, 2, err)
+                self.assertIn('COULD NOT LOOK', err)
+        ans_blind_art = self.base_answers(
+            trains=[{'id': 9, 'head_branch': 'main', 'event': 'workflow_run', 'status': 'completed',
+                     'conclusion': 'success', 'created_at': '2026-12-06T09:05:00Z'}],
+        )
+        rc, _, err = self.run_guard(ans_blind_art, 'qualified', '--repository', self.REPO, '--version', '1.0.1', '--commit', self.C)
+        self.assertEqual(rc, 2, err)
+        self.assertIn('COULD NOT LOOK', err)
 
 
 if __name__ == '__main__':

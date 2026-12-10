@@ -261,6 +261,9 @@ func (s *SecretStore) put(ctx context.Context, actor Principal, scope model.Tena
 	if err := refuseReservedSecret(actor, scope, name); err != nil {
 		return SecretView{}, err
 	}
+	if err := refuseVaultNameInDeploymentStore(scope, name); err != nil {
+		return SecretView{}, err
+	}
 	if value != "" && s.sealer == nil {
 		return SecretView{}, ErrNoSecretSealer
 	}
@@ -361,6 +364,9 @@ func (s *SecretStore) Create(ctx context.Context, actor Principal, scope model.T
 		return SecretView{}, ClientErrorf(ErrBadSecretName, "%s", msg)
 	}
 	if err := refuseReservedSecret(actor, scope, name); err != nil {
+		return SecretView{}, err
+	}
+	if err := refuseVaultNameInDeploymentStore(scope, name); err != nil {
 		return SecretView{}, err
 	}
 	if value == "" {
@@ -478,6 +484,32 @@ func refuseReservedSecret(actor Principal, scope model.TenantID, name string) er
 // is never a `store:` reference. The deployment-wide scope has no such rule: an
 // operator's own `vault/token` is an ordinary global secret.
 const PersonalVaultPrefix = "vault/"
+
+// IsReservedVaultName reports whether name is vault/<id>/<item> with <id> a user or vault id: an
+// organization's vault item, which never belongs in the deployment store (GlobalSecretScope).
+// An operator's own short name such as vault/token is not one.
+func IsReservedVaultName(name string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(name), PersonalVaultPrefix)
+	if !ok {
+		return false
+	}
+	owner, item, ok := strings.Cut(rest, "/")
+	if !ok || strings.TrimSpace(item) == "" {
+		return false
+	}
+	_, err := model.ParseID(owner)
+	return err == nil
+}
+
+// refuseVaultNameInDeploymentStore refuses a new or changed vault/<id>/... row in the deployment
+// store, from any writer (API, CLI, or system operator). Reading, resolving, and deleting a row a
+// 1.0.0 store already holds are not writes and stay open.
+func refuseVaultNameInDeploymentStore(scope model.TenantID, name string) error {
+	if scope == GlobalSecretScope && IsReservedVaultName(name) {
+		return ClientErrorf(ErrBadSecretName, "a vault/<id>/... secret belongs in an organization's vault (scope=tenant), not in the deployment secret store; to replace a legacy row, delete it and store it again under another name")
+	}
+	return nil
+}
 
 // IsVaultOwner reports whether p is a person who can own a vault. Only a signed-in
 // person is one: a token carries its owner's id but is never that person, neither is a

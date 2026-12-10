@@ -390,6 +390,7 @@
     "noObservationYet": "Cette session n’a pas encore d’activité.",
     "failureReasonMissing": "Cette session a échoué. Le serveur n’a pas indiqué la raison.",
     "hostIsolationRemedy": "Demandez à l’administrateur du serveur d’autoriser les espaces de noms utilisateur et réseau non privilégiés ainsi que Landlock, puis relancez la session.",
+    "hostSELinuxRemedy": "Demandez à l’administrateur du serveur d’examiner le journal d’audit SELinux et de vérifier le paquet de politique olivares-selinux, puis relancez la session.",
     "actionFailed": "L’action n’a pas pu être menée à bien.",
     "activeRun": "en cours d’usage",
     "pickRun": "Plusieurs exécutions pilotent cette session. Choisissez-en une pour la rejoindre, la gouverner ou l’arrêter.",
@@ -489,6 +490,8 @@
   "narrative": {
     "noneTitle": "Sélectionnez une session",
     "noneDescription": "Choisissez une session dans le rail pour lire ce qu’elle a fait, avec ses preuves à côté.",
+    "notFoundTitle": "Session introuvable",
+    "notFoundDescription": "Cette session n'existe pas ou vous n'y avez pas accès.",
     "openDetail": "Détails de la session",
     "notReadTitle": "Cette session n’a pas pu être lue",
     "menu": "Actions pour {{name}}",

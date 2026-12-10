@@ -1,0 +1,16 @@
+schema=olivares.pkg-replaced/v1
+boot=3f2b8c1e-9a4d-4e6f-8b7a-1c2d3e4f5a6b
+pid=4231
+pid_start=123441
+ppid=4200
+ppid_start=123400
+batch=none
+maintscript=n/a
+format=rpm
+old=unknown
+new=unknown
+contract=upgrade-dispatch-v1
+stage=preinstall
+enabled=enabled
+active=active
+linger=yes

@@ -43,6 +43,11 @@ import {
   LicenseRenewedNotice,
 } from './license-renewal-notice'
 import { LicenseActivationNotice } from './license-activation-notice'
+import {
+  LicenseKeyActivation,
+  LicenseKeyActivationState,
+  offersKeyField,
+} from './license-key-activation'
 import { EDITION_SLOTS } from '../edition-slots'
 
 // The Business family activation is the LicenseActivation slot's (license-tab.tsx fills it from
@@ -195,6 +200,20 @@ export function LicenseTab() {
               })}
             </p>
           )}
+          {licenseRead.license.key_activation ? (
+            <LicenseKeyActivationState
+              activation={licenseRead.license.key_activation}
+              switchStatus={licenseRead.license.edition_switch_status}
+              switchAvailable={licenseRead.license.edition_switch_available}
+            />
+          ) : null}
+          {offersKeyField(licenseRead.license) &&
+          !licenseRead.license.managed_externally ? (
+            <LicenseKeyActivation
+              switchAvailable={licenseRead.license.edition_switch_available}
+              initialSwitchStatus={licenseRead.license.edition_switch_status}
+            />
+          ) : null}
           <LicenseFacts license={licenseRead.license} actions={actions} />
           <IncludedModulesOff license={licenseRead.license} />
           {/* What runs here above the running edition: kept, readable, one summary. */}

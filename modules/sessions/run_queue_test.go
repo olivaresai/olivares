@@ -5,15 +5,22 @@
 package sessions
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 const turnResultFrame = `{"type":"result","subtype":"success","is_error":false,"result":"done"}`
+
+const failedResultFrame = `{"type":"result","subtype":"error_during_execution","is_error":true,"result":"failed"}`
 
 const usageLimitResultFrame = `{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error":"usage_limit_reached","result":"You've hit your session limit"}`
 
@@ -400,6 +407,585 @@ func TestSteerSendsTheChosenMessageIntoTheRunningTurn(t *testing.T) {
 	if r := q.h.doJSON("POST", q.path("/queue/"+steer+"/steer"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusNotFound {
 		t.Fatalf("steering a message that already went = %d %s, want 404", r.code, r.raw)
 	}
+}
+
+// replayFrame is Claude Code's echo of an input it read (--replay-user-messages).
+func replayFrame(text string) string {
+	return `{"type":"user","message":{"role":"user","content":"` + text + `"},"parent_tool_use_id":null,"session_id":"queue-session","isReplay":true}`
+}
+
+// Claude Code takes a steered message into the turn that is running: it replays the
+// message and ends the turn with ONE result (measured on Claude Code 2.1.337: three
+// inputs, one of them mid-turn, gave two results). The queue goes on after that result;
+// before, the steered input was counted as a turn of its own that never ended, and every
+// later message waited behind "The tool is working" for good.
+func TestTheQueueMovesOnAfterASteeredTurnEnds(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.add(t, "later")
+	steer := q.add(t, "now")
+	if r := q.h.doJSON("POST", q.path("/queue/"+steer+"/steer"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("steer = %d %s", r.code, r.raw)
+	}
+	waitFor(t, "the steered message reached the child", func() bool { return q.proc.sentCount() == 2 })
+	q.endTurn(replayFrame("now"))
+	q.endTurn(turnResultFrame)
+
+	waitFor(t, "the queued message went when the steered turn ended", func() bool { return q.proc.sentCount() == 3 })
+	if got := q.sentTexts(t); !equalTexts(got, []string{"first", "now", "later"}) {
+		t.Fatalf("the tool was given %v, want the steered message, then the queued one", got)
+	}
+	// The queued message started a turn of its own, which is running.
+	if _, hold, _ := q.list(t, q.admin); hold != "turn" {
+		t.Fatalf("hold = %q, want turn while the queued message's turn runs", hold)
+	}
+	q.endTurn(replayFrame("later"))
+	q.endTurn(turnResultFrame)
+	waitFor(t, "the session waits for the person", func() bool {
+		_, hold, _ := q.list(t, q.admin)
+		return hold == ""
+	})
+}
+
+// turnStates is the state of each of the run's turn rows (sessions_run_turn), oldest first.
+func (q queueRun) turnStates(t *testing.T) []string {
+	t.Helper()
+	ctx := context.Background()
+	var states []string
+	if err := q.h.m.Data.View(ctx, q.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(runTurnKind)
+		if err != nil {
+			return err
+		}
+		rows, _, err := repo.List(ctx, model.Query{Filters: []model.Filter{eq("run_ref", q.ref)}, Sort: []model.Sort{{Column: "ordinal"}}})
+		for _, row := range rows {
+			states = append(states, row.String("state"))
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return states
+}
+
+// lastTurnState is the run's last_turn.state as the API answers it.
+func (q queueRun) lastTurnState(t *testing.T) string {
+	t.Helper()
+	r := q.h.do("GET", q.path(""), q.admin, tenantHdr(q.tenant))
+	if r.code != http.StatusOK {
+		t.Fatalf("run = %d %s", r.code, r.raw)
+	}
+	last, _ := r.body["last_turn"].(map[string]any)
+	state, _ := last["state"].(string)
+	return state
+}
+
+// A steered input ends with the turn it joined in the store too: the row of every input the
+// result ended takes that turn's outcome. Left open, the steered input's row reported the
+// idle session's last turn as running, took the next turn's outcome (whose own row stayed
+// open in its place), and was cut at a clean stop of the engine, so the restart sent the
+// idle session "[Engine restart]" to continue a turn that had ended.
+func TestASteeredTurnSettlesTheRowOfEveryInputItEnded(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	steer := q.add(t, "now")
+	if r := q.h.doJSON("POST", q.path("/queue/"+steer+"/steer"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("steer = %d %s", r.code, r.raw)
+	}
+	waitFor(t, "the steered message reached the child", func() bool { return q.proc.sentCount() == 2 })
+	q.endTurn(replayFrame("now"))
+	q.endTurn(turnResultFrame)
+	waitFor(t, "both inputs' turn rows completed", func() bool { return slices.Equal(q.turnStates(t), []string{"completed", "completed"}) })
+	if got := q.lastTurnState(t); got != "completed" {
+		t.Fatalf("last_turn.state = %q after the steered turn ended, want completed", got)
+	}
+
+	// The next turn fails, and its own row says so.
+	if r := q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": "third"}, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("third message = %d %s", r.code, r.raw)
+	}
+	waitFor(t, "the third message reached the child", func() bool { return q.proc.sentCount() == 3 })
+	q.endTurn(replayFrame("third"))
+	q.endTurn(failedResultFrame)
+	waitFor(t, "the third turn failed on its own row", func() bool {
+		return slices.Equal(q.turnStates(t), []string{"completed", "completed", "failed"})
+	})
+	if got := q.lastTurnState(t); got != "failed" {
+		t.Fatalf("last_turn.state = %q after the third turn failed, want failed", got)
+	}
+
+	// A clean stop cuts the turns still open (stopAllRuns): none is, so a restart has no
+	// turn to continue.
+	lr, ok := q.h.m.rt.getLive(q.tenant, q.ref)
+	if !ok {
+		t.Fatal("the run is not live")
+	}
+	if err := q.h.m.settleRunTurns(t.Context(), lr, "cut", "", true); err != nil {
+		t.Fatal(err)
+	}
+	if cut, _, err := q.h.m.cutTurnAndRecentContinuations(t.Context(), q.tenant, q.ref); err != nil || cut {
+		t.Fatalf("after a clean stop of an idle session: cut %v (%v), want no turn to continue", cut, err)
+	}
+	if got := q.turnStates(t); !slices.Equal(got, []string{"completed", "completed", "failed"}) {
+		t.Fatalf("after a clean stop the turn rows are %v, want them as they ended", got)
+	}
+}
+
+// Only the session's own replays count as inputs the tool read. Two inputs are at the tool
+// when the first turn ends: the second was steered in and not taken into that turn (the
+// tool replays an input when it reads it). A subagent's replay before the result is not an
+// input: the result ends the first input's turn alone, the second keeps the session at
+// work, and the queued message waits. Counted, the subagent's replay ended both turns and
+// sent the queued message into the turn still running.
+func TestOnlyTheSessionsOwnReplaysCountAsInputs(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	steer := q.add(t, "unabsorbed")
+	if r := q.h.doJSON("POST", q.path("/queue/"+steer+"/steer"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("steer = %d %s", r.code, r.raw)
+	}
+	waitFor(t, "the steered message reached the child", func() bool { return q.proc.sentCount() == 2 })
+	q.add(t, "third")
+	q.endTurn(`{"type":"user","message":{"role":"user","content":"sub"},"parent_tool_use_id":"toolu_1","session_id":"queue-session","isReplay":true}`)
+	q.endTurn(turnResultFrame)
+	waitFor(t, "the first input's turn row completed", func() bool {
+		states := q.turnStates(t)
+		return len(states) > 0 && states[0] == "completed"
+	})
+	if _, hold, _ := q.list(t, q.admin); hold != "turn" {
+		t.Fatalf("hold = %q, want turn: the steered input's turn is still running", hold)
+	}
+	if got := q.sentTexts(t); !equalTexts(got, []string{"first", "unabsorbed"}) {
+		t.Fatalf("the tool was given %v while the steered input's turn runs, want the queued message held", got)
+	}
+
+	// The tool reads the steered input now. Its turn fails, on its own row, and then the
+	// queued message goes and starts a turn of its own.
+	q.endTurn(replayFrame("unabsorbed"))
+	q.endTurn(failedResultFrame)
+	waitFor(t, "the queued message went when the steered input's turn ended", func() bool { return q.proc.sentCount() == 3 })
+	waitFor(t, "each input's row holds its own turn's outcome", func() bool {
+		return slices.Equal(q.turnStates(t), []string{"completed", "failed", "open"})
+	})
+	if _, hold, _ := q.list(t, q.admin); hold != "turn" {
+		t.Fatalf("hold = %q, want turn while the queued message's turn runs", hold)
+	}
+}
+
+// Turn accounting cases for a steered Claude Code input: each input's turn row settles once,
+// with the outcome of the turn that ended it; the session leaves Working when, and only when,
+// nothing it was given is at work; no message is lost or sent twice; and the count of inputs at
+// the tool is never negative and is zero at rest. The subagent's replay is
+// TestOnlyTheSessionsOwnReplaysCountAsInputs.
+
+// taskNotificationFrame is the notice Claude Code writes when a background command or a
+// subagent finishes, as Claude Code 2.1.309 wrote it (claudeSubagentsFixture, line 57): a
+// top-level user frame marked replayed that no person sent.
+const taskNotificationFrame = `{"type":"user","isReplay":true,"parent_tool_use_id":null,"origin":{"kind":"task-notification","producer":"session-task"},"session_id":"queue-session","message":{"role":"user","content":"<task-notification><task-id>a1</task-id><status>completed</status></task-notification>"}}`
+
+// steer queues text and steers it into the running turn; it is at the tool on return.
+func (q queueRun) steer(t *testing.T, text string) {
+	t.Helper()
+	id := q.add(t, text)
+	sent := q.proc.sentCount()
+	if r := q.h.doJSON("POST", q.path("/queue/"+id+"/steer"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("steer %q = %d %s", text, r.code, r.raw)
+	}
+	waitFor(t, "the steered message "+text+" reached the child", func() bool { return q.proc.sentCount() == sent+1 })
+}
+
+// say sends text as the person's next input; it is at the tool on return.
+func (q queueRun) say(t *testing.T, text string) {
+	t.Helper()
+	sent := q.proc.sentCount()
+	if r := q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": text}, tenantHdr(q.tenant)); r.code != http.StatusAccepted {
+		t.Fatalf("input %q = %d %s", text, r.code, r.raw)
+	}
+	waitFor(t, "the message "+text+" reached the child", func() bool { return q.proc.sentCount() == sent+1 })
+}
+
+func (q queueRun) live(t *testing.T) *liveRun {
+	t.Helper()
+	lr, ok := q.h.m.rt.getLive(q.tenant, q.ref)
+	if !ok {
+		t.Fatal("the run is not live")
+	}
+	return lr
+}
+
+// accounting is the live run's turn accounting: the inputs at the tool, the replays read
+// since the last result, the turn rows still open in memory and the results read.
+type accounting struct{ pending, replays, rows, results int }
+
+func (q queueRun) accounting(t *testing.T) accounting {
+	t.Helper()
+	lr := q.live(t)
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	return accounting{lr.claudePendingTurns, lr.claudeTurnReplays, len(lr.durableTurns), int(lr.claudeTurnsEnded)}
+}
+
+func (q queueRun) waitAccounting(t *testing.T, what string, want accounting) {
+	t.Helper()
+	waitFor(t, what, func() bool { return q.accounting(t) == want })
+}
+
+// waitTurns waits for the run's turn rows to read want, oldest first.
+func (q queueRun) waitTurns(t *testing.T, what string, want ...string) {
+	t.Helper()
+	waitFor(t, what+": turn rows "+strings.Join(want, ","), func() bool { return slices.Equal(q.turnStates(t), want) })
+}
+
+// at is the run's state and its queue's hold as a person reloading the page reads them.
+func (q queueRun) at(t *testing.T) (state, hold string) {
+	t.Helper()
+	r := q.h.do("GET", q.path(""), q.admin, tenantHdr(q.tenant))
+	if r.code != http.StatusOK {
+		t.Fatalf("run = %d %s", r.code, r.raw)
+	}
+	state, _ = r.body["state"].(string)
+	_, hold, _ = q.list(t, q.admin)
+	return state, hold
+}
+
+// wantAt fails unless the run reads state and hold, the turn rows want and the tool was
+// given sent, in order.
+func (q queueRun) wantAt(t *testing.T, state, hold string, sent []string, turns ...string) {
+	t.Helper()
+	gotState, gotHold := q.at(t)
+	if gotState != state || gotHold != hold || !equalTexts(q.sentTexts(t), sent) || !slices.Equal(q.turnStates(t), turns) {
+		t.Fatalf("state %q hold %q, the tool was given %v, turn rows %v; want %q %q %v %v",
+			gotState, gotHold, q.sentTexts(t), q.turnStates(t), state, hold, sent, turns)
+	}
+}
+
+// 2.1. Two steered inputs the tool took into its turn end with it, and the message queued
+// behind goes once that turn ends.
+func TestTwoSteeredInputsTheTurnTookEndWithIt(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "steer1")
+	q.steer(t, "steer2")
+	q.add(t, "queued_after")
+	q.endTurn(replayFrame("steer1"))
+	q.endTurn(replayFrame("steer2"))
+	q.endTurn(turnResultFrame)
+	q.waitTurns(t, "the three inputs ended with their turn, the queued one started its own", "completed", "completed", "completed", "open")
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "steer1", "steer2", "queued_after"}, "completed", "completed", "completed", "open")
+	q.endTurn(replayFrame("queued_after"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 2})
+	q.wantAt(t, stateIdle, "", []string{"first", "steer1", "steer2", "queued_after"}, "completed", "completed", "completed", "completed")
+}
+
+// 2.2. Of two steered inputs the tool took one into its turn: the result ends that one with
+// the turn, the other keeps the session at work, and the queued message waits for it.
+func TestASteeredInputTheTurnDidNotTakeKeepsTheSessionAtWork(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "steer1")
+	q.steer(t, "steer2")
+	q.add(t, "queued_after")
+	q.endTurn(replayFrame("steer1"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "the second steered input is still at the tool", accounting{1, 0, 1, 1})
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "steer1", "steer2"}, "completed", "completed", "open")
+	q.endTurn(replayFrame("steer2"))
+	q.endTurn(turnResultFrame)
+	q.waitTurns(t, "the second steered input ended on its own row", "completed", "completed", "completed", "open")
+	q.endTurn(replayFrame("queued_after"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 3})
+	q.wantAt(t, stateIdle, "", []string{"first", "steer1", "steer2", "queued_after"}, "completed", "completed", "completed", "completed")
+}
+
+// 2.3. A steer that races the result: whichever wins, the message goes to the tool once
+// and its turn ends on its own row.
+func TestASteerRacingTheResultSendsTheMessageOnce(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	id := q.add(t, "racer")
+	steered := make(chan int, 1)
+	go func() {
+		steered <- q.h.doJSON("POST", q.path("/queue/"+id+"/steer"), q.admin, nil, tenantHdr(q.tenant)).code
+	}()
+	q.endTurn(turnResultFrame)
+	if code := <-steered; code != http.StatusAccepted && code != http.StatusNotFound {
+		t.Fatalf("a steer racing the result = %d, want 202 (steered) or 404 (the queue sent it first)", code)
+	}
+	waitFor(t, "the racing message reached the child", func() bool { return q.proc.sentCount() == 2 })
+	q.endTurn(replayFrame("racer"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 2})
+	q.wantAt(t, stateIdle, "", []string{"first", "racer"}, "completed", "completed")
+}
+
+// 2.5. A notice the tool wrote itself is not an input: the
+// steered input the tool has not read keeps its own row open and the session at work, the
+// queued message waits, and that input's failure lands on its own row.
+func TestAToolsOwnNoticeIsNotAnInputOfTheSession(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.endTurn(taskNotificationFrame)
+	q.steer(t, "unabsorbed_steer")
+	q.add(t, "queued_third")
+	q.endTurn(turnResultFrame)
+	q.waitTurns(t, "the first input's turn ended alone", "completed", "open")
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "unabsorbed_steer"}, "completed", "open")
+	if got := q.accounting(t); got != (accounting{1, 0, 1, 1}) {
+		t.Fatalf("accounting %+v, want the steered input alone at the tool", got)
+	}
+	q.endTurn(replayFrame("unabsorbed_steer"))
+	q.endTurn(failedResultFrame)
+	q.waitTurns(t, "the steered input failed on its own row and the queued one started", "completed", "failed", "open")
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "unabsorbed_steer", "queued_third"}, "completed", "failed", "open")
+}
+
+// 2.6. A result that no input started (a background task finishing at rest) ends no input
+// and no row, and the session stays waiting for its person.
+func TestAResultNoInputStartedEndsNoInput(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "the first turn ended", accounting{0, 0, 0, 1})
+	q.endTurn(taskNotificationFrame)
+	q.endTurn(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"the task finished"}]},"parent_tool_use_id":null,"session_id":"queue-session"}`)
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "the background turn ended", accounting{0, 0, 0, 2})
+	q.wantAt(t, stateIdle, "", []string{"first"}, "completed")
+}
+
+// 2.7. The tool killed in a steered turn fails the row of every input at it.
+func TestAToolKilledInASteeredTurnFailsEveryRowOfIt(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "steer1")
+	q.endTurn(replayFrame("steer1"))
+	q.waitAccounting(t, "both inputs in the turn", accounting{2, 2, 2, 0})
+	q.proc.finish(137)
+	q.waitTurns(t, "the killed turn failed every row", "failed", "failed")
+}
+
+// 2.8. The engine crashing in a steered turn: the next start cuts every row of it.
+func TestAnEngineCrashInASteeredTurnCutsEveryRowOfIt(t *testing.T) {
+	q := newQueueRun(t)
+	q.h.m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{q.tenant}, nil }
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "steer1")
+	q.endTurn(replayFrame("steer1"))
+	q.waitAccounting(t, "both inputs in the turn", accounting{2, 2, 2, 0})
+	q.h.m.rt.dropLive(q.tenant, q.ref)
+	if err := q.h.m.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	q.waitTurns(t, "the next start cut every row of the turn", "cut", "cut")
+}
+
+// 2.9. Messages sent with Enter (queued) and Ctrl+Enter (steered) each go once, each
+// input's row settles once, and the session rests at the end.
+func TestQueuedAndSteeredInputsEachEndOnce(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "s1")
+	q.add(t, "q1")
+	q.add(t, "q2")
+	q.endTurn(replayFrame("s1"))
+	q.endTurn(turnResultFrame)
+	q.waitTurns(t, "the steered turn ended, q1 started", "completed", "completed", "open")
+	q.endTurn(replayFrame("q1"))
+	q.endTurn(turnResultFrame)
+	q.waitTurns(t, "q1 ended, q2 started", "completed", "completed", "completed", "open")
+	q.endTurn(replayFrame("q2"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 3})
+	q.wantAt(t, stateIdle, "", []string{"first", "s1", "q1", "q2"}, "completed", "completed", "completed", "completed")
+}
+
+// 2.10a. A usage limit that ends a steered turn fails the row of every input in it and
+// keeps the queue, saying why.
+func TestALimitEndsEveryInputOfTheSteeredTurnAndKeepsTheQueue(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "s1")
+	q.add(t, "wait_behind_limit")
+	q.endTurn(replayFrame("s1"))
+	q.endTurn(usageLimitResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 1})
+	q.waitTurns(t, "the limit failed both rows", "failed", "failed")
+	if texts, hold, _ := q.list(t, q.admin); !equalTexts(texts, []string{"wait_behind_limit"}) || hold != queueHoldLimit {
+		t.Fatalf("queue %v hold %q, want the message kept behind the limit", texts, hold)
+	}
+}
+
+// interruptSteeredTurn is a turn that took a steered input, interrupted by the person and
+// confirmed by the tool, with a message queued behind it.
+func interruptSteeredTurn(t *testing.T) queueRun {
+	t.Helper()
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "steered_before_interrupt")
+	q.add(t, "queued_behind")
+	q.endTurn(replayFrame("steered_before_interrupt"))
+	q.waitAccounting(t, "both inputs in the turn", accounting{2, 2, 2, 0})
+	seen := claudeProtocolStub(t, q.proc, "success")
+	if r := q.h.doJSON("POST", q.path("/interrupt"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusOK {
+		t.Fatalf("interrupt = %d %s", r.code, r.raw)
+	}
+	<-seen
+	return q
+}
+
+// 2.10b. An interrupted steered turn settles every row it opened when the tool confirms,
+// before its own result, and the session's state agrees with its rows: idle, with no row
+// open and nothing counted at the tool. The tool's own result for that turn changes nothing,
+// and nothing queued goes behind the person's back.
+func TestAnInterruptedSteeredTurnSettlesEveryRowItOpened(t *testing.T) {
+	sent := []string{"first", "steered_before_interrupt"}
+	t.Run("before its result", func(t *testing.T) {
+		q := interruptSteeredTurn(t)
+		q.wantAt(t, stateIdle, queueHoldStopped, sent, "interrupted", "interrupted")
+		if got := q.lastTurnState(t); got != "interrupted" {
+			t.Fatalf("last_turn.state = %q, want interrupted", got)
+		}
+		if got := q.accounting(t); got != (accounting{0, 0, 0, 0}) {
+			t.Fatalf("accounting %+v after the interrupt, want nothing at the tool", got)
+		}
+	})
+	t.Run("its result after", func(t *testing.T) {
+		q := interruptSteeredTurn(t)
+		q.endTurn(failedResultFrame)
+		q.waitAccounting(t, "the interrupted turn's result was read", accounting{0, 0, 0, 1})
+		q.wantAt(t, stateIdle, queueHoldStopped, sent, "interrupted", "interrupted")
+	})
+	t.Run("a clean stop right after", func(t *testing.T) {
+		q := interruptSteeredTurn(t)
+		if err := q.h.m.settleRunTurns(t.Context(), q.live(t), "cut", "", true); err != nil {
+			t.Fatal(err)
+		}
+		if cut, _, err := q.h.m.cutTurnAndRecentContinuations(t.Context(), q.tenant, q.ref); err != nil || cut {
+			t.Fatalf("after a clean stop: cut %v (%v), want no turn to continue", cut, err)
+		}
+		if got := q.turnStates(t); !slices.Equal(got, []string{"interrupted", "interrupted"}) {
+			t.Fatalf("after a clean stop the turn rows are %v, want them interrupted", got)
+		}
+	})
+	t.Run("an input right after waits for the interrupted turn's result", func(t *testing.T) {
+		q := interruptSteeredTurn(t)
+		before := q.proc.sentCount()
+		said := make(chan resp, 1)
+		go func() {
+			said <- q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": "next"}, tenantHdr(q.tenant))
+		}()
+		// Claude Code confirms an interrupt before the interrupted turn's own result: the next
+		// input is not written into that gap (beginSessionTurn), and opens no row while it waits.
+		time.Sleep(300 * time.Millisecond)
+		select {
+		case r := <-said:
+			t.Fatalf("the input went before the interrupted turn's result: %d %s", r.code, r.raw)
+		default:
+		}
+		q.wantAt(t, stateIdle, queueHoldStopped, sent, "interrupted", "interrupted")
+		q.endTurn(failedResultFrame)
+		if r := <-said; r.code != http.StatusAccepted {
+			t.Fatalf("input %q after the interrupted turn's result = %d %s", "next", r.code, r.raw)
+		}
+		waitFor(t, "the message next reached the child", func() bool { return q.proc.sentCount() == before+1 })
+		// The interrupted turn's own result ended the next input's turn neither in the store
+		// nor in the count.
+		q.waitAccounting(t, "the next input at the tool", accounting{1, 0, 1, 1})
+		q.wantAt(t, stateRunning, queueHoldTurn, append(slices.Clone(sent), "next"), "interrupted", "interrupted", "open")
+		q.endTurn(replayFrame("next"))
+		q.endTurn(turnResultFrame)
+		q.waitTurns(t, "the next input ended on its own row, and the queue went on", "interrupted", "interrupted", "completed", "open")
+	})
+	t.Run("an input with no result for the interrupted turn is refused and changes nothing", func(t *testing.T) {
+		q := interruptSteeredTurn(t)
+		old := claudeInterruptWait
+		claudeInterruptWait = 200 * time.Millisecond
+		t.Cleanup(func() { claudeInterruptWait = old })
+		before := q.proc.sentCount()
+		if r := q.h.doJSON("POST", q.path("/input"), q.admin, map[string]any{"text": "next"}, tenantHdr(q.tenant)); r.code != http.StatusGatewayTimeout || !strings.Contains(r.raw, "has not finished") {
+			t.Fatalf("input before the interrupted turn's result = %d %s, want 504", r.code, r.raw)
+		}
+		if q.proc.sentCount() != before {
+			t.Fatal("a refused input reached the tool")
+		}
+		q.wantAt(t, stateIdle, queueHoldStopped, sent, "interrupted", "interrupted")
+		if got := q.accounting(t); got != (accounting{0, 0, 0, 0}) {
+			t.Fatalf("accounting %+v after a refused input, want nothing at the tool", got)
+		}
+		// Once the tool's result for the interrupted turn is read, the person's input goes.
+		q.endTurn(failedResultFrame)
+		q.waitAccounting(t, "the interrupted turn's result was read", accounting{0, 0, 0, 1})
+		q.say(t, "next")
+		q.endTurn(replayFrame("next"))
+		q.endTurn(turnResultFrame)
+		q.waitTurns(t, "the next input completed on its own row", "interrupted", "interrupted", "completed", "open")
+	})
+}
+
+// An interrupt ends the turn the tool is running, not a steered input it has not read yet:
+// that input owns the next turn, so its row stays open and the session at work, and it
+// ends on its own row.
+func TestAnInterruptLeavesTheSteeredInputTheTurnDidNotTakeAtWork(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "unread")
+	q.waitAccounting(t, "the first input in the turn, the steered one at the tool", accounting{2, 1, 2, 0})
+	seen := claudeProtocolStub(t, q.proc, "success")
+	if r := q.h.doJSON("POST", q.path("/interrupt"), q.admin, nil, tenantHdr(q.tenant)); r.code != http.StatusOK {
+		t.Fatalf("interrupt = %d %s", r.code, r.raw)
+	}
+	<-seen
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "unread"}, "interrupted", "open")
+	q.endTurn(failedResultFrame)
+	q.waitAccounting(t, "the interrupted turn's result was read", accounting{1, 0, 1, 1})
+	q.wantAt(t, stateRunning, queueHoldTurn, []string{"first", "unread"}, "interrupted", "open")
+	q.endTurn(replayFrame("unread"))
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 2})
+	q.wantAt(t, stateIdle, "", []string{"first", "unread"}, "interrupted", "completed")
+}
+
+// 2.10c. A refused credential ends a steered turn (the engine's interrupt, then the tool's
+// failed result): every row of it fails and the session waits for its person.
+func TestARefusedCredentialFailsEveryRowOfTheSteeredTurn(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	q.steer(t, "s1")
+	q.endTurn(replayFrame("s1"))
+	q.waitAccounting(t, "both inputs in the turn", accounting{2, 2, 2, 0})
+	seen := claudeProtocolStub(t, q.proc, "success")
+	q.endTurn(`{"type":"system","subtype":"api_retry","attempt":1,"max_retries":10,"error_status":401,"error":"authentication_failed","session_id":"queue-session"}`)
+	<-seen
+	q.endTurn(failedResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 1})
+	q.waitTurns(t, "the refused turn failed every row", "failed", "failed")
+	if state, _ := q.at(t); state != stateIdle {
+		t.Fatalf("state %q after the refused turn ended, want idle", state)
+	}
+}
+
+// 2.11. A long turn with four steered inputs ends as one turn: five rows completed, and the
+// session at work until then.
+func TestALongTurnWithFourSteeredInputsEndsAsOne(t *testing.T) {
+	q := newQueueRun(t)
+	q.endTurn(replayFrame("first"))
+	for i := 0; i < 500; i++ {
+		q.endTurn(`{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"working"}]},"parent_tool_use_id":null,"session_id":"queue-session"}`)
+		if i%125 == 60 {
+			text := "steer" + strconv.Itoa(i/125+1)
+			q.steer(t, text)
+			q.endTurn(replayFrame(text))
+		}
+	}
+	q.waitAccounting(t, "five inputs in the turn", accounting{5, 5, 5, 0})
+	if state, _ := q.at(t); state != stateRunning {
+		t.Fatalf("state %q in the long turn, want running", state)
+	}
+	q.endTurn(turnResultFrame)
+	q.waitAccounting(t, "nothing at the tool", accounting{0, 0, 0, 1})
+	q.wantAt(t, stateIdle, "", []string{"first", "steer1", "steer2", "steer3", "steer4"}, "completed", "completed", "completed", "completed", "completed")
 }
 
 // Steer is offered natively where the tool takes input into a running turn; ACP tools

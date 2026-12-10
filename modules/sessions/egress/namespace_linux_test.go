@@ -924,3 +924,65 @@ func TestARefusedRelayPortNamesTheLabelCommand(t *testing.T) {
 		}
 	}
 }
+
+// Measured on AlmaLinux 10.2 enforcing with the 1.0.0 policy: a terminal was refused with «mount layer: cover
+// /etc/ssh/ssh_config.d: permission denied … enable unprivileged user/network namespaces and Landlock», which
+// were enabled; the cause was an SELinux denial. On a host with SELinux, a «permission denied» names the
+// audit log and the policy package first.
+func TestBoundaryRemedyNamesSELinuxForAPermissionDenied(t *testing.T) {
+	prevEnforce, prevCur := selinuxEnforcePath, selinuxCurrentAttrPath
+	t.Cleanup(func() {
+		selinuxEnforcePath = prevEnforce
+		selinuxCurrentAttrPath = prevCur
+	})
+	dir := t.TempDir()
+	enforce := filepath.Join(dir, "enforce")
+	current := filepath.Join(dir, "current")
+	if err := os.WriteFile(enforce, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte("system_u:system_r:olivares_t:s0\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	denied := "mount layer: cover /etc/ssh/ssh_config.d: permission denied"
+	selinuxEnforcePath = enforce
+	selinuxCurrentAttrPath = current
+	got := boundaryRemedy(denied)
+	for _, part := range []string{"SELinux", "ausearch -m AVC", "rpm -q olivares-selinux"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("remedy %q must contain %q", got, part)
+		}
+	}
+	if strings.Contains(got, "enable unprivileged user/network namespaces") {
+		t.Errorf("SELinux boundary remedy %q must not append namespace-only text", got)
+	}
+	if got := boundaryRemedy("user namespace: operation not permitted"); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q names SELinux for another cause", got)
+	}
+	// Plain DAC permission denied outside boundary operations must not blame SELinux.
+	if got := boundaryRemedy("open /srv/team/file: permission denied"); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux for plain DAC permission denied", got)
+	}
+	// Permissive mode (enforce=0) never refuses access and must not blame SELinux.
+	if err := os.WriteFile(enforce, []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux in Permissive mode", got)
+	}
+	// Unconfined engine (unconfined_service_t) must not blame SELinux.
+	if err := os.WriteFile(enforce, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte("system_u:system_r:unconfined_service_t:s0\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux outside olivares_t", got)
+	}
+	// Non-SELinux host (Debian/Ubuntu) must not name SELinux.
+	selinuxEnforcePath = filepath.Join(dir, "absent")
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q names SELinux on a host without it", got)
+	}
+}

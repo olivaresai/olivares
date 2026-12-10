@@ -6,7 +6,7 @@
 // edition is what answers. `isForbidden` is the role refusal every view branches on, so it
 // answers false for an edition refusal, and those views reach the edition line.
 import { describe, expect, it } from 'vitest'
-import { ApiError } from './errors'
+import { ApiError, selinuxFolderRefusal } from './errors'
 
 describe('ApiError: a role refusal and an edition refusal are two answers', () => {
   it.each([
@@ -61,5 +61,39 @@ describe('ApiError: a role refusal and an edition refusal are two answers', () =
     expect(err.isForbidden).toBe(false)
     expect(err.isForbiddenOrEdition).toBe(false)
     expect(err.isEditionRefusal).toBe(false)
+    expect(err.isSELinuxFolderRefusal).toBe(false)
+  })
+
+  it('403/424 folder_selinux_denied is an SELinux folder refusal, never a role or edition refusal', () => {
+    const cmd =
+      "sudo semanage fcontext -a -t olivares_workspace_t '/srv/proj(/.*)?' && sudo restorecon -Rv /srv/proj"
+    for (const status of [403, 424]) {
+      const err = new ApiError(
+        status,
+        'folder_selinux_denied',
+        'SELinux denied access',
+        'req-1',
+        {
+          folder: '/srv/proj',
+          selinux_type: 'var_t',
+          required_type: 'olivares_workspace_t',
+          command: cmd,
+          action: status === 424 ? 'open' : 'add',
+        },
+      )
+      expect(err.isSELinuxFolderRefusal).toBe(true)
+      expect(err.isForbidden).toBe(false)
+      expect(err.isForbiddenOrEdition).toBe(false)
+      expect(err.isEditionRefusal).toBe(false)
+      expect(selinuxFolderRefusal(err)).toEqual({
+        folder: '/srv/proj',
+        selinuxType: 'var_t',
+        requiredType: 'olivares_workspace_t',
+        command: cmd,
+        action: status === 424 ? 'open' : 'add',
+        message: 'SELinux denied access',
+        requestId: 'req-1',
+      })
+    }
   })
 })

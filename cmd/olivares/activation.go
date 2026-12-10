@@ -246,11 +246,6 @@ var (
 	activationGeneration atomic.Uint64
 )
 
-// activationEpoch changes every time the overlay is replaced: a capability that
-// follows an activation without a restart rebuilds itself when it differs from the
-// epoch it was built at.
-func activationEpoch() uint64 { return activationGeneration.Load() }
-
 // activationOverlayMatches says the engine reads the configuration m would give it. It is
 // false for a manifest written to the node's file by something other than the running
 // engine: nothing applied it.

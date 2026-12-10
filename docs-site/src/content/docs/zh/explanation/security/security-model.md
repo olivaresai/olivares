@@ -117,20 +117,26 @@ Splunk 操作指南 (Olivares AI Business) 记录了这两条路径；签名验�
 而该信道可要求带有受验证客户端证书的 **双向 TLS（mTLS）**。静态加密由部署提供——全盘、文件系统或数据库级加密——
 而非由产品级的 pragma，并对数据目录施加严格的文件权限。
 
-## 许可证仅为证明（attestation）——开放核心绝不设闸
+## 在开放核心中，许可证仅为证明
 
-在**开放（AGPL）核心**中，Olivares AI Community 无需许可证密钥，不存在远程 kill switch，并将任何已安装的许可证文件仅作离线 Ed25519 **证明，而非功能闸门（feature gate）**：
-开放产品中绝不会有任何东西因一次许可证检查而被关闭，且 Olivares AI Community 从不联系 Olivares AI。商业模块按已付费期限授权。在线购买的 Olivares AI Engineer 或 Olivares AI Business 许可证在本地校验 Ed25519 签名，通过 `licenses.olivares.ai` 在线激活服务器（在客户门户批准一次），并每 12 小时续订一次 72 小时租约（若无法连接 `licenses.olivares.ai`，付费能力将持续到当前 72 小时租约到期；当该服务器的续订被拒绝时，付费能力将在该次续订时停止，而 Olivares AI Community 和已存储的数据保持可用）。若 Olivares AI Enterprise 合同提供离线许可证文件，服务器在本地机器上校验该许可证，不会向许可证服务发起任何调用。下载商业构建、软件包及其更新也会连接 Olivares AI（参见 [自托管](/zh/how-to/self-hosting/)）。即使商业许可证或租约到期，Olivares AI Community 仍继续运行，已存储的数据也保持可读。
+商业许可证的签名使用 Ed25519 在**本地**验证，并且在**开放（AGPL）核心**（Olivares AI Community）中它是一种
+**证明，而非功能闸门**：开放产品中绝不会有任何东西因许可证检查而被关闭，Olivares AI Community 也从不
+联系 Olivares AI。在商业构建中，自助购买的 Olivares AI Engineer 和 Olivares AI Business 许可证需要向
+`licenses.olivares.ai` 进行一次在线激活（`olivares license connect start`），并在网络可达时每 12 小时以及
+每次启动时续期 72 小时租约；运行 `olivares upgrade`、`apt-refresh` 和 `dnf-refresh` 时也会联系该服务。
+如需完全离线运行商业功能且不向 Olivares AI 发起任何出站调用，请使用离线 Olivares AI Enterprise 合同许可证。
+无论许可证状态如何，已存储的数据均保持可读、可导出、可删除，产品也会继续履行核心的记录与审计职责。
 
 <a id="自托管数据留在客户边界之内"></a>
 
 ## 自托管：由客户决定什么会跨越其边界
 
-该设计最强的结构性特性是产品 **没有强制遥测，默认也不向厂商发起出站调用**。只有客户明确
-配置为跨越边界的内容才会跨越其边界——对客户模型 API 的调用、客户接入的 SIEM/webhook 输出，
-以及客户配置时使用的外部嵌入提供商。Olivares AI 运行在客户自有的主机上；
-数据平面（采集器）**始终** 运行在客户基础设施上；并且 **没有遥测回传（telemetry-home）**——运行过程中不会有任何内容作为副作用发送给 Olivares AI。
-仅在运行 `olivares upgrade`、下载商业软件包或构建，以及使用在线 Olivares AI Engineer 或 Olivares AI Business 许可证激活的服务器每 12 小时续订租约时才会连接我们，而厂商看不到客户的访问图。
+产品**没有强制遥测**：不会向 Olivares AI 发送任何使用分析数据。Olivares AI Community 完全不会向
+Olivares AI 发起出站调用。在自助购买的 Engineer 或 Business 安装上，唯一联系 Olivares AI 的场景是
+一次性激活、网络可达时每 12 小时及启动时的租约续期，以及显式执行的更新或软件包渠道命令
+（`olivares upgrade`、`apt-refresh`、`dnf-refresh`）。其余跨越你边界的一切都由你自行配置：对你模型
+API 的调用、SIEM/webhook 输出、若配置了外部嵌入提供商时的调用，以及已配置的连接器。Olivares AI 运行在
+你自己的主机上，Olivares AI 从不查看你的访问图或会话内容。
 
 这是对 **GDPR 与数据驻留** 要求的一个直接、可辩护的回答：每一次跨越边界都是由客户配置的，
 因此驻留位置由客户决定并举证，而不是由供应商担保。
@@ -149,7 +155,7 @@ Splunk 操作指南 (Olivares AI Business) 记录了这两条路径；签名验�
 读优先观测将采集器故障限制为可见性缺口；内联控制依赖引擎，并采用 deny-closed。Minimal-data 收缩了
 对产品的破防本可能暴露的范围。不透明令牌、无默认凭据、deny-by-default 的 RBAC，以及一个只收紧的 ABAC 接缝，
 共同意味着权限既小、可撤销，又不可能被意外放宽。Hash-chained、签名、外部导出的账本让产品自身的诚实变得 **可验证**，
-而非仅是承诺。而自托管意味着产品没有强制遥测，默认也不向厂商发起出站调用。只有客户明确配置为
-跨越边界的内容才会跨越其边界——客户的模型 API、客户接入的 SIEM/webhook 输出，以及客户配置时使用的
-外部嵌入提供商。姿态即是那套安全论证；
+而非仅是承诺。而自托管意味着产品没有强制遥测（Olivares AI Community 从不联系 Olivares AI，自助付费安装仅在
+激活、租约续期和显式更新时联系 `licenses.olivares.ai`）：其余跨越客户边界的内容均由客户明确配置——
+客户的模型 API、客户接入的 SIEM/webhook 输出，以及客户配置时使用的外部嵌入提供商。姿态即是那套安全论证；
 [威胁模型](/zh/explanation/security/threat-model/) 则是其中每一项被对照一个具体威胁加以核验之处。

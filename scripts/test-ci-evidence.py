@@ -27,6 +27,9 @@ REQUIRED = {
     ('regenerate.yml', 'generate'), ('release-candidate.yml', 'build'),
     # The seal job's overlay and the image built with it are what the draft attaches: payloads too.
     ('release-candidate.yml', 'seal'), ('release-candidate.yml', 'image'),
+    # Nightly intermediate build payloads: build-web's console bundle is downloaded by build-linux,
+    # and build-linux's Linux tarballs are downloaded by publish. Both must remain blocking.
+    ('nightly.yml', 'build-web'), ('nightly.yml', 'build-linux'),
 }
 # The console bundle is uploaded under one name by setup jobs and downloaded by the jobs that embed it; it is
 # named, not its job, because pr-web also uploads a failed first-use journey's trace, which is evidence.

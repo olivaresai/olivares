@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Release versions from 1.0.0 onward are bare MAJOR.MINOR.PATCH (MAJOR 1..24, no
@@ -73,13 +74,14 @@ func ParseVersion(s string) (Version, error) {
 }
 
 // ParseBuildVersion parses the version an engine build is stamped with: a release
-// (ParseVersion) or a release candidate of one, MAJOR.MINOR.PATCH-rc.N with N from 1 and no
-// leading zero, the form scripts/build-ldflags.sh stamps. A candidate orders below its
-// release and above every release before it (Compare: Pre is ["rc", N]). It orders builds
-// against each other, such as a disaster-recovery bundle's producer against the engine
-// that restores it; what is published (manifests, channel URLs) stays ParseVersion's bare
-// MAJOR.MINOR.PATCH.
+// (ParseVersion), a release candidate of one (MAJOR.MINOR.PATCH-rc.N with N from 1 and no
+// leading zero), or a nightly prerelease (MAJOR.MINOR.PATCH-nightly.YYYYMMDD.N).
+// Prereleases order below their release and above every earlier release; what is published
+// on stable/security/lts channels stays ParseVersion's bare MAJOR.MINOR.PATCH.
 func ParseBuildVersion(s string) (Version, error) {
+	if strings.Contains(s, "-nightly.") {
+		return ParseNightlyVersion(s)
+	}
 	core, rc, candidate := strings.Cut(s, "-rc.")
 	if !candidate {
 		return ParseVersion(s)
@@ -100,6 +102,50 @@ func ParseBuildVersion(s string) (Version, error) {
 	}
 	v.Pre, v.Raw = []string{"rc", rc}, s
 	return v, nil
+}
+
+// ParseNightlyVersion parses a public nightly prerelease version:
+// MAJOR.MINOR.PATCH-nightly.YYYYMMDD.N where MAJOR.MINOR.PATCH is a 1.0.0+ release core,
+// YYYYMMDD is a valid UTC calendar date, and N is a positive integer starting at 1 with no
+// leading zero. It orders below MAJOR.MINOR.PATCH and above every earlier patch or nightly.
+func ParseNightlyVersion(s string) (Version, error) {
+	core, tail, ok := strings.Cut(s, "-nightly.")
+	if !ok {
+		return Version{}, fmt.Errorf("release: nightly version %q must be MAJOR.MINOR.PATCH-nightly.YYYYMMDD.N", s)
+	}
+	v, err := ParseVersion(core)
+	if err != nil || IsUnstamped(core) || v.Major < 1 {
+		return Version{}, fmt.Errorf("release: nightly version %q must start with MAJOR.MINOR.PATCH (1.0.0+)", s)
+	}
+	date, seq, ok := strings.Cut(tail, ".")
+	if !ok || len(date) != 8 || strings.IndexFunc(date, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		return Version{}, fmt.Errorf("release: nightly version %q has an invalid YYYYMMDD date %q", s, date)
+	}
+	parsedDate, err := time.Parse("20060102", date)
+	if err != nil || parsedDate.Format("20060102") != date {
+		return Version{}, fmt.Errorf("release: nightly version %q has an invalid calendar date %q", s, date)
+	}
+	if seq == "" || len(seq) > 9 || seq[0] == '0' || strings.IndexFunc(seq, func(r rune) bool { return r < '0' || r > '9' }) >= 0 {
+		return Version{}, fmt.Errorf("release: nightly version %q: sequence number must be 1 or more, without a leading zero", s)
+	}
+	v.Pre, v.Raw = []string{"nightly", date, seq}, s
+	return v, nil
+}
+
+// ParseChannelVersion parses a non-unstamped version allowed on the named channel.
+// Stable, security, and lts channels accept only bare MAJOR.MINOR.PATCH (or historical 0.x);
+// nightly additionally accepts MAJOR.MINOR.PATCH-nightly.YYYYMMDD.N prereleases.
+func ParseChannelVersion(channel, s string) (Version, error) {
+	if !ValidChannel(channel) {
+		return Version{}, fmt.Errorf("release: channel %q is not one of %s", channel, strings.Join(Channels, "|"))
+	}
+	if IsUnstamped(s) {
+		return Version{}, fmt.Errorf("release: version %q is unstamped", s)
+	}
+	if channel == ChannelNightly && strings.Contains(s, "-nightly.") {
+		return ParseNightlyVersion(s)
+	}
+	return ParseVersion(s)
 }
 
 // IsSnapshot reports whether s is the stamp of a snapshot build, MAJOR.MINOR.PATCH-SNAPSHOT-<commit>

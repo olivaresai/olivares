@@ -179,38 +179,34 @@ verlangen. Verschlüsselung im Ruhezustand wird vom Deployment bereitgestellt �
 Dateisystem- oder Datenbank-Verschlüsselung — statt durch ein Pragma auf Produktebene, mit
 strengen Dateiberechtigungen auf dem Datenverzeichnis.
 
-## Die Lizenz ist nur Attestierung — der offene Kern wird nie gegatet
+## Die Lizenz ist im offenen Kern nur Attestierung
 
-Im **offenen (AGPL-)Kern** benötigt Olivares AI Community keinen Lizenzschlüssel, besitzt
-keinen Remote-Kill-Switch und behandelt eine installierte Lizenzdatei als Offline-Ed25519-**Attestierung,
-nicht als Feature-Gate**: Nichts im offenen Produkt schaltet sich je aufgrund einer Lizenzprüfung ab,
-und Olivares AI Community ruft Olivares AI niemals auf. Kommerzielle Module werden für eine bezahlte Laufzeit
-lizenziert. Eine online erworbene Lizenz für Olivares AI Engineer oder Olivares AI Business prüft ihre
-Ed25519-Signatur lokal, aktiviert den Server online über `licenses.olivares.ai` (einmalig im Kundenportal
-bestätigt) und erneuert alle 12 Stunden eine 72-Stunden-Lease (ist `licenses.olivares.ai` nicht erreichbar,
-laufen die kostenpflichtigen Fähigkeiten bis zum Ablauf der aktuellen 72-Stunden-Lease weiter; lehnt der
-Lizenzdienst eine Erneuerung für diesen Server ab, enden die kostenpflichtigen Fähigkeiten bei dieser
-Erneuerung, während Olivares AI Community und die gespeicherten Daten verfügbar bleiben). Stellt ein
-Olivares AI Enterprise-Vertrag eine Offline-Lizenzdatei bereit, prüft der Server diese lokal auf der
-Maschine und nimmt keinen Kontakt zum Lizenzdienst auf. Der Bezug kommerzieller Builds, Pakete und Updates
-verbindet sich ebenfalls mit Olivares AI (siehe [Self-Hosting](/de/how-to/self-hosting/)). Selbst wenn eine
-kommerzielle Lizenz oder Lease endet, läuft Olivares AI Community weiter und gespeicherte Daten bleiben lesbar.
+Die Signatur der kommerziellen Lizenz wird **lokal** mit Ed25519 verifiziert, und im
+**offenen (AGPL-)Kern** (Olivares AI Community) ist sie eine **Attestierung, kein Feature-Gate**:
+Nichts im offenen Produkt schaltet sich je aufgrund einer Lizenzprüfung ab, und Olivares AI Community
+nimmt niemals Kontakt zu Olivares AI auf. Im kommerziellen Build erfordern Self-Serve-Lizenzen für
+Olivares AI Engineer und Olivares AI Business eine einmalige Online-Aktivierung bei
+`licenses.olivares.ai` (`olivares license connect start`) und erneuern bei Erreichbarkeit alle
+12 Stunden sowie bei jedem Start eine 72-Stunden-Lease; auch `olivares upgrade`, `apt-refresh` und
+`dnf-refresh` kontaktieren den Dienst bei Ausführung. Um kommerzielle Funktionen vollständig
+offline ohne ausgehende Aufrufe an Olivares AI zu betreiben, nutzen Sie eine Offline-Vertragslizenz
+für Olivares AI Enterprise. Unabhängig vom Lizenzstatus bleiben gespeicherte Daten lesbar,
+exportierbar und löschbar, und das Produkt erfüllt weiterhin seine Kernaufgabe für Aufzeichnung
+und Audit.
 
 <a id="self-hosted-daten-bleiben-innerhalb-des-kundenperimeters"></a>
 
 ## Self-hosted: Der Kunde bestimmt, was seinen Perimeter überschreitet
 
-Die stärkste strukturelle Eigenschaft des Designs ist: Es gibt **keine verpflichtende
-Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter**. Den Kundenperimeter
-überschreitet nur, was der Kunde dafür konfiguriert — Aufrufe an seine Modell-APIs, die von ihm
-eingerichteten SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls er einen
-bereitstellt. Olivares AI läuft auf den eigenen Hosts des Kunden; die Data
-Plane (die Collectoren) läuft **immer** auf Kundeninfrastruktur; und es gibt **kein
-Telemetry-Home** — im laufenden Betrieb wird nichts als Nebeneffekt an Olivares AI gesendet.
-Der Anbieter wird nur für `olivares upgrade`, das Herunterladen kommerzieller Pakete oder Builds sowie
-die 12-stündliche Lease-Erneuerung eines mit einer Online-Lizenz für Olivares AI Engineer oder Olivares AI
-Business aktivierten Servers erreicht, und er sieht die Access Map des
-Kunden nicht.
+Es gibt **keine verpflichtende Telemetrie**: Nichts wird als Nutzungsanalyse an Olivares AI
+gesendet. Olivares AI Community tätigt überhaupt keine ausgehenden Aufrufe an Olivares AI. Bei
+einer Self-Serve-Installation von Engineer oder Business sind die einzigen Aufrufe an Olivares AI
+die einmalige Aktivierung, die Lease-Erneuerungen alle 12 Stunden sowie beim Start bei
+Erreichbarkeit und explizite Update- oder Paketkanalbefehle (`olivares upgrade`, `apt-refresh`,
+`dnf-refresh`). Alles Übrige, das Ihren Perimeter überschreitet, konfigurieren Sie selbst: Aufrufe
+an Ihre Modell-APIs, SIEM-/Webhook-Ausgaben, ein externer Embedding-Anbieter, falls bereitgestellt,
+sowie konfigurierte Connectoren. Olivares AI läuft auf Ihren eigenen Hosts, und Olivares AI sieht
+weder Ihre Access Map noch Ihre Sitzungsinhalte.
 
 Das ist eine direkte, vertretbare Antwort auf **DSGVO- und Datenresidenz**-Anforderungen: Die
 einzelnen Datenübertragungen werden vom Kunden bereitgestellt; damit bestimmt und belegt er die
@@ -237,8 +233,10 @@ Breach des Produkts überhaupt offenlegen könnte. Opake Tokens, keine Standard-
 deny-by-default RBAC und ein nur einschränkendes ABAC-Seam bedeuten, dass die Autorität klein,
 widerrufbar und unmöglich versehentlich zu erweitern ist. Das hash-chained, signierte, extern
 exportierte Ledger macht die Ehrlichkeit des Produkts **verifizierbar** statt nur versprochen.
-Und Self-Hosting bedeutet: keine verpflichtende Telemetrie und standardmäßig keine ausgehenden Aufrufe an den Anbieter. Den Kundenperimeter überschreitet nur, was der Kunde dafür konfiguriert — seine
-Modell-APIs, die von ihm eingerichteten SIEM-/Webhook-Ausgaben und ein externer
-Embedding-Anbieter, falls er einen bereitstellt. Die Posture ist das
+Und Self-Hosting bedeutet keine verpflichtende Telemetrie (Olivares AI Community ruft Olivares AI
+niemals an, und kostenpflichtige Self-Serve-Installationen kontaktieren `licenses.olivares.ai` nur
+für Aktivierung, Lease-Erneuerung und explizite Updates). Alles Übrige, das den Kundenperimeter
+überschreitet, konfiguriert der Kunde selbst — seine Modell-APIs, die von ihm eingerichteten
+SIEM-/Webhook-Ausgaben und ein externer Embedding-Anbieter, falls er einen bereitstellt. Die Posture ist das
 Sicherheitsargument; das [Bedrohungsmodell](/de/explanation/security/threat-model/) ist der Ort,
 an dem jedes davon gegen eine konkrete Bedrohung geprüft wird.

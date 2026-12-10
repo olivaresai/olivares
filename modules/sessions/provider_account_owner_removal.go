@@ -529,24 +529,7 @@ func (m *Module) removePersonHomes(tenant model.TenantID, user model.ID, runs []
 			dirs = append(dirs, path.Dir(rel))
 		}
 	}
-	root, err := os.OpenRoot(m.accountsRoot)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("sessions: open the accounts root: %w", err)
-	}
-	defer root.Close()
-	var errs []error
-	for _, dir := range dirs {
-		if err := root.RemoveAll(dir); err != nil {
-			errs = append(errs, fmt.Errorf("sessions: remove a home of the removed person: %w", err))
-		}
-	}
-	if err := syncAccountDir(root, path.Dir(dirs[0])); err != nil && !errors.Is(err, os.ErrNotExist) {
-		errs = append(errs, fmt.Errorf("sessions: record the removal of the removed person's homes: %w", err))
-	}
-	return errors.Join(errs...)
+	return retirePersonHomesInDomain(m.accountsRoot, dirs)
 }
 
 // closePerson ends every terminal one person holds in one tenant (the person was removed from

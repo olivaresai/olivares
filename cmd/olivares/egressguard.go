@@ -4,13 +4,7 @@
 
 package main
 
-import (
-	"net/http"
-	"time"
-
-	"github.com/olivaresai/olivares/core/egress"
-	"github.com/olivaresai/olivares/core/envconfig"
-)
+import "time"
 
 // The engine's egress guard as the CLI and the composition root reach it, outside any one
 // module: the webhook delivery, the notification destinations and the CLI's own endpoint
@@ -31,12 +25,4 @@ const guardedClientTimeout = 10 * time.Second
 // reads the same switch.
 func eventingAllowLoopback(getenv func(string) string) bool {
 	return getenv(eventingAllowLoopbackEnv) == "1"
-}
-
-// cliGuardedClient is the engine's guarded client, not a copy of it. The copy this
-// replaces refused any dial address that was not already an IP literal — while an
-// http.Transport hands its dialer "hostname:port" — so every hostname destination was
-// unreachable, and it carried a smaller reserved-address set than the engine's.
-func cliGuardedClient() *http.Client {
-	return egress.GuardedClient(eventingAllowLoopback(envconfig.Get), guardedClientTimeout)
 }

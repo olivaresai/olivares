@@ -330,7 +330,7 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 			lr.setDriverTurnEnded(true)
 			lr.forgetDurableTurn(durableTurn)
 			m.finishRunTurn(lr, driverTurnOutcome(data), durableTurn, false)
-			m.finishSessionCalls(lr, turn)
+			m.finishSessionCalls(lr, turn, 1)
 			lr.signalTurnSettled()
 			turnEnded = true
 			endedTurnKey = string(durableTurn)
@@ -351,11 +351,15 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 			state = "interrupted"
 		}
 		lr.mu.Unlock()
-		durableTurn := lr.durableTurn(true)
-		m.finishRunTurn(lr, state, durableTurn, false)
-		m.finishSessionCalls(lr, "")
+		// One result ends every input the tool read since the last one, each with this
+		// outcome: their rows and the pending count settle together.
+		inputs, durableTurns, key := lr.endClaudeTurns()
+		for _, durableTurn := range durableTurns {
+			m.finishRunTurn(lr, state, durableTurn, false)
+		}
+		m.finishSessionCalls(lr, "", inputs)
 		turnEnded = true
-		endedTurnKey = string(durableTurn)
+		endedTurnKey = key
 	} else if ok && frame.refusedCredential() {
 		if turn, first := lr.beginCredentialRefusal(); first {
 			// Off the bridge: the interrupt's answer arrives through this very loop.
@@ -363,6 +367,8 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 		}
 	} else if ok && frame.Type == "assistant" {
 		lr.noteClaudeOutput()
+	} else if ok && frame.inputReplay() {
+		lr.noteClaudeInputRead()
 	}
 	// Claude Code says when its commands, skills or agents changed: the catalog the
 	// engine holds is then out of date (tool_commands.go).

@@ -159,7 +159,44 @@
       "activeHere": "已在此服务器上激活"
     },
     "modulesOff_other": "你的套餐包含 {{names}}，在此服务器上已关闭。",
-    "modulesOffLink": "在 设置 › 模块 中开启"
+    "modulesOffLink": "在 设置 › 模块 中开启",
+    "key": {
+      "title": "使用许可证密钥激活",
+      "description": "粘贴来自许可证邮件或客户门户的激活密钥。一键验证许可证并将此服务器切换到已购版本。",
+      "label": "许可证密钥",
+      "submit": "激活",
+      "submitAndSwitch": "激活并切换",
+      "activated": "{{edition}} 已在此服务器上激活。",
+      "finishCommunity": "在服务器上运行一次以下命令以切换到 {{edition}} 软件包。您存储的数据将完整保留。",
+      "commandLabel": "在服务器上运行",
+      "transferConfirm": "转移到此服务器",
+      "transferCancel": "取消",
+      "result": {
+        "invalid_key": "此许可证密钥无效或已失效。请检查您的许可证邮件或客户门户。",
+        "in_use": "此许可证密钥已在另一台服务器上激活。您可以将其转移到此服务器（30 天内最多 3 次）或先在原服务器上停用。",
+        "transfer_limit": "此密钥已达到 30 天内 3 次转移的上限。请在原服务器上运行 sudo olivares deactivate 释放。",
+        "unreachable": "无法从此服务器连接到许可证服务。未做任何更改；请检查出站 HTTPS 连接后重试。"
+      },
+      "state": {
+        "active": "{{edition}} 已在此服务器上生效。自动续期；下次刷新时间 {{date}}。",
+        "unfinished": "{{edition}} 已激活，但软件包切换尚未完成。请在服务器上运行以下命令：",
+        "stopped": "许可证服务不再接受此服务器的 {{edition}} 许可证。付费功能已停止；所有已存储数据仍可读取、导出和删除。",
+        "failing": "上次刷新未能连接到许可证服务。本地许可证在到期前将继续正常工作。"
+      },
+      "switch": {
+        "inProgress": "正在将此服务器切换到 {{edition}}...",
+        "reconnecting": "正在重启服务，重新连接中...",
+        "done": "{{edition}} 已在此服务器上生效。",
+        "phase": {
+          "checking": "正在验证许可证和软件包渠道...",
+          "configuring_channel": "正在配置私有软件源...",
+          "installing": "正在安装已许可的软件包...",
+          "restarting": "正在重启 Olivares AI 服务...",
+          "done": "版本切换完成。",
+          "failed": "版本切换失败。"
+        }
+      }
+    }
   },
   "people": {
     "onboard": "邀请",
@@ -198,6 +235,7 @@
     "lastActive": "最近活跃",
     "neverActive": "从未登录",
     "password": "密码",
+    "invited": "待接受邀请",
     "externalManagedNotice": "由 IdP 预置的账户在本地启用或禁用后，可能会被身份提供商再次协调回来。",
     "idpManagedConfirm": "此账户由 IdP 预置。IdP 可能会在下一次同步时重新协调 active 状态。",
     "noGroups": "无组",
@@ -244,7 +282,8 @@
       "active": "活动",
       "inactive": "非活动",
       "error": "错误",
-      "suspended": "已停用"
+      "suspended": "已停用",
+      "invited": "已邀请"
     },
     "roles": {
       "viewer": "查看者",

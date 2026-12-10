@@ -31,7 +31,8 @@ section 6 montre comment l’ajouter à un hôte. Les artefacts vérifiés de la
 ci-dessous restent disponibles en recours direct.
 
 **Systèmes hôtes qualifiés.** Le contrôle d’installation de la release qualifie uniquement les
-systèmes hôtes listés dans `packaging/supported-systems.json` : AlmaLinux 10, Debian 12 et 13,
+systèmes hôtes listés dans `packaging/supported-systems.json` : AlmaLinux 10, Rocky Linux 10,
+Red Hat Enterprise Linux 10 (UBI), Fedora 44 et 45, openSUSE Leap 16.0, Debian 12 et 13,
 et Ubuntu 24.04 et 26.04. Les paquets `.apk` (Alpine) et `.pkg.tar.zst` (Arch) ci-dessous sont
 des paquets publiés de la release en dehors de cette liste qualifiée.
 :::
@@ -86,31 +87,28 @@ empreinte OpenPGP `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`) :
 
 ```bash
 # AlmaLinux 10 (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Exécutez la commande dans un shell POSIX (`bash`, `sh` ou `zsh` ; pas `fish`).
 
 Ou installez directement depuis le fichier de paquet vérifié à l’étape 1, dans un répertoire sans
 fichier de paquet d’une autre version :
 
 ```bash
 # Debian / Ubuntu
-sudo apt-get update
-sudo apt-get install -y ./olivares_*_linux_amd64.deb
+sudo apt-get update && sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# AlmaLinux 10
+# RHEL / AlmaLinux / Fedora
 # Avec le paquet de politique SELinux que le rpm exige sur un hôte avec la politique targeted de SELinux
 sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
+
+# openSUSE Leap 16 (SELinux's targeted policy too). The release signs checksums.txt, not each rpm:
+# --allow-unsigned-rpm only after the cosign and sha256sum checks
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux (amd64 uniquement ; démarrez le service comme indiqué ci-dessous)
 sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
@@ -174,18 +172,15 @@ inférieur à 1024 comme 443 (`olivares port set 443`) :
 la retire de ce qu'il transmet au démarrage, de sorte que le shell d'une personne, un outil
 d'agent ou `git` ne détiennent aucune capacité, et `NoNewPrivileges=true` empêche tout ce qu'il
 lance d'en acquérir. Par-dessus, elle porte `ProtectSystem=full` (`/usr`, `/boot`,
-`/efi` et `/etc` sont en lecture seule), `PrivateDevices=true`, `ProtectClock=true`,
-`ProtectKernelModules=true`, `ProtectControlGroups=true`, `ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`, `RestrictNamespaces=user net mnt pid ipc` (une session reçoit ses propres
+`/efi` et `/etc` sont en lecture seule), `PrivateDevices=true` avec un seul périphérique rendu, `BindPaths=-/dev/net/tun` et `DeviceAllow=/dev/net/tun rw` (le périphérique TUN dont la route d'une session vers votre réseau a besoin ; lecture et écriture, aucun autre périphérique), `ProtectClock=true`,
+`ProtectKernelModules=true`, `ProtectControlGroups=true`, `ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`, `RestrictNamespaces=user net mnt pid ipc uts` (une session reçoit ses propres
 espaces de noms utilisateur et réseau, et l'assistant qui garde en lecture seule les hooks
 et la configuration Git d'un dossier reçoit son propre espace de noms de montage, où le
-filtre d'appels système autorise `mount` ; sur un serveur de deux personnes ou plus, chaque session reçoit aussi ses propres espaces de noms PID et IPC, où elle ne voit que ses propres processus ; tout autre type est refusé), `RestrictSUIDSGID=true`,
+filtre d'appels système autorise `mount` ; sur un serveur de deux personnes ou plus, chaque session reçoit aussi ses propres espaces de noms PID et IPC, où elle ne voit que ses propres processus ; pasta, la route d'une session vers votre réseau, place son propre démon dans un espace de noms UTS ; tout autre type est refusé), `RestrictSUIDSGID=true`,
 `RestrictRealtime=true`, `LockPersonality=true`, `SystemCallArchitectures=native`, un
 filtre d'appels système `@system-service` qui retire `@privileged` et
-`@resources`, puis admet par leur nom ce dont l'assistant de session et les outils d'une personne ont besoin (`capset`, `mount`, `setpriority`, les familles `chown` et `setuid`, `setgroups`, `setrlimit`, `sched_setaffinity` et `ioprio_set` ; le noyau refuse toujours tout usage qui exige une capacité, que l'unité n'accorde jamais), et `UMask=0027`.
+`@resources`, puis admet par leur nom ce dont l'assistant de session et les outils d'une personne ont besoin (`capset`, `mount`, `setpriority`, `pivot_root` et `umount2` de pasta dans son propre espace de noms de montage, les familles `chown` et `setuid`, `setgroups`, `setrlimit`, `sched_setaffinity` et `ioprio_set` ; le noyau refuse toujours tout usage qui exige une capacité, que l'unité n'accorde jamais), et `UMask=0027`.
 
-:::note[Limite connue : `PrivateDevices=true` et le trafic de session hors HTTP]
-Comme l'unité livrée définit `PrivateDevices=true`, `/dev/net/tun` est masqué pour le moteur dans les installations `.deb`, `.rpm` et Olivares AI Server de `1.0.0`<!-- release-fixed -->. Les sessions natives et les terminaux de dossier atteignent HTTP et HTTPS par le proxy de chaque session, et ne transportent pas de trafic TCP/UDP hors HTTP, comme Git par SSH ou les connexions directes à une base de données. Pour le trafic de session hors HTTP, utilisez le [déploiement Docker](/fr/how-to/docker-deployment/) avec `--device /dev/net/tun`.
-:::
 
 L'unité ne définit ni `ProtectKernelTunables=` ni `ProtectKernelLogs=`. Chacune couvre des entrées
 de `/proc`, et le noyau refuse alors à une session un `/proc` qui lui soit propre : aucune session
@@ -408,27 +403,16 @@ Alpine apk, vous enregistrez `olivares-packages-apk.rsa.pub` et ajoutez l'URL `s
 
 ```bash
 # AlmaLinux 10
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 
 # Alpine Linux (as root)
-apk add --no-cache ca-certificates curl
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
-  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
-apk update && apk add olivares
-rc-update add olivares default && rc-service olivares start
+apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
 ```
+
+Exécutez la commande dans un shell POSIX (`bash`, `sh` ou `zsh` ; pas `fish`). Si la vérification SHA-256 échoue, la commande s'arrête et supprime le fichier à ce chemin (sur une installation existante, cela est sans effet pour `dnf`, qui a déjà importé la clé, tandis que pour `apt` cela retire `/etc/apt/sources.list.d/olivares.sources` jusqu'à la prochaine exécution vérifiée).
 
 **Ce à quoi vous faites confiance.** Les clés proviennent de la même adresse que les fichiers du
 dépôt : l'hôte fait donc confiance à `https://packages.olivares.ai` lors du premier usage.
@@ -437,8 +421,7 @@ pas de cette adresse. Comparez-les avant d'installer ; `gpg` affiche l'empreinte
 groupes de quatre caractères.
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+sudo apt update && sudo apt install -y ca-certificates curl gnupg && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2 && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 ```
 
@@ -560,24 +543,24 @@ l'installation :
   un nouveau paquet ; `olivares upgrade` refuse de remplacer un binaire que possède le
   paquet.
 - **Il ne démarre le service que lors d'une nouvelle installation `.deb` ou `.rpm` sur un hôte systemd en marche.** Là, il active et démarre le service. Là où systemd ne tourne pas (chroot, construction de conteneur, installateur), quand l'unité est masquée et avec tout autre paquet, il ne démarre rien et imprime `systemctl enable --now olivares` (`rc-service olivares start` sous OpenRC, sans `rc-update add` ; le paquet Arch Linux n'active ni ne démarre jamais le service). Une mise à niveau redémarre un service qui tournait ; un service inactif reste inactif.
-- **Olivares AI Community n'a besoin d'aucune licence et n'appelle jamais Olivares AI.**
-  La validation de licence dans la compilation ouverte AGPL est une simple attestation Ed25519
-  hors ligne, il n'y a pas d'interrupteur distant, et aucune clé de licence ne bride ni
-  ne dégrade cette compilation. (Une licence Olivares AI Engineer ou Olivares AI Business achetée
-  en ligne est activée en ligne auprès de `licenses.olivares.ai` et renouvelle un bail de 72 heures
-  toutes les 12 heures ; une licence contractuelle hors ligne Olivares AI Enterprise n'effectue aucun
-  appel au service de licences.)
-  Il n'y a **pas de télémétrie obligatoire ni d'appel sortant vers Olivares AI par
-  défaut dans Community : ce qui traverse votre périmètre est ce que vous configurez pour le
-  traverser** — appels à vos API de modèles, les sorties SIEM/webhook que vous
-  câblez, un fournisseur d'embeddings externe si vous en provisionnez un, et toute
-  source qu'un connecteur interroge (son `addr`, `base_url` ou `endpoint`) à
-  l'intervalle que vous fixez.
-- **Mais `olivares upgrade` fait un appel réseau, délibérément, quand vous
-  l'exécutez** — c'est le but d'une vérification de mise à jour, et `--check` vous
-  montre le plan avant que rien ne bouge. Le téléchargement des mises à jour ou des paquets
-  commerciaux se connecte à Olivares AI ; utilisez `--bundle` si vous voulez que le chemin de
-  mise à jour ne fasse aucun appel non plus.
+- **Olivares AI Community n'appelle jamais Olivares AI ; les licences payantes en libre-service s'activent une fois et renouvellent leur bail.**
+  La vérification de signature de la licence est Ed25519 locale, et aucune clé de licence ne bride
+  ni ne dégrade la compilation AGPL Olivares AI Community. Une licence en libre-service Olivares AI
+  Engineer ou Olivares AI Business nécessite une activation en ligne auprès de
+  `licenses.olivares.ai` (`olivares license connect start`) et renouvelle un bail de 72 heures
+  toutes les 12 heures et à chaque démarrage tant que le service est joignable ; `apt-refresh`,
+  `dnf-refresh` et `olivares upgrade` contactent aussi le service lorsque vous les exécutez. Pour
+  fonctionner sans appel sortant vers Olivares AI, utilisez Olivares AI Community ou une licence
+  sous contrat hors ligne Olivares AI Enterprise.
+  Il n'y a **pas de télémétrie obligatoire** : au-delà des appels de licence ci-dessus sur les
+  installations payantes en libre-service, ce qui traverse votre périmètre est ce que vous
+  configurez pour le traverser — appels à vos API de modèles, les sorties SIEM/webhook que vous
+  câblez, un fournisseur d'embeddings externe si vous en provisionnez un, et toute source qu'un
+  connecteur interroge (son `addr`, `base_url` ou `endpoint`) à l'intervalle que vous fixez.
+- **`olivares upgrade` fait un appel réseau quand vous l'exécutez** —
+  c'est le but d'une vérification de mise à jour, et `--check` vous montre le plan avant que rien
+  ne bouge. Utilisez `--bundle` (Olivares AI Enterprise) si vous voulez que le chemin de mise à
+  jour ne fasse aucun appel réseau non plus.
 - **Il ouvre un port vers le réseau.** L'unité se lie à toutes les interfaces
   jusqu'à ce que vous l'élargissiez vous-même.
 

@@ -67,6 +67,42 @@
           "src": "packaging/systemd/olivares.service"
         },
         {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.path",
+          "packager": "deb",
+          "src": "packaging/systemd/olivares-edition-switch.path"
+        },
+        {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.path",
+          "packager": "rpm",
+          "src": "packaging/systemd/olivares-edition-switch.path"
+        },
+        {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.service",
+          "packager": "deb",
+          "src": "packaging/systemd/olivares-edition-switch.service"
+        },
+        {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.service",
+          "packager": "rpm",
+          "src": "packaging/systemd/olivares-edition-switch.service"
+        },
+        {
+          "dst": "/usr/libexec/olivares/olivares-edition-switch",
+          "file_info": {
+            "mode": 493
+          },
+          "packager": "deb",
+          "src": "packaging/systemd/olivares-edition-switch"
+        },
+        {
+          "dst": "/usr/libexec/olivares/olivares-edition-switch",
+          "file_info": {
+            "mode": 493
+          },
+          "packager": "rpm",
+          "src": "packaging/systemd/olivares-edition-switch"
+        },
+        {
           "dst": "/usr/lib/firewalld/services/olivares.xml",
           "file_info": {
             "mode": 420
@@ -165,6 +201,26 @@
           },
           "packager": "rpm",
           "type": "dir"
+        },
+        {
+          "dst": "/var/lib/olivares/public",
+          "file_info": {
+            "group": "olivares",
+            "mode": 493,
+            "owner": "olivares"
+          },
+          "packager": "deb",
+          "type": "dir"
+        },
+        {
+          "dst": "/var/lib/olivares/public",
+          "file_info": {
+            "group": "olivares",
+            "mode": 493,
+            "owner": "olivares"
+          },
+          "packager": "rpm",
+          "type": "dir"
         }
       ],
       "description": "Olivares AI Community: run the official AI tools your teams use, such as Claude Code, Codex, Antigravity and OpenCode, on infrastructure you run, and work with them from the browser.",
@@ -183,6 +239,11 @@
       "maintainer": "Olivares AI <enterprise@olivares.ai>",
       "package_name": "olivares",
       "priority": "optional",
+      "rpm": {
+        "scripts": {
+          "posttrans": "packaging/nfpm/rpm-posttrans.sh"
+        }
+      },
       "scripts": {
         "postinstall": "packaging/nfpm/postinstall.sh",
         "postremove": "packaging/nfpm/postremove.sh",
@@ -214,7 +275,7 @@
           "depends": [
             "/bin/sh",
             "gawk",
-            "shadow-utils",
+            "(shadow-utils or shadow)",
             "coreutils",
             "sed",
             "grep",

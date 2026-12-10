@@ -108,6 +108,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `field_not_accepted` |  |
 | `folder_mismatch` |  |
 | `folder_read_only` |  |
+| `folder_selinux_denied` |  |
 | `folder_target` | Change the folder's remote instead: its publication target follows it. |
 | `forbidden` |  |
 | `frames_released` |  |
@@ -244,7 +245,7 @@ REST 失败时，响应采用 `/openapi.json` 中的 `Error` 模式：
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
-| `role_unavailable` |  |
+| `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |

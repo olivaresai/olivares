@@ -348,6 +348,8 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	cp := startCheckpointer(eng.signer, eng.store, opts.checkpointInterval, log, eng.metrics)
 	if opts.checkpointInterval > 0 {
 		eng.jobsNotRunning.coverageJob(eng.estateEnumerable, api.JobAuditCheckpoints, log)
+		eng.api.SetAfterSetupTenant(cp.anchorSetup)
+		cp.trigger()
 	}
 	defer func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), finalCheckpointBound)
@@ -751,6 +753,13 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// container, with no shell and no credential (consolestate.go). A failure here
 	// is logged and never fatal: the engine is up and the banner was delivered.
 	state := newConsoleState(resolved, opts.listen, opts.grpcListen, opts.insecure)
+	// An engine that SELinux should confine and does not says so at every start, in the banner's stream and the log.
+	selfSELinux := probeEngineSELinux()
+	state.SELinux, state.SELinuxUnconfined = selfSELinux.Context, selfSELinux.Unconfined
+	if selfSELinux.Unconfined {
+		writeSELinuxUnconfined(out, selfSELinux.Context)
+		log.Warn("SELinux does not confine the engine", "context", selfSELinux.Context, "advice", selinuxUnconfinedAdvice(selfSELinux.Context))
+	}
 	publicURL := ""
 	if state.Declared {
 		publicURL = state.Browse
@@ -811,6 +820,9 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// the moment it expires (the degradation half is observability; the seat policy
 	// already enforces the expiry per call). OFF the shutdown path.
 	go watchLicenseExpiry(ctx, eng, log)
+	// Stage 2 (B4): unified 12h activation refresh loop inside the running engine
+	// (replaces the legacy root systemd timer; silent no-op unless activation-refresh.json exists).
+	go watchActivationRefresh(ctx, eng, log)
 
 	// V269 / COCKPIT-03 §3: auxiliary listeners this edition serves (the cockpit's
 	// bootstrap and agent listeners). Built here, after the TLS certificate exists.

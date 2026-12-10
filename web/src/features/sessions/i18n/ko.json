@@ -386,6 +386,7 @@
     "noObservationYet": "아직 세션 활동이 없습니다.",
     "failureReasonMissing": "이 세션이 실패했습니다. 서버가 사유를 보고하지 않았습니다.",
     "hostIsolationRemedy": "서버 관리자에게 비특권 사용자 및 네트워크 네임스페이스와 Landlock을 허용해 달라고 요청한 뒤 세션을 다시 시작하십시오.",
+    "hostSELinuxRemedy": "서버 관리자에게 SELinux 감사 로그를 확인하고 olivares-selinux 정책 패키지를 점검해 달라고 요청한 뒤 세션을 다시 시작하십시오.",
     "actionFailed": "작업을 완료할 수 없습니다.",
     "activeRun": "작업 대상",
     "pickRun": "여러 실행이 이 세션을 구동합니다. 연결, 거버넌스 또는 중지할 실행을 선택하십시오.",
@@ -481,6 +482,8 @@
   "narrative": {
     "noneTitle": "세션 선택",
     "noneDescription": "레일에서 세션을 선택하여 수행한 작업과 그 옆의 증거를 읽으십시오.",
+    "notFoundTitle": "세션을 찾을 수 없습니다",
+    "notFoundDescription": "이 세션이 존재하지 않거나 접근 권한이 없습니다.",
     "openDetail": "세션 세부 정보",
     "notReadTitle": "이 세션을 읽을 수 없습니다",
     "menu": "{{name}}의 작업",

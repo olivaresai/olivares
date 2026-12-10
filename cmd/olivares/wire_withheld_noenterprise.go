@@ -46,9 +46,6 @@ func (withheldModules) notifyOutboxPump(func(string) string, store.Store, *slog.
 	return nil
 }
 
-// routeLicence asks nothing in a Community build: it delivers as it always did.
-func routeLicence(string) func() error { return nil }
-
 // ledgerForwardPump schedules nothing in a Community build: it does not forward the
 // audit ledger to SIEM towers.
 func (withheldModules) ledgerForwardPump(func(string) string, store.Store, *slog.Logger) scheduledPump {

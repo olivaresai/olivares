@@ -493,16 +493,6 @@ func sessionFolder(arg string) (string, error) {
 	return abs, nil
 }
 
-// folderWorkspace returns the active workspace registered at root, registering it
-// when there is none.
-func (c *agentClientConfig) folderWorkspace(ctx context.Context, root, dlp string) (map[string]any, error) {
-	ws, err := c.findFolder(ctx, root)
-	if err != nil || ws != nil {
-		return ws, err
-	}
-	return c.registerFolder(ctx, root, dlp)
-}
-
 // findFolder returns the active workspace registered at root, or nil when there is none.
 func (c *agentClientConfig) findFolder(ctx context.Context, root string) (map[string]any, error) {
 	_, b, err := c.do(ctx, "GET", sessionWorkspacesPath, nil)
@@ -655,7 +645,13 @@ func (c *agentClientConfig) accountProfile(ctx context.Context, stderr io.Writer
 // keeps no rule of its own.
 func (c *agentClientConfig) resolveProfile(ctx context.Context, tool string) (int, []byte, error) {
 	return c.do(ctx, "POST", profilesPath+"/resolve", map[string]any{"driver": tool},
-		http.StatusOK, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
+		http.StatusOK, http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
+}
+
+func (c *agentClientConfig) previewProfile(ctx context.Context, tool string) (int, []byte, error) {
+	q := url.Values{"driver": {tool}}
+	return c.do(ctx, "GET", profilesPath+"/resolve?"+q.Encode(), nil,
+		http.StatusOK, http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
 }
 
 // readyToolProfile is the profile of the tool a start without --tool runs: the first,
@@ -691,6 +687,20 @@ func (c *agentClientConfig) launchProfile(ctx context.Context, stderr io.Writer,
 		return account.Ref, nil
 	}
 	status, b, err := c.resolveProfile(ctx, tool)
+	if err == nil && status == http.StatusForbidden {
+		// Members and workspace-confined developers cannot create profiles via POST /resolve,
+		// so reuse an already-prepared profile from GET /resolve when one exists.
+		if pStatus, pBody, pErr := c.previewProfile(ctx, tool); pErr == nil && pStatus == http.StatusOK {
+			var preview struct {
+				Profile map[string]any `json:"profile"`
+			}
+			if json.Unmarshal(pBody, &preview) == nil {
+				if ref, _ := preview.Profile["profile_ref"].(string); ref != "" {
+					return profileRefOf(stderr, tool, pStatus, pBody, nil)
+				}
+			}
+		}
+	}
 	return profileRefOf(stderr, tool, status, b, err)
 }
 

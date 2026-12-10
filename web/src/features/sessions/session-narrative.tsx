@@ -135,7 +135,7 @@ export function SessionNarrative({
       </div>
     )
   // Recovery belongs to the pane, including before its session can be read.
-  if (!target || (!grants.liveRead && !grants.runRead))
+  if (!target || resolution.notFound || (!grants.liveRead && !grants.runRead))
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         {back ? (
@@ -146,6 +146,12 @@ export function SessionNarrative({
             icon={<SlidersHorizontal />}
             title={t('narrative.noneTitle')}
             description={t('narrative.noneDescription')}
+          />
+        ) : resolution.notFound ? (
+          <EmptyState
+            icon={<SlidersHorizontal />}
+            title={t('narrative.notFoundTitle')}
+            description={t('narrative.notFoundDescription')}
           />
         ) : (
           <ForbiddenState

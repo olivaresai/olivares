@@ -160,7 +160,44 @@
     },
     "modulesOff_one": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
     "modulesOff_other": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
-    "modulesOffLink": "In Einstellungen › Module einschalten"
+    "modulesOffLink": "In Einstellungen › Module einschalten",
+    "key": {
+      "title": "Mit einem Lizenzschlüssel aktivieren",
+      "description": "Fügen Sie den Aktivierungsschlüssel aus Ihrer Lizenz-E-Mail oder dem Kundenportal ein. Ein Klick prüft die Lizenz und wechselt diesen Server auf die gebuchte Edition.",
+      "label": "Lizenzschlüssel",
+      "submit": "Aktivieren",
+      "submitAndSwitch": "Aktivieren und wechseln",
+      "activated": "{{edition}} ist auf diesem Server aktiv.",
+      "finishCommunity": "Führen Sie diesen Befehl einmal auf dem Server aus, um auf {{edition}} zu wechseln. Ihre gespeicherten Daten bleiben erhalten.",
+      "commandLabel": "Auf dem Server ausführen",
+      "transferConfirm": "Auf diesen Server übertragen",
+      "transferCancel": "Abbrechen",
+      "result": {
+        "invalid_key": "Dieser Lizenzschlüssel ist ungültig oder nicht mehr aktiv. Prüfen Sie Ihre Lizenz-E-Mail oder das Kundenportal.",
+        "in_use": "Dieser Lizenzschlüssel ist bereits auf einem anderen Server aktiv. Übertragen Sie ihn auf diesen Server (max. 3 Übertragungen in 30 Tagen) oder deaktivieren Sie den anderen Server zuerst.",
+        "transfer_limit": "Das Limit von 3 Übertragungen in 30 Tagen wurde erreicht. Geben Sie den Schlüssel auf dem anderen Server mit sudo olivares deactivate frei.",
+        "unreachable": "Der Lizenzdienst konnte von diesem Server nicht erreicht werden. Es wurde nichts geändert; prüfen Sie ausgehendes HTTPS und versuchen Sie es erneut."
+      },
+      "state": {
+        "active": "{{edition}} ist auf diesem Server aktiv. Automatische Verlängerung; nächste Aktualisierung {{date}}.",
+        "unfinished": "{{edition}} ist aktiviert, der Paketwechsel ist jedoch noch nicht abgeschlossen. Führen Sie diesen Befehl auf dem Server aus:",
+        "stopped": "Der Lizenzdienst akzeptiert die {{edition}}-Lizenz dieses Servers nicht mehr. Bezahlte Funktionen sind gestoppt; alle gespeicherten Daten bleiben les-, exportier- und löschbar.",
+        "failing": "Die letzte Aktualisierung konnte den Lizenzdienst nicht erreichen. Die lokale Lizenz bleibt bis zum Ablauf gültig."
+      },
+      "switch": {
+        "inProgress": "Dieser Server wird auf {{edition}} umgestellt...",
+        "reconnecting": "Dienst wird neu gestartet, Verbindung wird wiederhergestellt...",
+        "done": "{{edition}} ist auf diesem Server aktiv.",
+        "phase": {
+          "checking": "Lizenz und Paketkanal werden geprüft...",
+          "configuring_channel": "Privates Paket-Repository wird konfiguriert...",
+          "installing": "Lizenziertes Paket wird installiert...",
+          "restarting": "Olivares-AI-Dienst wird neu gestartet...",
+          "done": "Editionswechsel abgeschlossen.",
+          "failed": "Editionswechsel fehlgeschlagen."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Einladen",
@@ -199,6 +236,7 @@
     "lastActive": "Zuletzt aktiv",
     "neverActive": "Nie angemeldet",
     "password": "Passwort",
+    "invited": "Ausstehende Einladung",
     "externalManagedNotice": "Vom IdP bereitgestellte Konten können nach einer lokalen Aktivierung oder Deaktivierung vom Identitätsanbieter wieder abgeglichen werden.",
     "idpManagedConfirm": "Dieses Konto wird von einem IdP bereitgestellt. Der IdP kann den aktiven Status bei der nächsten Synchronisierung wieder abgleichen.",
     "noGroups": "Keine Gruppen",
@@ -245,7 +283,8 @@
       "active": "Aktiv",
       "inactive": "Inaktiv",
       "error": "Fehler",
-      "suspended": "Gesperrt"
+      "suspended": "Gesperrt",
+      "invited": "Eingeladen"
     },
     "roles": {
       "viewer": "Betrachter",

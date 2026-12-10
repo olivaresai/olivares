@@ -112,7 +112,7 @@ jobs:
           plan=$(python3 -I scripts/race-key.py)
           RACE_PLAN="$plan" python3 -I scripts/race-evidence.py select
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         with:
           node-version-file: .node-version

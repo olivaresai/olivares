@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE ONE NAVIGATION: Overview, Work, Rules, Reports, People, Security and Operations, with
+// THE ONE NAVIGATION: Overview, Work, Rules, Oversight, People, Security and Operations, with
 // Settings at the foot: eight sections. Each place holds registry views; the sidebar links its
 // lead, and the row above a page moves between the pages of its place: at most five, the rest
 // under the row's More menu. A place is offered
@@ -195,7 +195,7 @@ export const PLACES: readonly Place[] = [
     group: 'reports',
     // The reports an organization generates, schedules and hands to an auditor (its
     // compliance posture, the risk summary, the evidence bundle, the AI systems register),
-    // where a licensed build registers that page: a place of its own in Reports, so the
+    // where a licensed build registers that page: a place of its own in Oversight, so the
     // sidebar marks it, not Audit, while it is open. A build without it has no such place.
     views: ['reporting'],
   },
@@ -410,8 +410,8 @@ export function businessRows(
     for (const v of navViews()) {
       if (!named(v) && placeOfView(v) === place.id) consider(v)
     }
-    // In Community the sibling Usage place in Reports has no Community views and leaves
-    // the sidebar, so Reports > Audit also offers Usage as part of its closed Engineer row.
+    // In Community the sibling Usage place in Oversight has no Community views and leaves
+    // the sidebar, so Oversight > Audit also offers Usage as part of its closed Engineer row.
     if (viewId === 'audit') {
       const usage = navViewById('usage') ?? withheldEditionView('usage')
       if (usage) consider(usage)

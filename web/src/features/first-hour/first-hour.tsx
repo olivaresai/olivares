@@ -272,6 +272,9 @@ export function useReadyTools(enabled = true) {
   const { t } = useTranslation('firstHour')
   const of = (driver: SessionTool) =>
     answer.data?.tools.find((tool) => tool.driver === driver)
+  const reported = orderedSessionTools().filter(
+    (driver) => of(driver) !== undefined,
+  )
   const ready = orderedSessionTools().filter(
     (driver) => of(driver)?.ready === true,
   )
@@ -307,6 +310,7 @@ export function useReadyTools(enabled = true) {
   return {
     ready,
     installed,
+    reported,
     refusal,
     boundKey,
     isLoading: answer.isPending && !answer.isFetched,
@@ -1135,7 +1139,8 @@ function StartSessionChoices({
   const { t } = useTranslation('firstHour')
   const navigate = useNavigate()
   const opensAtEdition = useOpensAtEdition()
-  const { ready, installed, refusal, boundKey, isLoading } = useReadyTools()
+  const { ready, installed, reported, refusal, boundKey, isLoading } =
+    useReadyTools()
   const { can } = useAuth()
   const tenant = useTenantStore((s) => s.activeTenant)
   const boundary = useAuthBoundary()
@@ -1145,7 +1150,7 @@ function StartSessionChoices({
   const keyName = useKeyName()
   const profileList = useProfileList()
   const ownChoice = useState<SessionTool | null>(
-    sessionTools().find((d) => d === initialDraft?.tool) ?? null,
+    orderedSessionTools().find((d) => d === initialDraft?.tool) ?? null,
   )
   const [driver, setDriver] = toolChoice ?? ownChoice
   const defaultScope = JSON.stringify([
@@ -1161,7 +1166,7 @@ function StartSessionChoices({
     defaults.tool ||
     profileList.data?.accounts.find((a) => a.account_ref === defaults.account)
       ?.driver
-  const defaultTool = sessionTools().find(
+  const defaultTool = orderedSessionTools().find(
     (d) =>
       d === preferredTool &&
       (ready.includes(d) ||
@@ -1175,6 +1180,8 @@ function StartSessionChoices({
     (unusableDefault === defaultScope ? undefined : defaultTool) ??
     ready[0] ??
     installed[0] ??
+    reported[0] ??
+    orderedSessionTools()[0] ??
     sessionTools()[0]
   const defaultAccount =
     !defaults.tool || tool === defaults.tool ? defaults.account : ''
@@ -1985,7 +1992,12 @@ function StartSessionChoices({
         ) : null}
         {documentAttachments}
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <ToolPill tool={tool} onTool={setDriver} profiles={profiles} />
+          <ToolPill
+            tool={tool}
+            onTool={setDriver}
+            profiles={profiles}
+            tools={!canOpenTools && reported.length > 0 ? reported : undefined}
+          />
           {current ? (
             <FolderPill
               label={folderText}
@@ -2170,6 +2182,7 @@ function StartSessionChoices({
             tool={tool}
             onTool={setDriver}
             labelledBy={field['aria-labelledby']}
+            tools={!canOpenTools && reported.length > 0 ? reported : undefined}
           />
         )}
       </Field>

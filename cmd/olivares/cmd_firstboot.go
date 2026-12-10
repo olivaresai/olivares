@@ -194,6 +194,9 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		fmt.Fprintf(out, "Last started:   %s (recorded at boot; this command does not check that the engine is running)\n",
 			state.BootedAt.Format(time.RFC3339))
 		writeConsoleAddresses(out, state)
+		if state.SELinuxUnconfined {
+			writeSELinuxUnconfined(out, state.SELinux)
+		}
 	}
 	writeLocalCA(out, dataDir, firstBootConsoleOrPlaceholder(state, stateErr))
 	fmt.Fprintln(out)

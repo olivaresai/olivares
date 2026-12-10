@@ -1027,14 +1027,16 @@ func drRestoreCmd() *cobra.Command {
 					}
 				}
 			}
-			for _, target := range treeTargets {
-				if !dataowner.Inside(target.Dest, sf.dataDir) {
-					restoredOutside = append(restoredOutside, target.Dest)
-				}
-			}
 			restoreFiles := func(ts string) error {
 				rootOwned, err := restoreTreeFiles(cmd, cipher, work, treeTargets, inPlace, ts)
 				handover.Keep(rootOwned...)
+				for _, target := range treeTargets {
+					if !dataowner.Inside(target.Dest, sf.dataDir) {
+						if _, statErr := os.Stat(target.Dest); statErr == nil {
+							restoredOutside = append(restoredOutside, target.Dest)
+						}
+					}
+				}
 				return err
 			}
 

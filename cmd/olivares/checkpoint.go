@@ -10,11 +10,13 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/metrics"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -26,12 +28,14 @@ import (
 // actually exists. Without a live cadence the anchor is inert (a human would have
 // to run `olivares audit checkpoint`), so the engine schedules it by default.
 type checkpointer struct {
-	signer   *audit.Signer
-	store    store.Store
-	interval time.Duration
-	log      *slog.Logger
-	stopCh   chan struct{}
-	doneCh   chan struct{}
+	signer    *audit.Signer
+	store     store.Store
+	interval  time.Duration
+	log       *slog.Logger
+	stopCh    chan struct{}
+	doneCh    chan struct{}
+	triggerCh chan struct{}
+	mu        sync.Mutex
 	// cancelTick ends a periodic checkpoint still running when stop is called, so stop's own
 	// bound holds the whole of it (nil when the scheduler is disabled).
 	cancelTick context.CancelFunc
@@ -64,7 +68,7 @@ type checkpointer struct {
 func startCheckpointer(signer *audit.Signer, st store.Store, interval time.Duration, log *slog.Logger, reg *metrics.Registry) *checkpointer {
 	c := &checkpointer{
 		signer: signer, store: st, interval: interval, log: log,
-		stopCh: make(chan struct{}), doneCh: make(chan struct{}),
+		stopCh: make(chan struct{}), doneCh: make(chan struct{}), triggerCh: make(chan struct{}, 1),
 	}
 	if reg != nil {
 		c.mFailures = reg.Counter("olivares_audit_checkpoint_failures_total",
@@ -105,6 +109,52 @@ func (c *checkpointer) loop(ctx context.Context) {
 			return
 		case <-t.C:
 			_ = c.once(ctx) // once logs its own failure; the next tick retries
+		case <-c.triggerCh:
+			_ = c.once(ctx)
+		}
+	}
+}
+
+// trigger schedules an immediate out-of-band checkpoint sweep on the background loop
+// without blocking the caller. Serve calls it on startup so a restored or restarted
+// server anchors existing chains immediately instead of waiting a full interval.
+// Disabled checkpointers (interval<=0) ignore it.
+func (c *checkpointer) trigger() {
+	if c == nil || c.interval <= 0 {
+		return
+	}
+	select {
+	case c.triggerCh <- struct{}{}:
+	default:
+	}
+}
+
+// anchorSetup writes an initial signed checkpoint synchronously right after first-boot
+// setup creates the first organization, so a fresh install is attested immediately
+// (`olivares audit verify` reports "ok" rather than "unattested" for the first hour).
+// Disabled checkpointers (interval<=0) and standbys are no-ops.
+func (c *checkpointer) anchorSetup(ctx context.Context, tenant model.TenantID) {
+	if c == nil || c.interval <= 0 || !c.store.Leader().Active() {
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, finalCheckpointBound)
+	defer cancel()
+	err := c.once(cctx)
+	if !errors.Is(err, store.ErrEnumerationNotAuthoritative) {
+		return
+	}
+	// Single-tenant app-only Postgres without an admin pool cannot enumerate every
+	// org, so CheckpointAll rightly refused to advance lastSuccess; still anchor the
+	// newly created tenant and system chain directly without claiming whole-estate
+	// coverage.
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, t := range []model.TenantID{tenant, model.SystemTenantID} {
+		if t.IsZero() {
+			continue
+		}
+		if _, _, cerr := c.signer.Checkpoint(cctx, c.store, t); cerr != nil && cctx.Err() == nil {
+			c.log.Warn("audit checkpoint after setup failed", "tenant", t.String(), "err", cerr)
 		}
 	}
 }
@@ -123,6 +173,8 @@ func (c *checkpointer) once(ctx context.Context) error {
 		c.log.Debug("audit checkpoint skipped: this node is a standby, not the active writer")
 		return nil
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if err := c.signer.CheckpointAll(cctx, c.store); err != nil {

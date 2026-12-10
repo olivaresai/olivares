@@ -138,22 +138,50 @@ class BaselineSelection(unittest.TestCase):
 
 
 class CompatibilityBaseline(unittest.TestCase):
+    PG16 = {
+        'pg_dump': '() { echo "pg_dump (PostgreSQL) 16.4"; }',
+        'pg_restore': '() { echo "pg_restore (PostgreSQL) 16.4"; }',
+        'psql': '() { echo "psql (PostgreSQL) 16.4"; }',
+    }
+
     def test_first_stable_release_captures_initial_contracts(self) -> None:
-        self.run_first_release('() { echo "pg_dump (PostgreSQL) 16.4"; }', fetches_client=False)
+        self.run_first_release(self.PG16, fetches_client=False)
+
+    def test_pg_dump_18_takes_the_pinned_16_client(self) -> None:
+        # Ubuntu 26.04 runners ship PostgreSQL 18 client tools; only major 16 may back up and restore.
+        self.run_first_release(
+            {**self.PG16, 'pg_dump': '() { echo "pg_dump (PostgreSQL) 18.1 (Ubuntu 18.1-1ubuntu1)"; }'},
+            fetches_client=True,
+        )
 
     def test_pg_dump_17_takes_the_pinned_16_client(self) -> None:
-        # GitHub-hosted Ubuntu ships pg_dump 17, whose dumps carry SET transaction_timeout = 0:
+        # GitHub-hosted Ubuntu runners may ship pg_dump 17, whose dumps carry SET transaction_timeout = 0:
         # PostgreSQL 16 refuses it, so only a major-16 client may back up and restore.
-        self.run_first_release('() { echo "pg_dump (PostgreSQL) 17.2 (Ubuntu 17.2-1.pgdg24.04+1)"; }',
-                               fetches_client=True)
+        self.run_first_release(
+            {**self.PG16, 'pg_dump': '() { echo "pg_dump (PostgreSQL) 17.2 (Ubuntu 17.2-1.pgdg24.04+1)"; }'},
+            fetches_client=True,
+        )
 
     def test_pg_dump_15_takes_the_pinned_16_client(self) -> None:
-        self.run_first_release('() { echo "pg_dump (PostgreSQL) 15.8"; }', fetches_client=True)
+        self.run_first_release(
+            {**self.PG16, 'pg_dump': '() { echo "pg_dump (PostgreSQL) 15.8"; }'},
+            fetches_client=True,
+        )
 
     def test_missing_pg_dump_takes_the_pinned_16_client(self) -> None:
-        self.run_first_release('() { return 127; }', fetches_client=True)
+        self.run_first_release({**self.PG16, 'pg_dump': '() { return 127; }'}, fetches_client=True)
 
-    def run_first_release(self, pg_dump: str, fetches_client: bool) -> None:
+    def test_missing_or_mismatched_psql_or_pg_restore_takes_the_pinned_16_client(self) -> None:
+        for tool, stub in (
+            ('psql', '() { return 127; }'),
+            ('psql', '() { echo "psql (PostgreSQL) 18.1"; }'),
+            ('pg_restore', '() { return 127; }'),
+            ('pg_restore', '() { echo "pg_restore (PostgreSQL) 18.1"; }'),
+        ):
+            with self.subTest(tool=tool, stub=stub):
+                self.run_first_release({**self.PG16, tool: stub}, fetches_client=True)
+
+    def run_first_release(self, pg_tools: dict[str, str], fetches_client: bool) -> None:
         source = Path(__file__).resolve().parent
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -177,15 +205,16 @@ class CompatibilityBaseline(unittest.TestCase):
                 "(out / 'pg-bindir').write_text(os.environ.get('USERSPACE_PG_BINDIR', ''))\n"
             )
             (root / 'scripts/check-migrations.sh').write_text('exit 0\n')
-            # The pinned PGDG fetcher, recording that it ran; its PostgreSQL 16 bindir links pg_dump to
+            # The pinned PG 16 client fetcher, recording that it ran; its bindir links each tool to
             # an executable outside the temporary directory, which may be noexec.
             pinned = root / 'pinned-16'
             pinned.mkdir()
-            (pinned / 'pg_dump').symlink_to(shutil.which('true') or '/bin/true')
-            (root / 'scripts/ensure-pitr-pg-binaries.sh').write_text(
+            true_bin = shutil.which('true') or '/bin/true'
+            for tool in ('pg_dump', 'pg_restore', 'psql'):
+                (pinned / tool).symlink_to(true_bin)
+            (scripts / 'ensure-pg16-client.sh').write_text(
                 f'touch {root}/fetched\n'
-                f'echo OLIVARES_TEST_PITR_BINDIRS=15={root}/no,16={pinned},17={root}/no,18={root}/no\n'
-                f'echo LD_LIBRARY_PATH={root}/lib\n')
+                f'printf "%s\\n" {pinned}\n')
             (root / 'RELEASE-VERSION').write_text('1.0.0\n')
             out = root / 'out'
             out.mkdir()
@@ -205,10 +234,12 @@ urllib.request.urlopen = urlopen
                                     cwd=root, capture_output=True, text=True, timeout=60,
                                     env={**os.environ, 'USERSPACE_OUT': str(out), 'PYTHONPATH': str(root),
                                          'GITHUB_REF': 'refs/heads/main',
-                                         # `go vet` and `pg_dump` are stubbed as exported bash functions, so the
-                                         # test runs where the temporary directory is noexec too.
+                                         # `go vet` and PostgreSQL client probes are stubbed as exported bash
+                                         # functions, so the test runs where the temporary directory is noexec too.
                                          'BASH_FUNC_go%%': '() { return 0; }',
-                                         'BASH_FUNC_pg_dump%%': pg_dump})
+                                         'BASH_FUNC_pg_dump%%': pg_tools['pg_dump'],
+                                         'BASH_FUNC_pg_restore%%': pg_tools['pg_restore'],
+                                         'BASH_FUNC_psql%%': pg_tools['psql']})
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual((root / 'fetched').exists(), fetches_client)
             self.assertEqual((out / 'postgres/pg-bindir').read_text(), str(pinned) if fetches_client else '')

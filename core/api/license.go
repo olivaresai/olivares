@@ -188,6 +188,15 @@ type LicenseStatus struct {
 	// the build, and once the lease ended. A license is active on one server at a time, and no field
 	// counts servers or instances (EDITIONS.md rule 6, F8). Display only; it grants nothing.
 	ActiveOnThisServer bool `json:"active_on_this_server,omitempty"`
+	// KeyActivation is this server's Stage 2 key activation state (`olivares activate` / console
+	// 1-click switch). Display only; it grants nothing.
+	KeyActivation *LicenseKeyActivation `json:"key_activation,omitempty"`
+	// EditionSwitchStatus is the live progress of an in-flight or recently finished Stage 2
+	// root package switch or binary OTA switch (`<dataDir>/public/edition-switch-status.json`).
+	EditionSwitchStatus *EditionSwitchStatusDTO `json:"edition_switch_status,omitempty"`
+	// EditionSwitchAvailable reports whether 1-click edition switching is active on this server
+	// (e.g. `olivares-edition-switch.path` enabled on a package install, or binary/container OTA).
+	EditionSwitchAvailable bool `json:"edition_switch_available,omitempty"`
 
 	// SeatLimit, SeatLimited, ActiveUsers and ActiveUsersCapped counted people. EDITIONS.md rule 6
 	// («No count») forbids that in every edition, so no build fills them and they are omitted from
@@ -199,6 +208,45 @@ type LicenseStatus struct {
 	SeatLimited       bool `json:"seat_limited,omitempty"`
 	ActiveUsers       int  `json:"active_users,omitempty"`
 	ActiveUsersCapped bool `json:"active_users_capped,omitempty"`
+}
+
+// LicenseKeyActivation is the state of a Stage 2 activation with a license key.
+type LicenseKeyActivation struct {
+	Edition        string     `json:"edition"`
+	State          string     `json:"state"`
+	Reason         string     `json:"reason,omitempty"`
+	NextRefresh    *time.Time `json:"next_refresh,omitempty"`
+	LastRefresh    *time.Time `json:"last_refresh,omitempty"`
+	RefreshFailing bool       `json:"refresh_failing,omitempty"`
+}
+
+// EditionSwitchStatusDTO is the live status of a Stage 2 package or OTA edition switch.
+type EditionSwitchStatusDTO struct {
+	Phase     string     `json:"phase"`
+	Edition   string     `json:"edition,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	Message   string     `json:"message,omitempty"`
+	ErrorCode string     `json:"error_code,omitempty"`
+}
+
+// LicenseKeyActivationResult is the answer of POST /v1/console/license/activate.
+type LicenseKeyActivationResult struct {
+	Result                 string         `json:"result"`
+	Message                string         `json:"message"`
+	Edition                string         `json:"edition,omitempty"`
+	InstanceID             string         `json:"-"`
+	Finished               bool           `json:"finished"`
+	Switching              bool           `json:"switching,omitempty"`
+	EditionSwitchAvailable bool           `json:"edition_switch_available,omitempty"`
+	Command                string         `json:"command,omitempty"`
+	ErrorCode              string         `json:"error_code,omitempty"`
+	License                *LicenseStatus `json:"license,omitempty"`
+}
+
+// LicenseKeyActivator is optionally implemented by a LicenseService that supports Stage 2
+// one-field key activation and 1-click edition switching (`POST /v1/console/license/activate`).
+type LicenseKeyActivator interface {
+	ActivateLicenseKey(ctx context.Context, key string, transfer bool) (LicenseKeyActivationResult, error)
 }
 
 // License service errors. NONE is an authorization control — they are edition/UX

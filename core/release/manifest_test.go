@@ -249,7 +249,7 @@ func TestParseManifestRejectsBadShapes(t *testing.T) {
 	}
 	cases := map[string][]byte{
 		"unknown schema":  mutate(func(m *Manifest) { m.SchemaVersion = 99 }),
-		"bad channel":     mutate(func(m *Manifest) { m.Channel = "nightly" }),
+		"bad channel":     mutate(func(m *Manifest) { m.Channel = "canary" }),
 		"bad version":     mutate(func(m *Manifest) { m.Version = "not-semver" }),
 		"bad min_version": mutate(func(m *Manifest) { m.MinVersion = "x.y.z" }),
 		"rollout >100":    mutate(func(m *Manifest) { m.Rollout = Rollout{Percentage: intp(101)} }),

@@ -1094,6 +1094,13 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				obj("name", "acknowledge", "in", "query", "required", false,
 					"description", "Accepted for the clients that send it; this engine refuses no removal for its absence.",
 					"schema", obj("type", "boolean", "default", false))), "204", "200 with the license status", nil)),
+		"/v1/console/license/activate", obj(
+			"post", op("activateLicenseKey", "Activate a paid edition with a license key and optionally switch the server in place", tagConsole, true,
+				jsonResp("OK", ref("LicenseKeyActivationResult")),
+				body(obj("type", "object", "required", arr("key"), "properties", obj(
+					"key", obj("type", "string", "format", "password", "description", "The OAI-... activation key from the purchase email or customer portal"),
+					"transfer", obj("type", "boolean", "description", "Move the license here from another server (at most 3 times in 30 days)"),
+				))))),
 		"/v1/console/edition/summary", obj("get", op("getEditionSummary", "Which modules placed in a higher edition than the running one are running, by the edition each needs; changes nothing", tagConsole, true,
 			jsonResp("OK", ref("EditionSummary")), nil)),
 		"/v1/console/connectors", obj(
@@ -2332,6 +2339,32 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		)),
 
 		// ── Console: license ────────────────────────────────────────
+		"LicenseKeyActivation", obj("type", "object", "description", "This server's Stage 2 activation with a license key. Display only.", "required", arr("edition", "state"), "properties", obj(
+			"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+			"state", obj("type", "string", "enum", arr("active", "unfinished", "stopped"), "description", "active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable."),
+			"reason", obj("type", "string", "description", "The license service's reason when state is stopped."),
+			"next_refresh", obj("type", "string", "format", "date-time"),
+			"last_refresh", obj("type", "string", "format", "date-time"),
+			"refresh_failing", obj("type", "boolean", "description", "True when the last renewal could not reach the license service; local lease keeps running."),
+		)),
+		"EditionSwitchStatus", obj("type", "object", "description", "Live progress of an in-flight or recently completed Stage 2 package or OTA edition switch.", "required", arr("phase"), "properties", obj(
+			"phase", obj("type", "string", "enum", arr("idle", "checking", "configuring_channel", "installing", "restarting", "done", "failed")),
+			"edition", obj("type", "string"),
+			"updated_at", obj("type", "string", "format", "date-time"),
+			"message", obj("type", "string"),
+			"error_code", obj("type", "string"),
+		)),
+		"LicenseKeyActivationResult", obj("type", "object", "required", arr("result", "message", "finished"), "properties", obj(
+			"result", obj("type", "string", "enum", arr("activated", "invalid_key", "in_use", "transfer_limit", "unreachable")),
+			"message", obj("type", "string", "description", "Human-readable result summary."),
+			"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+			"finished", obj("type", "boolean", "description", "True when this build already runs the activated edition."),
+			"switching", obj("type", "boolean", "description", "True when a 1-click edition switch has started in the background."),
+			"edition_switch_available", obj("type", "boolean", "description", "True when 1-click edition switching is available on this server."),
+			"command", obj("type", "string", "description", "Fallback command when 1-click switch is unavailable."),
+			"error_code", obj("type", "string", "description", "Structured error code such as ota_volume_noexec."),
+			"license", ref("LicenseStatus"),
+		)),
 		"LicenseStatus", obj("type", "object", "description", "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.", "properties", obj( //nolint:misspell // published description recorded by the userspace compatibility classification
 			"edition", obj("type", "string",
 				"description", "The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change."),
@@ -2376,6 +2409,9 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				"description", "true while an instance lease of the valid license runs on this server, Olivares AI Business and Olivares AI Engineer builds only. A license is active on one server at a time; nothing in this answer counts servers or instances. Absent offline, in Community, and once the lease ended. Display only."),
 			"expires_at", obj("type", "string", "format", "date-time"),
 			"holder", obj("type", "string", "description", "Not sent by this engine; licensee names whom the license was issued to."),
+			"key_activation", ref("LicenseKeyActivation"),
+			"edition_switch_status", ref("EditionSwitchStatus"),
+			"edition_switch_available", obj("type", "boolean", "description", "True when 1-click edition switching is active on this server."),
 		), "required", arr("edition", "hot_apply", "status", "source", "managed_externally")),
 
 		// ── Console: connectors ─────────────────────────────────────

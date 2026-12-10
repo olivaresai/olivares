@@ -563,10 +563,11 @@ for entry in recipe["nfpms"]:
         if "depends" in override:
             override["dependencies"] = override.pop("depends")
     if sys.argv[3] == "old":
-        # The ccf7ea20 packages carry no pre-swap script; the overlay does not bring one.
+        # The ccf7ea20 packages carry no pre-swap or posttrans script; the overlay does not bring one.
         for fmt in ("deb", "rpm"):
             scripts = entry.get("overrides", {}).get(fmt, {}).get("scripts", {})
             scripts.pop("preinstall", None)
+        entry.pop("rpm", None)
 out = "nfpms: " + json.dumps(recipe["nfpms"]) + "\n"
 Path(sys.argv[2]).write_text(out)
 PY

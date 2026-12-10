@@ -9,6 +9,7 @@
 # package manager calls them:
 #   Debian Policy 6.6   old-prerm upgrade NEW; old-postrm upgrade NEW; new-postinst configure OLD
 #   rpm-scriptlets(7)   new %post 2; old %preun 1; old %postun 1  (erase: %preun 0; %postun 0)
+#                       replace (dnf swap): new %pre 1; new %post 1; old %preun 0; old %postun 0; new %posttrans
 #   apk-tools           .pre-upgrade NEW OLD; .post-upgrade NEW OLD  (deinstall: one version)
 # Each run happens in a throwaway root: the script's absolute product paths get that
 # root as a prefix, by one fixed table, and nothing else in the script changes (checked).
@@ -58,9 +59,12 @@ ver_lt() {
 # Neither dpkg nor a sort -V that orders "~" first: the fixture ordering cannot be judged.
 { ver_lt 0.9 1.0 && ver_lt '1.0~rc1' 1.0 && ! ver_lt 1.0 '1.0~rc1' && ! ver_lt 1.0 1.0; } ||
 	could_not_look "cannot order versions: no /usr/bin/dpkg, and sort -V does not sort 1.0~rc1 before 1.0"
-scratch_parent="${TMPDIR:-}"
-case "$scratch_parent" in /*) ;; *) could_not_look 'TMPDIR must be absolute' ;; esac
-[[ -d "$scratch_parent" ]] || could_not_look "TMPDIR is absent: $scratch_parent"
+sweep_lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/scratch-sweep.sh"
+[[ -f "$sweep_lib" ]] || could_not_look "missing $sweep_lib"
+# shellcheck source=lib/scratch-sweep.sh
+. "$sweep_lib"
+scratch_parent="$(scratch_parent_of "${TMPDIR:-}")" ||
+	could_not_look "TMPDIR must be an existing absolute directory other than / (got '${TMPDIR:-}')"
 
 # The old side is the exact ccf7ea20 bytes. An edited copy is not a measurement.
 while read -r sum name; do
@@ -77,9 +81,13 @@ for name in preremove.sh postinstall.sh postremove.sh apk-preupgrade.sh; do
 	[[ -f "$new_dir/$name" ]] || could_not_look "missing $new_dir/$name"
 done
 
+# A killed run (a cancelled job: SIGKILL, no EXIT trap) leaves its case roots with their link to /proc, which stops the
+# runner's cleanup of _temp part way; scripts/lib/scratch-sweep.sh marks this run's scratch and removes what such a run left.
 scratch="$(mktemp -d "$scratch_parent/pkg-upgrade-scripts.XXXXXX")"
 cleanup() { case "$scratch" in "$scratch_parent"/pkg-upgrade-scripts.*) rm -rf -- "$scratch" ;; esac; }
 trap cleanup EXIT INT TERM
+scratch_stamp "$scratch" || printf '%s: note: could not mark %s with its owner; it is left to the day rule\n' "$me" "$scratch" >&2
+scratch_sweep "$scratch_parent" pkg-upgrade-scripts "$scratch"
 
 failures=0
 defects=0
@@ -106,6 +114,7 @@ prefixes = [
     "/usr/bin/olivares", "/usr/share/olivares", "/etc/init.d/olivares",
     "/etc/subuid", "/etc/subgid", "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
     "/etc/systemd/system", "/etc/apparmor.d", "/sys/kernel/security/apparmor", "/boot", "/proc",
+    "/var/lib/systemd/linger",
     "/run/install", "/run/initramfs",
     # The PostgreSQL guard looks for pg_dump here too: a runner's own /usr/local/bin must not decide a cell.
     "/usr/local/sbin", "/usr/local/bin",
@@ -174,7 +183,10 @@ case "$verb" in
       else mkdir -p "${T%/*}"; cp "$S/ca.pem" "$T"; fi
     fi
     exit 0 ;;
-  start|restart|reload-or-restart) [ "$en" = masked ] && { echo "Unit is masked." >&2; exit 1; }; echo active >"$S/active" ;;
+  # state/start-fails: the start job fails, as systemctl reports it.
+  start|restart|reload-or-restart) [ "$en" = masked ] && { echo "Unit is masked." >&2; exit 1; }
+    [ ! -f "$S/start-fails" ] || { echo failed >"$S/active"; echo "Job for olivares.service failed." >&2; exit 1; }
+    echo active >"$S/active" ;;
   try-restart|condrestart)
     [ "$en" = masked ] && exit 1
     [ ! -f "$S/restart-fails" ] || { echo failed >"$S/active"; exit 1; }
@@ -210,6 +222,18 @@ for path in "$@"; do
   [ ! -f "$OLIVARES_TEST_BOX/state/$failure-fails" ] || exit 1
 done
 exec /usr/bin/sync "$@"
+STUB
+	# loginctl: the service account's user manager (linger) as state/linger, yes or no, and as logind's
+	# own file for the account, which the scripts read.
+	cat >"$box/bin/loginctl" <<'STUB'
+#!/bin/sh
+printf 'loginctl %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+L="$OLIVARES_TEST_BOX/var/lib/systemd/linger"
+case "$1" in
+  enable-linger) echo yes >"$OLIVARES_TEST_BOX/state/linger"; mkdir -p "$L" && : >"$L/$2" ;;
+  disable-linger) echo no >"$OLIVARES_TEST_BOX/state/linger"; /usr/bin/rm -f "$L/$2" ;;
+  *) exit 1 ;;
+esac
 STUB
 	cat >"$box/bin/rc-service" <<'STUB'
 #!/bin/sh
@@ -268,7 +292,9 @@ case "$2" in
   --preserve|--purge)
     init=$(sed -n 's/.*"init": "\([a-z]*\)".*/\1/p' "$OLIVARES_TEST_BOX/var/lib/olivares/install-manifest.json")
     case "$init" in
-      systemd) systemctl disable --now olivares || { echo "Error: stop/disable systemd service: exit status 1" >&2; exit 1; } ;;
+      # releaseUserManager: the linger of an account the package created goes with the service.
+      systemd) systemctl disable --now olivares || { echo "Error: stop/disable systemd service: exit status 1" >&2; exit 1; }
+        ! grep -q '"user_created": true' "$OLIVARES_TEST_BOX/var/lib/olivares/install-manifest.json" || loginctl disable-linger olivares ;;
       openrc) rc-service olivares stop; [ "$(cat "$OLIVARES_TEST_BOX/state/rc-default")" = yes ] && rc-update del olivares default ;;
     esac ;;
 esac
@@ -906,14 +932,15 @@ fi
 # The install message points where a package user can follow it: the published docs, the «Verify a release»
 # page, and the check of the installed files the package manager itself has. Never a source-tree path
 # (scripts/verify-release.sh is not in the package) nor the source repository as the docs.
-docs_line_problem() { # FORMAT OUTFILE: prints what is wrong with the Docs line, nothing when it holds
+docs_line_problem() { # FORMAT OUTFILE [DEB-PACKAGE]: prints what is wrong with the Docs line, nothing when it holds
 	local fmt=$1 out=$2 check=
-	case "$fmt" in deb) check='sudo dpkg --verify olivares' ;; rpm) check='sudo rpm -V olivares' ;; esac
+	# The box rewrites the package's paths under its own root: the rpm check matches the path's end.
+	case "$fmt" in deb) check="sudo dpkg --verify ${3:-olivares}\$" ;; rpm) check='sudo rpm -Vf [^ ]*/usr/bin/olivares$' ;; esac
 	if grep -Fq 'scripts/verify-release' "$out"; then echo "names scripts/verify-release, which the package does not ship"
 	elif grep -Fq 'github.com/olivaresai/olivares' "$out"; then echo "points the docs at the source repository"
 	elif ! grep -Fq 'Docs: https://docs.olivares.ai' "$out"; then echo "no Docs line naming https://docs.olivares.ai"
 	elif ! grep -Fq 'https://docs.olivares.ai/how-to/verify-a-release/' "$out"; then echo "no «Verify a release» page"
-	elif [[ -n "$check" ]] && ! grep -Fq "$check" "$out"; then echo "no installed-files check ($check)"
+	elif [[ -n "$check" ]] && ! grep -Eq "$check" "$out"; then echo "no installed-files check ($check)"
 	fi
 }
 # A fresh install still prints the steps, and the setup token is only promised there.
@@ -931,6 +958,21 @@ for fmt in deb rpm apk; do
 	elif grep -Fq 'Olivares AI upgraded' "$last_out.stdout"; then not_ok "$case_id: an install printed the upgrade notice"
 	elif problem=$(docs_line_problem "$fmt" "$last_out.stdout") && [[ -n "$problem" ]]; then not_ok "$case_id: the Docs line $problem"
 	else ok "$case_id: install steps, setup token and the published docs printed"; fi
+done
+# The check names the package that is installed. Another edition's package replaces olivares and runs this
+# script: dpkg names it to the script, and the rpm check finds it by the binary it owns (checked above). A name
+# dpkg would never give falls back to olivares.
+for name in olivares-business 'olivares;id' ''; do
+	want=${name:-olivares}; [[ "$name" != *';'* ]] || want=olivares
+	case_id="install notice deb checks the installed package (DPKG_MAINTSCRIPT_PACKAGE='$name')"
+	new_box "notice-install-deb-package-${#name}"
+	ship deb
+	run_env="DPKG_MAINTSCRIPT_PACKAGE=$name"; run new postinstall.sh configure ''; run_env=
+	if [[ "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif problem=$(docs_line_problem deb "$last_out.stdout" "$want") && [[ -n "$problem" ]]; then not_ok "$case_id: the Docs line $problem"
+	elif [[ "$(grep -c 'Check the installed files' "$last_out.stdout")" != 1 ]] || grep -Fq 'olivares;id' "$last_out.stdout"; then
+		not_ok "$case_id: $(grep 'Check the installed files' "$last_out.stdout" | tr '\n' ' ')"
+	else ok "$case_id: sudo dpkg --verify $want"; fi
 done
 # OpenRC writes the engine's output to /var/log/olivares.log alone (0640 olivares:olivares; no
 # syslog): the note sends the person there, or to the command that mints a new token.
@@ -2595,11 +2637,364 @@ for fmt in deb rpm; do
 	else ok "$case_id"; fi
 done
 
+# --- 6h. an RPM that replaces another package of the family keeps the service's state -----------
+# "dnf swap olivares olivares-business", and back for a downgrade, is one RPM transaction, run in
+# rpm's order: the new package's %pre 1, the unpack, its %post 1, then the replaced package's %preun 0
+# and %postun 0 (the files the new package also owns stay), then the new package's %posttrans, when
+# the recipe ships one (packages.json rpm.scripts.posttrans). Measured on AlmaLinux 10.2 with SELinux
+# enforcing, 2026-12-06: without a %posttrans the swap ends with olivares stopped and disabled, after
+# the new %post printed "installed and started". The new %pre sees the replacement by the unit the
+# other package installed, whatever the unit's state and whether the package state is still there.
+posttrans=$(python3 -I - "$root/packaging/nfpm/packages.json" <<'PY'
+import json, sys
+path = json.load(open(sys.argv[1]))["nfpms"][0].get("rpm", {}).get("scripts", {}).get("posttrans", "")
+print(path.rsplit("/", 1)[-1] if path.startswith("packaging/nfpm/") else path)
+PY
+)
+# rpm_swap OLD-SIDE: the transaction over an installed package whose scripts are OLD-SIDE's.
+rpm_swap() {
+	swap_rcs=
+	run new preinstall.sh 1; swap_rcs="$swap_rcs pre=$last_rc"
+	ship rpm
+	run new postinstall.sh 1; swap_rcs="$swap_rcs post=$last_rc"; swap_post=$last_out
+	run "$1" preremove.sh 0; swap_rcs="$swap_rcs preun=$last_rc"
+	run "$1" postremove.sh 0; swap_rcs="$swap_rcs postun=$last_rc"
+	swap_line_erased=$(wc -l <"$box/calls")
+	swap_trans=
+	if [[ -n "$posttrans" ]]; then
+		run new "$posttrans" 1; swap_rcs="$swap_rcs posttrans=$last_rc"; swap_trans=$last_out
+	fi
+}
+swap_rcs_ok() { [[ "$swap_rcs" != *=[1-9]* ]]; }
+# The calls after the replaced package's erase: what the %posttrans did.
+after_erase() { sed -n "$((swap_line_erased + 1)),\$p" "$box/calls"; }
+set_linger() { # yes|no: logind's file for the service account, as loginctl keeps it
+	printf '%s\n' "$1" >"$box/state/linger"
+	mkdir -p "$box/var/lib/systemd/linger"
+	if [[ "$1" == yes ]]; then : >"$box/var/lib/systemd/linger/olivares"; else rm -f "$box/var/lib/systemd/linger/olivares"; fi
+}
+swap_box() { # NAME SIDE ENABLED ACTIVE: an installed, running system, accounts created by the package
+	new_box "$1"
+	seed_install rpm "$2" || return 1
+	# A package of the contract keeps root's install-state there; a ccf7ea20 package keeps no package state.
+	if [[ -d "$box/var/lib/olivares-package" ]]; then
+		v1_record install-state "$host_boot" group_created=true user_created=true >"$box/var/lib/olivares-package/install-state"
+	fi
+	sed -i 's/"user_created": false/"user_created": true/; s/"group_created": false/"group_created": true/' "$box/$M"
+	set_linger yes
+	printf 'running\n' >"$box/state/system-state"
+	set_state "$3" "$4"
+}
+package_state_back() { # the package state the %post wrote, in place again for the manifest in place
+	local marker="$box/var/lib/olivares-package/scripts-contract" is_file="$box/var/lib/olivares-package/install-state"
+	grep -qx 'user_created=true' "$is_file" 2>/dev/null && grep -qx 'group_created=true' "$is_file" &&
+		[[ "$(sed -n 1p "$marker" 2>/dev/null)" == upgrade-dispatch-v1 ]] &&
+		[[ "$(sed -n 's/^manifest_ino=//p' "$marker")" == "$(stat -c %i "$box/$M")" ]]
+}
+
+case_id="6h rpm swap of a running, enabled olivares: enabled and running again, nothing claimed early"
+if swap_box swap-running new enabled active; then
+	rpm_swap new
+	is_file="$box/var/lib/olivares-package/install-state"
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != enabled/active ]]; then
+		not_ok "$case_id: state $(state) after the swap, want enabled/active (%posttrans: ${posttrans:-none in the recipe})"
+	elif grep -Fq 'installed and started' "$swap_post.stdout"; then
+		not_ok "$case_id: the %post claims a start that the replaced package's %preun undoes"
+	elif ! after_erase | grep -qx 'systemctl restart olivares'; then
+		not_ok "$case_id: the service was not restarted after the erase: $(after_erase | tr '\n' ';' | sed "s|$box||g")"
+	elif [[ "$(grep -c '^systemctl restart olivares$' "$box/calls")" -ne 1 ]]; then
+		not_ok "$case_id: the service was restarted more than once: $(grep '^systemctl ' "$box/calls" | tr '\n' ';')"
+	elif ! grep -Fqx 'Olivares AI installed and started.' "$swap_trans.stdout"; then
+		not_ok "$case_id: the %posttrans does not say started: $(tr '\n' '|' <"$swap_trans.stdout")"
+	elif [[ "$(cat "$box/state/linger")" != yes ]]; then not_ok "$case_id: the account's user manager (linger) was not given back"
+	elif ! package_state_back; then
+		not_ok "$case_id: the package state was not restored: $(tr '\n' ' ' <"$is_file" 2>/dev/null)"
+	elif [[ -e "$box/run/olivares.pkg-replaced" || -e "$box/run/olivares.pkg-erased" ]]; then not_ok "$case_id: a record was left in /run"
+	elif ! want_fields "$case_id" "$(lineof posttrans)" format=rpm action=replace result=ok prior=active; then :
+	elif ! v1ok "$box/$P" "$is_file"; then not_ok "$case_id: records-v1 refuses what was written: $(cat "$box/v1check.err")"
+	else ok "$case_id"; fi
+
+	case_id="6h a plain dnf upgrade after the swap restarts as an upgrade does; the %posttrans adds nothing"
+	: >"$box/calls"
+	run new preinstall.sh 2; run new postinstall.sh 2; up_post=$last_out
+	run new preremove.sh 1; run new postremove.sh 1
+	before=$(mutations)
+	run new "${posttrans:-postinstall.sh}" 1; up_trans=$last_out
+	if [[ -z "$posttrans" ]]; then not_ok "$case_id: the recipe ships no %posttrans"
+	elif [[ "$last_rc" -ne 0 || -s "$up_trans.stdout" ]]; then not_ok "$case_id: the %posttrans ran or printed on an upgrade (rc=$last_rc)"
+	elif [[ "$(mutations)" != "$before" ]]; then not_ok "$case_id: the %posttrans changed the service on an upgrade"
+	elif ! grep -q '^systemctl try-restart olivares' <<<"$before"; then
+		not_ok "$case_id: the upgrade did not restart the service (the contract marker was lost in the swap?): $(tr '\n' '|' <"$up_post.stdout")"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state)"
+	else ok "$case_id"; fi
+
+	case_id="6h dnf remove after the swap still stops and disables"
+	if [[ "$(state)" != enabled/active || "$(cat "$box/state/linger")" != yes ]]; then
+		not_ok "$case_id: before the remove olivares is $(state) with linger $(cat "$box/state/linger"), want enabled/active with linger yes"
+	else
+		: >"$box/calls"
+		run new preremove.sh 0; rm_rc=$last_rc; unship; run new postremove.sh 0
+		if [[ "$rm_rc" -ne 0 || "$last_rc" -ne 0 ]]; then not_ok "$case_id: rc=$rm_rc/$last_rc"
+		elif [[ "$(state)" != disabled/inactive ]]; then not_ok "$case_id: state $(state), want disabled/inactive"
+		elif [[ "$(cat "$box/state/linger")" != no ]]; then not_ok "$case_id: the removal kept the account's user manager"
+		elif [[ -e "$box/var/lib/olivares-package" ]]; then not_ok "$case_id: the removal kept the package state"
+		elif [[ -e "$box/run/olivares.pkg-erased" || -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: the removal left a record in /run"
+		elif grep -Fq 'provides olivares' "$last_out.stdout"; then not_ok "$case_id: a removal was taken for a replacement"
+		else ok "$case_id"; fi
+	fi
+fi
+
+# The replaced package's scripts may be older than the contract (ccf7ea20 keeps no marker).
+case_id="6h rpm swap over a package with pre-contract scripts: enabled and running again"
+if swap_box swap-old old enabled active; then
+	rpm_swap old
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif grep -Fq 'installed and started' "$swap_post.stdout"; then not_ok "$case_id: the %post claims a start"
+	else ok "$case_id"; fi
+fi
+
+# The package state may be gone while the product stays installed: a swap by a package without the
+# %posttrans emptied it and left olivares disabled and stopped. The %pre still sees the replacement:
+# nothing starts, nothing is claimed, and the package state comes back.
+for prior in disabled/inactive masked/inactive; do
+	case_id="6h rpm swap without the package state keeps $prior: nothing starts or is claimed, the package state comes back"
+	swap_box "swap-nostate-${prior/\//-}" new "${prior%/*}" "${prior#*/}" || continue
+	rm -f "$box/var/lib/olivares-package/scripts-contract" "$box/var/lib/olivares-package/install-state"
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != "$prior" ]]; then not_ok "$case_id: state $(state), want $prior"
+	elif grep -Eq '^systemctl (start|restart|enable --now)' "$box/calls"; then
+		not_ok "$case_id: the service was started: $(grep '^systemctl ' "$box/calls" | tr '\n' ';')"
+	elif grep -Fq 'installed and started' "$swap_post.stdout" "$swap_trans.stdout"; then not_ok "$case_id: \"installed and started\" is claimed"
+	elif grep -Fq 'Start it:' "$swap_post.stdout"; then not_ok "$case_id: the %post printed a fresh install's steps: $(tr '\n' '|' <"$swap_post.stdout")"
+	elif ! grep -Fq "olivares was $prior" "$swap_post.stdout"; then not_ok "$case_id: the %post does not say the state it saw: $(tr '\n' '|' <"$swap_post.stdout")"
+	elif [[ "$(sed -n 1p "$box/var/lib/olivares-package/scripts-contract" 2>/dev/null)" != upgrade-dispatch-v1 ||
+		! -f "$box/var/lib/olivares-package/install-state" ]]; then not_ok "$case_id: the package state did not come back"
+	elif [[ "$prior" == masked/* ]] && ! grep -Fq 'masked' "$swap_trans.stdout"; then not_ok "$case_id: the mask is not said"
+	else ok "$case_id"; fi
+done
+
+# Every prior state comes back as it was, and "started" is said only for a service that runs. A
+# masked unit that ran is stopped by the replaced package's %preun and is never started again.
+for prior in enabled/active disabled/active enabled/inactive disabled/inactive enabled/failed masked/inactive masked/active static/active; do
+	case_id="6h rpm swap keeps $prior"
+	swap_box "swap-${prior/\//-}" new "${prior%/*}" "${prior#*/}" || continue
+	rpm_swap new
+	want=$prior
+	case "$prior" in */failed | masked/active) want=${prior%/*}/inactive ;; esac
+	started=no
+	case "$prior" in masked/*) ;; */active) started=yes ;; esac
+	said=no
+	grep -Fq 'installed and started' "$swap_post.stdout" "${swap_trans:-$swap_post}.stdout" && said=yes
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state), want $want"
+	elif [[ "$said" != "$started" ]]; then not_ok "$case_id: \"installed and started\" said=$said, running=$started"
+	elif [[ "$started" == no ]] && after_erase | grep -Eq '^systemctl (start|restart|enable --now)'; then
+		not_ok "$case_id: the %posttrans started a service that did not run before"
+	elif [[ "$prior" == masked/* ]] && ! grep -Fq 'masked' "$swap_trans.stdout"; then not_ok "$case_id: the mask is not said"
+	elif [[ "$started" == no && "$prior" != masked/* ]] && ! grep -Fq 'sudo systemctl start olivares' "$swap_trans.stdout"; then
+		not_ok "$case_id: no start instruction: $(tr '\n' '|' <"$swap_trans.stdout")"
+	else ok "$case_id"; fi
+done
+
+case_id="6h rpm swap keeps a user manager the administrator turned off (linger no) off"
+if swap_box swap-linger-off new enabled active; then
+	set_linger no
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif [[ "$(cat "$box/state/linger")" != no ]] || grep -q '^loginctl enable-linger' "$box/calls"; then
+		not_ok "$case_id: the swap turned the account's user manager on again"
+	else ok "$case_id"; fi
+fi
+
+case_id="6h rpm swap on the appliance: the package state and the user manager come back; only the bridge enables and starts"
+if swap_box swap-appliance new enabled active; then
+	appliance
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif grep -Eq '^systemctl (enable|start|restart|try-restart|reload-or-restart)( |$)' "$box/calls"; then
+		not_ok "$case_id: a package script enabled or started the product: $(grep '^systemctl ' "$box/calls" | tr '\n' ';')"
+	elif ! package_state_back; then not_ok "$case_id: the package state did not come back"
+	elif [[ "$(cat "$box/state/linger")" != yes ]]; then not_ok "$case_id: the account's user manager (linger) did not come back"
+	elif [[ -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: the replacement record was left in /run"
+	elif ! grep -Fq 'package phase owner' "$swap_post.stdout"; then not_ok "$case_id: the %post did not print the appliance notice"
+	elif [[ -s "$swap_trans.stdout" ]]; then not_ok "$case_id: the %posttrans printed on the appliance: $(tr '\n' '|' <"$swap_trans.stdout")"
+	elif ! want_fields "$case_id" "$(lineof posttrans)" format=rpm action=replace result=ok; then :
+	else ok "$case_id"; fi
+fi
+
+case_id="6h rpm swap where systemctl is missing (a minimal container): both stages of the record are well-formed, and no empty state is said"
+if swap_box swap-no-systemctl new enabled active; then
+	rm -f "$box/bin/systemctl"
+	mkdir -p "$box/sys"
+	for f in /usr/bin/* /bin/*; do
+		b=${f##*/}
+		[[ "$b" == systemctl || -e "$box/sys/$b" ]] || ln -s "$f" "$box/sys/$b"
+	done
+	sys_path="$box/sys"
+	run new preinstall.sh 1; pre_rc=$last_rc
+	cp "$box/run/olivares.pkg-replaced" "$box/replaced.pre" 2>/dev/null || true
+	ship rpm
+	run new postinstall.sh 1; post_rc=$last_rc; post_out=$last_out
+	cp "$box/run/olivares.pkg-replaced" "$box/replaced.post" 2>/dev/null || true
+	sys_path=
+	if [[ "$pre_rc$post_rc" != 00 ]]; then not_ok "$case_id: rc=$pre_rc/$post_rc: $(tr '\n' ' ' <"$post_out.stderr")"
+	elif [[ ! -f "$box/replaced.pre" || ! -f "$box/replaced.post" ]]; then not_ok "$case_id: a stage of the replacement record was not written"
+	elif ! grep -qx 'stage=preinstall' "$box/replaced.pre" || ! grep -qx 'stage=postinstall' "$box/replaced.post"; then
+		not_ok "$case_id: the stages are not named: $(grep stage= "$box/replaced.pre" "$box/replaced.post" | tr '\n' ' ')"
+	elif ! grep -qx 'enabled=unknown' "$box/replaced.post" || ! grep -qx 'active=unknown' "$box/replaced.post"; then
+		not_ok "$case_id: want enabled=unknown and active=unknown: $(tr '\n' ' ' <"$box/replaced.post")"
+	elif ! python3 "$checker" "$box/replaced.pre" "$box/replaced.post" 2>"$box/v1check.err"; then
+		not_ok "$case_id: records-v1 refuses the record: $(cat "$box/v1check.err")"
+	elif grep -Fq 'olivares was /' "$post_out.stdout"; then not_ok "$case_id: the %post says «olivares was /»"
+	else ok "$case_id"; fi
+fi
+
+# The replaced package's own %preun and %postun restore the state when the incoming package has no
+# %posttrans (a package older than it: the swap back to a published 1.0.0) and when this package is
+# erased alone after a swap that was interrupted once the other package was installed (dnf then
+# sees that package installed and repeats only the erase). Both leave the unit on disk: the
+# %postun sees that another package provides it and puts back what its %preun recorded.
+case_id="6h rpm swap to a package without the %pre record or the %posttrans: the replaced package's %postun restores the state"
+if swap_box swap-to-older new enabled active; then
+	ship rpm
+	run new postinstall.sh 1; r1=$last_rc   # the incoming %post sees no record: a fresh install's
+	run new preremove.sh 0; r2=$last_rc
+	line_preun=$(wc -l <"$box/calls")
+	run new postremove.sh 0; r3=$last_rc; postun_out=$last_out
+	after_preun=$(sed -n "$((line_preun + 1)),\$p" "$box/calls")
+	if [[ "$r1$r2$r3" != 000 ]]; then not_ok "$case_id: rc=$r1/$r2/$r3: $(tr '\n' ' ' <"$postun_out.stderr")"
+	elif [[ "$(state)" != enabled/active ]]; then not_ok "$case_id: state $(state), want enabled/active"
+	elif ! grep -qx 'systemctl restart olivares' <<<"$after_preun"; then
+		not_ok "$case_id: the %postun did not restart olivares: $(tr '\n' ';' <<<"$after_preun" | sed "s|$box||g")"
+	elif [[ "$(cat "$box/state/linger")" != yes ]]; then not_ok "$case_id: the account's user manager (linger) did not come back"
+	elif ! package_state_back; then not_ok "$case_id: the %postun removed the package state of the package that stays"
+	elif [[ -e "$box/run/olivares.pkg-erased" ]]; then not_ok "$case_id: the erase record was left in /run"
+	elif ! grep -Fq 'olivares runs again' "$postun_out.stdout"; then not_ok "$case_id: the %postun does not say it: $(tr '\n' '|' <"$postun_out.stdout")"
+	elif ! v1ok "$box/$P"; then not_ok "$case_id: records-v1 refuses pkg-phases: $(cat "$box/v1check.err")"
+	else ok "$case_id"; fi
+fi
+
+for prior in enabled/active disabled/inactive masked/inactive; do
+	case_id="6h an interrupted rpm swap repeated as the erase alone keeps $prior"
+	swap_box "swap-interrupted-${prior/\//-}" new "${prior%/*}" "${prior#*/}" || continue
+	# The interrupted transaction, by another package manager process: the new package installed,
+	# its %post done, the replaced package not erased and the %posttrans never run.
+	( run new preinstall.sh 1; ship rpm; run new postinstall.sh 1 )
+	stale=no; [[ -e "$box/run/olivares.pkg-replaced" ]] && stale=yes
+	: >"$box/calls"
+	run new preremove.sh 0; r1=$last_rc
+	run new postremove.sh 0; r2=$last_rc; postun_out=$last_out
+	started=no; [[ "$prior" == enabled/active ]] && started=yes
+	if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: rc=$r1/$r2: $(tr '\n' ' ' <"$postun_out.stderr")"
+	elif [[ "$stale" != yes ]]; then not_ok "$case_id: the interrupted transaction left no replacement record to ignore"
+	elif [[ "$(state)" != "$prior" ]]; then not_ok "$case_id: state $(state), want $prior"
+	elif [[ "$started" == yes ]] && ! grep -qx 'systemctl restart olivares' "$box/calls"; then
+		not_ok "$case_id: olivares was not restarted on the package that stays"
+	elif [[ "$started" == no ]] && grep -Eq '^systemctl (start|restart|enable --now)' "$box/calls"; then
+		not_ok "$case_id: a service that did not run was started"
+	elif [[ "$(cat "$box/state/linger")" != yes ]]; then not_ok "$case_id: the account's user manager (linger) did not come back"
+	elif ! package_state_back; then not_ok "$case_id: the package state of the package that stays was removed"
+	elif [[ -e "$box/run/olivares.pkg-erased" || -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: a record was left in /run"
+	elif [[ "$prior" == masked/* ]] && ! grep -Fq 'masked' "$postun_out.stdout"; then not_ok "$case_id: the mask is not said"
+	else ok "$case_id"; fi
+done
+
+case_id="6h the erase alone on the appliance: the user manager and the package state stay; only the bridge enables and starts"
+if swap_box swap-interrupted-appliance new enabled active; then
+	appliance
+	( run new preinstall.sh 1; ship rpm; run new postinstall.sh 1 )
+	: >"$box/calls"
+	run new preremove.sh 0; r1=$last_rc
+	run new postremove.sh 0; r2=$last_rc; postun_out=$last_out
+	if [[ "$r1$r2" != 00 ]]; then not_ok "$case_id: rc=$r1/$r2"
+	elif grep -Eq '^systemctl (enable|start|restart|try-restart|reload-or-restart)( |$)' "$box/calls"; then
+		not_ok "$case_id: a package script enabled or started the product: $(grep '^systemctl ' "$box/calls" | tr '\n' ';')"
+	elif [[ "$(cat "$box/state/linger")" != yes ]]; then not_ok "$case_id: the account's user manager (linger) did not come back"
+	elif ! package_state_back; then not_ok "$case_id: the package state of the package that stays was removed"
+	else ok "$case_id"; fi
+fi
+
+case_id="6h a restart that fails is said, never \"started\""
+if swap_box swap-start-fails new enabled active; then
+	: >"$box/state/start-fails"
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif grep -Fq 'installed and started' "$swap_post.stdout" "$swap_trans.stdout"; then not_ok "$case_id: \"started\" is claimed"
+	elif ! grep -Fq 'journalctl -u olivares' "$swap_trans.stderr"; then not_ok "$case_id: the failure is not said"
+	elif [[ "$(state)" != enabled/failed ]]; then not_ok "$case_id: state $(state), want enabled/failed"
+	else ok "$case_id"; fi
+fi
+
+case_id="6h without a running systemd (an image build) the enablement comes back and nothing starts"
+if swap_box swap-offline new enabled active; then
+	printf 'offline\n' >"$box/state/system-state"
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(state)" != enabled/inactive ]]; then not_ok "$case_id: state $(state), want enabled/inactive"
+	elif after_erase | grep -Eq '^systemctl (start|restart)'; then not_ok "$case_id: a start without a running systemd"
+	elif grep -Fq 'installed and started' "$swap_trans.stdout"; then not_ok "$case_id: \"started\" is claimed"
+	else ok "$case_id"; fi
+fi
+
+case_id="6h a replacement record of another transaction is dropped and changes nothing"
+if swap_box swap-stale new enabled active; then
+	run new preinstall.sh 1
+	ship rpm
+	run new postinstall.sh 1
+	if ! grep -qx 'stage=postinstall' "$box/run/olivares.pkg-replaced" 2>/dev/null; then
+		not_ok "$case_id: the %post wrote no replacement record to make stale"
+	else
+		sed -i 's/^ppid=.*/ppid=1/' "$box/run/olivares.pkg-replaced"
+		set_state disabled inactive
+		: >"$box/calls"
+		run new "${posttrans:-postinstall.sh}" 1
+		if [[ -z "$posttrans" ]]; then not_ok "$case_id: the recipe ships no %posttrans"
+		elif [[ "$last_rc" -ne 0 || -n "$(mutations)" || -s "$last_out.stdout" ]]; then
+			not_ok "$case_id: rc=$last_rc, it acted on another transaction's record: $(mutations | tr '\n' ';')"
+		elif [[ -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: the stale record was kept"
+		else ok "$case_id"; fi
+	fi
+fi
+
+for fresh in fresh-running fresh-offline; do
+	case_id="6h a fresh rpm install ($fresh) is the %post's alone; the %posttrans adds nothing"
+	new_box "swap-$fresh"
+	[[ "$fresh" == fresh-offline ]] || printf 'running\n' >"$box/state/system-state"
+	run new preinstall.sh 1
+	ship rpm
+	run new postinstall.sh 1; fresh_post=$last_out
+	before=$(mutations)
+	want=disabled/inactive; [[ "$fresh" == fresh-offline ]] || want=enabled/active
+	run new "${posttrans:-postinstall.sh}" 1
+	if [[ -z "$posttrans" ]]; then not_ok "$case_id: the recipe ships no %posttrans"
+	elif [[ "$last_rc" -ne 0 || -s "$last_out.stdout" || "$(mutations)" != "$before" ]]; then
+		not_ok "$case_id: the %posttrans acted on a fresh install (rc=$last_rc)"
+	elif [[ -e "$box/run/olivares.pkg-replaced" ]]; then not_ok "$case_id: a fresh install wrote a replacement record"
+	elif [[ "$(state)" != "$want" ]]; then not_ok "$case_id: state $(state), want $want"
+	elif [[ "$want" == enabled/active ]] && ! grep -Fq 'installed and started' "$fresh_post.stdout"; then
+		not_ok "$case_id: the %post no longer starts a fresh install"
+	else ok "$case_id"; fi
+done
+
+case_id="6h packages.json gives the rpm, and only the rpm, the %posttrans"
+if python3 -I - "$root/packaging/nfpm/packages.json" <<'PY'
+import json, sys
+nfpms = json.load(open(sys.argv[1]))["nfpms"]
+assert nfpms[0]["rpm"] == {"scripts": {"posttrans": "packaging/nfpm/rpm-posttrans.sh"}}
+assert all("posttrans" not in json.dumps(n.get(k, {})) for n in nfpms for k in ("scripts", "overrides", "apk", "archlinux"))
+assert "rpm" not in nfpms[1]
+PY
+then ok "$case_id"; else not_ok "$case_id: packages.json does not wire packaging/nfpm/rpm-posttrans.sh as the rpm's %posttrans"; fi
+
 # --- 7. boundary: no product script touches boot artifacts --------------------------
 # /boot as a path component: /proc/sys/kernel/random/boot_id (r4, boot= of the v1
 # records) is not a path under /boot.
 if grep -nE '(^|[^A-Za-z0-9_./-])/boot($|/|[^A-Za-z0-9_.-])|update-initramfs|dracut' "$new_dir/preremove.sh" "$new_dir/postinstall.sh" \
-	"$new_dir/postremove.sh" "$new_dir/apk-preupgrade.sh"; then
+	"$new_dir/postremove.sh" "$new_dir/apk-preupgrade.sh" ${posttrans:+"$new_dir/$posttrans"}; then
 	not_ok 'boundary: a product script names /boot, update-initramfs or dracut'
 elif grep -rqE '^(update-initramfs|dracut)' "$scratch"/*/calls; then
 	not_ok 'boundary: a product script called update-initramfs or dracut'

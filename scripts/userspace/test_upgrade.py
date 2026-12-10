@@ -113,18 +113,37 @@ class ModuleReads(unittest.TestCase):
 
                 ceremony = Mock(returncode=0, pid=12345)
                 ceremony.communicate.return_value = ('{"aal":3}', '')
-                rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
+                base_rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
+                taken_rows = []
+                backup_count = 0
+
+                def take_rows():
+                    snap = copy.deepcopy(base_rows)
+                    calls.append(('rows', len(taken_rows), snap))
+                    taken_rows.append(snap)
+                    return snap
+
+                def take_backup(binary: Path) -> None:
+                    nonlocal backup_count
+                    calls.append(('backup', backup_count))
+                    backup_count += 1
+
+                def record_restore_published(*args: object) -> None:
+                    calls.append(('restore_published', args))
+
                 # One ExitStack: Python 3.12 refuses more than 20 statically nested blocks in one with.
                 with contextlib.ExitStack() as stack:
                     # The stored secrets, the record and the restore have tests of their own (StoredSecrets).
-                    for name in ('store_secrets', 'open_upgraded', 'audit_verify', 'backup', 'restore', 'sign_in',
-                                 'session', 'restore_published', 'stop', 'provision'):
+                    for name in ('store_secrets', 'open_upgraded', 'audit_verify', 'restore', 'sign_in',
+                                 'session', 'stop', 'provision'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'backup', side_effect=take_backup))
+                    stack.enter_context(patch.object(fixture, 'restore_published', side_effect=record_restore_published))
                     stack.enter_context(patch.object(fixture, 'core_version', side_effect=core_versions))
                     starts = stack.enter_context(patch.object(fixture, 'start', side_effect=start))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'command', side_effect=command))
-                    snapshots = stack.enter_context(patch.object(fixture, 'rows', return_value=rows))
+                    snapshots = stack.enter_context(patch.object(fixture, 'rows', side_effect=take_rows))
                     stack.enter_context(patch('upgrade.subprocess.Popen', return_value=ceremony))
                     stack.enter_context(patch('upgrade.os.killpg'))
                     stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
@@ -153,6 +172,29 @@ class ModuleReads(unittest.TestCase):
                 for path in self.paths:
                     self.assertIn(('published', path), reads)
                     self.assertIn(('candidate', path), reads)
+
+    def test_published_snapshot_is_taken_before_backup_and_passed_to_restore_published(self) -> None:
+        # Published `dr backup` appends its dr.backup.created audit event after snapshotting the store.
+        # `before` must be read before that backup so restore_published compares against rows that
+        # can exist in the bundle, and restore_published must receive that exact pre-backup snapshot.
+        for database in ('sqlite', 'postgres'):
+            with self.subTest(database=database):
+                calls = []
+                rc, result, _, _, _ = self.run_upgrade(database, calls=calls)
+                self.assertEqual((rc, result['failures']), (0, []))
+                row_events = [(i, entry[1], entry[2]) for i, entry in enumerate(calls) if entry[0] == 'rows']
+                backup_events = [(i, entry[1]) for i, entry in enumerate(calls) if entry[0] == 'backup']
+                restore_pub = [entry[1] for entry in calls if entry[0] == 'restore_published']
+                self.assertGreaterEqual(len(row_events), 3)
+                self.assertGreaterEqual(len(backup_events), 2)
+                # Pre-upgrade snapshot (rows #0) precedes published backup (backup #0).
+                self.assertLess(row_events[0][0], backup_events[0][0])
+                # Pre-candidate-backup snapshot (rows #2) precedes candidate backup (backup #1).
+                self.assertLess(row_events[2][0], backup_events[1][0])
+                # restore_published received the exact pre-backup published snapshot object.
+                self.assertEqual(len(restore_pub), 1)
+                self.assertEqual(len(restore_pub[0]), 1)
+                self.assertIs(restore_pub[0][0], row_events[0][2])
 
     def test_postgres_installs_the_inventory_before_the_app_owner_restart(self) -> None:
         # Without --admin-dsn an enforced store opens only through the closed directory
@@ -261,6 +303,41 @@ class ModuleReads(unittest.TestCase):
         rc, result, _, _, _ = self.run_upgrade(candidate={self.paths[1]: (501, {'error': 'unavailable'})})
         self.assertEqual(rc, 1)
         self.assertFalse(result['complete'])
+
+    def test_disabled_business_modules_transitioning_from_404_to_403_edition_required_pass(self) -> None:
+        # Disabled Business modules (recording, redteam) returned 404 module_not_enabled in 1.0.0
+        # and now return 403 edition_required so Community/Engineer admins are not told to enable them.
+        disabled = (404, {'error': {'code': 'module_not_enabled', 'module': 'recording'}})
+        edition_403 = (403, {'error': {'code': 'edition_required', 'edition': 'business',
+                                       'message': 'Requires Olivares AI Business.'}})
+        published = {path: disabled for path in self.paths}
+        candidate = {path: edition_403 for path in self.paths}
+        rc, result, _, starts, snapshots = self.run_upgrade(published=published, candidate=candidate)
+        self.assertEqual((rc, result['complete'], result['failures']), (0, True, []))
+        self.assertIn('rollback', starts)
+        self.assertEqual(snapshots, 4)
+        # Non-edition_required 403 on redteam or recording still aborts.
+        forbidden = (403, {'error': {'code': 'forbidden', 'message': 'denied'}})
+        for path in (self.paths[0], self.paths[1]):
+            with self.subTest(path=path):
+                rc, result, _, _, _ = self.run_upgrade(published=published, candidate={**candidate, path: forbidden})
+                self.assertEqual(rc, 1)
+                self.assertFalse(result['complete'])
+
+    def test_redteam_served_or_legacy_refusal_turning_into_edition_required_fails(self) -> None:
+        # Only 404 module_not_enabled -> 403 edition_required was decided for red team. A route the published release
+        # served (200), or refused in the 0.9 shape (501), must not turn into a refusal without failing the upgrade proof.
+        enabled = {path: (200, []) for path in self.paths}
+        edition_403 = (403, {'error': {'code': 'edition_required', 'edition': 'business',
+                                       'message': 'Requires Olivares AI Business.'}})
+        legacy_501 = (501, {'error': 'Red team is a Business feature: https://olivares.ai/pricing'})
+        for old_status, old in ((200, []), legacy_501):
+            for path in self.paths[1:]:
+                with self.subTest(old_status=old_status, path=path):
+                    rc, result, _, _, _ = self.run_upgrade(published={**enabled, path: (old_status, old)},
+                                                           candidate={**enabled, path: edition_403})
+                    self.assertEqual(rc, 1)
+                    self.assertIn(f'{path}: HTTP status changed from {old_status} to 403', result['failures'])
 
     def test_other_errors_still_abort(self) -> None:
         errors = [(401, {'error': {'code': 'unauthorized'}}),
@@ -909,7 +986,7 @@ class RestoreIndependence(unittest.TestCase):
             with patch.object(fixture, 'provision'), patch.object(fixture, 'cli', side_effect=restore_command), \
                     patch.dict(os.environ, USERSPACE_POSTGRES_DSN='postgres://localhost/disposable'):
                 with self.assertRaisesRegex(RuntimeError, 'restore deliberately stopped after supplemental files'):
-                    fixture.restore_published()
+                    fixture.restore_published({})
 
     def test_restore_hides_the_source_and_returns_it_even_on_failure(self):
         for database in ('sqlite', 'postgres'):
@@ -934,7 +1011,7 @@ class RestoreIndependence(unittest.TestCase):
                             if leg == 'restore':
                                 fixture.restore({}, {})
                             else:
-                                fixture.restore_published()
+                                fixture.restore_published({})
                     self.assertTrue(source.is_dir(), 'failed restore did not return the source tree')
                     self.assertEqual(original.read_text(), 'kept on the source')
 
@@ -952,6 +1029,32 @@ class RestoreIndependence(unittest.TestCase):
                             raise
                 self.assertFalse((fixture.home / 'db-password').exists(), 'provision retained a password')
                 self.assertEqual(list(fixture.keys.glob('db-password-*')), [])
+
+    def test_pg_query_uses_staged_pg_bindir_and_scrubs_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='postgres',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.database = 'userspace_test'
+            staged = Path(directory) / 'staged-pg16'
+            seen = []
+
+            def fake_run(argv, **kwargs):
+                seen.append(argv)
+                return SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
+
+            with patch.dict(os.environ, {'USERSPACE_POSTGRES_DSN': 'postgres://u:pw@127.0.0.1:5432/postgres',
+                                         'USERSPACE_PG_BINDIR': str(staged)}), \
+                    patch('upgrade.subprocess.run', side_effect=fake_run):
+                self.assertEqual(fixture.pg_query('SELECT 1'), ['ok'])
+            self.assertEqual(seen[0][0], str(staged / 'psql'))
+
+            fixture.secrets.append('secret-token-value')
+            fail_run = SimpleNamespace(returncode=2, stdout='', stderr='psql: error: secret-token-value rejected\n')
+            with patch.dict(os.environ, {'USERSPACE_POSTGRES_DSN': 'postgres://u:pw@127.0.0.1:5432/postgres',
+                                         'USERSPACE_PG_BINDIR': str(staged)}), \
+                    patch('upgrade.subprocess.run', return_value=fail_run):
+                with self.assertRaisesRegex(RuntimeError, r'fixture PostgreSQL snapshot failed: psql: error: <redacted> rejected'):
+                    fixture.pg_query('SELECT 1')
 
     def test_first_release_seeds_backs_up_and_restores_candidate_without_published(self):
         for database in ('sqlite', 'postgres'):
@@ -1262,17 +1365,18 @@ class SubscriptionSeat(unittest.TestCase):
                 fixture.result['older_bundle'] = {}
                 posted = []
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(
                         0, 'the backup carries no execution-environment identity')))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering(claim, posted)))
                     if claimed:
-                        fixture.restore_published()
+                        fixture.restore_published({})
                     else:
                         with self.assertRaisesRegex(RuntimeError, 'could not claim the subscription seat'):
-                            fixture.restore_published()
+                            fixture.restore_published({})
                 runs = [i for i, path in enumerate(posted) if path == '/v1/m/sessions/runs']
                 claims = [i for i, path in enumerate(posted) if path == '/v1/m/sessions/provider-accounts/ppf_1/claim']
                 self.assertEqual(len(claims), 1)
@@ -1298,13 +1402,14 @@ class SubscriptionSeat(unittest.TestCase):
             fixture.result['older_bundle'] = {}
             posted, turns = [], []
             with contextlib.ExitStack() as stack:
-                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets'):
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'audit_verify'):
                     stack.enter_context(patch.object(fixture, name))
+                stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                 stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                 stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
                 stack.enter_context(patch.object(fixture, 'turn', side_effect=lambda ref, text: turns.append((ref, text))))
                 stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
-                fixture.restore_published()
+                fixture.restore_published({})
             self.assertEqual(fixture.result['failures'], [])
             self.assertTrue(fixture.result['older_bundle']['says_what_happens'])
             self.assertTrue(fixture.result['older_bundle']['expected_identity'])
@@ -1341,13 +1446,14 @@ class SubscriptionSeat(unittest.TestCase):
                     return base_call(method, path, body=body, expected=expected, **kwargs)
 
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=call))
                     with self.assertRaisesRegex(RuntimeError, expected_err):
-                        fixture.restore_published()
+                        fixture.restore_published({})
 
     def test_published_restore_rejects_mismatched_or_unclear_identity_notes(self):
         carried = 'note: this server now carries the identity of the server that took the backup'
@@ -1373,12 +1479,13 @@ class SubscriptionSeat(unittest.TestCase):
                 fixture.result['older_bundle'] = {}
                 posted = []
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(0, output)))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
-                    fixture.restore_published()
+                    fixture.restore_published({})
                 self.assertFalse(fixture.result['older_bundle']['says_what_happens'])
                 self.assertEqual(fixture.result['older_bundle']['expected_identity'], expected)
                 self.assertTrue(any('did not match the bundle identity' in f for f in fixture.result['failures']))
@@ -1393,7 +1500,76 @@ class SubscriptionSeat(unittest.TestCase):
             fixture.result['older_bundle'] = {}
             with patch.object(fixture, 'cli', return_value=(0, 'restored ok')):
                 with self.assertRaisesRegex(RuntimeError, 'has no manifest.json'):
-                    fixture.restore_published()
+                    fixture.restore_published({})
+
+    def test_restore_published_requires_pre_backup_snapshot_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            with self.assertRaises(TypeError):
+                fixture.restore_published()
+
+    def test_published_restore_verifies_restored_rows_and_audit_ledger(self):
+        note = 'note: this server now carries the identity of the server that took the backup'
+        before = snapshot_rows([('workspaces', ['id'], [{'id': 'ws_1', 'name': 'Upgrade workspace'}])])
+        empty = snapshot_rows([('workspaces', ['id'], [])])
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.published_bundle = self.write_bundle(
+                fixture.keys / 'published-bundle',
+                [{'name': 'execution-environment-id'}],
+            )
+            fixture.profile_homes, fixture.profile_ref, fixture.run_ref, fixture.folder_ref = {}, 'ppf_1', 'run_0', 'ws_1'
+            fixture.result['older_bundle'] = {}
+            posted = []
+            with contextlib.ExitStack() as stack:
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    stack.enter_context(patch.object(fixture, name))
+                audit = stack.enter_context(patch.object(fixture, 'audit_verify'))
+                stack.enter_context(patch.object(fixture, 'rows', return_value=empty))
+                stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
+                stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
+                fixture.restore_published(before)
+            self.assertTrue(any(f.startswith('older-restored workspaces: stored row removed') for f in fixture.result['failures']),
+                            fixture.result['failures'])
+            audit.assert_called_once_with(fixture.args.candidate, 'older-restored')
+
+    def test_rows_fails_closed_when_store_has_no_tables_or_no_rows(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            sqlite_fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'sqlite', database='sqlite',
+                                                     published=Path(__file__), candidate=Path(__file__)))
+            (sqlite_fixture.home / 'data').mkdir(parents=True)
+            db_path = sqlite_fixture.home / 'data/olivares.db'
+            sqlite3.connect(db_path).close()
+            with self.assertRaisesRegex(RuntimeError, 'store snapshot found no tables'):
+                sqlite_fixture.rows()
+            with sqlite3.connect(db_path) as db:
+                db.execute('CREATE TABLE workspaces (id TEXT PRIMARY KEY)')
+            with self.assertRaisesRegex(RuntimeError, 'store snapshot found no stored rows'):
+                sqlite_fixture.rows()
+
+            pg_fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'pg', database='postgres',
+                                                 published=Path(__file__), candidate=Path(__file__)))
+            with patch.object(pg_fixture, 'pg_query', return_value=[]):
+                with self.assertRaisesRegex(RuntimeError, 'store snapshot found no tables'):
+                    pg_fixture.rows()
+            with patch.object(pg_fixture, 'pg_query', side_effect=[['workspaces'], ['id'], []]):
+                with self.assertRaisesRegex(RuntimeError, 'store snapshot found no stored rows'):
+                    pg_fixture.rows()
+
+    def test_initial_session_fails_when_no_durable_events_recorded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.profile_ref, fixture.folder_ref = 'ppf_1', 'ws_1'
+            with patch.object(fixture, 'call', return_value=(201, {'run_ref': 'run_1'})), \
+                    patch.object(fixture, 'turn'), \
+                    patch.object(fixture, 'run_events', return_value=[]):
+                with self.assertRaisesRegex(RuntimeError, 'recorded no durable events'):
+                    fixture.session('published')
 
 
 if __name__ == '__main__':

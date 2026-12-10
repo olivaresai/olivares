@@ -55,21 +55,20 @@ installierte Version und können daher nicht ausgewertet werden. Der Befehl verw
 den Vorgang, statt zu raten. Geben Sie die bekannte Version an; dann bleiben die
 Schutzmechanismen aktiv:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Release-Channels
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` folgt einem Release-**Channel**. Es gibt **3**; sie sind in
+`olivares upgrade` folgt einem Release-**Channel**. Es gibt **4**; sie sind in
 `core/release/manifest.go` nach steigender Stabilität deklariert:
 
 | Wert für `--channel` | Deklariert als |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -123,7 +122,10 @@ Der Befehl führt der Reihe nach folgende Schritte aus:
 2. Er **verweigert den Rückwärtsgang**. Eine ältere als die laufende Version wird nur
    mit `--force-rollback` installiert; der Override erzeugt einen Audit-Eintrag.
 3. Er **bindet das Artefakt an den signierten SHA-256 des Manifests**, bevor die Bytes
-   ausgeführt werden.
+   ausgeführt werden. Das Artefakt wird beim Eintreffen in eine Datei neben dem Binary geschrieben, und das neue
+   Binary wird aus dieser Datei entpackt; der Speicher, den ein Upgrade braucht, wächst daher nicht
+   mit der Größe des Releases. Dieses Verzeichnis braucht Platz für den Download, das neue Binary
+   und die Sicherung.
 4. Er **prüft den Kandidaten** und tauscht ihn anschließend atomar aus. Dabei bleibt
    ein mit Zeitstempel versehenes Backup des ersetzten Binary erhalten. Läuft das neu
    installierte Binary nicht, stellt der Befehl dieses Backup selbst wieder her.
@@ -283,6 +285,9 @@ dann das *andere* Binary wieder her und meldete Erfolg. Unmittelbar vor dem Aust
 liest der Befehl außerdem die Bytes des Ziels erneut und verweigert den Vorgang, wenn
 sie nicht der eingeplanten Datei entsprechen. Anti-Rollback- und
 Mindestversionsurteile beziehen sich auf eine konkrete installierte Datei.
+Ein Lauf, der vor seinem Ende abbrach (beendet oder Stromausfall), hält nichts mehr: Der Kernel
+hat seine Sperre mit ihm freigegeben, und der nächste Lauf sagt das in einer Zeile und entfernt
+die Dateien, die er neben dem Binary hinterlassen hat.
 
 Für alles Weitere ist [Fehlerbehebung](/de/how-to/troubleshooting/) der allgemeine
 Einstieg; die Konsole zeigt unter **Logs** (`/logs`) den eigenen Log-Stream der Engine.

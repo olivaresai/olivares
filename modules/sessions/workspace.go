@@ -166,6 +166,10 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 		// Probe as the engine user: mode bits alone miss ACLs and read-only mounts.
 		probe, err := os.MkdirTemp(rootReal, ".olivares-write-check-")
 		if err != nil {
+			if selinuxErr := selinuxFolderRefusalErr(http.StatusForbidden, p.RootPath, rootReal, err, true, "add", "add the folder again"); selinuxErr != nil {
+				// The owner, mode and ACL let the engine user in: enforcing SELinux policy keeps it out.
+				return workspaceDTO{}, selinuxErr
+			}
 			status := http.StatusForbidden
 			message := fmt.Sprintf("The folder %s is not writable by the engine user (UID %d). Grant this user write and search access to the folder, or choose another folder.", p.RootPath, os.Geteuid())
 			if !errors.Is(err, fs.ErrPermission) {
@@ -177,6 +181,12 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 		}
 		if err := os.Remove(probe); err != nil {
 			return workspaceDTO{}, fmt.Errorf("remove workspace write check: %w", err)
+		}
+	} else if err := listRoot(rootReal); err != nil {
+		// A read-only folder is listed, never written. Refused here only for its SELinux label, the
+		// cause a person cannot see; any other cause stays as it was, at its first use.
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusForbidden, p.RootPath, rootReal, err, false, "add", "add the folder again"); selinuxErr != nil {
+			return workspaceDTO{}, selinuxErr
 		}
 	}
 
@@ -422,6 +432,11 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 	case errors.Is(err, errRootChanged):
 		return nil, folderRootChanged
 	case err != nil:
+		// A folder whose SELinux label keeps the engine out (one restored on a host whose policy
+		// does not label its path) is named with the command that labels it.
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, rootReal, rootReal, err, false, "open", "open it again"); selinuxErr != nil {
+			return nil, selinuxErr
+		}
 		return nil, &runErr{http.StatusFailedDependency, "workspace root is not a directory on this node"}
 	}
 	if refusal := m.folderUseRefusal(tenant, rec, rootReal); refusal != nil {

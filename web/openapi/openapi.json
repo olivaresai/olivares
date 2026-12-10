@@ -2193,6 +2193,40 @@
         ],
         "type": "object"
       },
+      "EditionSwitchStatus": {
+        "description": "Live progress of an in-flight or recently completed Stage 2 package or OTA edition switch.",
+        "properties": {
+          "edition": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "idle",
+              "checking",
+              "configuring_channel",
+              "installing",
+              "restarting",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "EffectiveConfigEntry": {
         "properties": {
           "key": {
@@ -3336,6 +3370,104 @@
         ],
         "type": "object"
       },
+      "LicenseKeyActivation": {
+        "description": "This server's Stage 2 activation with a license key. Display only.",
+        "properties": {
+          "edition": {
+            "enum": [
+              "engineer",
+              "business",
+              "enterprise"
+            ],
+            "type": "string"
+          },
+          "last_refresh": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "next_refresh": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The license service's reason when state is stopped.",
+            "type": "string"
+          },
+          "refresh_failing": {
+            "description": "True when the last renewal could not reach the license service; local lease keeps running.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable.",
+            "enum": [
+              "active",
+              "unfinished",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "state"
+        ],
+        "type": "object"
+      },
+      "LicenseKeyActivationResult": {
+        "properties": {
+          "command": {
+            "description": "Fallback command when 1-click switch is unavailable.",
+            "type": "string"
+          },
+          "edition": {
+            "enum": [
+              "engineer",
+              "business",
+              "enterprise"
+            ],
+            "type": "string"
+          },
+          "edition_switch_available": {
+            "description": "True when 1-click edition switching is available on this server.",
+            "type": "boolean"
+          },
+          "error_code": {
+            "description": "Structured error code such as ota_volume_noexec.",
+            "type": "string"
+          },
+          "finished": {
+            "description": "True when this build already runs the activated edition.",
+            "type": "boolean"
+          },
+          "license": {
+            "$ref": "#/components/schemas/LicenseStatus"
+          },
+          "message": {
+            "description": "Human-readable result summary.",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "activated",
+              "invalid_key",
+              "in_use",
+              "transfer_limit",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "switching": {
+            "description": "True when a 1-click edition switch has started in the background.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "message",
+          "finished"
+        ],
+        "type": "object"
+      },
       "LicenseStatus": {
         "description": "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.",
         "properties": {
@@ -3371,6 +3503,13 @@
             "description": "The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change.",
             "type": "string"
           },
+          "edition_switch_available": {
+            "description": "True when 1-click edition switching is active on this server.",
+            "type": "boolean"
+          },
+          "edition_switch_status": {
+            "$ref": "#/components/schemas/EditionSwitchStatus"
+          },
           "expires_at": {
             "format": "date-time",
             "type": "string"
@@ -3403,6 +3542,9 @@
           "issued_at": {
             "format": "date-time",
             "type": "string"
+          },
+          "key_activation": {
+            "$ref": "#/components/schemas/LicenseKeyActivation"
           },
           "lease_until": {
             "format": "date-time",
@@ -19747,6 +19889,132 @@
           }
         ],
         "summary": "Install a commercial license",
+        "tags": [
+          "console"
+        ],
+        "x-required-permission": "system:admin",
+        "x-stability": "stable"
+      }
+    },
+    "/v1/console/license/activate": {
+      "post": {
+        "description": "Activates a paid edition with a Stage 2 activation key and initiates an in-place edition switch when available.",
+        "operationId": "activateLicenseKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "key": {
+                    "description": "The OAI-... activation key from the purchase email or customer portal",
+                    "format": "password",
+                    "type": "string"
+                  },
+                  "transfer": {
+                    "description": "Move the license here from another server (at most 3 times in 30 days)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseKeyActivationResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Activate a paid edition with a license key and optionally switch the server in place",
         "tags": [
           "console"
         ],

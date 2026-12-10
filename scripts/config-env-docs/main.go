@@ -72,10 +72,11 @@ const (
 // Relative to the repo root. Every path this program reads or writes is named here so
 // a reader can see the whole contract in one place.
 const (
-	registryPath = "cmd/olivares/config_registry.go"
-	catalogPath  = "scripts/config-env-catalog.tsv"
-	pagePath     = "docs-site/src/content/docs/reference/configuration.md"
-	helpPath     = "cmd/olivares/config_environment_help.gen.go"
+	registryPath   = "cmd/olivares/config_registry.go"
+	catalogPath    = "scripts/config-env-catalog.tsv"
+	pagePath       = "docs-site/src/content/docs/reference/configuration.md"
+	pageLocaleGlob = "docs-site/src/content/docs/*/reference/configuration.md"
+	helpPath       = "cmd/olivares/config_environment_help.gen.go"
 )
 
 // The generated region. The markers are HTML comments, so Starlight renders nothing
@@ -353,20 +354,30 @@ func doCheck(root string, inv *inventory, documented []*variable, catalog map[st
 
 	findings = append(findings, validateCatalog(catalog)...)
 
-	// (3) The published region must be byte-identical to what the code produces now.
-	pageFile := filepath.Join(root, pagePath)
-	current, region, err := readRegion(pageFile)
+	// (3) The published region of the English page and every localized page must be
+	//     byte-identical to what the code produces now.
+	pages, err := configurationPagePaths(root)
 	if err != nil {
 		fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", err)
 		return exitCannotLook
 	}
-	_ = current
+	regions := make([]string, len(pages))
+	for i, rel := range pages {
+		_, region, rerr := readRegion(filepath.Join(root, filepath.FromSlash(rel)), rel)
+		if rerr != nil {
+			fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", rerr)
+			return exitCannotLook
+		}
+		regions[i] = region
+	}
 	if len(findings) == 0 {
 		want := regionBody(documented, catalog)
-		if region != want {
-			findings = append(findings, fmt.Sprintf(
-				"the generated region in %s is not what the current tree produces — run `bash scripts/check-config-env-docs.sh --write`%s",
-				pagePath, firstDiff(region, want)))
+		for i, rel := range pages {
+			if regions[i] != want {
+				findings = append(findings, fmt.Sprintf(
+					"the generated region in %s is not what the current tree produces — run `bash scripts/check-config-env-docs.sh --write`%s",
+					rel, firstDiff(regions[i], want)))
+			}
 		}
 	}
 
@@ -392,8 +403,8 @@ func doCheck(root string, inv *inventory, documented []*variable, catalog map[st
 	}
 
 	vars, fams := splitCounts(documented)
-	fmt.Fprintf(out, "OK config-env-docs: %d variables and %d families documented from %d non-test Go sources (%s)\n",
-		vars, fams, inv.filesScanned, pagePath)
+	fmt.Fprintf(out, "OK config-env-docs: %d variables and %d families documented from %d non-test Go sources (%s + %d localized)\n",
+		vars, fams, inv.filesScanned, pagePath, len(pages)-1)
 	reportExclusions(inv, out)
 	reportUnregistered(inv, out)
 	return exitClean
@@ -428,20 +439,28 @@ func doWrite(root string, inv *inventory, documented []*variable, catalog map[st
 		return exitCannotLook
 	}
 
-	pageFile := filepath.Join(root, pagePath)
-	current, _, err := readRegion(pageFile)
+	pages, err := configurationPagePaths(root)
 	if err != nil {
 		fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", err)
 		return exitCannotLook
 	}
-	updated, err := replaceRegion(current, regionBody(documented, catalog))
-	if err != nil {
-		fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", err)
-		return exitCannotLook
-	}
-	if err := os.WriteFile(pageFile, []byte(updated), 0o644); err != nil {
-		fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — write %s: %v\n", pagePath, err)
-		return exitCannotLook
+	want := regionBody(documented, catalog)
+	for _, rel := range pages {
+		pageFile := filepath.Join(root, filepath.FromSlash(rel))
+		current, _, rerr := readRegion(pageFile, rel)
+		if rerr != nil {
+			fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", rerr)
+			return exitCannotLook
+		}
+		updated, uerr := replaceRegion(current, want)
+		if uerr != nil {
+			fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — %v\n", uerr)
+			return exitCannotLook
+		}
+		if werr := os.WriteFile(pageFile, []byte(updated), 0o644); werr != nil {
+			fmt.Fprintf(errOut, "config-env-docs: CANNOT LOOK — write %s: %v\n", rel, werr)
+			return exitCannotLook
+		}
 	}
 
 	if err := os.WriteFile(filepath.Join(root, helpPath), []byte(renderHelp(documented, catalog)), 0o644); err != nil {
@@ -450,8 +469,8 @@ func doWrite(root string, inv *inventory, documented []*variable, catalog map[st
 	}
 
 	vars, fams := splitCounts(documented)
-	fmt.Fprintf(out, "config-env-docs: wrote %d variables and %d families to %s (%d catalog rows seeded, %d stale removed)\n",
-		vars, fams, pagePath, added, removed)
+	fmt.Fprintf(out, "config-env-docs: wrote %d variables and %d families to %s (+ %d localized; %d catalog rows seeded, %d stale removed)\n",
+		vars, fams, pagePath, len(pages)-1, added, removed)
 	if bad := validateCatalog(catalog); len(bad) > 0 {
 		fmt.Fprintf(errOut, "config-env-docs: %d catalog row(s) still need prose — the gate stays red until they are written\n", len(bad))
 		return exitDrift
@@ -870,22 +889,39 @@ func renderRow(v *variable, row catalogRow) string {
 
 // ── the generated region inside the page ───────────────────────────────────────────
 
-func readRegion(path string) (whole, region string, err error) {
+func configurationPagePaths(root string) ([]string, error) {
+	pages := []string{pagePath}
+	matches, err := filepath.Glob(filepath.Join(root, filepath.FromSlash(pageLocaleGlob)))
+	if err != nil {
+		return nil, fmt.Errorf("glob %s: %w", pageLocaleGlob, err)
+	}
+	sort.Strings(matches)
+	for _, match := range matches {
+		rel, rerr := filepath.Rel(root, match)
+		if rerr != nil {
+			return nil, fmt.Errorf("relativize %s: %w", match, rerr)
+		}
+		pages = append(pages, filepath.ToSlash(rel))
+	}
+	return pages, nil
+}
+
+func readRegion(path, rel string) (whole, region string, err error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return "", "", fmt.Errorf("read %s: %w", pagePath, err)
+		return "", "", fmt.Errorf("read %s: %w", rel, err)
 	}
 	whole = string(raw)
 	start := strings.Index(whole, beginMarker)
 	end := strings.Index(whole, endMarker)
 	if start < 0 || end < 0 {
-		return whole, "", fmt.Errorf("%s has no generated region — the BEGIN/END markers are gone, so there is nothing to compare against and a page missing its roster would read as clean", pagePath)
+		return whole, "", fmt.Errorf("%s has no generated region — the BEGIN/END markers are gone, so there is nothing to compare against and a page missing its roster would read as clean", rel)
 	}
 	if end < start {
-		return whole, "", fmt.Errorf("%s has its generated markers in the wrong order", pagePath)
+		return whole, "", fmt.Errorf("%s has its generated markers in the wrong order", rel)
 	}
 	if strings.Count(whole, beginMarker) != 1 || strings.Count(whole, endMarker) != 1 {
-		return whole, "", fmt.Errorf("%s has more than one generated region", pagePath)
+		return whole, "", fmt.Errorf("%s has more than one generated region", rel)
 	}
 	return whole, whole[start+len(beginMarker) : end], nil
 }

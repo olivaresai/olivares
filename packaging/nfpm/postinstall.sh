@@ -7,7 +7,10 @@
 # .post-install and .post-upgrade. Creates a hardened, no-login system user and
 # the data directory. A new DEB/RPM install on a running systemd host enables and
 # starts the service, so it answers at once; everywhere else (a container build, a
-# chroot, Anaconda, a masked unit, APK) it does not. DEB/RPM upgrades request a
+# chroot, Anaconda, a masked unit, APK) it does not. An RPM install that replaces another
+# package of the family starts nothing: its %pre (preinstall.sh) and this script record the
+# service's state, and the %posttrans (rpm-posttrans.sh) restores it once the replaced package
+# is erased. DEB/RPM upgrades request a
 # pre-migration snapshot and restart an active, unmasked service. Package type comes from the packaged stamp (or, for
 # packages that predate the stamp, from which unit this package installed) —
 # never from whether systemctl happens to be on PATH — and a closed table of the
@@ -535,12 +538,49 @@ upgrade_stamp=/run/olivares.pkg-upgrade-was-active
 upgrade_state=/run/olivares.pkg-upgrade-state
 deconfigured=/run/olivares.pkg-deconfigured
 pending=/run/olivares.pkg-pending
+replaced=/run/olivares.pkg-replaced
 package_phase=/usr/libexec/olivares/olivares-product-package-phase
 # The first release whose prerm honors the upgrade contract; "~" sorts before
 # any of its pre-releases.
 first_contract_version='1.0.0~'
-unit_enabled=
-unit_active=
+
+# RPM installs this package before it erases the package it replaces ("dnf swap olivares
+# olivares-business", or back): that package's %preun then runs with $1 = 0, after this step, and
+# stops and disables olivares as for a removal, and its %postun removes the package state. This
+# package's %pre (preinstall.sh) saw the replacement before the files were unpacked and recorded the
+# state olivares had then. Its record, of this boot and of this transaction (written under the same
+# package manager process), is read here and written again with what this step adds: the accounts
+# the product created and the manifest it placed. This package's %posttrans (rpm-posttrans.sh)
+# restores that state once the erase is done. Nothing is started, given a user manager or claimed
+# here, on the appliance too. A record of another transaction is dropped.
+rpm_replacing=no
+prior_enabled=unknown
+prior_active=unknown
+prior_linger=unknown
+if [ "$format" = rpm ]; then
+  if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] &&
+    olv_record_ok replaced "$replaced" && grep -qx 'stage=preinstall' "$replaced" &&
+    [ "$olv_ppid_start" != unknown ] &&
+    [ "$(sed -n 's/^ppid=//p' "$replaced")" = "$olv_ppid" ] &&
+    [ "$(sed -n 's/^ppid_start=//p' "$replaced")" = "$olv_ppid_start" ]; then
+    rpm_replacing=yes
+    prior_enabled=$(sed -n 's/^enabled=//p' "$replaced")
+    prior_active=$(sed -n 's/^active=//p' "$replaced")
+    prior_linger=$(sed -n 's/^linger=//p' "$replaced")
+    case "$prior_enabled" in ''|*[!a-z-]*) prior_enabled=unknown ;; esac
+    case "$prior_active" in ''|*[!a-z-]*) prior_active=unknown ;; esac
+    case "$prior_linger" in yes|no) ;; *) prior_linger=unknown ;; esac
+  fi
+  rm -f "$replaced"
+  if [ "$rpm_replacing" = yes ]; then
+    olv_record replaced "$replaced" rpm stage=postinstall "enabled=$prior_enabled" "active=$prior_active" \
+      "linger=$prior_linger" "group_created=$group_created" "user_created=$user_created" \
+      "manifest_ino=$olv_placed_ino" "manifest_mtime=$olv_placed_mtime" || rpm_replacing=unrecorded
+  fi
+fi
+
+unit_enabled=unknown
+unit_active=unknown
 if [ "$OLIVARES_PKG_INIT" = systemd ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   # A user manager for the service account lets the engine give each session its own
@@ -548,8 +588,8 @@ if [ "$OLIVARES_PKG_INIT" = systemd ] && command -v systemctl >/dev/null 2>&1; t
   # completes, sessions start without the ceilings and the engine says why; this says it
   # here too, with the step that gives them. Only for the account this package created:
   # uninstall releases that manager again, and an account that was here before is not
-  # ours to change.
-  if [ "$user_created" = true ]; then
+  # ours to change. A replacement keeps the linger it had: the %posttrans gives it back.
+  if [ "$user_created" = true ] && [ "$rpm_replacing" = no ]; then
     olv_linger='loginctl is not installed'
     if command -v loginctl >/dev/null 2>&1; then
       if olv_linger=$(loginctl enable-linger olivares 2>&1); then
@@ -752,10 +792,11 @@ EOF
         fi ;;
     esac
   fi
-  # A new install on a running systemd host starts the service. is-system-running answers
-  # "offline" in a chroot or a container build; /run/install is Anaconda's installroot.
+  # A new install on a running systemd host starts the service; a replacement (above) does not.
+  # is-system-running answers "offline" in a chroot or a container build; /run/install is
+  # Anaconda's installroot.
   if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
-    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
+    [ "$rpm_replacing" = no ] && [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
     case "$(systemctl is-system-running 2>/dev/null || true)/$unit_enabled" in
       offline/*|unknown/*|/*|*/masked|*/masked-runtime) ;;
       *)
@@ -764,6 +805,36 @@ EOF
           olivares_started=yes
         else
           echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
+        fi
+        # Enable the non-appliance edition switcher path unit (never on Olivares AI Server).
+        if [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+          [ -f /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+          case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
+            masked|masked-runtime) ;;
+            *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+          esac
+          if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
+            : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
+          fi
+        fi ;;
+    esac
+  fi
+  # On upgrades from releases prior to olivares-edition-switch.path,
+  # enable the path unit once while honoring any later sysadmin disable/mask decision.
+  if [ "$action" = upgrade ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
+    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1 &&
+    [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+    [ -f /usr/lib/systemd/system/olivares-edition-switch.path ] &&
+    [ ! -e "$package_state_dir/edition-switch-path-configured" ]; then
+    case "$(systemctl is-system-running 2>/dev/null || true)" in
+      offline|unknown|'') ;;
+      *)
+        case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
+          masked|masked-runtime) ;;
+          *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+        esac
+        if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
+          : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
         fi ;;
     esac
   fi
@@ -772,12 +843,17 @@ receipt "$format" "$action" ok
 
 # The last lines of every install message: where a package user reads on, and the check of the installed files
 # their package manager has. Verifying a release (its signature and provenance) is done on the downloaded files, as
-# the docs page says; the source tree's scripts/verify-release.sh is not in the package.
+# the docs page says; the source tree's scripts/verify-release.sh is not in the package. The check names the package
+# that is installed, which is olivares or another edition's package that replaces it: dpkg gives the script its
+# package's name, and rpm gives none, so the rpm check finds the package by the binary it owns.
 docs_line() {
   echo "Docs: https://docs.olivares.ai  ·  verify a release: https://docs.olivares.ai/how-to/verify-a-release/"
   case "$format" in
-    deb) echo "  Check the installed files: sudo dpkg --verify olivares" ;;
-    rpm) echo "  Check the installed files: sudo rpm -V olivares" ;;
+    deb)
+      olv_package=${DPKG_MAINTSCRIPT_PACKAGE:-olivares}
+      case "$olv_package" in ''|*[!a-z0-9.+-]*) olv_package=olivares ;; esac
+      echo "  Check the installed files: sudo dpkg --verify $olv_package" ;;
+    rpm) echo "  Check the installed files: sudo rpm -Vf /usr/bin/olivares" ;;
   esac
 }
 
@@ -860,6 +936,22 @@ Olivares AI installed.
        sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 The package does not enable or start the service.
 EOF
+  docs_line
+elif [ "$rpm_replacing" != no ]; then
+  # The replaced package's removal runs after this message; the %posttrans says what it restored.
+  echo "Olivares AI installed, in place of the Olivares AI package it replaces (olivares was $prior_enabled/$prior_active)."
+  if [ "$rpm_replacing" = yes ]; then
+    echo "  That package's removal runs next; the end of this transaction restores the state olivares had."
+  else
+    case "$prior_enabled/$prior_active" in
+      enabled/active) olivares_instruction='sudo systemctl enable --now olivares' ;;
+      enabled/*) olivares_instruction='sudo systemctl enable olivares' ;;
+      */active) olivares_instruction='sudo systemctl start olivares' ;;
+      *) olivares_instruction= ;;
+    esac
+    [ -z "$olivares_instruction" ] ||
+      echo "  That package's removal runs next and stops and disables olivares; then restore it: $olivares_instruction"
+  fi
   docs_line
 elif [ "$olivares_started" = yes ]; then
   # This output reaches apt's term.log, so no token here: the engine prints it once, to the journal.

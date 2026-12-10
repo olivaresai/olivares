@@ -29,8 +29,9 @@ class PublicationChildContractTest(unittest.TestCase):
         # The parent and the publisher, with what they read: the publish-tree assembler, its dnf repository template and
         # the docs site manifest the parent reads its pins from.
         for name in ("scripts/test-package-publish.sh", "scripts/publish-package-repositories.sh", "scripts/multipart-object-put.py",
-                     "scripts/assemble-package-repository-publish-tree.py", "scripts/lib/git-env.sh",
-                     "packaging/repositories/dnf-repo.template", "docs-site/package.json"):
+                     "scripts/assemble-package-repository-publish-tree.py", "scripts/install.sh", "scripts/lib/git-env.sh",
+                     "packaging/repositories/dnf-repo.template", "packaging/windows/olivares-package-repository.asc",
+                     "docs-site/package.json"):
             dest = self.root / name
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, dest)
@@ -64,10 +65,10 @@ class PublicationChildContractTest(unittest.TestCase):
     def test_current_nine_mutants_reach_parent_success(self):
         result = self.parent()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("ok 10 - a failed read naming a 10007 key, a 502 whose body says not found, or another exit"
+        self.assertIn("ok 11 - a failed read naming a 10007 key, a 502 whose body says not found, or another exit"
                       " is could-not-look and overwrites nothing", result.stdout)
-        self.assertIn("ok 14 - real wrong-signing-key mutant", result.stdout)
-        self.assertIn("test-package-publish: OK — 14 controls", result.stdout)
+        self.assertIn("ok 15 - real wrong-signing-key mutant", result.stdout)
+        self.assertIn("test-package-publish: OK — 15 controls", result.stdout)
 
     def test_legacy_four_mutants_are_refused(self):
         result = self.parent(WRONG_KEY + SUMMARY.replace("9/9", "4/4"))

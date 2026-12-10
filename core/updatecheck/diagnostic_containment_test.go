@@ -597,7 +597,7 @@ func TestDisplayEndpointKeepsOnlySchemeAndHost(t *testing.T) {
 
 func TestResolveReasonClassifiesTheConfiguredInput(t *testing.T) {
 	for _, tc := range []struct{ endpoint, channel, want string }{
-		{"https://example.test/base", "nightly", reasonChannelUnknown},
+		{"https://example.test/base", "canary", reasonChannelUnknown},
 		{"   ", "stable", reasonEndpointEmpty},
 		{"example.test/base", "stable", reasonEndpointNotURL},
 		{"https://example.test/base?x=1", "stable", reasonEndpointQueryFr},

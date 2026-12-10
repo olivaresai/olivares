@@ -30,6 +30,7 @@ var serverDataEntries = []string{
 	// and operator tokens, the files a restore set aside and a download not finished yet.
 	"*.key", "*.sealed", "*.crt", "*.crt.ca", "*.token", "sftp-host-key", "*.pre-restore-*", "*.partial",
 	"license-trust.json", "license-crl.json", "license-crl.lock",
+	"channel-credential.tok", "activation-refresh.json", "instance-fingerprint",
 	// The AI tools' logins and homes: the provider accounts, the profile homes, the tools'
 	// own logins, the engine user's home with its rootless container client, the sessions'
 	// skill homes and skills, and every hidden name, which is where a tool keeps its login

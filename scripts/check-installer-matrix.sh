@@ -56,6 +56,13 @@ assert "--security-opt systempaths=unconfined" in family_run
 # systempaths=unconfined lifts Docker's read-only /proc/sys: the container always runs under the session AppArmor
 # profile, which refuses those writes, and its first step proves a write to core_pattern is refused.
 assert 'apparmor=(--security-opt apparmor=olivares-sessions)' in ci
+assert 'AppArmor profile olivares-sessions is not loaded on this host' in ci
+assert 'unable to apply apparmor profile' in ci
+assert 'install -m 0755 "$candidate" "$installed"' not in ci
+assert 'grep -Fq "$release_version"' not in ci
+assert 'bash "$lib" version "$work/release-version.log" "$release_version"' in ci
+assert '[[ "$out" == *"$version"* ]]' not in lib
+assert 'exact_version_ok' in lib
 assert "if (printf '%s\\n' \"$core_pattern\" >/proc/sys/kernel/core_pattern) 2>/dev/null; then" in ci
 # Docker refuses a profile the host has not loaded, and a GitHub-hosted runner has not loaded this one (every
 # Linux leg of the public repository failed there): one step loads it on such a runner, right before the leg,
@@ -71,9 +78,40 @@ load_step = (
 assert workflow.count(load_step) == 1
 assert workflow.count("sudo apparmor_parser") == 1
 assert ci.index("/proc/sys/kernel/core_pattern") > ci.index('if [[ "$inside" -eq 1 ]]; then')
-# The release train's draft qualification checks out the draft's tag; with draft_release null (every other event)
-# the expression is the pull request's head or the ref, as before.
-assert workflow.count("ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}") == 2
+# Checkout ref: pull requests test refs/pull/<N>/merge and a dispatch or a release tests the workflow's own commit
+# (the ref is empty there). The release train's draft qualification is called from the default branch, so both
+# legs check out the release's own commit, which the train resolved, and prove it before any checked-out script
+# runs. Never a tag name, never a pull request's head, and no non-PR Go cache write.
+assert "format('refs/tags/{0}', inputs.draft_release)" not in workflow
+assert "github.event.pull_request.head.sha" not in workflow
+draft_checkout = (
+    "          ref: ${{ inputs.draft_commit }}\n"
+    "          persist-credentials: false\n"
+    "      - name: the draft legs run the release's own commit\n"
+    "        if: inputs.draft_release != ''\n"
+    "        timeout-minutes: 1\n"
+    "        env:\n"
+    "          DRAFT_COMMIT: ${{ inputs.draft_commit }}\n"
+    "        run: |\n"
+    "          set -euo pipefail\n"
+    "          if [[ ! \"$DRAFT_COMMIT\" =~ ^[0-9a-f]{40}$ ]]; then\n"
+)
+assert workflow.count(draft_checkout) == 2
+assert workflow.count("\n          ref:") == 2
+assert workflow.count('          head="$(git rev-parse HEAD)"\n          if [[ "$head" != "$DRAFT_COMMIT" ]]; then\n') == 2
+draft_commit_input = (
+    "      draft_commit:\n"
+    "        description: \"The draft release's own commit (40 hex), as the train resolved it: the draft legs check out and run exactly this commit\"\n"
+    "        required: true\n"
+    "        type: string\n"
+)
+assert workflow.count(draft_commit_input) == 1
+train = (root / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+qualify_job = train.split("\n  qualify:\n", 1)[1].split("\n  publication:\n", 1)[0]
+assert "    uses: ./.github/workflows/installer-matrix.yml\n" in qualify_job
+assert "      draft_release: ${{ needs.train.outputs.version }}\n" in qualify_job
+assert "      draft_commit: ${{ needs.train.outputs.commit }}\n" in qualify_job
+assert "cache: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}" in workflow
 assert workflow.count("- name: package this PR head's installer archive") == 2
 assert workflow.count('tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz"') == 2
 assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
@@ -81,15 +119,27 @@ assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
 archive_selection = "MATRIX_CANDIDATE_ARCHIVE: ${{ github.event_name == 'pull_request' && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}"
 assert workflow.count(archive_selection) == 1
 assert workflow.count("MATRIX_CANDIDATE_ARCHIVE: ${{") == 2
-assert workflow.count("github.event.release.tag_name || inputs.release_version") == 2
+assert workflow.count("github.event.release.tag_name || inputs.release_version") == 4
+assert "run-name: installer-matrix (${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}${{ github.event.repository.private && inputs.candidate && ' candidate' || '' }})\n" in workflow
+assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in workflow
+assert workflow.count('if [[ "$GITHUB_REF_TYPE" == tag && -z "$MATRIX_CANDIDATE_ARCHIVE" && "$MATRIX_RELEASE_VERSION" != "$GITHUB_REF_NAME" ]]; then') == 2
 assert 'if [[ -n "$candidate_archive" ]]; then' in ci
 assert 'bash "$lib" payload "$candidate" "$candidate_archive"' in ci
 assert 'service_root="$work/archive"' in ci
 assert 'qualify-published-installer:\n    needs: [publish-ota-manifest]' in release
 publication_job = release.split('  qualify-published-installer:\n', 1)[1]
+assert 'ref: refs/tags/${{ inputs.release_tag }}' not in publication_job
+assert '[ "${GITHUB_REF}" = "refs/tags/${MATRIX_RELEASE_TAG}" ]' in publication_job
+assert '[ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ]' in publication_job
 assert '      actions: write' in publication_job
+assert '    timeout-minutes: 105' in publication_job
+assert 'scripts/release-train.py published-installer-plan' in publication_job
+assert 'if [ "$action" = dispatch ]; then' in publication_job
 assert 'gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY"' in publication_job
 assert '--ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"' in publication_job
+assert 'scripts/release-train.py published-installer' in publication_job
+assert '--after-run-id "$after_id"' in publication_job
+assert '--wait --timeout 5700' in publication_job
 # The Linux leg: the repository guard, never a pull request in the private repository,
 # and a dispatch there without the preprod variable; public contributor PRs need no label.
 guard = ("if: (!github.event.repository.private || github.event_name != 'pull_request')"
@@ -262,8 +312,10 @@ assert linux_runner in workflow
 # is the repository's CI_RUNNER_MACOS. The hosted label is only the public branch of the private
 # split, and the only pool the job can read is CI_RUNNER_MACOS: unset, the job does not start,
 # and it never falls back to CI_RUNNER, a Linux pool that cannot qualify a macOS installer.
-macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER_MACOS }}"
+macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-15' || vars.CI_RUNNER_MACOS }}"
 assert workflow.count("macos-installer:") == 1
+assert "    name: linux-installer (${{ matrix.family }})\n" in workflow
+assert "    name: macos-installer\n" in workflow
 assert macos_runner in workflow.split("macos-installer:")[1]
 assert workflow.count("macOS leg skipped while the repository is private") == 1
 macos_job = workflow.split("macos-installer:")[1]

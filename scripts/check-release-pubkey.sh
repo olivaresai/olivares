@@ -6,8 +6,11 @@
 # check-release-pubkey.sh — validate both public anchors before a release build.
 #
 # The release pipeline injects two independent base64-std Ed25519 PUBLIC keys:
-#   OLIVARES_LICENSE_PUBKEY -> core/license.releasePublicKeyB64
-#   OLIVARES_OTA_PUBKEY     -> core/release.artifactVerifyKeyB64
+#   OLIVARES_LICENSE_PUBKEY     -> core/license.releasePublicKeyB64
+#   OLIVARES_OTA_PUBKEY         -> core/release.artifactVerifyKeyB64
+# and an optional third domain-separated public key for the opt-in nightly OTA channel
+# (required when invoked with --require-nightly, validated whenever set):
+#   OLIVARES_NIGHTLY_OTA_PUBKEY -> core/release.nightlyVerifyKeyB64
 # goreleaser hard-fails when a variable is UNSET, but would happily build with an
 # EMPTY or malformed value. This guard closes that hole BEFORE the build runs and
 # rejects equal anchors so cross-domain key reuse cannot return through config.
@@ -35,6 +38,23 @@
 #    broken", and it is never "it is clean" either — so it exits 2, names the missing tool, and
 #    says nothing about the keys.
 set -eu
+
+require_nightly=0
+case "${1:-}" in
+	"") ;;
+	--require-nightly)
+		require_nightly=1
+		shift
+		;;
+	*)
+		echo "check-release-pubkeys: unknown argument: $1" >&2
+		exit 2
+		;;
+esac
+if [ "$#" -ne 0 ]; then
+	echo "check-release-pubkeys: unexpected arguments: $*" >&2
+	exit 2
+fi
 
 # Preflight: the tools this guard reads the world through. Missing → 2, never 1.
 for _tool in base64 awk wc; do
@@ -87,4 +107,16 @@ ota_key="$(validate_key OLIVARES_OTA_PUBKEY "${OLIVARES_OTA_PUBKEY:-}")"
 if [ "$license_key" = "$ota_key" ]; then
 	echo "check-release-pubkeys: OLIVARES_LICENSE_PUBKEY and OLIVARES_OTA_PUBKEY are identical — trust domains require two independent keypairs" >&2
 	exit 1
+fi
+
+if [ "$require_nightly" = "1" ] || [ -n "${OLIVARES_NIGHTLY_OTA_PUBKEY:-}" ]; then
+	nightly_key="$(validate_key OLIVARES_NIGHTLY_OTA_PUBKEY "${OLIVARES_NIGHTLY_OTA_PUBKEY:-}")"
+	if [ "$nightly_key" = "$ota_key" ]; then
+		echo "check-release-pubkeys: OLIVARES_OTA_PUBKEY and OLIVARES_NIGHTLY_OTA_PUBKEY are identical — nightly OTA requires an independent keypair" >&2
+		exit 1
+	fi
+	if [ "$nightly_key" = "$license_key" ]; then
+		echo "check-release-pubkeys: OLIVARES_LICENSE_PUBKEY and OLIVARES_NIGHTLY_OTA_PUBKEY are identical — trust domains require independent keypairs" >&2
+		exit 1
+	fi
 fi

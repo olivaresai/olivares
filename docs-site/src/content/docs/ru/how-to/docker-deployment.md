@@ -27,11 +27,9 @@ Node.js 24 для инструментов агентов), и запускаю�
 настройки и TLS, включённый по умолчанию. Порт хоста публикуется на всех интерфейсах,
 потому что это сервер — ограничивайте его осознанно, как показано ниже.
 
-<!-- release -->
-:::note[Olivares AI 1.0.1]
-Образы контейнеров Olivares AI `1.0.1`, контрольные суммы и подписи опубликованы в Docker Hub и GHCR. Проверяйте каждый digest перед использованием.
+:::note[Опубликованные образы контейнеров]
+Образы контейнеров Olivares AI, контрольные суммы и подписи публикуются в Docker Hub и GHCR для каждого релиза. Проверяйте каждый digest перед использованием.
 :::
-<!-- /release -->
 
 Обзор всех вариантов развёртывания и их значений по умолчанию на странице
 решений см. в разделе [Самостоятельный хостинг Olivares AI](/ru/how-to/self-hosting/).
@@ -42,19 +40,18 @@ Node.js 24 для инструментов агентов), и запускаю�
 
 Основная загрузка контейнера — **Docker Hub**:
 
-<!-- release -->
 ```bash
-docker pull docker.io/olivaresai/olivares:1.0.1
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag"
 ```
-<!-- /release -->
 
 То же содержимое также публикуется в `ghcr.io/olivaresai/olivares` — идентичное
 по digest, используется как резерв и как реестр сборки. Docker Hub ограничивает частоту
 **анонимных** пулов; ghcr.io не ограничивает анонимные пулы публичных образов — поэтому
 `docker login` или координата ghcr.io и есть выход, если узел CI или большой парк упирается
 в лимит. Теги несут **без
-ведущего `v`**: <!-- release -->`:1.0.1`<!-- /release --> закрепляет релиз, `:latest` плавает, а <!-- release -->
-`:1.0.1-fips`<!-- /release --> / <!-- release -->`:1.0.1-stig`<!-- /release --> — усиленные варианты. Базовый тег и `:latest`
+ведущего `v`**: `:<version>` закрепляет релиз, `:latest` плавает, а
+`:<version>-fips` / `:<version>-stig` — усиленные варианты. Базовый тег и `:latest`
 мультиархитектурные (`linux/amd64`, `linux/arm64`); `fips`/`stig` — только
 `amd64`.
 
@@ -63,20 +60,19 @@ Olivares AI работает на ваших хостах, поэтому про
 работает одинаково с любым из реестров — подписи и аттестации копируются в
 Docker Hub через `cosign copy`, поэтому digest тот же:
 
-<!-- release -->
 ```bash
-IMAGE=docker.io/olivaresai/olivares          # fallback: ghcr.io/olivaresai/olivares (same digest)
-DIGEST="$(crane digest "$IMAGE:1.0.1")"
-REF="$IMAGE@$DIGEST"
-
+# fallback: ghcr.io/olivaresai/olivares (same digest)
+IMAGE=docker.io/olivaresai/olivares
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 ```
-<!-- /release -->
 
 Полная цепочка — подпись контрольных сумм, SBOM, OpenVEX, происхождение SLSA —
 в разделе [Проверьте то, что вы загрузили](/ru/how-to/verify-a-release/). После
@@ -93,20 +89,21 @@ cosign verify-attestation "$REF" --type spdxjson \
 `-p 127.0.0.1:8443:8443`, чтобы оставить консоль только на хосте. Запускайте его не от root, в
 режиме read-only, со сброшенными всеми capabilities:
 
-<!-- release -->
 ```bash
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker volume create olivares-data &&
-docker pull docker.io/olivaresai/olivares:1.0.1 &&
-img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:1.0.1) &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
 cosign verify "$img" \
-  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/1.0.1 \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null &&
 docker run --rm --entrypoint cat "$img" \
   /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
@@ -131,7 +128,6 @@ docker run -d --restart unless-stopped --name olivares \
     --data-dir=/var/lib/olivares \
     --checkpoint-interval=1h
 ```
-<!-- /release -->
 
 Блок проверяет с помощью cosign только что скачанный digest и останавливается, если проверка не прошла (cosign должен быть установлен). Затем он запускает образ по этому digest, а не по тегу.
 
@@ -193,7 +189,7 @@ docker compose -f deploy/compose/docker-compose.yml down
 
 Строка `printf` один раз записывает в `deploy/compose/.env` адрес, который открывают с других машин: полное имя этого хоста из `hostname -f`, то же, что выводят пакеты. Внутри контейнера сервер видит только имя самого контейнера, поэтому его сертификат, адрес, который он выводит, и ключи доступа (passkeys) следуют `OLIVARES_PUBLIC_URL`. Если к серверу обращаются по другому имени, измените эту строку в `deploy/compose/.env` до `up`.
 
-Базовый файл по умолчанию задаёт образ <!-- release -->`docker.io/olivaresai/olivares:1.0.1`<!-- /release --> (Docker
+Базовый файл по умолчанию задаёт тег этого релиза в `docker.io/olivaresai/olivares` (Docker
 Hub); для проверяемого продакшен-развёртывания задайте `OLIVARES_IMAGE` в
 `deploy/compose/.env` на ссылку, закреплённую по digest (см.
 [§8](#8-закрепление-по-digest-для-продакшена)). Данные сохраняются в томе
@@ -373,7 +369,7 @@ docker compose -f deploy/compose/docker-compose.yml up -d
 
 ## 8. Закрепление по digest для продакшена
 
-Изменяемые теги (<!-- release -->`:1.0.1`<!-- /release -->, `:latest`) — для оценки. В продакшене закрепляйте
+Изменяемые теги (`:<version>`, `:latest`) — для оценки. В продакшене закрепляйте
 **digest**, который вы проверили — digest неизменяем и есть ровно то, что вы
 утвердили:
 

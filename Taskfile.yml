@@ -1189,6 +1189,7 @@ tasks:
       the ccf7ea20 effects; the format contract refuses by name; the appliance never
       starts. Exit 2 means it could not look, never a pass.
     cmds:
+      - bash scripts/test-package-upgrade-scripts-sweep.sh
       - bash scripts/test-package-upgrade-scripts.sh
       - bash scripts/test-package-upgrade-matrix.sh --selftest-static
 
@@ -1295,6 +1296,8 @@ tasks:
       - python3 scripts/test-native-package-publication.py
       - bash scripts/test-release-environment-tag-policy.sh
       - python3 scripts/test-license-gates.py
+      - python3 scripts/test-sbom-curate.py
+      - python3 scripts/test-python-wheel-licenses.py
       - task: lint:release-version
       - python3 scripts/test-migration-immutability.py
       - bash scripts/test-migrations-coverage.sh

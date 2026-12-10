@@ -354,9 +354,9 @@ describe('Admin and Settings hold what IA.md names (0.5 fold)', () => {
   })
 
   // The Business Reports page (the overlay's `reporting`, filed under the audit section) is
-  // a place of its own in Reports: while it is open the sidebar marks Reports, not Audit,
+  // a place of its own in Oversight: while it is open the sidebar marks Reports, not Audit,
   // whose row it no longer joins.
-  it('gives the Business Reports page its own place in Reports, so the sidebar marks it and not Audit', () => {
+  it('gives the Business Reports page its own place in Oversight, so the sidebar marks it and not Audit', () => {
     const reporting = editionView(
       'reporting',
       'observation',
@@ -1021,19 +1021,24 @@ describe('the sidebar groups the places into 6 to 8 sections (area A2, row 2.1)'
 
   it('names each group in every shipped language, one noun, and no retired group', () => {
     const locales = Object.entries(
-      import.meta.glob<{ groups: Record<string, string> }>(
-        '/src/lib/i18n/locales/*/nav.json',
-        { eager: true, import: 'default' },
-      ),
+      import.meta.glob<{
+        groups: Record<string, string>
+        places: Record<string, string>
+      }>('/src/lib/i18n/locales/*/nav.json', {
+        eager: true,
+        import: 'default',
+      }),
     )
     expect(locales).toHaveLength(11)
     for (const [file, nav] of locales) {
       expect(Object.keys(nav.groups).sort(), file).toEqual(['reports', 'work'])
       expect(Object.values(nav.groups).every(Boolean), file).toBe(true)
+      // The group heading above Usage, Audit and Reports never repeats the child Reports label.
+      expect(nav.groups.reports, file).not.toBe(nav.places.reports)
     }
     const en = i18n.getFixedT('en')
     expect(en('nav:groups.work')).toBe('Work')
-    expect(en('nav:groups.reports')).toBe('Reports')
+    expect(en('nav:groups.reports')).toBe('Oversight')
   })
 })
 

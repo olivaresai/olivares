@@ -328,6 +328,28 @@ fi
 if command -v systemctl >/dev/null 2>&1; then
   olv_prior=$(olv_active "$(systemctl is-active olivares 2>/dev/null || true)")
 fi
+# An RPM erase is the product's removal, or the second half of a replacement: "dnf swap olivares
+# olivares-business" installs the other package of the family before it erases this one, and an
+# erase of this package alone repeats a replacement that was interrupted after the other package
+# was installed. Which one it is shows only once the erase is done, when the unit the other
+# package also owns is still on disk (postremove.sh). So the state olivares has before this stop
+# is recorded for this package's %postun: a v1 record of this boot, bound to this package manager
+# process. Linger is read from logind's own file.
+if [ "$format" = rpm ]; then
+  erased=/run/olivares.pkg-erased
+  rm -f "$erased"
+  unit_enabled=unknown
+  unit_active=unknown
+  if command -v systemctl >/dev/null 2>&1; then
+    unit_enabled=$(systemctl is-enabled olivares 2>/dev/null || true)
+    unit_active=$(systemctl is-active olivares 2>/dev/null || true)
+    case "$unit_enabled" in ''|*[!a-z-]*) unit_enabled=unknown ;; esac
+    case "$unit_active" in ''|*[!a-z-]*) unit_active=unknown ;; esac
+  fi
+  unit_linger=no
+  if [ -f /var/lib/systemd/linger/olivares ]; then unit_linger=yes; fi
+  olv_record erased "$erased" rpm "enabled=$unit_enabled" "active=$unit_active" "linger=$unit_linger" || true
+fi
 # The install record sits in the service-owned directory, so the service account can
 # put something else at its name. The engine refuses anything but root's own regular
 # file before any change (exit 2, exitcode.Usage); any other failure, such as a service
@@ -361,5 +383,10 @@ elif command -v systemctl >/dev/null 2>&1; then
     olv_why=$(printf '%s' "$olv_why" | tr -c '[:print:]' ' ')
     printf 'olivares package: the olivares service could not be stopped (systemctl disable --now olivares failed: %s); stop it yourself\n' "${olv_why:-no output}" >&2
   fi
+fi
+if [ "$format" = deb ] && [ "$OLIVARES_PKG_INIT" = systemd ] &&
+  [ -f /usr/lib/systemd/system/olivares-edition-switch.path ] &&
+  command -v systemctl >/dev/null 2>&1; then
+  systemctl disable --now olivares-edition-switch.path >/dev/null 2>&1 || true
 fi
 receipt "$format" "$action" ok

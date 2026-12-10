@@ -295,5 +295,87 @@ grep -Fq 'checksums.txt lists' "$scratch/err"
 expect_rc 1 "a draft without the platform's archive is refused" \
 	bash "$root/scripts/installer-matrix-draft-candidate.sh" "$draft_dir" 1.8.0 darwin arm64 "$scratch/draft-candidate-3"
 
+# viii. AppArmor host pre-flight and Docker failure diagnosis (failing case from published 1.0.0 runs):
+# an unloaded olivares-sessions profile must report COULD NOT LOOK (exit 2) before or after docker run,
+# and a published Linux run must accept no --candidate (never overwriting published bytes with a checkout build).
+aa_fakebin="$scratch/aa-fakebin"
+aa_dir="$scratch/apparmor-unloaded"
+aa_loaded="$scratch/apparmor-loaded"
+mkdir -p "$aa_fakebin" "$aa_dir" "$aa_loaded"
+cat >"$aa_fakebin/docker" <<'FAKEDOCKER'
+#!/bin/sh
+printf '%s\n' "$*" >>"$MATRIX_DOCKER_TRACE"
+case "${FAKE_DOCKER_MODE:-ok}" in
+	apparmor-error)
+		printf '%s\n' 'docker: Error response from daemon: unable to apply apparmor profile: apparmor failed to apply profile: no such file or directory' >&2
+		exit 127
+		;;
+	*)
+		exit 0
+		;;
+esac
+FAKEDOCKER
+cat >"$aa_fakebin/cosign" <<'FAKECOSIGN2'
+#!/bin/sh
+exit 0
+FAKECOSIGN2
+chmod 0755 "$aa_fakebin/docker" "$aa_fakebin/cosign"
+printf 'docker-default (enforce)\n' >"$aa_dir/profiles"
+expect_rc 2 "mutant viii-a: unloaded olivares-sessions profile stops with COULD NOT LOOK before docker run" \
+	env PATH="$aa_fakebin:/usr/bin:/bin" OLIVARES_COSIGN_BIN="$aa_fakebin/cosign" \
+	OLIVARES_APPARMOR_DIR="$aa_dir" MATRIX_DOCKER_TRACE="$scratch/docker-unloaded.trace" \
+	bash "$root/scripts/installer-matrix-ci.sh" --family debian --image debian:stable-slim --release-version 1.8.0
+grep -Fq 'COULD NOT LOOK — AppArmor profile olivares-sessions is not loaded' "$scratch/err"
+[[ ! -e "$scratch/docker-unloaded.trace" ]]
+
+# Even when securityfs profiles cannot be read by an unprivileged user (mode 0444 with CAP_MAC_ADMIN
+# check returning EACCES on Linux), a Docker AppArmor error still exits 2 (COULD NOT LOOK), not 127.
+touch "$aa_loaded/profiles"
+chmod 0000 "$aa_loaded/profiles"
+expect_rc 2 "mutant viii-b: unreadable profiles falls through to docker run and reports AppArmor error as COULD NOT LOOK" \
+	env PATH="$aa_fakebin:/usr/bin:/bin" OLIVARES_COSIGN_BIN="$aa_fakebin/cosign" \
+	OLIVARES_APPARMOR_DIR="$aa_loaded" FAKE_DOCKER_MODE=apparmor-error \
+	MATRIX_DOCKER_TRACE="$scratch/docker-err.trace" \
+	bash "$root/scripts/installer-matrix-ci.sh" --family debian --image debian:stable-slim --release-version 1.8.0
+grep -Fq 'COULD NOT LOOK — Docker could not apply AppArmor profile olivares-sessions' "$scratch/err"
+grep -Fq -- '--security-opt apparmor=olivares-sessions' "$scratch/docker-err.trace"
+
+# Control: with olivares-sessions loaded, a published run without --candidate reaches docker run cleanly
+# with empty MATRIX_CANDIDATE so the installed published binary is never replaced.
+chmod 0644 "$aa_loaded/profiles"
+printf 'docker-default (enforce)\nolivares-sessions (enforce)\n' >"$aa_loaded/profiles"
+expect_rc 0 "AppArmor control: loaded olivares-sessions admits published run without --candidate" \
+	env PATH="$aa_fakebin:/usr/bin:/bin" OLIVARES_COSIGN_BIN="$aa_fakebin/cosign" \
+	OLIVARES_APPARMOR_DIR="$aa_loaded" FAKE_DOCKER_MODE=ok \
+	MATRIX_DOCKER_TRACE="$scratch/docker-ok.trace" \
+	bash "$root/scripts/installer-matrix-ci.sh" --family debian --image debian:stable-slim --release-version 1.8.0
+grep -Fq -- '--env MATRIX_CANDIDATE=' "$scratch/docker-ok.trace"
+! grep -Fq '/matrix/candidate/olivares' "$scratch/docker-ok.trace"
+
+# Exact installed-version comparison (1.0.1 must not match 1.0.10 or prerelease/prefix substrings).
+ver_dir="$scratch/version-checks"
+mkdir -p "$ver_dir"
+printf '%s\n' 'olivares 1.0.1 Olivares AI Community (commit 00d436a6a, built 2026-12-08T18:10:00Z, linux/amd64, go1.26.0, fips140=off)' >"$ver_dir/exact.log"
+printf '%s\n' 'olivares 1.0.1' >"$ver_dir/bare.log"
+printf '%s\n%s\n' 'olivares 1.0.1 Olivares AI Community (commit 00d436a6a)' 'WARNING: extra line' >"$ver_dir/multiline.log"
+printf '%s\n' 'olivares 1.0.10 Olivares AI Community (commit 00d436a6a, built 2026-12-08T18:10:00Z)' >"$ver_dir/prefix-10.log"
+printf '%s\n' 'olivares 1.0.1-rc.1 Olivares AI Community (commit 00d436a6a)' >"$ver_dir/rc.log"
+printf '%s\n' 'olivares 11.0.1 Olivares AI Community (commit 00d436a6a)' >"$ver_dir/leading-digit.log"
+printf '%s\n' 'olivares v1.0.1 Olivares AI Community (commit 00d436a6a)' >"$ver_dir/v-prefix.log"
+printf '%s\n' 'olivares 1.0.1.0 Olivares AI Community (commit 00d436a6a)' >"$ver_dir/extra-dot.log"
+printf '%s\n' 'warning: expected 1.0.1' >"$ver_dir/wrong-prog.log"
+: >"$ver_dir/empty.log"
+expect_rc 0 "exact version: full olivares 1.0.1 line passes" bash "$lib" version "$ver_dir/exact.log" 1.0.1
+expect_rc 0 "exact version: bare olivares 1.0.1 line passes" bash "$lib" version "$ver_dir/bare.log" 1.0.1
+expect_rc 0 "exact version: multiline output with exact first line passes" bash "$lib" version "$ver_dir/multiline.log" 1.0.1
+expect_rc 1 "exact version: 1.0.10 does not match 1.0.1" bash "$lib" version "$ver_dir/prefix-10.log" 1.0.1
+expect_rc 1 "exact version: 1.0.1-rc.1 does not match 1.0.1" bash "$lib" version "$ver_dir/rc.log" 1.0.1
+expect_rc 1 "exact version: 11.0.1 does not match 1.0.1" bash "$lib" version "$ver_dir/leading-digit.log" 1.0.1
+expect_rc 1 "exact version: v1.0.1 does not match 1.0.1" bash "$lib" version "$ver_dir/v-prefix.log" 1.0.1
+expect_rc 1 "exact version: 1.0.1.0 does not match 1.0.1" bash "$lib" version "$ver_dir/extra-dot.log" 1.0.1
+expect_rc 1 "exact version: wrong first token containing 1.0.1 is refused" bash "$lib" version "$ver_dir/wrong-prog.log" 1.0.1
+expect_rc 1 "exact version: empty version output is refused" bash "$lib" version "$ver_dir/empty.log" 1.0.1
+expect_rc 2 "exact version: malformed expected version is COULD NOT LOOK" bash "$lib" version "$ver_dir/exact.log" 1.0.1x
+
 printf 'CI-ONLY: real 1.8.0 cosign/download/install, five Docker userlands, hosted macOS, actual service start and TLS doctor probes.\n'
 printf '1..%d\n' "$passes"

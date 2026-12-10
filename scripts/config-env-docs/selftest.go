@@ -71,6 +71,13 @@ func extra(getenv func(string) string) string { return getenv("OLIVARES_NEWLY_AD
 			},
 		},
 		{
+			name: "locale-page-edited-by-hand", want: exitDrift,
+			wantNames: []string{localePageFixture, "is not what the current tree produces"},
+			mutate: func(t *tree) {
+				t.replaceIn(localePageFixture, "Bind address for the demo listener.", "Stale localized row.")
+			},
+		},
+		{
 			name: "help-edited-by-hand", want: exitDrift,
 			wantNames: []string{helpPath, "is not what the current tree produces"},
 			mutate:    func(t *tree) { t.write(helpPath, "package main\nconst configEnvironmentHelp = \"stale\"\n") },
@@ -117,6 +124,11 @@ func extra(getenv func(string) string) string { return getenv("OLIVARES_NEWLY_AD
 			name: "page-lost-its-markers", want: exitCannotLook,
 			wantNames: []string{"CANNOT LOOK", "no generated region"},
 			mutate:    func(t *tree) { t.replaceInPage(beginMarker, "") },
+		},
+		{
+			name: "locale-page-lost-its-markers", want: exitCannotLook,
+			wantNames: []string{"CANNOT LOOK", localePageFixture, "no generated region"},
+			mutate:    func(t *tree) { t.replaceIn(localePageFixture, beginMarker, "") },
 		},
 		{
 			name: "tree-below-population-floor", want: exitCannotLook,
@@ -273,6 +285,8 @@ func newTree(root string) *tree { return &tree{root: root} }
 // family and one test-only sentinel; a source that reads the exact key; a catalog; and
 // a page whose generated region is what the code produces. That last step runs the
 // generator itself, so a fixture is never hand-transcribed out of date.
+const localePageFixture = "docs-site/src/content/docs/es/reference/configuration.md"
+
 func (t *tree) build() error {
 	t.write(registryPath, `package main
 
@@ -306,6 +320,7 @@ func listen(getenv func(string) string) string {
 		"OLIVARES_DEMO_FAMILY_\tno\t\tFamily prefix for the demo settings.\n"+
 		"OLIVARES_DEMO_LISTEN\tno\t127.0.0.1:8443\tBind address for the demo listener.\n")
 	t.write(pagePath, "---\ntitle: fixture\n---\n\n"+beginMarker+"\n"+endMarker+"\n")
+	t.write(localePageFixture, "---\ntitle: fixture es\n---\n\n"+beginMarker+"\n"+endMarker+"\n")
 	if t.err != nil {
 		return t.err
 	}

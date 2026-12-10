@@ -14,6 +14,7 @@ mkdir -p "$work/repo/scripts" "$work/repo/docs-site" "$work/repo/packaging/repos
   "$work/bin" "$work/r2" "$work/evidence" "$work/tree/keys"
 cp "$root/scripts/publish-package-repositories.sh" "$work/repo/scripts/"
 cp "$root/scripts/assemble-package-repository-publish-tree.py" "$work/repo/scripts/"
+cp "$root/scripts/install.sh" "$work/repo/scripts/"
 cp "$root/docs-site/package.json" "$work/repo/docs-site/"
 cp "$root/packaging/repositories/dnf-repo.template" "$work/repo/packaging/repositories/"
 
@@ -121,13 +122,13 @@ esac
 EOF
 chmod +x "$work/bin/curl"
 
-python3 -I - "$root/scripts/assemble-package-repository-publish-tree.py" "$work/tree" "$root/packaging/repositories/dnf-repo.template" << 'PY'
+python3 -I - "$root/scripts/assemble-package-repository-publish-tree.py" "$work/tree" "$root/packaging/repositories/dnf-repo.template" "$root/packaging/windows/olivares-package-repository.asc" << 'PY'
 import importlib.util, pathlib, sys
 spec = importlib.util.spec_from_file_location("asm", sys.argv[1])
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 tree = pathlib.Path(sys.argv[2])
-pub_asc = "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nTESTKEY\n-----END PGP PUBLIC KEY BLOCK-----\n"
+pub_asc = pathlib.Path(sys.argv[4]).read_text(encoding="utf-8")
 def write(rel, data):
     f = tree / rel
     f.parent.mkdir(parents=True, exist_ok=True)

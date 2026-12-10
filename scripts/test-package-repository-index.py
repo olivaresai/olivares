@@ -135,15 +135,29 @@ class Render(unittest.TestCase):
         self.assertEqual(shape(text).pre, [body for _, body in blocks])
         for systems, _ in blocks:
             self.assertIn(f"<h2>{systems}</h2>", text)
-        for command in ("sudo dnf install olivares", "sudo apt update && sudo apt install -y olivares", "apk update && apk add olivares"):
+        for command in ("sudo dnf install -y olivares", "sudo apt update && sudo apt install -y olivares", "apk update && apk add olivares"):
             self.assertIn(command, "\n".join(shape(text).pre))
+        self.assertIn(
+            '<p class="mu">Published release package outside the qualified host list in '
+            f'<a href="{pri.SUPPORTED_SYSTEMS}"><code>packaging/supported-systems.json</code></a>.</p>',
+            text,
+        )
         self.assertIn("Run as root (a new Alpine has no <code>sudo</code>).", text)
+        # Qualifier comes from the README lead and is HTML-escaped.
+        mutated = README.replace(
+            "outside the qualified host list in `packaging/supported-systems.json`",
+            "outside <script>alert(1)</script> `packaging/supported-systems.json`",
+        )
+        mutated_page = pri.render(self.tree, mutated)["index.html"]
+        self.assertNotIn("<script>", mutated_page)
+        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", mutated_page)
         self.assertIn("AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8", text)
         self.assertIn("Signed apt, dnf and apk repositories of Olivares AI Community", text)
         links = pri.page_links("index.html", text, pri.ORIGIN)
         for want in ("https://packages.olivares.ai/stable/", "https://packages.olivares.ai/security/",
                      "https://packages.olivares.ai/keys/", "https://packages.olivares.ai/olivares.repo",
-                     "https://packages.olivares.ai/olivares-packages.asc", pri.INSTALL.split("#")[0], pri.DOCS):
+                     "https://packages.olivares.ai/olivares-packages.asc", pri.INSTALL.split("#")[0],
+                     pri.DOCS, pri.SUPPORTED_SYSTEMS):
             self.assertIn(want, links)
 
     def test_every_link_of_every_page_reaches_a_page_or_a_file(self):
@@ -153,7 +167,7 @@ class Render(unittest.TestCase):
                 if link.startswith(pri.ORIGIN):
                     self.assertIn(link, targets, (key, link))
                 else:
-                    self.assertIn(link, (pri.INSTALL.split("#")[0], pri.DOCS, "https://github.com/olivaresai/olivares"), (key, link))
+                    self.assertIn(link, (pri.INSTALL.split("#")[0], pri.DOCS, pri.REPO, pri.SUPPORTED_SYSTEMS), (key, link))
 
     def test_a_folder_lists_its_files_with_size_and_digest_and_links_up(self):
         key = "stable/apt/pool/main/o/olivares/"
@@ -190,7 +204,7 @@ class Render(unittest.TestCase):
 
     def test_refusals(self):
         with self.assertRaises(pri.Refused):
-            pri.install_blocks(README.replace("sudo dnf install olivares", "sudo yum install olivares"))
+            pri.install_blocks(README.replace("sudo dnf install -y olivares", "sudo yum install -y olivares"))
         with self.assertRaises(pri.Refused):
             pri.install_blocks(re.sub(r"(?m)^The OpenPGP repository key's fingerprint is .*$", "", README))
         (self.tree / "index.html").write_text("x")

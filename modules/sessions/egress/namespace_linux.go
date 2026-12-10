@@ -125,7 +125,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		routeListener, closeRouteSocket = l, closeSocket
 		routed := make(chan *attachedRoute, 1)
 		go func() {
-			a, err := serveRoute(ctx, l, p.key, routers, p.dir)
+			a, err := serveRoute(ctx, l, p.key, routers)
 			if err != nil && !errors.Is(err, net.ErrClosed) {
 				log.Printf("sessions: the session's route to the network failed: %v", err)
 			}
@@ -226,7 +226,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 			if reason == "" {
 				reason = "helper exited before reporting readiness"
 			}
-			result <- fmt.Errorf("session network boundary could not be established (%q); enable unprivileged user/network namespaces and Landlock on the engine host", reason)
+			result <- fmt.Errorf("session network boundary could not be established (%q); %s", reason, boundaryRemedy(reason))
 			return
 		}
 		result <- nil
@@ -505,8 +505,12 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	// the last stage that holds the capability (the next one drops them all).
 	helperArgs := req.Args
 	stage := containerExecArg
+	consumed := -1 // the mount layer's descriptor, closed here once read: never passed on
 	if !req.Container {
 		var err error
+		if fd, ok := confine.MountsFD(req.Args[2:]); ok {
+			consumed = fd
+		}
 		helperArgs, err = confine.ConsumeMounts(req.Args[2:])
 		if err != nil {
 			return 126, err
@@ -544,6 +548,11 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	// this goroutine on that thread for the supervisor's whole life.
 	runtime.LockOSThread()
 	for i := 0; i < req.Files; i++ {
+		if 3+i == consumed {
+			// Its number may be taken by another file of this process by now: the child gets it closed.
+			child.ExtraFiles = append(child.ExtraFiles, nil)
+			continue
+		}
 		child.ExtraFiles = append(child.ExtraFiles, os.NewFile(uintptr(3+i), "session-grant"))
 	}
 	if !req.Policy.OwnNetwork { // the exec stage reports readiness once its filter is in place
@@ -880,4 +889,68 @@ func relayListenError(err error, port string) error {
 		return fmt.Errorf("%w; on an SELinux host, let sessions use a local model runtime on this port: setsebool -P olivares_engine_connect_local_models on", err)
 	}
 	return fmt.Errorf("%w; on an SELinux host, label the port for a local model runtime: semanage port -a -t olivares_model_runtime_port_t -p tcp %s (or port -m if it already has a label)", err, port)
+}
+
+// selinuxEnforcePath reports the kernel's SELinux enforcement state ("1" enforcing, "0" permissive).
+// selinuxCurrentAttrPath holds the calling thread's SELinux context. Both are variables so tests can
+// stand for enforcing, permissive, unconfined or non-SELinux hosts.
+var (
+	selinuxEnforcePath     = "/sys/fs/selinux/enforce"
+	selinuxCurrentAttrPath = "/proc/thread-self/attr/current"
+)
+
+func selinuxEnforcingAndConfined() bool {
+	b, err := os.ReadFile(selinuxEnforcePath)
+	if err != nil || strings.TrimSpace(string(b)) != "1" {
+		return false
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	cur, err := os.ReadFile(selinuxCurrentAttrPath)
+	if err != nil {
+		return false
+	}
+	fields := strings.SplitN(strings.TrimRight(string(cur), "\x00\n"), ":", 4)
+	return len(fields) >= 3 && fields[2] == confine.EngineDomain
+}
+
+func isSELinuxBoundaryReason(reason string) bool {
+	if !strings.Contains(reason, "permission denied") {
+		return false
+	}
+	for _, marker := range []string{
+		"mount layer:",
+		"SELinux",
+		"fscreate",
+		"setexec",
+		"loopback",
+		"dns relay",
+		"preview relay",
+		"prohibit route",
+		"netlink",
+		"pasta",
+		"seccomp",
+		"landlock",
+		"devpts",
+	} {
+		if strings.Contains(reason, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// boundaryRemedy is what the administrator does when the session's helper could not build its
+// boundary. A boundary «permission denied» while SELinux is enforcing and the engine runs in
+// olivares_t (for example «mount layer: cover /etc/ssh/ssh_config.d: permission denied») names
+// SELinux, the audit log and the policy package rather than namespaces and Landlock. Under
+// Permissive mode, outside olivares_t, off SELinux or on non-boundary DAC errors, it names
+// namespaces and Landlock as before.
+func boundaryRemedy(reason string) string {
+	const namespaces = "enable unprivileged user/network namespaces and Landlock on the engine host"
+	if !isSELinuxBoundaryReason(reason) || !selinuxEnforcingAndConfined() {
+		return namespaces
+	}
+	return "SELinux enforcing policy refused the session boundary: inspect the audit log (sudo ausearch -m AVC -ts recent) " +
+		"and verify the installed policy package matches this release (rpm -q olivares-selinux)"
 }

@@ -134,7 +134,131 @@ COPY modules/documents/requirements.txt /usr/share/olivares/documents/requiremen
 COPY modules/documents/MarkItDown-LICENSE.txt /usr/share/doc/markitdown/LICENSE
 RUN uv venv --python /usr/bin/python3 /usr/lib/olivares/markitdown \
     && uv pip install --no-cache --only-binary=:all: --python /usr/lib/olivares/markitdown/bin/python3 --require-hashes \
-       -r /usr/share/olivares/documents/requirements.txt
+       -r /usr/share/olivares/documents/requirements.txt \
+    && /usr/lib/olivares/markitdown/bin/python3 -c "$(printf '%s\n' \
+       'import csv, email, pathlib, re, shutil, sys' \
+       'from packaging.licenses import _spdx' \
+       'SPDX_LICENSES = frozenset(_spdx.LICENSES)' \
+       'SPDX_EXCEPTIONS = frozenset(_spdx.EXCEPTIONS)' \
+       'NAME_RE = re.compile(r"^(license|copying|notice|third[_-]?party[_-]?notices|authors)", re.I)' \
+       'TEXT_EXT = {"", ".txt", ".md", ".rst", ".apache", ".bsd", ".mit"}' \
+       'COPYLEFT_RE = re.compile(r"(?<![a-z0-9])(?:(?:a|l)?gpl(?:v?\d|\b)|sspl(?:v?\d|\b)|gnu\s+(?:affero\s+|(?:library\s+or\s+)?lesser\s+|library\s+)?general\s+public\s+license|server\s+side\s+public\s+license)", re.I)' \
+       'TOK_RE = re.compile(r"\(|\)|[^\s()]+")' \
+       'LIC_REF_RE = re.compile(r"^(?:DocumentRef-[A-Za-z0-9.-]+:)?LicenseRef-[A-Za-z0-9.-]+$", re.I)' \
+       'ADD_REF_RE = re.compile(r"^(?:DocumentRef-[A-Za-z0-9.-]+:)?AdditionRef-[A-Za-z0-9.-]+$", re.I)' \
+       'PLACEHOLDER_LIC = {"UNKNOWN", "NONE", "NOASSERTION"}' \
+       'def atom_allowed(atom):' \
+       '    return not COPYLEFT_RE.search(atom)' \
+       'def is_spdx_license(tok):' \
+       '    if LIC_REF_RE.match(tok): return True' \
+       '    low = tok.lower()' \
+       '    if low.endswith("+"): low = low[:-1]' \
+       '    return low in SPDX_LICENSES' \
+       'def is_spdx_exception(tok):' \
+       '    return bool(ADD_REF_RE.match(tok)) or tok.lower() in SPDX_EXCEPTIONS' \
+       'def spdx_parse(expr):' \
+       '    toks = TOK_RE.findall(expr.strip())' \
+       '    if not toks: return None' \
+       '    pos = [0]' \
+       '    def peek(): return toks[pos[0]] if pos[0] < len(toks) else None' \
+       '    def parse_or():' \
+       '        val = parse_and()' \
+       '        while peek() and peek().upper() == "OR":' \
+       '            pos[0] += 1' \
+       '            rhs = parse_and()' \
+       '            val = val or rhs' \
+       '        return val' \
+       '    def parse_and():' \
+       '        val = parse_atom()' \
+       '        while peek() and peek().upper() == "AND":' \
+       '            pos[0] += 1' \
+       '            rhs = parse_atom()' \
+       '            val = val and rhs' \
+       '        return val' \
+       '    def parse_atom():' \
+       '        t = peek()' \
+       '        if t is None or t == ")" or t.upper() in ("AND", "OR", "WITH"): raise ValueError("bad spdx")' \
+       '        if t == "(":' \
+       '            pos[0] += 1' \
+       '            val = parse_or()' \
+       '            if peek() != ")": raise ValueError("unclosed paren")' \
+       '            pos[0] += 1' \
+       '            return val' \
+       '        if not is_spdx_license(t): raise ValueError("unknown spdx license")' \
+       '        pos[0] += 1' \
+       '        val = atom_allowed(t)' \
+       '        if peek() and peek().upper() == "WITH":' \
+       '            pos[0] += 1' \
+       '            exc = peek()' \
+       '            if exc is None or not is_spdx_exception(exc): raise ValueError("bad with exception")' \
+       '            pos[0] += 1' \
+       '            val = val and atom_allowed(exc)' \
+       '        return val' \
+       '    try:' \
+       '        res = parse_or()' \
+       '        return res if pos[0] == len(toks) else None' \
+       '    except ValueError:' \
+       '        return None' \
+       'def metadata_allowed(exprs, raw_lics, clss):' \
+       '    if exprs:' \
+       '        return all(spdx_parse(e) is True for e in exprs)' \
+       '    eff_lics = [v for v in raw_lics if v.strip() and v.strip().upper() not in PLACEHOLDER_LIC]' \
+       '    if not eff_lics and not clss:' \
+       '        return False' \
+       '    has_valid_or = False' \
+       '    for lic in eff_lics:' \
+       '        parsed = spdx_parse(lic)' \
+       '        if parsed is None:' \
+       '            if not atom_allowed(lic): return False' \
+       '        else:' \
+       '            if not parsed: return False' \
+       '            if any(t.upper() == "OR" for t in TOK_RE.findall(lic)): has_valid_or = True' \
+       '    if has_valid_or: return True' \
+       '    return all(atom_allowed(c) for c in clss)' \
+       'def collect_wheel_licenses(site, out, markitdown_lic):' \
+       '    out.mkdir(parents=True, exist_ok=True)' \
+       '    rows, copied = [], 0' \
+       '    for dist in sorted(site.glob("*.dist-info")):' \
+       '        msg = email.message_from_string((dist / "METADATA").read_text(encoding="utf-8", errors="replace"))' \
+       '        pkg = (msg.get("Name") or dist.name).strip()' \
+       '        ver = (msg.get("Version") or "unknown").strip()' \
+       '        expr = [v.strip() for v in (msg.get_all("License-Expression") or []) if v.strip()]' \
+       '        raw_lic = [v.strip() for v in (msg.get_all("License") or []) if v.strip()]' \
+       '        lic = [" ".join(v.split()) for v in raw_lic if "\n" not in v and len(v) <= 120 and v.upper() not in PLACEHOLDER_LIC]' \
+       '        cls = [v.strip() for v in (msg.get_all("Classifier") or []) if v.startswith("License ::")]' \
+       '        declared = " ; ".join(expr or lic or cls) or "UNKNOWN"' \
+       '        if not metadata_allowed(expr, raw_lic, cls):' \
+       '            sys.exit(f"disallowed wheel license for {pkg}=={ver}: {declared}")' \
+       '        dest, files = out / f"{pkg}-{ver}", []' \
+       '        rec = dist / "RECORD"' \
+       '        if rec.is_file():' \
+       '            with rec.open(encoding="utf-8", errors="replace", newline="") as fh:' \
+       '                for row in csv.reader(fh):' \
+       '                    if not row or not row[0]: continue' \
+       '                    rel = pathlib.PurePosixPath(row[0])' \
+       '                    if rel.is_absolute() or ".." in rel.parts: continue' \
+       '                    in_dist = rel.parts[0] == dist.name and len(rel.parts) > 1 and (rel.parts[1].lower() == "licenses" or NAME_RE.match(rel.name))' \
+       '                    in_pkg = rel.parts[0] != dist.name and rel.suffix.lower() in TEXT_EXT and (NAME_RE.match(rel.name) or any(p.lower() in ("licenses", "build_licenses") for p in rel.parts[:-1]))' \
+       '                    if not (in_dist or in_pkg): continue' \
+       '                    src = site / rel' \
+       '                    if not src.is_file() or src.is_symlink(): continue' \
+       '                    sub = pathlib.PurePosixPath(*rel.parts[1:]) if rel.parts[0] == dist.name else rel' \
+       '                    dst = dest / sub' \
+       '                    dst.parent.mkdir(parents=True, exist_ok=True)' \
+       '                    shutil.copy2(src, dst)' \
+       '                    files.append(str(sub)); copied += 1' \
+       '        if pkg.lower() == "markitdown" and not files:' \
+       '            dest.mkdir(parents=True, exist_ok=True)' \
+       '            shutil.copy2(markitdown_lic, dest / "LICENSE")' \
+       '            files.append("LICENSE"); copied += 1' \
+       '        rows.append((pkg, ver, declared, ",".join(sorted(files)) or "(METADATA only)"))' \
+       '    if not rows or copied == 0:' \
+       '        sys.exit(f"python wheel license collection failed: wheels={len(rows)} copied={copied}")' \
+       '    (out / "MANIFEST.tsv").write_text("package\tversion\tdeclared_license\tlicense_files\n" + "\n".join("\t".join(r) for r in rows) + "\n", encoding="utf-8")' \
+       'if __name__ == "__main__":' \
+       '    site = next(pathlib.Path("/usr/lib/olivares/markitdown/lib").glob("python*/site-packages"))' \
+       '    collect_wheel_licenses(site, pathlib.Path("/usr/share/doc/olivares/third-party/python-wheels"), pathlib.Path("/usr/share/doc/markitdown/LICENSE"))' \
+       )"
 
 # ssh reads only its main file here. A confined session reaches an SSH host only through the
 # session proxy's CONNECT tunnel (HTTPS_PROXY names the proxy); without it (an unconfined

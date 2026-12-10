@@ -488,10 +488,7 @@ userns_host 1 yes
 expect_rc 1 "a host that restricts user namespaces stops before installing into the user's own directory" userns_install "$userbin"
 grep -Fq 'nothing was installed' "$scratch/err"
 grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
-grep -Fq 'sudo apt update && sudo apt install -y ca-certificates curl' "$scratch/err"
-grep -Fq "sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources" "$scratch/err"
-grep -Fq 'sudo apt update && sudo apt install -y olivares' "$scratch/err"
-grep -Fq 'sudo systemctl enable --now olivares' "$scratch/err"
+grep -Fq "sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares" "$scratch/err"
 grep -Fq 'AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8' "$scratch/err"
 grep -Fq 'run this installer as root with --bindir /usr/local/bin, a directory only root can write' "$scratch/err"
 grep -Fq "No AppArmor profile is offered for $userbin/olivares" "$scratch/err"
@@ -967,6 +964,45 @@ res = subprocess.run(
 assert res.returncode == 0, res.stderr
 verify_next("system-systemd-sudo-default", res.stdout, "/var/lib/olivares", env_sys_sudo, expect_prefix="sudo ")
 assert sudo_log.exists() and str(sys_dest / "olivares") in sudo_log.read_text(encoding="utf-8")
+assert "is not on PATH" not in res.stdout, f"R7: unexpected PATH note under sudo --system:\n{res.stdout}"
+
+# R8: --system under DOAS_USER prints runnable `doas ... doctor` and omits bogus PATH note.
+doas_log = work / "doas.log"
+(sysbin / "doas").write_text(f"""#!/bin/sh
+printf '%s\\n' "$*" >{doas_log}
+exec "$@"
+""", encoding="utf-8")
+(sysbin / "doas").chmod(0o755)
+env_sys_doas = dict(base_env, PATH=f"{sysbin}:{fakebin}:/usr/bin:/bin", DOAS_USER="tester")
+res = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "openrc"],
+    env=env_sys_doas, capture_output=True, text=True, timeout=30,
+)
+assert res.returncode == 0, res.stderr
+verify_next("system-openrc-doas-default", res.stdout, "/var/lib/olivares", env_sys_doas, expect_prefix="doas ", forbid_sudo=True)
+assert doas_log.exists() and str(sys_dest / "olivares") in doas_log.read_text(encoding="utf-8")
+assert "is not on PATH" not in res.stdout, f"R7: unexpected PATH note under doas --system:\n{res.stdout}"
+
+# R9: when service dry-run fails, the plan prints before the adapter's stderr error.
+failing_service = b"""#!/bin/sh
+printf 'Olivares AI service installation plan\\n  mode: user\\n'
+printf 'error: simulated dry-run precondition failure\\n' >&2
+exit 1
+"""
+build_release("olivares_1.0.0_linux_amd64.tar.gz", failing_service)
+home_r9 = work / "home-r9"
+home_r9.mkdir()
+env_r9 = dict(base_env, HOME=str(home_r9))
+res_r9 = subprocess.run(
+    ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(home_r9 / ".local/bin"), "--user", "--init", "systemd"],
+    env=env_r9, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=30,
+)
+assert res_r9.returncode == 1, res_r9.stdout
+plan_pos = res_r9.stdout.find("Olivares AI service installation plan")
+err_pos = res_r9.stdout.find("error: simulated dry-run precondition failure")
+assert plan_pos >= 0 and err_pos > plan_pos, f"R9: plan must precede stderr error:\n{res_r9.stdout}"
+build_release("olivares_1.0.0_linux_amd64.tar.gz", fake_sys_service)
+
 
 res = subprocess.run(
     ["/bin/sh", str(install), "--version", "1.0.0", "--bindir", str(sys_dest), "--system", "--init", "systemd",
@@ -1635,5 +1671,191 @@ assert "rc-update add olivares default" in apk_lines and "rc-service olivares st
 assert "Next: doas /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
 print("ok - apk pins key SHA-256, appends repo idempotently, enables OpenRC and blocks stdin reads")
 PYPKG
+
+expect_rc 0 "R5: every truncated prefix of curl|sh scripts is refused by dash -n or changes nothing" \
+  python3 - "$root" "$scratch" <<'PYCUT'
+import pathlib
+import shutil
+import subprocess
+import sys
+
+root, scratch = map(pathlib.Path, sys.argv[1:])
+shell = shutil.which("dash") or "/bin/sh"
+work = scratch / "cut-prefixes"
+work.mkdir()
+empty_bin = work / "empty-bin"
+empty_bin.mkdir()
+
+for rel in ("scripts/install.sh", "scripts/install-bootstrap.sh"):
+    lines = (root / rel).read_text(encoding="utf-8").splitlines(keepends=True)
+    main_starts = [i for i, line in enumerate(lines, 1) if line.strip() == "main() {"]
+    assert len(main_starts) == 1, f"{rel}: expected single main() {{ definition, found {main_starts}"
+    main_start = main_starts[0]
+    assert lines[-1].strip() == 'main "$@"', f"{rel}: last line must be main \"$@\", got {lines[-1]!r}"
+    main_end = max(i for i, line in enumerate(lines[:-1], 1) if line.strip() == "}")
+    assert main_end > main_start, f"{rel}: could not locate closing brace of main()"
+
+    parsed_outside = 0
+    for n in range(1, len(lines)):
+        prefix = "".join(lines[:n])
+        chk = subprocess.run([shell, "-n"], input=prefix, text=True, capture_output=True, timeout=10)
+        if main_start <= n < main_end:
+            assert chk.returncode != 0, f"{rel}: truncated prefix 1..{n} inside main() parsed cleanly!"
+            continue
+        if chk.returncode == 0:
+            parsed_outside += 1
+            home = work / f"home-{rel.replace('/', '_')}-{n}"
+            tmp = work / f"tmp-{rel.replace('/', '_')}-{n}"
+            bindir = work / f"bin-{rel.replace('/', '_')}-{n}"
+            home.mkdir()
+            tmp.mkdir()
+            run_env = {"PATH": str(empty_bin), "HOME": str(home), "TMPDIR": str(tmp)}
+            res = subprocess.run(
+                [shell, "-s", "--", "--version", "1.0.0", "--bindir", str(bindir)],
+                input=prefix, env=run_env, text=True, capture_output=True, timeout=10,
+            )
+            assert res.returncode == 0, f"{rel}: prefix 1..{n} exited {res.returncode}: {res.stderr}"
+            assert res.stdout == "" and res.stderr == "", f"{rel}: prefix 1..{n} produced output: {res.stdout!r} {res.stderr!r}"
+            assert not any(home.iterdir()) and not any(tmp.iterdir()) and not bindir.exists(), (
+                f"{rel}: prefix 1..{n} mutated filesystem"
+            )
+    print(f"ok - {rel}: all {main_end - main_start} main() prefixes rejected by {shell} -n; {parsed_outside} outer prefixes no-op")
+PYCUT
+
+expect_rc 0 "R6: noexec cosign fallback refuses unowned, world-writable, symlink or unset cache parents" \
+  python3 - "$root" "$scratch" <<'PYCACHE'
+import hashlib
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+root, scratch = map(pathlib.Path, sys.argv[1:])
+work = scratch / "r6-cache"
+fixture = work / "fixture"
+fakebin = work / "fakebin"
+noexec_tmp = work / "noexec-tmp"
+fixture.mkdir(parents=True)
+fakebin.mkdir()
+noexec_tmp.mkdir()
+
+# Fake cosign fails with rc 126 when invoked inside NOEXEC_TMP, simulating a noexec mount,
+# and logs execution when invoked from a staged cache directory.
+fake_cosign = fixture / "cosign-linux-amd64"
+fake_cosign.write_text("""#!/bin/sh
+case "$0" in
+  "$NOEXEC_TMP"/*) exit 126 ;;
+esac
+printf '%s\\n' "$0" >>"$COSIGN_EXEC_LOG"
+case "$1" in
+  version) exit 0 ;;
+  verify-blob) exit 1 ;;
+esac
+exit 1
+""", encoding="utf-8")
+fake_cosign.chmod(0o755)
+
+(fixture / "checksums.txt").write_text("0" * 64 + "  olivares_1.0.0_linux_amd64.tar.gz\n", encoding="utf-8")
+(fixture / "checksums.txt.sig").write_text("sig\n", encoding="utf-8")
+(fixture / "checksums.txt.pem").write_text("pem\n", encoding="utf-8")
+
+(fakebin / "curl").write_text("""#!/bin/sh
+set -eu
+url="" dest=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) dest="$2"; shift 2 ;;
+    https://*) url="$1"; shift ;;
+    *) shift ;;
+  esac
+done
+cp "$R6_FIXTURE/${url##*/}" "$dest"
+""", encoding="utf-8")
+(fakebin / "curl").chmod(0o755)
+
+real_sha256 = shutil.which("sha256sum")
+(fakebin / "sha256sum").write_text(f"""#!/bin/sh
+case "$1" in
+  */cosign)
+    printf '309779b0c4e409186b0a80daba99041fe2cf65a920ce645013901df6211895a9  %s\\n' "$1"
+    exit 0
+    ;;
+esac
+exec {real_sha256} "$@"
+""", encoding="utf-8")
+(fakebin / "sha256sum").chmod(0o755)
+
+good_cache = work / "good-cache"
+good_cache.mkdir(mode=0o755)
+world_cache = work / "world-cache"
+world_cache.mkdir()
+world_cache.chmod(0o777)
+sym_cache = work / "sym-cache"
+sym_cache.symlink_to(good_cache)
+
+base_env = {
+    "PATH": f"{fakebin}:/usr/bin:/bin",
+    "TMPDIR": str(noexec_tmp),
+    "NOEXEC_TMP": str(noexec_tmp),
+    "R6_FIXTURE": str(fixture),
+    "OLIVARES_GITHUB_URL": "https://fixture.invalid",
+    "OLIVARES_COSIGN_RELEASE_URL": "https://fixture.invalid/cosign",
+    "OLIVARES_OS": "linux",
+    "OLIVARES_ARCH": "amd64",
+    "CI": "1",
+}
+
+for rel in ("scripts/install.sh", "scripts/install-bootstrap.sh"):
+    script = root / rel
+    args = ["/bin/sh", str(script), "--version", "1.0.0", "--bindir", str(work / "never-bin")]
+
+    # 1. Both HOME and XDG_CACHE_HOME unset -> refused (never falls back to /tmp/.cache).
+    log = work / f"exec-unset-{script.name}.log"
+    res = subprocess.run(args, env=dict(base_env, COSIGN_EXEC_LOG=str(log)), capture_output=True, text=True, timeout=20)
+    assert res.returncode == 1 and "neither XDG_CACHE_HOME nor HOME is set" in res.stderr, f"{rel} unset: {res.stderr}"
+    assert not log.exists(), f"{rel} unset executed cosign"
+
+    # 2. World-writable cache parent -> refused.
+    log = work / f"exec-world-{script.name}.log"
+    res = subprocess.run(
+        args, env=dict(base_env, XDG_CACHE_HOME=str(world_cache), COSIGN_EXEC_LOG=str(log)),
+        capture_output=True, text=True, timeout=20,
+    )
+    assert res.returncode == 1 and "must be owned by the current user and not world-writable" in res.stderr, f"{rel} world: {res.stderr}"
+    assert not log.exists(), f"{rel} world executed cosign"
+
+    # 3. Symlink cache parent -> refused.
+    log = work / f"exec-sym-{script.name}.log"
+    res = subprocess.run(
+        args, env=dict(base_env, XDG_CACHE_HOME=str(sym_cache), COSIGN_EXEC_LOG=str(log)),
+        capture_output=True, text=True, timeout=20,
+    )
+    assert res.returncode == 1 and "refusing to stage cosign under symlink" in res.stderr, f"{rel} sym: {res.stderr}"
+    assert not log.exists(), f"{rel} sym executed cosign"
+
+    # 4. Foreign-owned directory (/var/tmp owned by root when running non-root) -> refused.
+    if os.geteuid() != 0 and pathlib.Path("/var/tmp").is_dir():
+        log = work / f"exec-foreign-{script.name}.log"
+        res = subprocess.run(
+            args, env=dict(base_env, XDG_CACHE_HOME="/var/tmp", COSIGN_EXEC_LOG=str(log)),
+            capture_output=True, text=True, timeout=20,
+        )
+        assert res.returncode == 1 and "must be owned by the current user" in res.stderr, f"{rel} foreign: {res.stderr}"
+        assert not log.exists(), f"{rel} foreign executed cosign"
+
+    # 5. Owned 0755 cache parent -> stages verified cosign into mktemp dir, runs it, cleans up on exit.
+    log = work / f"exec-good-{script.name}.log"
+    res = subprocess.run(
+        args, env=dict(base_env, XDG_CACHE_HOME=str(good_cache), COSIGN_EXEC_LOG=str(log)),
+        capture_output=True, text=True, timeout=20,
+    )
+    assert res.returncode == 1, f"{rel} good expected verify-blob failure rc=1, got {res.returncode}"
+    assert log.exists() and str(good_cache) in log.read_text(encoding="utf-8"), f"{rel} good did not run staged cosign: {res.stderr}"
+    leftovers = list(good_cache.glob("olivares-install.*"))
+    assert not leftovers, f"{rel} left staged cosign dirs behind: {leftovers}"
+    print(f"ok - {rel}: cache parent ownership and cleanup verified")
+PYCACHE
+
 
 printf '1..%d\n' "$passes"

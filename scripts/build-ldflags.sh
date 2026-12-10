@@ -27,6 +27,16 @@ if [ "$mode" = check ]; then
     "$canon"-rc.[1-9]|"$canon"-rc.[1-9]*[0-9])
       case "${1#"$canon"-rc.}" in *[!0-9]*) ;; *) exit 0 ;; esac ;;
   esac
+  # A public nightly prerelease of the next patch: MAJOR.MINOR.(PATCH+1)-nightly.YYYYMMDD.N (N from 1).
+  major=${canon%%.*}
+  rest=${canon#*.}
+  minor=${rest%%.*}
+  patch=${rest#*.}
+  next_patch="${major}.${minor}.$((patch + 1))"
+  case "${1:-}" in
+    "$next_patch"-nightly.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[1-9]|"$next_patch"-nightly.[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9].[1-9]*[0-9])
+      case "${1#"$next_patch"-nightly.????????.}" in *[!0-9]*) ;; *) exit 0 ;; esac ;;
+  esac
   echo 'build-ldflags: build version differs from RELEASE-VERSION' >&2; exit 2
 fi
 if [ "$mode" = version ]; then printf '%s\n' "$canon"; exit; fi

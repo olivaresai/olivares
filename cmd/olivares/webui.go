@@ -113,6 +113,12 @@ func (s *spaServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
+	if isInternalBundleFile(name) {
+		setSecurityHeaders(w)
+		w.Header().Set("Cache-Control", "no-store")
+		http.NotFound(w, r)
+		return
+	}
 	if name == "" || name == "index.html" {
 		s.serveIndex(w, r)
 		return
@@ -173,6 +179,19 @@ func (s *spaServer) serveIndex(w http.ResponseWriter, r *http.Request) {
 		html = bytes.Replace(html, []byte("</head>"), []byte(`<meta name="olivares-local-tls" content="true"></head>`), 1)
 	}
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(html))
+}
+
+// isInternalBundleFile reports whether an embedded bundle path is a build-time
+// file rather than part of the browser-facing static surface.
+//
+// console-modules.json is read from the compiled binary during build checks,
+// PLACEHOLDER keeps go:embed compilable before the console is built, and source
+// maps (.map) are never served. Keeping them out of HTTP responses preserves the
+// embedded bytes for build checks while returning 404 to any HTTP caller.
+func isInternalBundleFile(name string) bool {
+	return strings.EqualFold(name, "console-modules.json") ||
+		strings.EqualFold(name, "PLACEHOLDER") ||
+		strings.HasSuffix(strings.ToLower(name), ".map")
 }
 
 func (s *spaServer) load() {

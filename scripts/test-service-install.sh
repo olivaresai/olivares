@@ -273,12 +273,15 @@ unit="$stage/etc/systemd/system/olivares.service"
 for directive in ProtectSystem=full ProtectHome=false PrivateTmp=false MemoryDenyWriteExecute=false; do
   grep -Fqx "$directive" "$unit"
 done
-if grep -q '^BindPaths=' "$unit"; then
+if grep '^BindPaths=' "$unit" | grep -vqFx 'BindPaths=-/dev/net/tun'; then
   printf 'default unit gained a folder-specific bind mount\n' >&2; exit 1
 fi
+grep -Fqx 'BindPaths=-/dev/net/tun' "$unit"
+grep -Fqx 'DeviceAllow=/dev/net/tun rw' "$unit"
 grep -Fqx 'SystemCallFilter=@system-service landlock_create_ruleset landlock_add_rule landlock_restrict_self' "$unit"
-grep -Fqx 'RestrictNamespaces=user net mnt pid ipc' "$unit"
+grep -Fqx 'RestrictNamespaces=user net mnt pid ipc uts' "$unit"
 grep -Fqx 'SystemCallFilter=mount' "$unit"
+grep -Fqx 'SystemCallFilter=pivot_root umount2' "$unit"
 case_ok "default unit supports Node and chosen folders without a second installer"
 
 # Engine upgrade: the adapter rewrites the manifest and must carry the AgentOps
@@ -465,7 +468,7 @@ for location in /home/olivares/data /tmp/olivares '/var/tmp/olivares estate' '/t
   for directive in ProtectSystem=full ProtectHome=false PrivateTmp=false MemoryDenyWriteExecute=false; do
     grep -Fqx "$directive" "$folder_unit"
   done
-  if grep -q '^BindPaths=' "$folder_unit"; then
+  if grep '^BindPaths=' "$folder_unit" | grep -vqFx 'BindPaths=-/dev/net/tun'; then
     printf 'chosen folder still needs a bind mount\n' >&2; exit 1
   fi
   case "$location" in
@@ -486,12 +489,14 @@ expect_rc 0 "a user service keeps chosen temporary folders visible" \
 user_unit="$user_tmp_root$user_home/.config/systemd/user/olivares.service"
 grep -Fqx 'PrivateTmp=false' "$user_unit"
 grep -Fqx 'ProtectHome=false' "$user_unit"
-grep -Fqx 'RestrictNamespaces=user net mnt pid ipc' "$user_unit"
+grep -Fqx 'RestrictNamespaces=user net mnt pid ipc uts' "$user_unit"
 grep -Fqx 'SystemCallFilter=mount' "$user_unit"
 # A user service manager has no capability to give: the user unit asks for none.
 grep -Fqx 'CapabilityBoundingSet=' "$user_unit"
 grep -Fqx 'AmbientCapabilities=' "$user_unit"
-if grep -q '^BindPaths=' "$user_unit"; then exit 1; fi
+if grep '^BindPaths=' "$user_unit" | grep -vqFx 'BindPaths=-/dev/net/tun'; then exit 1; fi
+grep -Fqx 'BindPaths=-/dev/net/tun' "$user_unit"
+grep -Fqx 'DeviceAllow=/dev/net/tun rw' "$user_unit"
 
 expect_rc 1 "mutant: data directory under /proc is refused as an API file system" \
   env OLIVARES_OS=linux OLIVARES_ASSET_ROOT="$root" \
@@ -945,7 +950,7 @@ expect_docs_red 1 "mutant: a unit change the install docs do not follow is red" 
   'how-to/install-from-packages.md: `PrivateTmp=false`, unit sets'
 
 mutant="$(make_mutant unit-no-mount-namespace)"
-sed -i 's/^RestrictNamespaces=user net mnt pid ipc$/RestrictNamespaces=user net/' "$mutant/packaging/service/systemd.service"
+sed -i 's/^RestrictNamespaces=user net mnt pid ipc uts$/RestrictNamespaces=user net/' "$mutant/packaging/service/systemd.service"
 expect_docs_red 1 "mutant: a unit that denies a namespace a session starts in is red" \
   'packaging/service/systemd.service denies a namespace a session starts in'
 
@@ -1163,5 +1168,216 @@ privilege_case 0 "privilege: command -v sh runs nothing" "command -v sh >/dev/nu
 mutant="$(make_mutant privilege-unit)"
 sed -i 's|^ExecStart=|ExecStartPre=/usr/bin/sudo true\nExecStart=|' "$mutant/packaging/service/systemd.service"
 expect_docs_red 1 "privilege: sudo in a service unit is red" "systemd.service:"
+
+# R1 & R3: system --start staging beside the unit (not TMPDIR), restorecon on both
+# write and same-bytes rerun, system_linger only for adapter-created accounts, and
+# systemctl try-restart olivares only when linger was newly enabled on an active unit.
+expect_rc 0 "R1 & R3: system --start stages beside unit, calls restorecon, enables linger for created accounts, and restarts running units" \
+  python3 - "$root" "$scratch" <<'PYSYS'
+import os
+import pathlib
+import shutil
+import subprocess
+import sys
+
+root, scratch = map(pathlib.Path, sys.argv[1:])
+work = scratch / "r1-r3-system"
+fakebin = work / "fakebin"
+fakebin.mkdir(parents=True)
+
+real_mktemp = shutil.which("mktemp")
+real_stat = shutil.which("stat")
+
+(fakebin / "id").write_text("""#!/bin/sh
+if [ "$1" = "-u" ] && [ "${2:-}" = "olivares" ]; then
+  printf '999\\n'; exit 0
+fi
+if [ "$1" = "-u" ]; then
+  printf '0\\n'; exit 0
+fi
+printf 'root\\n'
+""", encoding="utf-8")
+
+(fakebin / "getent").write_text("""#!/bin/sh
+case "$1:$2" in
+  group:olivares) [ -f "$ACCT_STATE/group" ] && printf 'olivares:x:999:\\n' || exit 2 ;;
+  passwd:olivares) [ -f "$ACCT_STATE/user" ] && printf 'olivares:x:999:999::/var/lib/olivares:/usr/sbin/nologin\\n' || exit 2 ;;
+  *) exit 2 ;;
+esac
+""", encoding="utf-8")
+
+(fakebin / "groupadd").write_text("""#!/bin/sh
+touch "$ACCT_STATE/group"
+""", encoding="utf-8")
+
+(fakebin / "useradd").write_text("""#!/bin/sh
+touch "$ACCT_STATE/user"
+""", encoding="utf-8")
+
+(fakebin / "chown").write_text("""#!/bin/sh
+printf '%s %s\\n' "$1" "$2" >>"$OWNER_LOG"
+""", encoding="utf-8")
+
+(fakebin / "stat").write_text(f"""#!/bin/sh
+if [ "$1" = "-c" ] && [ "$2" = "%u" ]; then
+  case "$3" in
+    */var/lib/olivares)
+      if grep -Fq "olivares:olivares $3" "$OWNER_LOG" 2>/dev/null || [ "${{PREOWNED_DATA:-no}}" = yes ]; then
+        printf '999\\n'; exit 0
+      fi
+      printf '0\\n'; exit 0
+      ;;
+    *) printf '0\\n'; exit 0 ;;
+  esac
+fi
+exec {real_stat} "$@"
+""", encoding="utf-8")
+
+(fakebin / "mktemp").write_text(f"""#!/bin/sh
+printf '%s\\n' "$*" >>"$MKTEMP_LOG"
+exec {real_mktemp} "$@"
+""", encoding="utf-8")
+
+(fakebin / "restorecon").write_text("""#!/bin/sh
+printf 'restorecon %s\\n' "$*" >>"$RESTORECON_LOG"
+exit 0
+""", encoding="utf-8")
+
+(fakebin / "systemctl").write_text("""#!/bin/sh
+case "$1" in
+  --version) printf 'systemd 257 (257.13-1)\\n'; exit 0 ;;
+  is-active)
+    printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
+    [ "${SYSTEMCTL_ACTIVE:-no}" = yes ] && exit 0 || exit 3
+    ;;
+  enable)
+    printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
+    printf 'not-a-real-cert\\n' >"$TEST_ROOT/var/lib/olivares/tls.crt"
+    exit 0
+    ;;
+esac
+printf 'systemctl %s\\n' "$*" >>"$INIT_LOG"
+exit 0
+""", encoding="utf-8")
+
+(fakebin / "loginctl").write_text("""#!/bin/sh
+printf 'loginctl %s\\n' "$*" >>"$INIT_LOG"
+state="$ACCT_STATE/linger"
+case "$*" in
+  "show-user "*" --property=Linger --value")
+    cat "$state" 2>/dev/null || printf '%s\\n' "${LINGER_INITIAL:-no}"
+    ;;
+  "enable-linger "*)
+    printf 'yes\\n' >"$state"
+    mkdir -p "$TEST_ROOT/run/user/999"
+    # Create a real Unix domain socket at /run/user/999/bus so -S passes without sleeping.
+    python3 -c 'import socket,sys,os; p=sys.argv[1]; os.path.exists(p) and os.unlink(p); s=socket.socket(socket.AF_UNIX); s.bind(p)' "$TEST_ROOT/run/user/999/bus"
+    ;;
+esac
+exit 0
+""", encoding="utf-8")
+
+(fakebin / "curl").write_text("""#!/bin/sh
+printf '{"status":"ok"}\\n'
+exit 0
+""", encoding="utf-8")
+
+(fakebin / "sleep").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+
+for name in ("id", "getent", "groupadd", "useradd", "chown", "stat", "mktemp", "restorecon", "systemctl", "loginctl", "curl", "sleep"):
+    (fakebin / name).chmod(0o755)
+
+def make_case(name):
+    cdir = work / name
+    troot = cdir / "root"
+    acct = cdir / "acct"
+    tmpd = cdir / "tmpdir"
+    (troot / "usr/local/bin").mkdir(parents=True)
+    acct.mkdir(parents=True)
+    tmpd.mkdir(parents=True)
+    binp = troot / "usr/local/bin/olivares"
+    binp.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binp.chmod(0o755)
+    env = {
+        "PATH": f"{fakebin}:/usr/bin:/bin",
+        "OLIVARES_OS": "linux",
+        "OLIVARES_ASSET_ROOT": str(root),
+        "OLIVARES_TEST_ROOT": str(troot),
+        "OLIVARES_TEST_ROOT_ALLOW": "1",
+        "TEST_ROOT": str(troot),
+        "TMPDIR": str(tmpd),
+        "ACCT_STATE": str(acct),
+        "OWNER_LOG": str(cdir / "owner.log"),
+        "MKTEMP_LOG": str(cdir / "mktemp.log"),
+        "RESTORECON_LOG": str(cdir / "restorecon.log"),
+        "INIT_LOG": str(cdir / "init.log"),
+    }
+    return cdir, troot, acct, tmpd, env
+
+def run_sys(env, extra=None):
+    e = dict(env)
+    if extra:
+        e.update(extra)
+    return subprocess.run(
+        ["/bin/sh", str(root / "scripts/install-service.sh"),
+         "--system", "--init", "systemd", "--binary", "/usr/local/bin/olivares", "--start"],
+        env=e, capture_output=True, text=True, timeout=30,
+    )
+
+# Case 0: OLIVARES_TEST_ROOT without explicit opt-in is refused.
+cdir0, troot0, _, _, env0 = make_case("guard")
+env0.pop("OLIVARES_TEST_ROOT_ALLOW")
+res0 = run_sys(env0, {"SYSTEMCTL_ACTIVE": "no", "LINGER_INITIAL": "no"})
+assert res0.returncode != 0 and "OLIVARES_TEST_ROOT_ALLOW=1" in res0.stderr, (res0.returncode, res0.stderr)
+
+# Case A: Fresh install (adapter creates olivares user, unit was inactive).
+cdir, troot, acct, tmpd, env = make_case("fresh")
+res = run_sys(env, {"SYSTEMCTL_ACTIVE": "no", "LINGER_INITIAL": "no"})
+assert res.returncode == 0, res.stderr
+mk_lines = (cdir / "mktemp.log").read_text(encoding="utf-8").splitlines()
+render_lines = [l for l in mk_lines if ".olivares-service-render." in l]
+assert len(render_lines) == 1, mk_lines
+unit_dir = str(troot / "etc/systemd/system")
+assert render_lines[0].startswith(unit_dir + "/.olivares-service-render."), f"staged outside unit dir: {render_lines[0]}"
+assert str(tmpd) not in render_lines[0], f"staged inside TMPDIR: {render_lines[0]}"
+rc_lines = (cdir / "restorecon.log").read_text(encoding="utf-8").splitlines()
+assert rc_lines == [f"restorecon {troot}/etc/systemd/system/olivares.service"], rc_lines
+init_lines = (cdir / "init.log").read_text(encoding="utf-8").splitlines()
+assert "loginctl enable-linger olivares" in init_lines, init_lines
+assert "systemctl enable --now olivares" in init_lines, init_lines
+assert "systemctl try-restart olivares" not in init_lines, f"fresh install must not try-restart: {init_lines}"
+
+# Case B: Rerun over an already-active unit whose linger was still no (simulating upgrade from 1.0.0).
+(cdir / "restorecon.log").unlink()
+(cdir / "init.log").unlink()
+(acct / "linger").unlink()  # simulate 1.0.0 install that had not lingered yet
+res2 = run_sys(env, {"SYSTEMCTL_ACTIVE": "yes", "LINGER_INITIAL": "no"})
+assert res2.returncode == 0, res2.stderr
+rc_lines2 = (cdir / "restorecon.log").read_text(encoding="utf-8").splitlines()
+assert rc_lines2 == [f"restorecon {troot}/etc/systemd/system/olivares.service"], f"same-bytes rerun missed restorecon: {rc_lines2}"
+init_lines2 = (cdir / "init.log").read_text(encoding="utf-8").splitlines()
+assert "loginctl enable-linger olivares" in init_lines2, init_lines2
+assert "systemctl try-restart olivares" in init_lines2, f"R3: active unit with newly enabled linger must try-restart: {init_lines2}"
+
+# Case C: Second rerun when linger is already yes -> no enable-linger, no try-restart.
+(cdir / "init.log").unlink()
+res3 = run_sys(env, {"SYSTEMCTL_ACTIVE": "yes"})
+assert res3.returncode == 0, res3.stderr
+init_lines3 = (cdir / "init.log").read_text(encoding="utf-8").splitlines()
+assert "loginctl enable-linger olivares" not in init_lines3, init_lines3
+assert "systemctl try-restart olivares" not in init_lines3, init_lines3
+
+# Case D: Pre-existing operator account (user existed before install -> account_user_created=0) -> never enable-linger or try-restart.
+cdir_d, troot_d, acct_d, tmpd_d, env_d = make_case("preexisting-account")
+(acct_d / "group").write_text("", encoding="utf-8")
+(acct_d / "user").write_text("", encoding="utf-8")
+res_d = run_sys(env_d, {"SYSTEMCTL_ACTIVE": "yes", "LINGER_INITIAL": "no"})
+assert res_d.returncode == 0, res_d.stderr
+init_lines_d = (cdir_d / "init.log").read_text(encoding="utf-8").splitlines()
+assert "loginctl enable-linger olivares" not in init_lines_d, f"preexisting account must not be lingered: {init_lines_d}"
+assert "systemctl try-restart olivares" not in init_lines_d, init_lines_d
+print("ok - R1/R3 system --start staging, restorecon, linger and try-restart verified")
+PYSYS
+
 
 printf '1..%d\n' "$passes"

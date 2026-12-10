@@ -27,6 +27,13 @@
     "grantedByOwner": "이 조직의 소유자가 부여할 수 있습니다.",
     "grantedByAnotherOwner": "이 조직의 다른 소유자가 접근 권한을 확인할 수 있습니다."
   },
+  "selinuxFolder": {
+    "title": "SELinux가 이 폴더에 대한 접근을 차단하고 있습니다",
+    "descriptionAdd": "이 서버의 SELinux가 {{folder}}의 현재 레이블이 {{requiredType}}이 아니라 {{selinuxType}}이기 때문에 Olivares의 접근을 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "descriptionOpen": "이 서버의 SELinux가 {{folder}}의 현재 레이블이 {{requiredType}}이 아니라 {{selinuxType}}이기 때문에 Olivares에서 열 수 없도록 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "descriptionGeneric": "이 서버의 SELinux가 Olivares의 이 폴더 접근을 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "commandLabel": "서버에서 실행"
+  },
   "systemAdminOnly": "이 항목은 설치 전체에 적용됩니다. 보거나 변경하려면 시스템 관리자에게 요청하세요.",
   "serverError": {
     "title": "문제가 발생했습니다",

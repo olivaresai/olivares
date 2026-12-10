@@ -1,0 +1,438 @@
+# Purpose: Builds, verifies, signs, and publishes public Community nightly prereleases and the rolling nightly OTA channel on free GitHub-hosted runners when new commits land on main, keeping the 14 most recent nightlies.
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: nightly
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Build and publish a nightly prerelease even when 0 new commits landed since the last nightly tag'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.repository }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  check:
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    permissions:
+      contents: read
+    timeout-minutes: 15
+    outputs:
+      should_release: ${{ steps.plan.outputs.should_release }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      commit: ${{ steps.plan.outputs.commit }}
+      short_commit: ${{ steps.plan.outputs.short_commit }}
+      commit_date: ${{ steps.plan.outputs.commit_date }}
+    steps:
+      - name: Verify repository is public at runtime
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo_private="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')"
+          repo_visibility="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.visibility')"
+          if [ "$repo_private" != "false" ] || [ "$repo_visibility" != "public" ]; then
+            echo "::error::refusing to run nightly workflow: $GITHUB_REPOSITORY is not public (private=$repo_private visibility=$repo_visibility)"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check for new commits since the latest nightly tag
+        id: plan
+        timeout-minutes: 2
+        env:
+          FORCE_NIGHTLY: ${{ github.event_name == 'workflow_dispatch' && inputs.force || false }}
+        run: |
+          set -euo pipefail
+          args=(plan --repo-root . --github-output "$GITHUB_OUTPUT")
+          if [ "$FORCE_NIGHTLY" = "true" ]; then
+            args+=(--force)
+          fi
+          python3 -I scripts/nightly_release.py "${args[@]}"
+
+  verify:
+    needs: [check]
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true' && needs.check.outputs.should_release == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    permissions:
+      contents: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: Verify nightly release helper unit tests
+        timeout-minutes: 2
+        run: python3 -I scripts/test_nightly_release.py -v
+      - name: Vet all workspace Go modules
+        timeout-minutes: 15
+        env:
+          CGO_ENABLED: '0'
+        run: bash scripts/go-work-each.sh go vet ./...
+      - name: Run release and updatecheck unit tests
+        timeout-minutes: 15
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=1 -timeout 12m ./core/release/... ./core/updatecheck/...
+
+  build-web:
+    needs: [check]
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true' && needs.check.outputs.should_release == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    permissions:
+      contents: read
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        timeout-minutes: 3
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        timeout-minutes: 3
+        with:
+          node-version-file: .node-version
+          cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
+          cache-dependency-path: web/pnpm-lock.yaml
+      - name: Build embedded Community console and run third-party license gate
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          bash scripts/build-web.sh
+          go mod download
+          go -C connectors mod download
+          env GOWORK=off go install github.com/google/go-licenses/v2@v2.0.1
+          gopath="$(go env GOPATH)"
+          export PATH="$gopath/bin:$PATH"
+          python3 scripts/license-gate.py \
+            --tags release \
+            --target linux/amd64 \
+            --target linux/arm64 \
+            --notice .license-notices/NOTICE-community
+          test -s .license-notices/NOTICE-community
+          mkdir -p "$RUNNER_TEMP/nightly-web"
+          tar -czf "$RUNNER_TEMP/nightly-web/webui-dist.tar.gz" \
+            -C core/internal/webui dist bundle-source.stamp
+          cp .license-notices/NOTICE-community "$RUNNER_TEMP/nightly-web/NOTICE-community"
+      - name: Upload intermediate console bundle and generated NOTICE
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 5
+        with:
+          name: nightly-web-dist-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/nightly-web/webui-dist.tar.gz
+            ${{ runner.temp }}/nightly-web/NOTICE-community
+          retention-days: 1
+          if-no-files-found: error
+
+  build-linux:
+    needs: [check, build-web]
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true' && needs.check.outputs.should_release == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    permissions:
+      contents: read
+    timeout-minutes: 35
+    strategy:
+      fail-fast: true
+      matrix:
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: Download intermediate console bundle and generated NOTICE
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 3
+        with:
+          name: nightly-web-dist-${{ github.run_id }}
+          path: ${{ runner.temp }}/nightly-web
+      - name: Restore embedded console bundle and generated NOTICE
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          rm -rf core/internal/webui/dist
+          tar -xzf "$RUNNER_TEMP/nightly-web/webui-dist.tar.gz" -C core/internal/webui
+          bash scripts/check-web-bundle-freshness.sh --built
+          mkdir -p .license-notices
+          cp "$RUNNER_TEMP/nightly-web/NOTICE-community" .license-notices/NOTICE-community
+          test -s .license-notices/NOTICE-community
+      - name: Build Community binary and tarball for linux/${{ matrix.goarch }}
+        timeout-minutes: 18
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          SHORT_COMMIT: ${{ needs.check.outputs.short_commit }}
+          COMMIT_DATE: ${{ needs.check.outputs.commit_date }}
+          TARGET_ARCH: ${{ matrix.goarch }}
+          OLIVARES_LICENSE_PUBKEY: ${{ vars.OLIVARES_LICENSE_PUBKEY }}
+          OLIVARES_OTA_PUBKEY: ${{ vars.OLIVARES_OTA_PUBKEY }}
+          OLIVARES_NIGHTLY_OTA_PUBKEY: ${{ vars.OLIVARES_NIGHTLY_OTA_PUBKEY }}
+        run: |
+          set -euo pipefail
+          sh scripts/build-ldflags.sh --check-version "$VERSION"
+          sh scripts/check-release-pubkey.sh --require-nightly
+          bash scripts/build-connectors.sh linux "$TARGET_ARCH"
+          version_flags="$(sh scripts/build-ldflags.sh "$VERSION" "$SHORT_COMMIT" "$COMMIT_DATE")"
+          ldflags="-s -w -buildid= $version_flags"
+          ldflags="$ldflags -X github.com/olivaresai/olivares/core/license.releasePublicKeyB64=$OLIVARES_LICENSE_PUBKEY"
+          ldflags="$ldflags -X github.com/olivaresai/olivares/core/release.artifactVerifyKeyB64=$OLIVARES_OTA_PUBKEY"
+          ldflags="$ldflags -X github.com/olivaresai/olivares/core/release.nightlyVerifyKeyB64=$OLIVARES_NIGHTLY_OTA_PUBKEY"
+          stage="$RUNNER_TEMP/nightly-stage-linux-$TARGET_ARCH"
+          out_dir="$RUNNER_TEMP/nightly-dist-linux-$TARGET_ARCH"
+          rm -rf "$stage" "$out_dir"
+          mkdir -p "$stage/scripts" "$stage/packaging" "$out_dir"
+          CGO_ENABLED=0 GOOS=linux GOARCH="$TARGET_ARCH" go build \
+            -trimpath \
+            -tags release \
+            -ldflags "$ldflags" \
+            -o "$stage/olivares" \
+            ./cmd/olivares
+          chmod 0755 "$stage/olivares"
+          if [ "$TARGET_ARCH" = "amd64" ]; then
+            stamped="$("$stage/olivares" --output json version)"
+            printf '%s\n' "$stamped"
+            printf '%s\n' "$stamped" | jq -e --arg v "$VERSION" --arg c "$SHORT_COMMIT" \
+              '.version == $v and .commit == $c' >/dev/null
+          fi
+          cp LICENSE LICENSING.md DISCLAIMER.md SECURITY.md README.md "$stage/"
+          cp .license-notices/NOTICE-community "$stage/NOTICE"
+          cp scripts/install-service.sh "$stage/scripts/"
+          cp -R packaging/service "$stage/packaging/"
+          cp -R LICENSES "$stage/"
+          tarball="$out_dir/olivares_${VERSION}_linux_${TARGET_ARCH}.tar.gz"
+          tar -czf "$tarball" -C "$stage" \
+            olivares LICENSE LICENSING.md NOTICE DISCLAIMER.md SECURITY.md README.md \
+            scripts/install-service.sh packaging/service LICENSES
+      - name: Upload intermediate linux/${{ matrix.goarch }} tarball
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        timeout-minutes: 4
+        with:
+          name: nightly-tarball-linux-${{ matrix.goarch }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nightly-dist-linux-${{ matrix.goarch }}/olivares_${{ needs.check.outputs.version }}_linux_${{ matrix.goarch }}.tar.gz
+          retention-days: 1
+          if-no-files-found: error
+
+  publish:
+    needs: [check, verify, build-linux]
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true' && needs.check.outputs.should_release == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
+    environment: nightly-ota
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - name: Verify repository is public before signing or publishing
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo_private="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')"
+          repo_visibility="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.visibility')"
+          if [ "$repo_private" != "false" ] || [ "$repo_visibility" != "public" ]; then
+            echo "::error::refusing to publish nightly: $GITHUB_REPOSITORY is not public (private=$repo_private visibility=$repo_visibility)"
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          persist-credentials: false
+      - name: Download nightly Linux tarballs
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 4
+        with:
+          pattern: nightly-tarball-linux-*-${{ github.run_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/nightly-publish
+      - name: Generate, sign, verify, and publish nightly prerelease and rolling feed
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+          OLIVARES_NIGHTLY_OTA_PRIVKEY: ${{ secrets.OLIVARES_NIGHTLY_OTA_PRIVKEY }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]]; then
+            echo "::error::refusing to publish non-nightly tag: $TAG"
+            exit 1
+          fi
+          if [ -z "${OLIVARES_NIGHTLY_OTA_PRIVKEY:-}" ]; then
+            echo "::error::OLIVARES_NIGHTLY_OTA_PRIVKEY secret is not configured in the nightly-ota environment"
+            exit 1
+          fi
+          key_file=""
+          bin_dir=""
+          cleanup() {
+            if [ -n "$key_file" ] && [ -f "$key_file" ]; then
+              shred -u "$key_file" 2>/dev/null || rm -f "$key_file"
+            fi
+            if [ -n "$bin_dir" ] && [ -d "$bin_dir" ]; then
+              rm -rf "$bin_dir"
+            fi
+          }
+          trap cleanup EXIT
+
+          cd "$RUNNER_TEMP/nightly-publish"
+          amd64_tar="olivares_${VERSION}_linux_amd64.tar.gz"
+          arm64_tar="olivares_${VERSION}_linux_arm64.tar.gz"
+          test -s "$amd64_tar"
+          test -s "$arm64_tar"
+          sha256sum "$amd64_tar" "$arm64_tar" > checksums.txt
+          sha256sum -c checksums.txt
+
+          bin_dir="$(mktemp -d "$RUNNER_TEMP/nightly-bin.XXXXXX")"
+          tar -xzf "$amd64_tar" -C "$bin_dir" olivares
+          bin="$bin_dir/olivares"
+          chmod 0755 "$bin"
+
+          "$bin" release manifest \
+            --channel nightly \
+            --version "$VERSION" \
+            --dir . \
+            --expires-in 336h \
+            --out nightly-manifest.json
+
+          old_umask="$(umask)"
+          umask 077
+          key_file="$(mktemp "$RUNNER_TEMP/nightly-ota-key.XXXXXX")"
+          printf '%s' "$OLIVARES_NIGHTLY_OTA_PRIVKEY" > "$key_file"
+          umask "$old_umask"
+
+          "$bin" release sign-manifest \
+            --manifest nightly-manifest.json \
+            --checksums checksums.txt \
+            --sign-key "@$key_file" \
+            --out nightly-manifest.json.sig
+
+          shred -u "$key_file" 2>/dev/null || rm -f "$key_file"
+          key_file=""
+
+          "$bin" release verify-manifest \
+            --manifest nightly-manifest.json \
+            --sig nightly-manifest.json.sig \
+            --checksums checksums.txt \
+            --dir . \
+            --expect-channel nightly \
+            --expect-version "$VERSION"
+
+          notes="$(printf 'Automated Community nightly prerelease built from commit %s.\n\nThis is a prerelease on the opt-in nightly channel and is never marked as Latest.' "$COMMIT")"
+          gh release create "$TAG" \
+            --target "$COMMIT" \
+            --prerelease \
+            --latest=false \
+            --title "Olivares AI Nightly $VERSION" \
+            --notes "$notes" \
+            "$amd64_tar" \
+            "$arm64_tar" \
+            checksums.txt \
+            nightly-manifest.json \
+            nightly-manifest.json.sig
+
+          rolling_notes="$(printf 'Rolling Community nightly OTA channel feed.\n\nCurrent nightly: %s (tag %s, commit %s).\n\nUpgrade with: olivares upgrade --channel nightly' "$VERSION" "$TAG" "$COMMIT")"
+          if gh release view nightly >/dev/null 2>&1; then
+            gh release upload nightly \
+              --clobber \
+              nightly-manifest.json \
+              nightly-manifest.json.sig \
+              checksums.txt
+            gh release edit nightly \
+              --prerelease \
+              --latest=false \
+              --title "Olivares AI Nightly (rolling channel)" \
+              --notes "$rolling_notes"
+          else
+            gh release create nightly \
+              --target "$COMMIT" \
+              --prerelease \
+              --latest=false \
+              --title "Olivares AI Nightly (rolling channel)" \
+              --notes "$rolling_notes" \
+              nightly-manifest.json \
+              nightly-manifest.json.sig \
+              checksums.txt
+          fi
+      - name: Prune nightly prereleases and tags beyond the 14 most recent
+        timeout-minutes: 4
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/nightly-prune"
+          rm -rf "$work"
+          mkdir -p "$work"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" | jq 'add // []' > "$work/releases.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v" \
+            | jq -r '(add // [])[]?.ref | sub("^refs/tags/"; "")' > "$work/tags.txt"
+          python3 -I scripts/nightly_release.py select-prune \
+            --releases-file "$work/releases.json" \
+            --tags-file "$work/tags.txt" \
+            --keep 14 > "$work/prune.json"
+          jq -r '.delete_releases[].tag_name' "$work/prune.json" | while IFS= read -r old_tag; do
+            [ -n "$old_tag" ] || continue
+            if [[ ! "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]]; then
+              echo "::error::refusing to delete non-nightly release tag: $old_tag"
+              exit 1
+            fi
+            echo "Pruning old nightly prerelease and tag: $old_tag"
+            gh release delete "$old_tag" --yes --cleanup-tag
+          done
+          jq -r '.delete_orphan_tags[]' "$work/prune.json" | while IFS= read -r old_tag; do
+            [ -n "$old_tag" ] || continue
+            if [[ ! "$old_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]]; then
+              echo "::error::refusing to delete non-nightly tag: $old_tag"
+              exit 1
+            fi
+            echo "Pruning orphaned nightly tag: $old_tag"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$old_tag"
+          done

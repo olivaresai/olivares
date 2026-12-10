@@ -55,14 +55,21 @@ done
 for name in postinstall.sh preremove.sh; do
 	[[ -f "$nfpm/$name" ]] || could_not_look "missing $nfpm/$name"
 done
-scratch_parent="${TMPDIR:-}"
-[[ "$scratch_parent" == /* && -d "$scratch_parent" ]] || could_not_look 'TMPDIR must be an existing absolute directory'
+sweep_lib="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/lib/scratch-sweep.sh"
+[[ -f "$sweep_lib" ]] || could_not_look "missing $sweep_lib"
+# shellcheck source=lib/scratch-sweep.sh
+. "$sweep_lib"
+scratch_parent="$(scratch_parent_of "${TMPDIR:-}")" ||
+	could_not_look "TMPDIR must be an existing absolute directory other than / (got '${TMPDIR:-}')"
+# Each box links /proc; scripts/lib/scratch-sweep.sh marks this run's scratch and removes what a killed run left.
 scratch="$(mktemp -d "$scratch_parent/pkg-manifest-custody.XXXXXX")"
 cleanup() {
 	chmod -R u+w "$scratch" 2>/dev/null || true
 	case "$scratch" in "$scratch_parent"/pkg-manifest-custody.*) rm -rf -- "$scratch" ;; esac
 }
 trap cleanup EXIT INT TERM
+scratch_stamp "$scratch" || printf '%s: note: could not mark %s with its owner; it is left to the day rule\n' "$me" "$scratch" >&2
+scratch_sweep "$scratch_parent" pkg-manifest-custody "$scratch"
 
 cells=0 failures=0
 ok() { cells=$((cells + 1)); printf 'ok %d - %s\n' "$cells" "$*"; }
@@ -79,7 +86,7 @@ prefixes = [
     "/usr/bin/olivares", "/usr/share/olivares", "/etc/init.d/olivares",
     "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
     "/etc/systemd/system", "/boot", "/proc", "/etc/apparmor.d", "/sys/kernel/security",
-    "/etc/subuid", "/etc/subgid", "/run/install",
+    "/etc/subuid", "/etc/subgid", "/run/install", "/var/lib/systemd/linger",
 ]
 pat = re.compile(r"(?<![\w./-])(" + "|".join(re.escape(p) for p in prefixes) + r")")
 out = pat.sub(lambda m: box + m.group(1), text)
@@ -468,8 +475,8 @@ STUB
 case_id="I1 every path in the staged install scripts is inside the throwaway root or a read-only system path"
 new_box i1 deb
 mkdir -p "$box/sut"
-for name in postinstall.sh preremove.sh; do rewrite "$nfpm/$name" "$box/sut/$name" "$box" || could_not_look "could not stage $name"; done
-outside=$(python3 - "$box" "$box/sut/postinstall.sh" "$box/sut/preremove.sh" "$root/packaging/service/migrate-agentops-dropin.sh" <<'PY'
+for name in postinstall.sh preremove.sh rpm-posttrans.sh; do rewrite "$nfpm/$name" "$box/sut/$name" "$box" || could_not_look "could not stage $name"; done
+outside=$(python3 - "$box" "$box/sut/postinstall.sh" "$box/sut/preremove.sh" "$box/sut/rpm-posttrans.sh" "$root/packaging/service/migrate-agentops-dropin.sh" <<'PY'
 import re, sys
 box, files = sys.argv[1], sys.argv[2:]
 allowed = {"/dev/null", "/bin/sh", "/usr/bin/install", "/usr/sbin/nologin", "/sbin/nologin"}
@@ -490,7 +497,7 @@ PY
 if [[ -n "$outside" ]]; then not_ok "$case_id: outside the box: $outside"; else ok "$case_id"; fi
 
 case_id="I2 every command the scripts ran in any cell is a builtin, a script function or provided by the box"
-unboxed=$(python3 - "$scratch" "$nfpm/postinstall.sh" "$nfpm/preremove.sh" <<'PY'
+unboxed=$(python3 - "$scratch" "$nfpm/postinstall.sh" "$nfpm/preremove.sh" "$nfpm/rpm-posttrans.sh" <<'PY'
 import re, shutil, sys
 from pathlib import Path
 scratch = Path(sys.argv[1])

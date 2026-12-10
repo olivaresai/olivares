@@ -301,7 +301,7 @@ jobs:
           cache: ${{ runner.environment == 'github-hosted' }}
       # Install Node before pnpm, which uses npm to install. Both are needed
       # by GoReleaser's before hook to build the embedded web UI.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -357,8 +357,8 @@ jobs:
           dirname "$nfpm_bin" >> "$GITHUB_PATH"
           echo "OLIVARES_REAL_DOCKER=$(command -v docker)" >> "$GITHUB_ENV"
           echo "$GITHUB_WORKSPACE/scripts/artifact-scan-bin" >> "$GITHUB_PATH"
-      # CI proves behavior on the SHA; release checks release-specific facts. The first-hour journey
-      # (release-first-hour.yml) runs on demand and in the release train's verify stage, never as a prerequisite of the tag.
+      # CI proves behavior on the SHA; release checks release-specific facts and runs
+      # the first-hour Compose journey on the built image in parallel with provenance.
       - name: full release history for GoReleaser metadata
         run: test "$(git rev-parse --is-shallow-repository)" = false
       # syft on PATH for goreleaser's `sboms`; cosign for `signs`/`docker_signs`.
@@ -1205,6 +1205,63 @@ jobs:
     secrets:
       registry-password: ${{ secrets.GITHUB_TOKEN }}
 
+  # First-hour Compose journey on the exact image this tag just built, before the
+  # release can be finalized. Runs on hosted runners in olivaresai/olivares in
+  # parallel with provenance and asset verification; red makes Phase 1 fail so
+  # Phase 2 refuses to publish the draft.
+  first-hour:
+    needs: [preflight, goreleaser]
+    if: github.event_name == 'push' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod')
+    runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+          standalone: true
+      - name: Install the locked browser harness packages
+        run: pnpm --dir web install --frozen-lockfile --ignore-scripts
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: the runner allows the session boundary's user and network namespaces
+        run: bash scripts/ci-session-boundary.sh
+      - name: README Compose first hour on the built release image
+        timeout-minutes: 45
+        env:
+          FIRST_HOUR_PREBUILT_IMAGE: ${{ needs.goreleaser.outputs.image }}@${{ needs.goreleaser.outputs.digest }}
+          OLIVARES_LICENSE_PUBKEY: ${{ vars.OLIVARES_LICENSE_PUBKEY }}
+          OLIVARES_OTA_PUBKEY: ${{ vars.OLIVARES_OTA_PUBKEY }}
+        run: bash scripts/release-first-hour.sh
+      - name: Preserve evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: release-first-hour-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/first-hour-artifacts-candidate
+      - name: First-hour captures, identity, failures and redacted engine log
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-first-hour-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/first-hour-artifacts-candidate
+          include-hidden-files: false
+          if-no-files-found: warn
+          retention-days: 1
+
   # Compare the complete Phase-1 draft after all asset-producing jobs finish.
   # A failed comparison makes the producing run red, so Phase 2 cannot publish it.
   verify-assets:
@@ -1228,35 +1285,38 @@ jobs:
           python3 -B scripts/check-release-assets.py --repo "$RELEASE_REPO" \
             --tag "$RELEASE_TAG" --phase-one --signing "${COSIGN_MODE:-keyless}"
 
-  # PHASE 2, AFTER THE PUBLICATION: THE «LATEST» SURFACES. The latest* image tags on both registries and the Homebrew
-  # tap move only once the artifacts are verified (phase 1's verify-assets, and publish-ota-manifest's verification of
-  # the whole candidate), installed on every supported system (the release train's qualification of this draft,
-  # after its last build), approved (the ota-release-ceremony environment) and published (publish-ota-manifest, which
-  # each of these jobs needs; GitHub's latest release moves there, only above the latest published one). Each job runs
-  # only in phase 2 and checks for itself, first, that this release is the latest published one and that its draft
-  # was qualified (scripts/release-train.py latest and qualified): a re-run, or a phase 2 of an older tag, never
-  # moves a surface down. Phase 1 builds versioned images and the cask, and moves none of them.
+  # PHASE 2, AFTER THE PUBLICATION AND THE INSTALLER PROOF: THE «LATEST» SURFACES. The latest* image tags on both
+  # registries and the Homebrew tap move only once the artifacts are verified (phase 1's verify-assets and first-hour,
+  # and publish-ota-manifest's verification of the whole candidate), approved (the ota-release-ceremony environment),
+  # published (publish-ota-manifest; GitHub's latest release moves there, only above the latest published one), and
+  # proven on every supported system (either by the release train's qualification run or by phase 2's own
+  # qualify-published-installer run on the published bytes). Each job runs only in phase 2, waits for
+  # qualify-published-installer, and checks for itself, first, that this release is the latest published one and was
+  # proven on this exact commit (scripts/release-train.py latest and qualified): a re-run, or a phase 2 of an older
+  # tag, never moves a surface down, and re-running after the surfaces already moved changes nothing. Phase 1 builds
+  # versioned images and the cask, and moves none of them.
   #
   # The versioned images were signed in phase 1 by this workflow at this tag: each latest* alias is made only to a
   # digest whose signature names that identity, through scripts/alias-image-digest.sh, which requires digest
   # equality. Single-manifest sources use --prefer-index=false to preserve their digest.
   promote-latest:
     # Every need must have succeeded (no status function here: GitHub's implicit success()). publish-ota-manifest
-    # succeeds only for a COMPLETED, successful phase-1 run of this tag, provenance included where it runs.
-    needs: [preflight, publish-ota-manifest]
+    # succeeds only for a COMPLETED, successful phase-1 run of this tag, provenance included where it runs;
+    # qualify-published-installer succeeds only when the published bytes passed installer-matrix on every supported system.
+    needs: [preflight, publish-ota-manifest, qualify-published-installer]
     if: github.event_name == 'workflow_dispatch' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_latest == 'true'
     # Use a GitHub-hosted runner for mutations covered by provenance. In a private repository this job runs on our runners instead.
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 20
     permissions:
       contents: read
-      actions: read # the release train's qualification of this draft
+      actions: read # the release train's or published-bytes installer qualification
       packages: write # push the latest* alias tags to ghcr.io
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
-          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          # Check out the workflow's own commit (preflight §C.4.3 requires GITHUB_REF == refs/tags/<release_tag>,
+          # verified again below); avoid an input/output-derived checkout ref.
           persist-credentials: false
       # A «LATEST» SURFACE NEVER MOVES DOWN, AND NEVER BEFORE THE INSTALL MATRIX: checked here, by this job, because a
       # re-run of this job alone runs none of the jobs it needs.
@@ -1265,10 +1325,51 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
           set -euo pipefail
-          python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
-          python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+          [ "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}" ] || { echo "::error::promote-latest: workflow ref '${GITHUB_REF}' is not refs/tags/${RELEASE_TAG}" >&2; exit 1; }
+          [ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ] || { echo "::error::promote-latest: workflow commit '${GITHUB_SHA}' is not ${RELEASE_COMMIT}" >&2; exit 1; }
+          set +e
+          latest_out="$(python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG" 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "$latest_out"
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### promote-latest refused (${RELEASE_TAG})"
+              echo ""
+              echo '```'
+              printf '%s\n' "$latest_out"
+              echo '```'
+              if [ "$rc" -eq 2 ]; then
+                echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+              else
+                echo "Next: only the latest published release moves a «latest» surface; nothing to move for ${RELEASE_TAG}."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
+          set +e
+          qual_out="$(python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT" 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "$qual_out"
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### promote-latest refused (${RELEASE_TAG})"
+              echo ""
+              echo '```'
+              printf '%s\n' "$qual_out"
+              echo '```'
+              if [ "$rc" -eq 2 ]; then
+                echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+              else
+                echo "Next: prove the installer of ${RELEASE_TAG} on every supported system — re-run the failed jobs of this phase-2 run (to run qualify-published-installer), or dispatch release-train.yml with stage=qualify, version=${RELEASE_TAG}, confirm=\"train qualify ${RELEASE_TAG}\" (when the release train is enabled) and then re-run the failed jobs of this phase-2 run."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
       - uses: ./.github/actions/install-cosign
         with:
           # Use the same cosign pin and signing contract as the build job.
@@ -1355,6 +1456,12 @@ jobs:
                 --certificate-oidc-issuer "${CERT_OIDC_ISSUER}" \
                 "${OCI_IMAGE_REPO}@${src_digest}" >/dev/null
             fi
+            # Skip rewriting the alias when it already points at this verified digest (idempotent re-run).
+            existing="$(docker buildx imagetools inspect "${OCI_IMAGE_REPO}:${alias_tag}" --format '{{.Manifest.Digest}}' 2>/dev/null || true)"
+            if [ "${existing}" = "${src_digest}" ]; then
+              echo "${OCI_IMAGE_REPO}:${alias_tag} already points at ${src_digest}; nothing changed"
+              return 0
+            fi
             # Format-preserving, digest-asserting alias (P1-01): --prefer-index=false for
             # single-manifest sources, then digest(alias) MUST equal src_digest or it fails.
             SRC_DIGEST="${src_digest}" ALIAS_TAG="${alias_tag}" \
@@ -1396,8 +1503,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
-          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          # Check out the workflow's own commit (preflight §C.4.3 requires GITHUB_REF == refs/tags/<release_tag>,
+          # verified again below); avoid an input/output-derived checkout ref.
           persist-credentials: false
       # The versioned tag is a documented pull coordinate of a published release: it is mirrored whenever the release
       # is published. latest follows GHCR's latest only when promote-latest moved it, and only after this job checks
@@ -1411,15 +1518,57 @@ jobs:
           RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
           set -euo pipefail
+          [ "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}" ] || { echo "::error::mirror: workflow ref '${GITHUB_REF}' is not refs/tags/${RELEASE_TAG}" >&2; exit 1; }
+          [ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ] || { echo "::error::mirror: workflow commit '${GITHUB_SHA}' is not ${RELEASE_COMMIT}" >&2; exit 1; }
           tags="${RELEASE_VERSION}"
           if [ "${PROMOTED}" = success ]; then
-            python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
-            python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            set +e
+            latest_out="$(python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG" 2>&1)"
+            rc=$?
+            set -e
+            printf '%s\n' "$latest_out"
+            if [ "$rc" -ne 0 ]; then
+              {
+                echo "### mirror-dockerhub refused latest (${RELEASE_TAG})"
+                echo ""
+                echo '```'
+                printf '%s\n' "$latest_out"
+                echo '```'
+                if [ "$rc" -eq 2 ]; then
+                  echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+                else
+                  echo "Next: only the latest published release moves a «latest» surface; nothing to move for ${RELEASE_TAG}."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit "$rc"
+            fi
+            set +e
+            qual_out="$(python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT" 2>&1)"
+            rc=$?
+            set -e
+            printf '%s\n' "$qual_out"
+            if [ "$rc" -ne 0 ]; then
+              {
+                echo "### mirror-dockerhub refused latest (${RELEASE_TAG})"
+                echo ""
+                echo '```'
+                printf '%s\n' "$qual_out"
+                echo '```'
+                if [ "$rc" -eq 2 ]; then
+                  echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+                else
+                  echo "Next: prove the installer of ${RELEASE_TAG} on every supported system — re-run the failed jobs of this phase-2 run (to run qualify-published-installer), or dispatch release-train.yml with stage=qualify, version=${RELEASE_TAG}, confirm=\"train qualify ${RELEASE_TAG}\" (when the release train is enabled) and then re-run the failed jobs of this phase-2 run."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit "$rc"
+            fi
             tags="${tags} latest"
           else
             echo "::notice title=latest not mirrored::promote-latest did not move latest (${PROMOTED:-not run}); only ${RELEASE_VERSION} is mirrored"
+            echo "Mirrored ${RELEASE_VERSION} only; latest was not moved because promote-latest did not succeed (${PROMOTED:-not run})." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
       - name: detect Docker Hub configuration
@@ -1511,6 +1660,22 @@ jobs:
           # image index, its child manifests AND the referring signatures/attestations
           # (SBOM, OpenVEX, SLSA) — so the digest and every verification are preserved.
           for tag in "${tags[@]}"; do
+            src_raw="${RUNNER_TEMP}/src-dh-${tag}.manifest"
+            dst_raw="${RUNNER_TEMP}/dst-dh-${tag}.manifest"
+            docker buildx imagetools inspect --raw "${SRC}:${tag}" >"${src_raw}"
+            src_manifest="$(sha256sum "${src_raw}" | cut -d' ' -f1)"
+            dst_manifest=""
+            if docker buildx imagetools inspect --raw "${DST}:${tag}" >"${dst_raw}" 2>/dev/null; then
+              dst_manifest="$(sha256sum "${dst_raw}" | cut -d' ' -f1)"
+            fi
+            rm -f "${src_raw}" "${dst_raw}"
+            if [ "${src_manifest}" = "${dst_manifest}" ] && \
+              bash scripts/cosign-verified.sh verify "${DST}@sha256:${dst_manifest}" \
+                --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null 2>&1; then
+              echo "${tag} sha256:${src_manifest} — already mirrored with verified signature; nothing changed"
+              continue
+            fi
             echo "==> mirroring ${SRC}:${tag} -> ${DST}:${tag}"
             bash scripts/cosign-verified.sh copy --force "${SRC}:${tag}" "${DST}:${tag}"
             src_manifest="$(docker buildx imagetools inspect --raw "${SRC}:${tag}" | sha256sum | cut -d' ' -f1)"
@@ -1557,8 +1722,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
-          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          # Check out the workflow's own commit (preflight §C.4.3 requires GITHUB_REF == refs/tags/<release_tag>,
+          # verified again below); avoid an input/output-derived checkout ref.
           persist-credentials: false
       # The versioned tag is a documented pull coordinate of a published release: it is mirrored whenever the release
       # is published. latest follows GHCR's latest only when promote-latest moved it, and only after this job checks
@@ -1572,15 +1737,57 @@ jobs:
           RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
           RELEASE_VERSION: ${{ needs.preflight.outputs.release_version }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
           set -euo pipefail
+          [ "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}" ] || { echo "::error::mirror: workflow ref '${GITHUB_REF}' is not refs/tags/${RELEASE_TAG}" >&2; exit 1; }
+          [ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ] || { echo "::error::mirror: workflow commit '${GITHUB_SHA}' is not ${RELEASE_COMMIT}" >&2; exit 1; }
           tags="${RELEASE_VERSION}"
           if [ "${PROMOTED}" = success ]; then
-            python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
-            python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+            set +e
+            latest_out="$(python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG" 2>&1)"
+            rc=$?
+            set -e
+            printf '%s\n' "$latest_out"
+            if [ "$rc" -ne 0 ]; then
+              {
+                echo "### mirror-preprod refused latest (${RELEASE_TAG})"
+                echo ""
+                echo '```'
+                printf '%s\n' "$latest_out"
+                echo '```'
+                if [ "$rc" -eq 2 ]; then
+                  echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+                else
+                  echo "Next: only the latest published release moves a «latest» surface; nothing to move for ${RELEASE_TAG}."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit "$rc"
+            fi
+            set +e
+            qual_out="$(python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT" 2>&1)"
+            rc=$?
+            set -e
+            printf '%s\n' "$qual_out"
+            if [ "$rc" -ne 0 ]; then
+              {
+                echo "### mirror-preprod refused latest (${RELEASE_TAG})"
+                echo ""
+                echo '```'
+                printf '%s\n' "$qual_out"
+                echo '```'
+                if [ "$rc" -eq 2 ]; then
+                  echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+                else
+                  echo "Next: prove the installer of ${RELEASE_TAG} on every supported system — re-run the failed jobs of this phase-2 run (to run qualify-published-installer), or dispatch release-train.yml with stage=qualify, version=${RELEASE_TAG}, confirm=\"train qualify ${RELEASE_TAG}\" (when the release train is enabled) and then re-run the failed jobs of this phase-2 run."
+                fi
+              } >> "$GITHUB_STEP_SUMMARY"
+              exit "$rc"
+            fi
             tags="${tags} latest"
           else
             echo "::notice title=latest not mirrored::promote-latest did not move latest (${PROMOTED:-not run}); only ${RELEASE_VERSION} is mirrored"
+            echo "Mirrored ${RELEASE_VERSION} only; latest was not moved because promote-latest did not succeed (${PROMOTED:-not run})." >> "$GITHUB_STEP_SUMMARY"
           fi
           echo "tags=${tags}" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/install-cosign
@@ -1618,7 +1825,29 @@ jobs:
               ;;
             *) echo "::error::cosign mode '${COSIGN_MODE:-keyless}' is not keyless or key" >&2; exit 1 ;;
           esac
+          verify_preprod_dst() {
+            if [ "${COSIGN_MODE:-keyless}" = key ]; then
+              bash scripts/cosign-verified.sh verify --key "${pub}" --insecure-ignore-tlog=true "${DST}@sha256:$1" >/dev/null
+            else
+              bash scripts/cosign-verified.sh verify "${DST}@sha256:$1" \
+                --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}" \
+                --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
+            fi
+          }
           for tag in "${tags[@]}"; do
+            src_raw="${RUNNER_TEMP}/src-pp-${tag}.manifest"
+            dst_raw="${RUNNER_TEMP}/dst-pp-${tag}.manifest"
+            docker buildx imagetools inspect --raw "${SRC}:${tag}" >"${src_raw}"
+            src_manifest="$(sha256sum "${src_raw}" | cut -d' ' -f1)"
+            dst_manifest=""
+            if docker buildx imagetools inspect --raw "${DST}:${tag}" >"${dst_raw}" 2>/dev/null; then
+              dst_manifest="$(sha256sum "${dst_raw}" | cut -d' ' -f1)"
+            fi
+            rm -f "${src_raw}" "${dst_raw}"
+            if [ "${src_manifest}" = "${dst_manifest}" ] && verify_preprod_dst "${dst_manifest}" 2>/dev/null; then
+              echo "${tag} sha256:${src_manifest} — already mirrored with verified signature; nothing changed"
+              continue
+            fi
             echo "==> mirroring ${SRC}:${tag} -> ${DST}:${tag}"
             bash scripts/cosign-verified.sh copy --force "${SRC}:${tag}" "${DST}:${tag}"
             src_manifest="$(docker buildx imagetools inspect --raw "${SRC}:${tag}" | sha256sum | cut -d' ' -f1)"
@@ -1627,24 +1856,19 @@ jobs:
               echo "::error::manifest bytes differ for ${tag}: source=${src_manifest}, destination=${dst_manifest}" >&2
               exit 1
             }
-            if [ "${COSIGN_MODE:-keyless}" = key ]; then
-              bash scripts/cosign-verified.sh verify --key "${pub}" --insecure-ignore-tlog=true "${DST}@sha256:${dst_manifest}" >/dev/null
-            else
-              bash scripts/cosign-verified.sh verify "${DST}@sha256:${dst_manifest}" \
-                --certificate-identity "https://github.com/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${RELEASE_VERSION}" \
-                --certificate-oidc-issuer https://token.actions.githubusercontent.com >/dev/null
-            fi
+            verify_preprod_dst "${dst_manifest}"
             echo "${tag} sha256:${src_manifest} — identical manifest bytes, signature verified"
           done
 
   # The Homebrew tap, a «latest» surface (see promote-latest). Phase 1 generated the cask and never pushed it
   # (PUBLISH_HOMEBREW "false" in its goreleaser step, which holds no tap token). This job pushes those exact bytes
-  # after the approval and the publication, for the latest published release whose draft the train installed on
-  # every supported system, once the cask names this version and its four archives with the digests of the published
-  # checksums.txt; then it reads the tap back and compares the bytes. Production pushes when its tap token is set
-  # (auto); preprod must (true); false never runs this job.
+  # after the approval, the publication, and the installer proof, for the latest published release proven on every
+  # supported system (by the release train or by phase 2's published-bytes proof), once the cask names this version
+  # and its four archives with the digests of the published checksums.txt; then it reads the tap back and compares
+  # the bytes (changing nothing when the tap already matches). Production pushes when its tap token is set (auto);
+  # preprod must (true); false never runs this job.
   publish-homebrew:
-    needs: [preflight, publish-ota-manifest]
+    needs: [preflight, publish-ota-manifest, qualify-published-installer]
     if: github.event_name == 'workflow_dispatch' && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod') && needs.preflight.outputs.publish_homebrew != 'false'
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 15
@@ -1655,12 +1879,12 @@ jobs:
       name: ${{ (github.repository != 'olivaresai/olivares' && vars.OLIVARES_RELEASE_PROFILE == 'preprod') && 'preprod' || 'release-publish' }}
     permissions:
       contents: read # the published release's checksums and build context
-      actions: read # the train's qualification, and the cask of the phase-1 run this release was published from
+      actions: read # the train's or published-bytes qualification, and the cask of the phase-1 run this release was published from
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The fully qualified tag ref, as publish-ota-manifest checks it out: a same-named branch cannot win.
-          ref: refs/tags/${{ needs.preflight.outputs.release_tag }}
+          # Check out the workflow's own commit (preflight §C.4.3 requires GITHUB_REF == refs/tags/<release_tag>,
+          # verified again below); avoid an input/output-derived checkout ref.
           persist-credentials: false
       # A «LATEST» SURFACE NEVER MOVES DOWN, AND NEVER BEFORE THE INSTALL MATRIX: checked here, by this job, because a
       # re-run of this job alone runs none of the jobs it needs.
@@ -1669,10 +1893,51 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_REPO: ${{ needs.preflight.outputs.release_github_repo }}
           RELEASE_TAG: ${{ needs.preflight.outputs.release_tag }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
           set -euo pipefail
-          python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
-          python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG"
+          [ "${GITHUB_REF}" = "refs/tags/${RELEASE_TAG}" ] || { echo "::error::publish-homebrew: workflow ref '${GITHUB_REF}' is not refs/tags/${RELEASE_TAG}" >&2; exit 1; }
+          [ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ] || { echo "::error::publish-homebrew: workflow commit '${GITHUB_SHA}' is not ${RELEASE_COMMIT}" >&2; exit 1; }
+          set +e
+          latest_out="$(python3 -I scripts/release-train.py latest --repository "$RELEASE_REPO" --version "$RELEASE_TAG" 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "$latest_out"
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### publish-homebrew refused (${RELEASE_TAG})"
+              echo ""
+              echo '```'
+              printf '%s\n' "$latest_out"
+              echo '```'
+              if [ "$rc" -eq 2 ]; then
+                echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+              else
+                echo "Next: only the latest published release moves a «latest» surface; nothing to move for ${RELEASE_TAG}."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
+          set +e
+          qual_out="$(python3 -I scripts/release-train.py qualified --repository "$RELEASE_REPO" --version "$RELEASE_TAG" --commit "$RELEASE_COMMIT" 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "$qual_out"
+          if [ "$rc" -ne 0 ]; then
+            {
+              echo "### publish-homebrew refused (${RELEASE_TAG})"
+              echo ""
+              echo '```'
+              printf '%s\n' "$qual_out"
+              echo '```'
+              if [ "$rc" -eq 2 ]; then
+                echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+              else
+                echo "Next: prove the installer of ${RELEASE_TAG} on every supported system — re-run the failed jobs of this phase-2 run (to run qualify-published-installer), or dispatch release-train.yml with stage=qualify, version=${RELEASE_TAG}, confirm=\"train qualify ${RELEASE_TAG}\" (when the release train is enabled) and then re-run the failed jobs of this phase-2 run."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$rc"
+          fi
       - name: the phase-1 run this release was published from (its build context, listed in its checksums)
         id: built
         env:
@@ -1736,8 +2001,18 @@ jobs:
           local_cask="${RUNNER_TEMP}/cask/olivares.rb"
           remote_cask="${RUNNER_TEMP}/olivares.remote.rb"
           path="repos/${HOMEBREW_TAP_REPO}/contents/Casks/olivares.rb"
+          remote_json="${RUNNER_TEMP}/cask-remote.json"
           # An update names the blob it replaces; a first cask names none (a wrong guess fails the PUT, never passes).
-          blob="$(gh api "$path" --jq .sha 2>/dev/null || true)"
+          # When the tap already carries these exact bytes, change nothing (idempotent re-run).
+          blob=""
+          if gh api "$path" >"${remote_json}" 2>/dev/null; then
+            blob="$(jq -r '.sha // ""' "${remote_json}")"
+            jq -r '.content // ""' "${remote_json}" | base64 -d >"${remote_cask}"
+            if cmp -s "${local_cask}" "${remote_cask}"; then
+              echo "Homebrew cask ${RELEASE_VERSION} in ${HOMEBREW_TAP_REPO}: already up to date (sha256 $(sha256sum "${remote_cask}" | cut -d' ' -f1)); nothing changed" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          fi
           jq -n --arg message "Brew cask update for olivares version ${RELEASE_VERSION}" \
             --arg content "$(base64 -w0 "${local_cask}")" --arg sha "${blob}" \
             '{message: $message, content: $content} + (if $sha == "" then {} else {sha: $sha} end)' \
@@ -2817,16 +3092,84 @@ jobs:
   qualify-published-installer:
     needs: [publish-ota-manifest]
     runs-on: ${{ !github.event.repository.private && 'ubuntu-latest' || vars.CI_RUNNER }}
+    timeout-minutes: 105
     permissions:
       contents: read
       actions: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Check out the workflow's own commit (verified against release_tag and release_commit below)
+          # instead of passing an input-derived checkout ref.
+          persist-credentials: false
       # GITHUB_TOKEN publication does not emit a release-triggered workflow run.
-      # workflow_dispatch is the supported exception; dispatch only after publication.
+      # workflow_dispatch is the supported exception; on a re-run, adopt an already-passed or
+      # still-active run of this exact release (commit, tag, title, github-actions[bot]) instead
+      # of queuing another behind it, then wait fail-closed for the verdict.
       - name: qualify the published tag's installer assets
         env:
           GH_TOKEN: ${{ github.token }}
           MATRIX_RELEASE_TAG: ${{ inputs.release_tag }}
+          RELEASE_COMMIT: ${{ inputs.release_commit }}
         run: |
-          gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY" \
-            --ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"
+          set -euo pipefail
+          [ "${GITHUB_REF}" = "refs/tags/${MATRIX_RELEASE_TAG}" ] || { echo "::error::qualify-published-installer: workflow ref '${GITHUB_REF}' is not refs/tags/${MATRIX_RELEASE_TAG}" >&2; exit 1; }
+          [ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ] || { echo "::error::qualify-published-installer: workflow commit '${GITHUB_SHA}' is not ${RELEASE_COMMIT}" >&2; exit 1; }
+          plan_err="${RUNNER_TEMP}/published-installer-plan.err"
+          set +e
+          plan_out="$(python3 -I scripts/release-train.py published-installer-plan \
+            --repository "$GITHUB_REPOSITORY" \
+            --version "$MATRIX_RELEASE_TAG" \
+            --commit "$RELEASE_COMMIT" \
+            --wait --timeout 180 2>"$plan_err")"
+          plan_rc=$?
+          set -e
+          cat "$plan_err" >&2 || true
+          if [ "$plan_rc" -ne 0 ]; then
+            {
+              echo "### Post-publication installer matrix (${MATRIX_RELEASE_TAG})"
+              echo ""
+              echo '```'
+              cat "$plan_err" || true
+              echo '```'
+              if [ "$plan_rc" -eq 2 ]; then
+                echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+              else
+                echo "Next: inspect the refusal above and re-run the failed jobs of this phase-2 run once resolved."
+              fi
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit "$plan_rc"
+          fi
+          action="$(printf '%s\n' "$plan_out" | awk -F= '$1=="action"{print $2; exit}')"
+          after_id="$(printf '%s\n' "$plan_out" | awk -F= '$1=="after_id"{print $2; exit}')"
+          after_id="${after_id:-0}"
+          if [ "$action" = dispatch ]; then
+            gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY" \
+              --ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"
+          fi
+          set +e
+          verdict_out="$(python3 -I scripts/release-train.py published-installer \
+            --repository "$GITHUB_REPOSITORY" \
+            --version "$MATRIX_RELEASE_TAG" \
+            --commit "$RELEASE_COMMIT" \
+            --after-run-id "$after_id" \
+            --wait --timeout 5700 2>&1)"
+          rc=$?
+          set -e
+          printf '%s\n' "$verdict_out"
+          {
+            echo "### Post-publication installer matrix (${MATRIX_RELEASE_TAG})"
+            echo ""
+            echo '```'
+            printf '%s\n' "$verdict_out"
+            echo '```'
+            if [ "$rc" -eq 2 ]; then
+              echo "Next: GitHub could not be read (COULD NOT LOOK). Re-run the failed jobs of this phase-2 run once GitHub answers."
+            elif [ "$rc" -ne 0 ]; then
+              echo "Next: inspect the installer-matrix run above, fix any failing install, and re-run the failed jobs of this phase-2 run so the «latest» surfaces can move."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$rc" -ne 0 ]; then
+            echo "::error::Post-publication installer-matrix verification failed for ${MATRIX_RELEASE_TAG} (exit ${rc}); see run details above."
+            exit "$rc"
+          fi

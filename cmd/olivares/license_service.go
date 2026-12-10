@@ -56,6 +56,8 @@ type licenseService struct {
 	// lastLicensed is the edition the license entitled at the last swap; afterApply is told
 	// only when it changes, so an administrator's later choice is not undone by a renewal.
 	lastLicensed string
+	// restart asks a serving engine to drain and re-exec itself after a binary/container OTA switch.
+	restart func(reason string) error
 }
 
 func newLicenseService(holder *licenseHolder, authr *auth.Authenticator, dataDir, explicitPath string, getenv func(string) string, edition string, log *slog.Logger) *licenseService {
@@ -250,6 +252,7 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 		}
 		out.ActiveOnThisServer = licenseActiveHere(d.lic, d.status, out.Renewal, s.dataDir)
 	}
+	s.populateStage2ActivationStatus(&out)
 	return out, nil
 }
 

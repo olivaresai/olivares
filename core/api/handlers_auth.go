@@ -107,7 +107,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 			s.writeError(w, r, errDRUnavailable)
 			return
 		}
-		if !in.BackupKeySaved {
+		if !s.hostAdminOpen(r.Context()) && !in.BackupKeySaved {
 			s.badRequest(w, r, "save the appliance recovery key separately from its backups, then confirm backup_key_saved")
 			return
 		}
@@ -154,6 +154,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 	s.setupComplete.Store(true)
 	if s.afterSetup != nil {
 		s.afterSetup(r.Context())
+	}
+	if fn := s.afterSetupTenant.Load(); fn != nil && *fn != nil {
+		(*fn)(r.Context(), org.TenantID)
 	}
 	writeJSON(w, http.StatusCreated, setupResponse{UserDTO: toUserDTO(u), Organization: toOrgDTO(org)})
 }

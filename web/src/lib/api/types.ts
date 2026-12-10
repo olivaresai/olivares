@@ -24,6 +24,7 @@ export type PrincipalKind = 'user' | 'token'
 export type ApiErrorCode =
   | 'unauthenticated'
   | 'forbidden'
+  | 'folder_selinux_denied'
   | 'tenant_admission_required'
   // The actor may administer the thing but cannot grant a rank above their own
   // — distinct from 'forbidden' so the console says which of the two it is.

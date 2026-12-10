@@ -10,7 +10,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Its images have their own verification steps in this guide. Air-gapped installation requires Olivares AI Enterprise.
 
-Проверяйте каждый архив, пакет и контейнерный образ Olivares AI <!-- release -->`1.0.1`<!-- /release --> по подписанному манифесту `checksums.txt`, SBOM, OpenVEX и SLSA provenance перед использованием.
+Проверяйте каждый архив, пакет и контейнерный образ релиза Olivares AI по подписанному манифесту `checksums.txt`, SBOM, OpenVEX и SLSA provenance перед использованием.
 
 Olivares AI работает на ваших хостах, поэтому первое, что вам следует сделать с
 релизом, — это **доказать, что это именно тот релиз, который опубликовал проект**.
@@ -43,7 +43,6 @@ Olivares AI работает на ваших хостах, поэтому пер
 артефакта и проверяет происхождение SLSA. Его шаги SBOM и OpenVEX для каждого архива
 отмечаются как пропущенные: релиз удостоверяет оба документа на образе контейнера (см. ниже).
 
-<!-- release -->
 ```bash
 # The verifier is in a source checkout of the release tag, not a release asset; running it
 # trusts the checkout. Without one, INSTALL.md shows the cosign + sha256sum commands.
@@ -52,8 +51,9 @@ Olivares AI работает на ваших хостах, поэтому пер
 # Default: keyless (Sigstore). Needs Rekor and Sigstore trusted-root material.
 /path/to/olivares/scripts/verify-release.sh
 
-# Pin the SLSA provenance to a specific source tag.
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1
+# Pin the SLSA provenance to the latest (or a specific) source tag.
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+/path/to/olivares/scripts/verify-release.sh --source-tag "$tag"
 
 # Key-based: only for files signed with a private key you control.
 # Releases are signed keyless and do not publish a public key.
@@ -62,7 +62,6 @@ Olivares AI работает на ваших хостах, поэтому пер
 # Skip the SLSA provenance on purpose. The script says provenance was NOT verified.
 /path/to/olivares/scripts/verify-release.sh --no-provenance
 ```
-<!-- /release -->
 
 Шаг происхождения завершается отказом по умолчанию (fail closed) при любой версии релиза. Если [slsa-verifier](https://github.com/slsa-framework/slsa-verifier#installation) не установлен, если `multiple.intoto.jsonl` релиза нет в каталоге или нет архива `.tar.gz` или `.zip`, по которому его можно проверить, скрипт завершается с ошибкой. Она сообщает (по-английски: `provenance was NOT verified`), что происхождение **не проверено**, и что делать. Единственный способ пропустить происхождение — `--no-provenance`; тогда скрипт пишет, что provenance NOT verified, и последняя строка говорит то же вместо строки об успехе. Не используйте флаг для релиза, который вы собираетесь запускать. Шаги SBOM и OpenVEX устроены иначе: они отмечаются как пропущенные, и запуск всё равно завершается успешно, потому что релиз удостоверяет оба документа на образе контейнера (см. ниже).
 
@@ -122,20 +121,20 @@ SBOM (`olivares.spdx.sbom.json`) и OpenVEX (`olivares.vex.openvex.json`) рел
 
 ```bash
 IMAGE=docker.io/olivaresai/olivares
-DIGEST="$(crane digest "$IMAGE:<version>")"
-REF="$IMAGE@$DIGEST"
-
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+DIGEST="$(crane digest "$IMAGE:$tag")" &&
+REF="$IMAGE@$DIGEST" &&
 cosign verify "$REF" \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type spdxjson \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 cosign verify-attestation "$REF" --type openvex \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
 slsa-verifier verify-image "$REF" \
-  --source-uri github.com/olivaresai/olivares --source-tag <version>
+  --source-uri github.com/olivaresai/olivares --source-tag "$tag"
 ```
 
 Всегда развёртывайте образ **по дайджесту** (`@sha256:…`), никогда по изменяемому тегу.
@@ -143,7 +142,7 @@ slsa-verifier verify-image "$REF" \
 ## Проверка образа Server
 
 Скачайте ISO, а также `SHA256SUMS-server`, `SHA256SUMS-server.sig` и
-`SHA256SUMS-server.pem` **одного и того же релиза** с <!-- release -->[downloads.olivares.ai/server/1.0.1](https://downloads.olivares.ai/server/1.0.1/)<!-- /release -->
+`SHA256SUMS-server.pem` **одного и того же релиза** с [downloads.olivares.ai/server/](https://downloads.olivares.ai/server/)
 и поместите их в один каталог. Файл релиза GitHub не может быть больше 2 ГиБ, поэтому образы
 раздаются оттуда. Страница релиза среди [релизов Olivares AI Server](https://github.com/olivaresai/olivares-server/releases)
 содержит те же файлы контрольных сумм, примечания к выпуску и ссылку на каждый образ. Для образов Server используется отдельный рабочий процесс

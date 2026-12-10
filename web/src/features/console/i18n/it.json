@@ -161,7 +161,44 @@
     "modulesOff_one": "Il tuo piano include {{names}}, disattivato su questo server.",
     "modulesOff_other": "Il tuo piano include {{names}}, disattivati su questo server.",
     "modulesOff_many": "Il tuo piano include {{names}}, disattivati su questo server.",
-    "modulesOffLink": "Attiva in Impostazioni › Moduli"
+    "modulesOffLink": "Attiva in Impostazioni › Moduli",
+    "key": {
+      "title": "Attiva con una chiave di licenza",
+      "description": "Incolla la chiave di attivazione ricevuta via e-mail o dal portale clienti. Un clic verifica la licenza e passa questo server all'edizione acquistata.",
+      "label": "Chiave di licenza",
+      "submit": "Attiva",
+      "submitAndSwitch": "Attiva e cambia",
+      "activated": "{{edition}} è attiva su questo server.",
+      "finishCommunity": "Esegui questo comando una volta sul server per passare a {{edition}}. I tuoi dati salvati restano intatti.",
+      "commandLabel": "Esegui sul server",
+      "transferConfirm": "Trasferisci su questo server",
+      "transferCancel": "Annulla",
+      "result": {
+        "invalid_key": "Questa chiave di licenza non è valida o non è più attiva. Verifica l'e-mail della licenza o il portale clienti.",
+        "in_use": "Questa chiave è già attiva su un altro server. Trasferiscila su questo server (massimo 3 trasferimenti in 30 giorni) o disattiva prima l'altro server.",
+        "transfer_limit": "Questa chiave ha raggiunto il limite di 3 trasferimenti in 30 giorni. Liberalo sull'altro server con sudo olivares deactivate.",
+        "unreachable": "Impossibile raggiungere il servizio licenze da questo server. Non è stato modificato nulla; verifica HTTPS in uscita e riprova."
+      },
+      "state": {
+        "active": "{{edition}} è attiva su questo server. Rinnovo automatico; prossimo aggiornamento {{date}}.",
+        "unfinished": "{{edition}} è attivata, ma il cambio pacchetto non è ancora completato. Esegui questo comando sul server:",
+        "stopped": "Il servizio licenze non accetta più la licenza {{edition}} su questo server. Le funzionalità a pagamento sono sospese; i dati restano leggibili, esportabili ed eliminabili.",
+        "failing": "L'ultimo aggiornamento non ha potuto contattare il servizio licenze. La licenza locale continua a funzionare fino alla scadenza."
+      },
+      "switch": {
+        "inProgress": "Passaggio di questo server a {{edition}}...",
+        "reconnecting": "Riavvio del servizio, riconnessione...",
+        "done": "{{edition}} è attiva su questo server.",
+        "phase": {
+          "checking": "Verifica della licenza e del canale pacchetti...",
+          "configuring_channel": "Configurazione del repository privato...",
+          "installing": "Installazione del pacchetto con licenza...",
+          "restarting": "Riavvio del servizio Olivares AI...",
+          "done": "Cambio edizione completato.",
+          "failed": "Cambio edizione non riuscito."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Invita",
@@ -200,6 +237,7 @@
     "lastActive": "Ultima attività",
     "neverActive": "Mai acceduto",
     "password": "Password",
+    "invited": "Invito in sospeso",
     "externalManagedNotice": "Gli account provisionati dall'IdP possono essere riallineati dall'identity provider dopo un'attivazione o disattivazione locale.",
     "idpManagedConfirm": "Questo account è provisionato da un IdP. L'IdP può riallineare lo stato attivo alla prossima sincronizzazione.",
     "noGroups": "Nessun gruppo",
@@ -246,7 +284,8 @@
       "active": "Attivo",
       "inactive": "Inattivo",
       "error": "Errore",
-      "suspended": "Sospeso"
+      "suspended": "Sospeso",
+      "invited": "Invitato"
     },
     "roles": {
       "viewer": "Visualizzatore",

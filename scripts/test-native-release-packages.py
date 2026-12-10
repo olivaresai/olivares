@@ -196,13 +196,13 @@ def policy_package(dist, version='1.11.0', name='olivares-selinux'):
     nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest',
         os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
         text=True).strip()
-    module = dist / '.policy-fixture.pp.bz2'
+    module = dist / '.policy-fixture.cil.bz2'
     module.write_bytes(b'BZh9fixture')
     config = dist / '.policy-fixture.json'
     config.write_text(json.dumps({'name': name, 'arch': 'all', 'platform': 'linux', 'version': '1.0.0', 'release': '49.el10',
                                   'maintainer': 'Olivares.AI <enterprise@olivares.ai>', 'description': 'fixture',
                                   'license': 'AGPL-3.0-only', 'contents': [{'src': str(module),
-                                  'dst': '/usr/share/selinux/packages/targeted/olivares.pp.bz2'}]}))
+                                  'dst': '/usr/share/selinux/packages/targeted/olivares.cil.bz2'}]}))
     target = dist / f'olivares-selinux_{version}_linux_noarch.rpm'
     subprocess.run([nfpm, 'package', '--config', str(config), '--packager', 'rpm', '--target', str(target)], check=True,
                    capture_output=True)
@@ -278,6 +278,25 @@ class NativeReleaseVersions(unittest.TestCase):
                 _, signature_end = packages._parse_rpm_header(data, 96)
                 tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
                 self.assertIn('/bin/sh', tags.get(1049, []), f'{path.name}: RPM may run %post before bash is installed')
+
+    def test_rpm_restores_a_replaced_packages_service_state_in_posttrans(self) -> None:
+        # "dnf swap" runs the replaced package's %preun after this package's %post; the %posttrans
+        # (RPMTAG_POSTTRANS 1152, run by RPMTAG_POSTTRANSPROG 1154) restores the service once the erase is done.
+        # The deb and the apk have no such step and need none.
+        script = (ROOT / 'packaging/nfpm/rpm-posttrans.sh').read_text()
+        with tempfile.TemporaryDirectory(prefix='native-rpm-posttrans-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            rpms = [path for path in products(paths) if path.suffix == '.rpm']
+            self.assertEqual(len(rpms), 2)
+            for path in rpms:
+                data = path.read_bytes()
+                _, signature_end = packages._parse_rpm_header(data, 96)
+                tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+                self.assertEqual(str(tags.get(1152, '')).strip(), script.strip(), f'{path.name}: %posttrans is not rpm-posttrans.sh')
+                prog = tags.get(1154, '')
+                self.assertEqual(prog if isinstance(prog, str) else ' '.join(prog), '/bin/sh', f'{path.name}: %posttrans interpreter')
 
     def test_the_release_lists_the_products_policy_package_beside_it(self) -> None:
         # The rpm requires olivares-selinux on a host with the targeted policy, so the release carries that package:
@@ -425,7 +444,7 @@ class NativeReleaseVersions(unittest.TestCase):
             self.assertIn('usr/share/olivares/olivares.env.example', names)
 
     def test_deb_and_rpm_declare_the_owners_their_postinstall_gives(self) -> None:
-        # The install message offers `sudo rpm -V olivares` (and `sudo dpkg --verify olivares`) as the check
+        # The install message offers `sudo rpm -Vf /usr/bin/olivares` (and `sudo dpkg --verify olivares`) as the check
         # of the installed files. rpm compares each file with what the package declares, and postinstall.sh gives
         # the data directory to the service account (olivares:olivares 0750) and the env file to its group
         # (root:olivares 0640): declared root:root, every clean install was reported as altered and the check

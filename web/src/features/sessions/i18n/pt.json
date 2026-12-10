@@ -390,6 +390,7 @@
     "noObservationYet": "Ainda sem atividade da sessão.",
     "failureReasonMissing": "Esta sessão falhou. O servidor não comunicou um motivo.",
     "hostIsolationRemedy": "Peça ao administrador do servidor que permita espaços de nomes de utilizador e de rede sem privilégios e o Landlock e, depois, inicie a sessão novamente.",
+    "hostSELinuxRemedy": "Peça ao administrador do servidor que verifique o registo de auditoria do SELinux e confirme o pacote de políticas olivares-selinux e, depois, inicie a sessão novamente.",
     "actionFailed": "Não foi possível concluir a ação.",
     "activeRun": "a atuar em",
     "pickRun": "Várias execuções conduzem esta sessão. Escolha uma para a anexar, governar ou parar.",
@@ -489,6 +490,8 @@
   "narrative": {
     "noneTitle": "Selecione uma sessão",
     "noneDescription": "Escolha uma sessão na barra para ler o que fez, com a respetiva evidência ao lado.",
+    "notFoundTitle": "Sessão não encontrada",
+    "notFoundDescription": "Esta sessão não existe ou não tem acesso a ela.",
     "openDetail": "Detalhes da sessão",
     "notReadTitle": "Não foi possível ler esta sessão",
     "menu": "Ações para {{name}}",

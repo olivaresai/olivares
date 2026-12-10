@@ -528,7 +528,7 @@ describe('the left navigation', () => {
     expect(within(column()).queryByText('Refactor billing')).toBeNull()
   })
 
-  it('lists every place once, in order, with Settings at the foot and the Work and Reports groups', () => {
+  it('lists every place once, in order, with Settings at the foot and the Work and Oversight groups', () => {
     renderIntel(<Sidebar />)
     const nav = column()
     expect(within(nav).queryAllByRole('region')).toEqual([])
@@ -537,7 +537,7 @@ describe('the left navigation', () => {
       within(nav)
         .getAllByRole('heading')
         .map((h) => h.textContent),
-    ).toEqual(['Work', 'Reports'])
+    ).toEqual(['Work', 'Oversight'])
     expect(nav.querySelectorAll('h2')).toHaveLength(2)
     expect(names(nav)).toEqual(PLACES)
     expect(within(nav).queryByText('All areas')).toBeNull()

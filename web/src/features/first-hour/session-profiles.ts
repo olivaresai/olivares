@@ -97,9 +97,11 @@ export function useSessionProfiles(
   const { t } = useTranslation('agentTools')
   // The default sign-in's windows travel with the engine's readiness answer (U7): everyone
   // who may start a session on it reads them there.
-  const defaultUsage = useToolsReadiness(enabled).data?.tools.find(
+  const toolReadiness = useToolsReadiness(enabled).data?.tools.find(
     (tool) => tool.driver === driver,
-  )?.usage
+  )
+  const defaultUsage = toolReadiness?.usage
+  const toolNotInstalled = toolReadiness?.code === 'tool_not_installed'
   const accounts = (list.data?.accounts ?? []).filter(
     (a) => a.driver === driver,
   )
@@ -165,8 +167,9 @@ export function useSessionProfiles(
       : []),
     ...accounts.map((a, i): SessionProfileChoice => {
       const status = statuses[i]
-      const ready =
-        a.auth_source === 'managed_injection'
+      const ready = toolNotInstalled
+        ? false
+        : a.auth_source === 'managed_injection'
           ? !!a.provider_record_ref
           : ownOf(a) || (isSuperadmin && !a.owner_id)
             ? status?.data?.installed === true &&

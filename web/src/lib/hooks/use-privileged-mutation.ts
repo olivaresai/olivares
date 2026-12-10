@@ -18,7 +18,11 @@ import {
   type EditionRefusal,
 } from '@/components/ui/edition-note'
 import { toast } from '@/components/ui/toaster'
-import { ApiError } from '@/lib/api/errors'
+import {
+  ApiError,
+  formatSELinuxFolderDescription,
+  selinuxFolderRefusal,
+} from '@/lib/api/errors'
 import { remedyText } from '@/lib/api/remedy'
 import { useAuth } from '@/lib/auth/context'
 import {
@@ -100,6 +104,15 @@ export function useFailedActionReporter(
       }
       // An edition matter is not a role refusal.
       if (reportEditionRefusal(err)) return
+      const selinux = selinuxFolderRefusal(err)
+      if (selinux) {
+        const body = formatSELinuxFolderDescription(selinux, t)
+        const description = selinux.command
+          ? `${body} ${selinux.command}`
+          : body
+        toast.warning(t('errors:selinuxFolder.title'), { description })
+        return
+      }
       if (err instanceof ApiError && err.isForbidden) {
         toast.warning(t('common:privileged.notAuthorizedToast'))
         return

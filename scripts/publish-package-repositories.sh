@@ -331,6 +331,8 @@ done
 command -v python3 >/dev/null 2>&1 || blind 'missing required tool: python3'
 python3 "$(dirname -- "${BASH_SOURCE[0]}")/assemble-package-repository-publish-tree.py" --check-user-files "$tree" >/dev/null ||
 	fail 'olivares.sources or olivares.repo is not what the assembler writes for the canonical origin'
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/assemble-package-repository-publish-tree.py" --check-pins "$tree" >/dev/null ||
+	fail 'olivares-packages.asc or olivares.sources differs from the digests pinned in scripts/install.sh'
 
 families=(apt rpm apk)
 pacman_present=0

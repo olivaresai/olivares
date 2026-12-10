@@ -1844,9 +1844,20 @@ func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, addon.status, addon.body)
 		return
 	}
-	var ed *api.EditionRequiredError
-	if errors.As(err, &ed) {
-		writeJSON(w, http.StatusForbidden, api.EditionRefusalBody(ed))
+	if api.WriteEditionRefusal(w, err) {
+		return
+	}
+	var detailed *detailedRunErr
+	if errors.As(err, &detailed) {
+		body := api.ErrorBody(detailed.code, detailed.msg)
+		if m, ok := body["error"].(map[string]string); ok {
+			for k, v := range detailed.fields {
+				if v != "" {
+					m[k] = v
+				}
+			}
+		}
+		writeJSON(w, detailed.status, body)
 		return
 	}
 	var coded *codedRunErr

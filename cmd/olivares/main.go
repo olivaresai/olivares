@@ -62,6 +62,11 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == secure.DNS01HelperArg {
 		os.Exit(secure.RunDNS01Helper())
 	}
+	// Person-home retirement runs in this binary re-executed inside olivares_dr_t so the
+	// engine's own domain (olivares_t) never lists, reads, writes or unlinks in a person's home.
+	if len(os.Args) == 2 && os.Args[1] == sessions.PersonHomeRetireHelperArg {
+		os.Exit(sessions.RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
+	}
 	handOverIfApplied()
 	os.Exit(runMain())
 }
@@ -193,7 +198,7 @@ func newRootCmd() *cobra.Command {
 	for _, build := range optionalRootCommands {
 		root.AddCommand(build())
 	}
-	root.AddCommand(newAccountCmd(), newModulesCmd())
+	root.AddCommand(newAccountCmd(), newModulesCmd(), newActivateCmd(), newDeactivateCmd(), newEditionSwitchCmd())
 	// The observe-and-report lane: one top-level command per module namespace it
 	// covers, named after the namespace so `olivares <ns>` and /v1/m/<ns>/ are the
 	// same word. Their shared transport is cmd_observeplane.go.
@@ -261,8 +266,8 @@ var commandGroups = map[string]string{
 	"account": "manage",
 	"modules": "manage",
 	"ui":      "start", "quickstart": "start", "login": "start", "tool": "start", "session": "start", "status": "start", "doctor": "start",
-	"auth": "manage", "gitpublish": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "audit": "manage", "license": "manage", "agent": "manage",
-	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "host": "engine", "certificate": "engine", "port": "engine",
+	"auth": "manage", "gitpublish": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "audit": "manage", "license": "manage", "activate": "manage", "deactivate": "manage", "agent": "manage",
+	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "edition-switch": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "host": "engine", "certificate": "engine", "port": "engine",
 	"connector": "beta", "sources": "beta", "secrets": "beta", "hookpep": "beta", "claude-hook": "beta", "codex-hook": "beta",
 	"grok-hook": "beta", "hooks": "beta", "ddil": "beta", "security": "beta", "orchestration": "beta", "claude-agents": "beta",
 	"observability": "beta", "consoleviews": "beta", "identity": "beta", "governance": "beta", "policy": "beta", "vault": "beta",

@@ -192,6 +192,9 @@ var codexFixturePresence = []string{
 // changed its argv would stop reaching its own peer, and every row of its suite
 // would say so.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == PersonHomeRetireHelperArg {
+		os.Exit(RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
+	}
 	args := os.Args[1:]
 	for len(args) >= 2 && args[0] == "-c" {
 		args = args[2:]

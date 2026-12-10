@@ -21,9 +21,10 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 前提条件
 
-- systemd と `curl` を備えた Linux ホスト。
+- systemd と `curl` を備えた Linux ホスト（リリースアーカイブからインストールする場合は `cosign` も必要です）。
+- **2 GiB 以上の RAM**（4 GiB 未満のホストでは **1 GiB のスワップ**を追加してください）。Arch Linux（2 GiB RAM、1 GiB スワップ）での実測値: 初回起動後のアイドル状態のエンジンは約 300 MiB を使用しました。各セッションでメモリが加算されます。詳細は[サイジング](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md)を参照してください。
 - 同じネットワーク上にある、ブラウザーを備えた 2 台目のマシン。
-- **Go 1.26+**（ソースからビルドする場合。それ以外の場合は公開済みの Olivares AI {/* release */}`1.0.1`{/* /release */} バイナリをダウンロードして検証してください）。
+- **Go 1.26+**（ソースからビルドする場合。それ以外の場合は最新の公開済み Olivares AI リリースアーカイブ `olivares_<version>_linux_amd64.tar.gz` または `olivares_<version>_linux_arm64.tar.gz` をダウンロードして検証してください）。
 
 ## 1. バイナリをビルドしてインストールする
 
@@ -34,18 +35,29 @@ OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`�
 
 ```sh
 # AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
+```
+
+POSIX シェル（`bash`、`sh`、または `zsh`、`fish` は不可）で実行してください。
+
+リリースアーカイブをダウンロード・検証してインストールする場合（`linux_amd64` または `linux_arm64`、Arch Linux やその他の systemd 対応 Linux ホスト）:
+
+```bash
+arch=amd64 # or arm64
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_${arch}.tar.gz" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_${arch}.tar.gz\$" checksums.txt | sha256sum -c &&
+mkdir -p olivares-release && tar -xzf "olivares_${tag}_linux_${arch}.tar.gz" -C olivares-release && cd olivares-release &&
+sudo install -m 0755 olivares /usr/bin/olivares
 ```
 
 ソースからビルドしてインストールする場合:
@@ -60,24 +72,24 @@ sudo systemctl enable --now olivares
    ./bin/olivares version
    ```
 
-2. それをインストールし、サービスユーザーを作成します。
+2. バイナリをインストールします。
 
    ```bash
    sudo install -m 0755 bin/olivares /usr/bin/olivares
-   sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
 ## 2. systemd サービスとして実行する
 
-リポジトリには、Debian と RPM のパッケージがインストールするサービスユニットが
-含まれています。このユニットは、エンジンを `olivares` ユーザーとして実行します。
+展開したリリースアーカイブとソースチェックアウトの両方に `scripts/install-service.sh` と
+`packaging/service/systemd.service` が含まれています。そのディレクトリからサービスインストーラーを
+実行すると、サービスユーザー `olivares` と `/var/lib/olivares`、未作成時の `/etc/olivares/olivares.env`、
+`/etc/systemd/system/olivares.service` を作成し、セッション上限のための linger を有効にして
+サービスを起動します。
 
 ```bash
-sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now olivares
+sudo sh scripts/install-service.sh --system --binary /usr/bin/olivares --start
 ```
 
 ユニットは `olivares serve --data-dir=/var/lib/olivares --listen=:8443

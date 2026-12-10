@@ -75,10 +75,21 @@ elif name == 'docker':
     elif args[0] == 'rm' and case == 'browser-rm':
         sys.exit('browser cleanup failed')
     elif args[0] == 'build':
-        assert pathlib.Path(args[-1], 'olivares').read_bytes() == binary
-        assert pathlib.Path(args[-1], '.license-notices/NOTICE-community').read_text() == 'generated notice'
-    elif args[0] == 'pull' and case == 'pull':
-        sys.exit('pull failed')
+        if pathlib.Path(args[-1]).name == 'decoy':
+            assert pathlib.Path(args[-1], 'Dockerfile').read_text().startswith('FROM scratch\n')
+        else:
+            assert pathlib.Path(args[-1], 'olivares').read_bytes() == binary
+            assert pathlib.Path(args[-1], '.license-notices/NOTICE-community').read_text() == 'generated notice'
+    elif args[0] == 'pull':
+        if case == 'pull':
+            sys.exit('pull failed')
+        if case == 'pull-retry':
+            pulls = [json.loads(line) for line in pathlib.Path(os.environ['RUNNER_TEMP'], 'calls.jsonl').read_text().splitlines()
+                     if json.loads(line)[:2] == ['docker', 'pull'] and json.loads(line)[-1] == args[-1]]
+            if len(pulls) == 1:
+                sys.exit('transient registry error')
+    elif args[0] == 'tag':
+        pass
     elif args[:2] == ['image', 'rm'] and case == 'rm-busy':
         sys.exit('image is in use')
     elif args[:2] == ['image', 'rm'] and case == 'latest-in-use' and any(a.endswith(':latest') for a in args):
@@ -117,15 +128,35 @@ elif name == 'docker':
         print('8443/tcp -> ' + ('0.0.0.0' if case == 'bind-all' else '127.0.0.1') + ':49153')
     elif args[0] == 'inspect':
         print('sha256:stale' if case == 'image' else 'sha256:candidate')
-    elif args[:2] == ['image', 'inspect'] and case == 'latest-in-use' and args[-1].endswith(':latest'):
-        # The daemon already holds the official :latest, and the pull leaves it where it was.
-        print('sha256:official')
+    elif args[:2] == ['image', 'inspect'] and args[-1].startswith('mcr.microsoft.com/playwright:'):
+        # Always absent before pull so docker_pull_retry is exercised on every run.
+        sys.exit('no such image')
+    elif args[:2] == ['image', 'inspect'] and 'RepoDigests' in ' '.join(args):
+        if case == 'prebuilt-digest-mismatch':
+            print('ghcr.io/olivaresai/olivares@sha256:' + 'f' * 64)
+        else:
+            print(args[-1])
+    elif args[:2] == ['image', 'inspect'] and '@sha256:' in args[-1]:
+        print('sha256:prebuilt-other' if case == 'prebuilt-id-mismatch' else 'sha256:candidate')
+    elif args[:2] == ['image', 'inspect'] and args[-1].endswith(':latest'):
+        history = [json.loads(line) for line in pathlib.Path(os.environ['RUNNER_TEMP'], 'calls.jsonl').read_text().splitlines()]
+        decoy_built = any(c[:3] == ['docker', 'build', '-t'] and c[3] == args[-1] for c in history)
+        if decoy_built:
+            print('sha256:decoy')
+        elif case == 'latest-in-use':
+            print('sha256:official')
+        elif case == 'foreign-tags':
+            print('sha256:foreign')
+        else:
+            sys.exit('no such image')
     elif args[:2] == ['image', 'inspect']:
-        # Before the build the two daemon-wide tags are absent, unless another workload owns them.
-        built = any(json.loads(line)[:2] == ['docker', 'build']
-                    for line in pathlib.Path(os.environ['RUNNER_TEMP'], 'calls.jsonl').read_text().splitlines())
-        if not built and case != 'foreign-tags': sys.exit('no such image')
-        print('sha256:candidate' if built else 'sha256:foreign')
+        # Before the build or tag the candidate tag is absent, unless another workload owns it.
+        history = [json.loads(line) for line in pathlib.Path(os.environ['RUNNER_TEMP'], 'calls.jsonl').read_text().splitlines()]
+        ready = any((c[:3] == ['docker', 'build', '-t'] and c[3] == args[-1])
+                    or (c[:2] == ['docker', 'tag'] and c[3] == args[-1])
+                    for c in history)
+        if not ready and case != 'foreign-tags': sys.exit('no such image')
+        print('sha256:candidate' if ready else 'sha256:foreign')
     elif args[0] == 'cp':
         assert args[1] == 'container:/usr/local/bin/olivares'
         if case == 'copy':
@@ -272,8 +303,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
         journey.write_text(CHAT_LEG)
         journey.chmod(0o755)
         shutil.copytree(ROOT / 'scripts/userspace', root / 'scripts/userspace')
-        for name in ['.goreleaser.yaml', 'packaging/container/Dockerfile.release', 'LICENSE', 'NOTICE',
-                     'LICENSING.md', 'DISCLAIMER.md']:
+        for name in ['.goreleaser.yaml', 'LICENSE', 'NOTICE', 'LICENSING.md', 'DISCLAIMER.md']:
             shutil.copy(ROOT / name, root / name)
         for name in ['LICENSES', 'packaging/container', 'deploy/seccomp', 'deploy/apparmor',
                      'modules/documents']:
@@ -296,6 +326,7 @@ class ReleaseFirstHourTest(unittest.TestCase):
                    GITHUB_SHA='1' * 40, CASE=case, PYTHONPATH=str(bindir),
                    CANDIDATE=candidate, LATEST=latest, PREVIOUS=previous,
                    EXPECTED_VERSION=candidate,
+                   FIRST_HOUR_PULL_DELAY='0',
                    OLIVARES_LICENSE_PUBKEY='AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=',
                    OLIVARES_OTA_PUBKEY='AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=')
         env['FIRST_HOUR_LOCK'] = f'{tmp}/lock'
@@ -335,12 +366,14 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 self.assertNotIn('test-only-bearer', log)
                 if (root / 'browser-ran').exists() and case != 'engine-log-empty':
                     self.assertIn('late engine warning: provider request stalled', log)
-            if expected and case not in ['apparmor-sudo', 'copy', 'detect', 'browser', 'logs', 'setup-banner', 'pull', 'port-public', 'dirty', 'rm-busy', 'config-public', 'bind-all', 'browser-version', 'browser-rm', 'browser-interrupted', 'chat', 'engine-500', 'engine-log-empty', 'engine-log-missing'] and not case.startswith('releases-'):
+            if expected and case not in ['apparmor-sudo', 'copy', 'detect', 'browser', 'logs', 'setup-banner', 'pull', 'port-public', 'dirty', 'rm-busy', 'config-public', 'bind-all', 'browser-version', 'browser-rm', 'browser-interrupted', 'chat', 'engine-500', 'engine-log-empty', 'engine-log-missing', 'prebuilt-digest-mismatch'] and not case.startswith('releases-'):
                 self.assertIn('O1 J1-release-container: FAIL', result.stdout)
                 self.assertIn('O7 J7-release-container: FAIL', result.stdout)
             image = 'docker.io/olivaresai/olivares:'
             calls_file = root / 'calls.jsonl'
             calls = [json.loads(line) for line in calls_file.read_text().splitlines()] if calls_file.exists() else []
+            # External Docker Hub :latest pulls are never performed.
+            self.assertNotIn(['docker', 'pull', image + 'latest'], calls)
             # The chat leg runs once, on the verified candidate bytes, only when the identity held,
             # and before the browser; a failure of it stops the run there.
             chat = [i for i, call in enumerate(calls) if call[0] == 'session-journey']
@@ -364,11 +397,12 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 self.assertEqual(as_nobody, case != 'sudo-password')
                 self.assertLess(next(i for i, call in enumerate(calls) if call[:2] == ['docker', 'cp']), chat[0])
                 self.assertFalse(any(call[:2] == ['docker', 'create'] for call in calls[:chat[0]]))
-            # Only the tags this run created are removed, after a build and on any outcome.
-            tagged = any(call[:2] == ['docker', 'pull'] for call in calls) and case != 'pull'
-            built = any(call[:2] == ['docker', 'build'] for call in calls)
+            # Only the tags this run created are removed, after containers are gone and on any outcome.
+            decoy_built = any(call[:3] == ['docker', 'build', '-t'] and call[3] == image + 'latest' for call in calls)
+            candidate_owned = (any(call[:3] == ['docker', 'build', '-t'] and call[3] == image + candidate for call in calls)
+                               or any(call[:2] == ['docker', 'tag'] and call[3] == image + candidate for call in calls))
             removals = [i for i, call in enumerate(calls) if call[:3] == ['docker', 'image', 'rm']]
-            owned = [image + 'latest'] * (tagged and case != 'latest-in-use') + [image + candidate] * built
+            owned = [image + candidate] * candidate_owned + [image + 'latest'] * decoy_built
             self.assertEqual([sorted(calls[i][3:]) for i in removals], [sorted(owned)] if owned else [])
             # After the run's containers are gone, so a tag in use is a failure, not a forced removal.
             downs = [i for i, call in enumerate(calls) if call[:2] == ['docker', 'compose'] and 'down' in call]
@@ -391,11 +425,13 @@ class ReleaseFirstHourTest(unittest.TestCase):
                 self.assertEqual((root / 'base-url').read_text(), 'https://127.0.0.1:8443')
                 self.assertTrue(any(call[-3:] == ['port', 'olivares', '8443'] for call in compose_calls))
                 if case == 'foreign-tags':
-                    # A tag another workload owned goes back to its image, after the removal.
-                    back = [calls.index(['docker', 'tag', 'sha256:foreign', tag])
-                            for tag in [image + 'latest', image + candidate]]
-                    self.assertTrue(min(back) > removals[0])
-                self.assertIn(['docker', 'pull', image + 'latest'], calls)
+                    # The candidate tag another workload owned goes back to its image, after removal;
+                    # a pre-existing distinct :latest is never touched at all.
+                    back = calls.index(['docker', 'tag', 'sha256:foreign', image + candidate])
+                    self.assertTrue(back > removals[0])
+                    self.assertFalse(decoy_built)
+                elif case != 'latest-in-use':
+                    self.assertTrue(decoy_built, 'local decoy :latest must be built when absent')
                 self.assertFalse((root / 'release-api-called').exists())
                 artifacts = root / 'first-hour-artifacts-candidate'
                 self.assertEqual((artifacts / 'engine-sha256.txt').read_text().split()[0],
@@ -608,10 +644,39 @@ class ReleaseFirstHourTest(unittest.TestCase):
         self.run_case('port-public', 1, message='console is not published on loopback')
         self.run_case('bind-all', 1, message='beyond loopback')
 
-    def test_failed_pull_leaves_no_tag_to_remove(self) -> None:
+    def test_failed_pull_retries_and_fails_closed(self) -> None:
         self.run_case('pull', 1, message='pull failed')
 
-    def test_failure_before_the_build_removes_only_the_cache_tag(self) -> None:
+    def test_transient_pull_failure_recovers_on_retry(self) -> None:
+        self.run_case('pull-retry', 0, message='retrying in')
+
+    def test_prebuilt_image_mode_skips_source_build_and_verifies_digest(self) -> None:
+        ref = 'ghcr.io/olivaresai/olivares@sha256:' + 'a' * 64
+        with tempfile.TemporaryDirectory() as tmp:
+            root, env = self.prepare(tmp, '', FIRST_HOUR_PREBUILT_IMAGE=ref)
+            result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                    env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = [json.loads(line) for line in (root / 'calls.jsonl').read_text().splitlines()]
+            self.assertFalse(any(call[0] == 'goreleaser' for call in calls), 'prebuilt mode must not rebuild')
+            self.assertIn(['docker', 'pull', '--platform', 'linux/amd64', ref], calls)
+            self.assertIn(['docker', 'tag', ref, 'docker.io/olivaresai/olivares:1.0.0'], calls)
+            self.assertTrue((root / 'browser-ran').exists())
+
+    def test_prebuilt_image_mode_recovers_from_transient_pull_and_refuses_bad_refs(self) -> None:
+        ref = 'ghcr.io/olivaresai/olivares@sha256:' + 'a' * 64
+        self.run_case('pull-retry', 0, message='retrying in', FIRST_HOUR_PREBUILT_IMAGE=ref)
+        self.run_case('pull', 1, message='pull failed', FIRST_HOUR_PREBUILT_IMAGE=ref)
+        self.run_case('prebuilt-digest-mismatch', 1, message='do not match requested', FIRST_HOUR_PREBUILT_IMAGE=ref)
+        self.run_case('prebuilt-id-mismatch', 1, FIRST_HOUR_PREBUILT_IMAGE=ref)
+        with tempfile.TemporaryDirectory() as tmp:
+            root, env = self.prepare(tmp, '', FIRST_HOUR_PREBUILT_IMAGE='ghcr.io/olivaresai/olivares:1.0.0')
+            result = subprocess.run(['bash', str(root / 'scripts/release-first-hour.sh')],
+                                    env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn('must be pinned by sha256 digest', result.stderr)
+
+    def test_dirty_checkout_stops_before_touching_tags(self) -> None:
         self.run_case('dirty', 1)
 
     def test_foreign_tags_are_put_back(self) -> None:

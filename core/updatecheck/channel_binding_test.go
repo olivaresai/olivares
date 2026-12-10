@@ -135,3 +135,98 @@ func TestCheckDefaultChannelIsStableAndStillAccepted(t *testing.T) {
 		t.Fatalf("default channel must still resolve normally: %+v", st)
 	}
 }
+
+// Stable (and default) installs must never auto-follow a nightly manifest even when it is
+// signed by the same release key.
+func TestCheckDefaultAndStableRefuseNightlyManifest(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	srv := serveManifestOnChannel(t, release.ChannelNightly, release.ChannelStable, "1.0.1-nightly.20261207.1", priv)
+
+	for _, ch := range []string{"", release.ChannelStable} {
+		st := Check(context.Background(), Config{
+			Endpoint: srv.URL, Channel: ch, PubKey: pub,
+			CurrentVersion: "1.0.0", InstallID: "n1",
+		})
+		if st.Available {
+			t.Fatalf("channel %q accepted a nightly manifest as available: %+v", ch, st)
+		}
+		if st.Error == "" || !strings.Contains(st.Error, release.ChannelNightly) || !strings.Contains(st.Error, release.ChannelStable) {
+			t.Fatalf("channel %q error = %q, want mismatch naming nightly and stable", ch, st.Error)
+		}
+	}
+}
+
+func TestCheckAcceptsExplicitNightlyChannel(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	srv := serveManifestOnChannel(t, release.ChannelNightly, release.ChannelNightly, "1.0.1-nightly.20261207.1", priv)
+
+	st := Check(context.Background(), Config{
+		Endpoint: srv.URL, Channel: release.ChannelNightly, PubKey: pub,
+		CurrentVersion: "1.0.0", InstallID: "n1",
+	})
+	if st.Error != "" {
+		t.Fatalf("explicit nightly channel was refused: %s", st.Error)
+	}
+	if !st.Available || st.LatestVersion != "1.0.1-nightly.20261207.1" || st.Channel != release.ChannelNightly {
+		t.Fatalf("unexpected nightly check status: %+v", st)
+	}
+}
+
+func TestCheckNightlyOnReleaseAssetsUsesRollingNightlyFeedTag(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatalf("keygen: %v", err)
+	}
+	sum := sha256.Sum256([]byte("artifact"))
+	m := release.Manifest{
+		SchemaVersion: release.ManifestSchemaVersion,
+		Channel:       release.ChannelNightly,
+		Version:       "1.0.1-nightly.20261207.2",
+		ReleasedAt:    time.Now().UTC().Add(-time.Hour),
+		Artifacts: []release.Artifact{{
+			OS: "linux", Arch: "amd64",
+			Filename: "olivares_1.0.1-nightly.20261207.2_linux_amd64.tar.gz",
+			SHA256:   hex.EncodeToString(sum[:]),
+		}},
+	}
+	mb, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(release.SignManifest(mb, priv))
+	var paths []string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/olivaresai/olivares/releases/download/nightly/nightly-manifest.json", func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write(mb)
+	})
+	mux.HandleFunc("/olivaresai/olivares/releases/download/nightly/nightly-manifest.json.sig", func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path)
+		_, _ = w.Write([]byte(sig))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	st := Check(context.Background(), Config{
+		Endpoint:       srv.URL + "/olivaresai/olivares/releases/latest/download",
+		Channel:        release.ChannelNightly,
+		PubKey:         pub,
+		CurrentVersion: "1.0.0",
+		InstallID:      "n1",
+	})
+	if st.Error != "" {
+		t.Fatalf("nightly release-assets check failed: %s", st.Error)
+	}
+	if !st.Available || st.LatestVersion != "1.0.1-nightly.20261207.2" {
+		t.Fatalf("unexpected status: %+v", st)
+	}
+	if len(paths) != 2 {
+		t.Fatalf("expected 2 requests to rolling nightly feed tag, got %v", paths)
+	}
+}
