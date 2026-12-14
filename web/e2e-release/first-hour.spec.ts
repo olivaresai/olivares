@@ -224,6 +224,18 @@ test('release container: a fresh administrator reaches a first answer and the co
         .getByRole('link', { name: 'Add a person', exact: true })
         .click()
       await page.waitForURL('**/identity')
+      // The wizard's "Add a person" link opens the Invite dialog on /identity
+      // (identity-page.tsx: /identity?action=invite). Verify it opened, then
+      // dismiss it so the main navigation leaves the modal's inert background.
+      const inviteDialog = page.getByRole('dialog', {
+        name: 'Invite a person',
+        exact: true,
+      })
+      await expect(inviteDialog).toBeVisible()
+      await inviteDialog
+        .getByRole('button', { name: 'Cancel', exact: true })
+        .click()
+      await expect(inviteDialog).toBeHidden()
       const nav = page.getByRole('navigation', {
         name: 'Main navigation',
         exact: true,

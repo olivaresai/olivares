@@ -399,6 +399,8 @@
     "passwordHint": "At least 8 characters. The user can change it later.",
     "submit": "Add person",
     "submitInvite": "Create invitation",
+    "submitNeedsEmail": "Enter a valid email address to continue.",
+    "submitNeedsPassword": "Enter an initial password of at least 8 characters.",
     "created": "User onboarded.",
     "inviteCreatedTitle": "Invitation created",
     "inviteSentBody": "An invitation was sent to {{email}}. The link goes only to that address; if it does not arrive, resend it from the invitations list.",

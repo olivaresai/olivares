@@ -398,6 +398,8 @@
     "passwordHint": "8자 이상입니다. 사용자는 나중에 변경할 수 있습니다.",
     "submit": "사용자 추가",
     "submitInvite": "초대 만들기",
+    "submitNeedsEmail": "계속하려면 유효한 이메일 주소를 입력하세요.",
+    "submitNeedsPassword": "8자 이상의 초기 비밀번호를 입력하세요.",
     "created": "사용자가 온보딩되었습니다.",
     "inviteCreatedTitle": "초대가 만들어졌습니다",
     "inviteSentBody": "{{email}}로 초대를 보냈습니다. 링크는 그 주소로만 전달됩니다; 도착하지 않으면 초대 목록에서 다시 보내십시오.",

@@ -400,6 +400,8 @@
     "passwordHint": "Au moins 8 caractères. L'utilisateur pourra le modifier ultérieurement.",
     "submit": "Ajouter la personne",
     "submitInvite": "Créer l'invitation",
+    "submitNeedsEmail": "Saisissez une adresse e-mail valide pour continuer.",
+    "submitNeedsPassword": "Saisissez un mot de passe initial d'au moins 8 caractères.",
     "created": "Utilisateur intégré.",
     "inviteCreatedTitle": "Invitation créée",
     "inviteSentBody": "Une invitation a été envoyée à {{email}}. Le lien n'est envoyé qu'à cette adresse ; s'il n'arrive pas, renvoyez-la depuis la liste des invitations.",

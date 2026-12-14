@@ -22,6 +22,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   PagePrimaryAction,
   PageSecondaryActions,
@@ -1856,7 +1857,7 @@ function OnboardForm({
         ) : null}
       </div>
 
-      <DialogFooter>
+      <DialogFooter className="sm:flex-wrap">
         <Button
           variant="secondary"
           onClick={onClose}
@@ -1865,16 +1866,29 @@ function OnboardForm({
         >
           {t('common:actions.cancel')}
         </Button>
-        <Button
-          variant="primary"
-          onClick={() => mutation.mutate({ tenant: activeTenant })}
-          disabled={!valid || mutation.isPending}
+        <DisabledReason
+          disabled={!valid}
+          reason={
+            !emailValid
+              ? t('console:onboard.submitNeedsEmail')
+              : mode === 'password' && password.length < 8
+                ? t('console:onboard.submitNeedsPassword')
+                : t('console:onboard.submitInvite')
+          }
+          mode="native"
+          className="contents [&>[data-slot=disabled-reason-text]]:basis-full [&>[data-slot=disabled-reason-text]]:justify-end"
         >
-          {mutation.isPending ? <Spinner size="sm" aria-hidden /> : <Plus />}
-          {mode === 'invite'
-            ? t('console:onboard.submitInvite')
-            : t('console:onboard.submit')}
-        </Button>
+          <Button
+            variant="primary"
+            onClick={() => mutation.mutate({ tenant: activeTenant })}
+            disabled={mutation.isPending}
+          >
+            {mutation.isPending ? <Spinner size="sm" aria-hidden /> : <Plus />}
+            {mode === 'invite'
+              ? t('console:onboard.submitInvite')
+              : t('console:onboard.submit')}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </>
   )

@@ -184,6 +184,7 @@ export function LicenseKeyActivation({
   const { t } = useTranslation(['console', 'settings'])
   const queryClient = useQueryClient()
   const fieldId = useId()
+  const descriptionId = useId()
   const [key, setKey] = useState('')
   const [pendingTransferKey, setPendingTransferKey] = useState<string | null>(
     null,
@@ -390,7 +391,7 @@ export function LicenseKeyActivation({
         <h3 className="text-section font-semibold text-text">
           {t('console:license.key.title')}
         </h3>
-        <p className="text-body text-text-2">
+        <p id={descriptionId} className="text-body text-text-2">
           {t('console:license.key.description')}
         </p>
       </div>
@@ -416,6 +417,11 @@ export function LicenseKeyActivation({
         <Button
           type="submit"
           disabled={!key.trim() || activate.isPending || polling}
+          aria-describedby={
+            !key.trim() || activate.isPending || polling
+              ? descriptionId
+              : undefined
+          }
         >
           {activate.isPending ? <Spinner size="sm" aria-hidden /> : null}
           {switchAvailable === false
