@@ -84,7 +84,7 @@ Maintainer: Olivares AI <maintainers@olivares.ai>
 Description: stand-in for the Windows setup test
 EOF
 printf '/etc/olivares/olivares.env\n' >"$work/pkg/DEBIAN/conffiles"
-printf '#!/bin/sh\nset -e\ngetent group olivares >/dev/null || groupadd --system olivares\ngetent passwd olivares >/dev/null || useradd --system --gid olivares --home-dir /var/lib/olivares --no-create-home --shell /usr/sbin/nologin olivares\ninstall -d -o olivares -g olivares -m 0750 /var/lib/olivares\n' >"$work/pkg/DEBIAN/postinst"
+printf '#!/bin/sh\nset -e\ngetent group olivares >/dev/null || groupadd --system olivares\ngetent passwd olivares >/dev/null || useradd --system --gid olivares --home-dir /var/lib/olivares --no-create-home --shell /usr/sbin/nologin olivares\ninstall -d -o olivares -g olivares -m 0750 /var/lib/olivares\ninstall -d -o olivares -g olivares -m 0755 /var/lib/olivares/public\n' >"$work/pkg/DEBIAN/postinst"
 chmod 0755 "$work/pkg/DEBIAN/postinst"
 printf '#!/bin/sh\necho olivares stand-in\n' >"$work/pkg/usr/bin/olivares"
 chmod 0755 "$work/pkg/usr/bin/olivares"
@@ -105,6 +105,16 @@ for missing in NOTICE DISCLAIMER.md; do
     check "refuses .deb missing /usr/share/doc/olivares/$missing" grep -qF -- "/usr/share/doc/olivares/$missing is missing or empty" "$work/no-${missing}.txt"
   fi
 done
+
+# Refusal: a .deb that leaves server data inside /var/lib/olivares/public/ must be refused.
+cp -a "$work/pkg" "$work/pkg-public-file"
+printf 'touch /var/lib/olivares/public/tls.crt\n' >>"$work/pkg-public-file/DEBIAN/postinst"
+docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" dpkg-deb --root-owner-group --build /w/pkg-public-file /w/olivares_public_file.deb >/dev/null
+if SOURCE_DATE_EPOCH=1764000000 bash "$win/build-installer.sh" --deb "$work/olivares_public_file.deb" --out "$work/out-public-file" >"$work/public-file.txt" 2>&1; then
+  check "refuses .deb leaving files inside /var/lib/olivares/public/" false
+else
+  check "refuses .deb leaving files inside /var/lib/olivares/public/" grep -qF -- "/var/lib/olivares holds server data the image must not carry: /var/lib/olivares/public/tls.crt" "$work/public-file.txt"
+fi
 
 if ! SOURCE_DATE_EPOCH=1764000000 bash "$win/build-installer.sh" --deb "$work/olivares_1.0.0~rc.7_linux_amd64.deb" --out "$work/out"; then
   echo "FAIL build-installer.sh"; exit 1
@@ -204,7 +214,7 @@ check "Linux environment: the package repository key is the pinned one" bash -c 
 check "Linux environment: olivares enabled in systemd" grep -q 'multi-user.target.wants/olivares.service' "$rootfs"
 check "Linux environment: systemd is init" grep -q -E ' ./(usr/)?lib/systemd/systemd$' "$rootfs"
 check "Linux environment: empty machine-id" grep -q '^0 ./etc/machine-id$' "$rootfs"
-check "Linux environment: no server data but the install manifest" bash -c "! grep -q . <(grep ' ./var/lib/olivares/.' '$rootfs' | grep -v '/install-manifest.json\$')"
+check "Linux environment: no server data beyond install manifest and empty public/" bash -c "! grep -q . <(grep ' ./var/lib/olivares/.' '$rootfs' | grep -vE ' (/var/lib/olivares|\./var/lib/olivares)/(install-manifest\.json|public/)\$')"
 check "Linux environment: no apt lists or logs" bash -c "! grep -q -E ' ./var/lib/apt/lists/.+_| ./var/log/.+' '$rootfs'"
 check "Linux environment: the mount points WSL needs" bash -c "for d in dev proc sys run tmp; do grep -q \" ./\$d/\$\" '$rootfs' || exit 1; done"
 check "Linux environment: wsl.conf is this folder's" bash -c "diff <(section() { sed -n \"/^== \$1\\\$/,/^== /p\" '$work/inspect.txt'; }; section wsl.conf | sed '1d;\$d') '$win/wsl.conf' >/dev/null"
