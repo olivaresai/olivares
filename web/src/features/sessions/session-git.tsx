@@ -173,7 +173,9 @@ function SessionGitPanel({
     if (!ended) return
     for (const queryKey of [
       agentOpsKeys.runGit(activeTenant, boundary.epoch, run.run_ref),
+      agentOpsKeys.runChanges(activeTenant, run.run_ref),
       agentOpsKeys.runWorktreeDiff(activeTenant, run.run_ref),
+      agentOpsKeys.runCheckpoints(activeTenant, run.run_ref),
     ])
       void client.invalidateQueries(
         { queryKey },
@@ -219,7 +221,7 @@ function SessionGitPanel({
         request,
       )
     },
-    onSuccess: async (_answer, { action, body, attempt }) => {
+    onSuccess: async (_answer, { action, body, attempt, tenant }) => {
       if (!attempt.current()) return
       if (action === 'commit') {
         setMessage('')
@@ -230,15 +232,20 @@ function SessionGitPanel({
         setBranchName('')
         setCreating(false)
       }
-      await Promise.all([
-        client.invalidateQueries({ queryKey: key }),
-        client.invalidateQueries({
-          queryKey: agentOpsKeys.runChanges(activeTenant, run.run_ref),
-        }),
-        client.invalidateQueries({
-          queryKey: agentOpsKeys.runWorktreeDiff(activeTenant, run.run_ref),
-        }),
-      ])
+      // Refresh Git status before clearing the pending state, and invalidate companion
+      // change/diff/checkpoint reads in parallel without stalling Git controls on them.
+      void client.invalidateQueries({
+        queryKey: agentOpsKeys.runChanges(tenant, run.run_ref),
+      })
+      void client.invalidateQueries({
+        queryKey: agentOpsKeys.runWorktreeDiff(tenant, run.run_ref),
+      })
+      void client.invalidateQueries({
+        queryKey: agentOpsKeys.runCheckpoints(tenant, run.run_ref),
+      })
+      await client.invalidateQueries({
+        queryKey: agentOpsKeys.runGit(tenant, boundary.epoch, run.run_ref),
+      })
     },
   })
   const writable = can('sessions:git:write') && status.data?.writable === true

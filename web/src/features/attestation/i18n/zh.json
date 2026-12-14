@@ -53,7 +53,7 @@
     "reason": {
       "ok": "已验证",
       "unreadable": "未安装证据，或无法读取",
-      "trust_unavailable": "此安装没有已配置的发布身份",
+      "trust_unavailable": "此主机上未安装本地发布信任钉",
       "invalid_record": "记录格式错误",
       "incomplete_evidence": "证据不完整",
       "unsupported": "不支持该记录格式",
@@ -61,6 +61,9 @@
       "identity_mismatch": "该记录属于其他发布或组件",
       "subject_mismatch": "可执行文件不是记录所签名的文件",
       "document_mismatch": "某个文档与其记录不匹配"
+    },
+    "nextStep": {
+      "trust_unavailable": "在“供应链”中对照已签名的发布校验和检查已安装的二进制文件，或安装本地信任钉。"
     }
   },
   "live": {

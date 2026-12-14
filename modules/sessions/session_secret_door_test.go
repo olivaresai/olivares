@@ -27,8 +27,8 @@ import (
 )
 
 // A PERSON'S AGENT USES A GRANTED SECRET, AND THE VALUE NEVER ENTERS THE
-// SESSION. COURSE.md journey 9, Engineer step 3: «A person's agent uses what was granted
-// with nothing to configure». A session behind the session proxy holds a stand-in in the
+// SESSION. A person's agent uses what was granted with nothing to configure. A session behind
+// the session proxy holds a stand-in in the
 // secret's variable; the proxy asks the server at every use, and the server answers the
 // value the store holds now only while the grant covers the person who started the session.
 
@@ -254,8 +254,8 @@ func TestGrantedSecretIsAStandInBehindTheSessionProxy(t *testing.T) {
 	keepForSecretSearch(t, "granted-secret-door", stored)
 }
 
-// IT replaces a granted secret while a session lives (COURSE.md journey 9: «IT replaces a
-// secret in one place and nobody else changes anything»), and the session's next use
+// IT replaces a granted secret while a session lives (IT replaces a secret in one place and
+// nobody else changes anything), and the session's next use
 // carries the new value. That use is in the record with the person and the session
 // (journey 8: «every use of … a secret is in the record»), and so is a later return to an
 // earlier value; repeated uses of one value stay one entry. No entry carries a value in any
@@ -492,7 +492,7 @@ func (v *refusingVault) Open(ctx context.Context, tenant model.TenantID, locator
 	return v.ProviderSecretVault.Open(ctx, tenant, locator)
 }
 
-// COURSE.md journey 9, refusal E-R5: with the store unable to open the secret, the launch
+// With the store unable to open the secret, the launch
 // is refused with one plain sentence, and nothing falls back to another way in. A value the
 // server could not add to a request header, or withhold from the output, refuses too. No
 // child starts and no sentence carries the value.

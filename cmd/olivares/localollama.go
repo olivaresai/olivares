@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -86,22 +87,72 @@ func registerLocalOllama(rt *sessions.Module, st store.Store) func(context.Conte
 }
 
 // confinedToolCommand confines a child of the agent tools module (a tool's login,
-// its status read, a provider probe, the local Ollama) like a session child: it may
-// write what the module names, read its program, and never reach the engine's data,
-// configuration or the CLI credentials of the engine's user, and a root engine's
-// child holds no capability. A host that cannot confine runs it unconfined (boot
-// warns), and so does a host that cannot keep the child away from the engine user's
-// user manager (the first such child warns, once).
-func confinedToolCommand(dataDir string) agenttoolsapi.ChildCommand {
-	protect := sessionProtectPaths(dataDir)
-	var warnUserManager sync.Once
+// its status read, a provider probe, the local Ollama, the version probe of an install or a
+// detection) like a session child: it may write what the module names, read its program, and
+// never reach the engine's data, configuration or the CLI credentials of the engine's user, and a
+// root engine's child holds no capability. Like every session child it sees no other person's
+// homes: the persons folder and the own-key profile homes folder keep, in its view, only the
+// entry it was given (sessions.ConfinedToolCommand). On a server of two or more people a host
+// that cannot confine it, or cannot hide those homes from it, refuses it with the cause; a server
+// of one person runs it as before (boot warns). A host that cannot keep the child away from the
+// engine user's user manager warns once.
+func confinedToolCommand(dataDir string) agenttoolsapi.TrackedChildCommand {
+	return confinedToolCommandFor(sessions.ServerToolChild, dataDir)
+}
+
+// adminToolCommand is confinedToolCommand for the command line an administrator runs on the
+// host itself (`olivares agent tool install`, `detect`, a check-in): the same confinement and
+// cover, and no person's program, so a host that cannot confine runs it as before.
+func adminToolCommand(dataDir string) agenttoolsapi.ChildCommand {
+	tracked := confinedToolCommandFor(sessions.HostAdministratorToolChild, dataDir)
 	return func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, error) {
-		cmd, state, err := confine.Command(ctx, confine.Policy{ReadWrite: rw, ReadOnly: ro, Protect: protect}, program, args...)
+		cmd, release, err := tracked(ctx, rw, ro, program, args...)
+		if release != nil {
+			release()
+		}
+		return cmd, err
+	}
+}
+
+// toolChildWhat names the agent tools' children in a refusal (sessions.ConfinedToolCommand).
+const toolChildWhat = "a tool's login, sign-in check, probe or version check"
+
+// confinedToolCommandFor is the child command of confinedToolCommand and adminToolCommand.
+func confinedToolCommandFor(owner sessions.ToolChildOwner, dataDir string) agenttoolsapi.TrackedChildCommand {
+	protect := sessionProtectPaths(dataDir)
+	defaultToolsRoot := ""
+	if dataDir != "" {
+		dataDir = absOrSame(dataDir)
+		if abs, err := filepath.Abs(dataDir); err == nil {
+			defaultToolsRoot = filepath.Join(abs, "tools")
+		}
+	}
+	var warnUserManager sync.Once
+	return func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, func(), error) {
+		toolsRoot := confine.ManagedToolsRoot(ctx)
+		if toolsRoot == "" && defaultToolsRoot != "" {
+			toolsRoot = defaultToolsRoot
+			ctx = confine.WithManagedToolsRoot(ctx, toolsRoot)
+		}
+		if toolsRoot != "" {
+			res, inspectErr := confine.InspectManagedLauncher(program, append([]string{program}, args...), nil, confine.ManagedLauncherOptions{
+				ManagedToolsRoot: toolsRoot,
+				RefuseOnMismatch: confine.SELinuxEnforcingConfined(),
+			})
+			if inspectErr != nil {
+				return nil, nil, inspectErr
+			}
+			if res.Mismatch != nil {
+				slog.Warn("agent tools: managed tool launcher mismatch; falling back to vendor launcher",
+					"tool", res.Mismatch.Tool, "script", res.Mismatch.Script, "reason", res.Mismatch.Reason, "program", program)
+			}
+		}
+		cmd, state, release, err := sessions.ConfinedToolCommand(ctx, owner, toolChildWhat, dataDir, confine.Policy{ReadWrite: rw, ReadOnly: ro, Protect: protect}, program, args...)
 		if err == nil && state.Mode == confine.ModeLandlock && confine.UserBusExposed(cmd) {
 			warnUserManager.Do(func() {
 				slog.Warn("agent tools: a tool's login, status read or probe can reach the engine user's user manager, which could start commands outside its confinement; this host gives it no user and mount namespace to hide it with; run olivares doctor (session-confinement)")
 			})
 		}
-		return cmd, err
+		return cmd, release, err
 	}
 }

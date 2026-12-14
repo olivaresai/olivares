@@ -116,7 +116,7 @@ function ReenableBody({
         return
       }
       if (reportEditionRefusal(err)) return
-      if (err instanceof ApiError && err.isForbidden) {
+      if (err instanceof ApiError && err.isRoleRefusal) {
         toast.warning(t('common:privileged.notAuthorizedToast'), {
           description: err.message,
         })

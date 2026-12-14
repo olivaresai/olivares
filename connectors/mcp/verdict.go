@@ -293,8 +293,23 @@ func (rs *ResourceServer) verifyPin(ctx context.Context, c gatedCall, canon cano
 	unavailable := func() *refusal {
 		return rs.deny(c, "pin verification error (fail-closed)", "MCP04", http.StatusForbidden, rpcAccessDenied, "tool pin verification unavailable")
 	}
+	// A verifier that only keeps pins an organization stored under another build pins
+	// nothing itself: where none is stored, nothing was verified.
+	if kept, ok := rs.pinVerifier.(StoredToolPins); ok {
+		stored, err := kept.PinStored(ctx, rs.tenant, c.tool)
+		if err != nil {
+			return pinBinding{}, unavailable()
+		}
+		if !stored {
+			return pinBinding{State: "unwired"}, nil
+		}
+	}
 	changed := func(reason string) *refusal {
-		return rs.deny(c, "pin mismatch: "+reason, "MCP04", http.StatusForbidden, rpcAccessDenied, "tool definition changed since approval (rug-pull detected)")
+		message := "tool definition changed since approval (rug-pull detected)"
+		if m, ok := rs.pinVerifier.(ToolPinRefusalMessenger); ok && m.PinRefusalMessage() != "" {
+			message = m.PinRefusalMessage()
+		}
+		return rs.deny(c, "pin mismatch: "+reason, "MCP04", http.StatusForbidden, rpcAccessDenied, message)
 	}
 	// The call-time fingerprint binds the tool name and the CANONICAL governed
 	// params (the same bytes the digest binds and the upstream receives).

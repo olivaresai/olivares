@@ -194,7 +194,7 @@ func TestAForbidAloneDoesNotShareAnOwnerlessLogin(t *testing.T) {
 	}
 }
 
-// Business (EDITIONS P11, P12), on the real resolver and through the routes: an administrator
+// Business, on the real resolver and through the routes: an administrator
 // adds an organization key, an explicit choice, and makes a profile on it. Until it is
 // assigned nobody else reaches it; assigned to a department, a member of that department
 // launches on it and a person of another department neither sees it nor launches on it. A

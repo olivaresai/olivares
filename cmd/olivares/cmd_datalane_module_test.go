@@ -14,7 +14,7 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 )
 
-// The datalane half of #483: datalaneHTTPError appended its "built without"
+// The datalane half of: datalaneHTTPError appended its "built without"
 // guess to every 404 — including the one refusal the engine had already
 // diagnosed itself — and wrapped it in a plain error, which lost the
 // *apiRefusal, so -o json dropped the status and code for all 24 datalane

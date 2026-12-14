@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
@@ -58,16 +59,31 @@ type stubSessionEngine struct {
 // takes none.
 func bootStubSessionEngine(t *testing.T, dormant bool, selectModules ...string) stubSessionEngine {
 	t.Helper()
+	return bootStubSessionEngineAs(t, false, dormant, selectModules...)
+}
+
+// bootStubSessionEngineAs is bootStubSessionEngine booted as serve boots (serve true): what
+// only serve owns at startup, such as recovering the tenants' waiting launches and preparing
+// the profiles of assigned provider keys, is wired.
+func bootStubSessionEngineAs(t *testing.T, serve, dormant bool, selectModules ...string) stubSessionEngine {
+	t.Helper()
+	return bootStubSessionEngineOn(t, store.Config{Engine: store.EngineSQLite}, serve, dormant, selectModules...)
+}
+
+// bootStubSessionEngineOn is bootStubSessionEngineAs on the store db names: SQLite in the
+// engine's data directory, or a PostgreSQL database (its DSN, AdminDSN and OwnerDSN).
+func bootStubSessionEngineOn(t *testing.T, db store.Config, serve, dormant bool, selectModules ...string) stubSessionEngine {
+	t.Helper()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 is not installed")
 	}
-	folder, home, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	folder, home, engineHome, dir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	for _, name := range []string{"OLIVARES_SOURCES_CONFIG", "OLIVARES_AGENT_GATEWAY_CONFIG", "OLIVARES_HOOK_PEP_CONFIG", "OLIVARES_COMMUNICATION_ACTIVATION", envSessionTokenFile, envSessionRuntimeWIF} {
 		t.Setenv(name, "")
 	}
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("HOME", engineHome)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(engineHome, ".config"))
 	agent := filepath.Join(folder, "agent.py")
 	stub := "#!" + python + "\nimport json, sys\n" +
 		"print(json.dumps({'type':'system','subtype':'init','session_id':'dormant-stub'}), flush=True)\n" +
@@ -92,7 +108,7 @@ func bootStubSessionEngine(t *testing.T, dormant bool, selectModules ...string) 
 	}
 
 	prepareCompositionTestBoot(t)
-	eng, err := boot(t.Context(), bootConfig{DataDir: dir, Engine: "sqlite", Version: version, Logger: discardLogger(), ApplyModuleProfile: true})
+	eng, err := boot(t.Context(), bootConfig{DataDir: dir, Engine: string(db.Engine), DSN: db.DSN, AdminDSN: db.AdminDSN, OwnerDSN: db.OwnerDSN, Version: version, Logger: discardLogger(), ApplyModuleProfile: true, ServeMode: serve})
 	if err != nil {
 		t.Fatal(err)
 	}

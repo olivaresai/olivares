@@ -11,7 +11,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// EDITIONS P2: a provider profile is the home of a tool, private to its owner, in every
+// A provider profile is the home of a tool, private to its owner, in every
 // edition, and a person may keep several of one tool (claude, claude-2, …). A person adds
 // another profile of their own with new_profile: it is a new account with its own home,
 // owned by them, which nobody else reads. Asking for one's own account without new_profile

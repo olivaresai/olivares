@@ -51,7 +51,7 @@ export const SETTINGS_SECTIONS = [
   // draws (components/layout/settings-section-navigation.tsx) and the palette follows.
   // The person's own:
   { id: 'general', icon: SlidersHorizontal, adminOnly: false },
-  // A person's own provider accounts (EDITIONS P1/P2): whoever may make one, a member
+  // A person's own provider accounts: whoever may make one, a member
   // included, and nobody else.
   {
     id: 'accounts',
@@ -91,7 +91,7 @@ export { MOVED_SECTIONS } from './moved-sections'
 const ALL_SECTIONS: readonly SettingsSection[] = SETTINGS_SECTIONS
 
 /** What this person is offered: administrator sections for a system administrator, and a
- * hosted page only where it opens (the gate the sidebar uses, #474). */
+ * hosted page only where it opens (the gate the sidebar uses,).*/
 export function settingsSections(
   isSuperadmin: boolean,
   navigable: ViewGate,

@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -55,8 +56,8 @@ type Engine struct {
 	// placeHelpers is EngineOptions.PlaceHelpers.
 	placeHelpers bool
 	// childCommand builds the version probe of a staged or detected tool
-	// (SetChildCommand); nil runs it unconfined, as the engine user.
-	childCommand atomic.Pointer[ChildCommand]
+	// (SetChildCommand or SetTrackedChildCommand); nil runs it unconfined, as the engine user.
+	childCommand atomic.Pointer[TrackedChildCommand]
 }
 
 // SetChildCommand wires how the engine builds the version probe of a staged or
@@ -68,13 +69,30 @@ func (e *Engine) SetChildCommand(f ChildCommand) {
 		e.childCommand.Store(nil)
 		return
 	}
+	wrapped := TrackedChildCommand(func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, func(), error) {
+		cmd, err := f(ctx, rw, ro, program, args...)
+		return cmd, func() {}, err
+	})
+	e.childCommand.Store(&wrapped)
+}
+
+// SetTrackedChildCommand wires a tracked child builder whose release function is
+// called when each probe finishes (or fails to start).
+func (e *Engine) SetTrackedChildCommand(f TrackedChildCommand) {
+	if f == nil {
+		e.childCommand.Store(nil)
+		return
+	}
 	e.childCommand.Store(&f)
 }
 
-// probeContext carries the engine's ChildCommand to the probes of one call.
-func (e *Engine) probeContext(ctx context.Context) context.Context {
+// probeContext carries the engine's TrackedChildCommand and managed tools root to the probes of one call.
+func (e *Engine) probeContext(ctx context.Context, toolsRoot string) context.Context {
+	if toolsRoot != "" {
+		ctx = confine.WithManagedToolsRoot(ctx, toolsRoot)
+	}
 	if f := e.childCommand.Load(); f != nil {
-		return withChildCommand(ctx, *f)
+		return withTrackedChildCommand(ctx, *f)
 	}
 	return ctx
 }
@@ -410,7 +428,7 @@ func (e *Engine) Install(ctx context.Context, req Request, approved *Plan, progr
 	if err := e.refuseUnconfinedUnsigned(plan.Driver); err != nil {
 		return nil, plan, err
 	}
-	probe, err := p.Probe(e.probeContext(ctx), exeAbs, filepath.Join(req.DestRoot, scratch), plan.Version)
+	probe, err := p.Probe(e.probeContext(ctx, req.DestRoot), exeAbs, filepath.Join(req.DestRoot, scratch), plan.Version)
 	if err != nil {
 		return nil, plan, err
 	}

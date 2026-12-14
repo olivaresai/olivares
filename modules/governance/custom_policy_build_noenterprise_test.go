@@ -6,6 +6,6 @@
 
 package governance_test
 
-// buildCarriesCustomPolicies says whether this build carries custom policy authoring (EDITIONS
-// R20): the Community build does not, so it refuses to disable an authored Cedar policy.
+// buildCarriesCustomPolicies says whether this build carries custom policy authoring: the
+// Community build does not, so it refuses to disable an authored Cedar policy.
 const buildCarriesCustomPolicies = false

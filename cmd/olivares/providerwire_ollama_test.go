@@ -26,7 +26,7 @@ func TestAgentToolOllamaProbeRejectsMalformedCatalogs(t *testing.T) {
 				_, _ = w.Write([]byte(body))
 			}))
 			defer srv.Close()
-			result, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: srv.URL})
+			result, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: srv.URL, Reach: sessions.ProviderReach{Internal: true}})
 			if err == nil || len(result.Models) != 0 || showCalls != 0 {
 				t.Fatalf("malformed native catalog became successful availability or fanned out: %+v %v calls=%d", result, err, showCalls)
 			}
@@ -36,7 +36,7 @@ func TestAgentToolOllamaProbeRejectsMalformedCatalogs(t *testing.T) {
 		_, _ = w.Write([]byte(`{"models":[]}`))
 	}))
 	defer srv.Close()
-	if result, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: srv.URL}); err != nil || len(result.Models) != 0 {
+	if result, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: srv.URL, Reach: sessions.ProviderReach{Internal: true}}); err != nil || len(result.Models) != 0 {
 		t.Fatalf("explicit empty native catalog was refused: %+v %v", result, err)
 	}
 }
@@ -68,7 +68,7 @@ func TestAgentToolOllamaProbeUsesLocalMetadataWithoutInferenceOrCredentials(t *t
 	}))
 	defer server.Close()
 	probe := newProviderProbe()
-	got, err := probe.Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: server.URL})
+	got, err := probe.Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: server.URL, Reach: sessions.ProviderReach{Internal: true}})
 	if err != nil || len(got.Models) != 1 || got.Models[0] != "qwen3:8b" || tags != 1 || show != 1 {
 		t.Fatalf("probe: %+v %v (%d/%d)", got, err, tags, show)
 	}
@@ -90,7 +90,7 @@ func TestAgentToolOllamaProbeBoundsMetadataBeforeModelFanout(t *testing.T) {
 				w.Write([]byte(body))
 			}))
 			defer server.Close()
-			_, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: server.URL})
+			_, err := newProviderProbe().Probe(context.Background(), sessions.ProviderProbeRequest{Kind: sessions.ProviderKindOllama, BaseURL: server.URL, Reach: sessions.ProviderReach{Internal: true}})
 			if err == nil || shows.Load() != 0 {
 				t.Fatalf("oversized metadata accepted or fanned out: %v %d", err, shows.Load())
 			}

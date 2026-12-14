@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// A secret is of one of two kinds (COURSE.md journey 9): one that people read, kept in a
+// A secret is of one of two kinds: one that people read, kept in a
 // vault, which no session is ever given, and one that agents use. What a session names
 // under env/ is the second kind, so every answer and notice that speaks of what a session
 // was given says "secrets that agents use", in the person's words, and never calls them a

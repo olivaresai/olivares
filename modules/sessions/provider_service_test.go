@@ -7,40 +7,63 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
 
+// keyHolder is the person the key-release tests open keys for: every record they make is
+// this person's own (ownerPerson), so the access rule lets them through and nobody else.
+var keyHolder = auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID()}
+
+// ownRecord makes a record keyHolder owns, with the capability in the edition.
+func ownRecord(t *testing.T, m *Module, tenant model.TenantID, in CreateProviderRecordInput) ProviderRecord {
+	t.Helper()
+	m.rt.ProviderInference = func() error { return nil }
+	in.ownerPerson = keyHolder.UserID.String()
+	return mustCreateRecord(t, m, tenant, in)
+}
+
+// openKey opens ref's key for keyHolder, pinned at version, and returns the key.
+func openKey(m *Module, tenant model.TenantID, ref string, version int64) (string, error) {
+	use, err := m.OpenProviderKey(context.Background(), ProviderKeyRequest{Tenant: tenant, Principal: keyHolder, Ref: ref, Version: version})
+	if err != nil {
+		return "", err
+	}
+	defer use.Clear()
+	return use.Key(), nil
+}
+
 func TestDeepSeekProviderRegistrationAndCredentialUseStayScoped(t *testing.T) {
 	m, st, tenant, _, _ := providerHarness(t)
 	defer st.Close()
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+	rec := ownRecord(t, m, tenant, CreateProviderRecordInput{
 		Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "DeepSeek", APIKey: testProviderKey,
 	})
 	if rec.Service != "deepseek" || rec.BaseURL != modelprovider.DeepSeekBaseURL {
 		t.Fatalf("wrong preset: %+v", rec)
 	}
 	ctx := context.Background()
-	key, err := m.ResolveProviderCredential(ctx, tenant, rec.Ref, rec.Version, "deepseek", modelprovider.DeepSeekChatURL)
-	if err != nil || string(key) != testProviderKey {
-		t.Fatalf("registered credential unavailable: %v", err)
+	use, err := m.OpenProviderKey(ctx, ProviderKeyRequest{Tenant: tenant, Principal: keyHolder, Ref: rec.Ref, Version: rec.Version})
+	if err != nil || use.Key() != testProviderKey || use.Endpoint != modelprovider.DeepSeekBaseURL ||
+		use.Service != "deepseek" || use.Auth != modelprovider.AuthBearer {
+		t.Fatalf("registered credential unavailable: %+v %v", use, err)
 	}
-	for _, tc := range []struct {
-		tenant            model.TenantID
-		version           int64
-		service, endpoint string
-	}{
-		{model.NewTenantID(), rec.Version, "deepseek", modelprovider.DeepSeekChatURL},
-		{tenant, rec.Version + 1, "deepseek", modelprovider.DeepSeekChatURL},
-		{tenant, rec.Version, "", modelprovider.DeepSeekChatURL},
-		{tenant, rec.Version, "deepseek", "https://api.deepseek.com/v1/chat/completions"},
-	} {
-		if key, err := m.ResolveProviderCredential(ctx, tc.tenant, rec.Ref, tc.version, tc.service, tc.endpoint); err == nil || len(key) != 0 {
-			t.Fatal("mismatched credential use accepted")
+	use.Clear()
+	if use.Key() != "" {
+		t.Fatal("Clear left the key in place")
+	}
+	for name, tenant := range map[string]model.TenantID{"another tenant": model.NewTenantID()} {
+		if key, err := openKey(m, tenant, rec.Ref, rec.Version); err == nil || key != "" {
+			t.Fatalf("%s: credential opened", name)
 		}
+	}
+	if key, err := openKey(m, tenant, rec.Ref, rec.Version+1); !errors.Is(err, ErrProviderRecordChanged) || key != "" {
+		t.Fatalf("a pin newer than the record = %v", err)
 	}
 	wrong := "https://other.example.com"
 	if _, err := m.PatchProviderRecord(ctx, tenant, rec.Ref, ProviderRecordPatch{BaseURL: &wrong}); err == nil {
@@ -49,7 +72,7 @@ func TestDeepSeekProviderRegistrationAndCredentialUseStayScoped(t *testing.T) {
 	if _, err := m.RevokeProviderRecord(ctx, testActor(), tenant, rec.Ref); err != nil {
 		t.Fatal(err)
 	}
-	if key, err := m.ResolveProviderCredential(ctx, tenant, rec.Ref, rec.Version, "deepseek", modelprovider.DeepSeekChatURL); err == nil || len(key) != 0 {
+	if key, err := openKey(m, tenant, rec.Ref, rec.Version); err == nil || key != "" {
 		t.Fatal("revoked credential used")
 	}
 }
@@ -57,7 +80,7 @@ func TestDeepSeekProviderRegistrationAndCredentialUseStayScoped(t *testing.T) {
 func TestDeepSeekProviderResetKeepsTheServiceEndpoint(t *testing.T) {
 	m, st, tenant, _, _ := providerHarness(t)
 	defer st.Close()
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+	rec := ownRecord(t, m, tenant, CreateProviderRecordInput{
 		Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "DeepSeek", APIKey: testProviderKey,
 	})
 	empty := ""
@@ -99,20 +122,20 @@ func TestDeepSeekPinSurvivesWritesThatKeepItsCredential(t *testing.T) {
 	m, st, tenant, _, _ := providerHarness(t, WithProviderProbe(serviceProbe{&fakeProbe{result: ProviderProbeResult{Models: []string{"deepseek-chat"}}}}))
 	defer st.Close()
 	ctx := context.Background()
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+	rec := ownRecord(t, m, tenant, CreateProviderRecordInput{
 		Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "DeepSeek", APIKey: testProviderKey,
 	})
 	pin := rec.Version
 	resolves := func(step string, version int64, want string) {
 		t.Helper()
-		key, err := m.ResolveProviderCredential(ctx, tenant, rec.Ref, version, "deepseek", modelprovider.DeepSeekChatURL)
+		key, err := openKey(m, tenant, rec.Ref, version)
 		if want == "" {
-			if err == nil || len(key) != 0 {
+			if err == nil || key != "" {
 				t.Fatalf("%s: pin %d still resolved a credential", step, version)
 			}
 			return
 		}
-		if err != nil || string(key) != want {
+		if err != nil || key != want {
 			t.Fatalf("%s: pin %d = %v, want the registered key", step, version, err)
 		}
 	}
@@ -160,7 +183,7 @@ func TestDeepSeekPinOnARowFromBeforeTheCredentialVersion(t *testing.T) {
 	m, st, tenant, _, _ := providerHarness(t, WithProviderProbe(serviceProbe{&fakeProbe{result: ProviderProbeResult{Models: []string{"deepseek-chat"}}}}))
 	defer st.Close()
 	ctx := context.Background()
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
+	rec := ownRecord(t, m, tenant, CreateProviderRecordInput{
 		Kind: ProviderKindOpenAICompatible, Service: "deepseek", DisplayName: "DeepSeek", APIKey: testProviderKey,
 	})
 	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
@@ -184,8 +207,8 @@ func TestDeepSeekPinOnARowFromBeforeTheCredentialVersion(t *testing.T) {
 	}
 	holds := func(step string, version int64, want bool) {
 		t.Helper()
-		key, err := m.ResolveProviderCredential(ctx, tenant, rec.Ref, version, "deepseek", modelprovider.DeepSeekChatURL)
-		if got := err == nil && string(key) == testProviderKey; got != want {
+		key, err := openKey(m, tenant, rec.Ref, version)
+		if got := err == nil && key == testProviderKey; got != want {
 			t.Fatalf("%s: pin %d resolved=%v (%v), want %v", step, version, got, err, want)
 		}
 	}

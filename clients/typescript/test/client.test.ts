@@ -16,7 +16,7 @@ import {
   type DeprecationNotice,
   type JsonInput,
 } from "../src/index.js";
-// The communication writes are Olivares AI Engineer's (EDITIONS K3): this client is generated from the Community
+// The communication writes are Olivares AI Engineer's: this client is generated from the Community
 // documents, which leave them out, so the package root exports none of their bodies or results. The typecheck of the
 // test project (tsconfig.test.json) is the assertion: the import is an error, and the directive requires one.
 // @ts-expect-error SessionsCommunicationMessageSendBody is an Engineer write, not part of the Community client.

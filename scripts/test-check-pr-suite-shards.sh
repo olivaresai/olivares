@@ -689,7 +689,7 @@ check_runner "case 42 — a count that could not be made is not a count of zero"
 unset STUB_GREP_EXIT
 
 # THE CLOCK A `go test` IS GIVEN ──────────────────────────────────────────────────────────
-# The batteries (merge-gate-check) run the shards under a multiple of the declared clocks, and
+# The batteries (the development merge gate) run the shards under a multiple of the declared clocks, and
 # no `go test` may be given more time than the step has left: Go's timeout is the one that names
 # the test that hung, and the step ceiling only cancels. The cases read the `-timeout` that
 # reached the wrapper, not the line the runner prints about it. The first call sleeps two
@@ -791,7 +791,7 @@ check_clocks "case 58 — the factor '08' is 8, not an octal error" a 0 "280m 28
 unset OLIVARES_SHARD_CLOCK_FACTOR OLIVARES_ROOT
 
 # THE JSON MODE OF THE SCHEDULED BATTERY ──────────────────────────────────────────────────
-# main-suite.yml appends the runner's stdout to the artifact main-suite-report.py reads, so
+# The development suite appends the runner's stdout to the artifact its report script reads, so
 # in JSON mode the wrapper's test output stays on stdout and every progress line goes to
 # stderr. One prose line on stdout is one artifact error in the report.
 fake_pg_env_json() {
@@ -1376,8 +1376,8 @@ fi
 unset OLIVARES_ROOT OLIVARES_PR_SUITE_READER
 
 # THE WHOLE-PACKAGE LEG OF root-a ─────────────────────────────────────────────────────────
-# Measured in the scheduled batteries of 2026-10-17 (runs 39002849343, 39026256760,
-# 39045913341): root-a spent 14.4, 18.1 and 11.0 minutes on its 186 whole packages and only
+# Measured in the scheduled batteries of 2026-10-17 (three measured
+# runs): root-a spent 14.4, 18.1 and 11.0 minutes on its 186 whole packages and only
 # then began group a, which took 18.8 minutes in the run that finished and was still running
 # after 40 and 36 in the two that were cut. Nothing but a name group may follow a long leg
 # in the shard that carries the heaviest cmd/olivares group, so the leg lives in root-h, the
@@ -1395,11 +1395,11 @@ else
   FAIL=$((FAIL + 1))
 fi
 
-# A DYING DISK MUST NOT REPORT AS FAILING TESTS. Main run 40185355549 (2026-10-25) red-flagged
+# A DYING DISK MUST NOT REPORT AS FAILING TESTS. A main run (2026-10-25) red-flagged
 # seven cmd/olivares tests across two shards — a postgres data file that could not extend,
 # sqlite's "database or disk is full", a TempDir mkdir — and every one of them was green on
 # the same tree with free disk. The failing lines named tests and never the disk, so the
-# failure went to a code lane. The runner must refuse to LOOK below its free-space floor,
+# failure went to the code's owner. The runner must refuse to LOOK below its free-space floor,
 # and the refusal must name the disk and the floor, before it runs a single test.
 group_fixture
 fake_pg_env_json

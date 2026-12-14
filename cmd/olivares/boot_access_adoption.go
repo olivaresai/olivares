@@ -18,8 +18,9 @@ import (
 )
 
 // accessAdoptionInterval is how often the active writer looks for a tenant whose folder
-// access is not adopted yet: one an edition opened by a license since the last pass, or a
-// tenant made since. A pass over tenants that are all adopted reads the tenant list only.
+// access is not adopted yet: one an edition opened by a license since the last pass, a tenant
+// made since, or one an administrator lifted while the license was away. A pass over tenants
+// that are all adopted reads the tenant list and each tenant's marker.
 const accessAdoptionInterval = 15 * time.Second
 
 // folderAccessAdoption adopts each tenant's folder access once, where the edition
@@ -34,8 +35,11 @@ type folderAccessAdoption struct {
 	listOrgs  sessionOrgLister
 	residency *residency.Registry
 	log       *slog.Logger
-	// adopted are the tenants seen adopted: a marker is never removed, so they are not
-	// asked again.
+	// adopted are the tenants seen adopted while the edition authored folder grants. An
+	// administrator may lift a tenant's folder restriction only below the edition, and the
+	// edition adopts it again on its return: each pass asks an adopted tenant whether it was
+	// lifted since, so a license removed and installed again between two passes, or on
+	// another node, never leaves it lifted under the edition.
 	adopted map[model.TenantID]bool
 	// since is when default-deny began on this server, once read: it never changes.
 	since model.Timestamp
@@ -65,6 +69,9 @@ func (b *bootState) folderAccessAdoption() *folderAccessAdoption {
 // the next pass.
 func (a *folderAccessAdoption) pass(ctx context.Context) {
 	if !a.gov.AdoptsFolderAccess() {
+		if len(a.adopted) > 0 {
+			a.adopted = map[model.TenantID]bool{}
+		}
 		return
 	}
 	if a.since.IsZero() {
@@ -82,8 +89,15 @@ func (a *folderAccessAdoption) pass(ctx context.Context) {
 	}
 	for _, org := range orgs {
 		tenant, parseErr := model.ParseTenantID(org.ID.String())
-		if parseErr != nil || tenant.IsZero() || tenant.IsSystem() || a.adopted[tenant] {
+		if parseErr != nil || tenant.IsZero() || tenant.IsSystem() {
 			continue
+		}
+		if a.adopted[tenant] {
+			// An unreadable marker is adopted again: adoption only adds a restriction.
+			if lifted, err := a.gov.FolderAccessLifted(ctx, tenant); err == nil && !lifted {
+				continue
+			}
+			delete(a.adopted, tenant)
 		}
 		if a.residency != nil && !a.residency.Serves(org.DataRegion) {
 			continue

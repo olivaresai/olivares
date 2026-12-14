@@ -145,26 +145,42 @@ func (m *Module) terminalRefusal(r *http.Request, mc api.ModuleContext) (refuse 
 		return func(w http.ResponseWriter) { writeRunErr(w, r, err) }, lost(err)
 	}
 	// A shell reads the folder's files: it asks the content read first,
-	// then the rights a terminal needs to write.
+	// then the rights a terminal needs to write. In a folder a grant guards, a person the
+	// grant does not let read it is answered as for a folder that does not exist, as the
+	// file routes answer (workspaceAllowed).
 	if err := m.authorizeWorkspaceRight(r.Context(), mc, permWsContent, auth.TrusteeRead, mc.Resource); err != nil {
+		err = m.concealUnreadFolder(r.Context(), mc, auth.TrusteeRead, err)
 		return func(w http.ResponseWriter) { writeRunErr(w, r, err) }, lost(err)
 	}
 	for _, right := range terminalRights {
 		if err := m.authorizeWorkspaceRight(r.Context(), mc, permWsWrite, right, mc.Resource); err != nil {
+			err = m.concealUnreadFolder(r.Context(), mc, right, err)
 			return func(w http.ResponseWriter) { writeRunErr(w, r, err) }, lost(err)
 		}
 	}
 	return nil, false
 }
 
+// concealUnreadFolder turns err, a refusal of right in the request's folder, into the folder's
+// 404 when the caller may not read that folder (folderConcealed).
+func (m *Module) concealUnreadFolder(ctx context.Context, mc api.ModuleContext, right auth.TrusteeRight, err error) error {
+	var denied *runErr
+	if errors.As(err, &denied) && denied.status == http.StatusForbidden && m.folderConcealed(ctx, mc, right, err) {
+		return errWorkspaceNotFound
+	}
+	return err
+}
+
 // accessLost reports whether err proves the person no longer has the access: the
-// credential is gone or its tenant admission withdrawn, or the folder or a right was refused
-// (403) or is not there (404). Anything else (an unavailable store or evidence, a deadline)
-// says nothing about the right and never ends a shell.
+// credential is gone or its tenant admission withdrawn, the person's membership in the
+// tenant is gone or the tenant excluded them (a removal, though they still belong to another
+// organization), or the folder or a right was refused (403) or is not there (404). Anything
+// else (an unavailable store or evidence, a deadline) says nothing about the right and never
+// ends a shell at once.
 func accessLost(err error) bool {
 	var refused *runErr
 	switch {
-	case errors.Is(err, auth.ErrUnauthenticated), errors.Is(err, auth.ErrPrincipalScopeAdmissionRequired), errors.Is(err, auth.ErrCredentialBindingCeiling):
+	case auth.TenantAccessLost(err), errors.Is(err, auth.ErrPrincipalScopeAdmissionRequired), errors.Is(err, auth.ErrCredentialBindingCeiling):
 		return true
 	case errors.As(err, &refused):
 		return refused.status == http.StatusForbidden || refused.status == http.StatusNotFound
@@ -205,9 +221,10 @@ func (m *Module) currentFolderAccess(ctx context.Context, mc api.ModuleContext, 
 }
 
 // terminalUnverifiedGrace is how long a person's standing may stay unprovable before the shell
-// ends: the same bound as an operated session's owner check (ownerAccessReadGrace). The core
-// answers "evidence unavailable", not "unauthenticated", for a person who was removed from the
-// tenant, so a shell kept past a store outage must still end when standing never comes back.
+// ends: the same bound as an operated session's owner check (ownerAccessReadGrace). A person
+// removed from the tenant is a proven loss (auth.TenantAccessLost) and ends the shell at once;
+// this bound is for evidence that cannot be read, so a shell kept past a store outage still
+// ends when standing never comes back.
 var terminalUnverifiedGrace = ownerAccessReadGrace
 
 // terminalStreamRecheck is how often an open output stream asks the folder rights again, and so
@@ -271,6 +288,11 @@ func terminalWhoOf(mc api.ModuleContext) terminalWho {
 }
 
 // terminalFrom is the caller's own terminal named by the path, or the answer is written.
+// The terminal is looked up first: only the caller's own terminals are found, so a path
+// that names none, or another person's, is answered 404 alike, and a folder the caller may
+// not see was answered as unknown at the folder door before this. A definite refusal of the
+// access then ends the caller's open shell, and the requests after it find nothing (404),
+// which is how the console knows the shell is gone.
 func (m *Module) terminalFrom(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) (*terminal, bool) {
 	t, err := m.terminalOf(mc.Tenant, terminalKeyOf(r), chi.URLParam(r, "tid"), terminalWhoOf(mc))
 	if err != nil {

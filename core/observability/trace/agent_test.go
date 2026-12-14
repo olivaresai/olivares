@@ -16,7 +16,7 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
-// Issue #429's exit criterion, proven with the in-memory span recorder: one
+// Issue's exit criterion, proven with the in-memory span recorder: one
 // session's trace carries the agent span, the tool spans and the model span
 // under the GenAI semconv names, all sharing gen_ai.conversation.id.
 func TestSessionTraceCompositeInOneTrace(t *testing.T) {

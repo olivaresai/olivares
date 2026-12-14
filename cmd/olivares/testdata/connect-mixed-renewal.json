@@ -1,0 +1,188 @@
+{
+  "purpose": "credentials a connected deployment receives across a paid mixed renewal, for the refresh planning test; signed with the test key of core/license/testdata/wireformat_vectors.json; provider ids are synthetic",
+  "signer": {
+    "algorithm": "Ed25519",
+    "public_key_b64": "m/2DfcsWpFDzMIPTJIIKwMIe4tK27vmUZenaqBuERgc=",
+    "key_id": "sha256:2321e7abcb857c83da6e8fd58a8f57faa915474d96beb62c6264c44d696d8106"
+  },
+  "timeline": {
+    "S1": "2026-08-01T12:00:00.000Z",
+    "P1": "2026-08-31T12:00:00.000Z",
+    "R": "2026-08-31T10:00:00.000Z",
+    "P2": "2026-09-30T10:00:00.000Z"
+  },
+  "effects": [
+    {
+      "label": "bind",
+      "now": "2026-08-01T13:00:00.000Z",
+      "deployment_id": "dep_5bfc8734feb4ad4b68aa2a",
+      "binding_epoch": 1,
+      "credential": "eyJzY2hlbWEiOiJvbGl2YXJlcy5jb21tZXJjaWFsLmNyZWRlbnRpYWwudjMiLCJzZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMSIsImlzc3VlX3NlcSI6MSwia2V5X2lkIjoic2hhMjU2OjIzMjFlN2FiY2I4NTdjODNkYTZlOGZkNThhOGY1N2ZhYTkxNTQ3NGQ5NmJlYjYyYzYyNjRjNDRkNjk2ZDgxMDYiLCJrZXlfZXBvY2giOjEsImlzc3VlZF9hdCI6IjIwMjYtMDgtMDFUMTM6MDA6MDAuMDAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTA4LTAxVDEzOjAwOjAwLjAwMFoiLCJlbnRpdHlfaWQiOiJjdXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwiZGVwbG95bWVudF9pZCI6ImRlcF81YmZjODczNGZlYjRhZDRiNjhhYTJhIiwicHVycG9zZSI6InByb2R1Y3Rpb24iLCJsaWNlbnNlZSI6eyJkaXNwbGF5X25hbWUiOiJFeGFtcGxlIEN1c3RvbWVyIEEifSwiY2xvY2tfcG9saWN5IjoiaW5zdGFuY2UtbGVhc2UtdjEiLCJncmFudHMiOlt7ImdyYW50X2lkIjoiZ3JfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8xOTpwYXlfbWl4ZWRqb2ludGZpcnN0XzMzOnByb2R1Y3Q6cGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzE5OnBheV9taXhlZGpvaW50Zmlyc3RfMzM6cHJvZHVjdDpwZHRfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwicHJvZHVjdF9pZCI6InNlbGZfaG9zdGVkLmJ1c2luZXNzIiwia2luZCI6ImJhc2UiLCJjYWRlbmNlIjoibW9udGgiLCJwYWlkX3Rocm91Z2giOiIyMDI2LTA4LTMxVDEyOjAwOjAwLjAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0wOC0wNFQxMzowMDowMC4wMDBaIiwiaXNzdWFuY2VfcGhhc2UiOiJyZWZ1bmRfd2luZG93IiwiZ3VhcmFudGVlX2RlYWRsaW5lIjoiMjAyNi0wOC0xNVQxMjowMDowMC4wMDBaIiwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOiIyMDI2LTA4LTMxVDEyOjAwOjAwLjAwMFoiLCJsZWFzZV91bnRpbCI6IjIwMjYtMDgtMDRUMTM6MDA6MDAuMDAwWiIsInByaWNlX3ZpbnRhZ2UiOiJjYXRhbG9nLXY4OnByb2R1Y3QucGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSJ9LHsiZ3JhbnRfaWQiOiJncl8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzE5OnBheV9taXhlZGpvaW50Zmlyc3RfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzE5OnBheV9taXhlZGpvaW50Zmlyc3RfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMucmVndWxhdGVkIiwia2luZCI6ImFkZG9uIiwiY2FkZW5jZSI6Im1vbnRoIiwicGFpZF90aHJvdWdoIjoiMjAyNi0wOC0zMVQxMjowMDowMC4wMDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDgtMDRUMTM6MDA6MDAuMDAwWiIsImlzc3VhbmNlX3BoYXNlIjoicmVmdW5kX3dpbmRvdyIsImd1YXJhbnRlZV9kZWFkbGluZSI6IjIwMjYtMDgtMTVUMTI6MDA6MDAuMDAwWiIsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjoiMjAyNi0wOC0zMVQxMjowMDowMC4wMDBaIiwibGVhc2VfdW50aWwiOiIyMDI2LTA4LTA0VDEzOjAwOjAwLjAwMFoiLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn1dfQ.AuVQG1tqzDH4e77_UnPH7dHAE0EJWM58ry_HCjCurgPOqB3QIy3563FPhAnD1WD7IK9DwjJCV3MGY5QFJSxNAg",
+      "credential_sha256": "55d5e4a5107ccd6c1ad6f795e1f07de27eb502eb65dc14e4b895420caf88b213",
+      "base_phase": "refund_window",
+      "credential_effective_until": "2026-08-04T13:00:00.000Z",
+      "lines": {
+        "addon:adn_SYNTH0000000000000001": {
+          "phase": "refund_window",
+          "guarantee_deadline": "2026-08-15T12:00:00.000Z",
+          "promotion_hold_deadline": "2026-08-31T12:00:00.000Z",
+          "lease_until": "2026-08-04T13:00:00.000Z",
+          "expires_at": "2026-08-04T13:00:00.000Z",
+          "paid_through": "2026-08-31T12:00:00.000Z"
+        },
+        "product:pdt_SYNTH0000000000000001": {
+          "phase": "refund_window",
+          "guarantee_deadline": "2026-08-15T12:00:00.000Z",
+          "promotion_hold_deadline": "2026-08-31T12:00:00.000Z",
+          "lease_until": "2026-08-04T13:00:00.000Z",
+          "expires_at": "2026-08-04T13:00:00.000Z",
+          "paid_through": "2026-08-31T12:00:00.000Z"
+        }
+      }
+    },
+    {
+      "label": "mixed refresh",
+      "now": "2026-08-31T11:00:00.000Z",
+      "deployment_id": "dep_5bfc8734feb4ad4b68aa2a",
+      "binding_epoch": 1,
+      "credential": "eyJzY2hlbWEiOiJvbGl2YXJlcy5jb21tZXJjaWFsLmNyZWRlbnRpYWwudjMiLCJzZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMiIsImlzc3VlX3NlcSI6Miwia2V5X2lkIjoic2hhMjU2OjIzMjFlN2FiY2I4NTdjODNkYTZlOGZkNThhOGY1N2ZhYTkxNTQ3NGQ5NmJlYjYyYzYyNjRjNDRkNjk2ZDgxMDYiLCJrZXlfZXBvY2giOjEsImlzc3VlZF9hdCI6IjIwMjYtMDgtMzFUMTE6MDA6MDAuMDAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTA4LTMxVDExOjAwOjAwLjAwMFoiLCJlbnRpdHlfaWQiOiJjdXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwiZGVwbG95bWVudF9pZCI6ImRlcF81YmZjODczNGZlYjRhZDRiNjhhYTJhIiwicHVycG9zZSI6InByb2R1Y3Rpb24iLCJsaWNlbnNlZSI6eyJkaXNwbGF5X25hbWUiOiJFeGFtcGxlIEN1c3RvbWVyIEEifSwic3VwZXJzZWRlc19zZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMSIsImNsb2NrX3BvbGljeSI6Imluc3RhbmNlLWxlYXNlLXYxIiwiZ3JhbnRzIjpbeyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMzOnByb2R1Y3Q6cGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzIxOnBheV9taXhlZGpvaW50cmVuZXdhbF8zMzpwcm9kdWN0OnBkdF9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJwcm9kdWN0X2lkIjoic2VsZl9ob3N0ZWQuYnVzaW5lc3MiLCJraW5kIjoiYmFzZSIsImNhZGVuY2UiOiJtb250aCIsInBhaWRfdGhyb3VnaCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJpc3N1YW5jZV9waGFzZSI6InRlcm0iLCJndWFyYW50ZWVfZGVhZGxpbmUiOm51bGwsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjpudWxsLCJsZWFzZV91bnRpbCI6bnVsbCwicHJpY2VfdmludGFnZSI6ImNhdGFsb2ctdjg6cHJvZHVjdC5wZHRfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMucmVndWxhdGVkIiwia2luZCI6ImFkZG9uIiwiY2FkZW5jZSI6Im1vbnRoIiwicGFpZF90aHJvdWdoIjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImlzc3VhbmNlX3BoYXNlIjoidGVybSIsImd1YXJhbnRlZV9kZWFkbGluZSI6bnVsbCwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOm51bGwsImxlYXNlX3VudGlsIjpudWxsLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMiIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMuaWRlbnRpdHktc2NhbGUiLCJraW5kIjoiYWRkb24iLCJjYWRlbmNlIjoibW9udGgiLCJwYWlkX3Rocm91Z2giOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0wM1QxMTowMDowMC4wMDBaIiwiaXNzdWFuY2VfcGhhc2UiOiJyZWZ1bmRfd2luZG93IiwiZ3VhcmFudGVlX2RlYWRsaW5lIjoiMjAyNi0wOS0xNFQxMDowMDowMC4wMDBaIiwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJsZWFzZV91bnRpbCI6IjIwMjYtMDktMDNUMTE6MDA6MDAuMDAwWiIsInByaWNlX3ZpbnRhZ2UiOiJjYXRhbG9nLXY4OmFkZG9uLmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIifV19.2H1K3KMr-71fFlWntxa2zhr6oZ3v9IDT_lmG1SQQPZS2X9tftJ1miAxSHazk3BjNuJ-zA01T5s3FX6fIZ6heBg",
+      "credential_sha256": "4d732f42419688e36f7535ecd96439b6590ab05d8c3f7a7e13f42ab903a771da",
+      "base_phase": "term",
+      "credential_effective_until": "2026-09-30T10:00:00.000Z",
+      "lines": {
+        "addon:adn_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "addon:adn_SYNTH0000000000000002": {
+          "phase": "refund_window",
+          "guarantee_deadline": "2026-09-14T10:00:00.000Z",
+          "promotion_hold_deadline": "2026-09-30T10:00:00.000Z",
+          "lease_until": "2026-09-03T11:00:00.000Z",
+          "expires_at": "2026-09-03T11:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "product:pdt_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        }
+      }
+    },
+    {
+      "label": "after the first lease",
+      "now": "2026-09-03T12:00:00.000Z",
+      "deployment_id": "dep_5bfc8734feb4ad4b68aa2a",
+      "binding_epoch": 1,
+      "credential": "eyJzY2hlbWEiOiJvbGl2YXJlcy5jb21tZXJjaWFsLmNyZWRlbnRpYWwudjMiLCJzZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMyIsImlzc3VlX3NlcSI6Mywia2V5X2lkIjoic2hhMjU2OjIzMjFlN2FiY2I4NTdjODNkYTZlOGZkNThhOGY1N2ZhYTkxNTQ3NGQ5NmJlYjYyYzYyNjRjNDRkNjk2ZDgxMDYiLCJrZXlfZXBvY2giOjEsImlzc3VlZF9hdCI6IjIwMjYtMDktMDNUMTI6MDA6MDAuMDAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTA5LTAzVDEyOjAwOjAwLjAwMFoiLCJlbnRpdHlfaWQiOiJjdXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwiZGVwbG95bWVudF9pZCI6ImRlcF81YmZjODczNGZlYjRhZDRiNjhhYTJhIiwicHVycG9zZSI6InByb2R1Y3Rpb24iLCJsaWNlbnNlZSI6eyJkaXNwbGF5X25hbWUiOiJFeGFtcGxlIEN1c3RvbWVyIEEifSwic3VwZXJzZWRlc19zZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMiIsImNsb2NrX3BvbGljeSI6Imluc3RhbmNlLWxlYXNlLXYxIiwiZ3JhbnRzIjpbeyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMzOnByb2R1Y3Q6cGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzIxOnBheV9taXhlZGpvaW50cmVuZXdhbF8zMzpwcm9kdWN0OnBkdF9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJwcm9kdWN0X2lkIjoic2VsZl9ob3N0ZWQuYnVzaW5lc3MiLCJraW5kIjoiYmFzZSIsImNhZGVuY2UiOiJtb250aCIsInBhaWRfdGhyb3VnaCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJpc3N1YW5jZV9waGFzZSI6InRlcm0iLCJndWFyYW50ZWVfZGVhZGxpbmUiOm51bGwsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjpudWxsLCJsZWFzZV91bnRpbCI6bnVsbCwicHJpY2VfdmludGFnZSI6ImNhdGFsb2ctdjg6cHJvZHVjdC5wZHRfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMucmVndWxhdGVkIiwia2luZCI6ImFkZG9uIiwiY2FkZW5jZSI6Im1vbnRoIiwicGFpZF90aHJvdWdoIjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImlzc3VhbmNlX3BoYXNlIjoidGVybSIsImd1YXJhbnRlZV9kZWFkbGluZSI6bnVsbCwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOm51bGwsImxlYXNlX3VudGlsIjpudWxsLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMiIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMuaWRlbnRpdHktc2NhbGUiLCJraW5kIjoiYWRkb24iLCJjYWRlbmNlIjoibW9udGgiLCJwYWlkX3Rocm91Z2giOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0wNlQxMjowMDowMC4wMDBaIiwiaXNzdWFuY2VfcGhhc2UiOiJyZWZ1bmRfd2luZG93IiwiZ3VhcmFudGVlX2RlYWRsaW5lIjoiMjAyNi0wOS0xNFQxMDowMDowMC4wMDBaIiwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJsZWFzZV91bnRpbCI6IjIwMjYtMDktMDZUMTI6MDA6MDAuMDAwWiIsInByaWNlX3ZpbnRhZ2UiOiJjYXRhbG9nLXY4OmFkZG9uLmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIifV19.V5aenVV5vd260gR2c0oQALhu4oN6fxwbFxhrazyvjpkl8BL1wEfHxh0cHjZifeTjWU1Gr65qojToPjIE5YTvDg",
+      "credential_sha256": "9b36a7c8dc439e3fa05ea8d9ae2679de06b82c615a2c8ac43774c89443969c01",
+      "base_phase": "term",
+      "credential_effective_until": "2026-09-30T10:00:00.000Z",
+      "lines": {
+        "addon:adn_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "addon:adn_SYNTH0000000000000002": {
+          "phase": "refund_window",
+          "guarantee_deadline": "2026-09-14T10:00:00.000Z",
+          "promotion_hold_deadline": "2026-09-30T10:00:00.000Z",
+          "lease_until": "2026-09-06T12:00:00.000Z",
+          "expires_at": "2026-09-06T12:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "product:pdt_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        }
+      }
+    },
+    {
+      "label": "in the promotion hold",
+      "now": "2026-09-14T11:00:00.000Z",
+      "deployment_id": "dep_5bfc8734feb4ad4b68aa2a",
+      "binding_epoch": 1,
+      "credential": "eyJzY2hlbWEiOiJvbGl2YXJlcy5jb21tZXJjaWFsLmNyZWRlbnRpYWwudjMiLCJzZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfNCIsImlzc3VlX3NlcSI6NCwia2V5X2lkIjoic2hhMjU2OjIzMjFlN2FiY2I4NTdjODNkYTZlOGZkNThhOGY1N2ZhYTkxNTQ3NGQ5NmJlYjYyYzYyNjRjNDRkNjk2ZDgxMDYiLCJrZXlfZXBvY2giOjEsImlzc3VlZF9hdCI6IjIwMjYtMDktMTRUMTE6MDA6MDAuMDAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTA5LTE0VDExOjAwOjAwLjAwMFoiLCJlbnRpdHlfaWQiOiJjdXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwiZGVwbG95bWVudF9pZCI6ImRlcF81YmZjODczNGZlYjRhZDRiNjhhYTJhIiwicHVycG9zZSI6InByb2R1Y3Rpb24iLCJsaWNlbnNlZSI6eyJkaXNwbGF5X25hbWUiOiJFeGFtcGxlIEN1c3RvbWVyIEEifSwic3VwZXJzZWRlc19zZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfMyIsImNsb2NrX3BvbGljeSI6Imluc3RhbmNlLWxlYXNlLXYxIiwiZ3JhbnRzIjpbeyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMzOnByb2R1Y3Q6cGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzIxOnBheV9taXhlZGpvaW50cmVuZXdhbF8zMzpwcm9kdWN0OnBkdF9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJwcm9kdWN0X2lkIjoic2VsZl9ob3N0ZWQuYnVzaW5lc3MiLCJraW5kIjoiYmFzZSIsImNhZGVuY2UiOiJtb250aCIsInBhaWRfdGhyb3VnaCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJpc3N1YW5jZV9waGFzZSI6InRlcm0iLCJndWFyYW50ZWVfZGVhZGxpbmUiOm51bGwsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjpudWxsLCJsZWFzZV91bnRpbCI6bnVsbCwicHJpY2VfdmludGFnZSI6ImNhdGFsb2ctdjg6cHJvZHVjdC5wZHRfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMucmVndWxhdGVkIiwia2luZCI6ImFkZG9uIiwiY2FkZW5jZSI6Im1vbnRoIiwicGFpZF90aHJvdWdoIjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImlzc3VhbmNlX3BoYXNlIjoidGVybSIsImd1YXJhbnRlZV9kZWFkbGluZSI6bnVsbCwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOm51bGwsImxlYXNlX3VudGlsIjpudWxsLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMiIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMuaWRlbnRpdHktc2NhbGUiLCJraW5kIjoiYWRkb24iLCJjYWRlbmNlIjoibW9udGgiLCJwYWlkX3Rocm91Z2giOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0xN1QxMTowMDowMC4wMDBaIiwiaXNzdWFuY2VfcGhhc2UiOiJwcm9tb3Rpb25faG9sZCIsImd1YXJhbnRlZV9kZWFkbGluZSI6IjIwMjYtMDktMTRUMTA6MDA6MDAuMDAwWiIsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwibGVhc2VfdW50aWwiOiIyMDI2LTA5LTE3VDExOjAwOjAwLjAwMFoiLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAyIn1dfQ.r3xphTyLlFljBfZSxbu4JYkjKVvfigYSVD20hxhlugpOK0j3S8Bd35XRFqkO0CKI0Mmj3yniGtswjSB6Hp59AQ",
+      "credential_sha256": "f239722bb7b413a24a04e2c7195d34ba793681f0ed4358096cc373dd393e9dc3",
+      "base_phase": "term",
+      "credential_effective_until": "2026-09-30T10:00:00.000Z",
+      "lines": {
+        "addon:adn_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "addon:adn_SYNTH0000000000000002": {
+          "phase": "promotion_hold",
+          "guarantee_deadline": "2026-09-14T10:00:00.000Z",
+          "promotion_hold_deadline": "2026-09-30T10:00:00.000Z",
+          "lease_until": "2026-09-17T11:00:00.000Z",
+          "expires_at": "2026-09-17T11:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "product:pdt_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        }
+      }
+    },
+    {
+      "label": "after the minimum hold",
+      "now": "2026-09-17T11:00:00.000Z",
+      "deployment_id": "dep_5bfc8734feb4ad4b68aa2a",
+      "binding_epoch": 1,
+      "credential": "eyJzY2hlbWEiOiJvbGl2YXJlcy5jb21tZXJjaWFsLmNyZWRlbnRpYWwudjMiLCJzZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfNSIsImlzc3VlX3NlcSI6NSwia2V5X2lkIjoic2hhMjU2OjIzMjFlN2FiY2I4NTdjODNkYTZlOGZkNThhOGY1N2ZhYTkxNTQ3NGQ5NmJlYjYyYzYyNjRjNDRkNjk2ZDgxMDYiLCJrZXlfZXBvY2giOjEsImlzc3VlZF9hdCI6IjIwMjYtMDktMTdUMTE6MDA6MDAuMDAwWiIsIm5vdF9iZWZvcmUiOiIyMDI2LTA5LTE3VDExOjAwOjAwLjAwMFoiLCJlbnRpdHlfaWQiOiJjdXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIiwiZGVwbG95bWVudF9pZCI6ImRlcF81YmZjODczNGZlYjRhZDRiNjhhYTJhIiwicHVycG9zZSI6InByb2R1Y3Rpb24iLCJsaWNlbnNlZSI6eyJkaXNwbGF5X25hbWUiOiJFeGFtcGxlIEN1c3RvbWVyIEEifSwic3VwZXJzZWRlc19zZXJpYWwiOiJjb25uX3Byb2R1Y3Rpb25fZGVwXzViZmM4NzM0ZmViNGFkNGI2OGFhMmFfNCIsImNsb2NrX3BvbGljeSI6Imluc3RhbmNlLWxlYXNlLXYxIiwiZ3JhbnRzIjpbeyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMzOnByb2R1Y3Q6cGR0X1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsIm9yZGVyX2xpbmVfaWQiOiJvbF8yNTpidXNfU1lOVEgwMDAwMDAwMDAwMDAwMDAxXzIxOnBheV9taXhlZGpvaW50cmVuZXdhbF8zMzpwcm9kdWN0OnBkdF9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJwcm9kdWN0X2lkIjoic2VsZl9ob3N0ZWQuYnVzaW5lc3MiLCJraW5kIjoiYmFzZSIsImNhZGVuY2UiOiJtb250aCIsInBhaWRfdGhyb3VnaCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImV4cGlyZXNfYXQiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJpc3N1YW5jZV9waGFzZSI6InRlcm0iLCJndWFyYW50ZWVfZGVhZGxpbmUiOm51bGwsInByb21vdGlvbl9ob2xkX2RlYWRsaW5lIjpudWxsLCJsZWFzZV91bnRpbCI6bnVsbCwicHJpY2VfdmludGFnZSI6ImNhdGFsb2ctdjg6cHJvZHVjdC5wZHRfU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDEiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMSIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMucmVndWxhdGVkIiwia2luZCI6ImFkZG9uIiwiY2FkZW5jZSI6Im1vbnRoIiwicGFpZF90aHJvdWdoIjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwiZXhwaXJlc19hdCI6IjIwMjYtMDktMzBUMTA6MDA6MDAuMDAwWiIsImlzc3VhbmNlX3BoYXNlIjoidGVybSIsImd1YXJhbnRlZV9kZWFkbGluZSI6bnVsbCwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOm51bGwsImxlYXNlX3VudGlsIjpudWxsLCJwcmljZV92aW50YWdlIjoiY2F0YWxvZy12ODphZGRvbi5hZG5fU1lOVEgwMDAwMDAwMDAwMDAwMDAxIn0seyJncmFudF9pZCI6ImdyXzI1OmJ1c19TWU5USDAwMDAwMDAwMDAwMDAwMDFfMjE6cGF5X21peGVkam9pbnRyZW5ld2FsXzMxOmFkZG9uOmFkbl9TWU5USDAwMDAwMDAwMDAwMDAwMDIiLCJvcmRlcl9saW5lX2lkIjoib2xfMjU6YnVzX1NZTlRIMDAwMDAwMDAwMDAwMDAwMV8yMTpwYXlfbWl4ZWRqb2ludHJlbmV3YWxfMzE6YWRkb246YWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMiIsInByb2R1Y3RfaWQiOiJzZWxmX2hvc3RlZC5idXNpbmVzcy5hZGRvbnMuaWRlbnRpdHktc2NhbGUiLCJraW5kIjoiYWRkb24iLCJjYWRlbmNlIjoibW9udGgiLCJwYWlkX3Rocm91Z2giOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJleHBpcmVzX2F0IjoiMjAyNi0wOS0zMFQxMDowMDowMC4wMDBaIiwiaXNzdWFuY2VfcGhhc2UiOiJ0ZXJtIiwiZ3VhcmFudGVlX2RlYWRsaW5lIjoiMjAyNi0wOS0xNFQxMDowMDowMC4wMDBaIiwicHJvbW90aW9uX2hvbGRfZGVhZGxpbmUiOiIyMDI2LTA5LTMwVDEwOjAwOjAwLjAwMFoiLCJsZWFzZV91bnRpbCI6bnVsbCwicHJpY2VfdmludGFnZSI6ImNhdGFsb2ctdjg6YWRkb24uYWRuX1NZTlRIMDAwMDAwMDAwMDAwMDAwMiJ9XX0.PN_Vp9we4XtL4Zfa48YBEloFnhLzu0QksLMqJ7H0fRuH3d__qEXhaS1TkQHFbZszJJoWWhI1YW1V0G_tIf9MBg",
+      "credential_sha256": "9a3ea732d8e23faa31ca44e5f1d5802e4bf746ce38a28a4b967536421f4a5d00",
+      "base_phase": "term",
+      "credential_effective_until": "2026-09-30T10:00:00.000Z",
+      "lines": {
+        "addon:adn_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "addon:adn_SYNTH0000000000000002": {
+          "phase": "term",
+          "guarantee_deadline": "2026-09-14T10:00:00.000Z",
+          "promotion_hold_deadline": "2026-09-30T10:00:00.000Z",
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        },
+        "product:pdt_SYNTH0000000000000001": {
+          "phase": "term",
+          "guarantee_deadline": null,
+          "promotion_hold_deadline": null,
+          "lease_until": null,
+          "expires_at": "2026-09-30T10:00:00.000Z",
+          "paid_through": "2026-09-30T10:00:00.000Z"
+        }
+      }
+    }
+  ]
+}

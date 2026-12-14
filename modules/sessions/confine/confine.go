@@ -50,6 +50,29 @@ const EngineDomain = coreconfine.EngineDomain
 // StartInDomain starts cmd so that its exec enters domain under the Olivares Server policy, and plainly anywhere else.
 func StartInDomain(cmd *exec.Cmd, domain string) error { return coreconfine.StartInDomain(cmd, domain) }
 
+// SelfImage is the program a stage starts the next stage from: the engine's own image
+// (coreconfine.SelfImage).
+func SelfImage() (string, error) { return coreconfine.SelfImage() }
+
+// OwnImage is the descriptor of the engine's own image another program it starts executes
+// (coreconfine.OwnImage).
+func OwnImage() (*os.File, error) { return coreconfine.OwnImage() }
+
+// ImageDescriptor is the descriptor a stage was executed through, from its argv0
+// (coreconfine.ImageDescriptor).
+func ImageDescriptor(argv0 string) (int, bool) { return coreconfine.ImageDescriptor(argv0) }
+
+// EngineReplacedRemedy is the remedy of a launch refused while the engine runs the binary an
+// update replaced (coreconfine.EngineReplacedRemedy).
+const EngineReplacedRemedy = coreconfine.EngineReplacedRemedy
+
+// ImageReplaced reports whether an update replaced the engine's binary at its path while it ran.
+func ImageReplaced() bool { return coreconfine.ImageReplaced() }
+
+// ReleaseMismatch is what a helper's refusal adds when its engine runs the binary an update
+// replaced (coreconfine.ReleaseMismatch).
+func ReleaseMismatch() string { return coreconfine.ReleaseMismatch() }
+
 // The session limits the helper sets on Linux (limits_linux.go).
 const (
 	// SessionNice is how much lower than the engine a session runs, so the
@@ -91,6 +114,28 @@ type Policy struct {
 // needs: its text is fixed and names the cause, so a person may be shown it.
 type HostLimitError = coreconfine.HostLimitError
 
+// ManagedLauncherOptions controls managed-tool launcher unwrapping.
+type ManagedLauncherOptions = coreconfine.ManagedLauncherOptions
+
+// ManagedLauncherResult is the result of inspecting or resolving a managed launcher.
+type ManagedLauncherResult = coreconfine.ManagedLauncherResult
+
+// ManagedLauncherMismatchError reports that an Olivares launcher points to an
+// unrecognized vendor script on a host where falling back cannot run.
+type ManagedLauncherMismatchError = coreconfine.ManagedLauncherMismatchError
+
+// InspectManagedLauncher checks a managed launcher for vendor script drift without
+// keeping any descriptor open.
+func InspectManagedLauncher(program string, argv, env []string, opts ManagedLauncherOptions) (ManagedLauncherResult, error) {
+	return coreconfine.InspectManagedLauncher(program, argv, env, opts)
+}
+
+// SELinuxEnforcingConfined reports whether the host runs SELinux in enforcing mode and
+// the current thread is in the Olivares engine or container-relay domain.
+func SELinuxEnforcingConfined() bool {
+	return coreconfine.SELinuxEnforcingConfined()
+}
+
 // Mode is how a child is confined.
 type Mode string
 
@@ -125,8 +170,9 @@ func (s State) String() string {
 // Probe reports what this host can enforce.
 func Probe() State { return probe() }
 
-// helperExecutable is the engine binary that serves HelperArg.
-var helperExecutable = os.Executable
+// helperExecutable is the engine binary that serves HelperArg: the engine's own image
+// (coreconfine.SelfImage), never a newer file an update put at its path.
+var helperExecutable = coreconfine.SelfImage
 
 // Command returns the command that runs program confined by p. The program is
 // resolved on the engine's PATH, as exec.CommandContext would. When the host
@@ -170,6 +216,14 @@ func CommandWithTruncateProtection(ctx context.Context, p Policy, required bool,
 	for i := len(trees) - 1; i >= 0; i-- {
 		policyArgs = append([]string{sealedFilesArg, trees[i]}, policyArgs...)
 	}
+	if root := ManagedToolsRoot(ctx); root != "" {
+		policyArgs = append([]string{managedToolsRootArg, root}, policyArgs...)
+	}
+	if source, dirs := ownTempOf(ctx); source != "" {
+		for i := len(dirs) - 1; i >= 0; i-- {
+			policyArgs = append([]string{ownTempArg, source, dirs[i]}, policyArgs...)
+		}
+	}
 	if required {
 		policyArgs = append([]string{"--require-truncate-protection"}, policyArgs...)
 	}
@@ -199,7 +253,31 @@ var readOnlyBindUnavailable = coreconfine.ReadOnlyBindUnavailable
 // sealedFilesArg names, in front of the helper's policy, a sealed path bound file by file.
 const sealedFilesArg = "--sealed-files"
 
+// managedToolsRootArg names, in front of the helper's policy, the configured managed tools root.
+const managedToolsRootArg = "--managed-tools-root"
+
 type sealedTreesKey struct{}
+
+type managedToolsRootKey struct{}
+
+// WithManagedToolsRoot returns ctx carrying the configured root directory that owns
+// Olivares-managed tool installations. Only launchers under that root are unwrapped.
+func WithManagedToolsRoot(ctx context.Context, root string) context.Context {
+	root = filepath.Clean(strings.TrimSpace(root))
+	if root == "" || root == "." || !filepath.IsAbs(root) {
+		return ctx
+	}
+	return context.WithValue(ctx, managedToolsRootKey{}, root)
+}
+
+// ManagedToolsRoot returns the configured managed tools root stored on ctx, or "".
+func ManagedToolsRoot(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	root, _ := ctx.Value(managedToolsRootKey{}).(string)
+	return root
+}
 
 // SealFileByFile returns ctx naming trees, paths of a launch's Sealed, that the command built
 // with it binds file by file below Landlock ABI 3 rather than whole (bindsSealed): a session's
@@ -212,6 +290,31 @@ func SealFileByFile(ctx context.Context, trees ...string) context.Context {
 func fileTrees(ctx context.Context) []string {
 	trees, _ := ctx.Value(sealedTreesKey{}).([]string)
 	return slices.Clone(trees)
+}
+
+type ownTempKey struct{}
+
+// ownTemp is what GrantOwnTemp names: the directories and the name of the tmpfs mounted there.
+type ownTemp struct {
+	source string
+	dirs   []string
+}
+
+// ownTempArg names, in front of the helper's policy, the tmpfs name of a launch's own /tmp and
+// /var/tmp; each directory follows it.
+const ownTempArg = "--own-temp"
+
+// GrantOwnTemp returns ctx naming dirs (/tmp, /var/tmp) where the child's process init mounts a
+// tmpfs of the launch's own named source (PrivateTemp.Own): the command built with it grants each
+// one only where the helper finds that tmpfs there (coreconfine.Policy.OwnTemp), never the server's
+// directory at that path. The published Policy is unchanged.
+func GrantOwnTemp(ctx context.Context, source string, dirs ...string) context.Context {
+	return context.WithValue(ctx, ownTempKey{}, ownTemp{source: source, dirs: slices.Clone(dirs)})
+}
+
+func ownTempOf(ctx context.Context) (source string, dirs []string) {
+	o, _ := ctx.Value(ownTempKey{}).(ownTemp)
+	return o.source, slices.Clone(o.dirs)
 }
 
 // splitSealed parts sealed into the paths bound file by file (named in trees) and the rest.
@@ -395,6 +498,31 @@ func decode(args []string) (Policy, []string, error) {
 	return p, nil, errors.New("no program after --")
 }
 
+// decodeSessionArgs reads the session helper's own policy arguments, once the mount layer and the
+// socket filter in front of them are taken: the truncation requirement, the sealed trees bound
+// file by file, the policy flags and the program's argv.
+func decodeSessionArgs(args []string) (required bool, ownSource string, ownDirs []string, managedRoot string, trees []string, p Policy, argv []string, err error) {
+	required = len(args) != 0 && args[0] == "--require-truncate-protection"
+	if required {
+		args = args[1:]
+	}
+	for len(args) >= 3 && args[0] == ownTempArg {
+		ownSource = args[1]
+		ownDirs = append(ownDirs, filepath.Clean(args[2]))
+		args = args[3:]
+	}
+	if len(args) >= 2 && args[0] == managedToolsRootArg {
+		managedRoot = filepath.Clean(args[1])
+		args = args[2:]
+	}
+	for len(args) >= 2 && args[0] == sealedFilesArg {
+		trees = append(trees, filepath.Clean(args[1]))
+		args = args[2:]
+	}
+	p, argv, err = decode(args)
+	return required, ownSource, ownDirs, managedRoot, trees, p, argv, err
+}
+
 // RunHelper applies the policy encoded in args and execs the program. It
 // returns only when it cannot: the exit code then says the program never ran.
 func RunHelper(args []string) int {
@@ -422,16 +550,7 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 		}
 		return coreconfine.RunHelperWithReady(args, ready)
 	}
-	required := len(args) != 0 && args[0] == "--require-truncate-protection"
-	if required {
-		args = args[1:]
-	}
-	var trees []string
-	for len(args) >= 2 && args[0] == sealedFilesArg {
-		trees = append(trees, filepath.Clean(args[1]))
-		args = args[2:]
-	}
-	p, argv, err := decode(args)
+	required, ownSource, ownDirs, managedRoot, trees, p, argv, err := decodeSessionArgs(args)
 	if err == nil {
 		err = p.validate()
 	}
@@ -445,8 +564,10 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 				err = fmt.Errorf("program %q is not an absolute path", argv[0])
 			} else {
 				policy := sessionPolicy(p, argv[0])
+				policy.OwnTemp, policy.OwnTempSource = ownDirs, ownSource
 				policy.Ready = ready
 				policy.NoUnixSockets = noUnixSockets
+				policy.ManagedToolsRoot = managedRoot
 				err = coreconfine.Exec(policy, argv[0], argv)
 			}
 		}
@@ -456,6 +577,9 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 
 // refuse reports that the program never ran: to the launcher over ready, and to stderr.
 func refuse(ready *os.File, err error) int {
+	if why := coreconfine.ReleaseMismatch(); why != "" {
+		err = fmt.Errorf("%w; %s", err, why)
+	}
 	if ready != nil {
 		_, _ = fmt.Fprintln(ready, "filesystem confinement failed:", err)
 	}

@@ -140,10 +140,11 @@ func TestASecondPersonEndsWhatSeesTheHostsProcesses(t *testing.T) {
 		}
 		_, _ = fmt.Fprintln(in, "ls")
 		waitFor(t, "the session to open", func() bool { return r.openSessions() == 1 })
-		starts := startEntryMeta(t, r.st, r.tenant, "sessions.sftp.start")
-		if len(starts) != 1 {
-			t.Fatalf("SFTP start entries = %d, want 1", len(starts))
-		}
+		var starts []map[string]any
+		waitFor(t, "the start entry", func() bool {
+			starts = startEntryMeta(t, r.st, r.tenant, "sessions.sftp.start")
+			return len(starts) == 1
+		})
 		reason, _ := starts[0]["confinement_reason"].(string)
 		hostView(t, "the SFTP session", confine.State{Mode: confine.Mode(fmt.Sprint(starts[0]["confinement"])), Reason: reason})
 

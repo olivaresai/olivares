@@ -7,6 +7,7 @@ package sessions
 import (
 	"errors"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -147,8 +148,15 @@ func (m *Module) confinementWithLayout(dir string, home *ProviderHomeSnapshot, p
 		rw, ro = nil, []string{dir}
 	}
 	grant := func(path string) {
+		if path == "" {
+			return
+		}
 		if readOnly && pathsOverlap(path, dir) {
 			m.warnf("sessions: a read-only session does not get its profile home writable, because the home overlaps the session folder", "home", path, "folder", dir)
+			return
+		}
+		if !m.homeGrantAllowedUnderProtect(home, path) {
+			m.warnf("sessions: a session does not get a profile home inside a protected server path", "home", path)
 			return
 		}
 		rw = append(rw, path)
@@ -203,6 +211,78 @@ gitDirs:
 	return p
 }
 
+// homeGrantAllowedUnderProtect reports whether a profile home path may be granted into a child
+// under this node's Protect list: paths outside Protect are allowed; paths inside Protect are
+// allowed only when they lie strictly inside one of the engine's explicit managed home roots
+// (accounts, profile-homes — narrowed to home.ProfileID when set, tool-logins, or
+// session-skill-homes). Non-product paths such as <data>/run, <data>/backups, or /etc/olivares
+// never punch a hole through Protect even if a pre-existing database row names them.
+func (m *Module) homeGrantAllowedUnderProtect(home *ProviderHomeSnapshot, path string) bool {
+	if path == "" || !filepath.IsAbs(path) || m.rt == nil || len(m.rt.confineProtect) == 0 {
+		return true
+	}
+	p, err := plannedAccountRoot(path)
+	if err != nil {
+		// Fail closed on dangling symlinks, symlink loops, or unresolvable paths.
+		return false
+	}
+	resolveRef := func(dir string) string {
+		if r, err := plannedAccountRoot(dir); err == nil {
+			return r
+		}
+		return resolvedPath(dir)
+	}
+	dataDir := ""
+	if m.rt.credentialDataDir != "" {
+		dataDir = resolveRef(m.rt.credentialDataDir)
+	}
+	inManagedRoot := func(root string) bool {
+		if root == "" {
+			return false
+		}
+		r := resolveRef(root)
+		return p != r && pathWithin(p, r)
+	}
+	allowedIn := func(pr string) bool {
+		profileRoot := m.profileHomesRoot
+		if profileRoot == "" && (dataDir == "" || pr == dataDir) {
+			profileRoot = filepath.Join(pr, ProfileHomesDirName)
+		}
+		if inManagedRoot(profileRoot) {
+			if home != nil && validProfileRef(home.ProfileID) {
+				return pathWithin(p, resolveRef(filepath.Join(profileRoot, home.ProfileID)))
+			}
+			return false
+		}
+		accountsRoot := m.accountsRoot
+		if accountsRoot == "" && (dataDir == "" || pr == dataDir) {
+			accountsRoot = filepath.Join(pr, "accounts")
+		}
+		if inManagedRoot(accountsRoot) {
+			return true
+		}
+		toolLoginsRoot := m.toolLoginsRoot
+		if toolLoginsRoot == "" && (dataDir == "" || pr == dataDir) {
+			toolLoginsRoot = filepath.Join(pr, ToolLoginsDirName)
+		}
+		if inManagedRoot(toolLoginsRoot) {
+			return true
+		}
+		skillsRoot := m.rt.sessionSkillHomesRoot
+		if skillsRoot == "" && (dataDir == "" || pr == dataDir) {
+			skillsRoot = filepath.Join(pr, SessionSkillHomesDirName)
+		}
+		return inManagedRoot(skillsRoot)
+	}
+	for _, prot := range m.rt.confineProtect {
+		pr := resolveRef(prot)
+		if pathWithin(p, pr) && !allowedIn(pr) {
+			return false
+		}
+	}
+	return true
+}
+
 // withoutDelete takes the session folder out of the policy's writable grants and
 // returns it as a no-delete folder (workspace mount_mode write_no_delete): the agent
 // may create and change what is in it and never remove, rename or move a name.
@@ -238,7 +318,9 @@ func withoutDelete(p *confine.Policy, dir string) []string {
 // The guard on a file lasts as long as the file: when something outside the
 // session deletes it or renames another over it (git does that to config on
 // `git config`, `git remote add` or `git push -u`), the mount is gone in the
-// session's namespace and the session writes the new file.
+// session's namespace and the session writes the new file. A guarded file with
+// another hard link is not guarded by a bind of one name: Refused is then set and
+// the launch does not start.
 // Not covered: that, a sibling worktree's entry, a submodule's Git directory, a
 // repository nested in the folder and a folder that has no .git yet.
 func (m *Module) GitMounts(dir string) (confine.Mounts, string) { return m.gitMounts(nil, dir) }
@@ -268,6 +350,9 @@ func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, s
 			skipped = append(skipped, ".git cannot be read")
 		case info.Mode().IsRegular():
 			// A pointer this launch cannot validate: at least keep it from being rewritten.
+			if linked := otherLinked(dotgit, info); len(linked) > 0 {
+				mounts.Refused = hardLinkRefusal(linked)
+			}
 			mounts.ReadOnly = append(mounts.ReadOnly, dotgit)
 			skipped = append(skipped, "its Git directory is not one this launch can read: a submodule, a separate Git directory or a changed pointer")
 		default:
@@ -278,6 +363,7 @@ func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, s
 	// guard binds path read-only. A missing path that git would read and the
 	// session could create is made first (mounts.Create, by WrapMounts, on a host
 	// that can then guard it); one that has no node to make is named instead.
+	var linked []string
 	guard := func(path string, node *confine.Node) {
 		info, err := os.Lstat(path)
 		switch {
@@ -291,6 +377,7 @@ func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, s
 			// The session could replace the link, so nothing about it is guarded.
 			skipped = append(skipped, filepath.Base(path)+" is a symbolic link")
 		default:
+			linked = append(linked, otherLinked(path, info)...)
 			mounts.ReadOnly = append(mounts.ReadOnly, path)
 		}
 	}
@@ -326,7 +413,51 @@ func (m *Module) gitMounts(ws *resolvedWorkspace, dir string) (confine.Mounts, s
 		guard(filepath.Join(layout.GitDir, "gitdir"), nil)
 		guard(filepath.Join(resolvedPath(dir), ".git"), nil)
 	}
+	if len(linked) > 0 {
+		mounts.Refused = hardLinkRefusal(linked)
+	}
 	return m.gitMountsNote(dir, mounts, skipped)
+}
+
+func hardLinkRefusal(linked []string) error {
+	verb := " has another hard link"
+	if len(linked) > 1 {
+		verb = " each have another hard link"
+	}
+	return &codedRunErr{&runErr{http.StatusConflict, "the session was not started: " + strings.Join(linked, ", ") + verb +
+		", and a read-only guard does not reach a file through its other names, so the session could change what git runs or reads there; on the server, outside Olivares AI (a session, terminal or SFTP in this folder is refused until then), replace each with a copy of its own (cp -p FILE FILE.copy && mv FILE.copy FILE), then start the session again"}, gitFileHardLinkedCode}
+}
+
+// gitFileHardLinkedCode is the code of the refusal of a session whose guarded Git file has
+// another hard link.
+const gitFileHardLinkedCode = "git_file_hard_linked"
+
+// otherLinked names the guarded files at path that have another name: path itself, or,
+// for a directory (hooks), the files directly in it, which git runs by name (a .sample,
+// which Git never runs, is not counted). A bind
+// keeps a name read-only, not the file, so a second name in a place the session may
+// write would change it.
+func otherLinked(path string, info fs.FileInfo) []string {
+	if !info.IsDir() {
+		if info.Mode().IsRegular() && !singleLink(info) {
+			return []string{path}
+		}
+		return nil
+	}
+	entries, err := os.ReadDir(path)
+	if err != nil {
+		return nil
+	}
+	var linked []string
+	for _, e := range entries {
+		if !e.Type().IsRegular() || strings.HasSuffix(e.Name(), ".sample") {
+			continue
+		}
+		if fi, err := e.Info(); err == nil && !singleLink(fi) {
+			linked = append(linked, filepath.Join(path, e.Name()))
+		}
+	}
+	return linked
 }
 
 // judgedNodeDir is dir, where the Git guard makes a node, as the registered folder ws holds

@@ -57,6 +57,84 @@ func TestTheSessionProxyKeepsItsDirectoryInTheEnginesRuntimeDirectory(t *testing
 	}
 }
 
+// TestAnEngineWithoutARuntimeDirectoryKeepsItsProxiesInTheRootItNames: an engine with no runtime
+// directory (its container image) names a root in its data directory (UseRuntimeRoot), so no
+// proxy keeps its sockets in /tmp, which a session sees as its own TMPDIR. The root is made by the
+// first proxy, the unit's runtime directory still wins, and the start-up sweep removes the proxies'
+// directories a previous engine left there and nothing else.
+func TestAnEngineWithoutARuntimeDirectoryKeepsItsProxiesInTheRootItNames(t *testing.T) {
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer provider.Close()
+	ds, err := destinations(Policy{Providers: []string{provider.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	root := filepath.Join(data, "tmp", "egress")
+	run := filepath.Join(t.TempDir(), "olivares")
+	if err := os.Mkdir(run, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", t.TempDir())
+	release := UseRuntimeRoot(root)
+	defer release()
+	for _, tc := range []struct{ name, runtime, want string }{
+		{"no runtime directory", "", root},
+		{"the unit's runtime directory", run, run},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RUNTIME_DIRECTORY", tc.runtime)
+			if got := RuntimeRoot(); got != tc.want {
+				t.Fatalf("RuntimeRoot = %s, want %s", got, tc.want)
+			}
+			p, err := startProxy(context.Background(), ds)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer p.close()
+			if got := filepath.Dir(p.dir); got != tc.want {
+				t.Fatalf("the proxy's directory is under %s, want %s", got, tc.want)
+			}
+		})
+	}
+	if info, err := os.Stat(root); err != nil || info.Mode().Perm() != 0o700 {
+		t.Fatalf("the root %s: %v, %v; want a directory of the engine's alone (0700)", root, info, err)
+	}
+
+	t.Setenv("RUNTIME_DIRECTORY", "")
+	left := filepath.Join(root, "eg-left")
+	other := filepath.Join(root, "kept")
+	for _, dir := range []string{left, other} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(left, "relay.key"), []byte("left"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SweepRuntimeRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); !os.IsNotExist(err) {
+		t.Errorf("the sweep left a previous engine's proxy directory %s (%v)", left, err)
+	}
+	if _, err := os.Stat(other); err != nil {
+		t.Errorf("the sweep removed %s, which is no proxy's: %v", other, err)
+	}
+
+	// Under the unit's runtime directory the sweep touches nothing of the root.
+	if err := os.MkdirAll(left, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUNTIME_DIRECTORY", run)
+	if err := SweepRuntimeRoot(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(left); err != nil {
+		t.Errorf("the sweep removed %s although this engine's proxies go to its runtime directory: %v", left, err)
+	}
+}
+
 func TestSessionProxyObservesProviderResponseHeadersNotControlEndpoints(t *testing.T) {
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Goog-Quota-Plan", "gemini-ultra")

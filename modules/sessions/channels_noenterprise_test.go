@@ -37,7 +37,7 @@ func (r *channelRouteRecorder) HandleEntity(method, pattern string, perm auth.Pe
 }
 
 // Channels, the inbox, handoffs, decision requests and protocol bindings are part of
-// Olivares AI Engineer (EDITIONS K3). Below it the sessions module mounts every
+// Olivares AI Engineer. Below it the sessions module mounts every
 // route the licensed build mounts for them, with the same method, path and permission,
 // and each answers 403 edition_required naming Engineer and the channels capability
 // without reading or changing anything.

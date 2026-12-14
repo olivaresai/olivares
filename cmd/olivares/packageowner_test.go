@@ -171,7 +171,7 @@ func TestAnUnknownOwnerIsSaidNotGuessed(t *testing.T) {
 		t.Fatalf("step = %+v, want the license status command, the reason, no button and no token note", step)
 	}
 
-	err := refuseReplacingPackageFile("/usr/bin/olivares", &upgradeOptions{enterprise: true, edition: "engineer"})
+	err := refuseReplacingPackageFile("/usr/bin/olivares", &upgradeOptions{enterprise: true, edition: "engineer"}, true)
 	if err == nil || exitcode.From(err) != exitcode.Usage || !strings.Contains(err.Error(), why) ||
 		!strings.Contains(err.Error(), "pass --target /usr/bin/olivares") {
 		t.Fatalf("err = %v, want a usage refusal naming the reason and --target", err)

@@ -42,7 +42,16 @@
       "identity-binding": "에이전트를 ID에 연결하는 기능",
       "guardian-rules": "가디언 규칙에 의한 자동 격리",
       "identity-inventory": "명부 재동기화",
-      "agentcore-export": "AgentCore 내보내기"
+      "agentcore-export": "AgentCore 내보내기",
+      "provider-assignment": "사람, 그룹, 부서에 프로바이더 할당",
+      "tool-assignment": "사람, 그룹, 부서에 AI 도구 할당",
+      "instructions-assignment": "부서와 그룹에 지침 할당",
+      "template-assignment": "부서와 그룹에 세션 템플릿 할당",
+      "approval-policy-assignment": "부서와 그룹에 승인 정책 할당",
+      "dlp-ruleset-assignment": "부서와 그룹에 DLP 규칙 집합 할당",
+      "binding-end-dates": "소스 바인딩의 종료 날짜",
+      "access-requests": "액세스 요청",
+      "siem-push": "SIEM 푸시"
     }
   },
   "errors": {

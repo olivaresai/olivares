@@ -25,7 +25,7 @@ export const VIEWS = [
     helpHref: '/how-to/verify-a-release',
     icon: PackageCheck,
     permission: 'observability:attestation:read',
-    // The proof of origin of the running binary is in every edition (EDITIONS V9),
+    // The proof of origin of the running binary is in every edition,
     // though its namespace, observability, is Engineer's: the engine keeps its one read open
     // below Engineer (core/api openRoutes) and every edition carries its code
     // (modules/attestation), so the view opens while the namespace runs, offers to turn it on

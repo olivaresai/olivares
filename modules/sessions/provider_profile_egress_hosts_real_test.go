@@ -20,7 +20,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
-// «The network is the organisation's» (COURSE): which addresses a session reaches is decided by the
+// «The network is the organisation's»: which addresses a session reaches is decided by the
 // organization's router, firewall, DNS and Linux, not by Olivares AI. Real use, through the production
 // runner, Landlock, the session's route and its proxy: a record-bound Claude profile that declares
 // github.com and api.github.com and a profile that declares none both reach GitHub and GitLab with

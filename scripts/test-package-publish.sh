@@ -111,8 +111,9 @@ for rel in \
 	stable/apt/pool/main/o/olivares/olivares_1.0.10007_amd64.deb; do
 	make_file "$rel"
 done
-# The two files a host adds the repository with come from the assembler, with the tree's one key.
-cp -- "$scratch/tree/olivares-packages.asc" "$scratch/tree/keys/olivares-package-repository.asc"
+# The two files a host adds the repository with come from the assembler, with the tracked production key.
+cp -- "$root/packaging/windows/olivares-package-repository.asc" "$scratch/tree/olivares-packages.asc"
+cp -- "$root/packaging/windows/olivares-package-repository.asc" "$scratch/tree/keys/olivares-package-repository.asc"
 python3 "$root/scripts/assemble-package-repository-publish-tree.py" --write-user-files "$scratch/tree"
 
 # The publisher runs the wrangler docs-site/package.json pins (publish-packages.yml installs it
@@ -188,6 +189,33 @@ refuse_changed keys/olivares-package-repository.asc 'a published key that differ
 run_publish --mode stage >"$scratch/out"
 grep -F 'DRY-RUN' "$scratch/out" >/dev/null
 ok 'a changed olivares.sources, olivares.repo or published key is refused; the restored tree plans again'
+
+# A tree assembled consistently from a different key passes --check-user-files, yet must be refused
+# before any R2 access because its olivares-packages.asc and olivares.sources differ from scripts/install.sh.
+cp -- "$scratch/tree/olivares-packages.asc" "$scratch/tree/olivares-packages.asc.held"
+cp -- "$scratch/tree/keys/olivares-package-repository.asc" "$scratch/tree/keys/olivares-package-repository.asc.held"
+cp -- "$scratch/tree/olivares.sources" "$scratch/tree/olivares.sources.held"
+cp -- "$scratch/tree/olivares.repo" "$scratch/tree/olivares.repo.held"
+printf '%s\n' '-----BEGIN PGP PUBLIC KEY BLOCK-----' '' 'UNPINNED-KEY' '-----END PGP PUBLIC KEY BLOCK-----' \
+	>"$scratch/tree/olivares-packages.asc"
+cp -- "$scratch/tree/olivares-packages.asc" "$scratch/tree/keys/olivares-package-repository.asc"
+rm -f -- "$scratch/tree/olivares.sources" "$scratch/tree/olivares.repo"
+python3 "$root/scripts/assemble-package-repository-publish-tree.py" --write-user-files "$scratch/tree"
+set +e
+run_publish --mode stage >"$scratch/out" 2>&1
+rc=$?
+set -e
+mv -- "$scratch/tree/olivares-packages.asc.held" "$scratch/tree/olivares-packages.asc"
+mv -- "$scratch/tree/keys/olivares-package-repository.asc.held" "$scratch/tree/keys/olivares-package-repository.asc"
+mv -- "$scratch/tree/olivares.sources.held" "$scratch/tree/olivares.sources"
+mv -- "$scratch/tree/olivares.repo.held" "$scratch/tree/olivares.repo"
+[[ "$rc" -eq 1 ]] || { printf 'test-package-publish: unpinned key exited %s, want 1\n' "$rc" >&2; exit 1; }
+grep -F 'differs from the digests pinned in scripts/install.sh' "$scratch/out" >/dev/null || {
+	printf 'test-package-publish: unpinned key was refused for another reason:\n' >&2
+	cat "$scratch/out" >&2
+	exit 1
+}
+ok 'a tree whose key or olivares.sources differs from scripts/install.sh pins is refused before R2 access'
 
 set +e
 FAKE_WRANGLER_VERSION=0.0.0 run_publish --mode stage --apply >"$scratch/out" 2>&1

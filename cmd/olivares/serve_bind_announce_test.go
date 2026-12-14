@@ -33,6 +33,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -620,4 +621,51 @@ func TestServeBindAnnounceCancellationAfterCallbackDoesNotLaunch(t *testing.T) {
 		t.Error("the announced token hash was removed")
 	}
 	requireBindAnnounceRebindable(t, "post-announce cancellation", opts.listen, opts.grpcListen)
+}
+
+// TestServeBindAnnouncePortZeroNamesTheBoundPort: an engine told to bind port 0 announces,
+// and records in console.json, the port it holds, so a harness that lets the kernel choose
+// (no free-port guess another process can take first) can read where to connect.
+func TestServeBindAnnouncePortZeroNamesTheBoundPort(t *testing.T) {
+	dataDir := t.TempDir()
+	opts := bindAnnounceInsecureOpts(dataDir, "127.0.0.1:0", "127.0.0.1:0")
+	var announced string
+	var heldWhileAnnounced bool
+	announce := func(run *bindAnnounceRun) func(context.Context, io.Writer, *engine, consoleAddress) error {
+		return func(ctx context.Context, w io.Writer, eng *engine, addr consoleAddress) error {
+			run.announced.Add(1)
+			announced = addr.URL()
+			// Every listener is held before the announcement: the named port accepts a connection.
+			if u, err := url.Parse(announced); err == nil {
+				if c, err := net.DialTimeout("tcp", u.Host, 2*time.Second); err == nil {
+					heldWhileAnnounced = true
+					_ = c.Close()
+				}
+			}
+			err := announceSetup(ctx, w, eng, addr, true)
+			run.cancel()
+			return err
+		}
+	}
+	res := runBindAnnounce(t, opts, &bindAnnounceBuffer{}, announce, nil)
+	if res.announced != 1 {
+		t.Fatalf("announced %d times, want 1 (runEngine: %v)", res.announced, res.err)
+	}
+	u, err := url.Parse(announced)
+	if err != nil || u.Port() == "" || u.Port() == "0" || u.Hostname() != "127.0.0.1" {
+		t.Fatalf("the announcement names %q, want http://127.0.0.1:<the bound port>", announced)
+	}
+	if !heldWhileAnnounced {
+		t.Errorf("nothing accepted a connection on the announced %s while the engine held its listeners", announced)
+	}
+	state, err := readConsoleState(dataDir)
+	if err != nil {
+		t.Fatalf("read console.json: %v", err)
+	}
+	if state.Browse != announced {
+		t.Errorf("console.json browse = %q, want the announced %q", state.Browse, announced)
+	}
+	if state.Listen != "127.0.0.1:0" {
+		t.Errorf("console.json listen = %q, want the bind as given, 127.0.0.1:0", state.Listen)
+	}
 }

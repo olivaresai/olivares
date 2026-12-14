@@ -46,7 +46,7 @@ func v3Vector(t *testing.T) []byte {
 	if err != nil {
 		t.Fatalf("the cross-language vector is missing (%v).\n"+
 			"Regenerate it from the issuer:\n"+
-			"  cd commercial/license-worker && OLIVARES_WRITE_V3_VECTOR=1 node --test test/credential-v3.test.ts", err)
+			"  regenerate it with the license worker's vector test (OLIVARES_WRITE_V3_VECTOR=1)", err)
 	}
 	return payload
 }
@@ -71,13 +71,13 @@ func TestVerifyEnvelopeReadsTheSignedTypeScriptVector(t *testing.T) {
 	if v.Container != license.ContainerCredentialV3 {
 		t.Fatalf("container = %q, want %q", v.Container, license.ContainerCredentialV3)
 	}
-	if got, want := v.Credential.Licensee, "DODO-10 Sub A"; got != want {
+	if got, want := v.Credential.Licensee, "Example Customer A"; got != want {
 		t.Fatalf("licensee = %q, want %q — the envelope's licensee is an OBJECT and this is its display_name", got, want)
 	}
 	if len(v.Credential.Grants) != 2 {
 		t.Fatalf("grants = %d, want 2 (the real corpus pair: a base and its add-on)", len(v.Credential.Grants))
 	}
-	if got := v.Licensee(); got != "DODO-10 Sub A" {
+	if got := v.Licensee(); got != "Example Customer A" {
 		t.Fatalf("Verified.Licensee() = %q — the accessor every call site uses must not diverge from the container", got)
 	}
 
@@ -219,7 +219,7 @@ func TestVerifyEnvelopeRefusesATamperedV3Credential(t *testing.T) {
 
 	// One byte of the SIGNED payload, changed after signing: same envelope shape, same schema,
 	// same everything a shape-sniffing router would look at.
-	tampered := []byte(strings.Replace(string(payload), "DODO-10 Sub A", "DODO-10 Sub B", 1))
+	tampered := []byte(strings.Replace(string(payload), "Example Customer A", "Example Customer B", 1))
 	if string(tampered) == string(payload) {
 		t.Fatal("the mutation did not apply; the control proves nothing")
 	}
@@ -320,7 +320,7 @@ func TestAV3SchemaNeverSucceedsThroughTheFlatReader(t *testing.T) {
 // TestAFlatLicenceNamingTheSchemaInItsLicenseeIsStillFlat closes the discriminator hazard.
 //
 // The schema string is 33 bytes of CLIENT-CONTROLLED text: `licensee` comes straight from the
-// purchase (commercial/license-worker/src/license/claims.ts:22), so a customer can put it in
+// purchase (the license worker's claims), so a customer can put it in
 // their own organization name. A router that decided by substring — which the v3 parser did
 // until this change — would call that license a BROKEN v3 and stop reading it.
 func TestAFlatLicenceNamingTheSchemaInItsLicenseeIsStillFlat(t *testing.T) {
@@ -690,7 +690,7 @@ func TestTheLegacySeamProjectsACredentialWithoutSayingWhatWasBought(t *testing.T
 	if !ok {
 		t.Fatal("a valid v3 credential projected to 'no licence'; every add-on gate reads this as unentitled")
 	}
-	if c.Licensee != "DODO-10 Sub A" || c.Serial != "cred_01JZQAP6C8M4R2T7V9W1X3Y5ZA" {
+	if c.Licensee != "Example Customer A" || c.Serial != "cred_01JZQAP6C8M4R2T7V9W1X3Y5ZA" {
 		t.Fatalf("projection = %+v, want the holder and the serial (a CRL names the serial)", c)
 	}
 	// The term is the BASE line's, so the seam's own arithmetic lands where Credential.Status does.

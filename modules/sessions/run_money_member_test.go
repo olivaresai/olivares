@@ -17,12 +17,12 @@ import (
 )
 
 // TestMoney_AMemberReadsNoCostOfTheirOwnSessions: a member works in a portal that shows no
-// money (COURSE.md J6, EDITIONS.md I10) and holds no provider account, so what their own
+// money and holds no provider account, so what their own
 // sessions cost is not theirs to read: none of their session answers carries a cost field,
 // the run they started included, and GET /usage, which is not a member's place, answers
 // 403. The member role is Business's (I10): only that build gives it. A viewer and an editor,
 // who hold the provider accounts' read, still read what their own sessions cost without
-// finops:spend:read, in Community, Engineer and Business (EDITIONS.md U1). The usage page is
+// finops:spend:read, in Community, Engineer and Business. The usage page is
 // Engineer's (U2): a build without it refuses GET /usage to every caller, naming Engineer.
 func TestMoney_AMemberReadsNoCostOfTheirOwnSessions(t *testing.T) {
 	for _, edition := range []struct {

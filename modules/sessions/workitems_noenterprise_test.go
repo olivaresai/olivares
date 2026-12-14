@@ -22,12 +22,12 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Work items, their decisions and leases are part of Olivares AI Engineer (EDITIONS K2).
+// Work items, their decisions and leases are part of Olivares AI Engineer.
 // Below it the sessions module mounts every route the licensed build mounts for them,
 // with the same method, path and permission, and every one of them, the reads included,
 // answers 403 edition_required naming Engineer and the work-items capability without reading
 // or changing anything: the Community build does not carry the code of a capability placed
-// above Community (EDITIONS rule 5).
+// above Community.
 func TestCommunityMountsEveryWorkItemRouteAsTheEditionRefusal(t *testing.T) {
 	m := New()
 	rec := &channelRouteRecorder{}
@@ -163,7 +163,7 @@ func assertWorkItemsEditionRefusal(t *testing.T, what string, res *httptest.Resp
 }
 
 // What a person stored stays in the store and in `olivares dr backup`, and the same server reads
-// it again with a license (EDITIONS rule 5); the Community build does not carry the code that
+// it again with a license; the Community build does not carry the code that
 // reads it. Every read of a stored work item and of what is recorded about it (the list, the
 // item, its dependencies, acceptance criteria, events and lease, the lease list, the decisions
 // and the work stream) answers 403 edition_required naming Engineer and work-items, as every

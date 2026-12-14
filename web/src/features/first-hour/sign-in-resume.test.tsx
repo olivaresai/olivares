@@ -126,6 +126,27 @@ describe('a sign-in in progress, after a reload', () => {
     expect(await screen.findByText('WXYZ-5678')).toBeInTheDocument()
   })
 
+  it('settles a refused poll and does not ask it again', async () => {
+    vi.spyOn(signInApi, 'status').mockResolvedValue({
+      driver: 'codex',
+      installed: true,
+      signed_in: false,
+      pending: waiting,
+    })
+    vi.mocked(signInApi.get).mockRejectedValue(
+      new ApiError(403, 'forbidden', 'This sign-in is not yours to follow.'),
+    )
+    wrap(<SignIn driver="codex" />)
+    await screen.findByText('ABCD-1234')
+    await screen.findByRole('button', { name: /sign in/i }, { timeout: 3000 })
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This sign-in is not yours to follow.',
+    )
+    // One more polling interval (1.5 s) and then some: nothing asks it again.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2000)))
+    expect(signInApi.get).toHaveBeenCalledTimes(1)
+  }, 10_000)
+
   it('keeps a live flow through a transient polling failure', async () => {
     vi.spyOn(signInApi, 'status').mockResolvedValue({
       driver: 'codex',

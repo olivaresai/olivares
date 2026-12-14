@@ -4,8 +4,9 @@ description: What each tool can do in Olivares AI, its limits, and recipes for p
 ---
 
 Choose a tool by the integration you need. Being visible in inventory does not
-mean a tool has a managed conversation. These tables describe the Olivares AI Community
-implementation; an installed release may predate a listed adapter.
+mean a tool has a managed conversation. These tables describe the Olivares AI adapters
+across editions (each column below notes where a capability is in Olivares AI Community
+or Olivares AI Engineer); an installed release may predate a listed adapter.
 Start with [Your first hour](/how-to/first-hour/), then
 [operate a provider session](/how-to/operate-provider-sessions/).
 
@@ -16,12 +17,16 @@ signed in or bound to a provider, and ready on the engine host.
 **Hooks** means Olivares AI tool-call policy hooks inside the tool.
 **Approvals** means the managed driver can pause a tool call for a decision;
 it does not mean every action under every permission preset asks permission.
-**MCP** means delivery of the governed Olivares AI session MCP server, subject to
-its grants and, for ACP tools, advertised HTTP MCP support.
-**Skills** means delivery of pinned catalog skills into the tool's discovery
-folder for a new conversation. Delivery requires native filesystem confinement;
-container launches cannot receive assigned skills. It does not promise execution
-of a skill.
+**MCP** means delivery of the governed Olivares AI **session MCP server**
+(Community), subject to its grants and, for ACP tools, advertised HTTP MCP
+support; **administrator-managed MCP servers** are in **Engineer**.
+**Skills** (**Engineer**) means delivery of pinned catalog skills into the
+tool's discovery folder for a new conversation. Delivery requires native
+filesystem confinement; container launches cannot receive assigned skills. It
+does not promise execution of a skill.
+**Account usage windows** means your own accounts' 5-hour and weekly limit
+windows are shown in **Community**; the full **Usage page**, quotas, and
+shared-account limits are in **Engineer**.
 
 | Tool (`--tool`) | Depth | Managed session | Hooks | Approvals | MCP | Skills | Resume | Conversation handoff | Account usage windows |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -56,7 +61,7 @@ combined by the current adapter. Cursor also has no governed session MCP deliver
 
 Every session runs in a network namespace of its own behind the session proxy, with a socket
 filter, and so does a terminal opened in a folder. It reaches your organization's network and the
-internet as this server would (over any protocol when the engine has `/dev/net/tun` and `pasta` or `slirp4netns`; HTTP and HTTPS through the session proxy only on <!-- release -->`1.0.1`<!-- /release --> packaged systemd installs where `PrivateDevices=true` hides `/dev/net/tun`), and never this server's own loopback, its own
+internet as this server would (over any protocol when the engine has `/dev/net/tun` and `pasta` or `slirp4netns`; HTTP and HTTPS through the session proxy only on a host or container without `/dev/net/tun`), and never this server's own loopback, its own
 addresses or the cloud metadata service (169.254.169.254), except the endpoints its launch declares
 (this server's inference gateway, a provider record or a registry on this server); it opens no Unix
 socket. A server that cannot give a session this boundary does not start it. The table says which
@@ -164,8 +169,15 @@ For example, if `race-codex` wins:
    subscription is not a repository credential. Select
    the target with `--target <target-id>` when several exist.
 4. Stop the winning session with `olivares session stop race-codex` so no turn
-   can edit while the commit is made. Ship commits every non-ignored change in
-   that folder: inspect all of it first. Run the ship command. If policy requires
+   can edit while the commit is made. Ship commits only this session's changes
+   (built from the judged snapshot, with Git attributes applied) and leaves every
+   other change in the folder uncommitted, listing what was left out and why; a
+   hand fix made in the folder is committed from the Git pane. An edit made
+   outside Olivares (for example in an external editor or your own terminal)
+   while a turn runs, or in the brief moment before the turn-end snapshot
+   finishes reading, counts as that turn's change. Before pushing, Ship shows
+   this ship's commit and any commits already on the branch that this session
+   did not make. Run the ship command. If policy requires
    publication approval, it exits with code 11; a second person approves in
    **Approvals**, then you run the same ship command again. Missing repository, branch,
    credential or target is a refusal to fix, not permission to bypass policy.

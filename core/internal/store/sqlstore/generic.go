@@ -148,7 +148,7 @@ func (r *genericRepo) insertWithIDAt(
 		if r.scope == nil {
 			return nil, store.ErrInvalidDescriptor
 		}
-		if err := r.scope.lockDisposition(ctx); err != nil {
+		if err := r.scope.lockDispositionAuthority(ctx); err != nil {
 			return nil, err
 		}
 		if _, err := r.scope.Org(ctx); err != nil {
@@ -1019,8 +1019,14 @@ func (r *genericRepo) checkDisposition(ctx context.Context, id model.ID, next mo
 	default:
 		return store.ErrInvalidDescriptor
 	}
-	if err := r.scope.lockDisposition(ctx); err != nil {
-		return err
+	if d.Preservation == model.PreservationAuthority {
+		if err := r.scope.lockDispositionAuthority(ctx); err != nil {
+			return err
+		}
+	} else {
+		if err := r.scope.lockDisposition(ctx); err != nil {
+			return err
+		}
 	}
 	old, err := r.get(ctx, id, true)
 	if err != nil {
@@ -1037,6 +1043,9 @@ func (r *genericRepo) checkDisposition(ctx context.Context, id model.ID, next mo
 }
 
 func (r *genericRepo) noteDispositionFailure(err error) {
+	if errors.Is(err, errRetryWithDispositionLock) {
+		return
+	}
 	if r.scope != nil && r.scope.dispositionFault == nil {
 		r.scope.dispositionFault = err
 	}

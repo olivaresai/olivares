@@ -14,7 +14,7 @@ import (
 
 // The descriptor-checked read of a local K3 keyring, moved unchanged from the licensed
 // custody (communicationsealercustody.go) so every build carries it. What an earlier
-// release stored is backed up and restored in every edition (EDITIONS rule 5): below
+// release stored is backed up and restored in every edition: below
 // Engineer dr backup reads a stored keyring with the same checks and seals it under the
 // bundle cipher, and nothing opens it or composes a channel from it.
 

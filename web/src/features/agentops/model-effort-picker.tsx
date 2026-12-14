@@ -61,7 +61,8 @@ const TYPED_ITEM = '__typed__:'
 /** Radix Select refuses an empty item value. */
 const EFFORT_DEFAULT = '__model_default__'
 
-function statusSentence(status: CatalogStatus): string {
+function statusSentence(status: CatalogStatus, waiting = false): string {
+  if (status === 'loading' && waiting) return 'picker.waiting'
   if (status === 'loading') return 'picker.loading'
   if (status === 'failed') return 'picker.failed'
   if (status === 'unsupported') return 'picker.unsupported'
@@ -128,7 +129,7 @@ export function ModelList({
     typed !== '' &&
     choices.catalog?.free_text !== false &&
     !models.some((m) => m.id === typed)
-  const said = statusSentence(choices.status)
+  const said = statusSentence(choices.status, choices.waiting)
   const q = query.trim().toLowerCase()
   const showDefault = q === '' || 'default'.includes(q)
   const nothing =

@@ -213,7 +213,7 @@ it('keeps tool actions available while provider details refresh and fetches the 
   })
 })
 
-// The skills client is the Skills folder's (EDITIONS R8, Engineer), which the Community export
+// The skills client is the Skills folder's (Engineer), which the Community export
 // withholds: no static import of it here. Where the tree holds it, its selection read is this
 // mock; where it does not, nothing imports the module and the factory never runs.
 const skillsSelection = vi.hoisted(() => vi.fn())
@@ -282,7 +282,7 @@ it('is headed AI tools, as the navigation names it', async () => {
   ).toBeInTheDocument()
 })
 // Each person signs in their own account of each tool on AI tools, in every edition: the
-// shared-account control is Engineer's, the own account is not (EDITIONS P1, P2, P5).
+// shared-account control is Engineer's, the own account is not.
 it('offers a person their own account on AI tools, whoever may also add accounts', async () => {
   auth.isSuperadmin = false
   auth.can = (p: string) =>
@@ -730,7 +730,7 @@ it('says a tool found on the server was not installed by Olivares', async () => 
   expect(within(claude).queryByText('No managed installation')).toBeNull()
 })
 
-// #472: OpenCode installed with npm, outside Olivares: it is a tool box with its own
+//: OpenCode installed with npm, outside Olivares: it is a tool box with its own
 // sign-in, not an "Install OpenCode" line.
 it.each([
   ['grok', 'Grok Build'],
@@ -1593,4 +1593,56 @@ it("says in the row when the installed release is outside the supported range, i
     await act(() => i18n.changeLanguage('en'))
     get.mockRestore()
   }
+})
+
+it('hides retired uninstalled Gemini CLI from Not installed and the Install menu while offering Antigravity', async () => {
+  const user = userEvent.setup()
+  api.inventory.mockResolvedValue({
+    drivers: ['claude', 'antigravity', 'gemini-cli'],
+    inventory: {
+      installed: [
+        {
+          driver: 'claude',
+          version: '2.1.0',
+          state: 'installed',
+          executable: '/tools/claude/claude',
+        },
+      ],
+      leftovers: [],
+    },
+    read_only: false,
+    jobs: [],
+  })
+  api.providers.mockResolvedValue({
+    providers: [
+      snap('claude'),
+      { ...snap('antigravity'), installed: false, state: 'not_installed' },
+      { ...snap('gemini-cli'), installed: false, state: 'not_installed' },
+    ],
+  })
+  mount()
+  const notInstalled = await screen.findByTestId('not-installed')
+  expect(notInstalled).toHaveTextContent('Antigravity')
+  expect(notInstalled).not.toHaveTextContent('Gemini CLI')
+
+  await user.click(
+    within(notInstalled).getByRole('button', { name: 'Install' }),
+  )
+  expect(
+    await screen.findByRole('menuitem', { name: 'Install Antigravity' }),
+  ).toBeInTheDocument()
+  expect(
+    screen.queryByRole('menuitem', { name: 'Install Gemini CLI' }),
+  ).toBeNull()
+})
+
+it('keeps its heading screen-reader-only and reserves loading space while inventory loads', async () => {
+  api.inventory.mockImplementation(() => new Promise(() => {}))
+  mount()
+  const heading = await screen.findByRole('heading', {
+    level: 1,
+    name: 'AI tools',
+  })
+  expect(heading).toHaveClass('sr-only')
+  expect(screen.getByTestId('agent-tools-loading')).toBeInTheDocument()
 })

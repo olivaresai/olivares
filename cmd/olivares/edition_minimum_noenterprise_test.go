@@ -64,7 +64,7 @@ type routeRefusal struct {
 func TestCommunityRefusesEngineerAuthoringKeepsStoredReads(t *testing.T) {
 	h, arm := communityGateHarness(t)
 
-	// MCP servers managed for sessions are placed in Engineer (EDITIONS R14, reads_below: yes):
+	// MCP servers managed for sessions are placed in Engineer (reads_below: yes):
 	// a server configured before the placement stays readable in Community, while authoring a
 	// new one or calling the withheld knowledge namespace answers 403 edition_required naming
 	// Engineer.
@@ -102,7 +102,7 @@ func TestCommunityRefusesEngineerAuthoringKeepsStoredReads(t *testing.T) {
 	}
 }
 
-// Ruling 49: adoption (who uses what across the organization) is usage per person and
+// Adoption (who uses what across the organization) is usage per person and
 // department, so it is Olivares AI Business, and authoring a budget is Business too
 // (docs/editions.md). In the Community build every adoption read and every budget create
 // or change answers 403 edition_required naming Business, and never data.
@@ -134,13 +134,13 @@ func TestCommunityRefusesAdoptionReadsAndBudgetAuthoring(t *testing.T) {
 }
 
 // Granting a folder to a person is Olivares AI Engineer and to a department Business
-// (COURSE.md Editions, ruling 19; EDITIONS T8, T9). Behind the Community build's route gate each
+// (docs/editions.md). Behind the Community build's route gate each
 // grant answers 403 edition_required naming the edition that has its shape: Engineer for a
 // person, Business for a department; revoking a stored grant stays open.
 func TestCommunityRefusesFolderGrants(t *testing.T) {
 	h, arm := communityGateHarness(t)
 	arm()
-	// A folder granted to a person is Engineer (EDITIONS T8); to a department, Business (T9).
+	// A folder granted to a person is Engineer; to a department, Business (T9).
 	for kind, want := range map[string]struct{ subject, edition, capability, message string }{
 		"person":          {"user", "engineer", "folder-grants", "Granting a folder to a person is part of Olivares AI Engineer."},
 		"directory group": {"group", "business", "scoped-grants", "Granting a folder to a directory group is part of Olivares AI Business."},
@@ -159,7 +159,7 @@ func TestCommunityRefusesFolderGrants(t *testing.T) {
 
 // The FOCUS spend export streams every cost row of the organization with the person who
 // spent it (x_Actor): spend per person across the organization, which is Olivares AI
-// Business (COURSE.md Editions). In the Community build it answers 403 edition_required
+// Business (docs/editions.md). In the Community build it answers 403 edition_required
 // naming Business and never a row.
 func TestCommunityRefusesSpendExport(t *testing.T) {
 	h, arm := communityGateHarness(t)
@@ -173,8 +173,8 @@ func TestCommunityRefusesSpendExport(t *testing.T) {
 	}
 }
 
-// The usage page and a person's own limits are Olivares AI Engineer (EDITIONS U2,
-// U3, key usage). The usage across sessions is a view computed from the runs: it stores
+// The usage page and a person's own limits are Olivares AI Engineer (key usage). The usage
+// across sessions is a view computed from the runs: it stores
 // nothing, so below Engineer it closes. In the Community build every spelling of its read,
 // the one the usage page, Operations and `olivares session usage` make, answers 403
 // edition_required naming Engineer, and never a total. What Community keeps is the cost of
@@ -198,7 +198,7 @@ func TestCommunityRefusesTheUsagePage(t *testing.T) {
 	}
 }
 
-// What Community keeps of usage is U1 (an internal design note (not shipped)): the tokens and cost of each
+// What Community keeps of usage is the tokens and cost of each
 // session, shown in that session and in the Sessions list. Both come from the run reads,
 // not from the usage page's totals, so with the Community route gate armed a session the
 // person launched still lists and reads with its own input and output tokens and cost,
@@ -280,9 +280,9 @@ func TestCommunityKeepsEachSessionsCost(t *testing.T) {
 // rates, comparisons and chargeback statements. In the Community build each of these routes
 // answers 403 edition_required naming Business, the one refusal the console maps, never a
 // row. The Community build does not carry the FinOps module: what it stored stays in the store
-// and in `olivares dr backup`, and the same server reads it again with a license (EDITIONS.md
-// lines 59-61); a Community binary refuses a withheld module's reads too (line 304), since reads
-// below hold only in the build that carries the module (rule 2.5, lines 524-527). So the
+// and in `olivares dr backup`, and the same server reads it again with a license; a Community
+// binary refuses a withheld module's reads too, since reads below hold only in the build that
+// carries the module. So the
 // stored budgets and the alert list answer the module's own refusal, as every other path of
 // the namespace that no route-gate row places does.
 func TestCommunityRefusesFinOpsSpendAnalysis(t *testing.T) {
@@ -332,8 +332,8 @@ func TestCommunityRefusesFinOpsSpendAnalysis(t *testing.T) {
 }
 
 // The lifecycle of non-human identities, workload identity federation, keys held in the
-// customer's key service and data residency are Olivares AI Business (EDITIONS.md M5, A10,
-// A11). Each of their routes answers 403 edition_required naming Business below it, the one
+// customer's key service and data residency are Olivares AI Business. Each of their routes
+// answers 403 edition_required naming Business below it, the one
 // refusal the console maps, in place of the build's own answer; the SSO status read beside
 // them is not placed, and neither is remediating a non-human identity
 // (TestCommunityAnswersNHIRemediation).
@@ -372,7 +372,7 @@ func TestCommunityRefusesIdentityPosture(t *testing.T) {
 	}
 }
 
-// Remediating a non-human identity needs no license in the licensed build (EDITIONS.md M7):
+// Remediating a non-human identity needs no license in the licensed build:
 // rotating it, offboarding it and finalizing the offboarding pass the route gate. The Community
 // build holds no such identity, so they reach its own answer, 501, and the Community API
 // documents, web client and SDKs leave them out. Restoring an offboarded identity, a sibling
@@ -434,13 +434,13 @@ func TestCommunityAnswersNHIRemediation(t *testing.T) {
 	}
 }
 
-// TestCommunityDescribesNoBusinessRefusalTwin: connections (EDITIONS X8),
+// TestCommunityDescribesNoBusinessRefusalTwin: connections,
 // break-glass (R22), shared vaults (X7), tool version rings (FL4) and the directory roster sync
 // (I5) are Business capabilities the Community build holds nothing of. It answers each of their
 // routes only with its refusal stub, through the gate unchanged, and its API documents, web
 // client and SDKs describe none of them. Registering a managed agent identity, the joiner of the
 // non-human identity lifecycle (M5), is refused by the gate naming Business; binding an agent to
-// a stored identity is refused naming Engineer (identity-binding, EDITIONS 1.4 M4).
+// a stored identity is refused naming Engineer (identity-binding).
 func TestCommunityDescribesNoBusinessRefusalTwin(t *testing.T) {
 	h, arm := communityGateHarness(t)
 	arm()
@@ -459,7 +459,7 @@ func TestCommunityDescribesNoBusinessRefusalTwin(t *testing.T) {
 		}
 	}
 	if code, raw := h.req("POST", "/v1/m/governance/roster/sync", h.adminToken, h.tenantA, map[string]any{}); code != http.StatusNotImplemented {
-		t.Errorf("POST /v1/m/governance/roster/sync in Community = %d %s; want the build's own 501 per EDITIONS 589", code, raw)
+		t.Errorf("POST /v1/m/governance/roster/sync in Community = %d %s; want the build's own 501", code, raw)
 	}
 	code, raw := h.req("POST", "/v1/m/governance/agents", h.adminToken, h.tenantA, map[string]any{"identity_ref": "i1", "sponsor_ref": "s1"})
 	var refusal routeRefusal
@@ -542,7 +542,7 @@ func TestCommunityDescribesNoBusinessRefusalTwin(t *testing.T) {
 
 // TestCommunityCarriesNoGuardianLoops: guardian loops (rules over findings that stop an agent,
 // quarantine its identity or stop the estate on their own) are AI runtime security, Olivares AI
-// Business (EDITIONS R27), and live with the R27 add-on. A Community build serves none of them:
+// Business, and live with the R27 add-on. A Community build serves none of them:
 // each route answers as a withheld capability does, reads included, 403 edition_required naming
 // Olivares AI Business under the capability the console names (guardian-rules). The answer is
 // the engine's, after authentication: an anonymous request gets its route's 401. Before this,
@@ -612,7 +612,7 @@ func TestCommunityDocumentsNoGuardianLoops(t *testing.T) {
 	}
 }
 
-// TestCommunityOpensNoStoredSharedVault: a shared vault (EDITIONS X7, Business) that a licensed
+// TestCommunityOpensNoStoredSharedVault: a shared vault (Business) that a licensed
 // server stored, a folder `vault:` with an editor grant to a person, opens nothing in the
 // Community build (rule 5: it does not carry the code; section 3.15: it refuses the module's
 // reads too). Through the organization's secrets routes the person can neither write an item
@@ -774,8 +774,8 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			pattern := strings.TrimSuffix("/v1/m/"+r.ns+r.pattern, "/")
 			stored := r.method == http.MethodGet || r.method == http.MethodHead || r.method == http.MethodDelete
 			wantRefused := spec.Title != "" && spec.Edition != license.EditionCommunity && (!spec.ReadsBelow || !stored)
-			// One route of a module the table does not place whole (ruling 49: creating and
-			// changing a budget) is placed by its own row in placedRoutes.
+			// One route of a module the table does not place whole (creating and changing a
+			// budget) is placed by its own row in placedRoutes.
 			if (pattern == "/v1/m/finops/budgets" || strings.HasPrefix(pattern, "/v1/m/finops/budgets/")) &&
 				(r.method == http.MethodPost || r.method == http.MethodPut) {
 				wantRefused = true
@@ -789,7 +789,7 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			if pattern == "/v1/m/sessions/provider-accounts" && r.method == http.MethodPost {
 				wantRefused = true
 			}
-			// The proof of origin of the running binary is in every edition (EDITIONS V9),
+			// The proof of origin of the running binary is in every edition,
 			// though the observability module that serves it is Engineer's (openRoutes).
 			if pattern == "/v1/m/observability/attestation" && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = false
@@ -813,11 +813,11 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 				wantRefused = true
 			}
 			// The usage across sessions and its subroutes are placed at Engineer
-			// by their prefix row (EDITIONS.md U2, U3): they store nothing, so they close below.
+			// by their prefix row: they store nothing, so they close below.
 			if (pattern == "/v1/m/sessions/usage" || strings.HasPrefix(pattern, "/v1/m/sessions/usage/")) && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = true
 			}
-			// Setting and removing a person's limits (EDITIONS.md U3) are placed at Engineer by
+			// Setting and removing a person's limits are placed at Engineer by
 			// their own row, as reading them is by the prefix row above.
 			if (pattern == "/v1/m/sessions/usage/limits" || strings.HasPrefix(pattern, "/v1/m/sessions/usage/limits/")) && (r.method == http.MethodPut || r.method == http.MethodDelete) {
 				wantRefused = true
@@ -829,7 +829,7 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 				wantRefused = true
 			}
 			// Binding an agent to an identity, one POST route of the governance module, is placed at
-			// Engineer by its own row (an internal design note (not shipped) M4); the unbind and the inventory's reads
+			// Engineer by its own row; the unbind and the inventory's reads
 			// stay open below it.
 			if pattern == "/v1/m/governance/agents/{agentID}/identity" && r.method == http.MethodPost {
 				wantRefused = true
@@ -841,7 +841,7 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 				wantRefused = true
 			}
 			// Remediating a stored non-human identity, three POST routes of that lifecycle, passes the
-			// gate in every build (an internal design note (not shipped) M7; openRoutes); Community answers it 501.
+			// gate in every build (openRoutes); Community answers it 501.
 			if r.method == http.MethodPost && (pattern == "/v1/m/governance/nhi/{ref}/rotate" ||
 				pattern == "/v1/m/governance/nhi/{ref}/offboard" || pattern == "/v1/m/governance/nhi/{ref}/offboard/finalize") {
 				wantRefused = false
@@ -856,8 +856,8 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			if pattern == "/v1/m/sourcescope/posture-requests/{id}/approve" && r.method == http.MethodPost {
 				wantRefused = false
 			}
-			// Rejecting a stored catalog instance request passes the gate in every build (EDITIONS
-			// rule 2.5; openRoutes); approving and activating it are refused by the catalog itself.
+			// Rejecting a stored catalog instance request passes the gate in every build
+			// (openRoutes); approving and activating it are refused by the catalog itself.
 			if pattern == "/v1/m/catalog/instances/{id}/transition" && r.method == http.MethodPost {
 				wantRefused = false
 			}
@@ -903,12 +903,12 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			}
 			// The skills module's two views computed from other data (the native skills a host has,
 			// the skills this binary embeds) store nothing, so they close below Engineer
-			// (EDITIONS rule 2.5; computedReads); its packs, selection and assignments stay readable.
+			// (computedReads); its packs, selection and assignments stay readable.
 			if (pattern == "/v1/m/skills/detected" || pattern == "/v1/m/skills/builtins") && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = true
 			}
 			// Pausing or retiring a stored health check and turning a stored inline-enforcement
-			// policy off pass the gate in every build (EDITIONS rule 2.5; handlerPlacedWrites);
+			// policy off pass the gate in every build (handlerPlacedWrites);
 			// the handler refuses the paid branch of the same PUT with the module's own placement.
 			if r.method == http.MethodPut && (pattern == "/v1/m/health/checks/{id}" || pattern == "/v1/m/security/enforcement") {
 				wantRefused = false
@@ -942,7 +942,7 @@ var finopsAnalysisPlacements = []struct{ prefix, methods string }{
 	{"/v1/m/finops/statements", "GET HEAD POST"},
 }
 
-// EDITIONS rule 5, row R14 (`mcp-gateway`, reads below): an MCP server an administrator stored
+// The MCP gateway (`mcp-gateway`, reads below): an MCP server an administrator stored
 // while a higher edition was active stays listed and removable on the Community build. A server
 // that names a group (a target the Community build does not author) is stored here as an upgraded
 // server holds it; then the route gate is armed. Reading the roster and removing the server answer;
@@ -1036,12 +1036,12 @@ func TestCommunityListsAndRemovesAStoredMCPServer(t *testing.T) {
 	}
 }
 
-// A WITHHELD MODULE IS PUBLISHED AS IT ANSWERS. Reads below its edition (EDITIONS 3.15) are
+// A WITHHELD MODULE IS PUBLISHED AS IT ANSWERS. Reads below its edition are
 // served by the build that carries the module. This build holds only the namespace of a
 // module the Community export withholds (its registry placeholder), and that namespace
 // refuses every verb, reads included, with 403 edition_required naming the edition. So
 // server-info's placement publishes reads_below false for it; knowledge is one of them since
-// the Community export withholds it whole (EDITIONS R11). Voice, whose placeholder serves the
+// the Community export withholds it whole. Voice, whose placeholder serves the
 // stored voice sessions, publishes true (TestCommunityReadsStoredVoiceSessionsAndRefusesNewVoiceWork).
 func TestCommunityPublishesWhatAWithheldModuleAnswers(t *testing.T) {
 	h, arm := communityGateHarness(t)

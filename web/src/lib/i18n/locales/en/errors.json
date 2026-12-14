@@ -27,6 +27,13 @@
     "grantedByOwner": "An owner of this organization can grant it.",
     "grantedByAnotherOwner": "Another owner of this organization can review your access."
   },
+  "selinuxFolder": {
+    "title": "SELinux blocks access to this folder",
+    "descriptionAdd": "SELinux on this server prevents Olivares from accessing {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
+    "descriptionOpen": "SELinux on this server prevents Olivares from opening {{folder}} because its current label is {{selinuxType}} instead of {{requiredType}}. Label it on the server, then try again.",
+    "descriptionGeneric": "SELinux on this server prevents Olivares from accessing this folder. Label it on the server, then try again.",
+    "commandLabel": "Run on the server"
+  },
   "systemAdminOnly": "This is set for the whole installation. Ask a system administrator to view or change it.",
   "serverError": {
     "title": "Something went wrong",
@@ -109,6 +116,10 @@
     "domain_claimed": "Choose the one identity provider or directory that signs people in with this domain; the message names the one that holds it now.",
     "edition_required": "Add a license in Settings > Edition, or see https://olivares.ai/pricing",
     "folder_target": "Change the folder's remote instead: its publication target follows it.",
+    "git_file_hard_linked": "On the server, outside Olivares AI, give each file the message names a copy of its own (cp -p FILE FILE.copy && mv FILE.copy FILE), then start the session again.",
+    "git_repository_cannot_be_accepted": "Copy what the included file holds into the repository's own configuration, remove the include, and read the repository again.",
+    "git_repository_changed": "Read the repository again, check what it now holds, and accept that.",
+    "git_trust_person_only": "Sign in to the console or the CLI as yourself and accept the repository there.",
     "global_idp_must_be_default": "Use the alias \"default\" for the deployment-wide identity provider.",
     "group_cycle": "Choose a parent group that is not inside this group.",
     "host_account_name_invalid": "Choose another account name: lowercase letters, digits, _ and -, not a system account.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "Acknowledge the recording notice, then try again.",
     "request_body_too_large": "Send a smaller request body.",
     "role_ceiling": "Ask someone whose role is at least the one you are granting to make this change.",
+    "role_ceiling_person_above": "Ask someone whose role is at least that person's to make this change.",
     "scope_active_idp_exists": "Deactivate the current identity provider first.",
     "secret_store_key_mismatch": "Start this server with the store key the store's other servers use (OLIVARES_SECRET_STORE_KEY or the data directory's secret-store.key); `olivares doctor` says which key this server reads.",
     "setup_complete": "This engine is already set up: sign in with one of its accounts.",
     "setup_required": "Finish setup first: open the console and enter the one-time setup token the engine printed at its first start.",
     "sso_account": "This person signs in with the organization's single sign-on, which keeps their password: add them without one, and reset it there.",
     "sso_required": "Use the “Sign in with” button of your identity provider on the console's sign-in page.",
+    "stored_restriction": "An administrator reads what is stored with olivares governance restrictions show, then lifts it or installs the edition that enforces it.",
     "totp_code_refused": "Enter the code your authenticator app shows now, or an unused recovery code.",
     "totp_not_enrolled": "Set up an authenticator app under Settings › Sign-in.",
     "totp_required": "Sign in again and finish the authenticator step: enter its code, or set it up when asked.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "Choose a parent that is not inside this department."
   },
   "tenantMoved": "This action was for {{asked}}; you switched to {{current}}; nothing was sent.",
-  "tenantMovedNone": "no organization"
+  "tenantMovedNone": "no organization",
+  "roleCeiling": {
+    "grant": "You cannot give a role above your own.",
+    "personAbove": "This person's role is above yours, so your role cannot make this change."
+  },
+  "sourceBindingRefused": {
+    "model": "Your organization does not let you use the model {{ref}} here. Choose another model, or ask an administrator to change its source binding.",
+    "provider": "Your organization does not let you use the provider {{ref}} here. Choose another provider, or ask an administrator to change its source binding.",
+    "mcp": "Your organization does not let you use the MCP server {{ref}} here. Choose another MCP server, or ask an administrator to change its source binding.",
+    "profile": "Your organization does not let you use the provider profile {{ref}} here. Choose another provider profile, or ask an administrator to change its source binding.",
+    "tool": "Your organization does not let you use the AI tool {{ref}} here. Choose another AI tool, or ask an administrator to change its source binding.",
+    "other": "Your organization does not let you use {{ref}} here. Choose another source, or ask an administrator to change its source binding."
+  }
 }

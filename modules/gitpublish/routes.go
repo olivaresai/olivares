@@ -138,14 +138,45 @@ func writeResponse(w http.ResponseWriter, status int, v any) {
 func writeErr(w http.ResponseWriter, err error) {
 	var e *Error
 	if !errors.As(err, &e) {
+		// An error no refusal of this module named. The store's sentinels this module
+		// words itself go first (storeError: another tenant's or a confined folder is not
+		// found); any other store or license refusal is answered as the product answers
+		// it on every route (core/api's shared mapping); anything else stays
+		// authority_unavailable.
 		e = errUnavailable
+		if err != nil {
+			_ = errors.As(storeError(err), &e)
+		}
+		if e == errUnavailable {
+			if status, body, ok := api.StoreErrorBody(err); ok {
+				writeResponse(w, status, body)
+				return
+			}
+		}
 	}
-	body := api.ErrorBody(e.Code, e.Code)
+	message := e.Code
+	if e.message != "" {
+		message = e.message
+	}
+	body := api.ErrorBody(e.Code, message)
 	if e.Path != "" {
 		body["path"], body["class"] = e.Path, e.Class
 	}
 	if e.Intent != "" {
 		body["intent_id"] = e.Intent.String()
+	}
+	if e.Reason != "" {
+		body["reason"] = e.Reason
+	}
+	if len(e.LeftOut) > 0 {
+		out := make([]leftOutDTO, 0, len(e.LeftOut))
+		for _, l := range e.LeftOut {
+			out = append(out, leftOutDTO{Path: l.Path, Reason: l.Reason, SessionRun: l.SessionRun, SessionName: l.SessionName})
+		}
+		body["left_out"] = out
+	}
+	if e.LeftOutTruncated {
+		body["left_out_truncated"] = true
 	}
 	if e.Code == "policy_unavailable" {
 		w.Header().Set("Retry-After", "5")

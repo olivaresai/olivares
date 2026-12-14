@@ -299,6 +299,7 @@
     "noTargets": "Nenhuma outra conta está pronta para isto",
     "summary": "Resumo a partir do qual a nova sessão começa",
     "loading": "A gerar o resumo…",
+    "waiting": "O servidor está ocupado iniciando sessões: aguardando para gerar o resumo…",
     "transcript": "Transcrição anexada: {{turns}} pedidos, {{bytes}} bytes.",
     "confirmMove": "Mover",
     "confirmHandoff": "Iniciar nova sessão",
@@ -390,6 +391,7 @@
     "noObservationYet": "Ainda sem atividade da sessão.",
     "failureReasonMissing": "Esta sessão falhou. O servidor não comunicou um motivo.",
     "hostIsolationRemedy": "Peça ao administrador do servidor que permita espaços de nomes de utilizador e de rede sem privilégios e o Landlock e, depois, inicie a sessão novamente.",
+    "hostSELinuxRemedy": "Peça ao administrador do servidor que verifique o registo de auditoria do SELinux e confirme o pacote de políticas olivares-selinux e, depois, inicie a sessão novamente.",
     "actionFailed": "Não foi possível concluir a ação.",
     "activeRun": "a atuar em",
     "pickRun": "Várias execuções conduzem esta sessão. Escolha uma para a anexar, governar ou parar.",
@@ -489,6 +491,8 @@
   "narrative": {
     "noneTitle": "Selecione uma sessão",
     "noneDescription": "Escolha uma sessão na barra para ler o que fez, com a respetiva evidência ao lado.",
+    "notFoundTitle": "Sessão não encontrada",
+    "notFoundDescription": "Esta sessão não existe ou não tem acesso a ela.",
     "openDetail": "Detalhes da sessão",
     "notReadTitle": "Não foi possível ler esta sessão",
     "menu": "Ações para {{name}}",
@@ -646,6 +650,7 @@
     "showLess": "Mostrar menos",
     "log": "Conversa",
     "waiting": "A aguardar a sessão…",
+    "historyWaiting": "O servidor está ocupado iniciando sessões: aguardando para ler a conversa salva…",
     "empty": "Ainda sem mensagens.",
     "earlier": "Mostrar saída anterior",
     "earlierFailed": "Não foi possível carregar a saída anterior.",
@@ -689,6 +694,8 @@
     "sentPending": "Enviada. A aguardar que a ferramenta a aceite.",
     "sentNotTaken": "A sessão terminou antes de a ferramenta a aceitar.",
     "interrupted": "Interrompido por si",
+    "interruptedByAgent": "Interrompido por outro agente",
+    "interruptedBySystem": "Interrompido pela Olivares",
     "escToInterrupt": "Esc duas vezes para interromper",
     "background": "Em segundo plano",
     "agentWorking": "Em curso",
@@ -1323,6 +1330,7 @@
     "problem": {
       "step_up": "Abrir um terminal exige a verificação adicional que este servidor pede. Conclua-a na caixa de diálogo; depois o terminal abre.",
       "refused": "Não tem permissão para abrir um terminal nesta pasta.",
+      "revoked": "Já não tem permissão para usar um terminal nesta pasta, por isso este terminal foi terminado.",
       "busy": "Tem demasiados terminais abertos. Feche um primeiro.",
       "failed": "Não foi possível abrir o terminal. Tente novamente dentro de instantes.",
       "unsafe": "Este comando não foi executado: contém caracteres de controlo ou ocultos que poderiam agir como teclas premidas.",
@@ -1362,7 +1370,21 @@
     "runInTerminal": "Executar no terminal",
     "links": "Abrir um link no ecrã",
     "linksHint": "Endereços web e ficheiros indicados nas linhas visíveis.",
-    "noLinks": "Nenhum link no ecrã"
+    "noLinks": "Nenhum link no ecrã",
+    "gitTrust": {
+      "open": "Aceitar um repositório Git…",
+      "title": "Aceitar um repositório Git",
+      "hint": "O Git nos seus terminais recusa um repositório cuja configuração ou cujos hooks possam executar um programa ou enviar credenciais para outro lado, até que o aceite tal como está agora. Pode tê-lo escrito um agente ou outra pessoa: leia primeiro o que contém.",
+      "path": "Pasta do repositório",
+      "pathHint": "Uma pasta dentro desta, tal como a recusa a nomeia.",
+      "show": "Mostrar",
+      "untouched": "O Git funciona neste repositório sem alterações: não há nada a aceitar.",
+      "blocked": "A sua configuração inclui outro ficheiro, que não pode ser aceite. Copie o que esse ficheiro contém para a configuração do próprio repositório.",
+      "accepted": "Aceitou este repositório tal como está agora. Qualquer alteração à sua configuração ou aos seus hooks termina a aceitação.",
+      "reasons": "O que pode executar",
+      "accept": "Aceitar tal como está",
+      "undo": "Retirar a minha aceitação"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} precisa de si",

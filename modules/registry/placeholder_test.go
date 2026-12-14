@@ -48,8 +48,8 @@ func TestCommunityBuildHoldsTheAccessMapPlaceholder(t *testing.T) {
 }
 
 // Every row the export withholds is held by its placeholder, and something refuses there: the
-// route gate, by its title and paid edition, or the refusal the row keeps (EDITIONS
-// 3.15: the refusal that clients know stays as it is).
+// route gate, by its title and paid edition, or the refusal the row keeps (the refusal that
+// clients know stays as it is).
 func TestCommunityBuildHoldsAPlaceholderForEveryWithheldRow(t *testing.T) {
 	modules, err := Build(nil, nil)
 	if err != nil {

@@ -866,21 +866,12 @@ func TestConnectAptRefreshNeverBlocksAnotherOperation(t *testing.T) {
 			superseded(t, rep)
 		}, "pending_other_operation"},
 		{"deactivate", func(t *testing.T, c *aptCLI) {
-			// deactivate's confirmation runs only when no step is pending, so the run that drops the
-			// apt-refresh stops there and asks to be run again; that run confirms as usual.
-			seenBefore, _ := c.stub.snapshot()
-			if code, _ := c.run("deactivate", "--yes"); code != exitcode.Usage || !strings.Contains(c.lastError, "superseded") {
-				t.Fatalf("deactivate over a pending apt-refresh = %d (%s)", code, c.lastError)
+			// One confirmed run drops the apt-refresh and deactivates.
+			code, rep := c.run("deactivate", "--yes")
+			if code != exitcode.OK || rep["status"] != "deactivated" {
+				t.Fatalf("deactivate over a pending apt-refresh = %d %v (%s)", code, rep, c.lastError)
 			}
-			if seen, _ := c.stub.snapshot(); len(seen) != len(seenBefore) {
-				t.Fatal("the run that superseded the apt-refresh sent a request")
-			}
-			if p := c.state().Pending; p != nil {
-				t.Fatalf("the apt-refresh was not dropped: %+v", p)
-			}
-			if code, rep := c.run("deactivate", "--yes"); code != exitcode.OK || rep["status"] != "deactivated" {
-				t.Fatalf("deactivate, run again = %d %v (%s)", code, rep, c.lastError)
-			}
+			superseded(t, rep)
 		}, "not_bound"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

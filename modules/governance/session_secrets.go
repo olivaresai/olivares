@@ -25,7 +25,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// SECRETS THAT AGENTS USE, GRANTED (COURSE.md journey 9).
+// SECRETS THAT AGENTS USE, GRANTED.
 //
 // A secret that agents use is an env/ entry of the organization's sealed store
 // (modules/sessions session_secret_values.go): entered once, never read back by anyone. This
@@ -76,7 +76,7 @@ const (
 	sessionSecretGrantAction      = "governance.session_secret.grant"
 	sessionSecretRevokeAction     = "governance.session_secret.revoke"
 
-	// The capability keys of the two edition refusals (EDITIONS.md X4 and X6).
+	// The capability keys of the two edition refusals.
 	sessionSecretCapability      = "session-secrets"
 	sessionSecretGroupCapability = "session-secret-groups"
 	sessionSecretTitle           = "Granting a secret that agents use"

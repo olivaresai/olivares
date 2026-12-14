@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// SHIP A SESSION: commit its folder, push the commit and open the pull request, as one action.
-// The engine does the three steps as the person who clicks, with the target's own credential
-// (modules/gitpublish ship.go); this dialog only asks for the pull request's words and says
-// how far the ship got.
+// SHIP A SESSION: commit this session's changes, push the commit and open the pull request, as
+// one action. The engine does the three steps as the person who clicks, with the target's own
+// credential (modules/gitpublish ship.go); this dialog asks for the pull request's words, says
+// what the ship commits and what it leaves in the folder (a change this session did not make
+// is never committed: modules/sessions run_ship_own.go), and says how far the ship got.
 //
 // ⛔ ONE DECISION, ONE OPERATION ID. The id is minted when the dialog opens and again when the
 //    words change, so shipping again with the same words replays what already landed and, after
 //    a second person approved the push, goes on from there.
+import { useQuery } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 import { Trans, useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
@@ -34,6 +36,8 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
+import type { RunShipPreviewDTO } from '@/lib/api/sessions/types'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { gitpublishApi, gitpublishKeys } from './api'
@@ -66,6 +70,17 @@ export function ShipDialog({
   const [draft, setDraft] = useState(false)
   const [operationId, setOperationId] = useState(newOperationId)
   const [result, setResult] = useState<ShipResult | null>(null)
+  // What the ship commits, what it leaves in the folder, and what commits on the branch
+  // will be pushed, as the engine judges it now.
+  const changes = useQuery({
+    queryKey: [...agentOpsKeys.runShip(activeTenant, sessionRun), base],
+    queryFn: ({ signal }) =>
+      agentOpsApi.gitShipPreview(sessionRun, {
+        base: base || undefined,
+        signal,
+      }),
+    select: (status) => status.ship,
+  })
 
   const request = usePrivilegedMutation<void, ShipResult>({
     stepUpAction: 'publishing',
@@ -84,7 +99,10 @@ export function ShipDialog({
         },
         { tenant: activeTenant },
       ),
-    invalidateKeys: () => [gitpublishKeys.intents(activeTenant, target.id)],
+    invalidateKeys: () => [
+      gitpublishKeys.intents(activeTenant, target.id),
+      agentOpsKeys.runShip(activeTenant, sessionRun),
+    ],
     // A toast holds a string, so it carries no branch: the dialog beside it names the branch.
     successMessage: (r) =>
       r.state === 'shipped'
@@ -183,6 +201,11 @@ export function ShipDialog({
               />
               <Label htmlFor="gitpublish-ship-draft">{t('fields.draft')}</Label>
             </div>
+            <ShipChanges
+              changes={changes.data}
+              loading={changes.isPending}
+              unread={changes.isError}
+            />
             <AuthorityNote action="push" />
           </form>
         ) : null}
@@ -217,6 +240,130 @@ export function ShipDialog({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+/** What the ship commits, and apart what it leaves in the folder and why: only this session's
+ * changes are committed. Another person's session is never named; one's own is. */
+export function ShipChanges({
+  changes,
+  loading,
+  unread,
+}: {
+  changes?: RunShipPreviewDTO
+  loading: boolean
+  unread: boolean
+}) {
+  const { t } = useTranslation('gitpublish')
+  if (unread)
+    return (
+      <p className="text-caption text-muted-foreground">
+        {t('ship.changesUnread')}
+      </p>
+    )
+  if (loading || !changes)
+    return (
+      <p className="text-caption text-muted-foreground">
+        {t('ship.changesLoading')}
+      </p>
+    )
+  const push = changes.push
+  const ahead = push?.ahead ?? 0
+  const otherCommits = push?.other_commits ?? 0
+  return (
+    <div className="space-y-2" data-testid="ship-changes">
+      <section aria-labelledby="ship-commits" className="space-y-1">
+        <h3 id="ship-commits" className="text-caption font-medium text-text">
+          {t('ship.commitsTitle')}
+        </h3>
+        {changes.commit.length > 0 ? (
+          <ul className="space-y-0.5 text-caption" data-testid="ship-commits">
+            {changes.commit.map((path) => (
+              <li key={path}>
+                <PathText value={path} copy={false} wrap />
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-caption text-muted-foreground">
+            {ahead > 0 ? t('ship.commitsNoneAhead') : t('ship.commitsNone')}
+          </p>
+        )}
+      </section>
+      {push && (changes.commit.length > 0 || ahead > 0) ? (
+        <section aria-labelledby="ship-push" className="space-y-1">
+          <h3 id="ship-push" className="text-caption font-medium text-text">
+            {t('ship.pushTitle')}
+          </h3>
+          <p className="text-caption text-muted-foreground">
+            {changes.commit.length > 0
+              ? otherCommits > 0
+                ? t('ship.pushCommitAndOther', {
+                    ahead,
+                    other: otherCommits,
+                  })
+                : ahead > 0
+                  ? t('ship.pushCommitAndOwn', { ahead })
+                  : t('ship.pushCommitOnly')
+              : t('ship.pushAheadOnly', { ahead, other: otherCommits })}
+          </p>
+          {push.commits && push.commits.length > 0 ? (
+            <ul
+              className="space-y-0.5 text-caption"
+              data-testid="ship-push-commits"
+            >
+              {push.commits.map((c) => (
+                <li key={c.sha} className="flex flex-wrap gap-x-2">
+                  <span className="font-mono">{c.sha.slice(0, 12)}</span>
+                  <span>{c.subject}</span>
+                  {c.by_this_session ? (
+                    <span className="text-muted-foreground">
+                      ({t('ship.pushCommitThisSession')})
+                    </span>
+                  ) : c.yours && c.author ? (
+                    <span className="text-muted-foreground">
+                      ({t('ship.pushCommitYours', { author: c.author })})
+                    </span>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {push.truncated ? (
+            <p className="text-caption text-muted-foreground">
+              {t('ship.pushTruncated')}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {changes.left_out.length > 0 || changes.truncated ? (
+        <section aria-labelledby="ship-left" className="space-y-1">
+          <h3 id="ship-left" className="text-caption font-medium text-text">
+            {t('ship.leftTitle')}
+          </h3>
+          {changes.left_out.length > 0 ? (
+            <ul className="space-y-0.5 text-caption" data-testid="ship-left">
+              {changes.left_out.map((left) => (
+                <li key={left.path} className="flex flex-wrap gap-x-2">
+                  <PathText value={left.path} copy={false} wrap />
+                  <span className="text-muted-foreground">
+                    {t(`ship.leftReason.${left.reason}`)}
+                    {left.session_name
+                      ? ` (${t('ship.leftYourSession', { name: left.session_name })})`
+                      : null}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {changes.truncated ? (
+            <p className="text-caption text-muted-foreground">
+              {t('ship.leftTruncated')}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
   )
 }
 

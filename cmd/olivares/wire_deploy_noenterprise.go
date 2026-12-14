@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
-// A Community build does not carry module VII, deployment (EDITIONS FL3): the
+// A Community build does not carry module VII, deployment: the
 // Community export withholds the deploy module and its composition-root glue. Its
 // registry placeholder registers the deploy tables and keeps the refusal the module
 // answered (modules.json refusal): a signed-in call under /v1/m/deploy answers 501 with

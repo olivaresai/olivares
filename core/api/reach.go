@@ -38,7 +38,7 @@ import (
 // the viewer's scope, a department the viewer does not administer and a subject of another
 // organization answer alike: the same 404, with nothing that tells them apart.
 //
-// Editions (EDITIONS.md): a person's reach opens at the edition of the route's row in
+// Editions: a person's reach opens at the edition of the route's row in
 // placedRoutes; a group's and a department's, and the lists of connections and shared
 // vaults, are the Business half (ReachBusiness). Below its edition the read answers the
 // edition refusal and stores nothing.
@@ -421,7 +421,7 @@ func (s *Server) handleReach(w http.ResponseWriter, r *http.Request, mc ModuleCo
 	if !s.reachBusinessLicensed() {
 		answer.Closed = []ReachClosed{{List: ReachConnections, Edition: license.EditionBusiness}, {List: ReachVaults, Edition: license.EditionBusiness}}
 	}
-	// The departments a person is in are Business too (EDITIONS.md I8): below Business, where no
+	// The departments a person is in are Business too: below Business, where no
 	// reader answers them, the answer names them closed.
 	if !s.reachBusinessLicensed() && !slices.ContainsFunc(s.reachLists(), func(l ReachList) bool { return l.Name == ReachDepartments }) {
 		answer.Closed = append(answer.Closed, ReachClosed{List: ReachDepartments, Edition: license.EditionBusiness})

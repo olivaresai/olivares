@@ -30,6 +30,10 @@ func ModuleOperationErrorBody(err error) (int, map[string]any) {
 		return http.StatusNotFound, ErrorBody("module_not_enabled", "the requested module is not enabled on this node")
 	case errors.Is(err, ErrRecordingConsentRequired):
 		return http.StatusForbidden, ErrorBody("recording_consent_required", "recording consent required")
+	case errors.Is(err, auth.ErrStoredRestriction):
+		// The refusal's own sentence (what is stored, why, the two ways out), as writeError
+		// answers it; never the text of what it wraps.
+		return http.StatusForbidden, ErrorBody("stored_restriction", clientMessage(context.Background(), err, "stored_restriction"))
 	case errors.Is(err, errRecordingUnavailable):
 		return http.StatusServiceUnavailable, ErrorBody("recording_unavailable", "session recording unavailable; privileged surfaces are deny-closed without recording")
 	default:
@@ -164,6 +168,9 @@ func (mc ModuleContext) AdmitOperation(ctx context.Context, call RecordedCall) (
 	if err != nil {
 		if errors.Is(err, ErrRecordingConsentRequired) {
 			return ModuleContext{}, nil, ErrRecordingConsentRequired
+		}
+		if errors.Is(err, auth.ErrStoredRestriction) {
+			return ModuleContext{}, nil, err
 		}
 		return ModuleContext{}, nil, errRecordingUnavailable
 	}

@@ -8,6 +8,7 @@ import gzip
 import io
 import json
 import os
+import platform
 import re
 from pathlib import Path
 import shutil
@@ -177,6 +178,67 @@ def payload_mode_owner_group(path, name):
         return member.mode & 0o7777, tar_owner(member), member.gname or str(member.gid)
 
 
+# rpm header tags: the scriptlets and their interpreters, the triggers, the relations, and the payload's names, modes,
+# owners, file flags (%config, noreplace, %ghost, %doc) and link targets (1036, read with the files).
+RPM_SHAPE_TAGS = {1023: 'prein', 1024: 'postin', 1025: 'preun', 1026: 'postun', 1151: 'pretrans', 1152: 'posttrans',
+                  1085: 'preinprog', 1086: 'postinprog', 1087: 'preunprog', 1088: 'postunprog',
+                  1065: 'triggerscripts', 1066: 'triggername', 1067: 'triggerversion', 1068: 'triggerflags',
+                  1069: 'triggerindex', 1092: 'triggerscriptprog',
+                  1049: 'requirename', 1048: 'requireflags', 1050: 'requireversion', 5046: 'recommendname',
+                  5049: 'suggestname', 1054: 'conflictname', 1090: 'obsoletename', 1047: 'providename',
+                  # triggers: scripts, interpreters, names, versions, flags, index; then file triggers
+                  # (5066-5072) and transaction file triggers (5076-5082).
+                  1065: 'triggerscripts', 1066: 'triggername', 1067: 'triggerversion', 1068: 'triggerflags',
+                  1069: 'triggerindex', 1092: 'triggerscriptprog',
+                  **{tag: f'filetrigger{tag}' for tag in range(5066, 5073)},
+                  **{tag: f'transfiletrigger{tag}' for tag in range(5076, 5083)}}
+# deb control fields that differ between two builds of one recipe only by their version and payload size.
+DEB_VERSIONED_FIELDS = ('Version', 'Installed-Size')
+
+
+def deb_control(path):
+    """Every field of a .deb's control paragraph, continuation lines kept with their field, but its Version and its
+    Installed-Size (the payload's size: the candidate carries another binary, and sizes are not compared)."""
+    fields, name = {}, None
+    for line in subprocess.check_output(['dpkg-deb', '-f', str(path)], text=True).splitlines():
+        if line[:1] in (' ', '\t') and name:
+            fields[name] += '\n' + line
+        else:
+            name, _, value = line.partition(':')
+            fields[name] = value.strip()
+    del fields['Version'], fields['Installed-Size']
+    return fields
+
+
+def package_shape(path):
+    """What a person's package manager acts on in a .deb or .rpm, but for the version: scriptlets, triggers, control
+    fields and relations, and each payload entry's mode, owner, group, link target and (rpm) file flags."""
+    if path.suffix == '.deb':
+        control = subprocess.check_output(['dpkg-deb', '--ctrl-tarfile', str(path)])
+        with tarfile.open(fileobj=io.BytesIO(control)) as bundle:
+            scripts = {m.name.lstrip('./'): (m.mode & 0o7777, bundle.extractfile(m).read())
+                       for m in bundle.getmembers() if m.isfile() and m.name.lstrip('./') not in ('control', 'md5sums')}
+        data = subprocess.check_output(['dpkg-deb', '--fsys-tarfile', str(path)])
+        with tarfile.open(fileobj=io.BytesIO(data)) as bundle:
+            files = {m.name: (m.type, m.mode & 0o7777, tar_owner(m), m.gname or str(m.gid), m.linkname)
+                     for m in bundle.getmembers()}
+        return {'scripts': scripts, 'control': deb_control(path), 'files': files}
+    data = path.read_bytes()
+    _, signature_end = packages._parse_rpm_header(data, 96)
+    tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+    listed = lambda tag: tags.get(tag) if isinstance(tags.get(tag), list) else [tags.get(tag)]
+    shape = {name: listed(tag) for tag, name in RPM_SHAPE_TAGS.items()}
+    # The package provides itself at its own version; the rest of what it provides is compared.
+    provides = [(n, v) for n, v in zip(listed(1047), listed(1112)) if n != tags.get(1000)]
+    shape['providename'] = provides
+    dirs, bases, indexes = listed(1118), listed(1117), listed(1116)
+    names = [dirs[i] + base for i, base in zip(indexes, bases)]
+    # mode, user, group, file flags (1037: %config, noreplace, %ghost, %doc, ...) and link target (1036)
+    flags = listed(1037) if 1037 in tags else [None] * len(names)
+    shape['files'] = dict(zip(names, zip(listed(1030), listed(1039), listed(1040), flags, listed(1036))))
+    return shape
+
+
 # The builder runs the archive's own binary for the man pages and completions.
 FIXTURE_ENGINE = b'''#!/bin/sh
 case "$1" in
@@ -191,24 +253,37 @@ ZSH = {'.deb': '/usr/share/zsh/vendor-completions/_olivares', '.rpm': '/usr/shar
        '.apk': '/usr/share/zsh/site-functions/_olivares'}
 
 
-def policy_package(dist, version='1.11.0', name='olivares-selinux'):
-    """A noarch rpm standing for the product's policy package, where scripts/build-selinux-package.sh writes it."""
-    nfpm = subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest',
+def nfpm_binary():
+    """The pinned nFPM, as scripts/ensure-nfpm.sh provides it."""
+    return subprocess.check_output(['bash', str(ROOT / 'scripts/ensure-nfpm.sh'), '--dest',
         os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
         text=True).strip()
-    module = dist / '.policy-fixture.pp.bz2'
+
+
+def policy_package(dist, version='1.11.0', name='olivares-selinux'):
+    """A noarch rpm standing for the product's policy package, where scripts/build-selinux-package.sh writes it."""
+    nfpm = nfpm_binary()
+    module = dist / '.policy-fixture.cil.bz2'
     module.write_bytes(b'BZh9fixture')
     config = dist / '.policy-fixture.json'
     config.write_text(json.dumps({'name': name, 'arch': 'all', 'platform': 'linux', 'version': '1.0.0', 'release': '49.el10',
                                   'maintainer': 'Olivares.AI <enterprise@olivares.ai>', 'description': 'fixture',
                                   'license': 'AGPL-3.0-only', 'contents': [{'src': str(module),
-                                  'dst': '/usr/share/selinux/packages/targeted/olivares.pp.bz2'}]}))
+                                  'dst': '/usr/share/selinux/packages/targeted/olivares.cil.bz2'}]}))
     target = dist / f'olivares-selinux_{version}_linux_noarch.rpm'
     subprocess.run([nfpm, 'package', '--config', str(config), '--packager', 'rpm', '--target', str(target)], check=True,
                    capture_output=True)
     module.unlink()
     config.unlink()
     return target
+
+
+def policy_floor():
+    """The product rpm's requirement on the policy package: this tree's olivares-selinux.spec Version-Release or newer."""
+    spec = (ROOT / 'packaging/selinux/olivares-selinux.spec').read_text(encoding='utf-8')
+    version = re.search(r'^Version:\s+(\S+)$', spec, re.M).group(1)
+    release = re.search(r'^Release:\s+([0-9]+)', spec, re.M).group(1)
+    return f'(olivares-selinux >= {version}-{release} if selinux-policy-targeted)'
 
 
 def products(paths):
@@ -279,6 +354,65 @@ class NativeReleaseVersions(unittest.TestCase):
                 tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
                 self.assertIn('/bin/sh', tags.get(1049, []), f'{path.name}: RPM may run %post before bash is installed')
 
+    def test_rpm_names_each_distributions_package_of_a_shared_dependency(self) -> None:
+        # openSUSE Leap 16.0 has shadow, not shadow-utils, and libstdc++6, not libstdc++: zypper refused an rpm that
+        # required libstdc++ ("nothing provides 'libstdc++'"). The built rpm names either package of each.
+        with tempfile.TemporaryDirectory(prefix='native-rpm-either-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            rpms = [path for path in products(paths) if path.suffix == '.rpm']
+            self.assertTrue(rpms)
+            for path in rpms:
+                data = path.read_bytes()
+                _, signature_end = packages._parse_rpm_header(data, 96)
+                tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+                requires = tags.get(1049, [])
+                for either in ('(shadow-utils or shadow)', '(libstdc++ or libstdc++6)'):
+                    self.assertIn(either, requires, f'{path.name}: {either} is not required')
+                for bare in ('shadow-utils', 'shadow', 'libstdc++', 'libstdc++6'):
+                    self.assertNotIn(bare, requires, f'{path.name}: {bare} alone has no provider on one family')
+
+    def test_rpm_requires_bubblewrap_except_on_rhel_where_it_recommends_it(self) -> None:
+        # Grok Build's own sandbox runs bubblewrap. The repositories of the RHEL 10 UBI image do not carry it, so an
+        # rpm that required it could not be resolved there. A RHEL host is the one whose release package provides
+        # config(redhat-release) (AlmaLinux's and Rocky Linux's provide redhat-release, not that): there the rpm
+        # recommends bubblewrap, which dnf installs where a repository carries it. Every other system keeps it
+        # required, the Server's image too, which installs no recommended package.
+        with tempfile.TemporaryDirectory(prefix='native-rpm-bwrap-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            rpms = [path for path in products(paths) if path.suffix == '.rpm']
+            self.assertTrue(rpms)
+            for path in rpms:
+                data = path.read_bytes()
+                _, signature_end = packages._parse_rpm_header(data, 96)
+                tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+                # RPMTAG_REQUIRENAME 1049, RPMTAG_RECOMMENDNAME 5046
+                self.assertIn('(bubblewrap or config(redhat-release))', tags.get(1049, []), path.name)
+                self.assertNotIn('bubblewrap', tags.get(1049, []), f'{path.name}: RHEL 10 UBI cannot resolve it')
+                self.assertEqual(sorted(tags.get(5046, [])), ['bubblewrap', 'htop'], path.name)
+
+    def test_rpm_restores_a_replaced_packages_service_state_in_posttrans(self) -> None:
+        # "dnf swap" runs the replaced package's %preun after this package's %post; the %posttrans
+        # (RPMTAG_POSTTRANS 1152, run by RPMTAG_POSTTRANSPROG 1154) restores the service once the erase is done.
+        # The deb and the apk have no such step and need none.
+        script = (ROOT / 'packaging/nfpm/rpm-posttrans.sh').read_text()
+        with tempfile.TemporaryDirectory(prefix='native-rpm-posttrans-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist = Path(tmp)
+            release_fixture(dist)
+            paths = builder.build(ROOT, dist, '1.11.0', 1790812800, ROOT / 'packaging/nfpm/packages.json', False)
+            rpms = [path for path in products(paths) if path.suffix == '.rpm']
+            self.assertEqual(len(rpms), 2)
+            for path in rpms:
+                data = path.read_bytes()
+                _, signature_end = packages._parse_rpm_header(data, 96)
+                tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
+                self.assertEqual(str(tags.get(1152, '')).strip(), script.strip(), f'{path.name}: %posttrans is not rpm-posttrans.sh')
+                prog = tags.get(1154, '')
+                self.assertEqual(prog if isinstance(prog, str) else ' '.join(prog), '/bin/sh', f'{path.name}: %posttrans interpreter')
+
     def test_the_release_lists_the_products_policy_package_beside_it(self) -> None:
         # The rpm requires olivares-selinux on a host with the targeted policy, so the release carries that package:
         # built from appliance/selinux/olivares-selinux.spec in the pinned almalinux:10 builder, named for the
@@ -319,8 +453,8 @@ class NativeReleaseVersions(unittest.TestCase):
                 data = path.read_bytes()
                 _, signature_end = packages._parse_rpm_header(data, 96)
                 tags, _ = packages._parse_rpm_header(data, (signature_end + 7) & ~7)
-                self.assertIn('(olivares-selinux if selinux-policy-targeted)', tags.get(1049, []),
-                              f'{path.name}: no policy module on a SELinux host')
+                self.assertIn(policy_floor(), tags.get(1049, []),
+                              f'{path.name}: no policy module of its own build on a SELinux host')
 
     def test_deb_ships_engine_userns_profile_only(self) -> None:
         profile_path = '/usr/share/olivares/apparmor/usr.bin.olivares'
@@ -425,7 +559,7 @@ class NativeReleaseVersions(unittest.TestCase):
             self.assertIn('usr/share/olivares/olivares.env.example', names)
 
     def test_deb_and_rpm_declare_the_owners_their_postinstall_gives(self) -> None:
-        # The install message offers `sudo rpm -V olivares` (and `sudo dpkg --verify olivares`) as the check
+        # The install message offers `sudo rpm -Vf /usr/bin/olivares` (and `sudo dpkg --verify olivares`) as the check
         # of the installed files. rpm compares each file with what the package declares, and postinstall.sh gives
         # the data directory to the service account (olivares:olivares 0750) and the env file to its group
         # (root:olivares 0640): declared root:root, every clean install was reported as altered and the check
@@ -446,6 +580,56 @@ class NativeReleaseVersions(unittest.TestCase):
         for line in ('chmod 0750 /var/lib/olivares', 'chown "$olivares_uid:$olivares_gid" /var/lib/olivares',
                      'chown "root:$olivares_gid" /etc/olivares/olivares.env'):
             self.assertIn(line, postinstall, 'the declared owners must be the ones postinstall.sh gives')
+
+    def test_the_ci_candidate_is_the_release_package_but_for_its_version(self) -> None:
+        # pr-ci installs a candidate built in the check. Built apart from the release, it once lost the
+        # deb's preinst, which creates the service account before dpkg unpacks /var/lib/olivares/public:
+        # that directory came out root's, and the candidate's engine failed at every start while the
+        # release package started. Both now come from package_config; this holds them equal in
+        # scriptlets, dependencies, file list, owners and modes.
+        epoch = 1790812800
+        with tempfile.TemporaryDirectory(prefix='native-ci-candidate-', dir=os.environ.get('TMPDIR')) as tmp:
+            dist, out = Path(tmp) / 'dist', Path(tmp) / 'ci'
+            dist.mkdir()
+            release_fixture(dist)
+            released = builder.build(ROOT, dist, '1.11.0', epoch, ROOT / 'packaging/nfpm/packages.json', False)
+            engine = Path(tmp) / 'olivares'
+            engine.write_bytes(FIXTURE_ENGINE)
+            engine.chmod(0o755)
+            candidate = builder.build_ci_candidate(ROOT, engine, '1.11.0~ci.7', epoch,
+                                                   ROOT / 'packaging/nfpm/packages.json', out)
+            arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}[platform.machine()]
+            self.maxDiff = None
+            for fmt in ('deb', 'rpm'):
+                release_path = next(p for p in released if p.name == f'olivares_1.11.0_linux_{arch}.{fmt}')
+                candidate_path = next(p for p in candidate if p.name == f'candidate.{fmt}')
+                with self.subTest(fmt=fmt):
+                    self.assertEqual(package_shape(candidate_path), package_shape(release_path))
+
+    def test_the_package_shape_reads_where_a_link_points(self) -> None:
+        # No package ships a link today. The day one does, the candidate comparison must hold the link's target, not
+        # only its mode and owner: two packages that differ only in where a link points differ, and two built alike
+        # are equal.
+        nfpm = nfpm_binary()
+        with tempfile.TemporaryDirectory(prefix='native-link-', dir=os.environ.get('TMPDIR')) as tmp:
+            def build(fmt, tag, target):
+                config = Path(tmp) / f'{tag}.json'
+                config.write_text(json.dumps({'name': 'link-fixture', 'arch': 'amd64', 'platform': 'linux', 'version': '1.0.0',
+                                              'maintainer': 'Olivares AI <fixture@example.org>', 'description': 'fixture',
+                                              'license': 'AGPL-3.0-only', 'contents': [
+                                                  {'src': target, 'dst': '/usr/bin/olivares-link', 'type': 'symlink'}]}))
+                package = Path(tmp) / f'{tag}.{fmt}'
+                subprocess.run([nfpm, 'package', '--config', str(config), '--packager', fmt, '--target', str(package)],
+                               check=True, capture_output=True)
+                return package_shape(package)
+            for fmt in ('deb', 'rpm'):
+                with self.subTest(fmt=fmt):
+                    one, alike, other = (build(fmt, f'{fmt}-{tag}', target)
+                                         for tag, target in (('one', '/usr/bin/a'), ('alike', '/usr/bin/a'), ('other', '/usr/bin/b')))
+                    link = next(name for name in one['files'] if name.lstrip('.') == '/usr/bin/olivares-link')
+                    self.assertIn('/usr/bin/a', one['files'][link])
+                    self.assertEqual(one, alike)
+                    self.assertNotEqual(one, other)
 
     def test_deb_and_rpm_ship_the_host_firewall_definitions(self) -> None:
         # A default RHEL/AlmaLinux server runs firewalld, and an Ubuntu one may run ufw: the console is reached from

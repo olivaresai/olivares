@@ -80,7 +80,7 @@ func eventOf(events []map[string]any, action string) map[string]any {
 	return nil
 }
 
-// COURSE.md journey 8: the organization's administrator sees who signed in to the
+// The organization's administrator sees who signed in to the
 // organization, who failed to and who signed out, in the organization's own record. It was
 // written on the system chain alone, which only the superadmin reads. A failure by a name
 // the server does not know stays there, and another organization's administrator never

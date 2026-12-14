@@ -90,7 +90,7 @@ func TestUnsetChildTempRootIsolatesSessionsAndServerTempFromSiblingFixtures(t *t
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { confine.RemoveChildTemp(probeTmp) })
-	plan, shared := privateTemp(spec, []EnvVar{{Name: "TMPDIR", Value: probeTmp}})
+	plan, shared, _ := privateTemp(spec, []EnvVar{{Name: "TMPDIR", Value: probeTmp}}, limitSize, limitSize/4096)
 	if len(shared) != 0 {
 		t.Fatalf("privateTemp shared = %v, want empty", shared)
 	}
@@ -100,8 +100,9 @@ func TestUnsetChildTempRootIsolatesSessionsAndServerTempFromSiblingFixtures(t *t
 	if slices.Contains(plan.Cover, resolvedCustomTmp) {
 		t.Fatalf("privateTemp covered custom TMPDIR %s (Cover=%v); must cover only %s and %s", resolvedCustomTmp, plan.Cover, sharedTemp, dedicatedParent)
 	}
-	if !slices.Contains(plan.Cover, dedicatedParent) || !slices.Contains(plan.Cover, resolvedPath(sharedTemp)) {
-		t.Fatalf("privateTemp Cover = %v, want both %s and %s", plan.Cover, resolvedPath(sharedTemp), dedicatedParent)
+	// The dedicated parent is covered itself, or with /var/tmp when it lies there (outsideTmp).
+	if !slices.ContainsFunc(plan.Cover, func(dir string) bool { return dir == dedicatedParent || liesIn(dedicatedParent, dir) }) || !slices.Contains(plan.Cover, resolvedPath(sharedTemp)) {
+		t.Fatalf("privateTemp Cover = %v, want both %s and %s (or a directory that holds it)", plan.Cover, resolvedPath(sharedTemp), dedicatedParent)
 	}
 
 	// Real confined child probe through ProcRunner.

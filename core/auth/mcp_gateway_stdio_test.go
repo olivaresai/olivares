@@ -167,3 +167,62 @@ func TestMCPGatewayLocalServerEgressHosts(t *testing.T) {
 		t.Fatalf("an egress change kept the test of another network: %v %+v", err, out.Servers)
 	}
 }
+
+func TestMCPGatewayLocalServerBlocksRunnerAndToolchainEnv(t *testing.T) {
+	svc := auth.NewMCPGatewayStore(testStore(t))
+	blocked := []string{
+		"HOME", "TMPDIR", "TMP", "TEMP", "PATH", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN",
+		"SSH_AUTH_SOCK", "PGSERVICEFILE", "PGPASSFILE",
+		"LD_PRELOAD", "LD_LIBRARY_PATH", "LD_AUDIT",
+		"DYLD_INSERT_LIBRARIES", "DYLD_LIBRARY_PATH",
+		"CARGO_HOME", "GOPATH", "GOBIN", "GOROOT", "GOENV", "GOFLAGS", "GOCACHE", "GOMODCACHE",
+		"NVM_DIR", "PYENV_ROOT",
+		"PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PYTHONUSERBASE",
+		"NODE_PATH", "NODE_OPTIONS", "NODE_REPL_EXTERNAL_MODULE",
+		"NPM_CONFIG_REGISTRY", "npm_config_registry", "pnpm_config_registry", "yarn_registry",
+		"PERL5LIB", "PERL5OPT", "PERLLIB", "PERL_MM_OPT",
+		"RUBYLIB", "RUBYOPT", "GEM_HOME", "GEM_PATH",
+		"JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+		"XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+		"ENV", "BASH_ENV", "ZDOTDIR", "CDPATH", "IFS", "PROMPT_COMMAND", "SHELLOPTS", "BASHOPTS",
+		"GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES",
+		"MALLOC_TRACE", "GETCONF_DIR", "RESOLV_HOST_CONF",
+		"CURL_HOME", "NETRC",
+		"DENO_DIR", "DENO_FUTURE",
+		"MAVEN_OPTS", "MAVEN_HOME", "GRADLE_OPTS", "GRADLE_USER_HOME", "ANT_OPTS", "SBT_OPTS",
+		"CC", "CXX", "LDFLAGS", "CFLAGS",
+		"LUA_PATH", "LUA_CPATH", "LUA_PATH_5_4", "LUA_INIT",
+		"GIT_SSH_COMMAND", "GIT_SSH", "GIT_EXEC_PATH", "GIT_CONFIG", "GIT_CONFIG_GLOBAL", "GIT_ASKPASS", "GIT_EXTERNAL_DIFF",
+		"OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "SSLKEYLOGFILE",
+		"HTTP_PROXY", "https_proxy", "OLIVARES_DATA_DIR",
+	}
+	for _, name := range blocked {
+		t.Run("env_"+name, func(t *testing.T) {
+			in := auth.MCPGatewayServerInput{Name: "Blocked " + name, Command: "npx", Env: map[string]string{name: "/tmp/other"}}
+			if _, err := svc.PutServer(t.Context(), adminActor(), model.TenantID(model.NewID()), 0, "", in); !errors.Is(err, auth.ErrMCPGatewayInvalid) {
+				t.Fatalf("env %s was accepted: %v", name, err)
+			}
+		})
+		t.Run("env_secret_ref_"+name, func(t *testing.T) {
+			in := auth.MCPGatewayServerInput{Name: "BlockedRef " + name, Command: "npx", EnvSecretRefs: map[string]string{name: "store:mcp/val"}}
+			if _, err := svc.PutServer(t.Context(), adminActor(), model.TenantID(model.NewID()), 0, "", in); !errors.Is(err, auth.ErrMCPGatewayInvalid) {
+				t.Fatalf("env_secret_refs %s was accepted: %v", name, err)
+			}
+		})
+	}
+	okIn := auth.MCPGatewayServerInput{
+		Name:    "Allowed public and secret env",
+		Command: "npx",
+		Env: map[string]string{
+			"MODE":            "test",
+			"LOG_LEVEL":       "info",
+			"AWS_CONFIG_FILE": "/srv/aws/config",
+			"KUBECONFIG":      "/srv/kube/config",
+			"DOCKER_CONFIG":   "/srv/docker",
+		},
+		EnvSecretRefs: map[string]string{"API_KEY": "store:mcp/api-key", "FOO_TOKEN": "store:mcp/foo-token"},
+	}
+	if _, err := svc.PutServer(t.Context(), adminActor(), model.TenantID(model.NewID()), 0, "", okIn); err != nil {
+		t.Fatalf("legitimate public/secret env rejected: %v", err)
+	}
+}

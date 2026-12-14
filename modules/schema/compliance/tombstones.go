@@ -178,11 +178,28 @@ func (m *Records) replayErasure(ctx context.Context, tk []byte, t ErasureTombsto
 		}
 	}
 	if key.Kind == ErasureSubjectUser {
-		if _, err := m.accounts.EraseAccount(ctx, tenant, key.Identifiers(), replayActor, model.ActorSystem); err != nil {
+		// The account is erased under the store's disposition barrier, after the holds are
+		// asked again inside it: a hold answered active before then keeps the account.
+		barrier, ok := m.data.(store.DispositionBarrier)
+		if !ok {
+			return replayDue, errors.New("compliance: the store offers no disposition barrier")
+		}
+		if err := barrier.WithDispositionBarrier(ctx, tenant, func(store.Scope) error { return nil }, func(ctx context.Context) error {
+			if err := m.data.View(ctx, tenant, func(sc store.Scope) error {
+				return ErasureHeld(ctx, sc, key, t.Classes)
+			}); err != nil {
+				return err
+			}
+			_, err := m.accounts.EraseAccount(ctx, tenant, key.Identifiers(), replayActor, model.ActorSystem)
+			return err
+		}); err != nil {
 			return replayDue, err
 		}
 	}
 	return replayDue, m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if err := LockHolds(ctx, sc); err != nil {
+			return err
+		}
 		if err := ErasureHeld(ctx, sc, key, t.Classes); err != nil {
 			return err
 		}

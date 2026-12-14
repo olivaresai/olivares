@@ -130,6 +130,11 @@ func firstVersionToken(line string) string {
 // lib/<program> beside its bin/ (the shared policy grants it).
 type ChildCommand func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, error)
 
+// TrackedChildCommand is ChildCommand returning an idempotent release function
+// that must be called on start error or once the child has exited, releasing
+// its entry in the process's persons-roots registry.
+type TrackedChildCommand func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, func(), error)
+
 type childCommandKey struct{}
 
 // withChildCommand hands the engine's ChildCommand to the probes of one call;
@@ -138,28 +143,41 @@ func withChildCommand(ctx context.Context, build ChildCommand) context.Context {
 	if build == nil {
 		return ctx
 	}
+	return withTrackedChildCommand(ctx, func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, func(), error) {
+		cmd, err := build(ctx, rw, ro, program, args...)
+		return cmd, func() {}, err
+	})
+}
+
+func withTrackedChildCommand(ctx context.Context, build TrackedChildCommand) context.Context {
+	if build == nil {
+		return ctx
+	}
 	return context.WithValue(ctx, childCommandKey{}, build)
 }
 
-// newProbeCmd builds the probe with the engine's ChildCommand, or unconfined,
-// as the engine user, when none is wired. A builder error stops the
+// newProbeCmd builds the probe with the engine's TrackedChildCommand, or
+// unconfined, as the engine user, when none is wired. A builder error stops the
 // probe; it never falls back to an unconfined start.
-func newProbeCmd(ctx context.Context, spec probeSpec, out *cappedBuffer) (*exec.Cmd, error) {
-	build, _ := ctx.Value(childCommandKey{}).(ChildCommand)
+func newProbeCmd(ctx context.Context, spec probeSpec, out *cappedBuffer) (*exec.Cmd, func(), error) {
+	build, _ := ctx.Value(childCommandKey{}).(TrackedChildCommand)
 	if build == nil {
-		build = func(ctx context.Context, _, _ []string, program string, args ...string) (*exec.Cmd, error) {
-			return exec.CommandContext(ctx, program, args...), nil // #nosec G204 -- spec.Exe is the absolute path of the staged file whose size and SHA-256 were just verified, or a detected path the operator named explicitly with --probe; args are fixed literals per provider
+		build = func(ctx context.Context, _, _ []string, program string, args ...string) (*exec.Cmd, func(), error) {
+			return exec.CommandContext(ctx, program, args...), func() {}, nil // #nosec G204 -- spec.Exe is the absolute path of the staged file whose size and SHA-256 were just verified, or a detected path the operator named explicitly with --probe; args are fixed literals per provider
 		}
 	}
-	cmd, err := build(ctx, spec.Write, spec.Read, spec.Exe, spec.Args...)
+	cmd, release, err := build(ctx, spec.Write, spec.Read, spec.Exe, spec.Args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+	if release == nil {
+		release = func() {}
 	}
 	cmd.Env = spec.Env
 	cmd.Dir = spec.Dir
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.Stdin = nil
-	return cmd, nil
+	return cmd, release, nil
 }
 
 // probeVersion identifies the client version in the vendor's bounded output.

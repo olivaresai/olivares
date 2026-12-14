@@ -219,8 +219,8 @@ func TestRunTitleRefusesWithoutOutputPermission(t *testing.T) {
 // may read the conversation it was cut from: the detail and each list row, decided for
 // that run. Its launcher reads it when their role holds the output read; a launcher whose role
 // does not (a viewer reads the run row, run:read, but not its output) gets no title, and nor
-// does an administrator under Business oversight (COURSE's refusal row: a session's content is
-// its launcher's; EDITIONS O1's «see» is withdrawn pending an amendment of EDITIONS.md).
+// does an administrator under Business oversight (a session's content is its launcher's;
+// oversight does not see it).
 func TestRunTitleIsShownOnlyToReadersOfTheOutput(t *testing.T) {
 	f := messagesFixture(t, titleTranscript)
 	if r := f.h.doJSON("POST", "/v1/m/sessions/runs/"+f.runRef+"/title", f.admin, map[string]any{}, f.hdr); r.code != http.StatusOK {

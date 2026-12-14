@@ -102,16 +102,37 @@ func prefixOverlapsBase(prefix string, bases []string) bool {
 	return false
 }
 
-func validTargetFields(prefix string, bases []string) bool {
-	if !validPrefix(prefix) || len(bases) > 16 {
-		return false
+// targetFieldsProblem names the first missing or wrong field of a target's
+// push prefix and merge bases, or is nil when both are valid.
+func targetFieldsProblem(prefix string, bases []string) *Error {
+	switch {
+	case prefix == "":
+		return invalidField("push_prefix", "is required: the branch prefix pushes stay under, ending in a slash, such as olivares/")
+	case !validPrefix(prefix):
+		return invalidField("push_prefix", "must be a branch name ending in a slash, such as olivares/")
+	case len(bases) > 16:
+		return invalidField("merge_bases", "holds at most 16 branches")
 	}
 	for _, b := range bases {
 		if !validBranch(b) || strings.Contains(b, ",") {
-			return false
+			return invalidField("merge_bases", "must hold branch names, such as main")
 		}
 	}
-	return true
+	return nil
+}
+
+// targetInputProblem names the first missing or wrong field of a new target, or
+// is nil when the input is complete.
+func targetInputProblem(in TargetInput) *Error {
+	switch {
+	case in.Workspace.IsZero():
+		return invalidField("workspace_id", "is required: the workspace the target belongs to")
+	case in.CredentialBinding == "":
+		return invalidField("credential_binding_id", "is required: an approved credential binding of that workspace")
+	case in.RepositoryBinding == "":
+		return invalidField("repository_binding_id", "is required: an approved repository binding of that workspace")
+	}
+	return targetFieldsProblem(in.PushPrefix, in.MergeBases)
 }
 
 // CreateTarget records an approved target (target:admin, AAL3).
@@ -119,8 +140,8 @@ func (m *Module) CreateTarget(ctx context.Context, c Caller, in TargetInput) (Ta
 	if !m.wired() {
 		return Target{}, errUnavailable
 	}
-	if in.Workspace.IsZero() || in.CredentialBinding == "" || in.RepositoryBinding == "" || !validTargetFields(in.PushPrefix, in.MergeBases) {
-		return Target{}, errInvalid
+	if e := targetInputProblem(in); e != nil {
+		return Target{}, e
 	}
 	// A folder's binding is its registrar's: only the folder's own target names it.
 	if strings.HasPrefix(in.CredentialBinding, FolderBindingPrefix) || strings.HasPrefix(in.RepositoryBinding, FolderBindingPrefix) {
@@ -173,8 +194,8 @@ func (m *Module) UpdateTarget(ctx context.Context, c Caller, id model.ID, up Tar
 	if !m.wired() {
 		return Target{}, errUnavailable
 	}
-	if !validTargetFields(up.PushPrefix, up.MergeBases) {
-		return Target{}, errInvalid
+	if e := targetFieldsProblem(up.PushPrefix, up.MergeBases); e != nil {
+		return Target{}, e
 	}
 	if prefixOverlapsBase(up.PushPrefix, up.MergeBases) {
 		return Target{}, refuse("push_prefix_overlaps_base", http.StatusUnprocessableEntity)

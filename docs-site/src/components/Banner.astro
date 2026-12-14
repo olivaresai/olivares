@@ -13,6 +13,7 @@ const { banner } = route.entry.data
 const locale = route.locale // undefined for the root (English) locale
 const isFallback = route.isFallback === true
 
+// language-data-begin: the notice in each translated locale
 const MT = {
   es: 'Traducción automática. La versión en inglés es la fuente autoritativa; falta la revisión por un hablante nativo.',
   zh: '机器翻译。英文版本为权威来源，母语审校尚未完成。',
@@ -37,6 +38,7 @@ const LINK = {
   de: 'Auf Englisch ansehen',
   fr: 'Voir en anglais',
 }
+// language-data-end
 
 type Locale = keyof typeof MT
 const localeKey = typeof locale === 'string' && locale in MT ? (locale as Locale) : undefined

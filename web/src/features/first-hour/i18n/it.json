@@ -141,7 +141,7 @@
     "keyToStart": "<key/> per avviare",
     "advanced": "Opzioni di avvio avanzate",
     "secrets": "Secret come variabili d'ambiente",
-    "secretsHint": "Lo usano gli agenti; nessuno lo legge. La sessione riceve ogni segreto scelto nella variabile che indichi. Il valore non viene mai mostrato, registrato nei log né scritto nella cartella.",
+    "secretsHint": "Lo usano gli agenti; nessuno lo legge. La sessione riceve ogni segreto scelto nella variabile che indichi, quindi il suo agente ha il valore: può stamparlo, e ciò che scrive nella cartella vi resta. Olivares AI tiene il valore fuori dalla conversazione della sessione, dai file del suo strumento quando termina, dal log, dal registro di audit e dai backup. Perché un valore non entri mai in una sessione, concedi il segreto con l’indirizzo HTTPS dove viene usato: la sessione ha allora un segnaposto, e il server aggiunge il valore alle sue richieste verso quell’indirizzo.",
     "secretsNone": "Ancora nessun secret di sessione. Aggiungine uno con un nome che inizia con env/.",
     "secretUse": "Dai {{name}} a questa sessione",
     "secretVariable": "Variabile per {{name}}",

@@ -102,6 +102,22 @@ type Policy struct {
 	// through that descriptor only when it is still that directory; otherwise the launch is
 	// refused. Without this a named path is granted where its name leads at that moment.
 	JudgedDirs []ReadFile `json:",omitempty"`
+	// OwnTemp are the directories (/tmp, /var/tmp) where the child's process init mounts a tmpfs of
+	// the launch's own, named OwnTempSource in the mount table (PrivateTemp.Own). The helper grants
+	// each one read-write only where, in its own mount namespace, the directory at that path is the
+	// root of a tmpfs of that name with nothing mounted under it; anywhere else (a child the host
+	// gives no private view of processes, which keeps the server's /tmp) it grants nothing there.
+	OwnTemp       []string `json:",omitempty"`
+	OwnTempSource string   `json:",omitempty"`
+	// ManagedToolsRoot is the configured root directory that owns Olivares-managed tool
+	// installations (<root>/<driver>/<release-or-staging>/bin/<program>). Only launchers
+	// residing under this root without symlinks are unwrapped by ResolveManagedLauncher.
+	// Empty disables managed launcher unwrapping.
+	ManagedToolsRoot string `json:",omitempty"`
+	// RefuseLauncherMismatch makes the helper refuse launch when an Olivares-written
+	// launcher under ManagedToolsRoot points to an unrecognized vendor script, instead of
+	// falling back to the original script.
+	RefuseLauncherMismatch bool `json:",omitempty"`
 }
 
 // ReadFile is a file the caller checked: the path where it really is, and the device and inode it
@@ -236,7 +252,7 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 	if err := p.validate(); err != nil {
 		return state, err
 	}
-	self, err := os.Executable()
+	self, err := SelfImage()
 	if err != nil {
 		return state, fmt.Errorf("confine: locate the engine binary: %w", err)
 	}
@@ -273,6 +289,40 @@ func Wrap(cmd *exec.Cmd, p Policy) (State, error) {
 	return state, nil
 }
 
+// decodeExplicit reads an explicit policy's arguments, once the mount layer and the socket filter
+// in front of them are taken: the marker, the payload, "--" and the program's argv. strict also
+// refuses a field of the payload that this binary does not know (CheckHelperArgs), where the
+// helper reads the payload as encoding/json does.
+func decodeExplicit(args []string, strict bool) (request, error) {
+	var req request
+	if len(args) < 4 || !IsExplicitPolicy(args) || args[2] != "--" {
+		return req, errors.New("invalid explicit confinement payload")
+	}
+	if err := decodeJSON(args[1], &req, strict); err != nil {
+		return req, err
+	}
+	if args[0] == offlinePolicyArg {
+		req.Policy.Offline = true
+	}
+	return req, nil
+}
+
+// decodeJSON is json.Unmarshal, and with strict a field the value has no place for is refused.
+func decodeJSON(payload string, v any, strict bool) error {
+	if !strict {
+		return json.Unmarshal([]byte(payload), v)
+	}
+	dec := json.NewDecoder(strings.NewReader(payload))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("invalid character after the top-level value")
+	}
+	return nil
+}
+
 // RunHelper applies the explicit policy and execs the original program path.
 // A return means the program never ran; successful confinement does not return.
 func RunHelper(args []string) int {
@@ -292,15 +342,8 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 	// before the policy, as in the session helper; arguments without one come back as they were.
 	args, err := ConsumeMounts(args)
 	args, noUnixSockets := ConsumeNoUnixSockets(args)
-	switch {
-	case err != nil:
-	case len(args) < 4 || !IsExplicitPolicy(args) || args[2] != "--":
-		err = errors.New("invalid explicit confinement payload")
-	default:
-		if err = json.Unmarshal([]byte(args[1]), &req); err == nil {
-			if args[0] == offlinePolicyArg {
-				req.Policy.Offline = true
-			}
+	if err == nil {
+		if req, err = decodeExplicit(args, false); err == nil {
 			req.Policy.NoUnixSockets = noUnixSockets
 			if req.ReadyFD > maxHelperFD {
 				err = errors.New("invalid ready descriptor")
@@ -336,6 +379,9 @@ func RunHelperWithReady(args []string, ready *os.File) int {
 			}
 		}
 	}
+	if why := ReleaseMismatch(); why != "" {
+		err = fmt.Errorf("%w; %s", err, why)
+	}
 	if ready != nil {
 		_, _ = fmt.Fprintln(ready, "filesystem confinement failed:", err)
 	}
@@ -358,6 +404,11 @@ func Exec(p Policy, program string, argv []string) error {
 func (p Policy) validate() error {
 	if p.ExecDomain != "" && !slices.Contains(helperDomains, p.ExecDomain) {
 		return fmt.Errorf("confine: %q is not a domain the helper may enter", p.ExecDomain)
+	}
+	if p.ManagedToolsRoot != "" {
+		if !filepath.IsAbs(p.ManagedToolsRoot) || filepath.Clean(p.ManagedToolsRoot) != p.ManagedToolsRoot || strings.ContainsRune(p.ManagedToolsRoot, 0) {
+			return fmt.Errorf("confine: managed tools root %q must be a clean absolute path", p.ManagedToolsRoot)
+		}
 	}
 	readFiles := make([]string, 0, len(p.ReadFiles)+len(p.JudgedDirs))
 	for _, file := range p.ReadFiles {

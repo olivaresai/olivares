@@ -264,6 +264,12 @@ func (a *Authenticator) prepareExternalLogin(ctx context.Context, service *Feder
 		outcome = loginSucceeded
 	}
 	if err != nil {
+		var refused externalRefusedUserError
+		if errors.As(err, &refused) {
+			outcome = loginFailed
+			a.recordLoginFailure(ctx, "user:"+refused.userID.String(), peerIP)
+			return model.User{}, nil, ErrUnauthenticated
+		}
 		return model.User{}, nil, err
 	}
 	return user, admission, nil
@@ -402,7 +408,9 @@ func (a *Authenticator) prepareExternalLoginAdmission(ctx context.Context, admis
 		if _, err := lockLoginCapability(ctx, as); err != nil {
 			return err
 		}
-		if err := a.guardNewLoginSession(ctx, as); err != nil {
+		// The account is not known yet (it may be provisioned here), so the guard admits
+		// nobody while a stored posture it cannot enforce is in force.
+		if err := a.guardNewLoginSession(ctx, as, ""); err != nil {
 			return err
 		}
 		if err := admission.validateHorizon(ctx, as); err != nil {
@@ -426,6 +434,13 @@ func (a *Authenticator) prepareExternalLoginAdmission(ctx context.Context, admis
 	a.recordJoined(ctx, joined)
 	return user, nil
 }
+
+type externalRefusedUserError struct {
+	userID model.ID
+}
+
+func (externalRefusedUserError) Error() string { return ErrUnauthenticated.Error() }
+func (externalRefusedUserError) Unwrap() error { return ErrUnauthenticated }
 
 func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmission, joinRole string) (model.User, joinedMembership, error) {
 	bySubject, _, err := as.Users().List(ctx, byEq("sso_subject", string(ad.key), 1))
@@ -457,7 +472,7 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 			return model.User{}, joinedMembership{}, err
 		}
 		if user.Status != model.StatusActive || user.IsSuperadmin || user.DeletedAt != nil || user.SsoSubject != string(ad.key) {
-			return model.User{}, joinedMembership{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, externalRefusedUserError{userID: user.ID}
 		}
 		// An established subject may survive an unclaimed email rename, but it
 		// cannot assert an address owned by another account. Read this after the
@@ -467,14 +482,20 @@ func externalUser(ctx context.Context, as store.AuthScope, ad ExternalLoginAdmis
 			return model.User{}, joinedMembership{}, err
 		}
 		if len(emailOwners) > 0 && emailOwners[0].ID != user.ID {
-			return model.User{}, joinedMembership{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, externalRefusedUserError{userID: user.ID}
 		}
 		var readmitted joinedMembership
 		if user, readmitted, err = readmitFromDirectory(ctx, as, ad, user, joinRole); err != nil {
 			return model.User{}, joinedMembership{}, err
 		}
 		if err := admitToScope(ctx, as, user, ad.slot.TenantID, ad.slot.ClaimedDomains); err != nil {
-			return model.User{}, joinedMembership{}, ErrUnauthenticated
+			return model.User{}, joinedMembership{}, externalRefusedUserError{userID: user.ID}
+		}
+		if err := loginAdmitted(ctx, as, user, ad.slot.TenantID); err != nil {
+			if errors.Is(err, ErrInvalidCredentials) {
+				return model.User{}, joinedMembership{}, externalRefusedUserError{userID: user.ID}
+			}
+			return model.User{}, joinedMembership{}, err
 		}
 		return user, readmitted, nil
 	}

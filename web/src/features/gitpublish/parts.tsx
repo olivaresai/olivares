@@ -179,7 +179,20 @@ export function OutcomePanel({
           <h3 className="font-medium text-danger">
             {t('outcome.refused.title')}
           </h3>
-          <p className="text-foreground">{t(refusalKey(outcome.code))}</p>
+          <p className="text-foreground">
+            {outcome.reason
+              ? t(
+                  outcome.code === 'commit_refused'
+                    ? `commitRefused.${outcome.reason}`
+                    : `refusalReasons.${outcome.reason}`,
+                )
+              : t(refusalKey(outcome.code))}
+          </p>
+          {outcome.detail ? (
+            <p className="font-mono text-caption break-words text-foreground">
+              {outcome.detail}
+            </p>
+          ) : null}
           <p className="text-caption text-muted-foreground">
             {t('outcome.refused.code')}{' '}
             <code className="font-mono">{outcome.code}</code>

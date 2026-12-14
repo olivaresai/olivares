@@ -106,11 +106,16 @@ def make_rpm(
     conflicts: list[str] | None = None,
     obsoletes: list[str] | None = None,
 ) -> bytes:
+    # The lead a package builder writes: format 3.0, a binary package, architecture and OS number 1,
+    # the name-version-release, and the header-style signature type (5).
     lead = bytearray(96)
     lead[:4] = b"\xed\xab\xee\xdb"
     lead[4:6] = b"\x03\x00"
+    lead[8:10] = b"\x00\x01"
     name = f"{package}-{version}-{release}".encode("ascii")
     lead[10:10 + len(name)] = name
+    lead[76:78] = b"\x00\x01"
+    lead[78:80] = b"\x00\x05"
     signature = rpm_header([])
     entries: list[tuple[int, int, object]] = [
         (1000, 6, package),
@@ -179,6 +184,11 @@ def main() -> int:
         help="omit olivares-appliance-base (a red case)",
     )
     parser.add_argument(
+        "--policy-version",
+        default="",
+        help="RPM Version for olivares-selinux and olivares-appliance-selinux (defaults to --version)",
+    )
+    parser.add_argument(
         "--policy-release", default="53.el10", help="RPM Release for olivares-selinux (default 53.el10)"
     )
     parser.add_argument(
@@ -210,10 +220,11 @@ def main() -> int:
             path.chmod(0o644)
             os.utime(path, (EPOCH, EPOCH))
             rows.append((name, hashlib.sha256(payload).hexdigest()))
+    policy_version = args.policy_version or args.version
     if not args.without_policy:
         # The product's SELinux policy package, which every rpm-md tree serves beside its olivares rpm.
         name = f"olivares-selinux_{args.version}_linux_noarch.rpm"
-        payload = make_rpm("noarch", args.variant, args.version, "olivares-selinux", release=args.policy_release)
+        payload = make_rpm("noarch", args.variant, policy_version, "olivares-selinux", release=args.policy_release)
         path = args.out / name
         path.write_bytes(payload)
         path.chmod(0o644)
@@ -230,7 +241,7 @@ def main() -> int:
     if not args.without_appliance_policy:
         app_rel = args.appliance_policy_release or args.policy_release
         name = f"olivares-appliance-selinux_{args.version}_linux_noarch.rpm"
-        payload = make_rpm("noarch", args.variant, args.version, "olivares-appliance-selinux", release=app_rel)
+        payload = make_rpm("noarch", args.variant, policy_version, "olivares-appliance-selinux", release=app_rel)
         path = args.out / name
         path.write_bytes(payload)
         path.chmod(0o644)

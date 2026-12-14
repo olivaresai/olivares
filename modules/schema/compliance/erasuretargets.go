@@ -286,7 +286,11 @@ func (m *Records) eraseRegistryTarget(ctx context.Context, tenant model.TenantID
 				stop := false
 				err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
 					// Hold re-check INSIDE the destructive transaction (§6 order:
-					// holds first, then candidates — the sweep discipline).
+					// holds first, then candidates — the sweep discipline), under the
+					// disposition lock so no hold commits before this transaction does.
+					if err := LockHolds(ctx, sc); err != nil {
+						return err
+					}
 					dec, err := EvalHolds(ctx, sc, HoldSubject{Kind: subjectKind, Ref: ref, DataClass: t.DataClass})
 					if err != nil {
 						return err
@@ -430,6 +434,9 @@ func (m *Records) scrubRow(ctx context.Context, sc store.Scope, repo store.Gener
 func (m *Records) eraseDocumentCascade(ctx context.Context, tenant model.TenantID, docID string) (TargetOutcome, error) {
 	out := TargetOutcome{Target: "knowledge.document", Mode: EraseModeDelete, Status: "ok"}
 	err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if err := LockHolds(ctx, sc); err != nil {
+			return err
+		}
 		dec, err := EvalHolds(ctx, sc, HoldSubject{Kind: ErasureSubjectDocument, Ref: docID, DataClass: ClassKnowledgeContent})
 		if err != nil {
 			return err
@@ -544,6 +551,9 @@ func (m *Records) eraseDocumentCascade(ctx context.Context, tenant model.TenantI
 func (m *Records) eraseRosterIdentity(ctx context.Context, tenant model.TenantID, externalID string) (TargetOutcome, error) {
 	out := TargetOutcome{Target: "core.identities", Mode: EraseModeScrub, Status: "ok"}
 	err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
+		if err := LockHolds(ctx, sc); err != nil {
+			return err
+		}
 		dec, err := EvalHolds(ctx, sc, HoldSubject{Kind: ErasureSubjectIdentity, Ref: externalID})
 		if err != nil {
 			return err
@@ -608,7 +618,11 @@ func (m *Records) eraseCostLedgerActor(ctx context.Context, tenant model.TenantI
 		stop := false
 		err := m.data.Mutate(ctx, tenant, func(sc store.Scope) error {
 			// One EvalHolds per identifier covers tenant + class + subject holds
-			// (the §4 matching rule) inside this destructive transaction.
+			// (the §4 matching rule) inside this destructive transaction, under the
+			// disposition lock so no hold commits before this transaction does.
+			if err := LockHolds(ctx, sc); err != nil {
+				return err
+			}
 			for _, ref := range refs {
 				dec, err := EvalHolds(ctx, sc, HoldSubject{Kind: ErasureSubjectUser, Ref: ref, DataClass: ClassCostSample})
 				if err != nil {

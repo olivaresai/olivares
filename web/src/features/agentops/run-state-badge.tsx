@@ -14,11 +14,14 @@ import './i18n'
  * (it owns the process): pending → running ⇄ idle → stopped/failed → cleaned. A status
  * is a solid dot plus a word (C2-DESIGN §3); `failed` is danger; terminal states are muted.
  */
+const WARNING = {
+  box: 'border-warning-line bg-warning-soft text-warning',
+  dot: 'bg-warning',
+}
+
 const STYLE: Record<string, { box: string; dot: string }> = {
-  pending: {
-    box: 'border-warning-line bg-warning-soft text-warning',
-    dot: 'bg-warning',
-  },
+  pending: WARNING,
+  queued: WARNING,
   running: {
     box: 'border-success-line bg-success-soft text-success',
     dot: 'bg-success',
@@ -62,10 +65,20 @@ export function RunStateBadge({
   const { t } = useTranslation('agentops')
   const key = runStateWord(run, ledger)
   const style = STYLE[key] ?? STYLE.idle
+  // A queued start says where it stands among its person's own waiting starts and what it
+  // waits for: in the title for a pointer, and as text a screen reader reads and a keyboard
+  // reaches (the badge takes focus and shows the sentence while focused).
+  const queue = key === 'queued' ? run.start_queue : undefined
+  const queueText = queue
+    ? t(`start_queue.${queue.waiting_for}`, { position: queue.position })
+    : undefined
   return (
     <span
+      title={queueText}
+      tabIndex={queueText ? 0 : undefined}
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-caption font-medium whitespace-nowrap',
+        'group inline-flex items-center gap-1.5 rounded-sm border px-1.5 py-0.5 text-caption font-medium whitespace-nowrap',
+        queueText && 'focus-visible:whitespace-normal',
         style.box,
         className,
       )}
@@ -80,6 +93,11 @@ export function RunStateBadge({
         aria-hidden
       />
       {t(`state.${key}`, { defaultValue: key })}
+      {queueText ? (
+        <span className="sr-only group-focus-visible:not-sr-only">
+          {queueText}
+        </span>
+      ) : null}
     </span>
   )
 }

@@ -16,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // gitFolder is a session folder with the layout git init writes.
@@ -390,5 +392,104 @@ echo "entries=$(ls -A "`+root+`" 2>/dev/null | wc -l | tr -d ' ')"
 	}
 	if err := WrapMounts(helper, Mounts{Isolate: []DirIsolate{{Root: root, Keep: root}}}); err == nil || errors.Is(err, ErrMountsUnavailable) {
 		t.Fatalf("Keep equal to Root was accepted: %v", err)
+	}
+}
+
+// Over binds in order and read-only: the real file goes onto the placeholder first, then the
+// guard over the real file, so the real one is reached only through the placeholder and
+// neither can be written through its path. A link as either end is refused.
+func TestWrapMountsOverBindsInOrderAndReadOnly(t *testing.T) {
+	base, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	real, placeholder, guard := filepath.Join(base, "git"), filepath.Join(base, "real-git"), filepath.Join(base, "guard")
+	for path, content := range map[string]string{real: "REAL", placeholder: "", guard: "GUARD"} {
+		if err := os.WriteFile(path, []byte(content), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := runScript(t, base, &Mounts{Over: []BindOver{{Source: real, Target: placeholder}, {Source: guard, Target: real}}}, `
+echo "git=$(cat git)"
+echo "placeholder=$(cat real-git)"
+if (echo x > git) 2>/dev/null; then echo "git_write=writable"; else echo "git_write=blocked"; fi
+if (echo x > real-git) 2>/dev/null; then echo "placeholder_write=writable"; else echo "placeholder_write=blocked"; fi
+if mv guard moved 2>/dev/null && [ "$(cat git)" = GUARD ]; then echo "after_move=guard"; else echo "after_move=other"; fi
+`)
+	want := map[string]string{"git": "GUARD", "placeholder": "REAL", "git_write": "blocked", "placeholder_write": "blocked", "after_move": "guard"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("over binds: got %v, want %v", got, want)
+	}
+
+	link := filepath.Join(base, "link")
+	if err := os.Symlink(guard, link); err != nil && !os.IsExist(err) {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/true")
+	p := Policy{ReadWrite: []string{base}, ReadOnly: systemReadOnly}
+	if _, err := Wrap(cmd, p); err != nil {
+		t.Fatal(err)
+	}
+	if err := WrapMounts(cmd, Mounts{Over: []BindOver{{Source: link, Target: placeholder}}}); errors.Is(err, ErrMountsUnavailable) {
+		RequireConfined(t, err)
+		return
+	} else if err != nil {
+		return // refused before the start
+	}
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("a link as the source of a bind started the child: %s", out)
+	}
+}
+
+// bindOver must fail closed if the target remains writable after remounting read-only.
+func TestBindOverRefusesWritableTargetAfterRemount(t *testing.T) {
+	RequireConfined(t, MountsUnavailable())
+	dir := t.TempDir()
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBindOverRemountCheckChild$", "-test.v", "-test.count=1")
+	cmd.Env = append(os.Environ(), "OLV_BINDOVER_DIR="+dir)
+	enterMountNamespace(cmd)
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "--- PASS: TestBindOverRemountCheckChild") {
+		t.Fatalf("bindOver child: %v\n%s", err, out)
+	}
+}
+
+func TestBindOverRemountCheckChild(t *testing.T) {
+	dir := os.Getenv("OLV_BINDOVER_DIR")
+	if dir == "" {
+		return
+	}
+	if err := unix.Mount("", "/", "", unix.MS_REC|unix.MS_PRIVATE, ""); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "src")
+	dst := filepath.Join(dir, "dst")
+	if err := os.WriteFile(src, []byte("SRC"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("DST"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	orig := mountSetattr
+	defer func() { mountSetattr = orig }()
+	mountSetattr = func(int, string, uint, *unix.MountAttr) error { return nil }
+	if err := bindOver(BindOver{Source: src, Target: dst}); err == nil {
+		t.Fatal("bindOver succeeded when target stayed writable after no-op mountSetattr")
+	}
+}
+
+func TestNodeIdentitySameFileChecksDeviceAndInode(t *testing.T) {
+	a := nodeIdentity{devMajor: 8, devMinor: 1, ino: 42, mount: 100}
+	if !a.sameFile(nodeIdentity{devMajor: 8, devMinor: 1, ino: 42, mount: 200}) {
+		t.Fatal("same device and inode with distinct mount should match")
+	}
+	if a.sameFile(nodeIdentity{devMajor: 8, devMinor: 2, ino: 42, mount: 200}) {
+		t.Fatal("different devMinor must not match")
+	}
+	if a.sameFile(nodeIdentity{devMajor: 9, devMinor: 1, ino: 42, mount: 200}) {
+		t.Fatal("different devMajor must not match")
+	}
+	if a.sameFile(nodeIdentity{devMajor: 8, devMinor: 1, ino: 43, mount: 200}) {
+		t.Fatal("different inode must not match")
 	}
 }

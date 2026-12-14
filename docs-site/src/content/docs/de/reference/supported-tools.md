@@ -5,8 +5,9 @@ description: Was jedes Werkzeug in Olivares AI kann, seine Grenzen und Anleitung
 
 Wählen Sie ein Werkzeug nach der Integration, die Sie brauchen. Dass ein Werkzeug im Inventar
 sichtbar ist, heißt nicht, dass es eine verwaltete Unterhaltung hat. Diese Tabellen beschreiben
-die Olivares AI Community-Implementierung; ein installiertes Release kann älter sein als ein aufgeführter
-Adapter. Beginnen Sie mit [Ihre erste Stunde](/de/how-to/first-hour/) und lesen Sie dann
+die Olivares-AI-Adapter über die Editionen hinweg (die Spaltenbeschreibungen unten zeigen, welche
+Funktionen zu Olivares AI Community oder Olivares AI Engineer gehören); ein installiertes Release
+kann älter sein als ein aufgeführter Adapter. Beginnen Sie mit [Ihre erste Stunde](/de/how-to/first-hour/) und lesen Sie dann
 [eine Anbietersitzung betreiben](/de/how-to/operate-provider-sessions/).
 
 ## Verwaltete Unterhaltungen
@@ -17,12 +18,16 @@ angemeldet oder an einen Anbieter gebunden und auf dem Engine-Host bereit sein.
 **Genehmigungen** bedeutet, dass der verwaltete Treiber einen Werkzeugaufruf für eine Entscheidung
 anhalten kann; es bedeutet nicht, dass jede Aktion unter jeder Berechtigungsvoreinstellung um
 Erlaubnis fragt.
-**MCP** bedeutet die Bereitstellung des gesteuerten Sitzungs-MCP-Servers von Olivares AI, abhängig
-von seinen Freigaben und, bei ACP-Werkzeugen, von der angebotenen Unterstützung für HTTP-MCP.
-**Skills** bedeutet die Bereitstellung angehefteter Katalog-Skills im Auffindungsordner des
-Werkzeugs für eine neue Unterhaltung. Die Bereitstellung erfordert native Dateisystem-Begrenzung;
+**MCP** bedeutet die Bereitstellung des gesteuerten **Sitzungs-MCP-Servers** von Olivares AI
+(Community), abhängig von seinen Freigaben und, bei ACP-Werkzeugen, von der angebotenen
+Unterstützung für HTTP-MCP; **vom Administrator verwaltete MCP-Server** gehören zu **Engineer**.
+**Skills** (**Engineer**) bedeutet die Bereitstellung angehefteter Katalog-Skills im Auffindungsordner
+des Werkzeugs für eine neue Unterhaltung. Die Bereitstellung erfordert native Dateisystem-Begrenzung;
 Container-Starts können keine zugewiesenen Skills erhalten. Sie verspricht nicht, dass ein Skill
 ausgeführt wird.
+**Nutzungsfenster des Kontos** bedeutet, dass die 5-Stunden- und Wochenlimit-Fenster Ihrer eigenen
+Konten in **Community** angezeigt werden; die vollständige **Nutzungsseite**, Kontingente und
+Limits für geteilte Konten gehören zu **Engineer**.
 
 | Werkzeug (`--tool`) | Tiefe | Verwaltete Sitzung | Hooks | Genehmigungen | MCP | Skills | Fortsetzen | Übergabe der Unterhaltung | Nutzungsfenster des Kontos |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -57,7 +62,7 @@ kombinieren lassen. Cursor hat außerdem keine gesteuerte Bereitstellung eines S
 
 Jede Sitzung läuft in einem eigenen Netzwerk-Namespace hinter dem Sitzungs-Proxy, mit einem
 Socket-Filter, und ebenso ein in einem Ordner geöffnetes Terminal. Sie erreicht das Netzwerk Ihrer
-Organisation und das Internet so, wie dieser Server es täte (über jedes Protokoll, wenn die Engine über `/dev/net/tun` und `pasta` oder `slirp4netns` verfügt; auf paketierten systemd-Installationen von <!-- release -->`1.0.1`<!-- /release -->, bei denen `PrivateDevices=true` `/dev/net/tun` verbirgt, nur HTTP und HTTPS über den Sitzungs-Proxy), aber nie das
+Organisation und das Internet so, wie dieser Server es täte (über jedes Protokoll, wenn die Engine über `/dev/net/tun` und `pasta` oder `slirp4netns` verfügt; auf einem Host oder in einem Container ohne `/dev/net/tun` nur HTTP und HTTPS über den Sitzungs-Proxy), aber nie das
 eigene Loopback dieses Servers, seine eigenen Adressen oder den Cloud-Metadatendienst
 (169.254.169.254), außer den Endpunkten, die ihr Start deklariert (das Inferenz-Gateway dieses
 Servers, ein Anbieterdatensatz oder eine Registry auf diesem Server); sie öffnet keinen Unix-Socket.
@@ -167,8 +172,13 @@ Beispiel: Wenn `race-codex` gewinnt:
    Das Modell-Abonnement des Werkzeugs ist kein Repository-Credential. Wählen Sie das Ziel mit
    `--target <target-id>`, wenn mehrere existieren.
 4. Stoppen Sie die gewinnende Sitzung mit `olivares session stop race-codex`, damit während des
-   Commits keine Runde mehr bearbeiten kann. Ship committet jede nicht ignorierte Änderung in
-   diesem Ordner: Prüfen Sie sie vorher vollständig. Führen Sie den Ship-Befehl aus. Verlangt die
+   Commits keine Runde mehr bearbeiten kann. Ship committet nur die Änderungen dieser Sitzung
+   (direkt aus dem geprüften Snapshot) und lässt alle übrigen Änderungen im Ordner uncommittet,
+   mit einer Liste der ausgelassenen Dateien und dem Grund; manuelle Korrekturen im Ordner werden
+   über den Git-Bereich committet. Eine Bearbeitung außerhalb von Olivares (z. B. in einem externen
+   Editor oder Ihrem eigenen Terminal) während einer Runde oder kurz vor Abschluss des Snapshots am
+   Rundenende zählt als Änderung dieser Runde. Vor dem Push zeigt Ship diesen Commit sowie alle
+   bereits auf dem Branch vorhandenen Commits an, die nicht von dieser Sitzung stammen. Führen Sie den Ship-Befehl aus. Verlangt die
    Richtlinie eine Veröffentlichungsgenehmigung, endet er mit dem Exit-Code 11; eine zweite Person
    genehmigt unter **Genehmigungen**, danach führen Sie denselben Ship-Befehl erneut aus. Ein
    fehlendes Repository, ein fehlender Branch, ein fehlendes Credential oder Ziel ist eine zu

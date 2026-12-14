@@ -27,10 +27,10 @@ Es gibt fünf Wege, das Binary vorwärtszubringen; alle führen zum selben Ziel.
 
 | Ihre Installation | Pfad |
 |---|---|
-| Ein deb-, rpm-, apk- oder AUR-Paket | Der Paketmanager. [Aus einem Paket installieren](/de/how-to/install-from-packages/) |
+| Ein deb-, rpm-, apk- oder AUR-Paket | Der Paketmanager. Auf deb- und rpm-Hosts mit systemd erstellen Updates und Editionswechsel einen lokalen Snapshot vor der Migration unter `/var/lib/olivares/backups/pre-upgrade/` (die letzten 3 bleiben; ein PostgreSQL-Host braucht `--admin-dsn` in `/etc/olivares/olivares.env` und `pg_dump`; eine Neuinstallation derselben Version braucht keinen). [Aus einem Paket installieren](/de/how-to/install-from-packages/) |
 | Binary auf einem Host, systemd (nicht aus einem Paket) | `olivares upgrade`: diese Seite |
-| Ein Olivares-AI-Engineer- oder Olivares-AI-Business-Build | `olivares upgrade --edition engineer` oder `--edition business`, mit einer gültigen Lizenz und bei einer Paketinstallation der Verknüpfung des Servers mit dem Kauf (dem berechtigten Paket-Channel). Engineer und Business sind ein lizenzierter Build. Ein lizenzierter Build liest ein einfaches `olivares upgrade` genauso: er installiert nie aus dem öffentlichen Kanal, der nur Community enthält, denn der Austausch würde die Edition verlieren. [Eine Lizenz installieren](/de/how-to/install-a-license/) |
-| Ein Docker- oder Podman-Container | `docker compose exec olivares olivares upgrade`, danach den Container neu erstellen. Das Image kann sich nicht ändern; daher wird das Release im Datenvolume abgelegt (`ota/` im Datenverzeichnis), und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, kehrt der Container zum Binary seines Images zurück. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) enthält die Befehle. |
+| Ein Olivares-AI-Engineer- oder Olivares-AI-Business-Build | Bei einer deb- oder rpm-Installation der Paketmanager, aus dem lizenzierten Paket-Channel, den die Aktivierung verlängert hält ([Auf eine spätere Version aktualisieren](/de/how-to/install-a-license/#auf-eine-spätere-version-aktualisieren)); `olivares upgrade` lehnt dort ab. Bei einer Binary- oder Container-Installation `olivares upgrade --edition engineer` oder `--edition business`, mit einer gültigen Lizenz. Engineer und Business sind ein lizenzierter Build. Ein lizenzierter Build liest ein einfaches `olivares upgrade` genauso: er installiert nie aus dem öffentlichen Kanal, der nur Community enthält, denn der Austausch würde die Edition verlieren. [Eine Lizenz installieren](/de/how-to/install-a-license/) |
+| Ein Docker- oder Podman-Container | Ziehen Sie das Image der neuen Version und erstellen Sie den Container auf demselben Datenvolume neu. Ein für Olivares AI Engineer oder Olivares AI Business aktivierter Container lädt den lizenzierten Build der neuen Version in sein Datenvolume (`ota/` im Datenverzeichnis), bevor er Anfragen bedient; solange dieser Build nicht verfügbar ist, führt er den lizenzierten Build aus, den er bereits hat. `olivares upgrade` im Container installiert ebenfalls ein neueres Release in `ota/`, und jeder Start des Image-Binary startet es, solange es neuer ist als das Image oder dieselbe Version anders gebaut ist. Wenn Sie `ota/` entfernen, läuft der Container wieder mit dem Binary seines Images. [Docker und Compose](/de/how-to/install-a-license/#docker-und-compose) |
 | Kubernetes / Helm (Olivares AI Business) | Setzen Sie das Image und lassen Sie den Operator den Rollout durchführen. Führen Sie `olivares upgrade` nicht in einem Pod aus: Die Bereitstellung ist deklarativ, und der nächste Reconcile würde die Änderung rückgängig machen. |
 
 ## Vor allem anderen: den Plan lesen
@@ -55,21 +55,20 @@ installierte Version und können daher nicht ausgewertet werden. Der Befehl verw
 den Vorgang, statt zu raten. Geben Sie die bekannte Version an; dann bleiben die
 Schutzmechanismen aktiv:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Release-Channels
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` folgt einem Release-**Channel**. Es gibt **3**; sie sind in
+`olivares upgrade` folgt einem Release-**Channel**. Es gibt **4**; sie sind in
 `core/release/manifest.go` nach steigender Stabilität deklariert:
 
 | Wert für `--channel` | Deklariert als |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -123,7 +122,10 @@ Der Befehl führt der Reihe nach folgende Schritte aus:
 2. Er **verweigert den Rückwärtsgang**. Eine ältere als die laufende Version wird nur
    mit `--force-rollback` installiert; der Override erzeugt einen Audit-Eintrag.
 3. Er **bindet das Artefakt an den signierten SHA-256 des Manifests**, bevor die Bytes
-   ausgeführt werden.
+   ausgeführt werden. Das Artefakt wird beim Eintreffen in eine Datei neben dem Binary geschrieben, und das neue
+   Binary wird aus dieser Datei entpackt; der Speicher, den ein Upgrade braucht, wächst daher nicht
+   mit der Größe des Releases. Dieses Verzeichnis braucht Platz für den Download, das neue Binary
+   und die Sicherung.
 4. Er **prüft den Kandidaten** und tauscht ihn anschließend atomar aus. Dabei bleibt
    ein mit Zeitstempel versehenes Backup des ersetzten Binary erhalten. Läuft das neu
    installierte Binary nicht, stellt der Befehl dieses Backup selbst wieder her.
@@ -283,6 +285,9 @@ dann das *andere* Binary wieder her und meldete Erfolg. Unmittelbar vor dem Aust
 liest der Befehl außerdem die Bytes des Ziels erneut und verweigert den Vorgang, wenn
 sie nicht der eingeplanten Datei entsprechen. Anti-Rollback- und
 Mindestversionsurteile beziehen sich auf eine konkrete installierte Datei.
+Ein Lauf, der vor seinem Ende abbrach (beendet oder Stromausfall), hält nichts mehr: Der Kernel
+hat seine Sperre mit ihm freigegeben, und der nächste Lauf sagt das in einer Zeile und entfernt
+die Dateien, die er neben dem Binary hinterlassen hat.
 
 Für alles Weitere ist [Fehlerbehebung](/de/how-to/troubleshooting/) der allgemeine
 Einstieg; die Konsole zeigt unter **Logs** (`/logs`) den eigenen Log-Stream der Engine.

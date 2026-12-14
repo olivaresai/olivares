@@ -340,8 +340,8 @@ function WorkspaceRenameForm({
 function WorkspaceForm({ onClose }: { onClose: () => void }) {
   const { t } = useTranslation(['console', 'common'])
   const { activeTenant, can } = useAuth()
-  // A department's template is a source binding of the sourcescope module (EDITIONS P6,
-  // Engineer): its permission is asked only where that module runs.
+  // A department's template is a source binding of the sourcescope module (Engineer): its
+  // permission is asked only where that module runs.
   const on = useModuleEnabled()
   const may = (permission: string) => can(permission) && on(permission)
   const [name, setName] = useState('')

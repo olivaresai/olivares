@@ -53,7 +53,7 @@ func openLedger(t *testing.T, e *estate) store.AuditReader {
 	return ledger
 }
 
-// #496: an online Postgres backup builds its manifest on a node that is a standby
+// : an online Postgres backup builds its manifest on a node that is a standby
 // because `serve` holds the lock. Without a Ledger the manifest reads through
 // Store.Custody and the write gate refuses it; with one the tips are the leader's.
 func TestBuildManifestOnAStandbyReadsTheTipsThroughTheLedger(t *testing.T) {

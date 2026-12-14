@@ -14,8 +14,8 @@
 #   OLIVARES_BSDTAR_LIB   colon-separated absolute directories placed on
 #                         LD_LIBRARY_PATH for bsdtar only; honoured only when set
 # Until 2026-09-07 the defaults were absolute paths inside ONE developer workspace,
-# so mainline-ci run 34131797918 (job control-plane) died here with «goreleaser is
-# not executable: /workspace/…» after five green mutants — a portability defect,
+# so a development CI run (job control-plane) died here with «goreleaser is
+# not executable: <that path>» after five green mutants — a portability defect,
 # not a missing token. CI provisions both tools in the step before this gate
 # (scripts/ensure-goreleaser.sh pins goreleaser by digest; libarchive-tools brings
 # bsdtar). Absence is exit 2 — «could not look» — never a skip and never a green.

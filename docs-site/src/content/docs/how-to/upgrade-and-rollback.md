@@ -26,11 +26,11 @@ There are five ways to move the binary forward, and they land in the same place.
 
 | Your install | Path |
 |---|---|
-| A deb, rpm, apk or AUR package | The package manager. [Install from a package](/how-to/install-from-packages/) |
+| A deb, rpm, apk or AUR package | The package manager. On systemd deb and rpm hosts, upgrades and edition switches capture a local pre-migration snapshot under `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3; PostgreSQL hosts need `--admin-dsn` in `/etc/olivares/olivares.env` and `pg_dump`; same-version reinstalls need no snapshot). [Install from a package](/how-to/install-from-packages/) |
 | A binary on a host, systemd (not from a package) | `olivares upgrade`: this page |
-| An Olivares AI Engineer or Olivares AI Business build | `olivares upgrade --edition engineer` or `--edition business`, with a live license and, on a package install, the connection of the server to the purchase (the entitled package channel). Engineer and Business are one licensed build. A licensed build reads plain `olivares upgrade` the same way: it never installs from the public channel, which carries Community only, so the swap would drop the edition. [Install a license](/how-to/install-a-license/) |
-| A Docker or Podman container | `docker compose exec olivares olivares upgrade`, then recreate the container. The image cannot change, so the release is stored in the data volume (`ota/` under the data directory) and every start of the image binary starts it while it is newer than the image or the same version built differently. Removing `ota/` returns the container to its image's binary. [Docker and Compose](/how-to/install-a-license/#docker-and-compose) has the commands. |
-| Kubernetes / Helm (Olivares AI Business) | Set the image and let the operator roll it. Do not run `olivares upgrade` inside a pod: the deployment is declarative and the next reconcile would undo it. |
+| An Olivares AI Engineer or Olivares AI Business build | On a deb or rpm install, the package manager, from the licensed package channel the activation keeps renewed ([Update to a later version](/how-to/install-a-license/#update-to-a-later-version)); `olivares upgrade` refuses there. On a binary or container install, `olivares upgrade --edition engineer` or `--edition business`, with a live license. Engineer and Business are one licensed build. A licensed build reads plain `olivares upgrade` the same way: it never installs from the public channel, which carries Community only, so the swap would drop the edition. [Install a license](/how-to/install-a-license/) |
+| A Docker or Podman container | Pull the image of the new version and recreate the container on the same data volume. A container activated for Olivares AI Engineer or Olivares AI Business downloads the licensed build of the new version into its data volume (`ota/` under the data directory) before it serves; while that build is not available, it runs the licensed build it already has. `olivares upgrade` in the container also installs a newer release into `ota/`, and every start of the image binary starts it while it is newer than the image or the same version built differently. Removing `ota/` returns the container to its image's binary. [Docker and Compose](/how-to/install-a-license/#docker-and-compose) |
+| Kubernetes / Helm (Olivares AI Business) | Set the image of the new version (`helm upgrade`, or `spec.image` of a `ControlPlane`) and let it roll. An activated engine downloads the licensed build of that version into its data volume before it serves ([Get started on Kubernetes](/tutorials/getting-started/kubernetes/), section 6). Do not run `olivares upgrade` inside a pod: the deployment is declarative and the next rollout would undo it. |
 
 ## Before anything: read the plan
 
@@ -51,21 +51,20 @@ the anti-rollback guard and the minimum-version gate are claims *about* the inst
 version, so neither can be evaluated. The command refuses rather than guessing. Declare the
 version you know is there and the guards stay armed:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Release channels
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` follows a release **channel**. There are **3**, and they are declared in
+`olivares upgrade` follows a release **channel**. There are **4**, and they are declared in
 `core/release/manifest.go` in escalating-stability order:
 
 | `--channel` value | Declared as |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -117,7 +116,9 @@ What the command does, in order, and why each step is there:
 2. **Refuses to go backwards.** Installing an older version than the running one is
    blocked unless you pass `--force-rollback`, which records an audit entry.
 3. **Binds the artifact to the manifest's signed SHA-256** before the bytes are ever
-   executed.
+   executed. The artifact is written to a file beside the binary as it arrives and the new binary is
+   unpacked from that file, so the memory an upgrade uses does not grow with the size of the
+   release; that directory needs room for the download, the new binary and the backup.
 4. **Probes the candidate**, then swaps atomically, keeping a timestamped backup of the
    binary it replaced. If the newly installed binary does not run, it reverts to that
    backup on its own.
@@ -269,6 +270,9 @@ rollback backup, and the loser's automatic rollback would then restore the *othe
 report success. Immediately before it swaps, the command also re-reads the target's bytes and
 refuses if they are not the ones it planned against, because the anti-rollback and
 minimum-version verdicts are claims about a specific installed file.
+A run that ended before it finished (killed, or the power went) holds nothing: the kernel
+released its lock with it, and the next run says so in one line and removes the files it left
+beside the binary.
 
 For anything else, [Troubleshooting](/how-to/troubleshooting/) is the general path, and the
 console's **Logs** screen (`/logs`) streams the engine's own log.

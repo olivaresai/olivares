@@ -34,8 +34,8 @@ func (f *fakeOrgVisibility) ListOrgsVisible(context.Context) ([]model.Org, bool,
 // for a single-tenant deployment and that "the engine then LOGS that cross-tenant reads
 // are RLS-limited". Reading the inventory with ListOrgs made that a refusal instead: the
 // read answers ErrEnumerationNotAuthoritative and the error aborted the leader election,
-// so the node never promoted. Measured on 2026-08-24 in e2e-operator-kind (job
-// 97315647128) -- 8 of 8 runs red on exactly that.
+// so the node never promoted. Measured on 2026-08-24 on a kind cluster with the
+// operator -- 8 of 8 runs red on exactly that.
 func TestAnRLSLimitedTenantInventoryIsToleratedAndSaidOutLoud(t *testing.T) {
 	var logged bytes.Buffer
 	log := slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))

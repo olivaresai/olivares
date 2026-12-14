@@ -86,7 +86,7 @@ func (p *placement) community(key string) bool {
 
 // storedRead reports whether key reads or removes what a person stored under a route family
 // placed with reads below: a GET, HEAD or DELETE under a placedRoutes row above Community that
-// places none of those verbs. Such an operation stays in every edition (EDITIONS 3.15).
+// places none of those verbs. Such an operation stays in every edition.
 func (p *placement) storedRead(key string) bool {
 	method, pattern, _ := strings.Cut(key, " ")
 	if method != "GET" && method != "HEAD" && method != "DELETE" {

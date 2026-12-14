@@ -456,7 +456,9 @@ func (m *Module) usedRegistryTokens(ctx context.Context, tenant model.TenantID, 
 		refs, err := decodeSecretEnv(raw)
 		return err != nil || len(refs) != 0
 	}
-	profile, err := m.GetProfile(ctx, tenant, storedProfileSnapshot(rec).ProfileID)
+	// Provider profiles are tenant-scoped (no workspace_id); read the profile metadata
+	// with the detached launch-config context after run access has already been verified.
+	profile, err := m.GetProfile(launchConfig(ctx), tenant, storedProfileSnapshot(rec).ProfileID)
 	return err != nil || len(registryTokenRefs(profile.SessionRegistries)) != 0
 }
 

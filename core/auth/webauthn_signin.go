@@ -187,6 +187,16 @@ func (a *Authenticator) FinishWebAuthnSignIn(ctx context.Context, rp WebAuthnRP,
 	if cred.Authenticator.CloneWarning || !cred.Flags.UserVerified {
 		return refuse(user.ID)
 	}
+	var admitErr error
+	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		admitErr = loginAdmitted(ctx, as, user, user.CustodyScope())
+		return nil
+	}); err != nil {
+		return LoginResult{}, err
+	}
+	if admitErr != nil {
+		return refuse(user.ID)
+	}
 	if err := a.enforceRequireSSO(ctx, user); err != nil {
 		a.auditLoginBlocked(ctx, "user:"+user.ID.String(), attempt.ip, "sso_required")
 		return LoginResult{}, err
@@ -195,6 +205,9 @@ func (a *Authenticator) FinishWebAuthnSignIn(ctx context.Context, rp WebAuthnRP,
 	token, sess, err := a.mintSession(ctx, attempt, user, user.CustodyScope(), "auth.login", passkeyLogin, nil, nil,
 		func(as store.AuthScope) error { return verifyPasskeySignInTx(ctx, as, user.ID, credID) })
 	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			return refuse(user.ID)
+		}
 		return LoginResult{}, err
 	}
 	signedIn := Principal{Kind: KindUser, CredID: sess.ID, UserID: user.ID}

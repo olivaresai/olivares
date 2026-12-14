@@ -16,9 +16,9 @@ import (
 )
 
 // createProviderAccountRequest asks the server to BUILD an account's home and
-// register the account that owns it. A vendor's own sign-in is never shared (EDITIONS P5):
+// register the account that owns it. A vendor's own sign-in is never shared:
 // Shared=true requires ProviderRecordRef (an organization key, cloud route or local model),
-// and OwnerID prepares a person's own account in their private home (EDITIONS P11, Business).
+// and OwnerID prepares a person's own account in their private home (Business).
 type createProviderAccountRequest struct {
 	IdempotencyKey    string `json:"idempotency_key"`
 	Driver            string `json:"driver"`
@@ -100,8 +100,8 @@ func accountMetadataString(raw json.RawMessage) (*string, error) {
 }
 
 // handleCreateProviderAccount creates a provider account: a one-person subscription seat by default,
-// a shared key/route/local-model account when provider_record_ref is set (EDITIONS P5), or a person's
-// own prepared account in Olivares AI Business when owner_id is set (EDITIONS P11). A vendor's own sign-in is never shared.
+// a shared key/route/local-model account when provider_record_ref is set, or a person's
+// own prepared account in Olivares AI Business when owner_id is set. A vendor's own sign-in is never shared.
 func (m *Module) handleCreateProviderAccount(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var body createProviderAccountRequest
 	if !decodeJSONBody(w, r, &body) {

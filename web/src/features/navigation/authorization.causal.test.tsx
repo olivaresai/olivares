@@ -28,12 +28,18 @@ const CH = '0192f2c0-bbbb-7000-8000-000000000001'
 const ADMIN_VIEW = 'communicationsAdministration'
 const ADMIN_PERMISSION = 'sessions:channel:admin'
 
-const auth = vi.hoisted(() => ({ perms: new Set<string>() }))
+const auth = vi.hoisted(() => ({
+  perms: new Set<string>(),
+  activeRole: undefined as string | undefined,
+  isSuperadmin: false,
+}))
 vi.mock('@/lib/auth/context', () => ({
   useAuth: () => ({
     can: (p: string) => auth.perms.has(p),
     principal: { kind: 'user', user_id: 'u-a', actor: 'user:u-a' },
     activeTenant: 't1',
+    activeRole: auth.activeRole,
+    isSuperadmin: auth.isSuperadmin,
   }),
 }))
 
@@ -129,6 +135,8 @@ function offeredBy(g: ViewGate): {
 
 beforeEach(() => {
   auth.perms = new Set()
+  auth.activeRole = undefined
+  auth.isSuperadmin = false
   caps.surface = 'checking'
   caps.entity = 'checking'
   caps.asked = []
@@ -426,5 +434,31 @@ describe('the door into Sessions', () => {
     useModulesStore.setState({ off: new Set(['gitpublish']) })
     expect(routeAccess(view('gitPublication')).kind).toBe('permitted')
     useModulesStore.setState({ off: new Set() })
+  })
+
+  it('hides Channel administration and Cockpit from a Business member even with no workspace selected', () => {
+    auth.activeRole = 'member'
+    auth.perms = new Set([
+      'sessions:workspace:read',
+      'sessions:workspace:write',
+      'sessions:run:read',
+      'sessions:run:write',
+      'sessions:stop:write',
+      'sessions:output:read',
+      'sessions:live:read',
+      'sessions:profile:read',
+      'consoleviews:view:read',
+    ])
+    useWorkspaceStore.setState({
+      activeWorkspace: null,
+      activeWorkspaceName: null,
+    })
+    const { listed } = projections()
+    if (isRegistered(ADMIN_VIEW)) {
+      expect(listed(view(ADMIN_VIEW))).toBe(false)
+    }
+    if (isRegistered('sessionsInWork')) {
+      expect(listed(view('sessionsInWork'))).toBe(false)
+    }
   })
 })

@@ -31,6 +31,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == secure.DNS01HelperArg {
 		os.Exit(secure.RunDNS01Helper())
 	}
+	if len(os.Args) == 2 && os.Args[1] == sessions.PersonHomeRetireHelperArg {
+		os.Exit(sessions.RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
+	}
 	// A backup packs, and a restore writes back, the accounts tree in a child of this
 	// program (dr_tree_child.go): here, this binary run as the CLI. A test that asks for it
 	// (treeChildEnv) learns what each child ran.

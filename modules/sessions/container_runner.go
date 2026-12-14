@@ -10,13 +10,16 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -89,6 +92,15 @@ var containerSessionMayName = map[string]bool{
 	"PATH": true, "HOME": true, "USER": true, "LANG": true, "LC_ALL": true, "TMPDIR": true,
 	"XDG_RUNTIME_DIR": true, "XDG_CONFIG_HOME": true, "XDG_DATA_HOME": true,
 }
+
+// PodmanLogDriver is the log driver the engine names on every podman run. Unnamed, podman
+// takes journald wherever it can list /var/log/journal (containers/common's useJournald),
+// so the output of a session, a sandbox or the Ollama service would also land in the
+// host's journal and outlive the container; k8s-file keeps it in the container's own
+// storage, removed with it. Where SELinux enforces, the engine may not list the journal
+// (N-ENGINE-JOURNAL-LIST), podman already falls back to k8s-file, and naming it makes
+// every host behave the same. Docker's driver is its daemon's setting, left alone.
+const PodmanLogDriver = "--log-driver=k8s-file"
 
 // ContainerRuntime is the container CLI the engine drives and the image sessions run in.
 type ContainerRuntime struct {
@@ -285,7 +297,15 @@ func newContainerRunner(rt ContainerRuntime) *containerRunner {
 	return &containerRunner{rt: rt, native: &procRunner{lineCap: maxOutputLine}}
 }
 
-func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, error) {
+func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Process, err error) {
+	// A container session runs the engine's binary from its path (the runtime binds the file into
+	// the container): while an update has replaced that file and the engine has not restarted
+	// yet, a refusal says so, with its remedy.
+	defer func() {
+		if err != nil && confine.ImageReplaced() {
+			err = fmt.Errorf("%w; %s", err, confine.EngineReplacedRemedy)
+		}
+	}()
 	if spec.Isolation != IsolationContainer {
 		return nil, fmt.Errorf("sessions: the container runner runs isolation %q only, not %q", IsolationContainer, spec.Isolation)
 	}
@@ -294,6 +314,38 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 	}
 	if err := validateExplicitEnv(spec.Env); err != nil {
 		return nil, err
+	}
+	if err := refuseOutsideEngineDomain(); err != nil {
+		return nil, err
+	}
+	if spec.ConfinementMounts.Refused != nil {
+		return nil, spec.ConfinementMounts.Refused // the folder's Git guard cannot hold (gitMounts)
+	}
+	if err := refuseOlderSELinuxPolicy(); err != nil {
+		return nil, err
+	}
+	refuseLauncherMismatch := cr.rt.SELinux && confine.SELinuxEnforcingConfined()
+	if spec.ManagedToolsRoot != "" {
+		var envStrings []string
+		for _, e := range spec.Env {
+			envStrings = append(envStrings, e.Name+"="+e.Value)
+		}
+		res, inspectErr := confine.InspectManagedLauncher(spec.Program, append([]string{spec.Program}, spec.Args...), envStrings, confine.ManagedLauncherOptions{
+			ManagedToolsRoot: spec.ManagedToolsRoot,
+			RefuseOnMismatch: refuseLauncherMismatch,
+		})
+		if inspectErr != nil {
+			return nil, &runErr{http.StatusBadGateway, inspectErr.Error()}
+		}
+		if res.Mismatch != nil {
+			if cr.rt.Warn != nil {
+				cr.rt.Warn("sessions: managed tool launcher mismatch; falling back to vendor launcher",
+					"tool", res.Mismatch.Tool, "script", res.Mismatch.Script, "reason", res.Mismatch.Reason, "program", spec.Program)
+			} else {
+				slog.Warn("sessions: managed tool launcher mismatch; falling back to vendor launcher",
+					"tool", res.Mismatch.Tool, "script", res.Mismatch.Script, "reason", res.Mismatch.Reason, "program", spec.Program)
+			}
+		}
 	}
 	if spec.NetworkPolicy == nil && !cr.rt.SELinux {
 		// ponytail: SELinux hosts keep host networking, because the policy has no domain for a
@@ -325,6 +377,8 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 			return nil, err
 		}
 		policy.KeyFile = keyFile
+		policy.ManagedToolsRoot = spec.ManagedToolsRoot
+		policy.RefuseLauncherMismatch = refuseLauncherMismatch
 		args, dir, ready, release, err := prepareContainer(ctx, policy, append([]string{spec.Program}, spec.Args...))
 		if err != nil {
 			return nil, networkBoundaryErr(err)
@@ -348,7 +402,7 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 	// folder mounted is the one the engine holds before it executes the tool or the relay
 	// (container_folders_linux.go). There is no launch without it: a container that does
 	// not report the check is stopped, and the session does not start.
-	waitFolders, releaseFolders, err := cr.folderCheck(ctx, engine, &spec)
+	waitFolders, releaseFolders, err := cr.folderCheck(ctx, engine, &spec, refuseLauncherMismatch)
 	if err != nil {
 		return nil, err
 	}
@@ -423,7 +477,7 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (Process
 // describes: it puts the check in front of the program (the tool, or the network relay
 // Launch already put there), mounts the engine's program and the check's socket, and
 // returns the wait for the container's report and the release of the socket.
-func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec *LaunchSpec) (wait func() error, release func(), err error) {
+func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec *LaunchSpec, refuseLauncherMismatch bool) (wait func() error, release func(), err error) {
 	mounts, err := heldMountsOf(*spec)
 	if err != nil && cr.rt.foldersForTest == nil {
 		return nil, nil, err
@@ -439,7 +493,7 @@ func (cr *containerRunner) folderCheck(ctx context.Context, engine string, spec 
 		return nil, nil, err
 	}
 	prepare := func(ctx context.Context, mounts []heldMount, argv []string) ([]string, string, func() error, func(), error) {
-		return prepareContainerFoldersIn(ctx, keyFile, mounts, argv)
+		return prepareContainerFoldersWithLauncher(ctx, keyFile, mounts, spec.ManagedToolsRoot, refuseLauncherMismatch, argv)
 	}
 	if cr.rt.foldersForTest != nil {
 		prepare = cr.rt.foldersForTest
@@ -505,9 +559,19 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 	if len(originalProgram) > 0 {
 		program = originalProgram[0]
 	}
+	size, _, err := sessionTmpLimit()
+	if err != nil {
+		return nil, err
+	}
+	// The root is read-only; /tmp and /var/tmp are the container's own, where programs write
+	// scratch files by name, held to the size a native session's are (SessionTmpMaxEnv), and go
+	// with it. Only the size: podman refuses nr_inodes among --tmpfs options («unknown mount
+	// option»), so the number of files is the runtime's default; what they hold counts toward
+	// the container's memory.
+	tmpfs := fmt.Sprintf(":rw,exec,nosuid,nodev,size=%d", size)
 	args := []string{
 		"run", "--rm", "-i", "--name", name, "--label", SessionContainerLabel + "=1",
-		"--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev",
+		"--read-only", "--tmpfs", "/tmp" + tmpfs, "--tmpfs", "/var/tmp" + tmpfs,
 		"--cap-drop=ALL", "--security-opt=no-new-privileges",
 		// The program is what runs, not whatever the image's entrypoint wraps it in.
 		"--entrypoint", "",
@@ -516,6 +580,9 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 		// The runtime writes the container's id there: the run's origin tells the container's
 		// processes by it (run_origin.go).
 		args = append(args, "--cidfile", spec.ContainerIDFile)
+	}
+	if cr.rt.isPodman() {
+		args = append(args, PodmanLogDriver)
 	}
 	useInit := !cr.rt.isPodman()
 	if cr.rt.Image == "" || strings.HasPrefix(cr.rt.Image, "-") || strings.ContainsAny(cr.rt.Image, " \t\r\n\x00") {
@@ -591,7 +658,7 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 		if err != nil {
 			return nil, fmt.Errorf("sessions: cannot read the SELinux label of %s: %w", spec.Program, err)
 		}
-		toolExecutable := label == "olivares_tool_exec_t" || label == "olivares_tool_claude_exec_t"
+		toolExecutable := isContainerToolSELinuxType(label)
 		if spec.NetworkPolicy != nil && !toolExecutable {
 			return nil, fmt.Errorf("sessions: a network policy requires an Olivares tool executable, not %s", label)
 		}
@@ -683,6 +750,14 @@ func containerBinds(spec LaunchSpec) ([]ContainerBind, error) {
 			return nil, fmt.Errorf("sessions: the tool's program %q is not a file", spec.Program)
 		}
 		all = append(all, ContainerBind{HostPath: resolved, Target: spec.Program, ReadOnly: true})
+		progDir, resolvedDir := filepath.Dir(spec.Program), filepath.Dir(resolved)
+		for _, dir := range confine.ProgramReadDirs(spec.Program) {
+			clean := filepath.Clean(dir)
+			if clean == progDir || clean == resolvedDir || isContainerSystemDir(clean) {
+				continue
+			}
+			all = append(all, ContainerBind{HostPath: clean, Target: clean, ReadOnly: true})
+		}
 	}
 	if ws := spec.Workspace; ws != nil {
 		all = append(all, ContainerBind{HostPath: ws.HostPath, Target: ws.ContainerTarget, ReadOnly: ws.ReadOnly})
@@ -932,4 +1007,30 @@ func (r *containerRouter) ProvidesTransport() cliruntime.Transport {
 		return reporter.ProvidesTransport()
 	}
 	return ""
+}
+
+// containerToolSELinuxTypes are the file types in the Olivares SELinux policy that
+// transition olivares_container_relay_t into olivares_tool_t on exec.
+// TestContainerToolSELinuxTypesMatchPolicy fails if policy adds or removes a
+// relay-to-tool entrypoint transition without updating this list.
+var containerToolSELinuxTypes = []string{
+	"olivares_tool_exec_t",
+	"olivares_tool_claude_exec_t",
+	"olivares_tool_opencode_exec_t",
+}
+
+func isContainerToolSELinuxType(label string) bool {
+	return slices.Contains(containerToolSELinuxTypes, label)
+}
+
+// isContainerSystemDir reports host directories that must never be bind-mounted
+// wholesale into a container because they would shadow the image's system files.
+func isContainerSystemDir(dir string) bool {
+	clean := filepath.Clean(dir)
+	switch clean {
+	case "/", "/bin", "/sbin", "/usr", "/usr/bin", "/usr/sbin", "/usr/local", "/usr/local/bin",
+		"/lib", "/lib32", "/lib64", "/libx32", "/etc", "/tmp", "/var", "/var/tmp", "/proc", "/sys", "/dev", "/run":
+		return true
+	}
+	return false
 }

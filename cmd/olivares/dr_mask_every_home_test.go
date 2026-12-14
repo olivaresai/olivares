@@ -26,7 +26,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// COURSE.md: «No secret that Olivares AI holds appears in plain text in ... a backup». An
+// «No secret that Olivares AI holds appears in plain text in ... a backup». An
 // engine died with a session's files in its tool's home: the value the store holds, which the
 // agent printed into the transcript, committed into its SQLite store and wrote in base64, and
 // the repository token the launch wrote for the session. Then `olivares dr backup` runs from the

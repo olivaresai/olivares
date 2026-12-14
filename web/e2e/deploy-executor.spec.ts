@@ -54,7 +54,9 @@ async function firstBoot(page: Page) {
 async function openDeploy(page: Page) {
   await page.goto('/deploy')
   const heading = page.getByRole('heading', {
-    name: 'Deployment & integration',
+    level: 1,
+    name: 'Deployment',
+    exact: true,
   })
   const turnOn = page.getByRole('button', { name: 'Turn on Deploy' })
   await expect(heading.or(turnOn)).toBeVisible()
@@ -164,10 +166,10 @@ test('with an executor, Deploy offers the full declaration with a Subject that e
   await expectNoStatusCode(page)
   await capture(page, 'deploy-executor')
 
-  await page
-    .locator('[data-page-primary-action]')
-    .getByRole('button', { name: 'Declare deployment' })
-    .click()
+  // One way to declare, on the page (with no deployment yet, the empty state offers it).
+  const declare = page.getByRole('button', { name: 'Declare deployment' })
+  await expect(declare).toHaveCount(1)
+  await declare.click()
   const dialog = page.getByRole('dialog', { name: 'Declare deployment' })
   await dialog.getByRole('combobox', { name: 'Subject', exact: true }).click()
   await page.getByRole('option', { name: 'billing-bot' }).click()

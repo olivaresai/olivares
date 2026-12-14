@@ -19,7 +19,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// templatesHeld is whether this build carries session templates (EDITIONS Engineer). A
+// templatesHeld is whether this build carries session templates (Engineer). A
 // shared test whose case launches through a stored template runs that case where it is held.
 const templatesHeld = false
 

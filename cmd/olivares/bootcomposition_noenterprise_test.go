@@ -8,7 +8,7 @@ package main
 
 import "testing"
 
-// skillsHeld is whether this build composes the skills catalog (EDITIONS R8, Engineer). A shared
+// skillsHeld is whether this build composes the skills catalog (Engineer). A shared
 // test that expects the catalog's session tools on a default node expects them where it is held.
 const skillsHeld = false
 

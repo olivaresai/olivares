@@ -16,15 +16,15 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
-// CommitRun is what a worktree session's "ship" does locally: commit every
-// change of the run's folder as the caller, through the same confined Git and
+// CommitRun is what a worktree session's "ship" does locally: commit the changes
+// the run's turns made in its folder as the caller, through the same confined Git and
 // audit as the Git routes, and name the branch, commit and tree to publish.
 func TestCommitRunCommitsTheWorktreeAndNamesWhatToPublish(t *testing.T) {
 	confine.RequireLandlock(t, 0)
 	repo := gitRepoFixture(t)
 	linked := filepath.Join(t.TempDir(), "linked")
 	worktreeGitOut(t, repo, "worktree", "add", "-b", "olivares/ship", "--", linked, "main")
-	m := New(WithConfinement([]string{t.TempDir()}, true))
+	m := New(WithConfinement([]string{t.TempDir()}, true), WithCheckpointRoot(t.TempDir()))
 	h := newHarness(t, m)
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "ship-git")
@@ -39,7 +39,7 @@ func TestCommitRunCommitsTheWorktreeAndNamesWhatToPublish(t *testing.T) {
 	user := auth.Principal{Kind: auth.KindUser, DisplayName: "Ship Author", Email: "ship@example.invalid"}
 	ctx := t.Context()
 
-	fixtureWrite(t, linked, "README", "shipped\n")
+	inTurn(t, m, tenant, "ship-run", func() { fixtureWrite(t, linked, "README", "shipped\n") })
 	head, err := m.CommitRun(ctx, user, tenant, workspace, "ship-run", "Ship the work")
 	if err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestCommitRunCommitsTheWorktreeAndNamesWhatToPublish(t *testing.T) {
 		}
 	})
 	t.Run("changes need the caller's profile and a message", func(t *testing.T) {
-		fixtureWrite(t, linked, "README", "more\n")
+		inTurn(t, m, tenant, "ship-run", func() { fixtureWrite(t, linked, "README", "more\n") })
 		if _, err := m.CommitRun(ctx, auth.Principal{Kind: auth.KindUser}, tenant, workspace, "ship-run", "m"); !errors.Is(err, gitpublish.ErrLocalInput) {
 			t.Fatalf("no profile: err = %v, want ErrLocalInput", err)
 		}

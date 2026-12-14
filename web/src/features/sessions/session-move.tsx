@@ -29,6 +29,7 @@ import {
   type RunDTO,
 } from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
+import { busyRetry, busyRetryDelay, isBusyWaiting } from '@/lib/api/query'
 import { governanceKeys } from '@/features/governance/api'
 import { useAuth } from '@/lib/auth/context'
 import { sessionsKeys } from './api'
@@ -103,6 +104,9 @@ export function MoveSessionDialog({
       agentOpsApi.handoffPreview(run.run_ref, { signal }),
     enabled: mode === 'handoff',
     staleTime: 0,
+    // A tool home a session's start keeps busy is read again after the engine's Retry-After.
+    retry: busyRetry,
+    retryDelay: busyRetryDelay,
   })
   const generated = previewQuery.data?.summary ?? ''
   const summary = edited ?? generated
@@ -304,7 +308,11 @@ export function MoveSessionDialog({
               disabled={previewQuery.isPending || pending}
               onChange={(e) => setEdited(e.target.value)}
               placeholder={
-                previewQuery.isPending ? t('move.loading') : undefined
+                isBusyWaiting(previewQuery)
+                  ? t('move.waiting')
+                  : previewQuery.isPending
+                    ? t('move.loading')
+                    : undefined
               }
             />
           </Field>

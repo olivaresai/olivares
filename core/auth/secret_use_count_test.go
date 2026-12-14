@@ -62,9 +62,9 @@ func countedUses(t *testing.T, s *auth.SecretStore, method string, args ...any) 
 }
 
 // Every use of a secret is counted, per consumer, and the count survives a restart; no use
-// writes a line of its own: the signed record holds one entry per secret and consumer
-// (the Community source, owner's ruling 2026-11-17: the first use, the last use and
-// the number of uses, updated in place). A session, a git publication and an MCP server are
+// writes a line of its own: the signed record holds one entry per secret and consumer (the
+// first use, the last use and the number of uses, updated in place). A session, a git
+// publication and an MCP server are
 // three consumers of one secret.
 func TestEveryUseOfASecretIsCountedPerConsumerAndSurvivesARestart(t *testing.T) {
 	cfg := store.Config{Engine: store.EngineSQLite, DSN: filepath.Join(t.TempDir(), "count.db"), Debug: true}

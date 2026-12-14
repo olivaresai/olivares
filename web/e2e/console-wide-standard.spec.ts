@@ -87,7 +87,7 @@ async function signIn(page: Page): Promise<BrowserSession> {
  * slot is only measurable on a list that has a row. Each test makes its own slug: the
  * registry keys an entry by (kind, slug, version).
  *
- * The catalog is Olivares AI Business's (EDITIONS R29): a build that does not serve it refuses
+ * The catalog is Olivares AI Business's: a build that does not serve it refuses
  * the write with 403 edition_required, and this answers null with the edition it named.
  */
 async function openCatalogWithARow(page: Page): Promise<string | null> {
@@ -122,7 +122,7 @@ async function openCatalogWithARow(page: Page): Promise<string | null> {
 }
 
 /**
- * Backups, a list every edition holds (EDITIONS: install, backup and update are every server's),
+ * Backups, a list every edition holds (install, backup and update are every server's),
  * with the demo estate's seed backup as its row and Create Backup as its verb.
  */
 async function openBackupsWithARow(page: Page) {
@@ -419,7 +419,7 @@ test.describe('the console-wide standard', () => {
     const refused = await openCatalogWithARow(page)
     test.skip(
       refused !== null,
-      `the catalog is Olivares AI ${refused}’s (EDITIONS R29) and no page of this build scopes its verb to a tab`,
+      `the catalog is Olivares AI ${refused}’s and no page of this build scopes its verb to a tab`,
     )
     // The header's slot holds the verb once: the list has a row, so its empty state, which
     // would offer the verb a second time, is not on screen.

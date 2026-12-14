@@ -39,23 +39,25 @@ type auditRecoverDeps struct {
 }
 
 type auditRecoveryReport struct {
-	OK            bool                       `json:"ok"`
-	Status        string                     `json:"status"`
-	Tenant        string                     `json:"tenant"`
-	DryRun        bool                       `json:"dry_run"`
-	Mutated       bool                       `json:"mutated"`
-	Chain         store.VerifyReport         `json:"chain"`
-	Checkpoints   audit.CheckpointReport     `json:"checkpoints"`
-	OffBoxKeyID   string                     `json:"offbox_key_id,omitempty"`
-	Archive       *audit.ArchiveVerifyReport `json:"archive,omitempty"`
-	Gate          auditRecoveryGateReport    `json:"gate"`
-	Evidence      *audit.RecoveryEvidence    `json:"evidence,omitempty"`
-	RecoverSeq    int64                      `json:"recover_seq,omitempty"`
-	ReanchorSeq   int64                      `json:"reanchor_seq,omitempty"`
-	EpochStartSeq int64                      `json:"epoch_start_seq,omitempty"`
-	Proof         *auditRecoveryProof        `json:"proof,omitempty"`
-	Runbook       string                     `json:"runbook"`
-	Problems      []string                   `json:"problems,omitempty"`
+	OK          bool                   `json:"ok"`
+	Status      string                 `json:"status"`
+	Tenant      string                 `json:"tenant"`
+	DryRun      bool                   `json:"dry_run"`
+	Mutated     bool                   `json:"mutated"`
+	Chain       store.VerifyReport     `json:"chain"`
+	Checkpoints audit.CheckpointReport `json:"checkpoints"`
+	// LatestAttestedAt is checkpoints.LatestAttestedAt as text, as `audit verify` prints it.
+	LatestAttestedAt *string                    `json:"latest_attested_at"`
+	OffBoxKeyID      string                     `json:"offbox_key_id,omitempty"`
+	Archive          *audit.ArchiveVerifyReport `json:"archive,omitempty"`
+	Gate             auditRecoveryGateReport    `json:"gate"`
+	Evidence         *audit.RecoveryEvidence    `json:"evidence,omitempty"`
+	RecoverSeq       int64                      `json:"recover_seq,omitempty"`
+	ReanchorSeq      int64                      `json:"reanchor_seq,omitempty"`
+	EpochStartSeq    int64                      `json:"epoch_start_seq,omitempty"`
+	Proof            *auditRecoveryProof        `json:"proof,omitempty"`
+	Runbook          string                     `json:"runbook"`
+	Problems         []string                   `json:"problems,omitempty"`
 }
 
 type auditRecoveryGateReport struct {
@@ -82,6 +84,7 @@ type auditRecoveryProof struct {
 	FromSeq                int64                      `json:"from_seq"`
 	Chain                  store.VerifyReport         `json:"chain"`
 	Checkpoints            audit.CheckpointReport     `json:"checkpoints"`
+	LatestAttestedAt       *string                    `json:"latest_attested_at"`
 	RecoveryMarkers        audit.RecoveryMarkerReport `json:"recovery_markers"`
 	RecoverySignatureValid bool                       `json:"recovery_signature_valid"`
 	Command                string                     `json:"command"`
@@ -252,15 +255,15 @@ func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
 			var quarantineTo int64
 			var quarantineDigest string
 			err = eng.store.Custody(cmd.Context(), t, func(sc store.CustodyScope) error {
-				head, ok, herr := sc.Audit().Head(cmd.Context())
+				end, ok, herr := auditQuarantineEnd(cmd.Context(), sc.Audit())
 				if herr != nil {
 					return herr
 				}
-				if !ok || head.Seq < report.Chain.BreakAt {
+				if !ok || end < report.Chain.BreakAt {
 					return fmt.Errorf("corrupt range has no physical tail at or above break seq %d", report.Chain.BreakAt)
 				}
-				quarantineTo = head.Seq
-				quarantineDigest, herr = auditRecoveryRangeSHA256(cmd.Context(), sc.Audit(), report.Chain.BreakAt, head.Seq)
+				quarantineTo = end
+				quarantineDigest, herr = auditRecoveryRangeSHA256(cmd.Context(), sc.Audit(), report.Chain.BreakAt, end)
 				return herr
 			})
 			if err != nil {
@@ -354,18 +357,18 @@ func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
 				if !freshCheckpoints.OK || freshCheckpoints.LatestAttestedSeq != report.ReanchorSeq {
 					return fmt.Errorf("off-box checkpoint anchor changed after approval")
 				}
-				head, ok, verr := log.Head(cmd.Context())
+				end, ok, verr := auditQuarantineEnd(cmd.Context(), log)
 				if verr != nil {
 					return verr
 				}
-				if !ok || head.Seq < freshChain.BreakAt {
+				if !ok || end < freshChain.BreakAt {
 					return fmt.Errorf("corrupt range has no physical tail")
 				}
-				freshDigest, verr := auditRecoveryRangeSHA256(cmd.Context(), log, freshChain.BreakAt, head.Seq)
+				freshDigest, verr := auditRecoveryRangeSHA256(cmd.Context(), log, freshChain.BreakAt, end)
 				if verr != nil {
 					return verr
 				}
-				evidence.QuarantinedTo = head.Seq
+				evidence.QuarantinedTo = end
 				evidence.QuarantinedSHA256 = freshDigest
 				recoveryEvent, verr = audit.RecordRecovery(cmd.Context(), log, eng.signer, evidence)
 				if verr != nil {
@@ -427,9 +430,24 @@ func auditRecoverCmdWithDeps(deps auditRecoverDeps) *cobra.Command {
 				}
 				recoverySigOK = found && seq == recoveryEvent.Seq && located.BreakAt == report.Chain.BreakAt &&
 					located.QuarantinedTo == recoveryEvent.Seq-1
-				if !proofChain.OK || !proofCheckpoints.OK || proofCheckpoints.LatestAttestedSeq < recoveryEvent.Seq ||
-					!proofRecoveries.OK || !recoverySigOK {
-					return fmt.Errorf("new recovery epoch failed strict attested proof")
+				var failed []string
+				if !proofChain.OK {
+					failed = append(failed, fmt.Sprintf("chain from seq %d: %s at seq %d", recoveryEvent.Seq, proofChain.Reason, proofChain.BreakAt))
+				}
+				if !proofCheckpoints.OK {
+					failed = append(failed, "checkpoints do not verify")
+				}
+				if proofCheckpoints.LatestAttestedSeq < recoveryEvent.Seq {
+					failed = append(failed, fmt.Sprintf("latest attested seq %d is below the marker at seq %d", proofCheckpoints.LatestAttestedSeq, recoveryEvent.Seq))
+				}
+				if !proofRecoveries.OK {
+					failed = append(failed, "recovery markers do not verify")
+				}
+				if !recoverySigOK {
+					failed = append(failed, "the signed recovery evidence does not match this recovery")
+				}
+				if len(failed) > 0 {
+					return fmt.Errorf("new recovery epoch failed strict attested proof: %s", strings.Join(failed, "; "))
 				}
 				return nil
 			})
@@ -517,6 +535,31 @@ func auditRecoveryPlanHash(tenant model.TenantID, breakAt, reanchorSeq int64, ke
 	}{tenant.String(), breakAt, reanchorSeq, keyID})
 	sum := sha256.Sum256(preimage)
 	return hex.EncodeToString(sum[:])
+}
+
+// auditQuarantineEnd is the last sequence a recovery quarantines: the physical tail, or the
+// recorded head when the newest rows were cut below it. An append continues from the recorded
+// head (sqlstore chainEnd keeps a cut visible), so the marker lands right after this end and
+// the signed evidence must quarantine up to it; the missing rows are part of the corrupt range.
+func auditQuarantineEnd(ctx context.Context, log store.AuditLog) (int64, bool, error) {
+	head, ok, err := log.Head(ctx)
+	if err != nil {
+		return 0, false, err
+	}
+	end := int64(0)
+	if ok {
+		end = head.Seq
+	}
+	if rh, isRH := log.(store.RecordedHeadReader); isRH {
+		recorded, has, rerr := rh.RecordedHead(ctx)
+		if rerr != nil {
+			return 0, false, rerr
+		}
+		if has && recorded.Seq > end {
+			end = recorded.Seq
+		}
+	}
+	return end, end > 0, nil
 }
 
 func auditRecoveryRangeSHA256(ctx context.Context, log store.AuditLog, fromSeq, toSeq int64) (string, error) {
@@ -608,5 +651,11 @@ func distinctPrincipals(in []string) []string {
 // discarding it: a recovery report that failed to render is a command that said
 // nothing about an audit-integrity incident.
 func printAuditRecoveryReport(cmd *cobra.Command, report auditRecoveryReport) error {
+	report.LatestAttestedAt = latestAttestedAtText(report.Checkpoints)
+	if report.Proof != nil {
+		proof := *report.Proof
+		proof.LatestAttestedAt = latestAttestedAtText(proof.Checkpoints)
+		report.Proof = &proof
+	}
 	return renderReportOut(cmd, report)
 }

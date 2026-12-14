@@ -90,7 +90,7 @@ func (s *needleScan) maskStream(w io.Writer, r io.ReaderAt, size int64, mask byt
 	if size <= 0 {
 		return 0, 0, nil
 	}
-	keep := max(s.longest-1, 0)
+	keep := max(s.longest-1, min(s.longest*7, scanChunk))
 	buf := make([]byte, scanChunk+keep)
 	hide := make([]bool, len(buf))
 	out := make([]byte, len(buf))
@@ -106,6 +106,11 @@ func (s *needleScan) maskStream(w io.Writer, r io.ReaderAt, size int64, mask byt
 		last := off >= size || got < want
 		s.each(buf[:total], func(at, length int) {
 			for i := at; i < at+length; i++ {
+				hide[i] = true
+			}
+		})
+		jsonEscapeHits(buf[:total], total, s, func(at int, orig []byte) {
+			for i := at; i < at+len(orig); i++ {
 				hide[i] = true
 			}
 		})
@@ -137,7 +142,7 @@ func (s *needleScan) maskStream(w io.Writer, r io.ReaderAt, size int64, mask byt
 // foundInStream reports whether r holds any needle of s, reading at most limit bytes; reading
 // more is errDecompressedTooLarge.
 func (s *needleScan) foundInStream(r io.Reader, limit int64) (bool, error) {
-	keep := max(s.longest-1, 0)
+	keep := max(s.longest-1, min(s.longest*7, scanChunk))
 	buf := make([]byte, scanChunk+keep)
 	carry := 0
 	var read int64
@@ -150,6 +155,9 @@ func (s *needleScan) foundInStream(r io.Reader, limit int64) (bool, error) {
 		total := carry + got
 		found := false
 		s.each(buf[:total], func(int, int) { found = true })
+		if !found {
+			jsonEscapeHits(buf[:total], total, s, func(int, []byte) { found = true })
+		}
 		if found {
 			return true, nil
 		}

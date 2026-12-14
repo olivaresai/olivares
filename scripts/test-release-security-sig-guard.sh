@@ -33,7 +33,7 @@
 #
 # Case B is NOT in that list any more. Since 2026-08-09 a nominal `security-manifest.json.sig`
 # does not authorize anything: any draft carrying security-manifest.json ends this ceremony
-# red until #644 verifies the bytes under the OTA key. The green direction is carried by the
+# red until the manifest verification change verifies the bytes under the OTA key. The green direction is carried by the
 # releases that declare no security channel at all.
 #
 # Hermetic: a stub `gh` on PATH that never touches the network, a temp tree, no repository
@@ -544,19 +544,19 @@ run_block $'olivares_1.0.0_linux_amd64.tar.gz\nchecksums.txt\nstable-manifest.js
 check "no security manifest -> the ceremony finishes green" "ordinary release" $?
 
 # --- B · the NOMINAL pair: RED ------------------------------------------------------------
-# This section said "the signed pair: GREEN" and argued the guard must not block #644's
+# This section said "the signed pair: GREEN" and argued the guard must not block the manifest verification change's
 # landing. That prose outlived the decision it described and contradicted the assertion two
 # lines below it — the most expensive kind of stale comment, because it explains the opposite
 # of what the code enforces. A `.sig` FILENAME is not a signed pair: nothing here reads those
-# bytes. Red until #644 integrates real verification.
+# bytes. Red until the manifest verification change integrates real verification.
 # ⛔ DENY-CLOSED (the commerce decision, 2026-08-09). A NOMINAL SIGNATURE DOES NOT
 # AUTHORIZE: an asset called security-manifest.json.sig proves a filename, not that anything
 # verified those bytes. Phase 1b re-clobbers the JSON only, so a signature over a PREVIOUS
-# manifest keeps the right name; a zero-byte file does too. Until #644 verifies bytes under
+# manifest keeps the right name; a zero-byte file does too. Until the manifest verification change verifies bytes under
 # the OTA key, ANY draft carrying security-manifest.json ends this ceremony red.
 run_block $'stable-manifest.json\nstable-manifest.json.sig\nsecurity-manifest.json\nsecurity-manifest.json.sig'
 [ "$rc" -ne 0 ]
-check "a NOMINAL .sig does not authorize the ceremony" "deny-closed until #644" $?
+check "a NOMINAL .sig does not authorize the ceremony" "deny-closed until manifest verification" $?
 # have_signature no longer changes the exit code, so the DIAGNOSIS is the only place its
 # guards remain observable — and therefore the only place their mutants can be witnessed.
 # The operator's next action differs between the two, which is why both are pinned.

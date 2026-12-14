@@ -44,7 +44,7 @@ func TestSetupTokenMatchTellsAnUnreadableFileFromAWrongToken(t *testing.T) {
 	}
 
 	// A file the engine account may not open (a package install that wrote it as another
-	// account, #514). Root opens any file, so this half needs another account.
+	// account,). Root opens any file, so this half needs another account.
 	if os.Geteuid() != 0 {
 		if err := os.Chmod(path, 0o200); err != nil {
 			t.Fatal(err)

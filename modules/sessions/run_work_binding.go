@@ -15,7 +15,7 @@ import (
 // A run's work binding as every build reads it. A run a work item launched carries its durable
 // launch stamp (run_work_lease.go): the shared runtime refuses it an unfenced control while its
 // work lease is live, and records what a fenced action settled or left ambiguous. Driving a run
-// through its work lease is Olivares AI Engineer (EDITIONS K2, runtime_work.go); a build without
+// through its work lease is Olivares AI Engineer (runtime_work.go); a build without
 // it refuses those entry points (edition_work_runtime_noenterprise.go).
 
 const (

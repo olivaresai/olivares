@@ -357,7 +357,7 @@ func (h storeSecretHandler) Resolve(ctx context.Context, locator string) ([]byte
 }
 
 // secretUsesRecorded says whether a use of a stored secret goes in the record: the record
-// of use is Olivares AI Engineer and Business (EDITIONS.md X5, capability session-secrets),
+// of use is Olivares AI Engineer and Business (capability session-secrets),
 // read from the one edition value the grant routes read. It is asked at each use, so a
 // license applied to a running engine takes effect at the next use.
 func secretUsesRecorded() bool {

@@ -18,7 +18,7 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -333,6 +333,9 @@ export function PeopleTab({
   // What a member reaches: the panel mounts on the click and keeps that
   // organization.
   const [reachTarget, setReachTarget] = useState<RosterMemberDTO | null>(null)
+  // The row whose menu opened the panel: its menu item is gone once the panel is open, so the
+  // focus goes back to that row's menu button when the panel closes (WCAG 2.4.3).
+  const reachRow = useRef<string | null>(null)
   // What was open or chosen under one authority ends when the authority changes (another
   // person, tenant or workspace, or the loss of the read): none of it was authorized for the
   // next one. A write already sent keeps its own tenant and is not this component's to end.
@@ -397,7 +400,14 @@ export function PeopleTab({
   })
 
   const items = invites.data?.items ?? []
+  const pendingInviteEmails = new Set(
+    items.map((invite) => invite.email.toLowerCase()),
+  )
   const roster = canReadMembers ? (members.data?.items ?? []) : []
+  // A member whose invitation is still pending has not signed in yet: the row says
+  // Invited, and the count says the same.
+  const isInvited = (m: RosterMemberDTO) =>
+    !m.sso_only && pendingInviteEmails.has(m.email.toLowerCase())
   // Directory groups are Business data: a roster without any has no Groups column.
   const showGroups = roster.some((m) => (m.groups?.length ?? 0) > 0)
   // The engine's last-owner question: does another owner who runs the organization
@@ -755,6 +765,7 @@ export function PeopleTab({
                         <RosterMemberRow
                           key={member.user_id}
                           member={member}
+                          invited={isInvited(member)}
                           ownAccounts={accountsOf(member.user_id)}
                           canManage={canManageMembers}
                           showGroups={showGroups}
@@ -829,7 +840,10 @@ export function PeopleTab({
                             canReadReach &&
                             canReadMembers &&
                             member.user_id !== principal?.user_id
-                              ? () => setReachTarget(member)
+                              ? () => {
+                                  reachRow.current = member.email
+                                  setReachTarget(member)
+                                }
                               : undefined
                           }
                           roleControl={roleControl(member)}
@@ -842,7 +856,11 @@ export function PeopleTab({
                     </tbody>
                   </StaticTable>
                 </XScroll>
-                <MembersFoot roster={roster} shown={shown.length} />
+                <MembersFoot
+                  roster={roster}
+                  shown={shown.length}
+                  isInvited={isInvited}
+                />
               </div>
             )}
             <RolesSummary />
@@ -1153,7 +1171,27 @@ export function PeopleTab({
         open={reachTarget !== null}
         onOpenChange={(o) => !o && setReachTarget(null)}
       >
-        <DialogContent className="max-w-2xl" aria-describedby={undefined}>
+        <DialogContent
+          className="max-w-2xl"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            const email = reachRow.current
+            const opener = email
+              ? Array.from(
+                  document.querySelectorAll<HTMLButtonElement>(
+                    'button[aria-label]',
+                  ),
+                ).find(
+                  (b) =>
+                    b.getAttribute('aria-label') ===
+                    t('console:agents.rowMenu', { name: email }),
+                )
+              : undefined
+            if (!opener?.isConnected) return
+            event.preventDefault()
+            opener.focus()
+          }}
+        >
           <DialogTitle className="sr-only">
             {t('console:reach.dialogTitle')}
           </DialogTitle>
@@ -1202,6 +1240,7 @@ export function PeopleTab({
 
 function RosterMemberRow({
   member,
+  invited = false,
   ownAccounts = [],
   canManage,
   canRemove,
@@ -1227,6 +1266,8 @@ function RosterMemberRow({
   onRoleChange,
 }: {
   member: RosterMemberDTO
+  /** True when the member is a local account whose invitation has not yet been accepted. */
+  invited?: boolean
   /** An administrator of profiles: the person's own accounts, each with its state and Sign out. */
   ownAccounts?: OwnedAccount[]
   canManage: boolean
@@ -1360,7 +1401,9 @@ function RosterMemberRow({
       <td className="text-muted-foreground">
         {member.sso_only
           ? t('console:members.ssoOnly')
-          : t('console:members.password')}
+          : invited
+            ? t('console:members.invited')
+            : t('console:members.password')}
       </td>
       {/* What the members read says, never a guess: an engine that sends neither field
           shows a dash, and a person who never signed in is said so in words. */}
@@ -1399,8 +1442,16 @@ function RosterMemberRow({
         </td>
       ) : null}
       <td>
-        <Badge variant={memberStatusVariant(member.status)}>
-          {t(`console:members.statuses.${member.status}`, member.status)}
+        <Badge
+          variant={
+            invited && member.status === 'active'
+              ? 'neutral'
+              : memberStatusVariant(member.status)
+          }
+        >
+          {invited && member.status === 'active'
+            ? t('console:members.statuses.invited')
+            : t(`console:members.statuses.${member.status}`, member.status)}
         </Badge>
       </td>
       <td className="text-right">
@@ -1959,12 +2010,20 @@ function ToggleSuperadminPanel({
 function MembersFoot({
   roster,
   shown,
+  isInvited,
 }: {
   roster: readonly RosterMemberDTO[]
   shown: number
+  isInvited: (m: RosterMemberDTO) => boolean
 }) {
   const { t } = useTranslation('console')
-  const active = roster.filter((m) => m.status === 'active').length
+  // Counted as each row reads: an active member still invited is Invited, not Active.
+  const invited = roster.filter(
+    (m) => m.status === 'active' && isInvited(m),
+  ).length
+  const active = roster.filter(
+    (m) => m.status === 'active' && !isInvited(m),
+  ).length
   const suspended = roster.filter((m) => m.status === 'suspended').length
   const parts = [
     t('console:members.footTotal', { n: roster.length }),
@@ -1972,6 +2031,12 @@ function MembersFoot({
       ? t('console:members.footState', {
           state: t('console:members.statuses.active'),
           n: active,
+        })
+      : null,
+    invited > 0
+      ? t('console:members.footState', {
+          state: t('console:members.statuses.invited'),
+          n: invited,
         })
       : null,
     suspended > 0

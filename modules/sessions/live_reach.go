@@ -118,9 +118,10 @@ func (m *Module) SampleLiveFor(ctx context.Context, tenant model.TenantID, reade
 		return nil, err
 	}
 	reach := m.liveReachOf(tenant, reader)
+	probeCtx := auth.WithAuthorizationRecording(ctx, nil)
 	kept := make([]LiveSample, 0, len(samples))
 	for _, s := range samples {
-		reached, err := reach.run(ctx, s.runRef)
+		reached, err := reach.run(probeCtx, s.runRef)
 		if err != nil {
 			return nil, err
 		}

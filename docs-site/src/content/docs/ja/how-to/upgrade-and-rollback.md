@@ -26,10 +26,10 @@ description: >-
 
 | インストール形態 | 経路 |
 |---|---|
-| deb・rpm・apk・AUR パッケージ | パッケージマネージャ。[パッケージからインストール](/ja/how-to/install-from-packages/) |
+| deb・rpm・apk・AUR パッケージ | パッケージマネージャ。 systemd を使う deb と rpm のホストでは、アップグレードとエディション切り替えが `/var/lib/olivares/backups/pre-upgrade/` に移行前のローカルスナップショットを取得します（直近 3 つを保持。PostgreSQL のホストには `/etc/olivares/olivares.env` の `--admin-dsn` と `pg_dump` が必要。同じバージョンの再インストールには不要）。 [パッケージからインストール](/ja/how-to/install-from-packages/) |
 | ホスト上のバイナリ、systemd（パッケージ由来ではない） | `olivares upgrade` — このページ |
-| Olivares AI Engineer または Olivares AI Business のビルド | `olivares upgrade --edition engineer` または `--edition business`。有効なライセンスと、パッケージインストールではサーバーと購入の紐付け（権限付きパッケージチャネル）が必要です。Engineer と Business は 1 つのライセンス付きビルドです。ライセンス付きビルドは、単なる `olivares upgrade` も同じように解釈します。Community だけを配信する公開チャネルからは決してインストールしません。入れ替えるとエディションが失われるためです。[ライセンスのインストール](/ja/how-to/install-a-license/) |
-| Docker または Podman コンテナ | `docker compose exec olivares olivares upgrade` を実行してから、コンテナを再作成します。イメージは変更できないため、リリースはデータボリューム（データディレクトリ配下の `ota/`）に保存され、イメージのバイナリは起動のたびに、そのリリースがイメージより新しい間、または同じバージョンを別にビルドしたものである間はそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。コマンドは [Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) にあります。 |
+| Olivares AI Engineer または Olivares AI Business のビルド | deb または rpm のインストールでは、アクティベーションが更新し続けるライセンス版パッケージチャネルからパッケージマネージャーで更新します（[新しいバージョンへアップデートする](/ja/how-to/install-a-license/#新しいバージョンへアップデートする)）。そこでは `olivares upgrade` は拒否されます。バイナリまたはコンテナのインストールでは、有効なライセンスのもとで `olivares upgrade --edition engineer` または `--edition business` を使います。Engineer と Business は 1 つのライセンス付きビルドです。ライセンス付きビルドは、単なる `olivares upgrade` も同じように解釈します。Community だけを配信する公開チャネルからは決してインストールしません。入れ替えるとエディションが失われるためです。[ライセンスのインストール](/ja/how-to/install-a-license/) |
+| Docker または Podman コンテナ | 新しいバージョンのイメージを取得し、同じデータボリュームでコンテナを再作成します。Olivares AI Engineer または Olivares AI Business として有効化されたコンテナは、処理を開始する前に新しいバージョンのライセンス版ビルドをデータボリューム（データディレクトリ配下の `ota/`）にダウンロードします。そのビルドが利用できない間は、すでに持っているライセンス版ビルドを実行します。コンテナ内の `olivares upgrade` も新しいリリースを `ota/` にインストールし、イメージのバイナリは起動のたびに、そのリリースがイメージより新しいか同じバージョンの別ビルドである限りそれを起動します。`ota/` を削除すると、コンテナはイメージのバイナリに戻ります。[Docker と Compose](/ja/how-to/install-a-license/#docker-と-compose) |
 | Kubernetes / Helm (Olivares AI Business) | イメージを設定し、operator にロールアウトさせます。Pod 内で `olivares upgrade` を実行しないでください。デプロイメントは宣言的であり、次の reconcile が変更を取り消します。 |
 
 ## 何より先に計画を確認する
@@ -54,21 +54,20 @@ olivares upgrade --check
 あるため、どちらも評価できません。コマンドは推測せず拒否します。存在すると分かっている
 バージョンを宣言すれば、ガードは有効なままです。
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## リリースチャネル
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` はリリース**チャネル**に従います。チャネルは **3** つであり、
+`olivares upgrade` はリリース**チャネル**に従います。チャネルは **4** つであり、
 `core/release/manifest.go` に安定性が高くなる順で宣言されています。
 
 | `--channel` の値 | 宣言 |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -123,7 +122,10 @@ olivares upgrade
    `--force-rollback` を指定しない限りブロックされます。この指定は監査エントリに
    記録されます。
 3. バイトが実行される前に、**アーティファクトをマニフェストの署名済み SHA-256 に
-   結び付けます**。
+   結び付けます**。アーティファクトは受信しながらバイナリと同じディレクトリのファイルに
+   書き込まれ、新しいバイナリはそのファイルから展開されます。そのため、アップグレードが使う
+   メモリはリリースのサイズに比例して増えません。このディレクトリには、ダウンロード、
+   新しいバイナリ、バックアップのための空き容量が必要です。
 4. **候補をプローブ**してからアトミックに置き換え、置き換えたバイナリの
    タイムスタンプ付きバックアップを残します。新しくインストールしたバイナリが
    実行できなければ、自動的にそのバックアップへ戻します。
@@ -276,6 +278,9 @@ core スキーマ検査や最低バージョンゲートを回避せず、デー
 コマンドは置き換えの直前にも対象のバイトを読み直し、計画対象と異なれば拒否します。
 アンチロールバックと最低バージョンの判定は、特定のインストール済みファイルについての
 判定だからです。
+完了前に終了した実行（強制終了や停電）は何も保持しません。ロックはそのプロセスとともに
+カーネルが解放しており、次の実行はそのことを 1 行で伝え、バイナリの横に残されたファイルを
+削除します。
 
 それ以外の問題は[トラブルシューティング](/ja/how-to/troubleshooting/)から確認できます。
 コンソールの **Logs** 画面（`/logs`）では、エンジン自身のログをストリーム表示します。

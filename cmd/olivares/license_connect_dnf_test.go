@@ -370,9 +370,17 @@ func TestConnectPendingDnfRefreshDoesNotBlockAnotherOperation(t *testing.T) {
 			}
 		}},
 		{"deactivate", func(t *testing.T, c *dnfCLI) {
-			code, _ := c.run("deactivate", "--yes")
-			if code != exitcode.Usage || !strings.Contains(c.lastError, "superseded") {
-				t.Fatalf("deactivate = %d (%s)", code, c.lastError)
+			// One run: the confirmation covers the dropped download refresh, and the deactivation completes.
+			code, rep := c.run("deactivate", "--yes")
+			if code != exitcode.OK || rep["status"] != "deactivated" {
+				t.Fatalf("deactivate over a pending dnf-refresh = %d %v (%s)", code, rep, c.lastError)
+			}
+			sup, _ := rep["superseded"].(map[string]any)
+			if sup["intent"] != connectv1.OpDnfRefresh {
+				t.Fatalf("superseded = %v", rep["superseded"])
+			}
+			if b := c.state().Binding; b == nil || b.Status != "deleted" {
+				t.Fatalf("binding after deactivate = %+v", b)
 			}
 		}},
 	} {
@@ -418,6 +426,28 @@ func TestConnectPendingDnfRefreshDoesNotBlockAnotherOperation(t *testing.T) {
 			t.Fatalf("notice %q", notices.String())
 		}
 	})
+}
+
+// TestConnectDeactivateAsksBeforeDroppingADownloadRefresh: deactivate asks for its confirmation also when a
+// download refresh is pending (the step it supersedes), and a run that is not confirmed drops nothing and sends
+// nothing: the pending refresh stays for the helper's next cycle.
+func TestConnectDeactivateAsksBeforeDroppingADownloadRefresh(t *testing.T) {
+	c := newDnfCLI(t)
+	kept := c.keepDnf(dnfCycle(1))
+	seenBefore, _ := c.dnf.snapshot()
+	code, _ := c.run("deactivate")
+	if code != exitcode.Usage || !strings.Contains(c.lastError, "without confirmation") {
+		t.Fatalf("deactivate without --yes over a pending dnf-refresh = %d (%s)", code, c.lastError)
+	}
+	if seen, _ := c.dnf.snapshot(); len(seen) != len(seenBefore) {
+		t.Fatal("an unconfirmed deactivate sent a request")
+	}
+	if p := c.state().Pending; p == nil || p.IdempotencyKey != kept.IdempotencyKey {
+		t.Fatalf("an unconfirmed deactivate changed the pending operation: %+v", p)
+	}
+	if b := c.state().Binding; b == nil || b.Status != "active" {
+		t.Fatalf("an unconfirmed deactivate changed the binding: %+v", b)
+	}
 }
 
 func TestConnectDnfRefreshCredentialIsNotAnArgument(t *testing.T) {

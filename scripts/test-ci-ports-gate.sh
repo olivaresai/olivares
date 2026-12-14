@@ -381,7 +381,7 @@ YAML
 run_gate green "2 port entries" "flow-style loopback ports pass (pg-majors shape)"
 
 # The false positive a key scanner is born with: Kubernetes `ports:` inside a run: |
-# heredoc (e2e-operator-kind.yml). A block scalar is a value, not a mapping.
+# heredoc (a workflow that deploys to kind). A block scalar is a value, not a mapping.
 begin
 add .github/workflows/wf.yml <<'YAML'
 jobs:
@@ -435,7 +435,7 @@ check "and a valid fixture still returns exactly 0" "rc=$_rc" $?
 # wrong CI_PORTS_ROOT? refusing to report a vacuous pass», rc 2) but if the layout is not there, the
 # `cd "$ROOT/cmd/olivares"` failed BEFORE and `set -e` cut with the shell's raw error
 # (`line 29: cd: …: No such file or directory`, rc 1). A perfect verdict, unreachable by the
-# line in front of it. The integration lane measured it by copying the script into an empty tree, which is
+# line in front of it. It was measured by copying the script into an empty tree, which is
 # the only way to blind it, because the root is resolved from `$0` and a caller's `cd` does not
 # affect it.
 _repo="$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"

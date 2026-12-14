@@ -299,3 +299,51 @@ func TestSessionMCPManagedSwitchDefaultOffAndRevocation(t *testing.T) {
 		t.Fatal("switch not checked per authenticated request")
 	}
 }
+
+// ACP agents such as GLM Agent speak older handshake-era MCP revisions
+// (e.g. 2025-06-18) on the session MCP endpoint; the endpoint must accept and
+// negotiate every known handshake-era revision while still refusing unknown
+// and stateless revisions with 400.
+func TestSessionMCPAcceptsHandshakeRevisions(t *testing.T) {
+	a, _, _, _, worker, _ := workSessionEdgePrincipals(t)
+	h := &sessionMCPHandler{authr: a}
+	post := func(headerRev, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/session/mcp", strings.NewReader(body))
+		r.Header.Set("Authorization", "Bearer "+worker)
+		r.Header.Set("Content-Type", "application/json")
+		if headerRev != "" {
+			r.Header.Set("MCP-Protocol-Version", headerRev)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+
+	for _, rev := range []string{"2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"} {
+		w := post(rev, `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"`+rev+`"}}`)
+		if w.Code != http.StatusOK {
+			t.Fatalf("initialize with MCP-Protocol-Version %s = %d %s, want 200", rev, w.Code, w.Body.String())
+		}
+		var resp struct {
+			Result struct {
+				ProtocolVersion string `json:"protocolVersion"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode initialize %s: %v", rev, err)
+		}
+		if resp.Result.ProtocolVersion != rev {
+			t.Fatalf("initialize negotiated %q for requested %q, want %q", resp.Result.ProtocolVersion, rev, rev)
+		}
+		if w := post(rev, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`); w.Code != http.StatusOK {
+			t.Fatalf("tools/list with MCP-Protocol-Version %s = %d %s, want 200", rev, w.Code, w.Body.String())
+		}
+	}
+
+	// Unknown or stateless revisions must still be rejected with 400.
+	for _, bad := range []string{"2026-07-28", "1999-01-01", "invalid"} {
+		if w := post(bad, `{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}`); w.Code != http.StatusBadRequest {
+			t.Fatalf("MCP-Protocol-Version %s = %d, want 400", bad, w.Code)
+		}
+	}
+}

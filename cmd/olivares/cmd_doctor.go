@@ -36,7 +36,9 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/internal/termrender"
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/license/activation"
 	"github.com/olivaresai/olivares/core/release"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
@@ -145,28 +147,29 @@ type doctorDeps struct {
 	// records (doctorSecretStoreKey). nil means doctor does not ask.
 	storeKey        func(ctx context.Context, dataDir, engine, dsn string, getenv func(string) string) doctorCheck
 	folderIntegrity func(context.Context, string) doctorCheck
+	// sharedHomes lists the stored shared provider profiles whose HOME lies in a folder people
+	// work in (doctorSharedHomesInFolders). nil means doctor does not ask.
+	sharedHomes func(context.Context, string) doctorCheck
+	// overlapHomes lists the stored provider profiles whose home lies in, or holds, other people's
+	// homes (doctorHomesOverPeoplesHomes). nil means doctor does not ask.
+	overlapHomes func(context.Context, string) doctorCheck
 }
 
 // doctorCommands is the CLOSED SET of external programs `doctor` may run by NAME, and it exists
 // because gosec G204 asked "can an attacker choose what runs" of the exec seams below.
 //
-// Counted at the call sites rather than assumed: `doctor` reaches exec with a name from exactly
-// three places. One is the service manager: the switch of doctorInitCheck, whose five branches
-// assign three literals (systemctl, rc-service, launchctl), and doctorSyscallErrnoCheck's literal
-// systemctl; the second is `o.binary`, the operator's own
-// `--binary` flag, which resolveDoctorPaths REFUSES unless it is absolute and which defaults to
-// this process's own executable; the third is the container runtime's image query, whose path
-// comes from LookPath and is checked absolute by this same predicate before it runs. So the
-// answer was already no — but it was a property of today's call sites, provable only by reading
-// them. The predicate below turns that reading into a refusal: a name is either one of the three
-// managers or an absolute path.
+// Counted at the call sites rather than assumed: `doctor` reaches exec with a name from four
+// places: the service manager literals (systemctl, rc-service, launchctl); `rpm` when reading
+// the installed olivares-selinux package release on hosts whose policy predates 1.0.0-57;
+// `o.binary`, the operator's own `--binary` flag (validated absolute in resolveDoctorPaths);
+// and the container runtime's image query (validated absolute before exec).
 //
 // ⚠ WHAT THIS DOES NOT CLAIM. An absolute path is not a safe path: an operator who can pass
 // `--binary /anything` can also run `/anything` directly, so this seam is not a privilege
 // boundary and pretending otherwise would be worse than saying it. What the predicate stops is a
 // RELATIVE name reaching exec, where `$PATH` — not the operator — would choose the program.
 var doctorCommands = map[string]struct{}{
-	"systemctl": {}, "rc-service": {}, "launchctl": {},
+	"systemctl": {}, "rc-service": {}, "launchctl": {}, "rpm": {},
 }
 
 func doctorExecutable(name string) error {
@@ -187,6 +190,8 @@ func defaultDoctorDeps() doctorDeps {
 		toolSignIn:             doctorToolSignIn,
 		storeKey:               doctorSecretStoreKey,
 		folderIntegrity:        doctorFolderIntegrity,
+		sharedHomes:            doctorSharedHomesInFolders,
+		overlapHomes:           doctorHomesOverPeoplesHomes,
 		confinement:            confine.Probe,
 		userBusUnhideable:      confine.UserBusUnhideable,
 		executable:             os.Executable,
@@ -528,7 +533,18 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 		add(deps.folderIntegrity(checkCtx, o.dataDir))
 		cancel()
 	}
+	if deps.sharedHomes != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.sharedHomes(checkCtx, o.dataDir))
+		cancel()
+	}
+	if deps.overlapHomes != nil {
+		checkCtx, cancel := context.WithTimeout(ctx, o.timeout)
+		add(deps.overlapHomes(checkCtx, o.dataDir))
+		cancel()
+	}
 	add(doctorLicenseCheck(o.dataDir))
+	add(doctorLicenseFilesOwnershipCheck(deps, o, accountUID))
 	add(doctorActivationSourceCheck(o.dataDir))
 	add(doctorTracingOverridesCheck())
 	if thisEdition.editionSettingEnvs != nil {
@@ -547,6 +563,7 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorHostFirewallCheck(ctx, deps, o))
 	add(doctorAuditCheck(ctx, deps, o))
 	add(doctorPasswordlessCheck(ctx, deps, o))
+	add(doctorDecoysCheck(ctx, o))
 	add(doctorChannelCheck(ctx, deps, o))
 	if repo, ok := doctorUpdateRepository(ctx, deps, o.timeout); ok {
 		add(repo)
@@ -558,6 +575,10 @@ func runDoctor(ctx context.Context, raw *doctorOptions, deps doctorDeps) (doctor
 	add(doctorInferenceRouting(deps))
 	add(doctorSessionLaunchGate(deps))
 	add(doctorSessionConfinement(deps, o.dataDir))
+	add(doctorSELinuxConfinement(deps, o.dataDir))
+	add(doctorSELinuxPolicy(ctx, deps))
+	add(doctorSELinuxNamedHomes(ctx, deps, o.dataDir))
+	add(doctorToolHomeCheck(deps, o.dataDir))
 	add(doctorSessionCeilings(deps, o.dataDir))
 	add(doctorContainerRuntime(ctx, deps))
 	add(doctorFirstHourNextStep(deps, agentHour, pepHour))
@@ -681,6 +702,141 @@ func doctorVerdict(report *doctorReport) int {
 	return exitcode.OK
 }
 
+// doctorSELinuxConfinement reports whether SELinux confines the engine where this host enforces it and has the
+// product's policy package. It reads the context the engine recorded at its last start (console.json): this command
+// runs outside the engine's unit, so its own context would not answer for the engine. A failed check makes doctor
+// unhealthy, which an engine left in unconfined_service_t by a refused policy module is.
+func doctorSELinuxConfinement(deps doctorDeps, dataDir string) doctorCheck {
+	c := doctorCheck{Name: "selinux-confinement", Status: "not_applicable"}
+	if deps.readFile == nil || deps.stat == nil || dataDir == "" {
+		c.Status, c.Detail = "unknown", "this run cannot read the host's SELinux state and the engine's record of its context"
+		c.Remediation = "run olivares doctor as root on the engine host, with its --data-dir"
+		return c
+	}
+	enforce, err := deps.readFile(selinuxEnforcePath)
+	switch {
+	case err != nil:
+		c.Detail = "SELinux is off on this host"
+		return c
+	case strings.TrimSpace(string(enforce)) != "1":
+		c.Detail = "SELinux is permissive on this host, so it confines nothing"
+		return c
+	case !selinuxPolicyPackageInstalled(deps.stat):
+		c.Detail = "the Olivares AI SELinux policy package (olivares-selinux) is not installed on this host"
+		return c
+	}
+	body, err := deps.readFile(filepath.Join(dataDir, consoleStateFile))
+	var state consoleState
+	if err == nil {
+		state, err = parseConsoleState(dataDir, body)
+	}
+	if err != nil {
+		c.Status, c.Detail = "unknown", "the engine's record of its SELinux context could not be read: "+err.Error()
+		c.Remediation = "run olivares doctor as root on the engine host once the engine has started"
+		return c
+	}
+	if state.SELinux == "" {
+		c.Status, c.Detail = "unknown", "the engine's record has no SELinux context: it was written by an engine before this version"
+		c.Remediation = "restart the engine (sudo systemctl restart olivares), then run olivares doctor again"
+		return c
+	}
+	started := state.BootedAt.Format(time.RFC3339)
+	if selinuxContextType(state.SELinux) != selinuxEngineType {
+		c.Status, c.Detail = "fail", "the engine started at "+started+" as "+state.SELinux+", not in "+selinuxEngineType
+		c.Remediation = selinuxUnconfinedAdvice(state.SELinux)
+		return c
+	}
+	c.Status, c.Detail = "pass", "the engine started at "+started+" in "+state.SELinux
+	return c
+}
+
+// doctorSELinuxPolicy reports whether the SELinux policy package on a host that enforces is the one this engine needs
+// (coreconfine.SELinuxPolicyFloor) or newer. An update can leave the previous one (rpm -U --nodeps, a tarball over a
+// package install, a repository that pins the policy package); the engine then starts no session, and this check
+// names the release found, the one needed and the command. Where the package records no release (1.0.0-56 and
+// earlier) rpm names it.
+func doctorSELinuxPolicy(ctx context.Context, deps doctorDeps) doctorCheck {
+	c := doctorCheck{Name: "selinux-policy", Status: "not_applicable"}
+	if deps.readFile == nil || deps.stat == nil {
+		c.Status, c.Detail = "unknown", "this run cannot read the host's SELinux state and the policy package's release"
+		c.Remediation = "run olivares doctor as root on the engine host"
+		return c
+	}
+	enforce, err := deps.readFile(selinuxEnforcePath)
+	switch {
+	case err != nil:
+		c.Detail = "SELinux is off on this host"
+		return c
+	case strings.TrimSpace(string(enforce)) != "1":
+		c.Detail = "SELinux is permissive on this host, so it refuses nothing"
+		return c
+	case !selinuxPolicyPackageInstalled(deps.stat):
+		c.Detail = "the Olivares AI SELinux policy package (olivares-selinux) is not installed on this host"
+		return c
+	}
+	found, behind := coreconfine.SELinuxPolicyBehind(true, func() ([]byte, error) {
+		return deps.readFile(coreconfine.SELinuxPolicyReleaseFile)
+	})
+	if behind && found == "" && deps.runOutput != nil {
+		if code, out, err := deps.runOutput(ctx, "rpm", "-q", "--qf", "%{VERSION}-%{RELEASE}", "olivares-selinux"); err == nil && code == 0 {
+			found = strings.TrimSpace(string(out))
+		}
+	}
+	if behind {
+		c.Status, c.Detail = "fail", coreconfine.SELinuxPolicyBehindAdvice(found)
+		c.Remediation = "install the olivares-selinux of the engine's release; olivares doctor then passes this check"
+		return c
+	}
+	if !coreconfine.SELinuxPolicyReleaseKnown(found) {
+		c.Status, c.Detail = "unknown", "the release olivares-selinux records ("+coreconfine.SELinuxPolicyReleaseFile+") could not be read"
+		c.Remediation = "run olivares doctor as root on the engine host; if it still cannot be read, reinstall the policy package: sudo dnf reinstall olivares-selinux"
+		return c
+	}
+	c.Status, c.Detail = "pass", "olivares-selinux "+found+" is installed; this engine needs "+coreconfine.SELinuxPolicyFloor+" or later"
+	return c
+}
+
+// doctorToolHomeCheck reports whether the engine's start check can ask SELinux, before each
+// native session and terminal, whether its tool or shell may reach its home, as the engine found
+// it when it started or at its last launch (it records that in dataDir: sessions.ToolHomeCheckFile).
+// A check that cannot look lets every launch go on, so it is a warning with the step that makes it
+// look, never a failure.
+func doctorToolHomeCheck(deps doctorDeps, dataDir string) doctorCheck {
+	c := doctorCheck{Name: "selinux-tool-home-check", Required: false}
+	record := filepath.Join(dataDir, sessions.ToolHomeCheckFile)
+	var raw []byte
+	var err error
+	if deps.readFile != nil && dataDir != "" {
+		raw, err = deps.readFile(record)
+	}
+	if deps.readFile == nil || dataDir == "" || err != nil {
+		c.Status, c.Detail = "unknown", "the engine has recorded no start check of a tool's home in "+record
+		c.Remediation = "start the engine (it checks when it starts), or run doctor as root with its --data-dir"
+		return c
+	}
+	found, err := sessions.ReadToolHomeCheck(raw)
+	if err != nil {
+		c.Status, c.Detail = "unknown", record+" cannot be read: "+err.Error()
+		c.Remediation = "restart the engine, which writes it again"
+		return c
+	}
+	at := found.CheckedAt.Format(time.RFC3339)
+	switch found.State {
+	case sessions.ToolHomeCheckAsks:
+		c.Status, c.Detail = "pass", "before each session and terminal the engine asks SELinux whether its tool or shell may reach its home (the engine checked at "+at+")"
+	case sessions.ToolHomeCheckCannotLook:
+		c.Status = "warn"
+		c.Detail = "sessions and terminals start without the check of their home: " + found.Reason + " (the engine checked at " + at + "); SELinux still refuses what its policy refuses"
+		c.Remediation = found.Remedy
+	case sessions.ToolHomeCheckNotApplicable:
+		c.Status, c.Detail = "not_applicable", found.Reason
+	default:
+		c.Status, c.Detail = "unknown", "the engine has not checked yet ("+found.State+")"
+		c.Remediation = "restart the engine, which checks when it starts and writes " + record + " again"
+	}
+	return c
+}
+
 // doctorSessionCeilings reports whether a native session gets its memory and task ceilings,
 // as the engine found it in its own context when it started or at its last launch (it records
 // that in dataDir: sessions.SessionCeilingsFile). This command runs outside the engine's unit
@@ -710,6 +866,9 @@ func doctorSessionCeilings(deps doctorDeps, dataDir string) doctorCheck {
 		c.Status, c.Detail = "pass", "each session runs in a systemd scope of its own, under its memory and task ceilings (the engine checked at "+at+")"
 	case sessions.CeilingsMissing:
 		c.Status = "fail"
+		if sessions.CeilingsNoSystemd(found.Reason) {
+			c.Status = "warn"
+		}
 		c.Detail = "sessions run without their memory and task ceilings: " + found.Reason + " (the engine checked at " + at + "); one session can take all the memory or fork without bound"
 		c.Remediation = found.Remedy
 	case sessions.CeilingsShared:
@@ -823,7 +982,7 @@ func doctorSessionConfinement(deps doctorDeps, dataDir string) doctorCheck {
 		case err != nil:
 			c.Status = "warn"
 			c.Detail += "; a confined child cannot get a private view of processes (" + err.Error() + ")" + refused + single
-			c.Remediation = "allow unprivileged user, mount, IPC and PID namespaces for the engine, and the /proc, tmpfs and devpts mounts in them (in the package's unit, RestrictNamespaces=user net mnt pid ipc; in a container, the seccomp profile this version's image ships; on Ubuntu, the AppArmor profile the package installs)"
+			c.Remediation = "allow unprivileged user, mount, IPC and PID namespaces for the engine, and the /proc, tmpfs and devpts mounts in them (in the package's unit, RestrictNamespaces=user net mnt pid ipc uts; in a container, the seccomp profile this version's image ships; on Ubuntu, the AppArmor profile the package installs)"
 		default:
 			// This command could build the view, but it is not under the engine's unit, profile
 			// or policy: it does not say the engine can.
@@ -1842,6 +2001,107 @@ func doctorLicenseCheck(dataDir string) doctorCheck {
 	return c
 }
 
+// doctorLicenseFilesOwnershipCheck verifies that existing license and activation lock files in
+// the data directory belong to the data directory's account (and that lock files are readable by
+// it). A root command interrupted before handover can leave root-owned files that stop renewals
+// or prevent the engine from starting.
+func doctorLicenseFilesOwnershipCheck(deps doctorDeps, o doctorOptions, accountUID int) doctorCheck {
+	c := doctorCheck{Name: "license-files-ownership", Required: false}
+	if o.dataDir == "" {
+		c.Status, c.Detail = "not_applicable", "no data directory configured"
+		return c
+	}
+	wantUID := accountUID
+	wantGID := -1
+	if dirInfo, derr := deps.stat(o.dataDir); derr == nil {
+		if wantUID < 0 {
+			if got, ok := doctorFileUID(dirInfo); ok {
+				wantUID = int(got)
+			}
+		}
+		if gotG, ok := doctorFileGID(dirInfo); ok {
+			wantGID = int(gotG)
+		}
+	} else if wantUID < 0 {
+		c.Status, c.Detail = "not_applicable", "data directory unavailable"
+		return c
+	}
+	if wantUID < 0 {
+		c.Status, c.Detail = "unknown", "platform did not expose uid ownership"
+		c.Remediation = "verify that the license files in the data directory are owned by the service account"
+		return c
+	}
+	names := []string{
+		licenseFileName,
+		activation.RefreshStateFile,
+		activation.ChannelCredentialFile,
+		activation.ActivationLockFile,
+		activation.RequestLockFile,
+		activation.InstanceFingerprintFile,
+		licenseTrustFileName,
+	}
+	checked := 0
+	var bad []string
+	var fixes []string
+	for _, name := range names {
+		path := filepath.Join(o.dataDir, name)
+		info, err := os.Lstat(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		checked++
+		if err != nil {
+			bad = append(bad, fmt.Sprintf("%s (%v)", name, err))
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			bad = append(bad, fmt.Sprintf("%s (not a regular file: %s)", name, info.Mode()))
+			fixes = append(fixes, fmt.Sprintf("sudo rm -rf %s", path))
+			continue
+		}
+		gotUID, ok := doctorFileUID(info)
+		if !ok {
+			continue
+		}
+		gotGID, hasGID := doctorFileGID(info)
+		isLock := name == activation.ActivationLockFile || name == activation.RequestLockFile
+		unreadable := info.Mode().Perm()&0o400 == 0
+		badGID := wantGID >= 0 && hasGID && int(gotGID) != wantGID
+		if int(gotUID) != wantUID || badGID || unreadable {
+			if wantGID >= 0 && hasGID {
+				bad = append(bad, fmt.Sprintf("%s (uid=%d, gid=%d, mode=%04o, want uid=%d, gid=%d)", name, gotUID, gotGID, info.Mode().Perm(), wantUID, wantGID))
+			} else {
+				bad = append(bad, fmt.Sprintf("%s (uid=%d, mode=%04o, want uid=%d)", name, gotUID, info.Mode().Perm(), wantUID))
+			}
+			ownerSpec := fmt.Sprintf("%d", wantUID)
+			if wantGID >= 0 {
+				ownerSpec = fmt.Sprintf("%d:%d", wantUID, wantGID)
+			}
+			fix := fmt.Sprintf("sudo chown %s %s", ownerSpec, path)
+			if isLock {
+				fix += fmt.Sprintf(" && sudo chmod 0644 %s", path)
+			} else if unreadable {
+				fix += fmt.Sprintf(" && sudo chmod 0600 %s", path)
+			}
+			fixes = append(fixes, fix)
+		}
+	}
+	if checked == 0 {
+		c.Status, c.Detail = "not_applicable", "no license or activation lock files in data directory"
+		return c
+	}
+	c.Required = true
+	if len(bad) > 0 {
+		c.Status = "fail"
+		c.Detail = "wrong ownership or mode on license/lock files: " + strings.Join(bad, "; ")
+		c.Remediation = strings.Join(fixes, "; ")
+		return c
+	}
+	c.Status = "pass"
+	c.Detail = fmt.Sprintf("%d license/lock file(s) belong to uid %d", checked, wantUID)
+	return c
+}
+
 func doctorAuditCheck(ctx context.Context, deps doctorDeps, o doctorOptions) doctorCheck {
 	c := doctorCheck{Name: "audit-chain", Required: false}
 	if strings.TrimSpace(o.auditTenant) == "" {
@@ -2371,6 +2631,24 @@ func doctorFileUID(info fs.FileInfo) (uint32, bool) {
 		return 0, false
 	}
 	return uint32(uid.Uint()), true
+}
+
+func doctorFileGID(info fs.FileInfo) (uint32, bool) {
+	value := reflect.ValueOf(info.Sys())
+	if !value.IsValid() {
+		return 0, false
+	}
+	if value.Kind() == reflect.Pointer {
+		value = value.Elem()
+	}
+	if value.Kind() != reflect.Struct {
+		return 0, false
+	}
+	gid := value.FieldByName("Gid")
+	if !gid.IsValid() || !gid.CanUint() {
+		return 0, false
+	}
+	return uint32(gid.Uint()), true
 }
 
 // doctorOriginFromConsoleState turns the engine's recorded bind into the LOCAL

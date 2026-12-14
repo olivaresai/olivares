@@ -217,13 +217,13 @@ den Schlüssel umsetzt. Was jedes Werkzeug aufruft, für Ihre Firewall, steht un
 Eine Sitzung behält ein eigenes Netzwerk, das pasta (Paket `passt`) oder, wo pasta
 fehlt oder einer Sitzung nicht beitreten kann (das ältere pasta von Debian 12),
 slirp4netns in das Netzwerk des Servers routet; die Pakete
-setzen eines davon voraus. Wenn `/dev/net/tun` für die Engine sichtbar ist (Vordergrund-Binary,
+setzen eines davon voraus. Wenn `/dev/net/tun` für die Engine sichtbar ist (die systemd-Unit der Pakete, die
+`PrivateDevices=true` beibehält und genau dieses Gerät einbindet, Vordergrund-Binary,
 Alpine OpenRC oder ein Container mit `--device /dev/net/tun`), geht jedes Protokoll hinaus: Git
 über SSH, eine Datenbank in Ihrem Netzwerk, beliebiges TCP oder UDP. Das eigene Loopback des
 Servers (seine API, eine lokale Datenbank) ist für eine Sitzung unerreichbar, und nichts vom
-Server wird in eine Sitzung weitergeleitet. Ohne `/dev/net/tun` (einschließlich auf paketierten
-systemd-Installationen von <!-- release -->`1.0.1`<!-- /release --> wie `.deb`, `.rpm`, Arch und Olivares AI Server, bei
-denen `olivares.service` `PrivateDevices=true` setzt) erreichen native Sitzungen und
+Server wird in eine Sitzung weitergeleitet. Ohne `/dev/net/tun` (ein Host oder ein Container ohne
+`--device /dev/net/tun`, der keines hat) erreichen native Sitzungen und
 Ordner-Terminals nur HTTP und HTTPS über ihren Sitzungs-Proxy.
 
 ## Wer den Server erreicht

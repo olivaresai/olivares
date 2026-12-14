@@ -30,7 +30,7 @@ import (
 // it, and when the estate kill switch kills it. The child is a real process that
 // passes its credentials back over a loopback connection, so they never touch the
 // disk. The communication token is minted only where the engine has communication
-// credentials on, which only the licensed build carries (EDITIONS K3). Each build
+// credentials on, which only the licensed build carries. Each build
 // lists the kinds it mints (sessionCredentialKinds): every one of them must be
 // checked by at least one case, and no case may be given a kind its build does not
 // mint.

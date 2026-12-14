@@ -3,6 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { SELinuxFolderRefusalAlert } from '@/components/layout/selinux-folder-refusal'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import {
@@ -24,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Spinner } from '@/components/ui/spinner'
+import { selinuxFolderRefusal } from '@/lib/api/errors'
 import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { DEFAULT_DLP_MODE, type WorkspaceDTO } from '@/lib/api/sessions/types'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -63,6 +65,7 @@ export function AddServerFolderDialog({
   const [name, setName] = useState('')
   const [path, setPath] = useState('')
   const [access, setAccess] = useState<'rw' | 'ro'>('rw')
+  const [selinuxError, setSelinuxError] = useState<unknown>(null)
   const add = usePrivilegedMutation<string, WorkspaceDTO>({
     stepUpAction: 'folders',
     mutationFn: (scope, authority) =>
@@ -81,10 +84,18 @@ export function AddServerFolderDialog({
     invalidateKeys: (_, scope) => folderKeys(scope, epoch),
     successMessage: (folder) =>
       t('serverFolders.added', { name: folderName(folder) }),
+    onError: (err) => {
+      if (selinuxFolderRefusal(err)) {
+        setSelinuxError(err)
+        return true
+      }
+      return false
+    },
     onDone: (folder) => {
       setName('')
       setPath('')
       setAccess('rw')
+      setSelinuxError(null)
       onOpenChange(false)
       onAdded(folder)
     },
@@ -92,7 +103,11 @@ export function AddServerFolderDialog({
   return (
     <Dialog
       open={open}
-      onOpenChange={(o) => (add.isPending ? undefined : onOpenChange(o))}
+      onOpenChange={(o) => {
+        if (add.isPending) return
+        if (!o) setSelinuxError(null)
+        onOpenChange(o)
+      }}
     >
       <DialogContent className="max-w-lg">
         <DialogHeader>
@@ -105,7 +120,10 @@ export function AddServerFolderDialog({
           className="flex flex-col gap-3"
           onSubmit={(e) => {
             e.preventDefault()
-            if (!add.isPending && path.trim()) add.mutate(tenant)
+            if (!add.isPending && path.trim()) {
+              setSelinuxError(null)
+              add.mutate(tenant)
+            }
           }}
         >
           <Field
@@ -114,7 +132,10 @@ export function AddServerFolderDialog({
           >
             <Input
               value={path}
-              onChange={(e) => setPath(e.target.value)}
+              onChange={(e) => {
+                setPath(e.target.value)
+                if (selinuxError) setSelinuxError(null)
+              }}
               placeholder={t('serverFolders.pathPlaceholder')}
               mono
               required
@@ -148,11 +169,17 @@ export function AddServerFolderDialog({
               </SelectContent>
             </Select>
           </Field>
+          {selinuxError ? (
+            <SELinuxFolderRefusalAlert error={selinuxError} />
+          ) : null}
           <DialogFooter>
             <Button
               type="button"
               variant="secondary"
-              onClick={() => onOpenChange(false)}
+              onClick={() => {
+                setSelinuxError(null)
+                onOpenChange(false)
+              }}
               disabled={add.isPending}
               offlineOk
             >

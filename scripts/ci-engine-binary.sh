@@ -8,7 +8,7 @@
 # TestArtifactBoundSessionNetwork, TestArtifactBoundSessionForwardsOnlyItsKey and
 # TestArtifactPrivilegedLoopbackStartsOrNamesCause skip unless OLIVARES_TEST_ENGINE_BIN names the engine, and
 # ci/test-skips.json no longer allows that skip: whoever runs the package must build the engine first. Two callers run
-# it: the battery shard (scripts/pr-suite-shards.sh run) and main-suite's go-changed leg (its plain go test lines).
+# it: the battery shard (scripts/pr-suite-shards.sh run) and the development suite's go-changed leg (its plain go test lines).
 #
 # INPUT (stdin): what the caller is about to run: package paths, one or several per line, or a go-changed plan
 # (`packages <paths>` / `group <path> <expression>`). OUTPUT (stdout): the binary's path when the egress package, its

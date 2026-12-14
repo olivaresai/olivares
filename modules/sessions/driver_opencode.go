@@ -759,7 +759,11 @@ func (s *openCodeSession) honorSettings(ctx context.Context, options []openCodeC
 	}
 	current := options
 	if model != "" {
-		next, err := s.setConfigOption(ctx, openCodeConfigIDModel, model, current)
+		ready, err := s.awaitLaunchConfiguration(ctx, model, current)
+		if err != nil {
+			return err
+		}
+		next, err := s.setConfigOption(ctx, openCodeConfigIDModel, model, ready)
 		if err != nil {
 			return err
 		}
@@ -770,6 +774,141 @@ func (s *openCodeSession) honorSettings(ctx context.Context, options []openCodeC
 		return err
 	}
 	return nil
+}
+
+// OpenCode answers a session's first request before it has applied the launch's
+// configuration when its start is slow. Measured on OpenCode 2.5.1: eight agents starting
+// at once on two CPUs, as after an upgrade when the engine resumes a person's sessions
+// together, answered session/new after about 25 seconds with its built-in catalog, the
+// configured provider absent and a provider the configuration excludes still selectable;
+// the same session, asked a few seconds later, offered the configured provider's models
+// alone. A launch bound to a provider record allows that one provider only
+// (openCodeConfineTo), so its models alone being offered is what says the configuration is
+// in effect. Until it is, nothing is decided on what OpenCode offers: the model is asked
+// for again, at openCodeConfigurationPoll, for at most openCodeConfigurationWait, and a
+// configuration still not in effect then refuses the session.
+var (
+	openCodeConfigurationWait = 30 * time.Second
+	openCodeConfigurationPoll = 500 * time.Millisecond
+)
+
+// awaitLaunchConfiguration returns the configuration options once they offer the bound
+// provider's models alone. A launch on the tool's own sign-in, or a model that names no
+// provider, is not waited for: its configuration confines nothing that could be read here.
+// The whole wait, its last request included, ends within openCodeConfigurationWait. While
+// OpenCode refuses the model, what it offers is asked again (refreshConfigOptions), so the
+// answer at the end names the real cause: a model the configured provider does not have is
+// refused as that (setConfigOption), a configuration that never took effect as that.
+//
+// The sign is necessary, not sufficient, for a provider whose id OpenCode also has built in
+// (an OpenAI, Anthropic or xAI key: "openai", "anthropic", "xai"): its configured models are
+// the built-in provider's own, so a first answer that already offered that provider's models
+// alone would be taken as the configuration in effect. OpenCode's built-in catalog offers
+// several providers (measured on 2.5.1: 73 to 86 models), so it is not; if one ever offered
+// that provider alone, the session would start at once, on that provider, as before this wait.
+func (s *openCodeSession) awaitLaunchConfiguration(ctx context.Context, model string, options []openCodeConfigOption) ([]openCodeConfigOption, error) {
+	provider := openCodeModelProvider(model)
+	if s.cfg.BoundProvider.Kind == "" || provider == "" || openCodeOffersOnly(options, provider) {
+		return options, nil
+	}
+	deadline := time.Now().Add(openCodeConfigurationWait)
+	waitCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	notApplied := func() error {
+		offered := []string{}
+		if opt, err := openCodeFindConfigOption(options, openCodeConfigIDModel); err == nil {
+			offered, _ = openCodeOfferedSelectValues(opt)
+		}
+		return &runErr{http.StatusBadGateway,
+			"OpenCode did not apply this launch's configuration within " + openCodeConfigurationWait.String() +
+				": it offers models of other providers than " + strconv.Quote(provider) + " (" + acpOfferedList(offered) +
+				"), so the session did not start rather than run without its configuration"}
+	}
+	// call asks OpenCode to select value, within what is left of the wait.
+	call := func(value string) ([]openCodeConfigOption, error) {
+		timeout := time.Until(deadline)
+		if s.cfg.CallTimeout > 0 && s.cfg.CallTimeout < timeout {
+			timeout = s.cfg.CallTimeout
+		}
+		raw, err := s.conn.call(waitCtx, openCodeMethodSetConfigOption, openCodeSetConfigOptionParams{
+			SessionID: s.ConversationID(), ConfigID: openCodeConfigIDModel, Value: value,
+		}, timeout)
+		if err != nil {
+			return nil, err
+		}
+		var resp openCodeSetConfigOptionResult
+		if json.Unmarshal(raw, &resp) != nil || len(resp.ConfigOptions) == 0 {
+			return nil, nil
+		}
+		return resp.ConfigOptions, nil
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-waitCtx.Done():
+			return nil, notApplied()
+		case <-time.After(min(openCodeConfigurationPoll, time.Until(deadline))):
+		}
+		if !time.Now().Before(deadline) {
+			return nil, notApplied()
+		}
+		fresh, err := call(model)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			if auth := s.recognizeAuthRequired(err); auth != nil {
+				return nil, auth
+			}
+			// OpenCode refused the model: either its configuration is not in effect yet, or
+			// the configured provider does not have the model. What it offers now tells which.
+			fresh = s.refreshConfigOptions(call, options)
+		}
+		if len(fresh) > 0 {
+			options = fresh
+			if openCodeOffersOnly(options, provider) {
+				return options, nil
+			}
+		}
+	}
+}
+
+// refreshConfigOptions is what OpenCode offers now, read by selecting again the model it has
+// selected (which changes nothing), or nil when it has none or does not answer.
+func (s *openCodeSession) refreshConfigOptions(call func(string) ([]openCodeConfigOption, error), options []openCodeConfigOption) []openCodeConfigOption {
+	opt, err := openCodeFindConfigOption(options, openCodeConfigIDModel)
+	if err != nil {
+		return nil
+	}
+	current := openCodeCurrentValue(opt.CurrentValue)
+	if current == "" {
+		return nil
+	}
+	fresh, err := call(current)
+	if err != nil {
+		return nil
+	}
+	return fresh
+}
+
+// openCodeOffersOnly reports whether every model the options offer is the provider's. Options
+// without a model selector are left to setConfigOption, which refuses them.
+func openCodeOffersOnly(options []openCodeConfigOption, provider string) bool {
+	opt, err := openCodeFindConfigOption(options, openCodeConfigIDModel)
+	if err != nil {
+		return true
+	}
+	offered, err := openCodeOfferedSelectValues(opt)
+	if err != nil {
+		return true
+	}
+	for _, v := range offered {
+		if !strings.HasPrefix(v, provider+"/") {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *openCodeSession) setConfigOption(ctx context.Context, configID, value string, current []openCodeConfigOption) ([]openCodeConfigOption, error) {
@@ -919,15 +1058,16 @@ func openCodeCurrentValue(raw json.RawMessage) string {
 	return ""
 }
 
-// prepareOpenCodeSearch puts the installed ripgrep's folder first on an OpenCode
-// child's PATH and lets a confined child run it. Without it, glob and grep
-// fail in a confined session: OpenCode would download rg from github.com. A node
-// with no ripgrep installed launches as before. An rg that is no longer the pinned
-// program (something wrote over it) refuses the launch with the fix that works:
-// installing OpenCode again replaces it.
-func (m *Module) prepareOpenCodeSearch(p CreateRunParams, spec *LaunchSpec) error {
-	dir := m.rt.openCodeSearchDir
-	if launchDriverKey(p) != providerDriverOpenCode || dir == "" {
+// prepareToolSearch puts the installed ripgrep's folder first on the PATH of a tool
+// that searches with rg (OpenCode; Qwen Code, see prepareQwenSearch) and lets a
+// confined child run it. Without it, OpenCode's glob and grep fail in a
+// confined session: OpenCode would download rg from github.com. A node with no
+// ripgrep installed launches as before. An rg that is no longer the pinned program
+// (something wrote over it) refuses the launch with the fix that works: installing
+// the tool again replaces it.
+func (m *Module) prepareToolSearch(p CreateRunParams, spec *LaunchSpec) error {
+	dir, driver := m.rt.openCodeSearchDir, launchDriverKey(p)
+	if driver != providerDriverOpenCode && driver != providerDriverQwenCode || dir == "" {
 		return nil
 	}
 	rg := filepath.Join(dir, "rg")
@@ -942,8 +1082,8 @@ func (m *Module) prepareOpenCodeSearch(p CreateRunParams, spec *LaunchSpec) erro
 	}
 	if damaged {
 		// The reply names the fix, not the server's path; the log names the file.
-		m.warnf("sessions: the installed ripgrep is not the pinned program; OpenCode launches are refused until `olivares tool install opencode` replaces it", "path", rg)
-		return conflictErr("the ripgrep OpenCode's glob and grep run on this server is not the pinned program; run `olivares tool install opencode` to replace it")
+		m.warnf("sessions: the installed ripgrep is not the pinned program; launches of the tools that search with it are refused until `olivares tool install "+driver+"` replaces it", "path", rg)
+		return conflictErr("the ripgrep this server's tools search with is not the pinned program; run `olivares tool install " + driver + "` to replace it")
 	}
 	path := os.Getenv("PATH")
 	for _, e := range spec.Env {

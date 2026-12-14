@@ -93,7 +93,15 @@ func resolveBeneath(rootReal, rel string, mustExist bool) (string, error) {
 		if aerr != nil || !within(rootReal, ancReal) {
 			return "", errTraversal
 		}
-		return abs, nil
+		tail, rerr := filepath.Rel(anc, abs)
+		if rerr != nil {
+			return "", errTraversal
+		}
+		resolvedNew := filepath.Join(ancReal, tail)
+		if !within(rootReal, resolvedNew) {
+			return "", errTraversal
+		}
+		return resolvedNew, nil
 	}
 	if !within(rootReal, resolved) {
 		return "", errTraversal // symlink (any component) escaped the root

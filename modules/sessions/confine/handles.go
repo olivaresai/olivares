@@ -139,7 +139,15 @@ func CommandWithJudgedDirs(ctx context.Context, p Policy, required bool, folder 
 		// well: a name in the folder may lead somewhere else by the time the helper grants it.
 		beside = ""
 	}
+	if slices.ContainsFunc(readFiles, func(rf ReadFile) bool { return filepath.Clean(rf.Path) == filepath.Clean(cmd.Path) }) {
+		// A program already pinned by (Dev, Ino) in readFiles had its companion directories
+		// validated and pinned by the caller. Never re-resolve ProgramReadDirs(cmd.Path) here:
+		// a rename->symlink->restore race between caller validation and sessionPolicy would
+		// inject an unjudged target directory into q.ReadOnly.
+		beside = ""
+	}
 	q := sessionPolicy(p, beside)
+	q.OwnTempSource, q.OwnTemp = ownTempOf(ctx)
 	q.Folder = folder
 	q.SealedFiles = files
 	q.SealedByMounts = bound
@@ -149,6 +157,7 @@ func CommandWithJudgedDirs(ctx context.Context, p Policy, required bool, folder 
 	q.NoDelete = noDelete
 	q.KeepWritable = keep
 	q.ExecDomain = domain
+	q.ManagedToolsRoot = ManagedToolsRoot(ctx)
 	if _, err = coreconfine.Wrap(cmd, q); err != nil {
 		return nil, state, err
 	}
@@ -190,6 +199,9 @@ func ReadFileOf(path string, info fs.FileInfo) ReadFile { return coreconfine.Rea
 // are applied in a mount namespace of the child's own, before Landlock.
 type Mounts = coreconfine.Mounts
 
+// BindOver is one regular file shown in place of another (Mounts.Over).
+type BindOver = coreconfine.BindOver
+
 // DirIsolate hides sibling entries under Root in the child's mount namespace, keeping at most
 // Keep visible at its canonical path.
 type DirIsolate = coreconfine.DirIsolate
@@ -201,6 +213,16 @@ type Node = coreconfine.Node
 // ErrMountsUnavailable is what WrapMounts wraps on a host that gives the child
 // no user and mount namespace; the child can still be started without them.
 var ErrMountsUnavailable = coreconfine.ErrMountsUnavailable
+
+// MountsUnavailable is why this host gives a child no user and mount namespace to mount in, or
+// nil when it does.
+func MountsUnavailable() error { return coreconfine.MountsUnavailable() }
+
+// ProbeCover runs the mount helper's cover on dir in a user and mount namespace of its own,
+// which ends with it: nil when this host lets the helper cover dir as a run covers a folder of
+// people's homes. A host may refuse one directory and not another (an SELinux policy that lets
+// the engine mount only on some types).
+func ProbeCover(dir string) error { return coreconfine.ProbeCover(dir) }
 
 // WrapMounts applies m to cmd, which Command or CommandWithHandles returned and
 // which is therefore the confinement helper's command. The Policy stays as it
@@ -273,6 +295,12 @@ func MountPrivateProc() error { return coreconfine.MountPrivateProc() }
 // PrivateTemp is what a confined child keeps of /tmp and of the root of the confined children's
 // TMPDIRs: an empty directory of its own over each, with the paths its launch hands it bound back.
 type PrivateTemp = coreconfine.PrivateTemp
+
+// OwnTemp is the /tmp and /var/tmp of a confined child's own (PrivateTemp.Own).
+type OwnTemp = coreconfine.OwnTemp
+
+// NewOwnTempSource is a name, unique to one launch, for its own /tmp and /var/tmp.
+func NewOwnTempSource() (string, error) { return coreconfine.NewOwnTempSource() }
 
 // MountPrivateTemp gives the caller's mount namespace the directories of t; only the first
 // process of a private view of processes calls it, after MountPrivateProc.

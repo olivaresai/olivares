@@ -52,6 +52,7 @@ func (m *Module) UseSessionSkills(source SessionSkillsSource, homeRoot string) e
 		return errors.New("session skills source is unavailable")
 	}
 	m.rt.sessionSkills, m.rt.sessionSkillHomesRoot = source, root
+	m.nameHomesFolder(root)
 	return nil
 }
 
@@ -449,6 +450,7 @@ func (m *Module) deliverSessionSkills(ctx, runCtx context.Context, tenant model.
 			return err
 		}
 		spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, path)
+		spec.ConfinementJudgedHomes = append(spec.ConfinementJudgedHomes, judgedHomeDir(path))
 	}
 	// Keep discovery directory inodes: the child's confinement is attached to
 	// them. Only the engine can replace their contents.

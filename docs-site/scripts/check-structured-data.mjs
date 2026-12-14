@@ -49,7 +49,7 @@ if (!existsSync(DIST)) {
 const findings = []
 
 // ⛔ THE DECLARATION AND THE FILE, IN BOTH DIRECTIONS. A class declared without its PNG emits an
-// `og:image` that returns 404 (worse than the generic card); an undeclared PNG is brand-lane work
+// `og:image` that returns 404 (worse than the generic card); an undeclared PNG is design work
 // that nobody has wired in and nobody will notice. Both halves are needed: checking
 // only one lets the other pass in silence.
 for (const ogClass of OG_CLASS_CARDS) {

@@ -29,7 +29,7 @@ type consoleDump struct {
 	Editions map[string]string `json:"editions"`
 }
 
-// editionLabel is how the guide names each edition, as EDITIONS.md does.
+// editionLabel is how the guide names each edition, as docs/editions.md does.
 var editionLabel = map[string]string{"engineer": "Engineer", "business": "Business"}
 
 type consoleView struct {

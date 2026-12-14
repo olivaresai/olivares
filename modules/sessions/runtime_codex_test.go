@@ -87,6 +87,18 @@ func codexLaunch(t *testing.T, m *Module, tenant model.TenantID, prof ProviderPr
 	})
 }
 
+// codexPlainLaunch is codexLaunch with no variable forwarded: on a key-backed profile the
+// session runs in its launcher's own home, where a test puts the fixture beforehand. A launch
+// that forwards a variable runs in a home of its own (shared_profile_home_session.go).
+func codexPlainLaunch(t *testing.T, m *Module, tenant model.TenantID, prof ProviderProfile) (runDTO, error) {
+	t.Helper()
+	return createProfiledTestRun(t, m, context.Background(), tenant, CreateRunParams{
+		Transport: TransportStreamJSON, Isolation: IsolationNative,
+		Actor: "user:u1", ActorKind: model.ActorUser,
+		ProviderProfileRef: prof.Ref,
+	})
+}
+
 func readFixtureRecord(t *testing.T, path string) codexFixtureRecord {
 	t.Helper()
 	var rec codexFixtureRecord
@@ -285,12 +297,12 @@ func TestCodexRuntimeEqualExternalIdsAcrossHomesAreTwoSessions(t *testing.T) {
 // --- row 2: account home versus managed injection, with no fallback ----------
 
 func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *testing.T) {
-	// Each fixture is written where a child of codexLaunch's launcher would run: their own
+	// Each fixture is written where a child of codexPlainLaunch's launcher runs: their own
 	// home on the key-backed profile.
 	// (a) No governed adapter for this driver at all.
 	m, _, tenant, prof := codexHarness(t, AuthSourceManagedInjection)
 	record := setCodexFixture(t, launcherHomes(t, m, tenant, prof, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
-	_, err := codexLaunch(t, m, tenant, prof)
+	_, err := codexPlainLaunch(t, m, tenant, prof)
 	if err == nil {
 		t.Fatal("a managed launch with no configured adapter must be denied")
 	}
@@ -308,7 +320,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 				return ProviderCredential{}, errors.New("mint refused")
 			})))
 	record2 := setCodexFixture(t, launcherHomes(t, m2, tenant2, prof2, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
-	if _, err := codexLaunch(t, m2, tenant2, prof2); err == nil {
+	if _, err := codexPlainLaunch(t, m2, tenant2, prof2); err == nil {
 		t.Fatal("a managed mint failure must deny the launch")
 	}
 	if _, statErr := os.Stat(record2); statErr == nil {
@@ -329,7 +341,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 				}, nil
 			})))
 	record3 := setCodexFixture(t, launcherHomes(t, m3, tenant3, prof3, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
-	dto, err := codexLaunch(t, m3, tenant3, prof3)
+	dto, err := codexPlainLaunch(t, m3, tenant3, prof3)
 	if err != nil {
 		t.Fatalf("an authorized managed launch must succeed: %v", err)
 	}
@@ -354,7 +366,7 @@ func TestCodexRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *
 				}, nil
 			})))
 	setCodexFixture(t, launcherHomes(t, m4, tenant4, prof4, "user:u1"), codexFixture{ThreadID: "thread-managed", Account: "apikey"})
-	if _, err := codexLaunch(t, m4, tenant4, prof4); err == nil {
+	if _, err := codexPlainLaunch(t, m4, tenant4, prof4); err == nil {
 		t.Fatal("an adapter that names the profile's home must be refused")
 	}
 }

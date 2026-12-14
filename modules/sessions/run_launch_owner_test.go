@@ -145,7 +145,7 @@ func TestColleagueCannotImportAnotherPersonsConversation(t *testing.T) {
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "import-owner")
 	hdr := tenantHdr(tenant)
-	// The organization's shared key-backed account (EDITIONS P5): open to everyone who may run a session, with per-person homes.
+	// The organization's shared key-backed account: open to everyone who may run a session, with per-person homes.
 	orgKey := h.doJSON("POST", "/v1/m/sessions/providers", admin, map[string]any{
 		"kind": "anthropic", "display_name": "Shared Anthropic", "api_key": "sk-ant-import-0123456789", "organization": true,
 	}, hdr)

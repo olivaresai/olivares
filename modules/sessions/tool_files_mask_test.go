@@ -48,9 +48,12 @@ func TestMaskToolFilesOverwritesEveryFormInPlace(t *testing.T) {
 	}
 	recent := filepath.Join(dir, "projects", "p", "s.jsonl")
 	write(recent, every, later)
-	// A value that straddles the edge between two reads.
+	// A value that straddles the edge between two reads, with trailing bytes past the overlap so
+	// needleHits executes multiple read windows.
+	trailer := append(bytes.Repeat([]byte{'.'}, 4096), '\n')
 	big := bytes.Repeat([]byte{'.'}, maskChunk-3)
-	big = append(append(big, maskFixture...), '\n')
+	big = append(big, maskFixture...)
+	big = append(big, trailer...)
 	straddling := filepath.Join(dir, "big.log")
 	write(straddling, big, later)
 	old := filepath.Join(dir, "old.jsonl")
@@ -79,7 +82,8 @@ func TestMaskToolFilesOverwritesEveryFormInPlace(t *testing.T) {
 	if raw, _ := os.ReadFile(recent); len(raw) != len(every) || bytes.Count(raw, []byte(" :: ")) != len(needles) {
 		t.Fatal("masking changed the file's length or what lies around the value")
 	}
-	if raw, _ := os.ReadFile(straddling); len(raw) != len(big) || !bytes.HasSuffix(raw, append(bytes.Repeat([]byte{'*'}, len(maskFixture)), '\n')) {
+	wantStraddling := append(maskOf([]byte(maskFixture)), trailer...)
+	if raw, _ := os.ReadFile(straddling); len(raw) != len(big) || !bytes.HasSuffix(raw, wantStraddling) {
 		t.Fatal("the value across the edge of a read was not masked whole, in place")
 	}
 	if raw, _ := os.ReadFile(old); string(raw) != maskFixture {
@@ -91,33 +95,41 @@ func TestMaskToolFilesOverwritesEveryFormInPlace(t *testing.T) {
 }
 
 // The tool's state folders are named by the launch's own environment, and never HOME itself
-// nor a folder that holds, is or lies in the session's folder.
+// nor a folder that holds, is or lies in the session's folder. Every tool's XDG cache,
+// configuration, data and state homes are its own state too (a tool's debug log in HOME/.cache
+// kept a printed secret once the session ended), each folder once, never one inside another.
 func TestToolFilesOfNamesTheToolsOwnStateOnly(t *testing.T) {
 	home, config, work := "/srv/data/profile-homes/t/claude", "/srv/data/profile-homes/t/claude/.claude", "/srv/work/folder"
 	since := time.Now()
 	launch := func(env ...EnvVar) LaunchSpec { return LaunchSpec{Dir: work, Env: env} }
+	xdg := []string{home + "/.cache", home + "/.config", home + "/.local/share", home + "/.local/state"}
+	// The tool's own folders come first, its XDG homes after (masked in that order).
+	with := func(roots ...string) []string { return append(slices.Clone(roots), xdg...) }
 	cases := []struct {
 		name         string
 		driver       string
 		spec         LaunchSpec
 		roots, files []string
 	}{
-		{"Claude Code with its configuration home", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", config}), []string{config}, nil},
-		{"Claude Code in HOME", "claude", launch(EnvVar{"HOME", home}), []string{home + "/.claude"}, []string{home + "/.claude.json"}},
-		{"Codex", "codex", launch(EnvVar{"HOME", home}, EnvVar{"CODEX_HOME", "/srv/data/accounts/c/.codex"}), []string{"/srv/data/accounts/c/.codex"}, nil},
-		{"Gemini CLI names the home that holds .gemini", "gemini-cli", launch(EnvVar{"HOME", home}, EnvVar{"GEMINI_CLI_HOME", "/srv/data/accounts/g"}), []string{"/srv/data/accounts/g/.gemini"}, nil},
-		{"OpenCode and its data and state", "opencode", launch(EnvVar{"HOME", home}, EnvVar{"XDG_DATA_HOME", home + "/.local/share"}),
-			[]string{home + "/.config/opencode", home + "/.local/share/opencode", home + "/.local/state/opencode"}, nil},
-		{"a configuration home that is the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", work}), nil, nil},
-		{"a configuration home that holds the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", "/srv/work"}), nil, nil},
-		{"a configuration home in the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", work + "/.claude"}), nil, nil},
-		{"a configuration home that is HOME", "codex", launch(EnvVar{"HOME", home}, EnvVar{"CODEX_HOME", home}), nil, nil},
+		{"Claude Code with its configuration home", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", config}), with(config), nil},
+		{"Claude Code in HOME", "claude", launch(EnvVar{"HOME", home}), with(home + "/.claude"), []string{home + "/.claude.json"}},
+		{"Codex", "codex", launch(EnvVar{"HOME", home}, EnvVar{"CODEX_HOME", "/srv/data/accounts/c/.codex"}), with("/srv/data/accounts/c/.codex"), nil},
+		{"Gemini CLI names the home that holds .gemini", "gemini-cli", launch(EnvVar{"HOME", home}, EnvVar{"GEMINI_CLI_HOME", "/srv/data/accounts/g"}), with("/srv/data/accounts/g/.gemini"), nil},
+		{"OpenCode and its data and state, each inside an XDG home", "opencode", launch(EnvVar{"HOME", home}, EnvVar{"XDG_DATA_HOME", home + "/.local/share"}),
+			with(home+"/.config/opencode", home+"/.local/share/opencode", home+"/.local/state/opencode"), nil},
+		{"XDG homes the launch names elsewhere", "codex", launch(EnvVar{"HOME", home}, EnvVar{"XDG_CACHE_HOME", "/srv/data/cache/c"}, EnvVar{"XDG_STATE_HOME", work + "/.state"}),
+			[]string{home + "/.codex", "/srv/data/cache/c", home + "/.config", home + "/.local/share"}, nil},
+		{"a configuration home that is the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", work}), xdg, nil},
+		{"a configuration home that holds the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", "/srv/work"}), xdg, nil},
+		{"a configuration home in the session's folder", "claude", launch(EnvVar{"HOME", home}, EnvVar{"CLAUDE_CONFIG_DIR", work + "/.claude"}), xdg, nil},
+		{"a configuration home that is HOME", "codex", launch(EnvVar{"HOME", home}, EnvVar{"CODEX_HOME", home}), xdg, nil},
+		{"HOME in the session's folder", "codex", launch(EnvVar{"HOME", work + "/home"}), nil, nil},
 		{"a tool the engine does not know", "nothing", launch(EnvVar{"HOME", home}), nil, nil},
 	}
 	for _, c := range cases {
 		tf := toolFilesOf(c.driver, c.spec, since)
-		if !slices.Equal(tf.roots, c.roots) || !slices.Equal(tf.files, c.files) {
-			t.Errorf("%s: folders %v and files %v, want %v and %v", c.name, tf.roots, tf.files, c.roots, c.files)
+		if got := append(slices.Clone(tf.roots), tf.xdg...); !slices.Equal(got, c.roots) || !slices.Equal(tf.files, c.files) {
+			t.Errorf("%s: folders %v and files %v, want %v and %v", c.name, got, tf.files, c.roots, c.files)
 		}
 		if slices.Contains(tf.roots, home) {
 			t.Errorf("%s: HOME itself is masked", c.name)

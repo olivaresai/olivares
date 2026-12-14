@@ -26,6 +26,19 @@ func openRegular(path string) (*os.File, error) {
 	return os.Open(path)
 }
 
+// openMountedSecret opens a mounted secret file for reading, following symlinks and refusing
+// non-regular files.
+func openMountedSecret(path string) (*os.File, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.Open(path)
+}
+
 func reexecSelf([]string) error {
 	return errors.New("this platform cannot re-execute a running process; restart the engine with its service manager")
 }

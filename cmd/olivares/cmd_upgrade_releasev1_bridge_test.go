@@ -25,8 +25,8 @@ import (
 // THE WORKER-TO-CLI BRIDGE ACCEPTANCE (lot 1 addendum §6 group 7, completed on 2026-09-05).
 //
 // The REAL license Worker — src/index.ts routed through the real D1Store over node:sqlite with the
-// real migrations and a controlled R2 — is hosted on a loopback listener by
-// commercial/license-worker/test/bridge/release-v1-worker-bridge.ts, and the REAL `olivares
+// real migrations and a controlled R2 — is hosted on a loopback listener by the Worker's
+// release-v1 test bridge, and the REAL `olivares
 // upgrade` command is driven against it over an owned executable target. Manifests are signed by a
 // throwaway Ed25519 key generated here (the Worker never verifies them; the CLI does, against
 // --pubkey), tokens are minted by the Worker's own minting code under fakeEnv's test secret, and the

@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // THE HANDOFFS OFFERED TO A PERSON, AS A SEAM. Handoffs between agents and people are Olivares AI
-// Engineer (an internal design note (not shipped) K3): their console feature, web/src/features/communications, is not
+// Engineer: their console feature, web/src/features/communications, is not
 // in the Community export. The session rail and Now's queue list the handoffs offered to the person
 // beside their sessions, so they read them through this seam: the feature, where the build holds
 // it, provides the reader (features/communications/offered-handoffs.ts, found by the glob below as

@@ -86,8 +86,17 @@ function sourcePages() {
   return pages
 }
 
-/** The tool names of the session rows in core/driverfacts/facts.go. */
-const sessionToolsOf = (facts) => [...facts.matchAll(/Name: "([^"]+)",[^\n]*Session: true/g)].map((m) => m[1])
+/** The tool names of the offered session rows in core/driverfacts/facts.go (excludes NotOffered). */
+function sessionToolsOf(facts) {
+  const out = []
+  for (const block of facts.split(/\n\t\{/)) {
+    const end = block.indexOf('\n\t},')
+    const entry = end === -1 ? block : block.slice(0, end)
+    const m = /Name: "([^"]+)",[^\n]*Session: true/.exec(entry)
+    if (m && !/^\s*NotOffered:/m.test(entry)) out.push(m[1])
+  }
+  return out
+}
 
 /** Lines of `text` outside fenced code blocks (a fence inside a blockquote counts). */
 function proseLines(text) {

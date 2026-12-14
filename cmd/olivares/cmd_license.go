@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/aptrefresh"
 	"github.com/olivaresai/olivares/core/release"
@@ -78,7 +80,7 @@ func licenseInstallCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "install <file|->",
-		Short:       "Install a license into the data dir (verify + persist; apply live with SIGHUP / runtime reload)",
+		Short:       "Install a license into the data dir (verify + persist; JSON by default, -o text for a concise summary)",
 		Long: "install verifies a signed license against this deployment's license trust (the key embedded in this\n" +
 			"build plus <data-dir>/" + licenseTrustFileName + ", see `license trust`) and persists it to\n" +
 			"<data-dir>/" + licenseFileName + " (mode 0600) — the canonical at-rest license the engine reads by\n" +
@@ -87,6 +89,8 @@ func licenseInstallCmd() *cobra.Command {
 			"stored, ready for an in-place swap to the Olivares AI Business edition. It never caps user accounts: self-\n" +
 			"hosted users are unlimited in every tier. Apply to a RUNNING engine with no\n" +
 			"restart via `kill -HUP <pid>`, POST /v1/console/runtime/reload, or the console.\n\n" +
+			"Standard output prints the full JSON report by default (on a terminal and off it); pass `-o text`\n" +
+			"for a concise two-line summary.\n\n" +
 			"Installing over an existing license REPLACES it, atomically, and says which one it replaced.\n" +
 			"It is REFUSED while a --license/OLIVARES_LICENSE* override outranks the data-dir file (--force\n" +
 			"stages it anyway), and `license uninstall` removes it again.",
@@ -94,6 +98,8 @@ func licenseInstallCmd() *cobra.Command {
 		Args:         cobra.ExactArgs(1),
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			ctx, stopSignals := signal.NotifyContext(cmd.Context(), terminationSignals()...)
+			defer stopSignals()
 			raw, err := readLicenseArg(cmd, args[0])
 			if err != nil {
 				return fmt.Errorf("read license: %w", err)
@@ -160,17 +166,14 @@ func licenseInstallCmd() *cobra.Command {
 				// "installed" printed over a license that was already there reads as a
 				// first install.
 				replaced = describeInstalledLicense(path, kr)
-				// writeKeyFile, not os.WriteFile: this command's own help promises mode
-				// 0600, and os.WriteFile applies its perm ONLY WHEN IT CREATES THE FILE —
-				// measured 2026-08-09 against the built binary, a target that already
-				// existed 0644 still read 0644 after this write, with the license in it.
-				// It is the trap this file diagnoses for keygen 200 lines below and never
-				// applied here. The force path also makes the replacement ATOMIC (temp
-				// file beside the target, fsync, rename), so a crash mid-install can no
-				// longer leave a truncated license where a valid one used to be — the
-				// failure mode that matters precisely because a renewal destroys the
-				// previous license to make room for the new one.
-				if err := writeKeyFile(path, []byte(blob+"\n"), 0o600, true, "the installed license"); err != nil {
+				// changeInstalledLicense, not os.WriteFile: this command's own help promises
+				// mode 0600, and os.WriteFile applies its perm ONLY WHEN IT CREATES THE FILE.
+				// The replacement is ATOMIC (temp file beside the target at 0600, fsync,
+				// rename, fsync of the directory), so a crash mid-install never leaves a
+				// truncated license where a valid one used to be; and it runs under the key
+				// activation's locks, so it never lands between an activation's request and
+				// the storing of its answer, nor half written under the root edition switcher.
+				if err := changeInstalledLicense(ctx, dir, blob, waitingNote(cmd.ErrOrStderr())); err != nil {
 					return fmt.Errorf("write license: %w", err)
 				}
 				return notifyLicenseChanged(dir)
@@ -198,7 +201,13 @@ func licenseInstallCmd() *cobra.Command {
 			if sw != nil {
 				report["edition_switch"] = sw
 			}
-			if rerr := renderReportOut(cmd, report); rerr != nil {
+			if outputExplicitlySelected(cmd) {
+				if rerr := renderOut(cmd, func(out io.Writer) error {
+					return writeLicenseInstallSummary(out, path, lic, status)
+				}, report); rerr != nil {
+					return rerr
+				}
+			} else if rerr := renderReportOut(cmd, report); rerr != nil {
 				return rerr
 			}
 			// Honest stderr guidance (keeps a piped JSON clean).
@@ -224,6 +233,26 @@ func licenseInstallCmd() *cobra.Command {
 		"install even though a --license/OLIVARES_LICENSE* override OUTRANKS the data-dir file. Without it the install is REFUSED, "+
 			"because it would change nothing the engine reads; with it the file is staged and the warning says so")
 	return cmd
+}
+
+// writeLicenseInstallSummary writes a two-line human summary when the caller explicitly passes
+// `-o text`, while default stdout (on or off a terminal) and `-o json` keep the full JSON report.
+func writeLicenseInstallSummary(out io.Writer, installed string, lic license.Verified, status license.Status) error {
+	title := "license"
+	if ed := lic.Edition(status); ed != "" && ed != license.EditionCommunity {
+		title = editionTitle(ed) + " license"
+	}
+	var details []string
+	if licensee := strings.TrimSpace(lic.Licensee()); licensee != "" {
+		details = append(details, licensee)
+	}
+	details = append(details, "status "+string(status))
+	if term := lic.Term(); !term.IsZero() {
+		details = append(details, "runs through "+term.UTC().Format(time.RFC3339))
+	}
+	_, err := fmt.Fprintf(out, "Installed the %s at %s (%s).\nRun `olivares license status` or omit `-o text` for the full JSON report.\n",
+		title, installed, strings.Join(details, ", "))
+	return err
 }
 
 // describeInstalledLicense names the license currently at path, for the
@@ -302,6 +331,8 @@ func licenseUninstallCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			ctx, stopSignals := signal.NotifyContext(cmd.Context(), terminationSignals()...)
+			defer stopSignals()
 			// An unresolvable data directory is an error, never a guess, and on a package
 			// install it is the service's (SRV-INSTALL-DATADIR).
 			dir, derr := resolveLicenseDataDir(cmd, dataDir, "")
@@ -316,6 +347,15 @@ func licenseUninstallCmd() *cobra.Command {
 				return fmt.Errorf("refusing to uninstall: a %s license override (%s) is active and OUTRANKS %s, "+
 					"so removing this file would leave that source still supplying a license — remove it there instead",
 					kind, detail, path)
+			}
+			envKey, envPath, present, envErr := packageEnvFileLicense(dir)
+			if envErr != nil {
+				return envErr
+			}
+			if present {
+				return fmt.Errorf("refusing to uninstall: %s sets %s and OUTRANKS %s, "+
+					"so removing this file would leave the service still licensed — remove %s from %s first",
+					envPath, envKey, path, envKey, envPath)
 			}
 			kr, kerr := licenseKeyringForDataDir(dir)
 			if kerr != nil {
@@ -337,16 +377,24 @@ func licenseUninstallCmd() *cobra.Command {
 			// The removal is signaled by a file the engine reads (public/license.changed):
 			// run by root, it is given to the engine's account like every other write.
 			if err := writeIntoDataDir(cmd, dir, func() error {
-				if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				if err := changeInstalledLicense(ctx, dir, "", waitingNote(cmd.ErrOrStderr())); err != nil {
 					return fmt.Errorf("remove license %q: %w", path, err)
 				}
 				return notifyLicenseChanged(dir)
 			}); err != nil {
 				return err
 			}
+			// The add-ons the license turned on by itself go with it; operator-enabled add-ons stay.
+			released, relErr := releaseLicensedDefaults(dir, "license uninstall", time.Now())
 			report := map[string]any{"removed": true, "path": path}
 			if describing != "" {
 				report["was"] = describing
+			}
+			if len(released.Released) > 0 {
+				report["released_addons"] = released.Released
+			}
+			if len(released.Kept) > 0 {
+				report["kept_addons"] = released.Kept
 			}
 			// What the engine resolves NOW. Reporting "removed" without it would be the
 			// same half-answer the override refusal above exists to prevent.
@@ -356,6 +404,16 @@ func licenseUninstallCmd() *cobra.Command {
 			if rerr := renderReportOut(cmd, report); rerr != nil {
 				return rerr
 			}
+			if s := licenseReleaseSentence(released); s != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), s)
+			}
+			if s := licenseKeptSentence(released, dir); s != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), s)
+			}
+			if relErr != nil {
+				return exitcode.New(exitcode.Degraded, fmt.Errorf("the license was removed, but the add-ons the license turned on by itself could not be turned off (%w); "+
+					"Olivares AI Community refuses to start while they are on: turn them off with %s", relErr, enterpriseDisableCommand([]string{"full"}, dir)))
+			}
 			fmt.Fprintln(cmd.ErrOrStderr(), "Apply to a running engine WITHOUT a restart: kill -HUP <pid>, or POST /v1/console/runtime/reload, or the console.")
 			return nil
 		},
@@ -363,6 +421,36 @@ func licenseUninstallCmd() *cobra.Command {
 	cmd.Flags().StringVar(&dataDir, "data-dir", "", "data directory holding the license ("+licenseDataDirHelp+")")
 	addYesFlag(cmd, &yes)
 	return cmd
+}
+
+// packageEnvFileLicense reports whether the packaged service's environment file (/etc/olivares/olivares.env) supplies
+// OLIVARES_LICENSE_PATH or OLIVARES_LICENSE for dataDir. `sudo olivares license uninstall` runs without the service's
+// environment, so checking the file directly prevents reporting "no license is installed here" while the service stays
+// licensed. When the packaged environment file exists for dataDir but cannot be read or trusted (for example mode 0600
+// root:olivares invoked as non-root, or a group/world-writable file), it fails closed.
+func packageEnvFileLicense(dataDir string) (key, envPath string, present bool, err error) {
+	if packageEnvFilePath == "" || strings.TrimSpace(dataDir) == "" {
+		return "", "", false, nil
+	}
+	if canonicalDataDir(dataDir) != canonicalDataDir(packagedDataDirHint()) {
+		return "", "", false, nil
+	}
+	if !packageEnvFileExists() {
+		return "", "", false, nil
+	}
+	vals, ok := readTrustedPackageEnvFile(packageEnvFilePath)
+	if !ok {
+		return "", packageEnvFilePath, false, fmt.Errorf(
+			"refusing to uninstall: cannot read or verify %s to confirm whether OLIVARES_LICENSE or OLIVARES_LICENSE_PATH is set — "+
+				"run this command as root (sudo) or fix the ownership and permissions of %s (owned by root, not group- or world-writable)",
+			packageEnvFilePath, packageEnvFilePath)
+	}
+	for _, k := range []string{"OLIVARES_LICENSE_PATH", "OLIVARES_LICENSE"} {
+		if strings.TrimSpace(vals[k]) != "" {
+			return k, packageEnvFilePath, true, nil
+		}
+	}
+	return "", "", false, nil
 }
 
 // licenseStatusCmd shows the license and its status. Signed in to an engine (a saved sign-in,
@@ -390,7 +478,9 @@ func licenseStatusCmd() *cobra.Command {
 			"status and the trusted key that verified it as JSON. With\n" +
 			"--manifest it also evaluates the license CRL from an OTA-signed channel manifest;\n" +
 			"without one the CRL is honestly reported as unavailable. It reads no database — the LIVE\n" +
-			"status (with live active-user usage) is GET /v1/console/license or the console.",
+			"status (with live active-user usage) is GET /v1/console/license or the console. On an Olivares AI Server\n" +
+			"whose entitled package channel cannot be read or renewed, entitled_channel says since when, why, and the\n" +
+			"one command to run.",
 		Example:      "  olivares license status --data-dir /var/lib/olivares --manifest ./stable-manifest.json",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -424,8 +514,10 @@ func licenseStatusCmd() *cobra.Command {
 			switch {
 			case src.Blob == "":
 				result["status"] = "none"
+				result["licensed_edition"] = license.EditionCommunity
 			case kerr != nil:
 				result["status"] = "invalid"
+				result["licensed_edition"] = license.EditionCommunity
 				result["reason"] = kerr.Error()
 				result["action"] = licenseTrustAction(kerr)
 			case kr.Len() == 0:
@@ -435,6 +527,7 @@ func licenseStatusCmd() *cobra.Command {
 				lic, verr := kr.Verify(src.Blob, time.Now().UTC())
 				if verr != nil {
 					result["status"] = "invalid"
+					result["licensed_edition"] = license.EditionCommunity
 					// WHY, not just THAT. "invalid" with no reason cannot tell a paste error
 					// from a wrong key from a container this binary is too old to read, and
 					// the operator's next step is different in all three.
@@ -458,6 +551,15 @@ func licenseStatusCmd() *cobra.Command {
 					result[reportKey] = reportBody
 					// The lifecycle status above counts the revocation list, so a revoked license offers no switch.
 					status, _ := result["status"].(string)
+					// The editions as every surface reads them: the one the license names, whatever its
+					// state, and the one this server grants at that state (the console's license read
+					// and `olivares version` give the same two).
+					if named := lic.NamedEdition(); named != "" {
+						result["license_edition"] = named
+					}
+					if granted := lic.Edition(license.Status(status)); granted != "" {
+						result["licensed_edition"] = granted
+					}
 					if sw := licensedEditionSwitch(lic, license.Status(status), dir); sw != nil {
 						result["edition_switch"] = sw
 					}
@@ -480,6 +582,13 @@ func licenseStatusCmd() *cobra.Command {
 			}
 			if message := licenseRenewalDiagnostic(newLicenseHolderWithTrust(kr, kerr, src, time.Now, nil)); message != "" {
 				result["message"] = message
+			}
+			// An Olivares AI Server whose entitled package channel cannot be read or renewed says so here, with the command.
+			if ch := entitledChannelStatus(dir); ch != nil {
+				result["entitled_channel"] = ch
+			}
+			if ka := keyActivationReport(dir); ka != nil {
+				result["key_activation"] = ka
 			}
 			// E2: honor -o instead of always printing JSON.
 			return renderReportOut(cmd, result)
@@ -803,11 +912,15 @@ func writeKeyFile(path string, data []byte, mode os.FileMode, force bool, what s
 	}
 	tmpName := tmp.Name()
 	cleanup := func() { _ = tmp.Close(); _ = os.Remove(tmpName) }
-	// Apply the requested mode before writing. The temporary file is verified
-	// before it replaces path.
+	// Apply the requested mode and directory owner before writing and syncing so a root run never
+	// places a root-owned file at path before rename.
 	if err := tmp.Chmod(mode); err != nil {
 		cleanup()
 		return fmt.Errorf("set mode %04o on the temporary file: %w", mode, err)
+	}
+	if err := dataowner.MatchDirOwner(tmp, path); err != nil {
+		cleanup()
+		return fmt.Errorf("set owner on the temporary file beside %s: %w", path, err)
 	}
 	if _, err := tmp.Write(data); err != nil {
 		cleanup()
@@ -828,6 +941,9 @@ func writeKeyFile(path string, data []byte, mode os.FileMode, force bool, what s
 	if err := os.Rename(tmpName, path); err != nil {
 		_ = os.Remove(tmpName)
 		return fmt.Errorf("replace %s: %w", path, err)
+	}
+	if err := syncDir(dir); err != nil {
+		return fmt.Errorf("sync directory of %s: %w", path, err)
 	}
 	return assertMode(path, mode, what)
 }

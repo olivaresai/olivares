@@ -90,3 +90,26 @@ it('lists the «My files» of people who left by their owner and deregisters one
     ),
   )
 })
+
+it('says a «My files» is listed because its person left, and that the files stay theirs', async () => {
+  api.listWorkspaces.mockResolvedValue({
+    items: [
+      home('ws_emma', 'Emma Carter', 'own'),
+      { ...home('ws_olivia', 'Olivia Hayes', 'other'), owner_left: true },
+    ],
+    has_more: false,
+  })
+  renderWithProviders(<WorkspacesPanel />, {
+    auth: { activeTenant: 't1', principal: testUserPrincipal('emma', 1) },
+  })
+  const olivia = (
+    await screen.findByText('My files · Olivia Hayes', { exact: true })
+  ).closest('tr')!
+  expect(
+    within(olivia).getByText(
+      'Left the organization. Listed to deregister; the files stay theirs.',
+    ),
+  ).toBeVisible()
+  const mine = screen.getByText('My files', { exact: true }).closest('tr')!
+  expect(within(mine).queryByText(/Left the organization/)).toBeNull()
+})

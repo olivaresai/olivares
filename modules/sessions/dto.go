@@ -190,4 +190,7 @@ var errorBody = api.ModuleErrorBody
 // file is gone.
 type deletedDTO struct {
 	Deleted bool `json:"deleted"`
+	// HomeLeft is the home of its own the session's tool kept its files in, when the deletion
+	// left it on disk, with why; absent otherwise.
+	HomeLeft *SessionHomeLeft `json:"home_left,omitempty"`
 }

@@ -176,7 +176,7 @@ const FR_COMPLIANCE_NAME = new Set([
   'attestation:forbidden',
   'compliance:posture.capabilityHint.external_activity',
   'platforms:surfaces.apiSupportDescription',
-  // A Business family is a product name, English in every language (EDITIONS.md, the price text).
+  // A Business family is a product name, English in every language (the price text).
   'settings:edition.families.compliance-packs',
 ])
 
@@ -247,7 +247,7 @@ const LANGUAGES: Record<string, Language> = {
     englishAllowed: new Set([
       'catalog:editor.specPlaceholder',
       'settings:general.languageHint',
-      // The four Business families are product names, English in every language (EDITIONS.md, the price text).
+      // The four Business families are product names, English in every language (the price text).
       'settings:edition.families.regulated',
       'settings:edition.families.ai-runtime-security',
       'settings:edition.families.compliance-packs',
@@ -303,7 +303,7 @@ const LANGUAGES: Record<string, Language> = {
       'catalog:admission.bundlePlaceholder',
       'common:app.name',
       'auth:firstRun.namePlaceholder',
-      // The editions are named in full and never translated (COURSE, «Names»): three words of
+      // The editions are named in full and never translated («Names»): three words of
       // English that are a product's name, not a sentence.
       'console:license.editions.community',
       'console:license.editions.engineer',

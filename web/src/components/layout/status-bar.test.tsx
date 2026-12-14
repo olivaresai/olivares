@@ -233,7 +233,7 @@ describe('the status bar says how things stand', () => {
     expect(bar()).not.toHaveTextContent(/Version|1\.0/)
   })
 
-  // CONCEPT §8, area 4949 row V14: at 760 px and narrower the status bar is hidden; the bottom bar and the
+  // At 760 px and narrower the status bar is hidden; the bottom bar and the
   // wrapped header are the phone's chrome. «Hidden» is out of sight, not out of the accessibility tree: the
   // engine's state and a stopped estate stay there, so a person on a phone who uses a screen reader is
   // still told. What is a control or a figure (Stop all, the sessions link, the tools' use, the

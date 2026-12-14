@@ -7,7 +7,7 @@
 // WHY A SECOND VECTOR EXISTS ALONGSIDE credential_v3_ts_vector.json. That one is built from a
 // hand-written IssueContext: it proves the TypeScript encoder and this parser agree on BYTES,
 // and it is silent about the VALUES the fulfillment route chooses. Those values are decided in
-// commercial/license-worker/src/license/issue-context.ts — the entity id taken from the
+// the license worker's issue context — the entity id taken from the
 // provider's customer, a deployment id derived because "the purchase creates deployment #1",
 // purpose "production", the instance-lease-v1 clock policy for connected Business,
 // and the refund-window phase with its 14-day guarantee and 72 h lease.
@@ -19,7 +19,7 @@
 // after we had already taken their money and mailed them the blob.
 //
 // Regenerate the vector deliberately, never automatically:
-//   cd commercial/license-worker && OLIVARES_WRITE_V3_ROUTE_VECTOR=1 node --test test/dodo-issue.test.ts
+//   the license worker's vector test, run with OLIVARES_WRITE_V3_ROUTE_VECTOR=1
 // That makes the TypeScript side green and leaves THIS test red until it is re-run, which is the
 // correct order: a vector must never be able to bless itself.
 
@@ -39,7 +39,7 @@ func TestV3RouteVectorIsAcceptedByTheVerifier(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the route vector is missing (%v).\n"+
 			"Regenerate it from the issuing route:\n"+
-			"  cd commercial/license-worker && OLIVARES_WRITE_V3_ROUTE_VECTOR=1 node --test test/dodo-issue.test.ts", err)
+			"  regenerate it with the license worker's vector test (OLIVARES_WRITE_V3_ROUTE_VECTOR=1)", err)
 	}
 
 	c, err := ParseCredentialV3(payload)

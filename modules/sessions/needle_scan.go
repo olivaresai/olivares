@@ -60,10 +60,20 @@ func (s *needleScan) found(r io.ReaderAt, size int64) ([][]byte, error) {
 
 // markReader marks in hit the needles r (size bytes) holds.
 func (s *needleScan) markReader(r io.ReaderAt, size int64, hit []bool) error {
+	return s.markReaderWithJSONEscapes(r, size, hit, nil)
+}
+
+// markReaderWithJSONEscapes marks in hit the needles r (size bytes) holds and, when onEscape is
+// non-nil, calls it for every JSON \uXXXX-escaped form of a needle of s found in r.
+func (s *needleScan) markReaderWithJSONEscapes(r io.ReaderAt, size int64, hit []bool, onEscape func([]byte)) error {
 	if len(s.needles) == 0 || size == 0 {
 		return nil
 	}
-	buf := make([]byte, scanChunk+s.longest-1)
+	overlap := max(s.longest-1, 0)
+	if onEscape != nil {
+		overlap = max(overlap, min(s.longest*7, scanChunk))
+	}
+	buf := make([]byte, scanChunk+overlap)
 	for off := int64(0); off < size; off += scanChunk {
 		n, err := r.ReadAt(buf[:min(int64(len(buf)), size-off)], off)
 		if err != nil && err != io.EOF {
@@ -76,6 +86,9 @@ func (s *needleScan) markReader(r io.ReaderAt, size int64, hit []bool) error {
 			limit = min(n, scanChunk)
 		}
 		s.mark(buf[:n], limit, hit)
+		if onEscape != nil {
+			jsonEscapeHits(buf[:n], limit, s, func(_ int, orig []byte) { onEscape(orig) })
+		}
 		if last {
 			break
 		}
@@ -113,4 +126,32 @@ func (s *needleScan) hits(hit []bool) [][]byte {
 		}
 	}
 	return out
+}
+
+// eachNeedle calls fn with every place in w, before limit, where a needle begins, and the needle: every
+// needle that begins there, overlapping ones included.
+func (s *needleScan) eachNeedle(w []byte, limit int, fn func(at int, needle []byte)) {
+	for _, i := range s.short {
+		n := s.needles[i]
+		for from := 0; from < limit; {
+			at := bytes.Index(w[from:], n)
+			if at < 0 || from+at >= limit {
+				break
+			}
+			fn(from+at, n)
+			from += at + 1
+		}
+	}
+	end := min(len(w)-7, limit)
+	for at := 0; at < end; at++ {
+		k := uint16(w[at]) | uint16(w[at+1])<<8
+		if s.two[k>>3]&(1<<(k&7)) == 0 {
+			continue
+		}
+		for _, i := range s.eight[binary.LittleEndian.Uint64(w[at:])] {
+			if bytes.HasPrefix(w[at:], s.needles[i]) {
+				fn(at, s.needles[i])
+			}
+		}
+	}
 }

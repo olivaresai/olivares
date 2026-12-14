@@ -1205,7 +1205,7 @@ func walkBoundRoutes(t *testing.T) (map[string]bool, map[string]bool) {
 	t.Helper()
 	// The deadline only guards this census's own boot. One minute was a healthy
 	// runner's budget, not a product contract: on the 2026-10-27 scheduled
-	// main-suite a loaded self-hosted runner spent it all inside migration v26
+	// development suite a loaded self-hosted runner spent it all inside migration v26
 	// of a FRESH bootstrap (the same boot passes in ~5 s unloaded), and the
 	// census died before checking a single route. Five minutes keeps
 	// the guard real while costing nothing when the host is healthy.
@@ -2126,30 +2126,30 @@ const licensedConsoleUncoveredBudget = 35
 // The reasons of consoleWithheldCallerRoutes: each names the withheld console folder that calls
 // the route and the edition its placement row gives it.
 const (
-	withheldAlerting          = "the alerting console (features/alerting, Engineer, EDITIONS R19) manages notification destinations"
-	withheldSharedVaults      = "the shared vaults section (features/shared-vaults, Business, EDITIONS X7) lists, makes and shares vaults; Community answers these routes 501 business_required"
-	withheldSourceDiff        = "the source bindings console (features/source-diff, Engineer, EDITIONS P6) compares sources"
-	withheldPolicyDecision    = "the policy decision point is driven from the managed-policy and access-map consoles (features/claude-policy and features/access-map, Engineer, EDITIONS R7 and M1)"
-	withheldObservability     = "the local traces and metrics console (features/observability, Engineer, EDITIONS V12) reads it"
-	withheldProtocolBindings  = "the protocol bindings console (features/protocol-bindings, Engineer, EDITIONS K3) is the caller; a Community build answers it 403 edition_required"
-	withheldMCPServerWrites   = "the MCP server controls (features/console/edition-mcp-*, Engineer, EDITIONS R14) add, configure, test and switch a server and the sessions' tools; the Community console lists and removes what is stored"
-	withheldSharedProviders   = "Add profile and Create account (features/agent-tools/edition-* and features/agentops/edition-*, Engineer, EDITIONS P5) make an account nobody owns; a person's own account (.../provider-accounts/mine) stays in every edition"
-	withheldWork              = "features/work (Engineer, EDITIONS K2) is the console for work items, assignments, decisions and leases"
-	withheldCommunications    = "features/communications (Engineer, EDITIONS K3) is the console for channels, delivery, inbox and handoffs"
-	withheldCockpit           = "features/cockpit (Engineer, EDITIONS K1) reads the cross-session cockpit"
-	withheldSecretGrants      = "features/first-hour/edition-secret-grants-api.ts (Engineer, EDITIONS X4) writes the stored session secret and its grant"
-	withheldSSOWrites         = "the SSO provider form (features/console/sso-form.tsx and sso-api.ts, Business, EDITIONS I4) configures and tests a provider; the Business build retains stored configuration under a lower license"
-	withheldSSOStored         = "the single provider tab (features/console/sso-tab.tsx and sso-api.ts, Business, EDITIONS I4) reads and removes a stored provider, also under a lower license; a Community build answers 403 edition_required naming Business"
-	withheldNHILifecycle      = "the non-human identity lifecycle (features/identity/nhi-api.ts, Business, EDITIONS M5) lists, reads and governs agent identities; M7 remediation stays in the licensed build with the store"
-	withheldStoredNHI         = "features/identity/stored-nhi-remediation-api.ts (Engineer, EDITIONS M7) remediates a stored non-human identity"
-	withheldGroupManagement   = "features/agent-groups (Business, EDITIONS I9) authors groups and their memberships"
-	withheldFolderGrantWrites = "features/folder-grants (Engineer, EDITIONS T8) creates a folder grant"
-	withheldWorkAttachments   = "features/work (Engineer, EDITIONS K2) lists, attaches and detaches the sessions of a work item"
+	withheldAlerting          = "the alerting console (features/alerting, Engineer) manages notification destinations"
+	withheldSharedVaults      = "the shared vaults section (features/shared-vaults, Business) lists, makes and shares vaults; Community answers these routes 501 business_required"
+	withheldSourceDiff        = "the source bindings console (features/source-diff, Engineer) compares sources"
+	withheldPolicyDecision    = "the policy decision point is driven from the managed-policy and access-map consoles (features/claude-policy and features/access-map, Engineer)"
+	withheldObservability     = "the local traces and metrics console (features/observability, Engineer) reads it"
+	withheldProtocolBindings  = "the protocol bindings console (features/protocol-bindings, Engineer) is the caller; a Community build answers it 403 edition_required"
+	withheldMCPServerWrites   = "the MCP server controls (features/console/edition-mcp-*, Engineer) add, configure, test and switch a server and the sessions' tools; the Community console lists and removes what is stored"
+	withheldSharedProviders   = "Add profile and Create account (features/agent-tools/edition-* and features/agentops/edition-*, Engineer) make an account nobody owns; a person's own account (.../provider-accounts/mine) stays in every edition"
+	withheldWork              = "features/work (Engineer) is the console for work items, assignments, decisions and leases"
+	withheldCommunications    = "features/communications (Engineer) is the console for channels, delivery, inbox and handoffs"
+	withheldCockpit           = "features/cockpit (Engineer) reads the cross-session cockpit"
+	withheldSecretGrants      = "features/first-hour/edition-secret-grants-api.ts (Engineer) writes the stored session secret and its grant"
+	withheldSSOWrites         = "the SSO provider form (features/console/sso-form.tsx and sso-api.ts, Business) configures and tests a provider; the Business build retains stored configuration under a lower license"
+	withheldSSOStored         = "the single provider tab (features/console/sso-tab.tsx and sso-api.ts, Business) reads and removes a stored provider, also under a lower license; a Community build answers 403 edition_required naming Business"
+	withheldNHILifecycle      = "the non-human identity lifecycle (features/identity/nhi-api.ts, Business) lists, reads and governs agent identities; M7 remediation stays in the licensed build with the store"
+	withheldStoredNHI         = "features/identity/stored-nhi-remediation-api.ts (Engineer) remediates a stored non-human identity"
+	withheldGroupManagement   = "features/agent-groups (Business) authors groups and their memberships"
+	withheldFolderGrantWrites = "features/folder-grants (Engineer) creates a folder grant"
+	withheldWorkAttachments   = "features/work (Engineer) lists, attaches and detaches the sessions of a work item"
 )
 
 // withheldInheritanceFilters is the reason of the inheritance-filter routes, declared on its own so
 // the aligned block above keeps its columns.
-const withheldInheritanceFilters = "grant inheritance filters (features/console/roles-filters-*, Business, EDITIONS T9) mount under Roles through the InheritanceFilters edition slot; the Community console holds neither the section nor its client"
+const withheldInheritanceFilters = "grant inheritance filters (features/console/roles-filters-*, Business) mount under Roles through the InheritanceFilters edition slot; the Community console holds neither the section nor its client"
 
 // consoleWithheldCallerRoutes declares each route of a namespace the Community console calls
 // whose only console caller sits in a folder the export withholds, as {route, reason}.
@@ -2195,9 +2195,9 @@ var consoleWithheldCallerRoutes = [][2]string{
 	{"GET /v1/m/sessions/protocol-binding-specs", withheldProtocolBindings},
 	{"GET /v1/m/sessions/protocol-binding-specs/{}", withheldProtocolBindings},
 	{"GET /v1/m/sessions/protocol-bindings", withheldProtocolBindings},
-	{"POST /v1/m/consoleviews/access-requests", "features/tab-access-requests/api.ts (Business, EDITIONS R23) asks for access to a tab; Community has no control for it"},
-	{"GET /v1/m/sessions/usage/connections", "features/models/api.ts (Business, EDITIONS O2) reads the connections each person used for Usage › People; Community has no Usage page"},
-	{"GET /v1/m/sessions/usage/secrets", "features/models/api.ts (Engineer, EDITIONS U2 and X5) reads the caller's own uses of secrets for Usage; Community has no Usage page"},
+	{"POST /v1/m/consoleviews/access-requests", "features/tab-access-requests/api.ts (Business) asks for access to a tab; Community has no control for it"},
+	{"GET /v1/m/sessions/usage/connections", "features/models/api.ts (Business) reads the connections each person used for Usage › People; Community has no Usage page"},
+	{"GET /v1/m/sessions/usage/secrets", "features/models/api.ts (Engineer) reads the caller's own uses of secrets for Usage; Community has no Usage page"},
 	{"GET /v1/m/sessions/protocol-bindings/{}", withheldProtocolBindings},
 	{"POST /v1/m/sessions/protocol-binding-specs", withheldProtocolBindings},
 	{"POST /v1/m/sessions/protocol-binding-specs/{}/activate", withheldProtocolBindings},
@@ -2448,6 +2448,15 @@ var consoleDeferredOperatorSurface = map[string]string{
 	// the generated SDKs publish it; no CLI command or console control wraps it yet.
 	"GET /v1/m/sessions/git-attribution-settings": "commit trailer setting: REST/SDK only; console screen and CLI command owed",
 	"PUT /v1/m/sessions/git-attribution-settings": "commit trailer setting: REST/SDK only; console screen and CLI command owed",
+	// Stored controls (modules/sessions/stored_controls.go): the console reads all controls in one
+	// request through GET /v1/m/sessions/restrictions and lifts each via its POST .../lift route;
+	// these per-control reads serve `olivares governance restrictions show <control>` and REST/SDK.
+	"GET /v1/m/sessions/restrictions/decoys":              "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	"GET /v1/m/sessions/restrictions/department-policies": "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	"GET /v1/m/sessions/restrictions/login-posture":       "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	"GET /v1/m/sessions/restrictions/managed-scim":        "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	"GET /v1/m/sessions/restrictions/recording":           "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
+	"GET /v1/m/sessions/restrictions/tool-pins":           "the console reads all stored controls via GET /v1/m/sessions/restrictions; this single-control read serves the CLI and REST/SDK",
 }
 
 // Keep the run-result write accounted for even when other console improvements
@@ -2484,7 +2493,7 @@ func TestSkillsRoutesHaveConsoleDisposition(t *testing.T) {
 	} {
 		t.Run(key, func(t *testing.T) {
 			if !skillsHeld {
-				// A build without the skills catalog (EDITIONS R8, Engineer) registers none of
+				// A build without the skills catalog (Engineer) registers none of
 				// its operations: the registry placeholder answers the namespace.
 				if routed[key] {
 					t.Fatal("a build without the skills catalog registers its operation")
@@ -2742,7 +2751,7 @@ func TestPreviewAndExecutorRoutesHaveConsoleDisposition(t *testing.T) {
 		}
 	})
 	t.Run("REST executor setup", func(t *testing.T) {
-		// Deployment is Business (EDITIONS.md FL3): a Community build wires none of it (wire_deploy_noenterprise.go),
+		// Deployment is Business: a Community build wires none of it (wire_deploy_noenterprise.go),
 		// the registry placeholder holds the namespace, and the Community export carries neither the executor's
 		// engine half (cmd/olivares/deployexec*.go) nor the deployment console. There the executor setup must not be
 		// registered at all; the licensed build keeps the console disposition below.
@@ -3092,7 +3101,7 @@ func TestNullishCoalescingIsNotATernary(t *testing.T) {
 }
 
 func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
-	// Single sign-on is Business (EDITIONS I4). The Community binary does not carry it: fresh or
+	// Single sign-on is Business. The Community binary does not carry it: fresh or
 	// with providers stored before a downgrade, it answers its ten reads and removals 403
 	// edition_required naming Olivares AI Business, reading, returning and removing nothing stored
 	// (TestCommunityAnswersEverySSORouteNamingBusiness). A stored provider's read and removal are
@@ -3192,7 +3201,7 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			"GET /v1/members/sso-claims": "the single sign-on claims view is on the Business console's identity page",
 			// Registered as a Business seam (38d3e1027): Community answers 501 business_required.
 			"GET /v1/m/governance/approvals/review-quality": "Business approval review quality: Community answers 501 business_required; its console control is private",
-			// Break-glass is Business (EDITIONS R22): Community answers 501 business_required on these
+			// Break-glass is Business: Community answers 501 business_required on these
 			// routes, and the emergency grants page is the Business console's (its licensed client is
 			// web-overlay/src/features/governance/break-glass-api.ts), so this console calls none of them.
 			"GET /v1/m/governance/breakglass":            "Business break-glass: Community answers 501 business_required; its console control is private",
@@ -3213,18 +3222,18 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			// Business FinOps: the Business console's Work table reads a page of items' costs at once.
 			"GET /v1/m/finops/spend/work-items": "Business cost of each listed work item's sessions: Community answers 501; its console control is private",
 
-			// The managed MCP gateway is Engineer (EDITIONS R14): its roster and server removal are
+			// The managed MCP gateway is Engineer: its roster and server removal are
 			// the licensed console's gateway reader, so this console calls neither route.
 			"GET /v1/console/mcp-gateway":               "Engineer managed MCP gateway: the Community console reads none; its console control is the licensed console's",
 			"DELETE /v1/console/mcp-gateway/servers/{}": "Engineer managed MCP gateway: the Community console removes none; its console control is the licensed console's",
 
-			// Stored session secrets and their grants are Engineer (EDITIONS X4, the session-secrets
+			// Stored session secrets and their grants are Engineer (the session-secrets
 			// placement): the Community console carries no grant control, and the licensed console's
 			// grant client calls these, so this console calls none of them.
 			"GET /v1/m/governance/session-secrets":              "Engineer stored session secrets: the Community console reads none; its console control is the licensed console's",
 			"DELETE /v1/m/governance/session-secrets/{}/grants": "Engineer session secret grants: the Community console removes none; its console control is the licensed console's",
 
-			// Session templates are Engineer as a whole (EDITIONS): the Community console carries
+			// Session templates are Engineer as a whole: the Community console carries
 			// none of their code, and the licensed console's template screens and launch picker call
 			// these, so this console calls none of them.
 			"GET /v1/m/sessions/templates":               "Engineer session templates: the Community console lists none; its console control is the licensed console's",
@@ -3235,7 +3244,7 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			"POST /v1/m/sessions/templates/{}/apply":     "Engineer session templates: the Community console previews none; its console control is the licensed console's",
 			"POST /v1/m/sessions/templates/{}/duplicate": "Engineer session templates: the Community console duplicates none; its console control is the licensed console's",
 		})
-		// Sharing a session with named guests and a folder by link is Business (EDITIONS K4):
+		// Sharing a session with named guests and a folder by link is Business:
 		// Community registers these routes only to answer 403 edition_required, and their console
 		// controls (Shared sessions, a folder's links) are the Business console's.
 		for _, route := range []string{
@@ -3246,13 +3255,13 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 			"DELETE /v1/m/sessions/workspaces/{}/shares/{}",
 			"GET /v1/m/sessions/share-links/policy", "PUT /v1/m/sessions/share-links/policy",
 		} {
-			surfaces[route] = "Business sharing (EDITIONS K4): Community answers 403 edition_required; its console control is the Business console's"
+			surfaces[route] = "Business sharing: Community answers 403 edition_required; its console control is the Business console's"
 		}
 	} else {
 		//-executor.md ships saved Docker setup as REST APIs without console controls.
 		// The deployment console still reads structural readiness through GET /executor. Only a
 		// build that carries the deploy module registers these routes: the Community export
-		// withholds it (EDITIONS FL3).
+		// withholds it.
 		maps.Copy(surfaces, map[string]string{
 			"GET /v1/m/deploy/executor/config": "saved executor setup is a documented administrator REST read; " +
 				"the deployment console reads GET /executor readiness and has no saved-setup form",
@@ -3262,7 +3271,7 @@ func withEditionConsoleSurfaces(surfaces map[string]string) map[string]string {
 				"the deployment console has no saved-setup connection-test control",
 		})
 		// Only a build that carries the orchestration module registers its routes: the
-		// Community export withholds it (EDITIONS R31).
+		// Community export withholds it.
 		surfaces["GET /v1/m/orchestration/stream"] = "the orchestration SSE stream remains REST/SDK; " +
 			"the Business console reads graph, flows and schedules through typed queries"
 	}

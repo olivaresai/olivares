@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/olivaresai/olivares/core/api"
@@ -23,15 +24,22 @@ import (
 // is written down once, as grants: each editor or viewer keeps, at their role, every
 // folder they reached the moment before. The grants and the tenant's marker are written
 // in one transaction, and default-deny keys on the marker, so a folder never closes
-// without the grants that keep it open (ruling 52: the flip never lands alone). A folder
+// without the grants that keep it open (the flip never lands alone). A folder
 // that a grant already names was arranged by an administrator and is left as it is. The
 // marker is never removed, so an administrator who later revokes an adopted grant is not
 // widened again, and a person or a folder added afterwards starts with nothing granted.
+//
+// Below the edition an administrator may lift the tenant's folder restriction
+// (LiftFolderAccess): the marker row then carries lifted_at, default-deny stops, and no
+// stored grant or guarded mark closes a folder any more (FolderGuarded). The grants stay
+// stored and listed. Only an edition that authors folder grants adopts the tenant again,
+// over the lifted row (AdoptFolderAccess).
 const (
 	accessAdoptionKind  = model.Kind("governance.access_adoption")
 	accessAdoptionTable = "governance_access_adoption"
 
-	colAdoptionGrants = "grants"
+	colAdoptionGrants   = "grants"
+	colAdoptionLiftedAt = "lifted_at"
 
 	// accessAdoptionNote is the note of every grant the adoption writes.
 	accessAdoptionNote = "access adoption: kept the reach this person had before default-deny"
@@ -44,6 +52,10 @@ func registerAccessAdoption(reg store.ExtensionRegistry) error {
 		Table: accessAdoptionTable,
 		Fields: []model.FieldSpec{
 			{Name: colAdoptionGrants, Kind: model.KindInt, Principal: model.None("how many folder grants the adoption wrote, reported only: access_adoption.go:248")},
+			// When an administrator lifted the tenant's folder restriction below the edition
+			// (LiftFolderAccess). Appended last and nullable, so the additive reconcile adds it to
+			// an existing table; a row without it is a tenant adopted and in force.
+			{Name: colAdoptionLiftedAt, Kind: model.KindTimestamp, Nullable: true},
 		},
 		Indexes: []model.IndexSpec{{
 			Name:    "governance_access_adoption_uniq",
@@ -54,7 +66,8 @@ func registerAccessAdoption(reg store.ExtensionRegistry) error {
 }
 
 // AdoptsFolderAccess reports whether the running edition authors folder grants, the
-// editions where default-deny holds.
+// editions where a tenant's folder access is adopted. Once adopted, default-deny keeps
+// holding in every license state (FolderGuarded).
 func (m *Module) AdoptsFolderAccess() bool {
 	return m.grantEdition != nil && license.EditionCovers(m.grantEdition(), license.EditionEngineer)
 }
@@ -110,14 +123,31 @@ func (m *Module) FolderAccessSince(ctx context.Context) (model.Timestamp, error)
 	return since, err
 }
 
-// accessAdopted reports whether the scope's tenant was adopted.
+// accessAdopted reports whether the scope's tenant was adopted and its adoption is in
+// force: a marker an administrator lifted (lifted_at) is not.
 func accessAdopted(ctx context.Context, sc store.Scope) (bool, error) {
+	row, found, err := accessMarker(ctx, sc)
+	return found && row.String(colAdoptionLiftedAt) == "", err
+}
+
+// accessLifted reports whether an administrator lifted the scope's tenant's folder
+// restriction and no edition adopted it again since.
+func accessLifted(ctx context.Context, sc store.Scope) (bool, error) {
+	row, found, err := accessMarker(ctx, sc)
+	return found && row.String(colAdoptionLiftedAt) != "", err
+}
+
+// accessMarker reads the scope's tenant's marker row, if it has one.
+func accessMarker(ctx context.Context, sc store.Scope) (model.Record, bool, error) {
 	repo, err := sc.Ext(accessAdoptionKind)
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
 	rows, _, err := repo.List(ctx, model.Query{Limit: 1})
-	return len(rows) > 0, err
+	if err != nil || len(rows) == 0 {
+		return nil, false, err
+	}
+	return rows[0], true, nil
 }
 
 // AdoptFolderAccess adopts tenant once, where the edition authors folder grants. reach is
@@ -245,14 +275,32 @@ func (m *Module) AdoptFolderAccess(ctx context.Context, tenant model.TenantID, r
 		if err != nil {
 			return err
 		}
-		rec, err := marker.Create(ctx, model.Record{colAdoptionGrants: int64(written)})
+		// A tenant an administrator lifted below the edition is adopted again over its lifted
+		// row: the marker stays one row per tenant.
+		lifted, wasLifted, err := accessMarker(ctx, sc)
 		if err != nil {
 			return err
+		}
+		var rec model.Record
+		if wasLifted {
+			again := maps.Clone(lifted)
+			again[colAdoptionLiftedAt] = nil
+			again[colAdoptionGrants] = int64(written)
+			rec, err = marker.Update(ctx, again)
+		} else {
+			rec, err = marker.Create(ctx, model.Record{colAdoptionGrants: int64(written)})
+		}
+		if err != nil {
+			return err
+		}
+		meta := map[string]any{"grants": written, "folders": len(kept)}
+		if wasLifted {
+			meta["after_lift"] = true
 		}
 		_, err = sc.Audit().Append(ctx, model.AuditDraft{
 			Actor: model.ActorSystem, ActorKind: model.ActorSystem, Action: "governance.access.adopted",
 			TargetKind: accessAdoptionKind, TargetID: model.ID(rec.String(model.ColID)),
-			Meta: map[string]any{"grants": written, "folders": len(kept)},
+			Meta: meta,
 		})
 		return err
 	})

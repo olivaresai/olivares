@@ -23,8 +23,8 @@ one verified end-to-end against the binary in the
 [single-node tutorial](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-Verify the published Olivares AI `1.0.1` container images and digests before deploying in production.
+<Aside type="note" title="Olivares AI 1.0.2">
+Verify the published Olivares AI `1.0.2` container images and digests before deploying in production.
 </Aside>
 {/* /release */}
 
@@ -205,6 +205,20 @@ fine for evaluation, **not** for production. A production Postgres deployment
 uses TLS with `sslmode=verify-full` and a DSN secret: that is the
 [Kubernetes/Helm path](/tutorials/getting-started/kubernetes/).
 </Aside>
+
+## 5. Olivares AI Engineer or Olivares AI Business
+
+The stack runs the public Olivares AI Community image. To run a paid edition, activate your license in
+the running container, from any folder, and paste the activation key from your license email when it
+asks:
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+The container then runs the licensed build of the same version and keeps it after a restart, a
+recreate and a new image. [Install a license](/how-to/install-a-license/#docker-and-compose) has the details, the unattended form and what each
+refusal means.
 
 ## Health
 

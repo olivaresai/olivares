@@ -17,7 +17,7 @@ import (
 //
 // /v1/auth/whoami hands the console one permission set per grant, computed from the
 // ROLE alone (core/api/whoami_perms.go caches by rolePermKey{role, confined}); since
-// #578 the console's can() is pure membership of that set. A scoped grant is not an
+// the console's can() is pure membership of that set. A scoped grant is not an
 // input to it, so any authority a principal holds by grant is invisible — and because
 // can() HIDES rather than over-offers, there is no 403 anywhere to notice it by.
 //
@@ -166,7 +166,7 @@ func TestWhoamiHidesWhatAFreeFormCedarGrantAllows(t *testing.T) {
 //
 // Both directions are asserted, because either alone is satisfiable by a bug: the engine
 // must allow the action AND whoami must say so. A set that reported the permission while
-// the engine refused would be the over-offer #578 removed.
+// the engine refused would be the over-offer removed.
 func TestWhoamiReportsWhatATenantScopedStructuredGrantAllows(t *testing.T) {
 	h := newHarness(t)
 	admin := h.adminLogin()

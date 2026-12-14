@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -49,7 +50,7 @@ func (m *Module) searchRuns(ctx context.Context, mc api.ModuleContext, q string,
 		}
 		// The search lists only the runs the caller may list (GET /runs): their own,
 		// unless they read other people's runs.
-		if own, ownOnly := m.readableRuns(ctx, mc); ownOnly {
+		if own, ownOnly := m.readableRuns(auth.WithAuthorizationRecording(ctx, nil), mc); ownOnly {
 			query.Filters = storeFilters(own)
 		}
 		recs, _, err = repo.List(ctx, query)
@@ -107,6 +108,7 @@ func (m *Module) searchRuns(ctx context.Context, mc api.ModuleContext, q string,
 // question is not the list's workspace-less one), then the read and output permissions on
 // the run in its own workspace.
 func (m *Module) opensConversation(ctx context.Context, mc api.ModuleContext, rec model.Record) bool {
-	admin := func() bool { return mc.Admits(ctx, permRunAdmin, runResource(rec)) }
-	return m.reachesRun(rec, mc.Principal, admin) && runReadable(ctx, mc, rec) && titleReadable(ctx, mc, rec)
+	probeCtx := auth.WithAuthorizationRecording(ctx, nil)
+	admin := func() bool { return mc.Admits(probeCtx, permRunAdmin, runResource(rec)) }
+	return m.reachesRun(rec, mc.Principal, admin) && runReadable(probeCtx, mc, rec) && titleReadable(probeCtx, mc, rec)
 }

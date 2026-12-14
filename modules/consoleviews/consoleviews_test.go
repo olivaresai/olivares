@@ -362,7 +362,7 @@ func TestTenantIsolationAndAudit(t *testing.T) {
 	}
 
 	// The create is evidenced in tenant A's ledger. The audit record is an
-	// administrator's read (ruling 33): the editor who saved the view is refused it.
+	// administrator's read: the editor who saved the view is refused it.
 	if r := h.do("GET", "/v1/audit?limit=1000", alice, nil, tenA); r.code != http.StatusForbidden {
 		t.Fatalf("editor audit list = %d, want 403 (administrator read)", r.code)
 	}

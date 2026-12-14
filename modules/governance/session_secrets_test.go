@@ -18,10 +18,9 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
-// COURSE.md journey 9 (CS-08): a secret that agents use is granted to a person in
-// Engineer and to a person, a group or a department in Business. The owner asked, on 2026-11-12,
-// for the granularity of who may use and reach which secrets, by permissions and groups,
-// and of whether their agents may use them. A secret is registered with the one
+// A secret that agents use is granted to a person in Engineer and to a person, a group or a
+// department in Business: who may use and reach which secrets is set by permissions and
+// groups, and so is whether their agents may use them. A secret is registered with the one
 // HTTPS address where it is used, and one with no address cannot be granted.
 
 const secretsPath = govPath + "/session-secrets"

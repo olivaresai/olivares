@@ -32,7 +32,7 @@ export const ADMIN_READS: ReadonlySet<string> = new Set([
   'adoption:developer:read',
   // Reads only administrator places use: the access map, the inference proxy's settings,
   // evaluation runs, retention, the attestation record, webhooks, alerts. health:status:read
-  // is not one: a person reads their own server's health (ruling 33).
+  // is not one: a person reads their own server's health.
   'accessmap:graph:read',
   'inferenceproxy:config:read',
   'evals:run:read',

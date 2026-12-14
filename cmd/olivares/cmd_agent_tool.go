@@ -40,8 +40,11 @@ var toolInstallEngine = func(context.Context) *toolinstall.Engine {
 	cat := toolinstall.NewOfficialCatalog(nil, toolinstall.NativeOpenPGPVerifier{})
 	opts := toolinstall.EngineOptions{InstallerVersion: version, Verified: verifiedToolReleases, PlaceHelpers: true}
 	eng := toolinstall.NewEngineWithCapabilities(cat, opts)
+	// Its probes are the command line's: an administrator's commands on the host itself, no
+	// person's (adminToolCommand). The server sets its own on every engine whose probes it runs
+	// for its people (boot.go, sessionruntime.go: confinedToolCommand).
 	if dataDir, err := defaultDataDir(); err == nil {
-		eng.SetChildCommand(confinedToolCommand(dataDir))
+		eng.SetChildCommand(adminToolCommand(dataDir))
 	}
 	return eng
 }

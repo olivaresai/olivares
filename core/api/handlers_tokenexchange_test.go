@@ -186,7 +186,7 @@ func (registeredAgent) CheckAgentForExchange(_ context.Context, _ model.TenantID
 	return nil
 }
 
-// TestTokenExchangeEditions places each exchange by what it asks (EDITIONS.md). A person's own token
+// TestTokenExchangeEditions places each exchange by what it asks. A person's own token
 // for this server alone is a person's API token, which every edition holds (I2). A registered agent's
 // token for this server alone, asked on the person's own authority to launch a session as that agent
 // (the console's launch), is Olivares AI Business (M5). Every other exchange (another resource or

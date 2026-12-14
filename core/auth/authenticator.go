@@ -43,6 +43,10 @@ type Authenticator struct {
 	// refuses it (SetMemberRoleGate).
 	memberRole func() error
 
+	// memberRemoval is asked before a member leaves a tenant (SetMemberRemovalGuard);
+	// nil asks nothing.
+	memberRemoval func(ctx context.Context, tenant model.TenantID) error
+
 	// stepUp caches the administrative step-up policy (stepup_policy.go) so
 	// every request can carry it without reading inside a store transaction.
 	stepUp stepUpCache
@@ -228,7 +232,10 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (_ Princ
 // carries the scoped-session prefix; the stored row's scope must agree with it,
 // so a token minted for one tenant can never present as account-wide.
 func (a *Authenticator) authSession(ctx context.Context, selector, secret string, scoped bool) (Principal, error) {
-	var p Principal
+	var (
+		p           Principal
+		refusedUser model.ID
+	)
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		sessions, _, err := as.Sessions().List(ctx, byEq("selector", selector, 1))
 		if err != nil {
@@ -238,21 +245,60 @@ func (a *Authenticator) authSession(ctx context.Context, selector, secret string
 			return ErrUnauthenticated
 		}
 		s := sessions[0]
-		if !SecretMatches(secret, s.SecretHash) || s.Revoked || s.ExpiresAt.Before(a.clock.Now()) {
+		if !SecretMatches(secret, s.SecretHash) || s.ExpiresAt.Before(a.clock.Now()) {
 			return ErrUnauthenticated
 		}
 		if scoped == s.TenantScope.IsZero() {
 			return ErrUnauthenticated
 		}
+		if s.Revoked || s.DeletedAt != nil {
+			if offboardedSessionAttempt(ctx, as, s) {
+				refusedUser = s.UserID
+			}
+			return ErrUnauthenticated
+		}
 		p, err = a.principalFromSession(ctx, as, s)
+		if errors.Is(err, ErrUnauthenticated) && offboardedSessionAttempt(ctx, as, s) {
+			refusedUser = s.UserID
+		}
 		return err
 	})
 	if err != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
+		}
 		return Principal{}, err
 	}
 	p = a.withFreshness(ctx, p)
 	a.recordSessionUse(ctx, p.CredID, sessionClientKind(ctx))
 	return p, nil
+}
+
+// offboardedSessionAttempt reports whether s belongs to a non-superadmin account whose
+// active offboard exclusion blocks s (either s is scoped to an offboarded tenant, or s is
+// an account-scope session with no remaining active organization). Used only after secret
+// verification so normal sign-outs and strangers' guesses write no failed-login audit.
+func offboardedSessionAttempt(ctx context.Context, as store.AuthScope, s model.AuthSession) bool {
+	if s.UserID.IsZero() {
+		return false
+	}
+	u, err := as.Users().Get(ctx, s.UserID)
+	if err != nil || u.IsSuperadmin {
+		return false
+	}
+	standing, err := loadStanding(ctx, as, s.UserID, s.ID)
+	if err != nil || len(standing.offboarded) == 0 {
+		return false
+	}
+	if !s.TenantScope.IsZero() {
+		_, off := standing.offboarded[s.TenantScope]
+		return off
+	}
+	grants, _, _, err := loadGrants(ctx, as, u.ID, u.IsSuperadmin)
+	if err != nil {
+		return false
+	}
+	return standing.blocksSession(s, grants, u.IsSuperadmin)
 }
 
 // principalFromSession is the shared, current authority reconstruction for both
@@ -283,7 +329,7 @@ func (a *Authenticator) principalFromSession(ctx context.Context, as store.AuthS
 	if err != nil {
 		return Principal{}, err
 	}
-	if standing.suspendsSession(s, grants, u.IsSuperadmin) {
+	if standing.blocksSession(s, grants, u.IsSuperadmin) {
 		return Principal{}, ErrUnauthenticated
 	}
 	p = newPrincipal(KindUser, u.ID, s.ID, u.IsSuperadmin, u.DisplayName, grants, groups).
@@ -301,8 +347,9 @@ func (a *Authenticator) principalFromSession(ctx context.Context, as store.AuthS
 
 func (a *Authenticator) authToken(ctx context.Context, selector, secret string) (Principal, error) {
 	var (
-		p    Principal
-		used model.ID
+		p           Principal
+		used        model.ID
+		refusedUser model.ID
 	)
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		t, found, err := lookupAPITokenBySelector(ctx, as, selector)
@@ -313,7 +360,7 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 			return ErrUnauthenticated
 		}
 		used = t.ID
-		if !SecretMatches(secret, t.SecretHash) || t.Revoked {
+		if !SecretMatches(secret, t.SecretHash) {
 			return ErrUnauthenticated
 		}
 		if t.ExpiresAt != nil {
@@ -332,6 +379,12 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 					return ErrUnauthenticated
 				}
 			}
+		}
+		if t.Revoked {
+			if t.Purpose == "" && !t.IsSuperadmin {
+				refusedUser = offboardedTokenAttempt(ctx, as, t)
+			}
+			return ErrUnauthenticated
 		}
 		// The two runtime session purposes are ordinary HTTP bearers with
 		// separate private ceilings. Every other purpose stays confined to its
@@ -377,6 +430,9 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 			}
 			p = newPrincipal(KindToken, t.UserID, t.ID, t.IsSuperadmin, t.Name, grants, nil)
 			if p, err = withTokenStanding(ctx, as, p, t); err != nil {
+				if errors.Is(err, ErrUnauthenticated) && !t.IsSuperadmin {
+					refusedUser = offboardedTokenAttempt(ctx, as, t)
+				}
 				return err
 			}
 			// A token-exchanged (delegated) token carries its audience binding and the
@@ -410,10 +466,35 @@ func (a *Authenticator) authToken(ctx context.Context, selector, secret string) 
 		return nil
 	})
 	if err != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
+		}
 		return Principal{}, err
 	}
 	a.recordTokenUse(ctx, used)
 	return p, nil
+}
+
+// offboardedTokenAttempt returns the offboarded user ID (owner or act-as subject) when
+// an ordinary non-superadmin API token is rejected due to an active offboard exclusion.
+func offboardedTokenAttempt(ctx context.Context, as store.AuthScope, t model.APIToken) model.ID {
+	for _, uid := range []model.ID{t.ActAsUserID, t.UserID} {
+		if uid.IsZero() {
+			continue
+		}
+		standing, err := loadStanding(ctx, as, uid, "")
+		if err != nil || len(standing.offboarded) == 0 {
+			continue
+		}
+		if _, off := standing.offboarded[t.BoundTenantID]; off {
+			return uid
+		}
+		orgs, err := signInOrganizations(ctx, as, uid, "", "")
+		if err == nil && len(orgs) == 0 {
+			return uid
+		}
+	}
+	return ""
 }
 
 // credentialUseInterval is how often this process tries to record one credential's
@@ -741,36 +822,48 @@ var errDepartmentTreeUnavailable = errors.New("auth: the department tree of a co
 
 // accountStanding is what an account's tenant exclusions say about its
 // principal: the tenants it, or the session being resolved, is excluded from,
-// the tenants that suspended it, and the authorization epoch at which each
-// tenant last retired it.
+// the tenants that suspended it, the tenants that offboarded it, and the
+// authorization epoch at which each tenant last retired it.
 type accountStanding struct {
-	excluded  map[model.TenantID]struct{}
-	suspended map[model.TenantID]struct{}
-	floors    map[model.TenantID]int64
+	excluded   map[model.TenantID]struct{}
+	suspended  map[model.TenantID]struct{}
+	offboarded map[model.TenantID]struct{}
+	floors     map[model.TenantID]int64
 }
 
-// suspendsSession reports whether the account's suspensions leave the sign-in
-// session nothing to authenticate to: a session scoped to a tenant
-// that suspended the account, or an account-scope session of a person every
-// tenant of whose (grants) suspended them. A person still admitted to another
-// tenant keeps the session there; the API edge refuses a request that names a
-// suspending tenant (Principal.SuspendedFrom). A superadmin's account session
-// keeps its system role and is refused only per tenant.
-func (s accountStanding) suspendsSession(session model.AuthSession, grants map[model.TenantID]string, superadmin bool) bool {
-	if len(s.suspended) == 0 {
+// blocksSession reports whether the account's suspensions or offboardings leave
+// the sign-in session nothing to authenticate to:
+//   - a session scoped to a tenant that suspended or offboarded the account;
+//   - an account-scope session of a non-superadmin with at least one active
+//     suspension or offboard exclusion and no remaining active, non-excluded
+//     organization membership.
+//
+// A person still admitted to another organization keeps their account-scope
+// session there; an account with no suspensions or offboardings (including a
+// fresh deployment account or a session-only ExclusionSession) is not blocked.
+// A superadmin's account session keeps its system role and is refused per tenant.
+func (s accountStanding) blocksSession(session model.AuthSession, grants map[model.TenantID]string, superadmin bool) bool {
+	if len(s.suspended) == 0 && len(s.offboarded) == 0 {
 		return false
 	}
 	if !session.TenantScope.IsZero() {
-		_, suspended := s.suspended[session.TenantScope]
-		return suspended
+		if _, suspended := s.suspended[session.TenantScope]; suspended {
+			return true
+		}
+		_, offboarded := s.offboarded[session.TenantScope]
+		return offboarded
 	}
-	if superadmin || len(grants) == 0 {
+	if superadmin {
 		return false
 	}
 	for tenant := range grants {
-		if _, suspended := s.suspended[tenant]; !suspended {
-			return false
+		if _, suspended := s.suspended[tenant]; suspended {
+			continue
 		}
+		if _, offboarded := s.offboarded[tenant]; offboarded {
+			continue
+		}
+		return false
 	}
 	return true
 }
@@ -790,6 +883,13 @@ func loadStanding(ctx context.Context, as store.AuthScope, userID, session model
 		}
 		st.excluded[tenant] = struct{}{}
 	}
+	offboard := func(tenant model.TenantID) {
+		exclude(tenant)
+		if st.offboarded == nil {
+			st.offboarded = map[model.TenantID]struct{}{}
+		}
+		st.offboarded[tenant] = struct{}{}
+	}
 	for _, x := range rows {
 		switch x.Kind {
 		case model.ExclusionOffboard:
@@ -802,7 +902,7 @@ func loadStanding(ctx context.Context, as store.AuthScope, userID, session model
 				}
 			}
 			if x.InForce() {
-				exclude(x.TargetTenantID)
+				offboard(x.TargetTenantID)
 			}
 		case model.ExclusionSession:
 			if !session.IsZero() && x.SessionID == session {
@@ -815,7 +915,7 @@ func loadStanding(ctx context.Context, as store.AuthScope, userID, session model
 			}
 			st.suspended[x.TargetTenantID] = struct{}{}
 		default:
-			exclude(x.TargetTenantID)
+			offboard(x.TargetTenantID)
 		}
 	}
 	return st, nil
@@ -895,6 +995,9 @@ func withTokenStanding(ctx context.Context, as store.AuthScope, p Principal, t m
 		if _, suspended := subject.suspended[t.BoundTenantID]; suspended {
 			return Principal{}, ErrUnauthenticated
 		}
+		if _, offboarded := subject.offboarded[t.BoundTenantID]; offboarded {
+			return Principal{}, ErrUnauthenticated
+		}
 	}
 	if t.UserID.IsZero() {
 		return p, nil
@@ -904,6 +1007,9 @@ func withTokenStanding(ctx context.Context, as store.AuthScope, p Principal, t m
 		return Principal{}, err
 	}
 	if _, suspended := standing.suspended[t.BoundTenantID]; suspended {
+		return Principal{}, ErrUnauthenticated
+	}
+	if _, offboarded := standing.offboarded[t.BoundTenantID]; offboarded {
 		return Principal{}, ErrUnauthenticated
 	}
 	return p.withStanding(standing), nil
@@ -1129,6 +1235,18 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 	}
 
 	// Phase 3 — short write transaction only (no argon2 inside).
+	if authed {
+		var admitErr error
+		if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+			admitErr = loginAdmitted(ctx, as, user, user.CustodyScope())
+			return nil
+		}); err != nil {
+			return LoginResult{}, err
+		}
+		if admitErr != nil {
+			authed = false
+		}
+	}
 	if !authed {
 		actor := "anonymous"
 		if found {
@@ -1172,6 +1290,11 @@ func (a *Authenticator) LoginFrom(ctx context.Context, emailRaw, password, ip st
 		return verifyPasswordLoginTx(ctx, as, user.ID, user.PasswordHash)
 	})
 	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			outcome = loginFailed
+			return LoginResult{}, ErrInvalidCredentials
+		}
 		return LoginResult{}, err
 	}
 	outcome = loginSucceeded
@@ -1215,7 +1338,7 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		// R5: for an absent component, the capability lock and the posture read come
 		// first, before the session create takes directory/user authority.
-		if err := a.guardNewLoginSession(ctx, as); err != nil {
+		if err := a.guardNewLoginSession(ctx, as, user.ID); err != nil {
 			return err
 		}
 		// The optional transactional revalidation (a continuation's
@@ -1233,6 +1356,9 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 			if err := activate(as); err != nil {
 				return err
 			}
+		}
+		if err := loginAdmitted(ctx, as, user, scope); err != nil {
+			return err
 		}
 		t, s, err := a.mintSessionTx(ctx, as, user, scope, ip, action, amr, attempt.idpSession)
 		if err != nil {
@@ -1261,6 +1387,69 @@ func (a *Authenticator) mintSession(ctx context.Context, attempt *loginAttempt, 
 	return tok, sess, nil
 }
 
+// loginExcludedError is returned by loginAdmitted when a non-superadmin account
+// is refused due to an active tenant suspension or offboard exclusion. It unwraps
+// to ErrInvalidCredentials so password, passkey, and API paths remain
+// indistinguishable from wrong credentials, while SSO completion can preserve
+// its SSORefusedAccount redirect and sso_member_excluded audit record.
+type loginExcludedError struct {
+	scopes []model.TenantID
+}
+
+func (loginExcludedError) Error() string { return ErrInvalidCredentials.Error() }
+func (loginExcludedError) Unwrap() error { return ErrInvalidCredentials }
+
+// loginAdmitted refuses new sign-ins for a non-superadmin user who has been removed
+// or suspended from their organization(s):
+//   - a tenant-scoped sign-in refuses any account excluded from that scope, and a
+//     tenant-custody account additionally requires an active membership in its custody scope;
+//   - an account-scope sign-in with at least one active tenant exclusion requires at
+//     least one remaining active, non-excluded organization membership, so multi-org
+//     accounts keep signing in to their remaining organization(s) and freshly created
+//     unassigned accounts with no exclusions stay unaffected.
+func loginAdmitted(ctx context.Context, as store.AuthScope, user model.User, scope model.TenantID) error {
+	if user.IsSuperadmin {
+		return nil
+	}
+	standing, err := loadStanding(ctx, as, user.ID, "")
+	if err != nil {
+		return err
+	}
+	if !scope.IsZero() {
+		if _, excluded := standing.excluded[scope]; excluded {
+			return loginExcludedError{scopes: []model.TenantID{scope}}
+		}
+		if user.CustodyScope() == scope {
+			memberships, err := drainList(ctx, as.Memberships().List, byEq("user_id", user.ID.String(), 0))
+			if err != nil {
+				return err
+			}
+			for _, m := range memberships {
+				if m.TargetTenantID == scope {
+					return nil
+				}
+			}
+			return ErrInvalidCredentials
+		}
+		return nil
+	}
+	if len(standing.excluded) == 0 {
+		return nil
+	}
+	orgs, err := signInOrganizations(ctx, as, user.ID, "", "")
+	if err != nil {
+		return err
+	}
+	if len(orgs) == 0 {
+		scopes := make([]model.TenantID, 0, len(standing.excluded))
+		for tenant := range standing.excluded {
+			scopes = append(scopes, tenant)
+		}
+		return loginExcludedError{scopes: scopes}
+	}
+	return nil
+}
+
 // mintSessionTx mints a fresh opaque session for user and audits it INSIDE the
 // caller's auth transaction. Native login producers call it only after policy
 // admission and any atomic account activation. A fresh session is always AAL1; assurance
@@ -1269,7 +1458,7 @@ func (a *Authenticator) mintSessionTx(ctx context.Context, as store.AuthScope, u
 	// R5 defense at the create seam: the guard is idempotent, so a caller that already
 	// took it first pays one more read. A caller that reached here after a directory or
 	// audit lock gets the store's lock-order error, which also poisons the transaction.
-	if err := a.guardNewLoginSession(ctx, as); err != nil {
+	if err := a.guardNewLoginSession(ctx, as, user.ID); err != nil {
 		return "", model.AuthSession{}, err
 	}
 	// A scoped session has its own prefix, so a binary that does not know session
@@ -1349,9 +1538,10 @@ func (a *Authenticator) rotateSession(ctx context.Context, actor Principal, rene
 	}
 	now := a.clock.Now()
 	var (
-		sess    model.AuthSession
-		token   string
-		oldSeal string
+		sess        model.AuthSession
+		token       string
+		oldSeal     string
+		refusedUser model.ID
 	)
 	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		s, err := as.Sessions().Get(ctx, actor.CredID)
@@ -1364,9 +1554,15 @@ func (a *Authenticator) rotateSession(ctx context.Context, actor Principal, rene
 		// A revoked or expired session is not renewable — re-login is required
 		// (deny-closed: refresh extends a live session, it never resurrects a dead one).
 		if s.Revoked || s.DeletedAt != nil || !now.Before(s.ExpiresAt) || ref.version != s.Version {
+			if offboardedSessionAttempt(ctx, as, s) {
+				refusedUser = s.UserID
+			}
 			return ErrUnauthenticated
 		}
 		if _, err := a.principalFromSession(ctx, as, s); err != nil {
+			if errors.Is(err, ErrUnauthenticated) && offboardedSessionAttempt(ctx, as, s) {
+				refusedUser = s.UserID
+			}
 			return err
 		}
 		oldSeal = queuedCredentialSeal(s.SecretHash)
@@ -1400,6 +1596,9 @@ func (a *Authenticator) rotateSession(ctx context.Context, actor Principal, rene
 		})
 		return err
 	}); err != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
+		}
 		return "", model.AuthSession{}, err
 	}
 	if renew {

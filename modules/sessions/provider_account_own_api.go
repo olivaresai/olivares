@@ -158,7 +158,7 @@ const accountIdentityNone = "none"
 type createOwnProviderAccountRequest struct {
 	Driver string `json:"driver"`
 	// NewProfile adds another profile of the tool, owned by the caller, with a home of its
-	// own (EDITIONS P2: a person may keep several profiles of one tool). Absent or false,
+	// own (a person may keep several profiles of one tool). Absent or false,
 	// the request answers the caller's own account of the tool, made on the first ask.
 	NewProfile bool `json:"new_profile"`
 	// Name is the new profile's name; empty asks the engine for the next free one. Only
@@ -287,7 +287,7 @@ func (m *Module) accountDTOFor(ctx context.Context, mc api.ModuleContext, a Prov
 }
 
 // seesConfigDir is the one rule for every read of a profile's configuration directory and
-// homes (EDITIONS P2, S6): when a person owns the profile, only its owner sees them — never
+// homes: when a person owns the profile, only its owner sees them — never
 // a profile administrator or a superadmin. A profile nobody owns shows them to superadmins only.
 func seesConfigDir(prof ProviderProfile, p auth.Principal) bool {
 	if prof.OwnerRef != "" {

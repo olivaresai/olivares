@@ -2,10 +2,13 @@
   "title": "Publicação Git",
   "subtitle": "Envie commits, abra pull requests e faça merge através de destinos de publicação aprovados.",
   "notice": "Cada pedido é verificado face aos vínculos aprovados do destino e à sua autoridade no momento em que o envia. Um resultado incerto no host nunca é reenviado: reconcilie-o para ler o host.",
+  "sources": {
+    "folderRemote": "O Remoto de uma pasta cria o seu destino: em Ficheiros, abra a pasta, escolha Remoto e indique o endereço do repositório, o tipo de servidor, o ramo para onde vão os pull requests e um token. Pode defini-lo quem adicionou a pasta ou um administrador de pastas.",
+    "openFiles": "Abrir Ficheiros"
+  },
   "actions": {
     "refresh": "Atualizar",
     "newTarget": "Novo destino",
-    "newTargetNeedsWorkspace": "Escolha um espaço de trabalho no menu da organização para lhe adicionar um destino.",
     "open": "Abrir",
     "edit": "Editar",
     "delete": "Eliminar",
@@ -30,8 +33,8 @@
     "title": "Destinos de publicação",
     "description": "Cada destino associa uma credencial e um repositório aprovados a um prefixo de push e às ramificações em que pode fazer merge.",
     "empty": "Sem destinos de publicação",
-    "emptyAdmin": "Selecione um espaço de trabalho e crie um destino a partir de um vínculo de credencial e de um vínculo de repositório aprovados.",
-    "emptyReader": "Um administrador de destinos cria os destinos. Os destinos que pode ler são listados aqui.",
+    "emptyAdmin": "Nenhuma pasta tem ainda um Remoto. Defina um em Ficheiros, ou crie um destino a partir de uma ligação de credencial e uma ligação de repositório aprovadas com Novo destino.",
+    "emptyReader": "Um destino aparece aqui quando o Remoto de uma pasta é definido em Ficheiros, por quem adicionou a pasta ou por um administrador de pastas. Aqui são listados os destinos que pode ler.",
     "open": "Abrir destino {{id}}"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Adicione / no fim, por exemplo task/.",
     "basesHint": "As ramificações que os pull requests e merges podem ter como alvo, uma por linha. No máximo 16.",
     "create": "Criar destino",
-    "save": "Guardar alterações"
+    "save": "Guardar alterações",
+    "chooseWorkspace": "Escolher um espaço de trabalho"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "A pasta da sessão não está em nenhuma ramificação. Mude-a para uma ramificação e volte a entregar.",
     "no_commit": "A ramificação da sessão ainda não tem nenhum commit.",
     "nothing_to_ship": "O commit da sessão não acrescenta nada à ramificação em que seria feito o merge.",
-    "commit_refused": "A pasta da sessão recusou o commit: está só de leitura, ainda em curso, ou o seu perfil não tem nome e e-mail.",
+    "commit_refused": "A pasta da sessão recusou o commit.",
     "approval_denied": "Uma pessoa não aprovou este push, ou a sua aprovação terminou. Entregue de novo para pedir uma nova revisão.",
     "approval_unavailable": "O serviço de aprovação não conseguiu responder. Volte a entregar daqui a pouco.",
     "folder_target": "Este destino é o remoto próprio de uma pasta: quem registrou a pasta o define nela (Arquivos › Remoto) e nenhum administrador de destinos o escreve, edita ou exclui.",
     "session_required": "Uma publicação no remoto próprio de uma pasta vem de uma sessão: indique a execução da sessão que ela publica.",
     "invalid_pull_request_url": "A ligação não é o endereço de um pull request de um repositório aprovado.",
     "pull_request_not_found": "O anfitrião não tem esse pull request, ou a credencial aprovada não o pode ver."
+  },
+  "commitRefused": {
+    "read_only": "A pasta da sessão é só de leitura, ou o seu acesso a ela é restrito, por isso o commit não pode ser escrito lá.",
+    "still_working": "Um trabalho enviado a esta sessão ainda ocupa a sua pasta. Aguarde que termine ou pare-o e faça Ship de novo.",
+    "no_identity": "O seu perfil não tem nome nem e-mail, de que um commit precisa. Adicione-os ao seu perfil e faça Ship de novo.",
+    "message": "A mensagem do commit foi recusada: está vazia, excede 8192 bytes ou contém um Signed-off-by, reservado a quem submete.",
+    "nested_repository": "A pasta da sessão contém um repositório Git próprio, que não é publicado. Retire-o da pasta, remova-o ou faça commit dentro dele.",
+    "git": "O Git recusou o commit. O que o Git disse:",
+    "session": "O Git da sessão não pode ser usado agora. O que o motor disse:"
   },
   "intents": {
     "title": "Intenções",
@@ -334,10 +347,10 @@
     "button": "Entregar",
     "shipTo": "Entregar em {{prefix}}",
     "title": "Entregar esta sessão",
-    "description": "Faz commit das alterações da sessão em seu nome, faz push delas para uma ramificação sob {{prefix}} e abre um pull request, numa só ação.",
+    "description": "Faz commit das alterações desta sessão em seu nome, envia para uma branch sob {{prefix}} e abre um pull request em uma única ação. Alterações na pasta que esta sessão não fez permanecem onde estão, sem commit. Uma edição feita fora do Olivares (por exemplo, em um editor externo ou no seu próprio terminal) durante um turno, ou logo antes de o snapshot de fim de turno terminar a leitura, conta como alteração desse turno.",
     "submit": "Entregar",
     "message": "Mensagem do commit",
-    "messageHint": "Usada apenas quando a pasta da sessão tem alterações. Por predefinição, o título.",
+    "messageHint": "Usada apenas quando esta sessão tem alterações para commit. Por predefinição, o título.",
     "shipped": "Entregue: foi feito push de <branch />.",
     "shippedToast": "Entregue.",
     "pullRequest": "Pull request n.º {{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "A entrega não terminou",
     "incompletePush": "O push de <branch /> não foi aplicado ({{state}}). Verifique as intenções deste destino e depois entregue de novo.",
     "incompletePullRequest": "Foi feito push de <branch />, mas o pull request não foi aberto ({{code}}). Entregue de novo para tentar outra vez.",
-    "pullRequests": "Pull requests"
+    "pullRequests": "Pull requests",
+    "commitsTitle": "Alterações desta sessão incluídas no commit",
+    "commitsNone": "Esta sessão não tem mais alterações para commit.",
+    "leftTitle": "Ficam na pasta, sem commit",
+    "leftYourSession": "a sua sessão {{name}}",
+    "leftTruncated": "Ficam de fora mais alterações do que esta lista mostra.",
+    "changesLoading": "A ler as alterações desta sessão…",
+    "changesUnread": "Não foi possível ler aqui as alterações desta sessão. A entrega continua a fazer commit apenas das alterações desta sessão.",
+    "leftReason": {
+      "outside_session": "alterado fora desta sessão",
+      "other_session": "alterado fora desta sessão, enquanto outra sessão desta pasta trabalhava",
+      "unknown": "alterado fora desta sessão, ou o motor não consegue determinar",
+      "other_person": "outra pessoa estava trabalhando nesta pasta naquele momento"
+    },
+    "commitsNoneAhead": "Nada desta sessão para fazer commit; a branch está à frente e seus commits serão enviados.",
+    "pushTitle": "O que será enviado",
+    "pushCommitOnly": "O commit deste envio.",
+    "pushCommitAndOwn": "O commit deste envio mais {{ahead}} commit(s) anterior(es) desta sessão.",
+    "pushCommitAndOther": "O commit deste envio mais {{ahead}} commit(s) já na branch ({{other}} não feito(s) por esta sessão).",
+    "pushAheadOnly": "{{ahead}} commit(s) já na branch ({{other}} não feito(s) por esta sessão).",
+    "pushCommitThisSession": "esta sessão",
+    "pushCommitYours": "seu: {{author}}",
+    "pushTruncated": "Há mais commits na branch do que esta lista mostra."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "Não resta nada alterado por esta sessão para commit. As outras alterações da pasta não foram feitas por esta sessão e continuam sem commit."
   }
 }

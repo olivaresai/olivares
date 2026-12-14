@@ -100,18 +100,23 @@ class InputKey(unittest.TestCase):
 class BatteryAdmission(unittest.TestCase):
     def setUp(self):
         evidence = runpy.run_path(str(Path(__file__).with_name("race-evidence.py")))
-        self.admit = evidence["admit"]
+        self._admit = evidence["admit"]
+        self.sources = (("battery-fixture.yml", "branch=main", ""),)
         self.repo = "org/project"
         self.sha = "a" * 40
         self.statuses = ["in_progress"]
         self.train_jobs = []
         self.calls = []
 
+    def admit(self, *args, **kwargs):
+        kwargs.setdefault("sources", self.sources)
+        return self._admit(*args, **kwargs)
+
     def fetch(self, path):
         self.calls.append(path)
-        if "/actions/workflows/merge-gate-check.yml/runs?branch=main&status=" in path:
+        if "/actions/workflows/battery-fixture.yml/runs?branch=main&status=" in path:
             runs = [{"id": 6, "run_attempt": 1, "head_branch": "main",
-                     "path": ".github/workflows/merge-gate-check.yml"}] if (
+                     "path": ".github/workflows/battery-fixture.yml"}] if (
                          "status=in_progress" in path and self.statuses is not None) else []
             return {"total_count": len(runs), "workflow_runs": runs}
         if path == "repos/org/project/actions/runs/6/attempts/1/jobs?per_page=25&page=1":
@@ -154,11 +159,11 @@ class BatteryAdmission(unittest.TestCase):
         now = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
         def fetch(created):
             def answer(path):
-                if "merge-gate-check.yml" in path and "status=queued" in path:
-                    runs = [{"id": 43097527559, "run_attempt": 1, "head_branch": "main",
-                             "event": "push", "path": ".github/workflows/merge-gate-check.yml", "created_at": created}]
+                if "battery-fixture.yml" in path and "status=queued" in path:
+                    runs = [{"id": 900001, "run_attempt": 1, "head_branch": "main",
+                             "event": "push", "path": ".github/workflows/battery-fixture.yml", "created_at": created}]
                     return {"total_count": 1, "workflow_runs": runs}
-                if "/runs/43097527559/attempts/1/jobs?" in path:
+                if "/runs/900001/attempts/1/jobs?" in path:
                     return {"total_count": 0, "jobs": []}
                 if "/runs?" in path:
                     return {"total_count": 0, "workflow_runs": []}
@@ -173,13 +178,13 @@ class BatteryAdmission(unittest.TestCase):
         now = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
         def fetch(attempt, started):
             def answer(path):
-                if "merge-gate-check.yml" in path and "status=queued" in path:
-                    run = {"id": 44000000001, "run_attempt": attempt, "head_branch": "main", "event": "push",
-                           "path": ".github/workflows/merge-gate-check.yml", "created_at": "2026-11-17T20:00:00Z"}
+                if "battery-fixture.yml" in path and "status=queued" in path:
+                    run = {"id": 900002, "run_attempt": attempt, "head_branch": "main", "event": "push",
+                           "path": ".github/workflows/battery-fixture.yml", "created_at": "2026-11-17T20:00:00Z"}
                     if started is not None:
                         run["run_started_at"] = started
                     return {"total_count": 1, "workflow_runs": [run]}
-                if f"/runs/44000000001/attempts/{attempt}/jobs?" in path:
+                if f"/runs/900002/attempts/{attempt}/jobs?" in path:
                     return {"total_count": 0, "jobs": []}
                 if "/runs?" in path:
                     return {"total_count": 0, "workflow_runs": []}
@@ -201,7 +206,7 @@ class BatteryAdmission(unittest.TestCase):
                 self.admit(self.repo, "schedule", self.sha, "", missing, checkout=checkout)
             (checkout / ".olivares-public-export").touch()
             self.assertTrue(self.admit(self.repo, "schedule", self.sha, "", missing, checkout=checkout))
-            workflow = checkout / ".github/workflows/merge-gate-check.yml"
+            workflow = checkout / ".github/workflows/battery-fixture.yml"
             workflow.parent.mkdir(parents=True)
             workflow.touch()
             with self.assertRaises(HTTPError):
@@ -220,21 +225,26 @@ class BatteryAdmission(unittest.TestCase):
 class ShiftingBatteryListing(unittest.TestCase):
     """The queued-runs listing is a live view: on a busy queue a run changes status between two
     page fetches, GitHub's total_count moves, and the nightly admission used to fail the whole
-    race-full run (44851041780, «incomplete workflow_runs listing»). Admission restarts the
+    race-full run (a measured run, «incomplete workflow_runs listing»). Admission restarts the
     listing, a bounded number of times, and defers when it never holds still; it never decides
     on a partial listing."""
 
     def setUp(self):
         evidence = runpy.run_path(str(Path(__file__).with_name("race-evidence.py")))
-        self.admit = evidence["admit"]
+        self._admit = evidence["admit"]
+        self.sources = (("battery-fixture.yml", "branch=main", ""),)
         # A script without the bound reads as 3, so main's behaviour, not a missing name, is what fails.
         self.tries = evidence.get("LISTING_TRIES", 3)
         self.repo, self.sha = "org/project", "a" * 40
         # One more than a page at the largest size a listing asks for, so it always spans two pages.
         self.runs = [{"id": 1000 + i, "run_attempt": 1, "head_branch": "main",
-                      "path": ".github/workflows/merge-gate-check.yml"} for i in range(101)]
+                      "path": ".github/workflows/battery-fixture.yml"} for i in range(101)]
         self.page1_fetches = 0
         self.paths = []
+
+    def admit(self, *args, **kwargs):
+        kwargs.setdefault("sources", self.sources)
+        return self._admit(*args, **kwargs)
 
     @staticmethod
     def page_of(path):
@@ -246,7 +256,7 @@ class ShiftingBatteryListing(unittest.TestCase):
         `shifts` listings move between their pages (a run left the status, the total drops)."""
         def answer(path):
             self.paths.append(path)
-            if "merge-gate-check.yml/runs?branch=main&status=in_progress" in path:
+            if "battery-fixture.yml/runs?branch=main&status=in_progress" in path:
                 size, page = self.page_of(path)
                 if page == 1:
                     self.page1_fetches += 1
@@ -273,7 +283,7 @@ class ShiftingBatteryListing(unittest.TestCase):
     def test_a_partial_listing_is_never_taken_for_a_complete_one(self):
         # A last page short of its total on every reading: never «nothing queued», always a deferral.
         def partial(path):
-            if "merge-gate-check.yml/runs?branch=main&status=queued" in path:
+            if "battery-fixture.yml/runs?branch=main&status=queued" in path:
                 size, page = self.page_of(path)
                 return {"total_count": len(self.runs), "workflow_runs": self.runs[:size] if page == 1 else []}
             return self.fetch(shifts=0)(path)

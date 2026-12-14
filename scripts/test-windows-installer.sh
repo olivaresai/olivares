@@ -75,7 +75,7 @@ fi
 # --- a real build from a stand-in package ---------------------------------------------------
 work="$(mktemp -d "${TMPDIR:-/tmp}/olivares-wintest.XXXXXX")"
 trap 'docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" chown -R "$(id -u):$(id -g)" /w >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
-mkdir -p "$work/pkg/DEBIAN" "$work/pkg/usr/bin" "$work/pkg/lib/systemd/system" "$work/pkg/etc/olivares" "$work/out"
+mkdir -p "$work/pkg/DEBIAN" "$work/pkg/usr/bin" "$work/pkg/lib/systemd/system" "$work/pkg/etc/olivares" "$work/pkg/usr/share/doc/olivares" "$work/out"
 cat >"$work/pkg/DEBIAN/control" <<'EOF'
 Package: olivares
 Version: 1.0.0~rc.7
@@ -90,7 +90,21 @@ printf '#!/bin/sh\necho olivares stand-in\n' >"$work/pkg/usr/bin/olivares"
 chmod 0755 "$work/pkg/usr/bin/olivares"
 printf '[Unit]\nDescription=stand-in\n[Service]\nExecStart=/usr/bin/olivares\n[Install]\nWantedBy=multi-user.target\n' >"$work/pkg/lib/systemd/system/olivares.service"
 printf '# stand-in\n' >"$work/pkg/etc/olivares/olivares.env"
+cp "$repo/DISCLAIMER.md" "$work/pkg/usr/share/doc/olivares/DISCLAIMER.md"
+{ cat "$repo/NOTICE"; printf '\n=== standin-deb-attribution v0.0.0 ===\n'; } >"$work/pkg/usr/share/doc/olivares/NOTICE"
 docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" dpkg-deb --root-owner-group --build /w/pkg /w/olivares_1.0.0~rc.7_linux_amd64.deb >/dev/null
+
+# Refusal: a .deb missing /usr/share/doc/olivares/NOTICE or DISCLAIMER.md must be refused.
+for missing in NOTICE DISCLAIMER.md; do
+  cp -a "$work/pkg" "$work/pkg-no-$missing"
+  rm -f "$work/pkg-no-$missing/usr/share/doc/olivares/$missing"
+  docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" dpkg-deb --root-owner-group --build "/w/pkg-no-$missing" "/w/olivares_no_${missing}.deb" >/dev/null
+  if SOURCE_DATE_EPOCH=1764000000 bash "$win/build-installer.sh" --deb "$work/olivares_no_${missing}.deb" --out "$work/out-no-$missing" >"$work/no-${missing}.txt" 2>&1; then
+    check "refuses .deb missing /usr/share/doc/olivares/$missing" false
+  else
+    check "refuses .deb missing /usr/share/doc/olivares/$missing" grep -qF -- "/usr/share/doc/olivares/$missing is missing or empty" "$work/no-${missing}.txt"
+  fi
+done
 
 if ! SOURCE_DATE_EPOCH=1764000000 bash "$win/build-installer.sh" --deb "$work/olivares_1.0.0~rc.7_linux_amd64.deb" --out "$work/out"; then
   echo "FAIL build-installer.sh"; exit 1
@@ -177,9 +191,11 @@ docker run --rm -v "$work:/w" "$DEBIAN_IMAGE" sh -c '
 ' || true
 check "explicit --pfx setup signature verifies (SHA-256)" bash -c "grep -q 'Signature verification: ok' '$work/signed-verify.txt' && grep -qi 'sha256' '$work/signed-verify.txt'"
 check "explicit --pfx launcher signature verifies" grep -q 'Signature verification: ok' "$work/signed-launcher-verify.txt"
-for f in setup.ps1 wsl.conf olivares-wsl.tar olivares.deb olivares.version LICENSE.txt 'Olivares AI.exe' olivares.ico; do
+for f in setup.ps1 wsl.conf olivares-wsl.tar olivares.deb olivares.version LICENSE.txt DISCLAIMER.txt NOTICE.txt 'Olivares AI.exe' olivares.ico; do
   check "the setup carries $f" bash -c "grep -qF -- '$f' <(sed -n '/^== list\$/,/^== /p' '$work/inspect.txt')"
 done
+check "NOTICE.txt comes from the .deb with its attributions" bash -c "cmp -s <(tr -d '\r' < '$work/x/NOTICE.txt') '$work/pkg/usr/share/doc/olivares/NOTICE'"
+check "DISCLAIMER.txt comes from the .deb" bash -c "cmp -s <(tr -d '\r' < '$work/x/DISCLAIMER.txt') '$work/pkg/usr/share/doc/olivares/DISCLAIMER.md'"
 rootfs="$work/rootfs.txt"
 check "Linux environment: the olivares binary" grep -q ' ./usr/bin/olivares$' "$rootfs"
 check "Linux environment: curl is installed" grep -q ' ./usr/bin/curl$' "$rootfs"

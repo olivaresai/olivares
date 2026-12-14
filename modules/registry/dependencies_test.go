@@ -38,6 +38,7 @@ var optionalReads = map[[2]string]string{
 	{"liveingest", "voice"}:     "the voice probe has no production caller; voice is its own telemetry producer",
 	{"security", "knowledge"}:   "the forensic timeline omits lineage when knowledge is absent",
 	{"sessions", "skills"}:      "assigned skills are delivered only when the skills module runs; a run starts without them (boot.go wires the source only when both run, prepareSessionSkills returns without one)",
+	{"sessions", "sourcescope"}: "source-use refusal audits record target kind sourcescope.binding only when a source-scope verdict is wired; sessions runs without the sourcescope module",
 }
 
 // optionalReadReaders names, for an optional read that one file alone derives and the

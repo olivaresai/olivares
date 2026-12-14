@@ -151,7 +151,7 @@ func openCodeLocalLaunch(t *testing.T, models []string, runModel string) (string
 	probe := &fakeProbe{result: ProviderProbeResult{Models: models}}
 	m, _, tenant, _ := newRuntimeHarness(t, WithProviderDriver(NewOpenCodeDriver()), WithProviderProbe(probe))
 	m.UseExecutionEnvironmentRef(testEnvRef)
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: "ollama", DisplayName: "GPU", BaseURL: "http://192.168.8.59:11434"})
+	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{Kind: "ollama", DisplayName: "GPU", BaseURL: "http://192.168.1.20:11434"})
 	if len(models) > 0 {
 		if _, err := m.TestProviderRecord(context.Background(), tenant, rec.Ref); err != nil {
 			t.Fatal(err)
@@ -210,7 +210,7 @@ func TestOpenCodeLocalLaunchWithNoModelGivenUsesTheLocalDefaultNeverAHostedOne(t
 		listed = append(listed, name)
 	}
 	sort.Strings(listed)
-	if !reflect.DeepEqual(listed, []string{"llama3.2:1b", "qwen3:8b"}) || local.Options["baseURL"] != "http://192.168.8.59:11434/v1" {
+	if !reflect.DeepEqual(listed, []string{"llama3.2:1b", "qwen3:8b"}) || local.Options["baseURL"] != "http://192.168.1.20:11434/v1" {
 		t.Fatalf("local provider = %+v", local)
 	}
 	if strings.Contains(inline, "opencode/") {

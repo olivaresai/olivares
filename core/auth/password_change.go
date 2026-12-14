@@ -189,6 +189,17 @@ func passwordChangeUser(ctx context.Context, as store.AuthScope, actor Principal
 	if user.Status != model.StatusActive || user.DeletedAt != nil {
 		return model.User{}, ErrUnauthenticated
 	}
+	grants, _, _, err := loadGrants(ctx, as, user.ID, user.IsSuperadmin)
+	if err != nil {
+		return model.User{}, err
+	}
+	standing, err := loadStanding(ctx, as, user.ID, session.ID)
+	if err != nil {
+		return model.User{}, err
+	}
+	if standing.blocksSession(session, grants, user.IsSuperadmin) {
+		return model.User{}, ErrUnauthenticated
+	}
 	if !session.TenantScope.IsZero() {
 		excluded, err := subjectExcluded(ctx, as, session.TenantScope, user.ID)
 		if err != nil {

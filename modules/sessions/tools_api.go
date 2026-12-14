@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/modules/skillset"
 )
@@ -26,6 +27,10 @@ type toolDTO struct {
 	Monogram string `json:"monogram"`
 	Color    string `json:"color"`
 	Session  bool   `json:"session"`
+	// NotOffered says why this release offers the tool no more (driverfacts NotOffered);
+	// absent for a tool it offers. A client offers such a tool to install, to sign in to
+	// or to start on only where it is already installed.
+	NotOffered string `json:"not_offered,omitempty"`
 	// SignIn is how the tool's own login runs through this engine (driverfacts SignIn:
 	// paste-code, device-code or link); absent for a tool it cannot sign in, whose
 	// /provider-accounts/{ref}/sign-in routes refuse it (400), so a client asks them nothing.
@@ -72,7 +77,7 @@ func (m *Module) toolList(ctx context.Context) []toolDTO {
 		for _, b := range f.Bindings {
 			bindings = append(bindings, toolBindingDTO{Kind: b.Kind, Egress: b.Egress})
 		}
-		row := toolDTO{Key: f.Key, Name: f.Name, NameStem: f.NameStem(), Vendor: f.Vendor, Monogram: f.Monogram, Color: f.Color, Session: f.Session, SignIn: f.SignIn, Bindings: bindings, RefusedServices: refusedServices(f), AssignedSkillKinds: skillset.DeliveredKinds(f.Key)}
+		row := toolDTO{Key: f.Key, Name: f.Name, NameStem: f.NameStem(), Vendor: f.Vendor, Monogram: f.Monogram, Color: f.Color, Session: f.Session, NotOffered: f.NotOffered, SignIn: f.SignIn, Bindings: bindings, RefusedServices: refusedServices(f), AssignedSkillKinds: skillset.DeliveredKinds(f.Key)}
 		if f.SupportedFrom != "" && f.SupportedBelow != "" {
 			row.SupportedFrom, row.SupportedBelow = f.SupportedFrom, f.SupportedBelow
 		}
@@ -100,12 +105,13 @@ func (m *Module) toolList(ctx context.Context) []toolDTO {
 // assigned stays listed to everyone, as it stays open.
 func (m *Module) handleListTools(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	tools := m.toolList(r.Context())
-	if m.rt.ProfileAccess != nil && !m.mayAdministerProfiles(r.Context(), mc) {
+	probeCtx := auth.WithAuthorizationRecording(r.Context(), nil)
+	if m.rt.ProfileAccess != nil && !m.mayAdministerProfiles(probeCtx, mc) {
 		kept := tools[:0]
 		for _, tool := range tools {
 			// What the caller can start on: a tool not withdrawn from them, on their own account of it
 			// (ownToolMayUse), whoever the organization's login of it is assigned to.
-			err := m.ownToolMayUse(r.Context(), mc.Tenant, mc.Principal, tool.Key)
+			err := m.ownToolMayUse(probeCtx, mc.Tenant, mc.Principal, tool.Key)
 			if errors.Is(err, ErrProfileNotAssigned) {
 				continue
 			}

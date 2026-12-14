@@ -6,16 +6,23 @@ package main
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/jsoncontract"
 )
 
 // TestJSONOutputIsUnchangedAgainstABaseBinary runs the SAME command through two
-// built binaries and asserts `-o json` is byte-identical.
+// built binaries and asserts `-o json` keeps its contract: nothing removed, renamed,
+// retyped or answering another value; an added field, check or entry and a new order
+// pass and are named in the report (internal/jsoncontract). It was a byte-for-byte
+// comparison until 1.0.2, which turned main red once at every added doctor check.
 //
 // WHY A SECOND BINARY AND NOT A GOLDEN. The claim the whole presentation change
 // rests on is "the text form is free to become readable because a script reads
@@ -24,7 +31,9 @@ import (
 // bytes the previous binary emitted, which is the claim. Only two binaries can.
 //
 // It SELF-SKIPS without OLIVARES_JSON_PARITY_BASE, and says how to run it. That is
-// a skip and not a pass: a run that did not happen is reported as one.
+// a skip and not a pass: a run that did not happen is reported as one. With
+// OLIVARES_JSON_PARITY_REPORT naming a file, it writes there every difference it found,
+// allowed or not (scripts/json-parity.sh puts it in the job's summary).
 //
 //	go build -o /tmp/olivares-new ./cmd/olivares
 //	git archive <base-sha> | tar -x -C /tmp/base && (cd /tmp/base && go build -o /tmp/olivares-base ./cmd/olivares)
@@ -158,6 +167,27 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 	}
 
 	compared := 0
+	var report []string
+	// The report names every difference the comparison found, allowed or not, for the job's summary
+	// (scripts/json-parity.sh): an added field or check passes, and it is said.
+	defer func() {
+		path := strings.TrimSpace(os.Getenv("OLIVARES_JSON_PARITY_REPORT"))
+		if path == "" {
+			return
+		}
+		said := report
+		if compared != len(cases) {
+			// A command not compared is not measured: never «no difference».
+			said = append(said, fmt.Sprintf("not measured: compared %d of %d commands", compared, len(cases)))
+		}
+		body := "no difference: every command answered the same JSON\n"
+		if len(said) > 0 {
+			body = strings.Join(said, "\n") + "\n"
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Errorf("write the parity report %s: %v", path, err)
+		}
+	}()
 	seen := make(map[string]bool, len(cases))
 	for _, args := range cases {
 		name := strings.Join(args, " ")
@@ -173,10 +203,21 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 					name, codeBase, codeNext)
 			}
 			if codeBase != codeNext {
+				report = append(report, fmt.Sprintf("%s: exit code changed from %d to %d", name, codeBase, codeNext))
 				t.Errorf("%s: exit code changed from %d to %d", name, codeBase, codeNext)
 			}
-			if !bytes.Equal(gotBase, gotNext) {
-				t.Errorf("%s: -o json is NOT byte-identical.\nbase:\n%s\nnew:\n%s", name, gotBase, gotNext)
+			changes, err := jsoncontract.Compare(gotBase, gotNext)
+			if err != nil {
+				report = append(report, name+": "+err.Error())
+				t.Errorf("%s: %v\nbase:\n%s\nnew:\n%s", name, err, gotBase, gotNext)
+			}
+			for _, c := range changes {
+				report = append(report, name+": "+c.String())
+				if c.Breaks() {
+					t.Errorf("%s: -o json breaks its contract: %s\nbase:\n%s\nnew:\n%s", name, c, gotBase, gotNext)
+				} else {
+					t.Logf("%s: %s (the contract allows it)", name, c)
+				}
 			}
 			// A doctor that checks the container runtime asked the test's podman and not the
 			// host's: otherwise the comparison measures the host again.
@@ -188,9 +229,9 @@ func TestJSONOutputIsUnchangedAgainstABaseBinary(t *testing.T) {
 		})
 	}
 	if compared != len(cases) {
-		t.Fatalf("compared %d of %d commands byte for byte", compared, len(cases))
+		t.Fatalf("compared %d of %d commands against their JSON contract", compared, len(cases))
 	}
-	t.Logf("compared %d of %d commands byte for byte", compared, len(cases))
+	t.Logf("compared %d of %d commands against their JSON contract", compared, len(cases))
 }
 
 // Exercise the same named test and exit status that the battery consumes.
@@ -220,15 +261,23 @@ func main() {
 	}
 	t.Setenv("OLIVARES_JSON_PARITY_BASE", binary)
 	t.Setenv("OLIVARES_JSON_PARITY_NEW", binary)
+	report := filepath.Join(dir, "report.txt")
+	t.Setenv("OLIVARES_JSON_PARITY_REPORT", report)
 	cmd := exec.Command(self, "-test.run=^TestJSONOutputIsUnchangedAgainstABaseBinary$", "-test.v")
 	out, err := cmd.CombinedOutput()
 	if exitErr, ok := err.(*exec.ExitError); !ok || exitErr.ExitCode() != 1 {
 		t.Fatalf("expected the parity check to fail when one command is silent: %v\n%s", err, out)
 	}
-	for _, want := range []string{"version produced no JSON on either binary", "compared 7 of 8 commands byte for byte"} {
+	for _, want := range []string{"version produced no JSON on either binary", "compared 7 of 8 commands against their JSON contract"} {
 		if !bytes.Contains(out, []byte(want)) {
 			t.Fatalf("parity failure did not report %q:\n%s", want, out)
 		}
+	}
+	// The report a job's summary shows says the silent command was not measured, never «no difference».
+	said, err := os.ReadFile(report)
+	if err != nil || !bytes.Contains(said, []byte("not measured: compared 7 of 8 commands")) ||
+		bytes.Contains(said, []byte("no difference")) {
+		t.Fatalf("the report does not say what was not measured: %v\n%s", err, said)
 	}
 }
 
@@ -285,5 +334,62 @@ func TestJSONParityLetsTheBuildsOwnDocumentsGrow(t *testing.T) {
 		if bytes.Contains(out, []byte("=== RUN   TestJSONOutputIsUnchangedAgainstABaseBinary/"+name)) {
 			t.Fatalf("the comparison still runs %s:\n%s", name, out)
 		}
+	}
+}
+
+// The whole comparison on two binaries: a doctor that adds a check passes and the report names the check; a doctor
+// that drops one fails and names it. The report is what scripts/json-parity.sh puts in the job's summary.
+func TestJSONParityPassesAnAddedCheckAndRefusesARemovedOne(t *testing.T) {
+	dir := t.TempDir()
+	build := func(name, doctor string) string {
+		t.Helper()
+		source := filepath.Join(dir, name+".go")
+		fixture := "package main\nimport \"os\"\n\nfunc main() {\n\tif os.Args[1] == \"doctor\" {\n\t\t_, _ = os.Stdout.WriteString(`" +
+			doctor + "`)\n\t\treturn\n\t}\n\t_, _ = os.Stdout.WriteString(\"{}\\n\")\n}\n"
+		if err := os.WriteFile(source, []byte(fixture), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		binary := filepath.Join(dir, name+".exe")
+		if out, err := exec.Command("go", "build", "-o", binary, source).CombinedOutput(); err != nil {
+			t.Fatalf("build parity fixture %s: %v\n%s", name, err, out)
+		}
+		return binary
+	}
+	two := build("two", `{"overall":"unhealthy","checks":[{"name":"binary","status":"pass"},{"name":"data-directory","status":"fail"}]}`+"\n")
+	three := build("three", `{"overall":"unhealthy","checks":[{"name":"binary","status":"pass"},{"name":"selinux-confinement","status":"not_applicable"},`+
+		`{"name":"data-directory","status":"fail"}]}`+"\n")
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func(base, next string) (string, string, error) {
+		report := filepath.Join(t.TempDir(), "report.txt")
+		cmd := exec.Command(self, "-test.run=^TestJSONOutputIsUnchangedAgainstABaseBinary$", "-test.v")
+		cmd.Env = append(os.Environ(), "OLIVARES_JSON_PARITY_BASE="+base, "OLIVARES_JSON_PARITY_NEW="+next,
+			"OLIVARES_JSON_PARITY_REPORT="+report)
+		out, err := cmd.CombinedOutput()
+		said, _ := os.ReadFile(report)
+		return string(out), string(said), err
+	}
+	out, said, err := run(two, three)
+	if err != nil {
+		t.Fatalf("an added doctor check turned the -o json comparison red: %v\n%s", err, out)
+	}
+	if !strings.Contains(said, "added checks[name=selinux-confinement]") {
+		t.Fatalf("the report does not name the added check:\n%s\n%s", said, out)
+	}
+	out, said, err = run(three, two)
+	var ee *exec.ExitError
+	if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+		t.Fatalf("a removed doctor check did not fail the comparison: %v\n%s", err, out)
+	}
+	for _, where := range []string{out, said} {
+		if !strings.Contains(where, "removed checks[name=selinux-confinement]") {
+			t.Fatalf("the removed check is not named:\n%s\nreport:\n%s", out, said)
+		}
+	}
+	out, said, err = run(two, two)
+	if err != nil || !strings.Contains(said, "no difference") {
+		t.Fatalf("two equal binaries: %v\n%s\nreport:\n%s", err, out, said)
 	}
 }

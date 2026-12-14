@@ -45,6 +45,11 @@ from that list:
 | Route | System | Qualified by the release install gate |
 | --- | --- | --- |
 | Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | AlmaLinux 10 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Rocky Linux 10 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | RHEL 10 (UBI) | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Fedora 44 | yes |
+| Native package, `.rpm` (`dnf install ./olivares-selinux_*.rpm ./olivares_*.rpm`) | Fedora 45 | yes |
+| Native package, `.rpm` with zypper (`zypper install --allow-unsigned-rpm ./olivares-selinux_*.rpm ./olivares_*.rpm`) | openSUSE Leap 16.0 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Debian 12 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Debian 13 | yes |
 | Native package, `.deb` (`apt-get update`, then `apt install ./olivares_*.deb`) | Ubuntu 24.04 LTS | yes |
@@ -134,20 +139,18 @@ Git publication is on by default on a fresh installation, and it runs the `git` 
 ## Install
 
 <!-- install-methods -->
-### Native package: `.rpm` (AlmaLinux 10)
+### Native package: `.rpm` (AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45)
 
 Install from the signed package repository (`https://packages.olivares.ai`, OpenPGP fingerprint
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
-Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10), verify it
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository` (harmless on an existing install, where `rpm` already imported the key).
+
+Or download the release `.rpm` directly (qualified by the release install gate on AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `dnf`, which brings its
 dependencies:
 
@@ -171,16 +174,64 @@ On AlmaLinux `sftp-server` comes only with `openssh-server`, which the `.rpm` su
 installs, because the default preset enables `sshd` at the next boot; install `openssh-server`
 yourself for SFTP.
 
-**SELinux (AlmaLinux 10).** On a host with SELinux's targeted policy the `.rpm` requires
+The `.rpm` requires `bubblewrap`, which Grok Build's own sandbox runs, on every system but RHEL, where it recommends
+it: the repositories of the RHEL 10 UBI image do not carry it. dnf installs a recommended package where an enabled
+repository carries it; where none does, the product installs and starts without it, and a Grok Build session is
+refused, naming the package, until you install `bubblewrap`.
+
+**SELinux (AlmaLinux 10, Rocky Linux 10, RHEL 10 (UBI), Fedora 44 and Fedora 45).** On a host with SELinux's targeted policy the `.rpm` requires
 `olivares-selinux`, the product's policy module, which the release publishes beside it as
 `olivares-selinux_<version>_linux_noarch.rpm`: download both files and install them together, as the block above does.
 The engine then runs in its own SELinux domain (`olivares_t`), and each session, terminal and tool in a confined one.
-The package changes no port record another service holds, and there is nothing to relabel by hand. Two booleans, on by
+If the system's SELinux refuses the module, the install fails and names `semodule`'s error. On openSUSE, an install
+that also brings in `container-selinux` or `passt-selinux` loads the module at the end of the transaction: when it
+loads, `zypper` exits 0; when SELinux refuses it, `zypper` ends with a non-zero exit status while both packages stay
+installed, and where SELinux enforces the engine starts no session until the module loads.
+An engine that runs outside `olivares_t` on an enforcing host with the module's package installed starts no session,
+and `olivares doctor` names the cause.
+The package changes no port record another service holds. It labels what it installs and the folders the engine makes
+under `/var/lib/olivares`; a folder you add elsewhere (under `/srv`, for example) keeps the type its path has, which the
+engine may not use, so label it once, as root, before you add it (`semanage` is in `policycoreutils-python-utils`):
+`sudo semanage fcontext -a -t olivares_workspace_t '/srv/team(/.*)?' && sudo restorecon -RF /srv/team`. The console's
+refusal of an unlabeled folder names this command with the folder's path, and `olivares dr restore` labels the
+folders it restores outside `/var/lib/olivares` this way. Two booleans, on by
 default, let the product use the ports the base policy keeps: `olivares_engine_bind_http` lets the engine listen on
 8443 (`http_port_t`), and `olivares_engine_connect_local_models` lets a session use a local model runtime on 1234, 8000
 or 8080 (LM Studio, vLLM and llama.cpp's defaults): the engine and the session's tool connect to it, and the session
 listens on its port inside its own network namespace. If you do not need one, turn it
-off with `sudo setsebool -P <boolean> off`. Erasing `olivares-selinux` removes its module and its port records.
+off with `sudo setsebool -P <boolean> off`. Erasing `olivares-selinux` removes its module and every local SELinux
+record that names one of its types or booleans: its port records, the records of the folders you labeled, and the
+booleans you set. The files in those folders then get the labels their paths have by default. An update keeps the
+module, the records and the labels.
+
+### Native package: `.rpm` with zypper (openSUSE Leap 16.0)
+
+The release install gate qualifies the `.rpm` with `zypper` on openSUSE Leap 16.0. openSUSE Leap 16 runs SELinux with
+the targeted policy, so the `.rpm` requires `olivares-selinux`, the product's policy module: download both files,
+verify them ([Verifying a release](#verifying-a-release)) and install them together:
+
+```sh
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_amd64.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares-selinux_${tag}_linux_noarch.rpm" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep -E " olivares(-selinux)?_${tag}_linux_(amd64|noarch).rpm\$" checksums.txt | sha256sum -c &&
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_${tag}_linux_noarch.rpm ./olivares_${tag}_linux_amd64.rpm && sudo systemctl enable --now olivares
+```
+
+The release signs `checksums.txt`, not each `.rpm`, so `zypper` sees packages with no signature of their own and
+refuses them unless told otherwise: `--allow-unsigned-rpm` is safe only after the `cosign` and `sha256sum` checks
+above have passed. `zypper` brings the dependencies from the distribution's repositories (`container-selinux`,
+`passt-selinux` and `policycoreutils-python-utils` among them). The engine then runs in its own SELinux domain
+(`olivares_t`), as on the RHEL family, with the same two booleans. On a running systemd host the package starts the
+service; the last command does when it did not. If firewalld runs, open the port with
+`sudo firewall-cmd --permanent --add-service=olivares && sudo firewall-cmd --reload`. SUSE Linux Enterprise Server is
+not qualified by the release install gate.
 
 ### Native package: `.deb` (Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS)
 
@@ -188,12 +239,10 @@ Install from the signed package repository (`https://packages.olivares.ai`, Open
 `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`):
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`). If the SHA-256 check fails, the command stops and removes `/etc/apt/sources.list.d/olivares.sources` (on an existing install, this removes the repository configuration until the next verified run).
 
 Or download the release `.deb` directly (qualified by the release install gate on Debian 12, Debian 13, Ubuntu 24.04 LTS and Ubuntu 26.04 LTS), verify it
 ([Verifying a release](#verifying-a-release)), and install it with `apt-get` after
@@ -337,7 +386,7 @@ Run it: secure by default (TLS on, no default credentials, a one-time setup toke
 persistent data volume:
 
 ```sh
-tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} &&
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
 docker pull docker.io/olivaresai/olivares:$tag &&
 img=$(docker image inspect --format '{{index .RepoDigests 0}}' docker.io/olivaresai/olivares:$tag) &&
 cosign verify "$img" \
@@ -346,8 +395,9 @@ cosign verify "$img" \
 docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.json >olivares-sessions.json &&
 apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null &&
+  docker run --rm --entrypoint cat "$img" /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
   sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
 fi &&
@@ -395,6 +445,22 @@ pending; the second prints the one-time token, which is shown once and stored on
 If that token is gone and no administrator exists yet, mint a replacement with
 `docker exec olivares olivares first-boot --new-token`, no restart, and the previous token
 stops working.
+
+**Olivares AI Engineer or Olivares AI Business.** Keep this image and activate the license in the
+running container:
+
+```sh
+docker exec -it olivares olivares activate
+```
+
+Paste the activation key from your license email when it asks. The command activates the key,
+downloads the licensed build of the image's version, verifies it with the key that the image carries,
+keeps it in the data volume and restarts the server on it. The container keeps its ID, its data and
+its configuration, and it keeps the licensed build after a restart, a recreate and a new image. The
+command is the same with Compose. To activate at the first start with no prompt, set
+`OLIVARES_ACTIVATION_KEY_FILE` to a file in the container that holds the key.
+[Install a license](docs-site/src/content/docs/how-to/install-a-license.md#docker-and-compose) says
+what each refusal means.
 
 **Back up and restore.** The server keeps its data in the `olivares-data` volume and runs as the
 image's user, uid 65532: back it up and restore it with one-off containers of the same image on
@@ -468,9 +534,10 @@ content to Docker Hub **by digest** (`cosign copy`), so both coordinates resolve
 layers, signatures and attestations. Docker Hub applies a rate limit to **anonymous** pulls;
 ghcr.io does not rate-limit anonymous pulls of public images: `docker login` on Docker Hub, or
 switch the host to `ghcr.io`, if a CI node or a large fleet hits the ceiling. Tags: one per
-release, such as `:$tag` in the block above (pin a release), `:latest`, the Olivares AI Business FIPS and STIG variants
-(STIG-profiled UBI base): see [SCP-09](docs/SCP-09-FIPS-STIG.md). The base and `:latest` tags
-are multi-arch (amd64/arm64); Olivares AI Business FIPS/STIG images are amd64-only. **For production, pin by digest**
+release, such as `:$tag` in the block above (pin a release), and `:latest`. Both are
+multi-arch (amd64/arm64). The Olivares AI Business FIPS and STIG variants (STIG-profiled UBI base,
+amd64 only) are distributed with Olivares AI Business, not on these coordinates: see
+[SCP-09](docs/SCP-09-FIPS-STIG.md). **For production, pin by digest**
 (`docker.io/olivaresai/olivares@sha256:…`); the mutable tags above are for evaluation only. Verify
 a pinned digest against the release it came from (`$tag` in the block above): `cosign verify
 docker.io/olivaresai/olivares@sha256:<digest> --certificate-identity
@@ -523,11 +590,20 @@ back safely** (roll back the binary, not the schema), inspecting migration state
 [Upgrade & rollback runbook](docs/UPGRADE-AND-ROLLBACK.md). The short version:
 
 - **Packages:** `sudo apt-get update`, then `apt-get install ./…deb` / `dnf install ./…rpm` the new version, then `systemctl restart
-  olivares`; your `/etc/olivares/olivares.env` is preserved. `apt remove` / `rpm -e`
+  olivares`; your `/etc/olivares/olivares.env` is preserved. On systemd package upgrades
+  and edition switches, the first start captures a pre-migration snapshot under
+  `/var/lib/olivares/backups/pre-upgrade/` (keeping the last 3 completed snapshots; a full
+  disk refuses before any migration). On PostgreSQL, configure `--admin-dsn` in
+  `/etc/olivares/olivares.env` and install `pg_dump` before upgrading or switching
+  editions; same-version reinstalls need no snapshot and are not refused. `apt remove` / `rpm -e`
   applies the same validated preserve policy and **keeps** `/var/lib/olivares`,
   its configuration, audit ledger and keys. The hook also stops and disables the service.
   Run the manifest-checked purge before removing the package if erasure is intended; never
-  replace it with an unbounded `rm -rf`.
+  replace it with an unbounded `rm -rf`. On the rpm systems a configuration file you changed is kept as
+  `/etc/olivares/olivares.env.rpmsave`. Installing the package again later on Debian and Ubuntu leaves the service
+  stopped: `sudo systemctl enable --now olivares` starts it on the data that was kept; on the rpm systems the package
+  starts it on that data, as on a first install. On a licensed server, release the
+  license with `sudo olivares deactivate` before removing the package.
 - **Docker:** pull and verify the new `docker.io/olivaresai/olivares` digest (the
   `ghcr.io/olivaresai/olivares` fallback is identical by digest) and recreate the
   container; the data volume persists.
@@ -583,12 +659,19 @@ it in atomically with a kept backup. Then restart and, on Olivares AI Business, 
 audited activation that shows a diff first and stages any add-on needing a secret or a review.
 The preset names are command arguments; they are not editions and do not map one to one to
 the four Olivares AI Business capability families.
-On a deb or rpm install the package manager owns `/usr/bin/olivares`, so this command is refused
-(exit 2, before any download). A license file alone does not move the installation to the licensed build. The licensed
-package comes from the entitled package channel, after `olivares license connect start` has bound the server to your
-purchase and the purchase owner has approved it in the customer portal; then `olivares license connect apt-refresh` or
-`dnf-refresh` (as root) writes the channel's repository, and you install `olivares-business` with the package manager
-(steps in [Install a license](https://docs.olivares.ai/how-to/install-a-license/)). Until the channel serves your
-license, add `--target /usr/bin/olivares --data-dir /var/lib/olivares` to switch that file yourself (the package
-database then no longer matches it). `--check` still shows the plan.
+On a deb, rpm or openSUSE install the package manager owns `/usr/bin/olivares`, so this command is refused, with or
+without `--target` (exit 2, before any download): the next package update would put the Community build back over a
+swapped file. On a package install the edition switch is a package switch: `sudo olivares activate` asks for your
+activation key and installs `olivares-business` through apt, dnf or zypper, which replaces `olivares` and stays across
+package updates. With a license file instead of a key, the licensed package comes from the entitled package channel,
+after `olivares license connect start` has bound the server to your purchase and the purchase owner has approved it in
+the customer portal; then `olivares license connect apt-refresh` or `dnf-refresh` (as root) writes the channel's
+repository, and you install `olivares-business` with the package manager
+(steps in [Install a license](https://docs.olivares.ai/how-to/install-a-license/)). On PostgreSQL, ensure `--admin-dsn`
+is configured in `/etc/olivares/olivares.env` and `pg_dump` is installed first: the console and CLI switcher refuse before
+touching packages if either is missing, while a manual package-manager swap installs `olivares-business`, leaves
+PostgreSQL untouched and unmigrated, and leaves `olivares` stopped with instructions to add the missing prerequisite and
+run `sudo systemctl start olivares`. A server switched with `--target`
+before 1.0.2<!-- release-fixed --> comes out of that state with `sudo olivares activate` (a server still on the older
+build, which has no `activate`, takes the ordinary package update first). `--check` still shows the plan.
 See the [Upgrade & rollback runbook §7](docs/UPGRADE-AND-ROLLBACK.md#7-editions-and-the-in-place-upgrade-community--commercial-build).

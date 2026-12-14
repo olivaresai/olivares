@@ -14,7 +14,7 @@ set -eu
 upgrade_stamp=/run/olivares.pkg-upgrade-was-active
 
 olv_script=apk-preupgrade
-# --- v1 package records: the agreed m-5 schema (pkg-l1-m5-schema/RESPONSE-D-M5-CONTRAST.md).
+# --- v1 package records (fixed-order maintainer script record format).
 # The same block is in every maintainer script, because nFPM ships each file alone.
 # pkg-phases gets one line per record in a fixed key order (at most 512 bytes); the
 # key=value records begin with schema= and the common fields (at most 1024 bytes).

@@ -68,6 +68,9 @@ type ShipResult struct {
 	State            string
 	Branch, Commit   string
 	Committed        bool
+	CommittedPaths   []string
+	LeftOut          []gp.LeftChange
+	LeftOutTruncated bool
 	Approval         string
 	Push             *Receipt
 	PullRequest      *Receipt
@@ -109,7 +112,8 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 	if err != nil {
 		return ShipResult{}, commitError(err)
 	}
-	res := ShipResult{Branch: head.Branch, Commit: head.Commit, Committed: head.Committed}
+	res := ShipResult{Branch: head.Branch, Commit: head.Commit, Committed: head.Committed,
+		CommittedPaths: head.Paths, LeftOut: head.LeftOut, LeftOutTruncated: head.Truncated}
 	branch := head.Branch
 	if !strings.HasPrefix(branch, tg.PushPrefix) {
 		branch = tg.PushPrefix + branch
@@ -123,6 +127,13 @@ func (m *Module) Ship(ctx context.Context, c Caller, in ShipInput) (ShipResult, 
 		return res, err
 	}
 	if len(read.paths) == 0 {
+		if !head.Committed && (len(head.LeftOut) > 0 || head.Truncated) {
+			// The folder has changes, and none is this session's: Ship says so, not Git,
+			// and carries the left-out list so callers (CLI and console) can name them.
+			return res, &Error{Code: "nothing_to_ship", Status: http.StatusConflict, Reason: "nothing_of_this_session",
+				LeftOut: head.LeftOut, LeftOutTruncated: head.Truncated,
+				message: fmt.Sprintf("Nothing this session changed is left to commit. The folder's other changes (%d) were not made by this session's turns and stay uncommitted.", len(head.LeftOut))}
+		}
 		return res, refuse("nothing_to_ship", http.StatusConflict)
 	}
 	lease, priorProposal, err := m.shipLease(ctx, c, tg.ID, push.OperationID, read.tip)
@@ -245,9 +256,14 @@ func (m *Module) shipLease(ctx context.Context, c Caller, target model.ID, op, t
 	return lease, proposal, nil
 }
 
-// commitError names why the folder could not be committed.
+// commitError names why the folder could not be committed: a refusal of the folder
+// answers commit_refused with its one cause (reason) and that cause in words.
 func commitError(err error) error {
+	var refused *gp.CommitRefusal
 	switch {
+	case errors.As(err, &refused):
+		return &Error{Code: "commit_refused", Status: http.StatusUnprocessableEntity, Reason: refused.Reason,
+			message: strings.TrimPrefix(refused.Error(), gp.ErrLocalInput.Error()+": ")}
 	case errors.Is(err, gp.ErrNoBranch):
 		return refuse("no_branch", http.StatusConflict)
 	case errors.Is(err, gp.ErrNoCommit):
@@ -409,10 +425,17 @@ type shipBody struct {
 }
 
 type shipDTO struct {
-	State            string     `json:"state"`
-	Branch           string     `json:"branch,omitempty"`
-	Commit           string     `json:"commit,omitempty"`
-	Committed        bool       `json:"committed"`
+	State     string `json:"state"`
+	Branch    string `json:"branch,omitempty"`
+	Commit    string `json:"commit,omitempty"`
+	Committed bool   `json:"committed"`
+	// CommittedPaths are the paths this ship committed: this session's changes, and only
+	// them. Empty when it committed nothing.
+	CommittedPaths []string `json:"committed_paths"`
+	// LeftOut are the folder's changes the ship left uncommitted, in the work tree, and why.
+	LeftOut []leftOutDTO `json:"left_out"`
+	// LeftOutTruncated: the folder holds more changes than the 200 listed.
+	LeftOutTruncated bool       `json:"left_out_truncated,omitempty"`
 	ApprovalID       string     `json:"approval_id,omitempty"`
 	Push             *intentDTO `json:"push,omitempty"`
 	PullRequest      *intentDTO `json:"pull_request,omitempty"`
@@ -420,9 +443,27 @@ type shipDTO struct {
 	PullRequestError string     `json:"pull_request_error,omitempty"`
 }
 
+// leftOutDTO is a change of the folder a ship left out: its path, why (outside_session,
+// other_session, other_person or unknown) and, only when it is the caller's own, the other session.
+type leftOutDTO struct {
+	Path   string `json:"path"`
+	Reason string `json:"reason"`
+	// SessionRun and SessionName name the caller's own other session that worked in the
+	// folder; another person's session is never named.
+	SessionRun  string `json:"session_run,omitempty"`
+	SessionName string `json:"session_name,omitempty"`
+}
+
 func toShipDTO(r ShipResult) shipDTO {
 	d := shipDTO{State: r.State, Branch: r.Branch, Commit: r.Commit, Committed: r.Committed, ApprovalID: r.Approval,
-		PullRequestURL: r.PullRequestURL, PullRequestError: r.PullRequestError}
+		PullRequestURL: r.PullRequestURL, PullRequestError: r.PullRequestError,
+		CommittedPaths: r.CommittedPaths, LeftOut: make([]leftOutDTO, 0, len(r.LeftOut)), LeftOutTruncated: r.LeftOutTruncated}
+	if d.CommittedPaths == nil {
+		d.CommittedPaths = []string{}
+	}
+	for _, l := range r.LeftOut {
+		d.LeftOut = append(d.LeftOut, leftOutDTO{Path: l.Path, Reason: l.Reason, SessionRun: l.SessionRun, SessionName: l.SessionName})
+	}
 	if r.Push != nil {
 		p := toIntentDTO(r.Push.Intent, r.Push.Answer)
 		d.Push = &p

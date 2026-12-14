@@ -33,7 +33,7 @@ func TestDefaultPostgresSessionsStartAndTheKillSwitchStopsASession(t *testing.T)
 		t.Skip("python3 is not installed")
 	}
 	pg := enginetest.IsolatedPostgresSplitOwner(t)
-	folder, home, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	folder, home, profileHome, dir := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	for _, name := range []string{"OLIVARES_SOURCES_CONFIG", "OLIVARES_AGENT_GATEWAY_CONFIG", "OLIVARES_HOOK_PEP_CONFIG", "OLIVARES_COMMUNICATION_ACTIVATION", envSessionTokenFile, envSessionRuntimeWIF} {
 		t.Setenv(name, "")
 	}
@@ -106,7 +106,7 @@ func TestDefaultPostgresSessionsStartAndTheKillSwitchStopsASession(t *testing.T)
 	}
 
 	ws := do("POST", "/v1/m/sessions/workspaces", map[string]any{"root_path": folder, "name": "folder"}, http.StatusCreated)
-	profile := do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": home, "user_home": home, "auth_source": "provider_account_home", "display_name": "stub"}, http.StatusCreated)
+	profile := do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": profileHome, "user_home": profileHome, "auth_source": "provider_account_home", "display_name": "stub"}, http.StatusCreated)
 	run := do("POST", "/v1/m/sessions/runs", map[string]any{"name": "pg default", "transport": "stream-json", "permission_mode": "default", "isolation": "native", "workspace_ref": ws["workspace_ref"], "provider_profile_ref": profile["profile_ref"]}, http.StatusCreated)
 	if run["state"] != "running" {
 		t.Fatalf("launch state = %v, want running", run["state"])

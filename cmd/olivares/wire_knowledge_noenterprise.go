@@ -32,7 +32,7 @@ type (
 )
 
 // knowledgeWiring holds no live knowledge module in a Community build: the Community
-// export withholds modules/knowledge (EDITIONS R11-R13), while its registry placeholder
+// export withholds modules/knowledge, while its registry placeholder
 // registers its full schema (modules/schema/knowledge) and answers /v1/m/knowledge with
 // 403 edition_required naming Engineer.
 type knowledgeWiring struct {

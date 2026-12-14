@@ -16,3 +16,7 @@ import (
 func acquireConnectLease(connectDir string) (*os.File, error) {
 	return nil, fmt.Errorf("%w: the connected client lease in %s is not supported on this platform", errConnectBusy, connectDir)
 }
+
+func acquireConnectLeaseReadOnly(connectDir string) (*os.File, error) {
+	return acquireConnectLease(connectDir)
+}

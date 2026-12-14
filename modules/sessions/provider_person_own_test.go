@@ -127,7 +127,7 @@ func TestAnAdministratorNeitherDefaultsToNorBindsAnotherPersonsKey(t *testing.T)
 
 // A person's home ("My files") is theirs: nobody else's folder list holds it while they work
 // in the organization, an administrator included, so no composer offers or fills in another
-// person's folder (EDITIONS S6). Only a leaver's home is found by the administrators
+// person's folder. Only a leaver's home is found by the administrators
 // (TestAnAdministratorFindsOnlyTheHomesOfPeopleWhoLeft).
 func TestAnAdministratorDoesNotListAnotherPersonsHome(t *testing.T) {
 	k := ivanAddsHisOwnKey(t)
@@ -200,9 +200,9 @@ func TestRemovingAPersonRevokesTheirOwnKeys(t *testing.T) {
 	}
 }
 
-// A start that cannot find what it names says which and what to do, never a bare «not
-// found»: an AI tool account that is gone, and a folder that is not the caller's (another
-// person's home, which still does not exist for them).
+// A start that cannot find what it names says which, never a bare «not found»: an AI tool
+// account that is gone says what to do, and a folder that is not the caller's (another
+// person's home, which does not exist for them) is answered as a folder never registered.
 func TestAStartThatCannotFindItsAccountOrFolderSaysWhichAndWhatToDo(t *testing.T) {
 	k := ivanAddsHisOwnKey(t)
 	hdr := tenantHdr(k.tenant)
@@ -231,10 +231,12 @@ func TestAStartThatCannotFindItsAccountOrFolderSaysWhichAndWhatToDo(t *testing.T
 	if mine.code != http.StatusCreated {
 		t.Fatalf("Marta's profile = %d %s", mine.code, mine.raw)
 	}
+	// Ivan's home is not Marta's to know of: her start there is answered as a start in a
+	// folder never registered, which names the input.
 	got := launch(k.marta, map[string]any{"provider_profile_ref": mine.body["profile_ref"], "workspace_ref": home})
-	if got.code != http.StatusNotFound || !strings.Contains(got.raw, "folder chosen for this session is not one of yours") ||
-		!strings.Contains(got.raw, "Choose one of your folders") {
-		t.Errorf("Marta's start in Ivan's home = %d %s, want which and what to do", got.code, got.raw)
+	unknown := launch(k.marta, map[string]any{"provider_profile_ref": mine.body["profile_ref"], "workspace_ref": "ws_never_issued"})
+	if got.code != http.StatusBadRequest || !strings.Contains(got.raw, "workspace_ref") || got.raw != unknown.raw {
+		t.Errorf("Marta's start in Ivan's home = %d %s, want the answer of a folder never registered (%d %s)", got.code, got.raw, unknown.code, unknown.raw)
 	}
 }
 
@@ -394,8 +396,8 @@ func (f launchPeople) listsKey(token, ref string) bool {
 }
 
 // From Engineer an administrator adds an organization key, an explicit choice: until it is
-// shared only the administrators reach it; once shared, everyone lists it and launches on it
-// (EDITIONS P5). Only an administrator shares it, and a person's own key is never shared, an
+// shared only the administrators reach it; once shared, everyone lists it and launches on it.
+// Only an administrator shares it, and a person's own key is never shared, an
 // administrator's own included.
 func TestEngineerSharesAnOrganizationKeyAndAMemberLaunchesOnIt(t *testing.T) {
 	f := newLaunchPeople(t)
@@ -607,5 +609,72 @@ func TestAMemberWithOwnKeyAndNoProfileYetResolvesAndSeesToolReadiness(t *testing
 	forbiddenReady := f.h.do("GET", "/v1/m/sessions/provider-profiles/readiness", f.ivan, f.hdr)
 	if strings.Contains(forbiddenReady.raw, `"driver":"opencode"`) {
 		t.Errorf("forbidden tool still appeared in Ivan's readiness: %s", forbiddenReady.raw)
+	}
+}
+
+// The other direction of the same rule: a key the organization's owner adds for herself is
+// hers, and a person who is no administrator (Ivan) neither lists, reads, tests, binds nor
+// defaults to it, and starts no session on it, with no account named or naming her profile.
+// Marta keeps all of it.
+func TestAMemberNeitherSeesNorRunsOnTheOwnersOwnKey(t *testing.T) {
+	f := newLaunchPeople(t)
+	rec := f.h.doJSON("POST", "/v1/m/sessions/providers", f.marta, map[string]any{
+		"kind": "anthropic", "display_name": "Stub de Marta", "api_key": testProviderKey, "default_model": "marta-model",
+	}, f.hdr)
+	if rec.code != http.StatusCreated || rec.body["own"] != true {
+		t.Fatalf("Marta adds her own key = %d %s", rec.code, rec.raw)
+	}
+	ref := rec.body["provider_ref"].(string)
+	prof := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.marta, map[string]any{
+		"driver": "claude", "auth_source": AuthSourceManagedInjection, "provider_record_ref": ref,
+	}, f.hdr)
+	if prof.code != http.StatusCreated {
+		t.Fatalf("Marta's profile on her key = %d %s", prof.code, prof.raw)
+	}
+	profile := prof.body["profile_ref"].(string)
+	hint := testProviderKey[len(testProviderKey)-4:]
+	carries := func(raw string) bool {
+		return strings.Contains(raw, ref) || strings.Contains(raw, profile) || strings.Contains(raw, "Stub de Marta") ||
+			strings.Contains(raw, "marta-model") || strings.Contains(raw, hint)
+	}
+	if got := f.h.do("GET", "/v1/m/sessions/providers", f.ivan, f.hdr); got.code != http.StatusOK || carries(got.raw) {
+		t.Errorf("Ivan's providers = %d %s, want none of Marta's", got.code, got.raw)
+	}
+	if got := f.h.do("GET", "/v1/m/sessions/providers/"+ref, f.ivan, f.hdr); got.code != http.StatusNotFound || carries(got.raw) {
+		t.Errorf("Ivan reading Marta's key = %d %s, want 404", got.code, got.raw)
+	}
+	if got := f.h.doJSON("POST", "/v1/m/sessions/providers/"+ref+"/test", f.ivan, map[string]any{}, f.hdr); got.code != http.StatusNotFound {
+		t.Errorf("Ivan testing Marta's key = %d %s, want 404", got.code, got.raw)
+	}
+	if got := f.h.do("GET", "/v1/m/sessions/provider-profiles", f.ivan, f.hdr); got.code != http.StatusOK || carries(got.raw) {
+		t.Errorf("Ivan's profiles = %d %s, want none of Marta's", got.code, got.raw)
+	}
+	if got := f.h.do("GET", "/v1/m/sessions/provider-profiles/"+profile, f.ivan, f.hdr); got.code != http.StatusNotFound {
+		t.Errorf("Ivan reading Marta's profile = %d %s, want 404", got.code, got.raw)
+	}
+	if got := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles/resolve", f.ivan, map[string]any{"driver": "claude"}, f.hdr); carries(got.raw) {
+		t.Errorf("Ivan's default for Claude Code = %d %s, want nothing of Marta's", got.code, got.raw)
+	}
+	if got := f.h.do("GET", "/v1/m/sessions/provider-profiles/readiness", f.ivan, f.hdr); carries(got.raw) {
+		t.Errorf("Ivan's readiness = %d %s, want nothing of Marta's", got.code, got.raw)
+	}
+	made := f.h.doJSON("POST", "/v1/m/sessions/provider-profiles", f.ivan, map[string]any{
+		"driver": "claude", "auth_source": AuthSourceManagedInjection, "provider_record_ref": ref,
+	}, f.hdr)
+	if made.code != http.StatusForbidden && made.code != http.StatusNotFound {
+		t.Errorf("Ivan making a profile on Marta's key = %d %s, want 403 or 404", made.code, made.raw)
+	}
+	for what, body := range map[string]map[string]any{
+		"with no account named (the server's default)": {},
+		"naming Marta's own profile":                   {"provider_profile_ref": profile},
+	} {
+		before := launchCount(f.runner)
+		if got := f.launch(f.ivan, body); got.code == http.StatusCreated || launchCount(f.runner) != before {
+			t.Errorf("Ivan starting %s = %d %s, want nothing started on Marta's key", what, got.code, got.raw)
+		}
+	}
+	before := launchCount(f.runner)
+	if own := f.launch(f.marta, map[string]any{"provider_profile_ref": profile}); own.code != http.StatusCreated || launchCount(f.runner) != before+1 {
+		t.Fatalf("Marta starting on her own key = %d %s, want it started", own.code, own.raw)
 	}
 }

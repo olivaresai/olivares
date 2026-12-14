@@ -26,9 +26,11 @@ const LICENSED_EDITIONS: readonly string[] = [
  * Which edition to name, from server-info's (or the license read's) build `edition` and
  * `licensed_edition`. Olivares AI Engineer and Olivares AI Business use the licensed build. Its build
  * string is "enterprise": on it the edition the live license entitles decides, and with no live
- * license (the engine sends community) the build is named Business, a build fact. A Community
- * build is Community whatever license it holds: it switches to the licensed build first.
- * Undefined for a build this console does not know.
+ * license (the engine sends community) it serves Community and is named so, as `olivares version`,
+ * `olivares license status` and Settings › Edition name it; only an answer without a licensed
+ * edition this console knows names the build, Business. A Community build is Community whatever
+ * license it holds: it switches to the licensed build first. Undefined for a build this console
+ * does not know.
  */
 export function editionKey(
   edition: string | undefined,
@@ -36,6 +38,7 @@ export function editionKey(
 ): EditionKey | undefined {
   if (edition === 'community') return 'community'
   if (edition !== 'enterprise') return undefined
+  if (licensed === 'community') return 'community'
   return licensed !== undefined && LICENSED_EDITIONS.includes(licensed)
     ? (licensed as EditionKey)
     : 'business'

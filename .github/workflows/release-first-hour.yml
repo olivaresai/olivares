@@ -28,16 +28,17 @@ defaults:
 
 jobs:
   release-first-hour:
-    # Public main changes only at releases, so scheduled runs require an explicit CI_NIGHTLIES=true opt-in; manual
-    # workflow_dispatch always runs.
-    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    # Release-time Compose qualification runs inside release.yml on the built tag image.
+    # This workflow runs only in olivaresai/olivares on hosted runners (never in private
+    # repositories): manual dispatch or nightly drift check when CI_NIGHTLIES=true.
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -137,7 +138,7 @@ jobs:
   # The same first hour from the deb on Debian 13 and the rpm on AlmaLinux 10: install with the
   # distribution's package manager on a clean systemd host, then a browser on a second container.
   package-first-hour:
-    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    if: github.repository == 'olivaresai/olivares' && (github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 90
     strategy:
@@ -148,7 +149,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1

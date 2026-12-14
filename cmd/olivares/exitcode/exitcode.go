@@ -30,7 +30,8 @@ const (
 	Server = 6
 	// Degraded — the command succeeded but reports a degraded condition
 	// (`status` when the engine is not fully ok; `security check` on an
-	// affected version).
+	// affected version; `activate` when the activation is stored but its
+	// license waits for this server's clock or has already ended at it).
 	Degraded = 7
 	// Indeterminate — the command could not reach a verdict because an input it
 	// needs is UNKNOWN, as distinct from a verdict of "fine" (0) or "bad" (7)

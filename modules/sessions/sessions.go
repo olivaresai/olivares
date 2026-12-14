@@ -41,6 +41,11 @@ type Module struct {
 	wikiSkills         func(context.Context, api.ModuleContext, skillset.Target) (skillset.Assignment, error)
 	// folderGuard says which folders a stored grant guards (UseFolderGuard); nil guards none.
 	folderGuard FolderGuard
+	// providerFacts are the tenants whose stored provider assignment this process wrote
+	// under the edition (provider_assignment_fact.go).
+	providerFacts providerAssignmentMemo
+	// controls are the stored controls the composition root registered (stored_controls.go).
+	controls storedControls
 	// ownerNames reads the names of the people who own folders (UseOwnerNames); nil names none.
 	ownerNames OwnerNames
 	// peopleWhoLeft reads which owners of folders left the organization (UsePeopleWhoLeft);
@@ -58,6 +63,7 @@ type Module struct {
 
 	// egressResolver is nil outside tests: it answers each session proxy's one lookup of its
 	// destinations (egress.Policy.Resolver), so that no test's verdict depends on the host's DNS.
+	// Every module this package's tests build gets one (testEgressResolverFor).
 	egressResolver smokescreen.Resolver
 
 	// engineKeyFault is nil outside tests: a test makes one step of the engine key
@@ -109,7 +115,10 @@ type Module struct {
 	// under, late-bound by the composition root (provider_account_home.go).
 	// Empty is deny-closed: the home-creation verb refuses and names the missing
 	// wiring, because a directory nobody configured is a directory nobody meant.
-	accountsRoot          string
+	accountsRoot string
+	// persons is the roots of people's homes on this server (persons_cover.go).
+	persons               *PersonsRoots
+	homesFolders          []string // the homes folders named (nameHomesFolder), made by MakeHomesFolders
 	accountHomeCheckpoint func(string) error
 	// profileHomesRoot is where this node creates the HOME of a profile that signs
 	// in with the tool's own login and names no home (provider_profile.go). Empty
@@ -154,11 +163,22 @@ func NewWithDependencies(d *Dependencies, opts ...Option) *Module {
 	return newModule(d, true, opts...)
 }
 
+// testEgressResolverFor is nil outside tests. This package's tests set it before any module is
+// built (egress_resolver_test.go), so that every module they build, whatever constructor or
+// harness it comes from, resolves its session proxies' destinations without the host's DNS.
+var testEgressResolverFor func() smokescreen.Resolver
+
 func newModule(d *Dependencies, engineDependencies bool, opts ...Option) *Module {
 	rt := newRuntimeState(d)
 	d = rt.Dependencies
 	m := &Module{Dependencies: d, engineDependencies: engineDependencies,
-		clock: model.SystemClock{}, broker: newBroker(), activeWindow: defaultActiveWindow, idleWindow: defaultIdleWindow, rt: rt}
+		clock: model.SystemClock{}, broker: newBroker(), activeWindow: defaultActiveWindow, idleWindow: defaultIdleWindow, rt: rt,
+		persons: &PersonsRoots{}}
+	m.persons.warn = m.warnf
+	m.persons.toolExclusions = m.toolPathExclusions
+	if testEgressResolverFor != nil {
+		m.egressResolver = testEgressResolverFor()
+	}
 	for _, o := range opts {
 		o(m)
 	}
@@ -214,6 +234,9 @@ func (m *Module) Start(ctx context.Context) error {
 	m.reportOptionalDependencies()
 	// Before anything below restores a session: what a killed engine's runs left on disk.
 	m.sweepRunFiles()
+	// Before any run is stopped, resumed, retired or moved, and before any child starts: the
+	// homes a restore moved, then every root of people's homes (startPersonsRoots).
+	m.startPersonsRoots(ctx)
 
 	m.rt.mu.Lock()
 	m.rt.approvalWorkersStopped = false
@@ -227,20 +250,25 @@ func (m *Module) Start(ctx context.Context) error {
 	}
 	m.startStopSweep()
 	m.nameRefusedFolders(ctx)
-	// A restore that put the data directory elsewhere: the homes the store names move with it,
-	// before any run is stopped, resumed, retired or moved (restored_homes.go).
-	m.relocateRestoredHomes(ctx)
 	// Before the engine's own recovery reads a run as one it died with and resumes it.
 	m.stopRestoredRuns(ctx)
 	m.stopOrphanedRuns(ctx)
 	// Before any run is resumed: what sessions left in a shared provider profile's one
 	// home goes where no session is granted (shared_profile_home.go).
 	m.retireSharedProfileHomes(ctx)
+	// And, once and in the background, what sessions of an earlier version left of a variable the
+	// records say was forwarded, in the homes other people's sessions run in (tool_files_forwarded.go).
+	m.startForwardedValuesMask()
 	// And a subscription seat assigned to several people stays with one person or nobody.
 	m.retireSharedSeats(ctx)
 	// And any pre-upgrade non-owner setup or project-config approval on a person's own
 	// folder stops counting and surfaces a notice to the owner.
 	m.reconcileOwnedFolderApprovals(ctx)
+	// Where the organization's providers are assigned, the store says so from now on, in
+	// every license state (provider_assignment_fact.go).
+	m.recordProviderAssignment(ctx)
+	// Prepare canonical profiles for assigned organization provider keys on installed tools.
+	m.reconcileAssignedProviderProfiles(ctx)
 	m.RecoverWaitingLaunchesForAllTenants(ctx)
 	return nil
 }
@@ -275,6 +303,11 @@ func (m *Module) RecoverWaitingLaunchesForAllTenants(ctx context.Context) {
 // durable rows stay; a later op lazily reconciles an orphan, and resume recovers
 // the conversation), and closes the broker, ending any live SSE streams.
 func (m *Module) Stop(ctx context.Context) error {
+	if m.rt != nil {
+		// First, before any context the waiting starts hang on ends: each start that waits for
+		// its turn ends as the engine's own stop, and is resumed when the engine starts again.
+		m.rt.starts.shutdown()
+	}
 	m.mu.Lock()
 	cancel := m.cancel
 	m.cancel = nil

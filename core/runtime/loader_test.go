@@ -82,7 +82,7 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// These tests pin the S142 LoadSourcePluginVerified contract WITHOUT a real
+// These tests pin the LoadSourcePluginVerified contract WITHOUT a real
 // plugin binary (the heavyweight out-of-process path is plugin_e2e_test.go):
 // a tiny executable shell script is enough, because everything under test —
 // the malformed-pin refusal and go-plugin's SecureConfig checksum gate — fires

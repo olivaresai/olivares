@@ -52,7 +52,8 @@
     "ended": "Ended",
     "failed": "Failed",
     "paused": "Paused",
-    "cleaned": "Cleaned"
+    "cleaned": "Cleaned",
+    "queued": "Queued"
   },
   "transport": {
     "stream-json": "Governed by Olivares",
@@ -208,6 +209,7 @@
     "search": "Search models",
     "none": "No model matches.",
     "loading": "Reading the models this tool offers…",
+    "waiting": "The server is busy starting sessions: waiting, then reading the models again…",
     "failed": "The tool did not answer, so there is no list. Type a model, or keep the default.",
     "unsupported": "This tool does not list its models. Type one, or keep the default.",
     "unavailable": "The model list is not available here. Type a model, or keep the default.",
@@ -300,7 +302,7 @@
   },
   "gov": {
     "title": "Governance posture",
-    "subtitle": "What governs this session right now.",
+    "subtitle": "What applies to this session right now.",
     "pep": "Inline PEP (tool-calls)",
     "pepProvisioned": "Governed — every tool-call is policed in line",
     "pepDenyClosed": "Deny-closed — no PEP provisioned, so every tool-call is denied",
@@ -397,6 +399,7 @@
     "deleteBody": "This removes the registration only — it never touches files on the host. Sessions pointing at it will fail to launch.",
     "deleteConfirm": "Deregister",
     "deleted": "Workspace deregistered",
+    "ownerLeft": "Left the organization. Listed to deregister; the files stay theirs.",
     "open": "Browse files",
     "readOnly": {
       "title": "Read-only folders",
@@ -630,7 +633,7 @@
     },
     "disable": {
       "success": "Profile disabled",
-      "hint": "A disabled profile refuses new launches, resumes and bindings; a session it already governs keeps running. Reversible."
+      "hint": "A disabled profile refuses new launches, resumes and bindings; a session already using it keeps running. Reversible."
     },
     "enable": {
       "success": "Profile enabled"
@@ -1185,5 +1188,9 @@
     "noFolder": "No folder to search yet.",
     "addFolder": "Add a folder",
     "close": "close"
+  },
+  "start_queue": {
+    "server": "Waiting to start, number {{position}} among the waiting sessions of the same person: the server is busy starting sessions.",
+    "tool_home": "Waiting to start, number {{position}} among the waiting sessions of the same person: another of them is starting in the same tool home."
   }
 }

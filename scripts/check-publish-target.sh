@@ -22,7 +22,7 @@
 #   4. a non-production destination may NEVER name a production surface (§C.4.6), and the
 #      repository may hold NO publication secret (§C.4.7).
 #
-# THE HOLE THIS CLOSES, measured 2026-08-29: `release-chart.yml` and `release-provider.yml` had a
+# THE HOLE THIS CLOSES, measured 2026-08-29: the chart and provider release workflows had a
 # literal repository guard and NO preflight at all (`grep -c release-preflight` answered 0 in
 # both), with their destinations hard-wired to production. Widening only the guard — which is what
 # a first reading of orders 36/37 suggests — would have let a repository that declares that profile push charts to

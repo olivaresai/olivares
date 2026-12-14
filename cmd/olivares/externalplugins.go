@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure/modelsign"
 )
 
-// externalplugins.go — S142: the deny-closed host gate for EXTERNAL (third-party)
+// externalplugins.go — the deny-closed host gate for EXTERNAL (third-party)
 // connector plugin binaries. The trust model:
 //
 //   - The OPERATOR pins both the artifact digest and the trust anchors in the SAME
@@ -30,8 +30,8 @@ import (
 //     (runtime.LoadSourcePluginVerified). There is NO observe mode and NO
 //     allow-unsigned escape hatch: the dev loop is "sign with your own key, trust
 //     your own pubkey" (bare-key mode), never "skip the signature".
-//   - Division of labor: the catalog module's connector admission (S142,
-//     modules/catalog) is the tenant-facing CERTIFICATION record — what a tenant
+//   - Division of labor: the catalog module's connector admission
+//     (modules/catalog) is the tenant-facing CERTIFICATION record — what a tenant
 //     claims/verifies about a connector artifact; THIS gate is the host-side EXEC
 //     enforcement on the machine that actually launches the process. Defense in
 //     depth, the same pairing as admit-route + deployment-gate.

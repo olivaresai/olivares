@@ -506,3 +506,70 @@ describe('QueryErrorState: a read refused by edition', () => {
     expect(screen.queryByText(/Olivares AI/)).toBeNull()
   })
 })
+
+describe('QueryErrorState: host SELinux folder refusal (403 / 424 folder_selinux_denied)', () => {
+  const command =
+    "sudo semanage fcontext -a -t olivares_workspace_t '/srv/unlabeled(/.*)?' && sudo restorecon -Rv /srv/unlabeled"
+
+  it('renders the SELinux explanation and copyable command on 424 even when the caller passes a generic description', () => {
+    const retry = vi.fn()
+    renderIntel(
+      <QueryErrorState
+        error={
+          new ApiError(
+            424,
+            'folder_selinux_denied',
+            'SELinux denied opening /srv/unlabeled',
+            'req-424',
+            {
+              folder: '/srv/unlabeled',
+              selinux_type: 'var_t',
+              required_type: 'olivares_workspace_t',
+              command,
+              action: 'open',
+            },
+          )
+        }
+        description="The folders could not be loaded."
+        retry={retry}
+      />,
+    )
+    const alert = screen.getByTestId('selinux-folder-refusal')
+    expect(alert).toBeVisible()
+    expect(alert).toHaveTextContent('SELinux blocks access to this folder')
+    expect(alert).toHaveTextContent('/srv/unlabeled')
+    expect(alert).toHaveTextContent('var_t')
+    expect(alert).toHaveTextContent('olivares_workspace_t')
+    expect(alert).toHaveTextContent(command)
+    expect(screen.queryByText('The folders could not be loaded.')).toBeNull()
+    expect(screen.queryByText(/You do not have access/)).toBeNull()
+    expect(screen.getByRole('button', { name: /retry/i })).toBeVisible()
+  })
+
+  it('renders the SELinux refusal alert on 403 folder_selinux_denied instead of ForbiddenState', () => {
+    renderIntel(
+      <QueryErrorState
+        error={
+          new ApiError(
+            403,
+            'folder_selinux_denied',
+            'SELinux denied adding /srv/unlabeled',
+            'req-403',
+            {
+              folder: '/srv/unlabeled',
+              selinux_type: 'var_t',
+              required_type: 'olivares_workspace_t',
+              command,
+              action: 'add',
+            },
+          )
+        }
+      />,
+    )
+    expect(screen.getByTestId('selinux-folder-refusal')).toBeVisible()
+    expect(screen.getByTestId('selinux-folder-refusal')).toHaveTextContent(
+      command,
+    )
+    expect(screen.queryByText(/You do not have access/)).toBeNull()
+  })
+})

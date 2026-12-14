@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// EDITIONS P1 and P2: in Olivares AI Community a person edits their own provider account
+// In Olivares AI Community a person edits their own provider account
 // (PATCH /v1/m/sessions/provider-accounts/{ref}). The edit answers 200 and is stored: the
 // read and the list show it, and the account's reference, owner and home stay as they were
 // made. It sits beside TestCommunityServesAPersonTheirOwnProviderAccount, which holds make,

@@ -4,7 +4,7 @@
 //
 // the credentials picked in New session's More options reach the launch's
 // quick form — the one link no component or launch test pins on its own. The
-// skills preview is the skills catalog's (EDITIONS R8), an edition slot the
+// skills preview is the skills catalog's, an edition slot the
 // Community console leaves empty; this file holds the form as that console has it,
 // in every tree (the preview's own test is
 // features/skills/new-session-preview.test.tsx).

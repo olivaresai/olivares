@@ -580,7 +580,7 @@ func TestLegacyManagedGrantKeepsWhoamiAndDisableLive(t *testing.T) {
 		h.publishGrant(admin, tenant, `permit(principal, action == Action::"agent:read", resource);`)
 		r := h.do("DELETE", "/v1/m/governance/pdp/active?engine=cedar", admin, nil, tenantHdr(tenant))
 		if !buildCarriesCustomPolicies {
-			// This build does not carry custom policy authoring (EDITIONS R20): it refuses the disable.
+			// This build does not carry custom policy authoring: it refuses the disable.
 			if r.code != http.StatusForbidden || !strings.Contains(string(r.raw), `"edition_required"`) {
 				t.Errorf("Community disable = %d %s, want 403 edition_required", r.code, r.raw)
 			}

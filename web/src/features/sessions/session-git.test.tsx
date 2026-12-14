@@ -1969,4 +1969,33 @@ describe('a Git action paused across a tenant switch', () => {
       screen.queryByRole('button', { name: 'Initialize Git' }),
     ).not.toBeInTheDocument()
   })
+
+  it('invalidates folder changes and checkpoints alongside Git status when a turn finishes', async () => {
+    const view = show({ ...run, state: 'running', workspace_path: '/repo' })
+    await screen.findByTestId('session-git')
+    const invalidate = vi.spyOn(view.client, 'invalidateQueries')
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <OfflineActionsContext.Provider value={null}>
+          <SessionGit
+            run={{ ...run, state: 'stopped', workspace_path: '/repo' }}
+          />
+        </OfflineActionsContext.Provider>
+      </QueryClientProvider>,
+    )
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          queryKey: agentOpsKeys.runChanges('t1', run.run_ref),
+        }),
+        expect.anything(),
+      ),
+    )
+    expect(invalidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        queryKey: agentOpsKeys.runCheckpoints('t1', run.run_ref),
+      }),
+      expect.anything(),
+    )
+  })
 })

@@ -71,9 +71,10 @@ func (a callerAsks) refuseModel(chosen string) error {
 	return a.modelAccess(chosen)
 }
 
-// errLaunchFolderUnavailable answers a launch or resume whose folder the caller cannot be
-// shown: another person's own folder, which does not exist for anyone else, or one that is
-// gone. It says which input and what to do, and still not whether the folder exists.
+// errLaunchFolderUnavailable answers a launch or resume in a folder the caller sees but
+// may not work in as its owner: a leaver's «My files» an administrator manages. A folder
+// the caller may not see is refused as one never registered (seenFolder). It says which
+// input and what to do.
 var errLaunchFolderUnavailable = &runErr{http.StatusNotFound,
 	"The folder chosen for this session is not one of yours or no longer exists. Choose one of your folders, or My files, and start again."}
 

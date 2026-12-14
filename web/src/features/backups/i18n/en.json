@@ -216,6 +216,9 @@
     "notIncluded": "Not in this backup",
     "notIncludedHint": "These paths are not in this backup. The reason under each one says what, if anything, to do about it.",
     "notIncludedReason": "Reason: {{reason}}",
+    "license": "License",
+    "licenseCarried": "Sealed in this backup: {{files}}. Restored on the server it was made on, the license keeps working (a license that server holds by then is kept). Restored on another server, that server comes back without an active license until you activate it there: {{command}}",
+    "licenseTrustOnly": "Only the license trust document is sealed in this backup; no license is.",
     "loadFailed": "Failed to load the backup detail."
   },
   "empty": {

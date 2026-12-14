@@ -23,7 +23,11 @@ func TestManagedStdioNpxCacheStaysOutOfSessionFolder(t *testing.T) {
 	if _, err := exec.LookPath("node"); err != nil {
 		t.Skip("node is not installed")
 	}
-	folder, pkg := t.TempDir(), t.TempDir()
+	folder, data := t.TempDir(), t.TempDir()
+	pkg := filepath.Join(data, "tools", "npx-fixture")
+	if err := os.MkdirAll(pkg, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	manifest := `{"name":"mc-local-stdio-cache-proof","version":"1.0.0","bin":{"mc-local-stdio-cache-proof":"server.js"}}`
 	server := `#!/usr/bin/env node
 const fs = require('node:fs');
@@ -46,7 +50,7 @@ readline.createInterface({input: process.stdin}).on('line', line => {
 	if err := os.WriteFile(filepath.Join(pkg, "server.js"), []byte(server), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	m := &mcpManagement{eng: &engine{sessionsMod: sessions.New(sessions.WithConfinement([]string{t.TempDir()}, false))}}
+	m := &mcpManagement{eng: &engine{dataDir: data, sessionsMod: sessions.New(sessions.WithConfinement([]string{t.TempDir()}, false))}}
 	spec := sessions.LaunchSpec{Program: "npx", Args: []string{"--offline", "--yes", "--package", pkg, "mc-local-stdio-cache-proof"}, Dir: folder, Isolation: sessions.IsolationNative, WaitDelay: time.Second}
 	spec.Confinement = m.eng.sessionsMod.ConfinementPolicy([]string{folder}, []string{pkg})
 	if err := m.confineLocalServer(&spec); err != nil {

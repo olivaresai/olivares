@@ -230,7 +230,8 @@ func TestATerminalThatEndedAtItsStartIsHiddenFromAnotherPerson(t *testing.T) {
 			body := rec.Body.String()
 			// The first request is refused for the lost right (403, or 404 where the folder
 			// itself is no longer the person's to see), and that proven loss removes the
-			// terminal, as it ends a running one: the requests after it find nothing.
+			// terminal, as it ends a running one: the requests after it find nothing (404),
+			// which is what tells the console the shell is gone.
 			refused := rec.Code == http.StatusForbidden || rec.Code == http.StatusNotFound
 			if i > 0 {
 				refused = rec.Code == http.StatusNotFound

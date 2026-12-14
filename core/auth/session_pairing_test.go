@@ -233,8 +233,14 @@ func TestSessionPairingAbsentLoginComponentRefuses(t *testing.T) {
 	ctx := context.Background()
 	st := testStore(t)
 	a := auth.NewAuthenticator(st, nil)
-	actor := mustSuperadmin(t, ctx, a)
+	super := mustSuperadmin(t, ctx, a)
+	tenant := provisionTenant(t, st, "pairing-absent")
+	_, actor := mustMember(t, ctx, a, super, tenant, "pairing-member@example.com", auth.RoleEditor)
 	link, _, err := a.CreateSessionPairing(ctx, actor, "Before policy changed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	adminLink, _, err := a.CreateSessionPairing(ctx, super, "Administrator before policy changed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,6 +252,13 @@ func TestSessionPairingAbsentLoginComponentRefuses(t *testing.T) {
 	}
 	if _, _, err := a.AcceptSessionPairing(ctx, link, "127.0.0.1"); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
 		t.Fatalf("accept without component=%v", err)
+	}
+	// An administrator keeps pairing a device: sign-in stays open to them so they can lift the posture.
+	if _, _, err := a.CreateSessionPairing(ctx, super, "Administrator's new device"); err != nil {
+		t.Fatalf("administrator create without component=%v, want admitted", err)
+	}
+	if _, _, err := a.AcceptSessionPairing(ctx, adminLink, "127.0.0.1"); err != nil {
+		t.Fatalf("administrator accept without component=%v, want admitted", err)
 	}
 }
 

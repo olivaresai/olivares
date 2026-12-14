@@ -48,8 +48,7 @@ import { WorkspaceSwitcher } from '@/components/layout/workspace-switcher'
 /** Each tab of Administration wears one sober icon beside its name; the name carries it. */
 const TAB_ICON = 'size-3.5 shrink-0'
 
-/** A department reviewer's posture decision is the sourcescope module's (EDITIONS P6,
- * Engineer): that folder's fill answers it (features/sourcescope/edition-slots.ts), and a
+/** A department reviewer's posture decision is the sourcescope module's (Engineer): that folder's fill answers it (features/sourcescope/edition-slots.ts), and a
  * console without the folder holds none. The slot is fixed per build, so the hook is called
  * the same way on every render. */
 const usePostureReview =

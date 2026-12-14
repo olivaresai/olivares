@@ -98,7 +98,7 @@
 #
 # ── TWO CLASSES THAT ARE NOT RELEASE-BEARING SURFACES (added 2026-09-05) ──────────────────
 # Measured on the post-console preflight with the canon at v26.8.0 and the mandate at v26.9.0:
-# the gate went red on docs/ai-context/CURRENT-MANDATE.md ("v26.9.0 as the delivery
+# the gate went red on an internal planning file under docs/ai-context/ ("v26.9.0 as the delivery
 # objective") and on cmd/olivares/cmd_upgrade_releasev1_bridge_test.go ("olivares_26.9.0",
 # the object key a multi-version upgrade regression must NOT be able to fetch with a stale
 # token). Neither is a claim about what ships, and both are exactly what they look like:
@@ -181,7 +181,7 @@
 # UNVERIFIED + exit 2 naming it. Selftest: `root_entry:`, and the staged `surface_files:` /
 # `scan_pins:` cases, which exercise the real surfaces from a staged working directory.
 #
-# Usage: check-release-version.sh [--selftest|--stamp|--stamp-compose]
+# Usage: check-release-version.sh [--selftest|--stamp|--stamp-compose|--marks]
 set -eu
 CDPATH='' cd -- "$(dirname -- "$0")/.."
 
@@ -194,6 +194,12 @@ export CRV_STAMP_COMPOSE
 CRV_STAMP=0
 [ "${1:-}" = "--stamp" ] && CRV_STAMP=1
 export CRV_STAMP
+# --marks prints the stamped set (every file whose marked release positions --stamp rewrites, with their count) and
+# changes nothing. The Compose image defaults --stamp-compose rewrites are marked positions too: unmarked, the pin
+# judge refuses them.
+CRV_MARKS=0
+[ "${1:-}" = "--marks" ] && CRV_MARKS=1
+export CRV_MARKS
 
 python3 - <<'PY'
 import bisect, collections, fnmatch, glob, io, json, os, re, shutil, stat, subprocess, sys, tempfile, time, warnings
@@ -676,11 +682,13 @@ def word(name):
 DEPENDENCY_WORDS = (
     "TLS", "OAuth", "OCSF", "CycloneDX", "SLSA", "AuthZEN", "jq", "Graph", "SCIM",
     "SAML", "OpenAPI", "AsyncAPI", "WCAG", "SPDX", r"Compose(?=[ \t]*(?:>=|≥))", "Python", "PostgreSQL",
-    "SQLite", "modernc", "Ubuntu", "Alpine", "NIST", "CNSA", "AICM", "AI Controls Matrix", "AI-CAIQ", "RMF",
+    "SQLite", "modernc", "Ubuntu", "openSUSE Leap", "Alpine", "NIST", "CNSA", "AICM", "AI Controls Matrix", "AI-CAIQ", "RMF",
     "CVSS", "VCDM", "CFTC", "axe-core", "Grok Build", "OpenCode", "Antigravity", "Google ADK",
     "Muse Code", "Kimi Code", "GitHub Copilot",
     "pgx", "cosign", "nFPM", "Samba", "cloudflare/circl", "PCI DSS", "Google-ADK", "Keep a Changelog",
     "DoD Zero Trust Strategy",
+    # The product rpm's floor on its policy package (packaging/nfpm/packages.json), which has its own version line.
+    "olivares-selinux",
 )
 # The grpc pin (`grpc v1.79.3`) is quoted only by contract notes the export removes: in the
 # development tree, where the export script is, the notes are judged and the word names their pin; in
@@ -689,7 +697,7 @@ DEPENDENCY_WORDS = (
 # export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
 if os.path.exists("scripts/export-public.sh"):
     DEPENDENCY_WORDS += ("grpc",)
-# LEEF, ECS and OpenSSH name versions only in documents of capabilities EDITIONS.md places above Community (the
+# LEEF, ECS and OpenSSH name versions only in documents of capabilities placed above Community (the
 # SIEM formats, the file shares), which the export withholds with them (ci/edition-paths.tsv): in the development
 # tree, where the export script is, the words name those versions; in the export, where the documents are gone, a
 # word would name nothing and only open a hole.
@@ -697,7 +705,7 @@ if os.path.exists("scripts/export-public.sh"):
 if os.path.exists("scripts/export-public.sh"):
     DEPENDENCY_WORDS += ("LEEF", "ECS", "OpenSSH")
 # SARIF names a version only where the findings export is documented (`olivares findings export`, the SIEM
-# telemetry reference): security findings are a capability EDITIONS.md places above Community (R5), and the exported
+# telemetry reference): security findings are a capability placed above Community, and the exported
 # tree names no SARIF version (measured on the export of main 4b85d876, 2026-11-28), so there the word would name
 # nothing and only open a hole.
 # export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
@@ -912,7 +920,7 @@ NOT_RELEASES = (
      r"see \x00[1-4]\.[1-9]\x01\.x|^\|[ \t]*\x0012\.[12](?:\.[12])?\x01|/ \x0012\.1\.2\x01|EN \x0012\.1\.1\x01|meet \x0012\.2\x01\."),
 )
 # The SIEM formats table is on the SIEM egress page, which the export withholds with the other pages
-# EDITIONS.md places above Community: the row names their standards' versions in the development tree,
+# placed above Community: the row names their standards' versions in the development tree,
 # where the export script is, and nothing in the export, where it would only open a hole.
 # export-closure: absent-by-design scripts/export-public.sh — presence selects a census row; this script is never executed here.
 if os.path.exists("scripts/export-public.sh"):
@@ -1660,7 +1668,10 @@ def judge_pins(canon, hits, curated=None, kept=None):
         # it. Judging it would force the fixture to lie about the case it tests.
         if test_fixture(hit.path) and not hit.marked:
             continue
-        if hit.marked:
+        if resolved_image(hit.token):
+            if not hit.marked:
+                continue
+        elif hit.marked:
             if marked_allowed(canon, hit.path, hit.token, hit.line):
                 continue
         elif historical_allowed(canon, hit.path, hit.token, hit.dated, curated, kept, hit.line):
@@ -1866,18 +1877,24 @@ def allowed_at(canon, path):
 
 # Match image coordinates, not github.com repository links. README translations and
 # new README languages use the same rule; tagless references must not disappear from the scan.
+# ALWAYS LATEST (2026-12-06): a README names no release. Its image is `:$tag` (or `:${tag}`), the release the
+# same block resolved from /releases/latest, verified against that tag's signing identity; the `latest_tag` group
+# reads it. Outside a mark it is green; inside one it is refused, since a mark is a pin and the README has none.
 # The tag runs to a real delimiter (whitespace, quotes, brackets, markdown emphasis and other
 # punctuation, or a sentence's final `.` or `:`), so a malformed tag is judged whole, never cut
 # short and never padded with the text around it; the judge compares the WHOLE tag.
 _TAG_STOP = (r"""[\s@`"'<>()\[\]{}|,;*!?\\$=&#\u00ab\u00bb\u2039\u203a\u201c\u201d\u2018\u2019"""
              r"\u201e\u201a\u2026\u3000-\u303f\uff01\uff08\uff09\uff0c\uff1a\uff1b\uff1f]")
+# Every README the surface reads (surface_files): the root README, a root README.<lang>.md and the translations under
+# docs/i18n. The README rules (README_IMAGE, README_RELEASE_URL) judge each of them; a translation is a README.
+README_PATH = re.compile(r"(?:docs/i18n/)?README(?:\.[^./]+)?\.md")
 README_IMAGE = re.compile(
     r"(?<![\w/.-])(?:(?:docker\.io|ghcr\.io)/)?olivaresai/olivares"
-    r"(?::(?P<tag>(?:(?!" + _TAG_STOP + r").)+?(?=[.:]?(?:" + _TAG_STOP + r"|$))))?"
+    r"(?::(?:(?P<latest_tag>\$tag(?![\w])|\$\{tag\})|(?P<tag>(?:(?!" + _TAG_STOP + r").)+?(?=[.:]?(?:" + _TAG_STOP + r"|$)))))?"
     r"(?:@sha256:[a-fA-F0-9]+)?(?![\w/+-]|\.\w)"
 )
 
-# A release URL of ours in a root README, judged as one unit like an image coordinate:
+# A release URL of ours in a README, judged as one unit like an image coordinate:
 # the package blocks are what a reader copies, and their version is a bare 0.N that
 # product_line() leaves to prose as a decimal, so an unmarked stale URL is invisible to the
 # token judge (measured 2026-10-14: README x7 shipped releases/download/0.1/... under canon
@@ -2006,7 +2023,7 @@ def file_hits(path, text, start, wanted):
     starts = [a for a, _ in spans]
     inline = next((p for suffixes, p in MARK_FORMS if path.endswith(suffixes)), None)
     filled = set()
-    readme = re.fullmatch(r"README(?:\.[^.]+)?\.md", path) is not None
+    readme = README_PATH.fullmatch(path) is not None
     # Most source files have no pin; marks above still validate before this shortcut.
     if wanted is is_pin and not spans and not readme and not PIN_PREFIX.search(text):
         return []
@@ -2136,9 +2153,20 @@ def in_record(hit):
                 or (hit.path == CHANGELOG_FILE and SECTION_HEADING.match(hit.line)))
 
 
+def resolved_image(tok):
+    """-> True iff `tok` is a README's image at the tag its block resolved from /releases/latest
+    (`:$tag` or `:${tag}`, no digest). It names no release, so it is no pin: green outside a mark, and
+    red inside one, where the stamp would have nothing to rewrite. Both judges ask this one question:
+    the surface judge (hit_allowed) and the pin judge (judge_pins), which reads the same README lines."""
+    image = README_IMAGE.fullmatch(tok)
+    return bool(image and image.group("latest_tag")) and "@" not in tok
+
+
 def hit_allowed(canon, hit, curated, kept):
     """-> True iff a hit is no divergence: a marked release that states the canon, a literal
     outside the product's lines and outside every record structure, or a record."""
+    if resolved_image(hit.token):
+        return not hit.marked
     if hit.marked:
         return marked_allowed(canon, hit.path, hit.token, hit.line)
     if not (product_line(hit.token) or in_record(hit)):
@@ -2317,7 +2345,7 @@ def restamped(tok, canon):
     image = README_IMAGE.fullmatch(tok)
     if image:
         if "@" in tok or not image.group("tag"):
-            return None
+            return None  # a digest, a tagless image or the resolved `$tag` names nothing to restamp
         head, tag = tok[:image.start("tag")], image.group("tag")
     m = TOKEN.fullmatch(tag)
     if not m or m.group(4) not in FORMS:
@@ -2405,7 +2433,7 @@ def selftest():
     canon_refuses("v-prefixed canon -> refuse", "v1.0.0\n")
     canon_refuses("suffix canon -> refuse", "1.0.0-rc.1\n")
     # README container references must name the release even without a CalVer token.
-    for path in ("README.md", "README.es.md", "README.new.md"):
+    for path in ("README.md", "README.es.md", "README.new.md", "docs/i18n/README.es.md"):
         for registry in ("docker.io/", "ghcr.io/", ""):
             image = registry + "olivaresai/olivares"
             for suffix in ("", ":latest", ":stable", ":1.10.0", ":1.10.1-preview",
@@ -2438,13 +2466,58 @@ def selftest():
     tree = {"deploy/README.md": "Registry: `docker.io/olivaresai/olivares`"}
     expect("registry names in detailed deployment docs keep their existing scope",
            judge("1.10.1", scan(tree, rd(tree)))[0] == [])
+    # ── Always latest (2026-12-06) ──
+    # A README names no release: its image is the release the same block resolved from /releases/latest. Outside
+    # a mark that image is green; inside one (a pin the README does not carry), with a digest after it, or under
+    # another variable, it is red.
+    for path in ("README.md", "README.es.md", "docs/i18n/README.es.md"):
+        for registry in ("docker.io/", "ghcr.io/", ""):
+            for var in (":$tag", ":${tag}"):
+                ref = registry + "olivaresai/olivares" + var
+                tree = {path: "docker pull " + ref + " &&\n"}
+                expect(f"{path} accepts the resolved image {ref}", judge("1.10.1", scan(tree, rd(tree)))[0] == [])
+                tree = {path: "<!-- release -->\ndocker pull " + ref + "\n<!-- /release -->\n"}
+                expect(f"{path} refuses the resolved image {ref} inside a release mark",
+                       judge("1.10.1", scan(tree, rd(tree)))[0] == [(path, 2, ref)])
+                pinned = ref + "@sha256:" + "a" * 64
+                tree = {path: "docker run " + pinned + "\n"}
+                expect(f"{path} refuses a digest after the resolved tag: {pinned}",
+                       judge("1.10.1", scan(tree, rd(tree)))[0] == [(path, 1, pinned)])
+                # The pin judge reads the same README lines (scan_pins -> file_hits -> judge_pins).
+                for text, want in (("docker pull " + ref + " &&\n", []),
+                                   ("<!-- release -->\ndocker pull " + ref + "\n<!-- /release -->\n", [(path, 2, ref)]),
+                                   ("docker run " + pinned + "\n", [(path, 1, pinned)])):
+                    expect(f"{path} pin judge on {text!r}",
+                           judge_pins("1.10.1", file_hits(path, text, dated_from(text), is_pin),
+                                      curated=set(), kept=set()) == want)
+            for other in (":$tagged", ":$TAG", ":$version"):
+                tree = {path: "docker run " + registry + "olivaresai/olivares" + other + "\n"}
+                expect(f"{path} refuses an image under another variable: {registry}olivaresai/olivares{other}",
+                       judge("1.10.1", scan(tree, rd(tree)))[0] == [(path, 1, registry + "olivaresai/olivares")])
+    # The README rules reach the translations under docs/i18n: when they read root READMEs only, these lines appended
+    # to docs/i18n/README.es.md passed. The floating, tagless and download coordinates are red there.
+    expect("README_PATH: the root README, a root translation and docs/i18n are READMEs; other pages are not",
+           [bool(README_PATH.fullmatch(p)) for p in ("README.md", "README.es.md", "docs/i18n/README.es.md",
+                                                     "docs/i18n/README.zh.md", "deploy/README.md", "docs/README.md",
+                                                     "docs/i18n/x/README.es.md", "docs/i18n/GUIDE.es.md")]
+           == [True, True, True, True, False, False, False, False])
+    for line in ("docker pull docker.io/olivaresai/olivares:latest", "docker pull docker.io/olivaresai/olivares",
+                 "https://github.com/olivaresai/olivares/releases/download/0.9/foo.tar.gz"):
+        tree = {"docs/i18n/README.es.md": "Instala Olivares AI.\n" + line + "\n"}
+        expect(f"docs/i18n/README.es.md refuses {line}",
+               [f[2] for f in judge("1.10.1", scan(tree, rd(tree)))[0]] == [line.split(" ")[-1]])
+    # Outside every mark a hard-coded release stays red: the stamped set holds what is marked,
+    # and this judge refuses an unmarked live claim of the canon on a published surface.
+    for path in ("docs/x.md", "docs-site/src/content/docs/how-to/x.md", "SECURITY.md"):
+        tree = {path: "Install Olivares AI 1.10.1 with this command.\n"}
+        expect(f"{path}: an unmarked live claim of the canon is red", judge("1.10.1", scan(tree, rd(tree)))[0] == [(path, 1, "1.10.1")])
     # ── README release URLs name the release (added 2026-10-14, the regression) ──
     # The public README ×7 installed 0.1 under canon 0.2: a download URL's version is a bare
     # 0.N, which product_line() leaves to prose as a decimal, and no arm refused it. A release
-    # URL of ours in a root README is a unit like an image coordinate now: unmarked it is
+    # URL of ours in a README is a unit like an image coordinate now: unmarked it is
     # refused whatever it names (the stamp owns it), and marked, every coordinate it carries —
     # the path segment and the asset filename — must state the canon.
-    for path in ("README.md", "README.es.md", "README.new.md"):
+    for path in ("README.md", "README.es.md", "README.new.md", "docs/i18n/README.es.md"):
         download = "https://github.com/olivaresai/olivares/releases/download/"
         current = download + "0.2/olivares_0.2_linux_amd64.deb"
         stale = download + "0.1/olivares_0.1_linux_amd64.deb"
@@ -4420,6 +4493,12 @@ if os.path.isdir("operator") and not crd_types_files():
     print("  go away. Fix the discovery; do not write the path back (it carries the pre-rename", file=sys.stderr)
     print("  product word, and the public-export leak gate refuses that word in scripts/).", file=sys.stderr)
     sys.exit(2)
+if os.environ.get("CRV_MARKS") == "1":
+    # The stamped set, read by the same enumeration the stamp rewrites: one line per file, its marked positions.
+    stamped_set = collections.Counter(hit.path for hit in set(hits + pin_hits + ahits) if hit.marked)
+    for path in sorted(stamped_set):
+        print(f"{path}\t{stamped_set[path]}")
+    sys.exit(0)
 if os.environ.get("CRV_STAMP") == "1":
     count = stamp_surfaces(canon, hits + pin_hits + ahits)
     print(f"Stamped {count} release surfaces from {canon}; checking the result", flush=True)

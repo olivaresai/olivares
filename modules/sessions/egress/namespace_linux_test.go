@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -922,5 +923,121 @@ func TestARefusedRelayPortNamesTheLabelCommand(t *testing.T) {
 			strings.Contains(refused.Error(), "semanage") {
 			t.Fatalf("%s: a refused runtime default port must name the boolean, not a relabel: %v", port, refused)
 		}
+	}
+}
+
+// Measured on AlmaLinux 10.2 enforcing with the 1.0.0 policy: a terminal was refused with «mount layer: cover
+// /etc/ssh/ssh_config.d: permission denied … enable unprivileged user/network namespaces and Landlock», which
+// were enabled; the cause was an SELinux denial. On a host with SELinux, a «permission denied» names the
+// audit log and the policy package first.
+func TestBoundaryRemedyNamesSELinuxForAPermissionDenied(t *testing.T) {
+	prevEnforce, prevCur := selinuxEnforcePath, selinuxCurrentAttrPath
+	t.Cleanup(func() {
+		selinuxEnforcePath = prevEnforce
+		selinuxCurrentAttrPath = prevCur
+	})
+	dir := t.TempDir()
+	enforce := filepath.Join(dir, "enforce")
+	current := filepath.Join(dir, "current")
+	if err := os.WriteFile(enforce, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte("system_u:system_r:olivares_t:s0\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	denied := "mount layer: cover /etc/ssh/ssh_config.d: permission denied"
+	selinuxEnforcePath = enforce
+	selinuxCurrentAttrPath = current
+	got := boundaryRemedy(denied)
+	// --input-logs: without it ausearch reads its standard input whenever that is not a terminal (a script, a
+	// command over ssh) and answers «<no matches>» while the log holds the denial.
+	for _, part := range []string{"SELinux", "ausearch --input-logs -m AVC", "rpm -q olivares-selinux"} {
+		if !strings.Contains(got, part) {
+			t.Errorf("remedy %q must contain %q", got, part)
+		}
+	}
+	if strings.Contains(got, "enable unprivileged user/network namespaces") {
+		t.Errorf("SELinux boundary remedy %q must not append namespace-only text", got)
+	}
+	if got := boundaryRemedy("user namespace: operation not permitted"); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q names SELinux for another cause", got)
+	}
+	// Plain DAC permission denied outside boundary operations must not blame SELinux.
+	if got := boundaryRemedy("open /srv/team/file: permission denied"); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux for plain DAC permission denied", got)
+	}
+	// Permissive mode (enforce=0) never refuses access and must not blame SELinux.
+	if err := os.WriteFile(enforce, []byte("0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux in Permissive mode", got)
+	}
+	// Unconfined engine (unconfined_service_t) must not blame SELinux.
+	if err := os.WriteFile(enforce, []byte("1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(current, []byte("system_u:system_r:unconfined_service_t:s0\x00"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q blames SELinux outside olivares_t", got)
+	}
+	// Non-SELinux host (Debian/Ubuntu) must not name SELinux.
+	selinuxEnforcePath = filepath.Join(dir, "absent")
+	if got := boundaryRemedy(denied); strings.Contains(got, "SELinux") {
+		t.Errorf("remedy %q names SELinux on a host without it", got)
+	}
+}
+
+// A boundary refused by a helper that is not the engine's own binary (an update replaced the file
+// while the engine ran) names that cause and its remedy, and asks nothing of the host.
+func TestABoundaryRefusedByAReplacedBinaryNamesTheUpdate(t *testing.T) {
+	reason := "filesystem confinement failed: unexpected confinement argument; the engine that started this helper runs the binary an update replaced, not the one now at its path; the engine still runs the binary an update replaced: the service restarts by itself at the end of the update, or restart it now: sudo systemctl restart olivares"
+	got := boundaryRemedy(reason)
+	if strings.Contains(got, "namespaces") || strings.Contains(got, "Landlock") || strings.Contains(got, "SELinux") || !strings.Contains(got, "sudo systemctl restart olivares") {
+		t.Fatalf("boundaryRemedy = %q", got)
+	}
+}
+
+// A boundary that failed names namespaces and Landlock only on a host that does not give the
+// engine one of them, and says which; on a host that gives both it says they are not the cause.
+func TestTheBoundaryRemedyAsksForNamespacesOnlyWhereTheHostLacksThem(t *testing.T) {
+	was := hostBoundaryMissing
+	t.Cleanup(func() { hostBoundaryMissing = was })
+	reason := "helper exited before reporting readiness"
+	hostBoundaryMissing = func() string { return "" }
+	got := boundaryRemedy(reason)
+	if strings.Contains(got, "enable unprivileged") || got != HostBoundaryPresentRemedy {
+		t.Fatalf("on a host that has them, boundaryRemedy = %q", got)
+	}
+	hostBoundaryMissing = func() string {
+		return "Landlock: Landlock is disabled at boot on this kernel (add landlock to the lsm= list)"
+	}
+	got = boundaryRemedy(reason)
+	if !strings.Contains(got, "enable unprivileged user/network namespaces and Landlock") || !strings.Contains(got, "add landlock to the lsm= list") {
+		t.Fatalf("on a host without Landlock, boundaryRemedy = %q", got)
+	}
+}
+
+// The probe tries the namespaces the way a session's helper gets them and runs no program: on a
+// host where a child can be cloned into a new user and network namespace, it finds them.
+func TestTheHostBoundaryProbeFindsTheNamespacesAHelperGets(t *testing.T) {
+	direct := exec.Command("/bin/true")
+	direct.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+	}
+	directErr := direct.Run()
+	got := HostBoundaryMissing()
+	if directErr == nil && strings.Contains(got, "namespaces") {
+		t.Fatalf("a child cloned into both namespaces ran here, but the probe says %q", got)
+	}
+	if directErr != nil && !strings.Contains(got, "namespaces") {
+		t.Fatalf("no child could be cloned into both namespaces here (%v), but the probe says %q", directErr, got)
+	}
+	if _, err := os.Stat(namespaceProbeProgram); err == nil {
+		t.Fatalf("%s exists", namespaceProbeProgram)
 	}
 }

@@ -5,7 +5,7 @@
 // Package compliance declares the tables of modules/compliance and keeps what every
 // edition does with what they store. It is a Community package: a build that withholds
 // modules/compliance registers the same tables through its registry placeholder, so what a
-// person stored stays in the store and in a backup (EDITIONS.md rule 2.5), and it still
+// person stored stays in the store and in a backup, and it still
 // honors that data where the floor needs it: a stored legal hold vetoes every destruction
 // path and blocks the retirement of the account it names, and a restore applies again every
 // erasure the restored store predates (olivares dr, docs/DR-RUNBOOK.md).

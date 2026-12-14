@@ -130,7 +130,7 @@ func TestDemoViewsWireProof(t *testing.T) {
 
 	// Evals: resolve the stable suite name, then prove both completed run rows
 	// feed a scorecard with a real two-point trend. A Community binary does not carry
-	// the evals module (EDITIONS R16) and seeds no evaluation.
+	// the evals module and seeds no evaluation.
 	if carriesWithheldModules() {
 		demoEvalScorecard(t, handler, token, tenant)
 	} else if code, _, raw := doDemoViewJSON(t, handler, http.MethodGet, "/v1/m/evals/suites", token, tenant, nil); code == http.StatusOK {

@@ -132,9 +132,6 @@ func drTreeSources(ctx context.Context, dataDir string, snap drStoreSnapshot) ([
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := refuseUnprovenToolFiles(abs); err != nil {
-		return nil, nil, err
-	}
 	var sources []dr.TreeSource
 	var left []dr.NotIncluded
 	for _, name := range drDataTrees {
@@ -210,25 +207,26 @@ func registeredFolders(ctx context.Context, snapshot string) (_ []sessions.Backu
 // restoreTreeFiles writes the bundle's files once the store is restored and
 // proven. An in-place restore first moves the live data subtrees aside, as it does
 // the store and the keys, so nothing of the previous state is lost.
-// It returns the entries it restored with root as their owner, as the backup recorded
-// them (dr.TreeRestoreReport.RootOwned), also when it fails part way.
-func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, targets []dr.TreeTarget, inPlace bool, ts string) ([]string, error) {
+// It returns what it wrote (dr.TreeRestoreReport: the entries restored with root as
+// their owner, as the backup recorded them, and every entry it made or replaced), also
+// when it fails part way.
+func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, targets []dr.TreeTarget, inPlace bool, ts string) (dr.TreeRestoreReport, error) {
 	if len(targets) == 0 {
-		return nil, nil
+		return dr.TreeRestoreReport{}, nil
 	}
 	if inPlace {
 		if err := dr.PreserveDataTrees(targets, ".pre-restore-"+ts); err != nil {
-			return nil, err
+			return dr.TreeRestoreReport{}, err
 		}
 	}
 	rep, err := dr.RestoreTreesWith(cipher, work, targets, drRestoreTree)
 	if err != nil {
-		return rep.RootOwned, fmt.Errorf("the store is restored but its files are not: %w", err)
+		return rep, fmt.Errorf("the store is restored but its files are not: %w", err)
 	}
 	for _, target := range targets {
 		if target.Tree.Kind == dr.TreeKindData && target.Tree.Name == drActivationConfigTree {
 			if err := relocateRestoredConfigurationFiles(target); err != nil {
-				return rep.RootOwned, fmt.Errorf("the configuration files were restored but their managed paths could not be relocated: %w", err)
+				return rep, fmt.Errorf("the configuration files were restored but their managed paths could not be relocated: %w", err)
 			}
 		}
 	}
@@ -239,7 +237,15 @@ func restoreTreeFiles(cmd *cobra.Command, cipher *dr.KeyCipher, work string, tar
 	if rep.OwnerSkipped > 0 || rep.ACLSkipped > 0 {
 		drNote(cmd, fmt.Sprintf("note: %d owners and %d ACLs were not restored (run the restore as root on a filesystem with ACLs to keep them)", rep.OwnerSkipped, rep.ACLSkipped))
 	}
-	return rep.RootOwned, nil
+	return rep, nil
+}
+
+// commitRestoredTrees removes the copies a completed restore of run ts kept of the files it replaced
+// (dr.CommitTreeRestore), and says which it could not.
+func commitRestoredTrees(cmd *cobra.Command, rep dr.TreeRestoreReport, ts string) {
+	if err := dr.CommitTreeRestore(rep, ".pre-restore-"+ts); err != nil {
+		drNote(cmd, fmt.Sprintf("note: these copies of the files the restore replaced could not be removed: %v", err))
+	}
 }
 
 // drParentMadeHow says what a restore gave a folder it made above a restored folder.
@@ -510,25 +516,27 @@ func relocateRestoredConfigurationFiles(target dr.TreeTarget) error {
 	return nil
 }
 
-// refuseUnprovenToolFiles refuses a backup while a file of a tool whose mask could not be proven
-// is in the data directory (sessions.UnprovenToolFiles): it may still hold a value a session was
-// handed, and a mask that cannot be proven refuses rather than ships. It names each file, the
-// session and why, and the step.
-func refuseUnprovenToolFiles(dataDir string) error {
+// unprovenToolFilesNote says which files of the AI tools the bundle carries whose mask could not
+// be proven (sessions.UnprovenToolFiles), as information. They never stop a backup and are never
+// left out of it: a backup carries every person's file. Each travels as every other file of its
+// tree does, masked of every value the store holds and of every value a session's run still keeps
+// sealed (sessions.KeptRunValues: a run whose file is listed keeps its values for as long as it is
+// listed). It is empty when there is none.
+func unprovenToolFilesNote(dataDir string) (string, error) {
 	unproven, err := sessions.UnprovenToolFiles(dataDir)
 	if err != nil {
-		return fmt.Errorf("backup refused, nothing was written: the list of the tools' files whose mask is unproven could not be read: %w", err)
+		return "", fmt.Errorf("the list of the tools' files whose mask is unproven could not be read: %w", err)
 	}
 	if len(unproven) == 0 {
-		return nil
+		return "", nil
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "backup refused, nothing was written: %d file(s) of the AI tools may still hold a value a session was handed, and their mask could not be proven:", len(unproven))
+	fmt.Fprintf(&b, "note: %d file(s) of the AI tools could not be proven masked after their session; the backup carries them, masked of every value the store holds and of every value a session's run keeps sealed:", len(unproven))
 	for _, u := range unproven {
 		fmt.Fprintf(&b, "\n  %s (session %s: %s)", u.Path, u.Run, u.Reason)
 	}
-	b.WriteString("\nMove each file out of the data directory or delete it (the tool starts a new one), then run the backup again.")
-	return errors.New(b.String())
+	b.WriteString("\nEach stays listed until a later mask proves it, or until an administrator gives that session's mask up: olivares session give-up-mask <session> (--dry-run first). Nothing needs to be deleted.")
+	return b.String(), nil
 }
 
 // drDataTreesNoKeyReason is why a backup with no store key in effect leaves a data tree out,

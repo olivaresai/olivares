@@ -3,10 +3,11 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // Reach on the real binary (issue): the MCP servers the access map shows for
-// the seeded sessions are solid under their tool, and a new network request one of
-// those sessions opens is dashed from the same tool until it is approved. Runs on
-// the seeded demo estate (scripts/web-e2e-demo.sh e2e/reach-waiting.spec.ts -g
-// 'Reach real use').
+// the seeded sessions are solid under their tool, and a new network destination a
+// person asks for is drawn waiting (dashed) until another person approves it. Only a
+// session's own credential may name a session in a request, so a person's request
+// names none and Reach draws it without a tool line. Runs on the seeded demo estate
+// (scripts/web-e2e-demo.sh e2e/reach-waiting.spec.ts -g 'Reach real use').
 import { expect, test, type Page } from '@playwright/test'
 import {
   browserSessionHeaders,
@@ -17,11 +18,13 @@ import {
 const demoTenant = process.env.DEMO_TENANT ?? ''
 const EMAIL = 'demo@olivares.local'
 const PASSWORD = 'olivares-demo-estate'
-const HOST = 'registry.terraform.io'
-// The live Claude Code session of the seed (cmd/olivares/seed/seed.go SessionLive).
-const SESSION = 'sess-coder-7a3f'
+// Not one of the seed's requests (registry.terraform.io is), so the count of waiting
+// lines moves by this request alone.
+const HOST = 'releases.hashicorp.com'
+// The MCP servers close Claude Code's sentence (folders come first: the estate's live
+// conversation fixture reaches its own folder).
 const SOLID_MCP =
-  /Claude Code reaches filesystem \(MCP server\), github \(MCP server\)\./
+  /Claude Code reaches (?:[^.]*, )?filesystem \(MCP server\), github \(MCP server\)\./
 // Separation of duty: the person who asks cannot approve, so a second one does.
 const APPROVER_EMAIL = 'reach-approver@olivares.local'
 const APPROVER_PASSWORD = 'reach-approver-passphrase'
@@ -55,33 +58,41 @@ test.describe('Reach real use', () => {
     const session = await signIn(page)
     const headers = browserSessionHeaders(session, demoTenant)
 
+    await page.goto('/reach?view=graph')
+    const graph = page.getByRole('img', { name: /Reach graph/ })
+    await expect(graph).toHaveAccessibleName(SOLID_MCP)
+    await expect(page.locator(`[data-dest="${HOST}"]`)).toHaveCount(0)
+    const solid = await page.locator('path.edge:not(.is-wait)').count()
+    const waiting = await page.locator('path.edge.is-wait').count()
+
     const created = await page.request.post('/v1/m/governance/approvals', {
       headers,
       data: {
         action: 'network.connect',
         subject_kind: 'network_destination',
         subject_ref: HOST,
-        session_ref: SESSION,
-        reason: 'The provider upgrade reaches the Terraform registry.',
+        reason: 'The provider upgrade downloads the Terraform release.',
       },
     })
     expect(created.status(), await created.text()).toBe(201)
-    const approval = (await created.json()) as { id: string; status: string }
+    const approval = (await created.json()) as {
+      id: string
+      status: string
+      session_ref?: string
+    }
     expect(approval.status).toBe('pending')
+    expect(approval.session_ref ?? '').toBe('')
 
     await page.goto('/reach?view=graph')
-    const graph = page.getByRole('img', { name: /Reach graph/ })
     await expect(graph).toHaveAccessibleName(SOLID_MCP)
-    await expect(graph).toHaveAccessibleName(
-      /Claude Code is waiting for approval to reach registry\.terraform\.io \(Network endpoint\)\./,
-    )
     await expect(page.locator(`[data-dest="${HOST}"]`)).toHaveClass(/is-wait/)
     for (const mcp of ['github', 'filesystem'])
       await expect(page.locator(`[data-dest="${mcp}"]`)).not.toHaveClass(
         /is-wait/,
       )
-    await expect(page.locator('path.edge:not(.is-wait)')).toHaveCount(2)
-    await expect(page.locator('path.edge.is-wait')).toHaveCount(1)
+    // The request is drawn waiting, with no tool line: no session asked for it.
+    await expect(page.locator('path.edge:not(.is-wait)')).toHaveCount(solid)
+    await expect(page.locator('path.edge.is-wait')).toHaveCount(waiting + 1)
     await page.screenshot({
       path: 'test-results/reach-waiting.png',
       fullPage: true,
@@ -136,6 +147,7 @@ test.describe('Reach real use', () => {
     await expect(
       page.getByRole('img', { name: /Reach graph/ }),
     ).toHaveAccessibleName(SOLID_MCP)
+    await expect(page.locator('path.edge.is-wait')).toHaveCount(waiting)
     await page.screenshot({
       path: 'test-results/reach-approved.png',
       fullPage: true,

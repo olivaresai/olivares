@@ -114,7 +114,7 @@ func knownPermissions() []Permission {
 // memberModulePerms are the module permissions of a member: their folders' files,
 // their sessions and transcripts, the provider profiles they launch with, and their
 // OWN provider account (sessions:own-account:write: make it, list it, sign in to it;
-// EDITIONS P1/P2, every edition). Not the terminal
+// every edition). Not the terminal
 // (sessions:terminal:write), not Git (sessions:git:write), no admin verb, and not the
 // organization's provider accounts (sessions:account:*): administrators add and manage
 // every shared provider, so Tools and Usage are not a member's places.
@@ -136,6 +136,10 @@ var memberModulePerms = map[Permission]struct{}{
 	// route asks the read permission and records only the caller's own acceptance). A member
 	// who could not read them met «AI terms could not be loaded» and no session.
 	"aiterms:terms:read": {},
+	// The shared vaults shared with them or their department (Olivares AI Business): the route
+	// lists only those, and each item is read by the share at its vault. Making a vault or
+	// changing its shares (governance:vault:write) is not theirs.
+	"governance:vault:read": {},
 }
 
 // Verb returns the permission's trailing verb segment.
@@ -263,6 +267,35 @@ func IsAccessGraphReconPerm(perm Permission) bool {
 	return ok
 }
 
+// confinedRefusedPerms are the module permissions every route that asks them refuses a
+// workspace-confined person, whatever the action targets: each is asked only by collection
+// routes of the sessions module and by its collection-level checks, whose verb is write, so
+// the scoped engine cannot see that the action targets the person's department and refuses it
+// (an indeterminate-target write).
+//
+//   - sessions:own-account:write, a person's OWN provider account: making it, listing it,
+//     signing in to it, signing it out, claiming one and taking the engine's key as one. A
+//     person placed in a department has none: an administrator provides the department's
+//     accounts, and the list and the create also refuse such a person in the handler
+//     (workspace_confined_account_writer).
+//   - sessions:profile:write, setting a provider profile up: making one, changing one and
+//     the set-up of a launch (POST /provider-profiles/resolve). A person placed in a
+//     department starts on the profile an administrator prepared for it.
+var confinedRefusedPerms = map[Permission]struct{}{
+	"sessions:own-account:write": {},
+	"sessions:profile:write":     {},
+}
+
+// ConfinementRemoves reports whether a workspace-confined principal never holds perm,
+// whatever the action targets, so /v1/auth/whoami leaves it out of a confined grant's set
+// and the console offers no door the engine refuses every time: the access-matrix recon
+// reads (IsAccessGraphReconPerm), which the scoped engine forbids a confined principal, and
+// confinedRefusedPerms.
+func ConfinementRemoves(perm Permission) bool {
+	_, refused := confinedRefusedPerms[perm]
+	return refused || IsAccessGraphReconPerm(perm)
+}
+
 var privilegedReadPerms = map[Permission]struct{}{
 	"sessions:output:read":   {},
 	"accessgraph:read":       {},
@@ -323,8 +356,8 @@ var adminReadPerms = map[Permission]struct{}{
 	"adoption:metrics:read": {}, "adoption:developer:read": {},
 	// Reads only administrator places use (Security, Operations, Observation): the
 	// access map, the inference proxy's settings, evaluation runs, retention and the
-	// attestation record. health:status:read is not here: ruling 33 does not name it,
-	// and a person reads their own server's health.
+	// attestation record. health:status:read is not here: a person reads their own
+	// server's health.
 	"accessmap:graph:read": {}, "inferenceproxy:config:read": {},
 	"evals:run:read": {}, "compliance:retention:read": {}, "observability:attestation:read": {},
 	// Operations > Webhooks and Operations > Alerts.

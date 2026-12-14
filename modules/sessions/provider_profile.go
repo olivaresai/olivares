@@ -516,6 +516,7 @@ func (m *Module) UseProfileHomesRoot(root string) {
 		root = ""
 	}
 	m.profileHomesRoot = root
+	m.nameHomesFolder(root)
 }
 
 // standardConfigDir is a supported session driver's configuration directory.
@@ -676,6 +677,7 @@ func (m *Module) UseToolLoginsRoot(root string) {
 		root = ""
 	}
 	m.toolLoginsRoot = root
+	m.nameHomesFolder(root)
 }
 
 // ownLoginConfigHome is the tool's own-login configuration directory on this
@@ -1000,7 +1002,8 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 		return ProviderProfile{}, err
 	}
 	ref := newProfileRef()
-	if strings.TrimSpace(in.ConfigHome) == "" && strings.TrimSpace(in.UserHome) == "" {
+	productMade := strings.TrimSpace(in.ConfigHome) == "" && strings.TrimSpace(in.UserHome) == ""
+	if productMade {
 		switch authSource {
 		case AuthSourceAccountHome:
 			in.ConfigHome, in.UserHome, err = m.standardAccountHomes(tenant, driver, ref)
@@ -1011,6 +1014,8 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 			return ProviderProfile{}, err
 		}
 	}
+	rawConfigHome := strings.TrimSpace(in.ConfigHome)
+	rawUserHome := strings.TrimSpace(in.UserHome)
 	configHome, err := canonicalHome("config_home", in.ConfigHome)
 	if err != nil {
 		return ProviderProfile{}, err
@@ -1048,6 +1053,58 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	keyOwnerBefore, err := m.recordPerson(ctx, tenant, recordRef)
 	if err != nil {
 		return ProviderProfile{}, err
+	}
+	if !productMade {
+		if authSource == AuthSourceAccountHome {
+			// Preserve the 403 foreign-tool-login refusal contract for own-login profiles naming
+			// another organization's or another tool's login under tool-logins.
+			if err := m.refuseForeignToolLogin(tenant, driver, configHome, userHome); err != nil {
+				return ProviderProfile{}, err
+			}
+		}
+		// Homes someone named: never where this server keeps other people's homes, never inside
+		// server data, and never overlapping a registered folder they do not solely own
+		// (persons_homes.go). The owner is checked again in the write (errKeyOwnerMoved).
+		named := ProviderProfile{Tenant: tenant, Ref: ref, EnvironmentRef: env, Driver: driver, ConfigHome: configHome, UserHome: userHome,
+			DisplayName: name, State: ProfileActive, AuthSource: authSource, OwnerRef: keyOwnerBefore}
+		redactOverlap := func(o *homeOverlap) *homeOverlap {
+			if o == nil {
+				return nil
+			}
+			cp := *o
+			if cp.field == "user_home" && rawUserHome != "" {
+				cp.home = filepath.Clean(rawUserHome)
+			} else if cp.field == "config_home" && rawConfigHome != "" {
+				cp.home = filepath.Clean(rawConfigHome)
+			}
+			return &cp
+		}
+		if err := m.rejectManagedRegistration(configHome, userHome); err != nil {
+			return ProviderProfile{}, err
+		}
+		if o := m.peoplesHomesOverlap(named); o != nil {
+			return ProviderProfile{}, errHomeOverPeoplesHomes(redactOverlap(o))
+		}
+		if o := m.nestedNamedHome(named); o != nil {
+			return ProviderProfile{}, errHomeOverPeoplesHomes(redactOverlap(o))
+		}
+		if o := m.profileHomeServerDataOverlap(named); o != nil {
+			return ProviderProfile{}, errHomeOverPeoplesHomes(redactOverlap(o))
+		}
+		if err := m.refuseHomeInFolders(ctx, tenant, named); err != nil {
+			var re *runErr
+			if errors.As(err, &re) {
+				msg := re.msg
+				if rawUserHome != "" && userHome != filepath.Clean(rawUserHome) {
+					msg = strings.ReplaceAll(msg, userHome, filepath.Clean(rawUserHome))
+				}
+				if rawConfigHome != "" && configHome != filepath.Clean(rawConfigHome) {
+					msg = strings.ReplaceAll(msg, configHome, filepath.Clean(rawConfigHome))
+				}
+				return ProviderProfile{}, &runErr{re.status, msg}
+			}
+			return ProviderProfile{}, err
+		}
 	}
 	var out ProviderProfile
 	err = m.mutateNamingOwner(ctx, tenant, keyOwnerBefore, func(sc store.Scope) error {
@@ -1123,6 +1180,9 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	if err != nil {
 		return ProviderProfile{}, err
 	}
+	// A HOME the administrator named keeps people's homes in its persons folder: it is made now
+	// and covered for every confined child from now on (persons_cover.go).
+	m.namePersonsRootOf(out)
 	return out, nil
 }
 
@@ -1326,18 +1386,62 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 	if err != nil {
 		return ProviderProfile{}, err
 	}
-	if p.BinaryPath != nil {
-		// The driver is immutable, so reading it before the write is reading the authority;
-		// the detection runs outside the transaction.
+	var preCheckedAuth *string
+	if p.BinaryPath != nil || p.AuthSource != nil {
+		// Read the existing profile before the write so binary validation and named-HOME
+		// authentication-source transition guards run outside the SQLite write transaction.
 		current, err := m.GetProfile(ctx, tenant, ref)
 		if err != nil {
 			return ProviderProfile{}, err
 		}
-		if err := m.validateBinaryPath(ctx, p.WorkGrantActor, current.Driver, *p.BinaryPath); err != nil {
-			return ProviderProfile{}, err
+		if p.AdmittedOwner != nil && current.OwnerRef != *p.AdmittedOwner {
+			return ProviderProfile{}, ErrProfileNotFound
+		}
+		if p.BinaryPath != nil {
+			if err := m.validateBinaryPath(ctx, p.WorkGrantActor, current.Driver, *p.BinaryPath); err != nil {
+				return ProviderProfile{}, err
+			}
+		}
+		if p.AuthSource != nil && current.State != ProfileRetired && (p.State == nil || *p.State != ProfileRetired) {
+			prevAuth := current.AuthSource
+			preCheckedAuth = &prevAuth
+			next := current
+			next.AuthSource = authSource
+			if p.DisplayName != nil {
+				next.DisplayName = name
+			}
+			if p.State != nil {
+				next.State = *p.State
+			}
+			if current.AuthSource != AuthSourceManagedInjection && next.AuthSource == AuthSourceManagedInjection {
+				if o := m.peoplesHomesOverlap(next); o != nil {
+					return ProviderProfile{}, errHomeOverPeoplesHomes(o)
+				}
+				if o := m.nestedNamedHome(next); o != nil {
+					return ProviderProfile{}, errHomeOverPeoplesHomes(o)
+				}
+				if o := m.profileHomeServerDataOverlap(next); o != nil {
+					return ProviderProfile{}, errHomeOverPeoplesHomes(o)
+				}
+				if err := m.refuseHomeInFolders(ctx, tenant, next); err != nil {
+					return ProviderProfile{}, err
+				}
+			}
+			if current.AuthSource == AuthSourceManagedInjection && next.AuthSource != AuthSourceManagedInjection {
+				if root := m.namedHomePersonsDir(current); root != "" && m.persons.hasOtherKeepers(root, tenant, ref) {
+					return ProviderProfile{}, &runErr{http.StatusUnprocessableEntity,
+						"another shared provider profile still keeps people's homes in this HOME; retire it before switching this profile away from managed credentials"}
+				}
+				if o := m.profileHomeServerDataOverlap(next); o != nil {
+					return ProviderProfile{}, errHomeOverPeoplesHomes(o)
+				}
+				if err := m.refuseHomeInFolders(ctx, tenant, next); err != nil {
+					return ProviderProfile{}, err
+				}
+			}
 		}
 	}
-	var out ProviderProfile
+	var prev, out ProviderProfile
 	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, _, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
@@ -1358,6 +1462,10 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 			// A retired id accepts nothing, not even a rename: the history it
 			// explains must keep reading as it was.
 			return ErrProfileRetired
+		}
+		prev = profileFromRecord(rec)
+		if preCheckedAuth != nil && prev.AuthSource != *preCheckedAuth {
+			return conflictErr("this provider profile's authentication source changed concurrently; try again")
 		}
 		if len(p.SessionWorkGrant) != 0 {
 			if grant != nil {
@@ -1527,6 +1635,16 @@ func (m *Module) PatchProfile(ctx context.Context, tenant model.TenantID, ref st
 		// A retired or disabled account takes no new login: one in progress ends now.
 		m.stopAccountSignIns(tenant, out.Ref)
 	}
+	if out.State == ProfileRetired || (prev.AuthSource == AuthSourceManagedInjection && out.AuthSource != AuthSourceManagedInjection) {
+		// A shared profile's people's homes leave its named HOME when it retires or switches away
+		// from managed credentials; once empty, the HOME is no root of people's homes any more
+		// (persons_homes.go).
+		m.retirePersonsHomes(ctx, tenant, out)
+	} else if out.State != ProfileRetired && out.AuthSource == AuthSourceManagedInjection {
+		// Switching or keeping a named-HOME profile on managed credentials cancels any deferred
+		// retirement and ensures its persons folder is named under retireMu (persons_homes.go).
+		m.cancelDeferredRetirementAndNameRoot(tenant, out)
+	}
 	return out, nil
 }
 
@@ -1622,14 +1740,32 @@ func (m *Module) snapshotForLaunch(tenant model.TenantID, prof ProviderProfile, 
 	if err := revalidateHome("user_home", prof.UserHome); err != nil {
 		return ProviderHomeSnapshot{}, err
 	}
+	// A profile stored by an earlier release may name a home where this server keeps other
+	// people's homes, server data, or a folder this profile does not solely own: it is refused
+	// at every launch and resume (persons_homes.go).
+	if prof.Tenant.IsZero() {
+		prof.Tenant = tenant
+	}
+	// Check foreign tool-login ownership before general home-overlap checks so stored
+	// profiles naming another organization's or another tool's login consistently return 403
+	// at both save and launch.
+	if err := m.refuseForeignToolLogin(tenant, prof.Driver, prof.ConfigHome, prof.UserHome); err != nil {
+		return ProviderHomeSnapshot{}, err
+	}
+	if o := m.peoplesHomesOverlap(prof); o != nil {
+		return ProviderHomeSnapshot{}, errStoredHomeOverPeoplesHomes(o)
+	}
+	if o := m.profileHomeServerDataOverlap(prof); o != nil {
+		return ProviderHomeSnapshot{}, errStoredHomeOverPeoplesHomes(o)
+	}
+	if o := m.profileFoldersOverlap(context.Background(), prof, true); o != nil {
+		return ProviderHomeSnapshot{}, errStoredHomeOverPeoplesHomes(o)
+	}
 	// first-hour check, here because launch, resume and a queued launch all come through this
 	// snapshot (SR2 on 65d841a1): a profile on this server's user login is used only as
 	// serverLoginUsable allows, and a tool login belongs to the organization that signed it in.
 	if usesServerUserLogin(prof.Driver, prof.AuthSource, prof.ConfigHome, prof.UserHome) && !m.serverLoginUsable(tenant, prof) {
 		return ProviderHomeSnapshot{}, &runErr{http.StatusConflict, serverUserLoginSentence}
-	}
-	if err := m.refuseForeignToolLogin(tenant, prof.Driver, prof.ConfigHome, prof.UserHome); err != nil {
-		return ProviderHomeSnapshot{}, err
 	}
 	if err := requireAuthSourceForDriver(prof.Driver, prof.AuthSource); err != nil {
 		// Deny-closed and BEFORE anything durable: a driver that needs an authorized
@@ -1749,7 +1885,7 @@ func (m *Module) revalidateResumeProfile(ctx context.Context, tenant model.Tenan
 	// for it (shared_profile_home.go). A profile row cannot change these, so anything else
 	// is corruption or a foreign write, and not proof of the previous home; a run stored on a
 	// shared profile's one home is refused and never given it again.
-	if err := m.provenRunHomes(tenant, prof, stored, runHomeOwner(rec)); err != nil {
+	if err := m.provenRunHomes(tenant, prof, stored, runHomeOwner(rec), rec.String(colRunRef)); err != nil {
 		return ProviderHomeSnapshot{}, sessionPolicy{}, "", err
 	}
 	snap, err := m.snapshotForLaunch(tenant, prof, env)

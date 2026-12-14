@@ -59,13 +59,14 @@ func proofOutcome(t *testing.T, home, store string) (string, error) {
 	return integrity, maskErr
 }
 
-// Two values that differ only by a value of the same length become one when it is masked: the
-// UNIQUE index refuses the UPDATE.
-func TestMaskToolFilesRefusesAStoreWhoseUniqueIndexRefusesTheMask(t *testing.T) {
+// A store whose own trigger refuses the UPDATE keeps what SQLite accepted, and no byte sweep
+// follows: it is named unproven. (Two values of one length no longer mask to the same bytes, so a
+// UNIQUE index takes the mask: TestTwoValuesOfOneLengthNeverMaskToTheSameBytes.)
+func TestMaskToolFilesRefusesAStoreThatRefusesTheMask(t *testing.T) {
 	home, store := proofFixture(t,
 		"CREATE TABLE kv (id INTEGER PRIMARY KEY, k TEXT NOT NULL UNIQUE, body TEXT)",
 		"INSERT INTO kv (k, body) VALUES ('key-"+rowsFixture+"', '"+strings.Repeat(rowsFixture+" ", 300)+"')",
-		"INSERT INTO kv (k) VALUES ('key-"+strings.Repeat("*", len(rowsFixture))+"')",
+		"CREATE TRIGGER kv_kept BEFORE UPDATE ON kv BEGIN SELECT RAISE(ABORT, 'kept as it is'); END",
 	)
 	integrity, err := proofOutcome(t, home, store)
 	if integrity != "ok" {
@@ -98,7 +99,7 @@ func TestAnUnprovenStoreIsListedUntilItsFileIsGone(t *testing.T) {
 	home, store := proofFixture(t,
 		"CREATE TABLE kv (id INTEGER PRIMARY KEY, k TEXT NOT NULL UNIQUE)",
 		"INSERT INTO kv (k) VALUES ('key-"+rowsFixture+"')",
-		"INSERT INTO kv (k) VALUES ('key-"+strings.Repeat("*", len(rowsFixture))+"')",
+		"CREATE TRIGGER kv_kept BEFORE UPDATE ON kv BEGIN SELECT RAISE(ABORT, 'kept as it is'); END",
 	)
 	_, maskErr := proofOutcome(t, home, store)
 	dataDir := t.TempDir()

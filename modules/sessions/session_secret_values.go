@@ -183,7 +183,7 @@ type secretUseRefusals interface {
 // the caller does not attach secrets as an administrator. Each refused use is recorded
 // with the person, the session and the secret before the refusal is returned.
 //
-// Attaching secrets at launch is Olivares AI Engineer (EDITIONS X4): the edition's answer,
+// Attaching secrets at launch is Olivares AI Engineer: the edition's answer,
 // Dependencies.SecretAttach, is asked first, on a launch or a resume that still names a
 // secret once the grants took theirs, and its refusal stands for the whole launch. Nothing
 // is opened or recorded then; the entries already stored stay in the store.
@@ -444,6 +444,9 @@ func secretEnvDetail(refs []SecretEnvRef) string {
 type secretRedactor struct {
 	needles [][]byte
 	marks   [][]byte
+	// values are the values themselves, for the mask of the tool's files (maskNeedles), which
+	// names more forms of them than the output can carry.
+	values []string
 	// withholdAll is set for a binding a mark could complete (markerCollision). A
 	// launch refuses such a binding before spawn; a redactor built from one anyway
 	// returns nothing rather than a frame that could carry a value.
@@ -467,15 +470,18 @@ func newSecretRedactor(refs []SecretEnvRef, values []EnvVar) *secretRedactor {
 		for _, form := range secretForms(v.Value) {
 			add(form, secretMark(secretOf[v.Name]))
 		}
+		if v.Value != "" && !slices.Contains(r.values, v.Value) {
+			r.values = append(r.values, v.Value)
+		}
 	}
 	if len(r.needles) == 0 {
 		return nil
 	}
 	if _, collides := markerCollision(refs, values); collides {
-		return &secretRedactor{withholdAll: true}
+		return &secretRedactor{withholdAll: true, values: r.values}
 	}
 	if _, collides := cutMarkCollision(values); collides {
-		return &secretRedactor{withholdAll: true}
+		return &secretRedactor{withholdAll: true, values: r.values}
 	}
 	// Longest first, so a value that contains another is withheld whole.
 	order := make([]int, len(r.needles))

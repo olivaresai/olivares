@@ -4,7 +4,7 @@
 #
 # check-secrets.sh — gitleaks over the history, and it must be able to SAY WHOM IT ACCUSES.
 #
-# WHY THIS EXISTS. On 2026-08-04 the `secrets` job went red on PR #465 with exactly one line
+# WHY THIS EXISTS. On 2026-08-04 the `secrets` job went red on a pull request with exactly one line
 # of evidence:
 #
 #     leaks found: 1

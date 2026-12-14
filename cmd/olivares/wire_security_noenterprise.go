@@ -14,8 +14,8 @@ import (
 )
 
 // newSecurityModules constructs nothing in a Community build: the security module
-// (findings, cases, forensics and inline guardrails) is part of Olivares AI Engineer
-// (EDITIONS.md R4, R5), the Community export withholds it, and its namespace answers
+// (findings, cases, forensics and inline guardrails) is part of Olivares AI Engineer, the
+// Community export withholds it, and its namespace answers
 // through the registry placeholder, which keeps its tables. The licensed build
 // constructs it (wire_security_enterprise.go).
 func newSecurityModules(*audit.Signer, []ed25519.PublicKey, *approvalBridge) []api.Module {

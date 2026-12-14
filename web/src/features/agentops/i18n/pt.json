@@ -52,7 +52,8 @@
     "ended": "Terminada",
     "failed": "Falhada",
     "paused": "Em pausa",
-    "cleaned": "Limpa"
+    "cleaned": "Limpa",
+    "queued": "Em fila"
   },
   "transport": {
     "stream-json": "Governado (stream-json)",
@@ -209,6 +210,7 @@
     "search": "Pesquisar modelos",
     "none": "Nenhum modelo corresponde.",
     "loading": "A ler os modelos que esta ferramenta oferece…",
+    "waiting": "O servidor está ocupado iniciando sessões: aguardando para ler os modelos novamente…",
     "failed": "A ferramenta não respondeu, por isso não há lista. Escreva um modelo ou mantenha a predefinição.",
     "unsupported": "Esta ferramenta não lista os seus modelos. Escreva um ou mantenha a predefinição.",
     "unavailable": "A lista de modelos não está disponível aqui. Escreva um modelo ou mantenha a predefinição.",
@@ -399,6 +401,7 @@
     "deleteBody": "Isto remove apenas o registo — nunca toca nos ficheiros do anfitrião. As sessões que apontam para ele falharão ao iniciar.",
     "deleteConfirm": "Anular registo",
     "deleted": "Registo do espaço de trabalho anulado",
+    "ownerLeft": "Saiu da organização. Listada para anular o registo; os ficheiros continuam a ser seus.",
     "open": "Explorar ficheiros",
     "readOnly": {
       "title": "Pastas só de leitura",
@@ -1188,5 +1191,9 @@
     "noFolder": "Ainda não há pastas para pesquisar.",
     "addFolder": "Adicionar uma pasta",
     "close": "fechar"
+  },
+  "start_queue": {
+    "server": "À espera de arrancar, número {{position}} entre as sessões em espera da mesma pessoa: o servidor está ocupado a arrancar sessões.",
+    "tool_home": "À espera de arrancar, número {{position}} entre as sessões em espera da mesma pessoa: outra delas está a arrancar na mesma pasta da ferramenta."
   }
 }

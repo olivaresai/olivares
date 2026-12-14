@@ -35,7 +35,7 @@ PORT="${4:-}"
 # not a failure, and it is why its line reads differently from the other two.
 # ⛔ `--poll-seconds` IS NOT A DECORATION: IT IS THE DIFFERENCE BETWEEN «Running» AND «Stopped» IN THE PHOTO.
 #    Measured: with `poll 0s` the source opens, runs ONCE and ends — the console paints it
-#    «Stopped», which is the capture that the planner rejected for the Codex and Grok guides. `otlp_http`
+#    «Stopped», which is the capture rejected for the Codex and Grok guides. `otlp_http`
 #    alone is NOT enough (checked: the field is applied, `config.otlp_http: - → true`, and the row
 #    stayed stopped). A source with an interval stays registered and comes back, which is what the
 #    console calls «Running».
@@ -62,7 +62,7 @@ seed() {
 # ⛔ WITH A LIVE OTLP RECEIVER, AND THAT IS THE DIFFERENCE BETWEEN «Running» AND «Stopped» IN THE PHOTO.
 #    The first pass seeded them without one and the capture that OPENS the Codex and Grok guides came out
 #    with their connectors in «Stopped» — an integration guide whose image says «stopped»
-#    conveys the opposite of what it teaches (the planner verdict, 2026-08-31).
+#    conveys the opposite of what it teaches (review of 2026-08-31).
 #    Three DISTINCT identities (`olivares.codex`, `olivares.grok`, `olivares.claude`) do not
 #    collide with each other: what the engine rejects is repeating ONE, which is exactly the mistake I
 #    made when seeding a second `claude`. Each receiver takes its own port.
@@ -83,7 +83,7 @@ seed grok-demo grok 60 \
 # ⛔ THE SIGHUP IS WHAT BRINGS THE RECEIVERS TO LIFE, not a courtesy. The reload endpoint
 #    is gated by AAL3 and from here it can answer `step_up_required`; the signal cannot. Without
 #    it the connectors stay in the roster but NOT listening, which the console reads as
-#    «Stopped» — exactly the photo that the planner rejected.
+#    «Stopped» — exactly the photo that was rejected.
 if [ -n "$PORT" ]; then
   echo "==> reloading the running engine so the console sees them"
   printf 'Authorization: Bearer %s\n' "${OLIVARES_TOKEN:-}" | curl -sf -X POST "http://127.0.0.1:$PORT/v1/console/runtime/reload" \

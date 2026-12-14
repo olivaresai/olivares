@@ -43,6 +43,13 @@ const (
 	EngineDomain = engineDomain
 )
 
+// SELinuxPolicyPackages are the files the policy package olivares-selinux installs the module olivares from: the CIL
+// from 1.0.1 on, the compiled module before. Either one means the host is meant to run the engine in EngineDomain.
+var SELinuxPolicyPackages = []string{
+	"/usr/share/selinux/packages/targeted/olivares.cil.bz2",
+	"/usr/share/selinux/packages/targeted/olivares.pp.bz2",
+}
+
 // helperDomains are the domains the confine helper may name for its exec of the program.
 var helperDomains = []string{TerminalDomain}
 

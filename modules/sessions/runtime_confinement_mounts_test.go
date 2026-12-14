@@ -170,3 +170,26 @@ func TestGitMountsOfNoFolderGuardsNothing(t *testing.T) {
 		t.Fatalf("mounts = %+v, note = %q, want none", mounts, note)
 	}
 }
+
+// A bind keeps a name read-only, not the file: a guarded file, or a hook, with another
+// name refuses the launch (Refused), naming each; one with a single name does not.
+func TestGitMountsRefuseAGuardedFileWithAnotherHardLink(t *testing.T) {
+	repo, _, _, _ := worktreeFixture(t)
+	git := realPath(t, filepath.Join(repo, ".git"))
+	if mounts, _ := New().GitMounts(repo); mounts.Refused != nil {
+		t.Fatalf("refused a repository whose files have one name each: %v", mounts.Refused)
+	}
+	hook := filepath.Join(git, "hooks", "post-checkout")
+	if err := os.WriteFile(hook, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{filepath.Join(git, "config"), hook} {
+		if err := os.Link(f, filepath.Join(repo, filepath.Base(f)+"-second-name")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mounts, _ := New().GitMounts(repo)
+	if mounts.Refused == nil || !strings.Contains(mounts.Refused.Error(), filepath.Join(git, "config")) || !strings.Contains(mounts.Refused.Error(), hook) {
+		t.Fatalf("Refused = %v, want it to name config and the hook", mounts.Refused)
+	}
+}

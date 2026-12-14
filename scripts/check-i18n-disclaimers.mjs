@@ -156,7 +156,8 @@ function readGoLiteral(src, i) {
   return null
 }
 
-// export-closure: absent-by-design modules/models/spdx.go — historical measurement note in the doc comment below; the export withholds modules/models (EDITIONS.md P7)
+// export-closure: absent-by-design modules/models/spdx.go — historical measurement note in the
+// doc comment below; the export withholds modules/models
 /**
  * readConcatenation reads a whole `"a" + "b" + ident + "c"` chain as ONE value.
  *
@@ -253,7 +254,7 @@ function runChecks({ mapFile, catalogDir, engineRoots, baseline }) {
   //    parse the message turns the distinction into a dependency on the TEXT, which breaks with the
   //    first rewrite and breaks silently.
   //
-  //    Adjudicated by the integration lane on 2026-08-17: the third answer is given by the EXIT CODE.
+  //    Since 2026-08-17 the third answer is given by the EXIT CODE.
   //    ⇒ real finding = 1 · blind spot = 2 · clean = 0.
   //
   // ⚠ DENY-CLOSED: if a branch could be one or the other, it is a FINDING. Only what
@@ -449,7 +450,7 @@ function selfTest() {
       wantRed: true,
     },
     // ⛔ THE TWO BLIND SPOTS, AND THEY GO AS THEIR OWN CLASS (`wantBlind`), not as one more red. The
-    //    condition the integration lane demands has TWO HALVES and here it is whole: a blind spot
+    //    condition has TWO HALVES and here it is whole: a blind spot
     //    must give a non-empty `blindSpots` **and an empty `problems`** (⇒ exits 2, not 1), and a real
     //    finding the other way around (⇒ exits 1, not 2). Asserting only «it is red» does not tell the two exits apart, which
     //    is exactly what this conversion comes to fix.

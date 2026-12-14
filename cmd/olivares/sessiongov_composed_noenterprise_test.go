@@ -20,7 +20,7 @@ import (
 
 // The run below is flagged for recording by the launch gate's CRITICAL floor (dontAsk with no
 // built-in allowlist). Session templates, the other way a run asks for recording, are Olivares
-// AI Engineer (EDITIONS.md) and this build does not carry them; the licensed build's own
+// AI Engineer and this build does not carry them; the licensed build's own
 // tree runs the template case under an Engineer license.
 
 // TestComposedEngineRecordsAFlaggedRun pins what the launch gate's recording flag relies

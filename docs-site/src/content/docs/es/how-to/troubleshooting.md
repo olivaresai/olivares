@@ -295,6 +295,10 @@ evidencia de manipulación. Luego clasifica por el campo `reason`:
 | `seq-gap` | borrado **o** una inconsistencia de restauración | compara contra el checkpoint fuera de la máquina antes de gritar manipulación |
 | `event-sig-missing` | posiblemente registros heredados de antes de habilitar la firma | acótalo con `--from` en la frontera de habilitación; la ausencia previa a la frontera es esperada |
 
+Un corte al final del registro se lee como `tail-truncated` hasta que se escribe la
+siguiente entrada; a partir de entonces se lee como `seq-gap` en la primera entrada que
+falta, y un reinicio no lo borra.
+
 Una copia de seguridad restaurada que pasa un recorrido ingenuo pero discrepa de tu checkpoint
 fijado fuera de la máquina es el caso de anomalía de restauración — esa comparación es para lo que
 existe el pin.

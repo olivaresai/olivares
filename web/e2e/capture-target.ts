@@ -8,6 +8,8 @@
 // resolver that picks among them can accredit the wrong screen.
 //
 // `capture-target.spec.ts` drives these same functions over synthetic DOM.
+import { createHash } from 'node:crypto'
+
 import { expect, type Locator, type Page } from '@playwright/test'
 
 export const PLAZO_OBJETIVO = 60_000
@@ -360,7 +362,7 @@ export async function restaurarFechas(page: Page): Promise<void> {
 // innerText. A native select the page hides from everyone (aria-hidden: the one Radix keeps beside its listbox for
 // forms) is not on screen, yet innerText reads every option of it, and an option cannot hold the mask a date gets:
 // it is left out for the read and put back at once.
-const textoVisible = (page: Page): Promise<string> =>
+const visibleText = (page: Page): Promise<string> =>
   page.evaluate(() => {
     const hidden = Array.from(document.querySelectorAll('select')).filter(
       (el) => el.closest('[aria-hidden="true"]') !== null,
@@ -428,7 +430,7 @@ export async function exigirPantallaTerminada(
     sinServir,
     `${id}: the page says the build does not serve this feature; hold the capture`,
   ).toBe(0)
-  const sinTerminar = unfinishedText(await textoVisible(page))
+  const sinTerminar = unfinishedText(await visibleText(page))
   expect(
     sinTerminar?.found ?? null,
     `${id}: the page shows ${sinTerminar?.kind} (${sinTerminar?.found}); render it or seed the value`,
@@ -439,7 +441,7 @@ export async function exigirPantallaTerminada(
 // photographs a missing-glyph box in their place. The browser is asked, not fontconfig: each distinct character is
 // drawn on a canvas with the page's own font stack and compared with a code point no font has (U+10FFFD). Where that
 // reference itself draws nothing, a box cannot be told from a blank, and nothing is claimed.
-export async function glifosSinFuente(page: Page): Promise<string[]> {
+export async function unglyphedCharacters(page: Page): Promise<string[]> {
   return page.evaluate(() => {
     const texto = [
       document.body.innerText,
@@ -477,6 +479,38 @@ export async function glifosSinFuente(page: Page): Promise<string[]> {
   })
 }
 
+// A path of the capture host: a home or workspace directory, or any mount under /mnt or /media. The one mount a
+// capture may show is the product's own backup mountpoint, /mnt/olivares-backups/<filesystem UUID>, which the
+// backups page documents; a `..` segment leaves it and is refused like any other mount.
+const HOST_PATH = /\/(?:workspace|home|Users|root)\/\S*|\/(?:mnt|media)\/\S*/g
+const BACKUP_MOUNTPOINT = /^\/mnt\/olivares-backups(?:\/|$)/
+const PARENT_SEGMENT = /\/\.\.(?:\/|$)/
+
+function hostPathIn(text: string): string | null {
+  for (const [path] of text.matchAll(HOST_PATH)) {
+    if (!BACKUP_MOUNTPOINT.test(path) || PARENT_SEGMENT.test(path)) return path
+  }
+  return null
+}
+
+// A disk of the capture hosts is refused by its name wherever the page shows it: under any root, relative, under
+// `~`, URL-encoded or with Windows separators. The name is held as its SHA-256, compared with every path segment,
+// so this exported file does not spell it.
+const HOST_DISK_SHA256 =
+  '7c0e353a3f04cc205a129fa57f1affae0697162b4c2d468819edab83bfeb8321'
+
+function namesHostDisk(text: string): boolean {
+  const decoded = text.replace(/%2f/gi, '/').replace(/%5c/gi, '\\')
+  return decoded
+    .split(/[^A-Za-z0-9._-]+/)
+    .some(
+      (segment) =>
+        segment !== '' &&
+        createHash('sha256').update(segment.toLowerCase()).digest('hex') ===
+          HOST_DISK_SHA256,
+    )
+}
+
 /**
  * The shutter-time checks, run after settle and immediately before the shot.
  *
@@ -496,76 +530,78 @@ export async function exigirInstanteLimpio(
     boundary,
     `${id}: the view fell into the error boundary AFTER loading — the capture would show the failure`,
   ).toBe(0)
-  const cargando = await page.locator('[role="progressbar"]:visible').count()
+  const loading = await page.locator('[role="progressbar"]:visible').count()
   expect(
-    cargando,
-    `${id}: quedaba un indicador de carga visible al disparar — sube \`settle\` para esta vista`,
+    loading,
+    `${id}: a loading indicator was still visible at the shot; raise \`settle\` for this view`,
   ).toBe(0)
   // A published capture must not carry a path of the machine that took it. Field values are on screen
   // but not in innerText, and a path split across elements reads as one with the whitespace removed.
-  const visible = await textoVisible(page)
-  const hostPath = /\/(?:workspace|home|Users|root)\/\S*|\S*externaldisk\S*/
-  const rutaInterna =
-    (hostPath.exec(visible) ??
-      hostPath.exec(visible.replace(/\s+/g, '')))?.[0] ?? null
+  const visible = await visibleText(page)
+  const collapsed = visible.replace(/\s+/g, '')
+  const hostPath = hostPathIn(visible) ?? hostPathIn(collapsed)
   expect(
-    rutaInterna,
-    `${id}: the page shows a path of the capture host (${rutaInterna}); take it with a neutral TMPDIR`,
+    hostPath,
+    `${id}: the page shows a path of the capture host (${hostPath}); take it with a neutral TMPDIR`,
   ).toBeNull()
+  // The disk's name is not echoed: the message reaches CI logs.
+  expect(
+    namesHostDisk(visible) || namesHostDisk(collapsed),
+    `${id}: the page names a disk of the capture host; take it with a neutral TMPDIR`,
+  ).toBe(false)
   // The reported version, however it is written: V0.1, v0.1, "Released in 0.1." A "$0.1" or "10.1" is not it.
   const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const marca = new RegExp(
+  const releaseMark = new RegExp(
     `(?<![\\w.$])v?${escaped}(?!\\w|\\.\\d|%)`,
     'i',
   ).exec(visible)
   expect(
-    marca?.[0] ?? null,
+    releaseMark?.[0] ?? null,
     `${id}: the page still shows the release number; hide it before the shot`,
   ).toBeNull()
-  const fecha = DATE.exec(visible) ?? DATE_CAPS.exec(visible)
+  const shownDate = DATE.exec(visible) ?? DATE_CAPS.exec(visible)
   expect(
-    fecha?.[0] ?? null,
-    `${id}: the page shows a date that dates the image (${fecha?.[0]}); the capture must stay valid for later releases`,
+    shownDate?.[0] ?? null,
+    `${id}: the page shows a date that dates the image (${shownDate?.[0]}); the capture must stay valid for later releases`,
   ).toBeNull()
-  const sinGlifo = await glifosSinFuente(page)
+  const unglyphed = await unglyphedCharacters(page)
   expect(
-    sinGlifo.join(' '),
+    unglyphed.join(' '),
     `${id}: the page prints characters that no installed font draws; the capture would show missing-glyph boxes. Install a font that covers them (Debian: fonts-noto-cjk) or hold the capture`,
   ).toBe('')
-  const hora = new RegExp(CLOCK).exec(visible)
+  const clockTime = new RegExp(CLOCK).exec(visible)
   expect(
-    hora?.[0] ?? null,
-    `${id}: the page shows the clock time of the capture (${hora?.[0]}); hide it before the shot`,
+    clockTime?.[0] ?? null,
+    `${id}: the page shows the clock time of the capture (${clockTime?.[0]}); hide it before the shot`,
   ).toBeNull()
-  const interno =
+  const harnessName =
     HARNESS_NAME.exec(visible.toLowerCase()) ?? DEMO_FOLDER.exec(visible)
   expect(
-    interno?.[0] ?? null,
-    `${id}: the page shows a name that only the capture harness knows (${interno?.[0]})`,
+    harnessName?.[0] ?? null,
+    `${id}: the page shows a name that only the capture harness knows (${harnessName?.[0]})`,
   ).toBeNull()
   // After the harness names: an account the harness made is named as that, the more precise cause.
-  const correo = EMAIL_NOT_DEMO.exec(visible)
+  const email = EMAIL_NOT_DEMO.exec(visible)
   expect(
-    correo?.[0] ?? null,
-    `${id}: the page shows an e-mail address outside the Larkspur cast (${correo?.[0]}); a published image shows only larkspur.example`,
+    email?.[0] ?? null,
+    `${id}: the page shows an e-mail address outside the Larkspur cast (${email?.[0]}); a published image shows only larkspur.example`,
   ).toBeNull()
   // A page that is nothing but an empty state shows no product. An empty panel beside data is fine.
   const dialog = page.getByRole('dialog')
   const surface = (await dialog.count()) === 1 ? dialog : page.locator('main')
-  const vacios = await surface
+  const emptyStates = await surface
     .locator('[data-slot="empty-state"]:visible')
     .count()
   const articles = surface.locator(
     '[data-slot="boxed-list-row"]:visible article[aria-label]:visible',
   )
   expect(
-    vacios > 0 &&
+    emptyStates > 0 &&
       (await filasDeDatos(page)) === 0 &&
       (await articles.count()) === 0,
     `${id}: the page is an empty state with no data row; seed it or hold the capture`,
   ).toBe(false)
-  if (VISTAS_DE_SESION.has(id))
-    await exigirSesionesCoherentes(page, id, visible)
+  if (VISTAS_DE_SESION.has(id)) await requireCoherentSessions(page, id, visible)
 }
 
 // The views that show sessions and their conversation, which the 0.1 console painted wrong.
@@ -601,7 +637,7 @@ function filaInterna(visible: string): string | null {
   return LIMITE_CRUDO.exec(visible)?.[0] ?? null
 }
 
-async function exigirSesionesCoherentes(
+async function requireCoherentSessions(
   page: Page,
   id: string,
   visible: string,

@@ -208,24 +208,35 @@ func secretsGrantsRegisterCmd(flags *authClientFlags) *cobra.Command {
 	return cmd
 }
 
-// secretGrantSubject reads --user or --group: exactly one.
-func secretGrantSubject(user, group string) (map[string]string, error) {
-	switch {
-	case user != "" && group == "":
-		return map[string]string{"subject_kind": "user", "subject_ref": user}, nil
-	case group != "" && user == "":
-		return map[string]string{"subject_kind": "group", "subject_ref": group}, nil
-	}
-	return nil, sentence(exitcode.Usage, "Name who: --user <person id>, or --group <group or department id>.")
+// secretGrantSubjectFlags are the three ways to name who a secret is granted to.
+type secretGrantSubjectFlags struct{ user, group, department string }
+
+func (f *secretGrantSubjectFlags) add(cmd *cobra.Command) {
+	cmd.Flags().StringVar(&f.user, "user", "", "the person's id")
+	cmd.Flags().StringVar(&f.group, "group", "", "the id of the directory group (Olivares AI Business)")
+	cmd.Flags().StringVar(&f.department, "department", "", "the id of the department (Olivares AI Business)")
 }
 
-func addSecretGrantSubjectFlags(cmd *cobra.Command, user, group *string) {
-	cmd.Flags().StringVar(user, "user", "", "the person's id")
-	cmd.Flags().StringVar(group, "group", "", "the id of the directory group or department (Olivares AI Business)")
+// subject is the one subject the flags name; none or several is wrong use.
+func (f *secretGrantSubjectFlags) subject() (map[string]string, error) {
+	var subject map[string]string
+	for _, c := range []struct{ kind, ref string }{{"user", f.user}, {"group", f.group}, {"department", f.department}} {
+		if c.ref == "" {
+			continue
+		}
+		if subject != nil {
+			return nil, sentence(exitcode.Usage, "Name who once: --user <person id>, --group <group id> or --department <department id>.")
+		}
+		subject = map[string]string{"subject_kind": c.kind, "subject_ref": c.ref}
+	}
+	if subject == nil {
+		return nil, sentence(exitcode.Usage, "Name who: --user <person id>, --group <group id> or --department <department id>.")
+	}
+	return subject, nil
 }
 
 func secretsGrantsAddCmd(flags *authClientFlags) *cobra.Command {
-	var user, group string
+	var who secretGrantSubjectFlags
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "add <env/name>",
@@ -236,10 +247,11 @@ func secretsGrantsAddCmd(flags *authClientFlags) *cobra.Command {
 			"to a person is Olivares AI Engineer; to a group or a department, Olivares AI Business.\n" +
 			"Granting what is granted changes nothing.\n" + secretGrantExitCodes,
 		Example: "  olivares secrets grants add env/facturas --user 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b11\n" +
-			"  olivares secrets grants add env/facturas --group 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b12",
+			"  olivares secrets grants add env/facturas --group 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b12\n" +
+			"  olivares secrets grants add env/facturas --department 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b13",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			subject, err := secretGrantSubject(user, group)
+			subject, err := who.subject()
 			if err != nil {
 				return err
 			}
@@ -265,12 +277,12 @@ func secretsGrantsAddCmd(flags *authClientFlags) *cobra.Command {
 			}, row)
 		},
 	}
-	addSecretGrantSubjectFlags(cmd, &user, &group)
+	who.add(cmd)
 	return cmd
 }
 
 func secretsGrantsRemoveCmd(flags *authClientFlags) *cobra.Command {
-	var user, group string
+	var who secretGrantSubjectFlags
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "delete"},
 		Use:         "rm <env/name>",
@@ -282,7 +294,7 @@ func secretsGrantsRemoveCmd(flags *authClientFlags) *cobra.Command {
 		Example: "  olivares secrets grants rm env/facturas --user 0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b11",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			subject, err := secretGrantSubject(user, group)
+			subject, err := who.subject()
 			if err != nil {
 				return err
 			}
@@ -303,7 +315,7 @@ func secretsGrantsRemoveCmd(flags *authClientFlags) *cobra.Command {
 			}, map[string]any{"secret": args[0], "subject_kind": subject["subject_kind"], "subject_ref": subject["subject_ref"], "revoked": true})
 		},
 	}
-	addSecretGrantSubjectFlags(cmd, &user, &group)
+	who.add(cmd)
 	return cmd
 }
 

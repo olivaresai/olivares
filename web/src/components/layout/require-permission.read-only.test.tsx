@@ -105,7 +105,7 @@ it('retries a failed licence check without mounting the paid page', async () => 
 })
 
 // The page these cases read declares what changes it. Health is a page of
-// features/health (EDITIONS V11): a tree without that folder reads Git publication,
+// features/health: a tree without that folder reads Git publication,
 // which every edition holds.
 const sample = HOLDS_EDITION_FOLDERS
   ? { id: 'health', read: 'health:status:read', write: 'health:check:write' }

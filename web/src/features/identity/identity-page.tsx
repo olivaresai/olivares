@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { Fingerprint } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTabParam } from '@/lib/hooks/use-tab-param'
+import { useUrlState } from '@/lib/hooks/use-url-state'
 import { useTranslation } from 'react-i18next'
 import { ForbiddenNotice } from '@/components/layout/require-permission'
 import { PageHeader } from '@/components/ui/page-header'
@@ -27,6 +28,7 @@ import './i18n'
 /** The people of the organization are an organization admin's, as the Administration
  * screen they came from required. */
 const ADMIN_PERMISSION = 'tenant:admin'
+const ACTION_KEYS = ['action'] as const
 
 /**
  * People (CONCEPT §1.1, §4.15): one page, the people of the organization. Its sections live
@@ -47,14 +49,35 @@ export default function IdentityView() {
     ...(admin ? ['people'] : []),
     ...panels.map((p) => p.id),
   ])
-  // ⌘K "Invite people" (registry `identity.invite`, membership:write): People, with its
+  // ⌘K "Invite people" (registry `identity.invite`, membership:write) and the setup
+  // wizard's «Add a person» link (`/identity?action=invite`): People, with its
   // onboarding dialog open in invite mode, where People is offered.
-  const [inviteRequested, setInviteRequested] = useState(false)
+  const canInvite = admin && can('membership:write')
+  const [urlAction, patchUrlAction] = useUrlState(ACTION_KEYS, {
+    resetScroll: false,
+  })
+  const urlInvite = urlAction.action === 'invite'
+  const [inviteRequested, setInviteRequested] = useState(
+    () => urlInvite && canInvite,
+  )
+  const [prevUrlInvite, setPrevUrlInvite] = useState(urlInvite)
+  if (urlInvite !== prevUrlInvite) {
+    setPrevUrlInvite(urlInvite)
+    if (urlInvite && canInvite) {
+      setInviteRequested(true)
+    }
+  }
   usePendingCommandAction('identity', 'invite', () => {
-    if (!admin) return
+    if (!canInvite) return
     setTab('people')
     setInviteRequested(true)
   })
+  useEffect(() => {
+    if (!urlInvite) return
+    patchUrlAction({ action: undefined })
+    if (!canInvite) return
+    setTab('people')
+  }, [urlInvite, canInvite, patchUrlAction, setTab])
 
   const people = admin ? (
     <PeopleTab

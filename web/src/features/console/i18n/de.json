@@ -71,7 +71,7 @@
     "title": "Lizenz",
     "caption": "Aktuelle Edition, Lizenzstatus und Aktionen dieser Installation.",
     "helpSummary": "Lizenzanwendung gegenüber diesem Build",
-    "helpBody": "Das Ersetzen der Lizenz gilt in diesem Prozess ohne Neustart. Das ist kein Binäraustausch und kein Daten-Upgrade: das sind getrennte Vorgänge mit eigenen Verfahren. In der Community-Edition zeigt das Anwenden einer verifizierten Lizenz deren Angaben hier; es ändert diesen Build nicht.",
+    "helpBody": "Das Ersetzen der Lizenz gilt in diesem Prozess ohne Neustart. Das ist kein Binäraustausch und kein Daten-Upgrade: das sind getrennte Vorgänge mit eigenen Verfahren. In der Community-Edition zeigt eine hier installierte Lizenzdatei ihre Angaben an und ändert diesen Build nicht; „Aktivieren und wechseln“ mit Ihrem Aktivierungsschlüssel wechselt diesen Server auf den lizenzierten Build.",
     "install": "Lizenz installieren",
     "remove": "Lizenz entfernen",
     "edition": "Edition",
@@ -105,7 +105,7 @@
       "env-inline": "OLIVARES_LICENSE",
       "data-dir": "Datenverzeichnis"
     },
-    "communityNote": "Community-Edition: das Anwenden einer verifizierten Lizenz zeigt deren Angaben hier; es ändert diesen Build nicht.",
+    "communityNote": "Community-Edition: Eine hier installierte Lizenzdatei zeigt ihre Angaben an und ändert diesen Build nicht. „Aktivieren und wechseln“ mit Ihrem Aktivierungsschlüssel wechselt diesen Server auf den lizenzierten Build.",
     "licensedBuild": "den lizenzierten Build",
     "buildMismatch": "Ihre Lizenz gilt für {{edition}}; diese Installation verwendet den Community-Build.",
     "switchDocs": "So funktioniert der Wechsel",
@@ -149,6 +149,7 @@
     },
     "planIncludes": "Was der Plan enthält",
     "validLabel": "Lizenz gültig",
+    "leaseEndedLabel": "Gilt nicht mehr für diesen Server",
     "signedRelease": "Releases sind signiert.",
     "verifyRelease": "So prüfen Sie ein Release",
     "refusalCommand": "Um die Ursache zu finden, führen Sie `olivares license verify --file ./customer.license` auf dem Server aus.",
@@ -158,9 +159,74 @@
       "label": "Aktivierung",
       "activeHere": "Auf diesem Server aktiv"
     },
+    "channel": {
+      "states": {
+        "not_renewed": "Paketkanal nicht erneuert",
+        "unreadable": "Paketkanal nicht lesbar"
+      },
+      "actions": {
+        "retry": "Es ist nichts zu tun: Der nächste Lauf alle sechs Stunden versucht es erneut, und die Updates des Betriebssystems laufen weiter; der Befehl versucht es sofort.",
+        "bind": "Der Server ist nicht an seinen Kauf gebunden: Führen Sie den Befehl mit den Kennungen aus dem Kundenportal aus und genehmigen Sie ihn dort; der Kanal wird beim nächsten Lauf erneuert.",
+        "way_back": "Der Lizenzdienst erneuert den Kanal dieses Servers nicht mehr: Die Lizenz ist abgelaufen oder wurde widerrufen. Verlängern Sie sie im Kundenportal oder kehren Sie mit dem Befehl zu Olivares AI Community zurück: Falls /etc/olivares/olivares.env eine Lizenz festlegt, entfernen Sie sie dort zuerst; sonst wird zuerst das öffentliche Repository geprüft, die Lizenz entfernt, nur die von der Lizenz selbst aktivierten Add-ons deaktiviert (selbst aktivierte Add-ons bleiben), das Community-Paket installiert und gestartet, und alle Daten bleiben erhalten.",
+        "inspect": "Die gespeicherte Statusdatei des lizenzierten Kanals konnte nicht gelesen werden; prüfen Sie die Unit-Journale für die letzte Antwort des Kanals."
+      },
+      "since": "Seit {{date}}.",
+      "effect": "Olivares AI-Updates aus dem lizenzierten Paketkanal bleiben aus, bis er wieder gelesen werden kann. Die Updates des Betriebssystems laufen weiter.",
+      "run": "Auf dem Server ausführen:",
+      "reason": "Letzte Antwort des Servers: {{reason}}"
+    },
     "modulesOff_one": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
     "modulesOff_other": "Ihr Plan umfasst {{names}}, auf diesem Server ausgeschaltet.",
-    "modulesOffLink": "In Einstellungen › Module einschalten"
+    "modulesOffLink": "In Einstellungen › Module einschalten",
+    "key": {
+      "title": "Mit Ihrem Aktivierungsschlüssel aktivieren",
+      "description": "Fügen Sie den Aktivierungsschlüssel aus Ihrer Lizenz-E-Mail oder dem Kundenportal ein. Ein Klick prüft die Lizenz und wechselt diesen Server auf die gebuchte Edition.",
+      "label": "Aktivierungsschlüssel",
+      "submit": "Aktivieren",
+      "submitAndSwitch": "Aktivieren und wechseln",
+      "activated": "{{edition}} ist auf diesem Server aktiv.",
+      "startsLater": "Dieser Server ist für {{edition}} aktiviert und behält die Aktivierung. Die neue Lizenz gilt, sobald die Uhr dieses Servers ihren Beginn erreicht.",
+      "clockAhead": "Dieser Server ist für {{edition}} aktiviert und behält die Aktivierung, aber seine Uhr geht gegenüber dem Lizenzdienst vor, daher wird die neue Lizenz noch nicht verwendet.",
+      "inProgress": "Eine andere Aktivierung oder Verlängerung der Lizenz dieses Servers läuft gerade. Es wurde nichts gesendet und nichts geändert; aktivieren Sie erneut, sobald sie abgeschlossen ist.",
+      "notStored": "Der Lizenzdienst hat diesen Server aktiviert, aber dieser Server konnte seine Antwort nicht speichern. Aktivieren Sie jetzt erneut mit demselben Schlüssel: Der Lizenzdienst antwortet erneut.",
+      "commandLabel": "Auf dem Server ausführen",
+      "transferConfirm": "Auf diesen Server übertragen",
+      "transferCancel": "Abbrechen",
+      "result": {
+        "invalid_key": "Dieser Aktivierungsschlüssel ist ungültig oder nicht mehr aktiv. Prüfen Sie Ihre Lizenz-E-Mail oder das Kundenportal.",
+        "in_use": "Dieser Aktivierungsschlüssel ist bereits auf einem anderen Server aktiv. Übertragen Sie ihn auf diesen Server (max. 3 Übertragungen in 30 Tagen) oder deaktivieren Sie den anderen Server zuerst.",
+        "transfer_limit": "Das Limit von 3 Übertragungen in 30 Tagen wurde erreicht. Geben Sie den Schlüssel auf dem anderen Server mit sudo olivares deactivate frei.",
+        "unreachable": "Der Lizenzdienst konnte von diesem Server nicht erreicht werden. Es wurde nichts geändert; prüfen Sie ausgehendes HTTPS und versuchen Sie es erneut."
+      },
+      "state": {
+        "active": "{{edition}} ist auf diesem Server aktiv. Automatische Verlängerung; nächste Aktualisierung {{date}}.",
+        "unfinished": "{{edition}} ist aktiviert, der Paketwechsel ist jedoch noch nicht abgeschlossen. Führen Sie diesen Befehl auf dem Server aus:",
+        "notInEffect": "{{edition}} wurde auf diesem Server aktiviert, die Lizenz ist derzeit jedoch nicht wirksam (abgelaufen, entfernt oder ersetzt). Führen Sie diesen Befehl auf dem Server aus und geben Sie den Aktivierungsschlüssel ein, um ihn erneut zu aktivieren:",
+        "stopped": "Der Lizenzdienst akzeptiert die {{edition}}-Lizenz dieses Servers nicht mehr. Bezahlte Funktionen sind gestoppt; alle gespeicherten Daten bleiben les-, exportier- und löschbar.",
+        "failing": "Die letzte Aktualisierung konnte den Lizenzdienst nicht erreichen. Die lokale Lizenz bleibt bis zum Ablauf gültig."
+      },
+      "switch": {
+        "inProgress": "Dieser Server wird auf {{edition}} umgestellt...",
+        "reconnecting": "Dienst wird neu gestartet, Verbindung wird wiederhergestellt...",
+        "preparing": "Der Server bereitet seinen Speicher vor, bevor er wieder antwortet; beim ersten Start nach einem Wechsel kann das mehrere Minuten dauern. Diese Seite fährt von selbst fort, sobald der Server antwortet (Wartezeit {{elapsed}}).",
+        "done": "{{edition}} ist auf diesem Server aktiv.",
+        "waitingForRelease": "{{edition}} ist aktiviert, aber das private Paket-Repository enthält {{edition}} für die Version, die dieser Server ausführt, noch nicht. Es wurde nichts geändert: Olivares AI Community läuft weiter. Sobald diese Version veröffentlicht ist, führen Sie diesen Befehl auf dem Server aus; der Server versucht es außerdem bei jeder Verlängerung seiner Lizenz erneut.",
+        "stopped": {
+          "network": "{{edition}} ist aktiviert, aber der letzte Wechsel zum Paket konnte das private Paket-Repository nicht erreichen, oder das Repository hat nicht geantwortet. Prüfen Sie Netzwerk, Proxy und Firewall dieses Servers; sind sie in Ordnung, ist das Repository vorübergehend nicht erreichbar. Führen Sie dann diesen Befehl auf dem Server aus; ein Schlüssel ist nicht nötig:",
+          "signature": "{{edition}} ist aktiviert, aber der letzte Wechsel zum Paket wurde angehalten: Die Paketverwaltung konnte die Signatur des privaten Paket-Repositorys nicht prüfen. Führen Sie diesen Befehl auf dem Server aus, um es erneut zu versuchen; ein Schlüssel ist nicht nötig, und er zeigt die Antwort der Paketverwaltung:",
+          "busy": "{{edition}} ist aktiviert, aber beim letzten Wechsel zum Paket war die Paketverwaltung mit einem anderen Vorgang beschäftigt. Sobald dieser Vorgang beendet ist, führen Sie diesen Befehl auf dem Server aus; ein Schlüssel ist nicht nötig:",
+          "other": "{{edition}} ist aktiviert, aber der letzte Wechsel zum Paket wurde nicht abgeschlossen. Führen Sie diesen Befehl auf dem Server aus, um es erneut zu versuchen; ein Schlüssel ist nicht nötig, und er zeigt den Grund, falls er wieder anhält:"
+        },
+        "phase": {
+          "checking": "Lizenz und Paketkanal werden geprüft...",
+          "configuring_channel": "Privates Paket-Repository wird konfiguriert...",
+          "installing": "Lizenziertes Paket wird installiert...",
+          "restarting": "Olivares-AI-Dienst wird neu gestartet...",
+          "done": "Editionswechsel abgeschlossen.",
+          "failed": "Editionswechsel fehlgeschlagen."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Einladen",
@@ -199,6 +265,7 @@
     "lastActive": "Zuletzt aktiv",
     "neverActive": "Nie angemeldet",
     "password": "Passwort",
+    "invited": "Ausstehende Einladung",
     "externalManagedNotice": "Vom IdP bereitgestellte Konten können nach einer lokalen Aktivierung oder Deaktivierung vom Identitätsanbieter wieder abgeglichen werden.",
     "idpManagedConfirm": "Dieses Konto wird von einem IdP bereitgestellt. Der IdP kann den aktiven Status bei der nächsten Synchronisierung wieder abgleichen.",
     "noGroups": "Keine Gruppen",
@@ -245,7 +312,8 @@
       "active": "Aktiv",
       "inactive": "Inaktiv",
       "error": "Fehler",
-      "suspended": "Gesperrt"
+      "suspended": "Gesperrt",
+      "invited": "Eingeladen"
     },
     "roles": {
       "viewer": "Betrachter",
@@ -878,7 +946,7 @@
       "noneHint": "Noch keine Rolle ist auf einen Arbeitsbereich oder eine Ressourcenart beschränkt.",
       "revoke": "Widerrufen",
       "revokeTitle": "Gewährung widerrufen",
-      "revokeBody": "Das Subjekt verliert diese geltungsbereichsbezogene Rolle sofort. Der Widerruf selbst wird gegen die Delegationsobergrenze geprüft.",
+      "revokeBody": "Das Subjekt verliert diese geltungsbereichsbezogene Rolle sofort. Der Widerruf selbst wird gegen die Delegationsobergrenze geprüft. Ohne die Lizenz, die Freigaben erteilt, lässt sich eine widerrufene Freigabe erst wieder erteilen, wenn diese Lizenz erneut installiert ist.",
       "revoked": "Gewährung widerrufen.",
       "created": "Gewährung erstellt.",
       "namesTooLong": "Diese Organisation hat mehr Personen oder Ordner, als die Konsole auf einmal liest ({{pages}} Seiten je Liste), daher kann eine Gewährung mit ihren IDs aufgeführt sein.",

@@ -155,7 +155,7 @@ _d="$(_digest)"
 BIN="${TMPDIR:-/tmp}/olivares-module-catalog.$_d"
 if [ ! -x "$BIN" ] || ! _identifies "$BIN"; then
   # Atomic publication: it is built into a temporary in the SAME directory and renamed, so that two
-  # lanes sharing TMPDIR do not find a half-written binary.
+  # builds sharing TMPDIR do not find a half-written binary.
   _tmpbin="$(mktemp "${TMPDIR:-/tmp}/olivares-module-catalog.XXXXXX")" || {
     echo "module-catalog: COULD NOT LOOK — cannot create the temporary binary file" >&2; exit 2; }
   ( cd "$ROOT/commercial/commerce-lint" && env GOWORK=off go build -p 2 -o "$_tmpbin" . ) >&2 || {

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// The scoped grants of People › Roles (EDITIONS.md T8): a grant is listed by
+// The scoped grants of People › Roles: a grant is listed by
 // the names of the person and the folder, never by their ids, and New grant offers the
 // shapes the licence held authors: under Olivares AI Engineer the folder granted to a person
 // (the edition seam's form), from Business up the edition's whole form, below Engineer none.

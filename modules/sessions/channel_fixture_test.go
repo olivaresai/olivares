@@ -747,6 +747,16 @@ var workAttachmentDescriptorKinds = map[model.Kind]string{
 	workAttachmentKind: "sessions_work_session_attachment",
 }
 
+// storedRestrictionDescriptorKinds is the manifest of what keeps a restriction stored under
+// Olivares AI Business holding below it: the fact that the organization's providers are given
+// by assignment (provider_assignment_fact.go) and the record of an administrator's lift of a
+// stored control (stored_controls.go). Like B1, K5, a person's state and work attachments it is
+// absent from the pre-K3 schema the upgrade tests reopen from, and a new kind must be listed here.
+var storedRestrictionDescriptorKinds = map[model.Kind]string{
+	providerAssignmentKind: providerAssignmentTable,
+	storedControlLiftKind:  storedControlLiftTable,
+}
+
 func communicationEntityByKind() map[model.Kind]communicationSchemaEntity {
 	entities := make(map[model.Kind]communicationSchemaEntity, len(communicationSchemaEntities))
 	for _, entity := range communicationSchemaEntities {
@@ -955,8 +965,11 @@ func communicationK2Registration(
 		if _, attachment := workAttachmentDescriptorKinds[descriptor.Kind]; attachment {
 			continue // a work item's session attachments: not part of the pre-K3 schema either
 		}
+		if _, restriction := storedRestrictionDescriptorKinds[descriptor.Kind]; restriction {
+			continue // what keeps a stored restriction holding: not part of the pre-K3 schema either
+		}
 		if _, legacy := communicationLegacyDescriptorKinds[descriptor.Kind]; !legacy {
-			t.Fatalf("unexpected descriptor %s cannot be classified as K2, K3, K5 or B1", descriptor.Kind)
+			t.Fatalf("unexpected descriptor %s cannot be classified as K2, K3, K5, B1, personal state, work attachment or stored restriction", descriptor.Kind)
 		}
 		legacyDescriptors = append(legacyDescriptors, descriptor)
 	}

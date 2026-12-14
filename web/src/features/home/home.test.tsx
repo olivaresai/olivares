@@ -1373,11 +1373,11 @@ describe('Overview: the accounts a person makes their own', () => {
     expect(organization).not.toHaveBeenCalled()
   })
 
-  // A member confined to one department gets no own account
-  // (the engine refuses both doors, 403 workspace confined). Their accounts say that in one
-  // sentence, naming the department whoami reports, and ask the engine nothing.
-  it('a member confined to one department reads one sentence, and no account is asked for', async () => {
-    const member = new Set([...BASE, 'sessions:own-account:write'])
+  // A member confined to one department holds no account of their own: whoami leaves
+  // sessions:own-account:write out of their grant, because the engine refuses every door of
+  // it to them. Home follows the set: no «Your accounts», and no account is asked for.
+  it('a member confined to one department meets no accounts of their own, and none is asked for', async () => {
+    const member = new Set(BASE)
     const state = authState as typeof authState & {
       confinedWorkspace?: string | null
     }
@@ -1403,13 +1403,12 @@ describe('Overview: the accounts a person makes their own', () => {
       const own = vi.spyOn(agentOpsApi, 'listOwnAccounts')
       const create = vi.spyOn(http, 'post')
       renderIntel(<HomeView />)
-      const accounts = await screen.findByRole('region', {
-        name: 'Your accounts',
-      })
-      expect(accounts).toHaveTextContent(
-        'Your membership is limited to Accounting; an administrator provides your provider account.',
-      )
-      expect(within(accounts).queryByRole('button')).toBeNull()
+      // The page is drawn: the person's folders are there, their accounts are not.
+      await screen.findByRole('region', { name: 'Your folders' })
+      expect(screen.queryByRole('region', { name: 'Your accounts' })).toBeNull()
+      expect(
+        screen.queryByRole('button', { name: 'Create my account' }),
+      ).toBeNull()
       expect(own).not.toHaveBeenCalled()
       expect(organization).not.toHaveBeenCalled()
       expect(create).not.toHaveBeenCalled()
@@ -2268,7 +2267,7 @@ describe('Overview: the accounts a person makes their own', () => {
     vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
       page([account({ owner_id: 'u-ana' })]),
     )
-    // Gemini CLI is not offered: Google's official tool is Antigravity (EDITIONS S1).
+    // Gemini CLI is not offered: Google's official tool is Antigravity.
     const others = sessionTools().filter(
       (d) => d !== 'claude' && d !== 'gemini-cli',
     )

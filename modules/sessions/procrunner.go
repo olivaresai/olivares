@@ -66,22 +66,37 @@ func NewPTYRunner() Runner { return &procRunner{lineCap: maxOutputLine, usePTY: 
 // RunConfinementHelper dispatches the private session reexec stages. Keeping the
 // network supervisor here leaves the standalone filesystem helper independent.
 func RunConfinementHelper(args []string) int {
-	if handlesProcessInit(args) {
-		return runProcessInit(args)
+	return confinementStage(args).run(args)
+}
+
+// helperStage is a reexec stage of the session helper: the arguments it handles and how
+// it runs them.
+type helperStage struct {
+	name    string
+	handles func([]string) bool
+	run     func([]string) int
+}
+
+// helperStages are the private stages in the order RunConfinementHelper tries them; arguments
+// none of them handles go to the filesystem helper (filesystemStage).
+var helperStages = []helperStage{
+	{"process-init", handlesProcessInit, runProcessInit},
+	{"session-guard", handlesSessionGuard, runSessionGuard},
+	{"scope-env", handlesScopeEnv, runScopeEnv},
+	{"network", egress.Handles, func(args []string) int { return egress.RunHelper(args, confine.RunHelperWithReady) }},
+	{"container-folders", handlesContainerFolders, runContainerFolders},
+}
+
+var filesystemStage = helperStage{"filesystem", func([]string) bool { return true }, confine.RunHelper}
+
+// confinementStage is the stage args select.
+func confinementStage(args []string) helperStage {
+	for _, s := range helperStages {
+		if s.handles(args) {
+			return s
+		}
 	}
-	if handlesSessionGuard(args) {
-		return runSessionGuard(args)
-	}
-	if handlesScopeEnv(args) {
-		return runScopeEnv(args)
-	}
-	if egress.Handles(args) {
-		return egress.RunHelper(args, confine.RunHelperWithReady)
-	}
-	if handlesContainerFolders(args) {
-		return runContainerFolders(args)
-	}
-	return confine.RunHelper(args)
+	return filesystemStage
 }
 
 // boundaryErr carries the network boundary's own reason, which names no secret,
@@ -93,8 +108,13 @@ type boundaryErr struct {
 
 func (e boundaryErr) Unwrap() []error { return []error{e.runErr, e.cause} }
 
+// hostBoundaryMissing is egress.HostBoundaryMissing; tests stand for a host without namespaces.
+var hostBoundaryMissing = egress.HostBoundaryMissing
+
+const networkBoundaryErrPrefix = "the session was not started because its network boundary could not be set up: "
+
 func networkBoundaryErr(err error) error {
-	return boundaryErr{&runErr{http.StatusBadGateway, "the session was not started because its network boundary could not be set up: " + err.Error()}, err}
+	return boundaryErr{&runErr{http.StatusBadGateway, networkBoundaryErrPrefix + err.Error()}, err}
 }
 
 // maxOutputLine is the longest output line the pump carries whole. One line is one
@@ -203,7 +223,11 @@ func (pr *procRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, err
 		release()
 		if waitReady != nil {
 			// Docker's default seccomp and AppArmor profiles refuse these namespaces; the image ships the ones that allow them.
-			return nil, networkBoundaryErr(fmt.Errorf("the host or container must allow unprivileged user and network namespaces and Landlock (in Docker, run the container with --security-opt seccomp=olivares-sessions.json and, where AppArmor controls user namespaces, --security-opt apparmor=olivares-sessions, the profiles the image ships in /usr/share/olivares/): %w", err))
+			// On a host that gives them (egress.HostBoundaryMissing), the start failed for another reason, which err says.
+			if missing := hostBoundaryMissing(); missing != "" {
+				return nil, networkBoundaryErr(fmt.Errorf("the host or container must allow unprivileged user and network namespaces and Landlock (in Docker, run the container with --security-opt seccomp=olivares-sessions.json and, where AppArmor controls user namespaces, --security-opt apparmor=olivares-sessions, the profiles the image ships in /usr/share/olivares/; this one does not give the engine %s): %w", missing, err))
+			}
+			return nil, networkBoundaryErr(fmt.Errorf("%w; %s", err, egress.HostBoundaryPresentRemedy))
 		}
 		return nil, err
 	}

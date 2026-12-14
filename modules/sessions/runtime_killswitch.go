@@ -11,6 +11,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // runtime_killswitch.go is the ACTIVE half of the estate kill-switch over
@@ -160,6 +161,13 @@ func advanceStopSweep(next time.Time, interval time.Duration) time.Time {
 
 const ownerAccessReadGrace = 5 * time.Minute
 
+// ownerAccessReadBudget is the time one owner read has once it holds the store's connection;
+// ownerAccessWaitCeiling bounds the whole check, the wait for that connection included.
+const (
+	ownerAccessReadBudget  = 5 * time.Second
+	ownerAccessWaitCeiling = time.Minute
+)
+
 // stopForEndedAccess is the one stop of a live run whose owner's access ended: the owner
 // pass of this sweep and the removal of a person (endRemovedPerson) both call it. A proven
 // offboard is already a terminal cause: the exact generation gets bounded graceful teardown
@@ -191,7 +199,11 @@ func (m *Module) sweepSessionAccess(ctx context.Context) {
 		if skip {
 			continue
 		}
-		checkCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		// The read has five seconds of its own once it has the store (store.WithReadBudget):
+		// the wait for the store's connection behind the engine's own writes is not the
+		// owner's standing failing to answer. The minute bounds a store that never answers.
+		checkCtx, cancel := context.WithTimeout(ctx, ownerAccessWaitCeiling)
+		checkCtx = store.WithReadBudget(checkCtx, ownerAccessReadBudget)
 		scope, user, err := check(checkCtx, lr.tenant, lr.runRef)
 		cancel()
 		if ctx.Err() != nil {

@@ -27,7 +27,8 @@ for path in \
 	scripts/check-release-index.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/nfpm/rpm-posttrans.sh \
+	packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	packaging/nfpm/package-init-openrc.txt packaging/nfpm/package-init-systemd.txt \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh \
@@ -42,7 +43,8 @@ for script in \
 	scripts/check-uninstall-contract.sh scripts/test-uninstall-migration.sh \
 	scripts/install.sh scripts/install-bootstrap.sh scripts/install-service.sh \
 	packaging/nfpm/postinstall.sh packaging/nfpm/preremove.sh packaging/nfpm/postremove.sh \
-	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
+	packaging/nfpm/preinstall.sh packaging/nfpm/apk-preupgrade.sh packaging/nfpm/rpm-posttrans.sh \
+	packaging/openrc/olivares.sh packaging/openrc/load-env.sh \
 	scripts/test-nfpm-openrc.sh scripts/nfpm-apk-postinstall-runtime.sh; do
 	bash -n "$root/$script"
 done
@@ -106,7 +108,11 @@ dr_api = read("core/api/dr_handler.go")
 dr_bundle = read("core/dr/bundle.go")
 dr_integrity = read("core/dr/integrity.go")
 taskfile = read("Taskfile.yml")
-pr_check = read(".github/workflows/pr-check.yml")
+# The development tree's per-pull-request workflow is named in a file the export withholds; the public tree has neither,
+# and its own pull-request workflow does not run these legs.
+# export-closure: absent-by-design .github/ci/workflow-names-private.json — development-only workflow names; the export withholds it and the read below is guarded by file existence
+names = root / ".github/ci/workflow-names-private.json"
+pr_check = read(".github/workflows/" + json.loads(names.read_text(encoding="utf-8"))["per_pull_request"]) if names.is_file() else None
 
 assert "newUninstallCmd()" in main
 for token in (
@@ -296,11 +302,13 @@ assert nfpm[0]["apk"]["scripts"]["preupgrade"] == "packaging/nfpm/apk-preupgrade
 assert nfpm[0]["overrides"]["deb"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
 assert nfpm[0]["overrides"]["rpm"]["scripts"]["preinstall"] == "packaging/nfpm/preinstall.sh"
 assert "preinstall" not in nfpm[0]["scripts"]
+assert nfpm[0]["rpm"]["scripts"] == {"posttrans": "packaging/nfpm/rpm-posttrans.sh"}
+assert "posttrans" not in nfpm[0]["scripts"]
 assert nfpm[0]["apk"]["scripts"]["postupgrade"] == "packaging/nfpm/postinstall.sh"
 assert "scripts/test-nfpm-openrc.sh" in taskfile
 assert "scripts/nfpm-apk-postinstall-runtime.sh" in taskfile
 assert "  lint:nfpm-apk-postinstall-runtime:" in taskfile
-assert "run: task lint:nfpm-apk-postinstall-runtime" in pr_check
+assert pr_check is None or "run: task lint:nfpm-apk-postinstall-runtime" in pr_check
 
 for token in (
     "AuthenticateBundle", "VerifyBundleIntegrity", "hmac-sha256-kek-v1",
@@ -378,7 +386,7 @@ for rel in go_census:
 
 for target in ("lint:uninstall-contract", "lint:uninstall-contract:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in pr_check
+    assert pr_check is None or f"run: task {target}" in pr_check
 
 docs = "\n".join(read(p) for p in (
     "INSTALL.md", "docs/RELEASE-INSTALLER.md", "docs/DR-RUNBOOK.md",

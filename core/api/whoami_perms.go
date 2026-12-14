@@ -87,8 +87,8 @@ func buildRolePerms(catalog []auth.Permission) map[rolePermKey][]auth.Permission
 }
 
 // effectivePermsFor returns the permission strings whoami reports for one grant: the
-// precomputed set for the role, minus the access-matrix recon reads when the membership
-// is workspace-confined (F2). An unknown role has no entry and yields an empty
+// precomputed set for the role, minus what confinement removes (auth.ConfinementRemoves)
+// when the membership is workspace-confined (F2). An unknown role has no entry and yields an empty
 // (never nil) slice — deny-closed, and it marshals as [] rather than null.
 func (s *Server) effectivePermsFor(role string, confined bool) []string {
 	perms := s.rolePerms[rolePermKey{role: role, confined: confined}]

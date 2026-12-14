@@ -344,7 +344,7 @@ func executeRealRootDRRestoreAssertions(t *testing.T) {
 	}
 
 	// Copy selfExe into the world-traversable workRoot so uid 64042 can exec it even when GOTMPDIR
-	// lives under a 0700 home directory (/home/olv).
+	// lives under a 0700 home directory (/home/<user>).
 	selfExe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)

@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "Les dossiers restent restreints comme sous Olivares AI Engineer : chacun n'est accessible que par ses autorisations, et aucune autorisation ne peut être ajoutée ni modifiée sans cette licence.",
+    "lifted": "Un administrateur a levé la restriction des dossiers : chaque dossier est accessible selon le rôle. Installer la licence Olivares AI Engineer la rétablit."
+  },
+  "providers": {
+    "inForce": "Les fournisseurs restent attribués comme sous Olivares AI Business : chaque personne n'accède qu'aux fournisseurs qui lui ont été attribués, et aucune attribution ne peut être ajoutée ni modifiée sans cette licence.",
+    "lifted": "Un administrateur a levé l'attribution des fournisseurs : les fournisseurs de l'organisation sont accessibles comme sans Olivares AI Business. Installer sa licence la rétablit."
+  },
+  "waysOut": "Deux issues : installer la licence, ou lever la restriction pour l'organisation.",
+  "liftAction": "Lever…",
+  "dialogTitle": {
+    "folders": "Lever la restriction des dossiers",
+    "providers": "Lever l'attribution des fournisseurs"
+  },
+  "dialogDescription": {
+    "folders": "Chaque dossier redeviendra accessible selon le rôle : les éditeurs y travaillent et les lecteurs le lisent. Les autorisations restent enregistrées et listées.",
+    "providers": "Les fournisseurs de l'organisation seront accessibles comme sans Olivares AI Business : une clé partagée par un administrateur est à tous."
+  },
+  "oneWay": "Cela ne peut pas être annulé sans la licence : seule son installation rétablit la restriction.",
+  "opensTitle": "Ce qui s'ouvre, et à qui",
+  "opensNothing": "Personne n'obtient d'accès maintenant, mais les dossiers ou fournisseurs ajoutés ensuite ne seront pas restreints.",
+  "access": {
+    "work": "travailler",
+    "read": "lire",
+    "use": "utiliser"
+  },
+  "kind": {
+    "folder": "Dossier",
+    "provider_profile": "Fournisseur",
+    "provider_key": "Clé de fournisseur"
+  },
+  "confirm": "Lever pour l'organisation",
+  "lifted_toast": "La restriction est levée. Le journal d'audit l'enregistre.",
+  "controls": {
+    "waysOut": "Deux issues : installer Olivares AI Business, ou la lever sur ce serveur.",
+    "liftAction": "Lever…",
+    "confirm": "Lever",
+    "storedTitle": "Ce qui est enregistré",
+    "loginPostureOneWay": "Le journal d'audit enregistre la levée et le contenu de la politique. La politique de connexion enregistrée est effacée : installer Olivares AI Business ne la rétablit pas, définissez-la de nouveau si nécessaire.",
+    "oneWay": "Le journal d'audit enregistre la levée. Elle met fin au refus de ce qui est enregistré maintenant : si cela change, ou si Olivares AI Business est installé, il s'applique de nouveau. Rien de ce qui est enregistré n'est supprimé.",
+    "liftedToast": "Levée. Le journal d'audit l'enregistre.",
+    "login-posture": {
+      "inForce": "La connexion n'est ouverte qu'aux administrateurs : ce serveur enregistre une politique de connexion (authentification unique ou liste de réseaux autorisés) que ce build ne peut pas appliquer.",
+      "title": "Lever la politique de connexion enregistrée",
+      "lift": "L'authentification unique n'est plus exigée et la liste de réseaux autorisés est vidée : chacun se connecte de nouveau avec un mot de passe, depuis n'importe quelle adresse."
+    },
+    "managed-scim": {
+      "inForce": "Le retrait d'un membre est refusé : cette organisation enregistre une cible SCIM gérée vers laquelle ce build ne peut rien envoyer, et l'accès de la personne y resterait actif.",
+      "title": "Lever la cible SCIM gérée",
+      "lift": "Les membres peuvent de nouveau être retirés. La cible n'en est pas informée : retirez-y vous-même chaque personne."
+    },
+    "tool-pins": {
+      "inForce": "Un outil dont la définition ne correspond plus à celle que cette organisation a épinglée est refusé : ce build ne peut ni l'examiner ni l'épingler de nouveau.",
+      "title": "Lever les outils épinglés",
+      "lift": "Les outils sont appelés quelle que soit leur définition, sans vérification de l'épinglage."
+    },
+    "department-policies": {
+      "inForce": "Les personnes à qui une politique d'approbation ou un jeu de règles DLP a été attribué (par service, groupe, rôle ou personne) se voient refuser ce qu'il régit : ce build ne peut pas le sélectionner.",
+      "title": "Lever les politiques attribuées",
+      "lift": "Ces personnes reçoivent les politiques de toute l'organisation, comme tout le monde."
+    },
+    "recording": {
+      "inForce": "Sur les surfaces que cette organisation exige d'enregistrer, tout le monde sauf les administrateurs est refusé : ce build ne peut pas enregistrer.",
+      "title": "Lever l'enregistrement exigé",
+      "lift": "Ces surfaces s'ouvrent à tous, et rien n'est enregistré."
+    },
+    "decoys": {
+      "inForce": "Ce serveur est configuré avec des identifiants leurres (OLIVARES_DECOY_CREDENTIALS_CONFIG), et ce build n'en place aucun et n'en surveille aucun.",
+      "title": "Lever les identifiants leurres",
+      "lift": "Le serveur cesse d'avertir qu'il fonctionne sans ses leurres. Aucun n'est placé ni surveillé."
+    }
+  },
+  "storedKind": {
+    "require_sso": "Authentification unique exigée",
+    "network_allow_cidr": "Réseau autorisé",
+    "managed_scim_target": "Cible SCIM",
+    "tool_pin": "Outil épinglé",
+    "approval-policy": "Politique d'approbation",
+    "dlp-ruleset": "Jeu de règles DLP",
+    "recorded_namespace": "Surface enregistrée",
+    "decoy_config": "Fichier de leurres"
+  }
+}

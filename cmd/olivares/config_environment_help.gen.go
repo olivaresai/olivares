@@ -7,6 +7,10 @@
 package main
 
 const configEnvironmentHelp = "Environment variables (process values override activation defaults):\n" +
+	"  OLIVARES_ACTIVATE_AT_START\n" +
+	"    Set by the engine, never by an operator: marks the `olivares activate` a server runs at its start for `OLIVARES_ACTIVATION_KEY_FILE`, so that run activates and does not restart the server it is part of.\n" +
+	"  OLIVARES_ACTIVATION_KEY_FILE\n" +
+	"    Path to a file holding the activation key from the license email, for a container (a Compose secret) or a Kubernetes pod (a Secret). A server with no activation activates with it at its start, with no prompt; an activated server renews its license with it. The key is never copied into the data directory.\n" +
 	"  OLIVARES_ACTOR\n" +
 	"    Default `--actor` for the decision-bearing eventing verbs, so a scripted change still records who made it.\n" +
 	"  OLIVARES_ADMIN_DSN\n" +
@@ -82,7 +86,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_CLAUDE_FILES_CONFIG\n" +
 	"    Path to the JSON configuration of the provider file inventory scan.\n" +
 	"  OLIVARES_CLAUDE_INFERENCE_KEY\n" +
-	"    API key the engine uses for its own inference calls. Unset leaves the inference-backed features off.\n" +
+	"    API key the engine uses for its own inference calls; `ANTHROPIC_API_KEY` is read when it is unset. Unset (both) leaves the inference-backed features that need it off. For a routing policy run through `POST /v1/m/models/routing-policies/{id}/execute` or Ask Olivares, the organization's provider records win: when an active record the asking person may use serves the policy, the call runs on that record's key, with its spend held and recorded for the person; this key serves the policy (Anthropic targets only) only when no such record does, so a provider added in the console is never bypassed by a key set by hand.\n" +
 	"  OLIVARES_CLAUDE_WORKSPACE_ID\n" +
 	"    Workspace whose identity posture is read, when the administrative key spans several.\n" +
 	"  OLIVARES_CLI_CONFIG\n" +
@@ -263,6 +267,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Endpoint of the enforcement point the Grok Build hook client calls; unset denies, deny-closed.\n" +
 	"  OLIVARES_GUARDIAN_SWEEP_INTERVAL\n" +
 	"    How often the guardian sweep runs, as a Go duration. `0` disables it.\n" +
+	"  OLIVARES_HANDED_OVER_FROM\n" +
+	"    Set by the engine, never by an operator: the image's own program, recorded when a container or pod start hands over to the licensed build in the data volume, so a restart in place runs the image's program again and picks up a newer licensed build.\n" +
 	"  OLIVARES_HA_LEADER_GATE\n" +
 	"    Set to `1` to make background loops run only on the elected leader, so a multi-replica deployment does not run them twice. Olivares AI Business edition only: a Community binary with this set refuses to start and names Olivares AI Business.\n" +
 	"  OLIVARES_HA_LEADER_LABEL\n" +
@@ -289,6 +295,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Base URL of the enforcement point the Claude Code hook client calls.\n" +
 	"  OLIVARES_IMAGE_PORT_HANDOFF\n" +
 	"    Server image only, set to `1` by the product unit's drop-in: the engine takes its console port from the root console-port step's approval instead of binding the saved port itself. Ignored in a container and outside the image.\n" +
+	"  OLIVARES_IMAGE_VERSION\n" +
+	"    Set by the engine, never by an operator: the version of the image a container or pod started from, passed to the licensed build it handed over to, which fetches the licensed build of that version when it differs.\n" +
 	"  OLIVARES_INCIDENTLOOP_CONFIG\n" +
 	"    Path to the JSON configuration of the incident close-the-loop subscriber. Read by the Olivares AI Business edition.\n" +
 	"  OLIVARES_INFERENCE_PROXY_CONFIG\n" +
@@ -297,6 +305,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Bearer token the collector ingest endpoint requires from telemetry senders.\n" +
 	"  OLIVARES_INSECURE\n" +
 	"    Set to `1` to let the CLI talk to a plaintext or untrusted-TLS endpoint. Local development only.\n" +
+	"  OLIVARES_INSTANCE_ID_FILE\n" +
+	"    Path to a file holding this deployment's instance identity, 64 hex characters (the Helm chart and the operator create it in a Secret). Every replica that reads it presents the same server to the license service; without it the identity is kept in the data directory.\n" +
 	"  OLIVARES_INVITE_MAIL_DESTINATION\n" +
 	"    Name of the email destination in the notification file, scoped to no tenant, that invitations are mailed through. Without it, and without a declared console address, invite mode is unavailable.\n" +
 	"  OLIVARES_KEY_CUSTODY\n" +
@@ -353,10 +363,14 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Olivares AI Business edition only. Off-box checkpoint signer to use: which key management backend signs audit checkpoints instead of a local key. Community refuses to run with any value except unset, `on-box` or `ed25519`.\n" +
 	"  OLIVARES_LICENSE\n" +
 	"    License document itself, inline, for deployments that cannot mount a file.\n" +
+	"  OLIVARES_LICENSED_BUILD_RECHECK\n" +
+	"    In a container or pod whose licensed build is not yet offered for the image's version, how often the engine asks the license service again, as a Go duration. Default: 1h.\n" +
 	"  OLIVARES_LICENSE_PATH\n" +
 	"    Path to the license document on disk. Takes effect before the inline form.\n" +
 	"  OLIVARES_LICENSE_PUBKEY\n" +
 	"    Public key the engine verifies the license signature against.\n" +
+	"  OLIVARES_LICENSE_SERVICE\n" +
+	"    Base URL of the license activation service. Must be an HTTPS address (HTTP is accepted only for loopback addresses in tests). Licenses still verify against the public key embedded in the build. Default: https://licenses.olivares.ai.\n" +
 	"  OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS\n" +
 	"    Set to `1` to make live ingest inspect observed references, which costs more per event.\n" +
 	"  OLIVARES_LOGIN_ENFORCEMENT\n" +
@@ -595,8 +609,12 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Whether the session runtime takes its credential from workload identity federation instead of a token file.\n" +
 	"  OLIVARES_SESSION_RUNTIME_WIF_RULE\n" +
 	"    Which federation rule the session runtime exchanges its workload identity under.\n" +
+	"  OLIVARES_SESSION_STARTS_AT_ONCE\n" +
+	"    How many session tools may start at the same moment on this server. Starts beyond it wait in a queue, and a waiting session shows its place among the waiting sessions of the same person, in the console and in `olivares session show`; a tool never starts twice at once in one tool home whatever this says. `0` or unset lets the host decide: one per processor, at most one per GiB of memory, at least one. Read at engine start. Default: 0.\n" +
 	"  OLIVARES_SESSION_TASKS_MAX\n" +
 	"    Most processes and threads one session may have, as systemd's `TasksMax=` takes it. Past it the session cannot fork. Applied through the same scope as `OLIVARES_SESSION_MEMORY_MAX`, on the same conditions; too small a value shows as \"Failed to fork\". Default: 16384.\n" +
+	"  OLIVARES_SESSION_TMP_MAX\n" +
+	"    Most that each of a session's and a terminal's own `/tmp` and `/var/tmp` may hold: a size with `K`, `M`, `G` or `T` (powers of 1024), from `1M`; each may also hold one file or directory per 4 KiB of it. Every confined session, terminal and tool command has a `/tmp` and a `/var/tmp` of its own, in memory, that no other session or terminal sees, its person's included, and that goes with it: a session's AI tool and its terminal each have their own, and share the session's folder and the person's `$TMPDIR`. A write past the limit fails in that session alone with \"No space left on device\", and what it holds counts toward `OLIVARES_SESSION_MEMORY_MAX`. A session in a container gets the same size limit (its number of files is the container runtime's default). On a host that cannot give a session a view of only its own processes, `/tmp` and `/var/tmp` stay the server's and are not writable, and the session's confinement says so. Any other value refuses every session launch, naming the setting. Read at each launch. Default: 1G.\n" +
 	"  OLIVARES_SESSION_WORKTREE_BRANCH_PREFIX\n" +
 	"    Prefix of the branch a session gets when it is started with a new git worktree; git checks the resulting branch name. Default: olivares/.\n" +
 	"  OLIVARES_SESSION_WORKTREE_DIR\n" +

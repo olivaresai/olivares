@@ -107,7 +107,7 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 			s.writeError(w, r, errDRUnavailable)
 			return
 		}
-		if !in.BackupKeySaved {
+		if !s.hostAdminOpen(r.Context()) && !in.BackupKeySaved {
 			s.badRequest(w, r, "save the appliance recovery key separately from its backups, then confirm backup_key_saved")
 			return
 		}
@@ -154,6 +154,9 @@ func (s *Server) handleSetup(w http.ResponseWriter, r *http.Request, mc ModuleCo
 	s.setupComplete.Store(true)
 	if s.afterSetup != nil {
 		s.afterSetup(r.Context())
+	}
+	if fn := s.afterSetupTenant.Load(); fn != nil && *fn != nil {
+		(*fn)(r.Context(), org.TenantID)
 	}
 	writeJSON(w, http.StatusCreated, setupResponse{UserDTO: toUserDTO(u), Organization: toOrgDTO(org)})
 }
@@ -399,8 +402,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request, mc ModuleC
 // single principal-wide set would drop in silence.
 //
 // A grant whose membership is workspace-CONFINED also reports the workspace, and
-// its set already has the tenant-wide access-matrix recon reads removed — the part of
-// confinement that holds regardless of what the action targets. The rest of confinement
+// its set already has what confinement refuses regardless of what the action targets
+// removed (auth.ConfinementRemoves: the tenant-wide access-matrix recon reads, the own
+// provider account and the profile set-up). The rest of confinement
 // is resolved per request from the store and is NOT expressible here; see
 // auth.EffectivePermissions for the full statement of what this set does and does not
 // carry.

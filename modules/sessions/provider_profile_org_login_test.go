@@ -180,8 +180,8 @@ func TestAMemberWithNoAccountOfAToolNobodyIsAssignedIsToldToSignInFirst(t *testi
 	if r := resolve(p.ana); r.code != http.StatusOK || profileOf(r) != p.ref {
 		t.Fatalf("Ana resolves %s = %d %s, want her own account %s", acctHomeDriver, r.code, r.raw, p.ref)
 	}
-	// The organisation's own login of a vendor is a subscription seat, one person's (EDITIONS
-	// P5): on a server of several people it is nobody's until it is assigned to one, the
+	// The organisation's own login of a vendor is a subscription seat, one person's: on a server
+	// of several people it is nobody's until it is assigned to one, the
 	// administrator's included, so they too are told to sign in to their own account first.
 	if r := resolve(p.marta); r.code != http.StatusConflict || errCodeOf(r) != "sign_in_required" {
 		t.Fatalf("the administrator resolves %s with no seat = %d %s, want 409 sign_in_required", acctHomeDriver, r.code, r.raw)

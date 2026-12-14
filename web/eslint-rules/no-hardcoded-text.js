@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// no-hardcoded-text: no hardcoded sentence in the console's JSX (, COURSE journey 6).
+// no-hardcoded-text: no hardcoded sentence in the console's JSX (a member reads the console in their own language).
 //
 // Every word a person reads goes through `t()`: translated, reviewed, and held by the parity
 // gate. A sentence typed into JSX is English in every language, and nothing says so. The rule

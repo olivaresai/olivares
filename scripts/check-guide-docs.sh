@@ -80,8 +80,8 @@ build_err="$(cd "$SRC" && GOWORK=off go build -o "$BIN" . 2>&1)" || {
 
 noexec_hint() {
 	echo "check-guide-docs: CANNOT LOOK — built the gate under TMPDIR=${TMPDIR:-/tmp} but the" >&2
-	echo "  shell could not execute it (exit $1). /tmp is mounted noexec in this container; set" >&2
-	echo "  TMPDIR=/workspace/.olivares-tmptest and run again." >&2
+	echo "  shell could not execute it (exit $1). /tmp may be mounted noexec on this host; set" >&2
+	echo "  TMPDIR to a directory that allows execution and run again." >&2
 	exit 2
 }
 

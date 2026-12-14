@@ -417,7 +417,7 @@ describe('Approvals: what will run, before Approve', () => {
     expect(screen.queryByText(/Untitled session/)).toBeNull()
   })
 
-  // #502: a launch held for its approval names it in approval_ref, not pending_approval_ref.
+  //: a launch held for its approval names it in approval_ref, not pending_approval_ref.
   it('the session and folder come from the launch held for this request', async () => {
     vi.mocked(sessionsApi.live).mockResolvedValue({
       items: [],

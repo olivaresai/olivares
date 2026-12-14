@@ -157,6 +157,23 @@ func (m *Module) folderUseRefusal(tenant model.TenantID, rec model.Record, root 
 	if t := folderOverlap(folders, tenant, id, owner, root); t.touches() {
 		return serverDataRefusalAtUse(root, t)
 	}
+	if t, touches := m.peoplesHomesTouchedFor(context.Background(), tenant, owner, root); touches {
+		return errFolderUseOverPeoplesHomes(root, t)
+	}
+	roFolders, derr := decodeWorkspaceReadOnlyFolders(rec)
+	if derr != nil {
+		var re *runErr
+		if errors.As(derr, &re) {
+			return re
+		}
+		return &runErr{http.StatusFailedDependency, "workspace read_only_folders configuration is invalid"}
+	}
+	personalRoot := rec.String(colWsPersonalRoot)
+	for _, ro := range roFolders {
+		if refusal := m.readOnlyFolderUseRefusal(context.Background(), tenant, id, owner, personalRoot, folders, ro); refusal != nil {
+			return refusal
+		}
+	}
 	return nil
 }
 

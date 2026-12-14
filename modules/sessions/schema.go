@@ -145,6 +145,12 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 	if err := registerCollaborationSchema(reg); err != nil {
 		return err
 	}
+	if err := registerStoredControlLift(reg); err != nil {
+		return err
+	}
+	if err := registerProviderAssignment(reg); err != nil {
+		return err
+	}
 	if err := reg.Register(model.EntityDescriptor{
 		Kind:  liveKind,
 		Table: liveTable,
@@ -266,6 +272,14 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		return err
 	}
 	if err := m.registerRunTurnSchema(reg); err != nil {
+		return err
+	}
+	// What the product writes in a folder for a person, which a ship leaves out (folder_activity.go).
+	if err := m.registerFolderActivitySchema(reg); err != nil {
+		return err
+	}
+	// Commits made by this session's ships, so the push preview knows which commits on the branch are not its own (run_ship_commits.go).
+	if err := m.registerRunShipCommitSchema(reg); err != nil {
 		return err
 	}
 	// Which session started which (session_delegation.go).

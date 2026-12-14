@@ -61,7 +61,7 @@ GATE="$ROOT/scripts/check-hooks-path.sh"
 
 WORK="$(olivares_pick_exec_workdir check-hooks-path-tests)" || {
 	echo "test-check-hooks-path: no scratch directory has a REAL execute bit" >&2
-	echo "test-check-hooks-path: (tried RUNNER_TEMP, TMPDIR, /tmp, HOME, /workspace/.olivares-tmptest)." >&2
+	echo "test-check-hooks-path: (tried RUNNER_TEMP, TMPDIR, /tmp, /var/tmp, HOME)." >&2
 	echo "test-check-hooks-path: could not run the battery. This is NOT a pass." >&2
 	exit 2
 }

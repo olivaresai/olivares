@@ -78,6 +78,36 @@ var pathToolHomes = func() []string {
 	return homes
 }
 
+// HomeSecretOverlap reports whether path (as written or at its real path) is,
+// holds or lies inside any secret path (homeSecretPaths) under the engine user's
+// home directory.
+func HomeSecretOverlap(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	var judgedHomes []string
+	for _, home := range pathToolHomes() {
+		for _, h := range uniq(home, realPath(home)) {
+			if !slices.Contains(judgedHomes, h) {
+				judgedHomes = append(judgedHomes, h)
+			}
+		}
+	}
+	for _, candidate := range uniq(filepath.Clean(path), realPath(path)) {
+		for _, home := range judgedHomes {
+			for _, secret := range homeSecretPaths {
+				s := filepath.Join(home, secret)
+				for _, q := range uniq(s, realPath(s)) {
+					if contains(q, candidate) || contains(candidate, q) {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
+
 // PathToolsFor is what a confined child whose PATH is path needs to run the tools on it, under
 // policy (and the no-delete folders of its launch). For each absolute directory on the PATH
 // that the system directories and the policy do not already give it, the child is granted the
@@ -85,16 +115,19 @@ var pathToolHomes = func() []string {
 // (ProgramReadDirs of its real path: its real directory, the node_modules tree it belongs to,
 // its lib/<program>), the Python environment it or its interpreter belongs to, and, for a
 // rustup proxy, rustup's installed toolchains. A program in a system directory that is a link
-// to somewhere else is followed the same way. env is the child's environment (RUSTUP_HOME).
+// to somewhere else is followed the same way. env reads trusted host toolchain variables
+// (RUSTUP_HOME); forbidden names additional restricted roots (such as roots of people's homes,
+// profile homes, or registered folders) that may never be granted or held by a grant.
 //
 // Every folder is judged where it really is, its links followed. One that is the root, a home
 // of the engine's user or a folder above one, that is or lies in a secret path of a home
-// (homeSecretPaths) or a protected path of the policy, or that holds one, is never granted, nor
-// anything wider: it is named in Refused. The parent of a bin directory is granted only as a
-// Python environment's root or a rustup toolchain, never by the name bin alone.
-func PathToolsFor(path string, env func(string) string, policy Policy, noDelete []string) PathTools {
+// (homeSecretPaths), a protected path of the policy, or a restricted root in forbidden, or that
+// holds one, is never granted, nor anything wider: it is named in Refused. The parent of a bin
+// directory is granted only as a Python environment's root or a rustup toolchain, never by the
+// name bin alone.
+func PathToolsFor(path string, env func(string) string, policy Policy, noDelete []string, forbidden ...string) PathTools {
 	homes := pathToolHomes()
-	j := pathJudge{homes: homes, protect: policy.Protect, seen: map[string]bool{}}
+	j := pathJudge{homes: homes, protect: policy.Protect, forbidden: forbidden, seen: map[string]bool{}}
 	// The homes and their secret paths are judged both as written and where they really are:
 	// a home reached through a link (/home a link to /var/home) or a secret folder that is a
 	// link (a dotfiles manager's ~/.config) is refused at its real place, where every folder
@@ -134,7 +167,7 @@ func PathToolsFor(path string, env func(string) string, policy Policy, noDelete 
 }
 
 type pathJudge struct {
-	homes, protect, covered []string
+	homes, protect, forbidden, covered []string
 	// judgedHomes are the homes as written and at their real paths; secrets are the secret
 	// paths of every one of them, as written and at their real paths.
 	judgedHomes, secrets []string
@@ -241,7 +274,12 @@ func (j *pathJudge) rustupToolchains(env func(string) string, program string) {
 	}
 	j.rustup = true
 	home := ""
-	for _, value := range []string{env("RUSTUP_HOME"), os.Getenv("RUSTUP_HOME")} {
+	var candidates []string
+	if env != nil {
+		candidates = append(candidates, env("RUSTUP_HOME"))
+	}
+	candidates = append(candidates, os.Getenv("RUSTUP_HOME"))
+	for _, value := range candidates {
 		if filepath.IsAbs(value) {
 			home = filepath.Clean(value)
 			break
@@ -253,7 +291,11 @@ func (j *pathJudge) rustupToolchains(env func(string) string, program string) {
 	if home == "" {
 		return
 	}
-	toolchains := filepath.Join(realPath(home), "toolchains")
+	realHome := realPath(home)
+	if !j.allowed(realHome, program) {
+		return
+	}
+	toolchains := filepath.Join(realHome, "toolchains")
 	entries, err := os.ReadDir(toolchains)
 	if err != nil {
 		return
@@ -268,7 +310,7 @@ func (j *pathJudge) rustupToolchains(env func(string) string, program string) {
 	if !granted {
 		return
 	}
-	settings := filepath.Join(realPath(home), "settings.toml")
+	settings := filepath.Join(realHome, "settings.toml")
 	if fi, err := os.Lstat(settings); err == nil && fi.Mode().IsRegular() && j.allowed(settings, program) {
 		j.out.Files = append(j.out.Files, ReadFileOf(settings, fi))
 	}
@@ -344,6 +386,16 @@ func (j *pathJudge) refusal(path string) string {
 		for _, q := range uniq(filepath.Clean(p), realPath(p)) {
 			if contains(q, path) || contains(path, q) {
 				return "is or holds the engine's protected path " + q
+			}
+		}
+	}
+	for _, p := range j.forbidden {
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		for _, q := range uniq(filepath.Clean(p), realPath(p)) {
+			if contains(q, path) || contains(path, q) {
+				return "is or holds a restricted path"
 			}
 		}
 	}

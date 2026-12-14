@@ -69,22 +69,29 @@ func TestEditionSwitchStepNamesTheCommandOfEachInstallation(t *testing.T) {
 		name       string
 		kind       string
 		pkgManager string
+		zypper     bool
 		command    string
 		console    bool
 	}{
 		{name: "binary", kind: installBinary, command: "olivares upgrade --edition business", console: true},
-		{name: "container", kind: installContainer, command: "docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition business --yes", console: true},
+		{name: "container", kind: installContainer, command: "docker exec -it 3f2a9c1b7d4e olivares activate", console: false},
 		{name: "appliance", kind: installAppliance, command: "sudo systemctl start olivares-edition.service", console: false},
-		{name: "wsl", kind: installWSL, command: `wsl.exe -d Olivares -u root -- sh -c "olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business"`, console: false},
-		{name: "package-apt", kind: installPackage, pkgManager: pkgManagerApt, command: "sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && sudo apt-get install -y olivares-business", console: false},
-		{name: "package-dnf", kind: installPackage, pkgManager: pkgManagerDnf, command: "sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf swap -y olivares olivares-business", console: false},
-		{name: "package-other", kind: installPackage, pkgManager: "", command: "sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares", console: false},
-		{name: "kubernetes", kind: installKubernetes, command: "", console: false},
+		{name: "wsl", kind: installWSL, command: `wsl.exe -d Olivares -u root --exec sh -c 'set -f; olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && v=$(dpkg-query -W -f=\${Version} olivares) && c=$(LC_ALL=C apt-cache policy olivares-business | sed -n /Candidate:.[0-9]/s/.*Candidate:.//p) && if dpkg --compare-versions ${c:-0} ge $v; then apt-get install -y olivares-business=$c; else echo No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed. >&2; exit 1; fi'`, console: false},
+		{name: "package-apt", kind: installPackage, pkgManager: pkgManagerApt, command: `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && v=$(dpkg-query -W -f='${Version}' olivares) && c=$(LC_ALL=C apt-cache policy olivares-business | sed -n '/Candidate: [0-9]/s/^ *Candidate: //p') && if dpkg --compare-versions "$c" ge "$v"; then sudo apt-get install -y olivares-business="$c"; else echo "No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed." >&2; false; fi`, console: false},
+		{name: "package-dnf", kind: installPackage, pkgManager: pkgManagerDnf, command: `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf swap -y olivares "olivares-business >= $(rpm -q --qf '%{VERSION}' olivares)"`, console: false},
+		// openSUSE: `olivares activate` switches the package through zypper. Never a --target swap of the package's
+		// file, which the next package update would undo.
+		{name: "package-zypper", kind: installPackage, pkgManager: "", zypper: true, command: "sudo olivares activate", console: false},
+		// apk and pacman: no licensed package, so no command for the package's file.
+		{name: "package-other", kind: installPackage, pkgManager: "", command: "", console: false},
+		{name: "kubernetes", kind: installKubernetes, command: "kubectl exec -it olivares-0 -- olivares activate", console: false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			prevPM := detectPackageManager
-			t.Cleanup(func() { detectPackageManager = prevPM })
+			prevPM, prevZypper, prevHost := detectPackageManager, zypperPresent, osHostname
+			t.Cleanup(func() { detectPackageManager, zypperPresent, osHostname = prevPM, prevZypper, prevHost })
+			osHostname = func() (string, error) { return "olivares-0", nil }
 			detectPackageManager = func() string { return tc.pkgManager }
+			zypperPresent = func() bool { return tc.zypper }
 			readContainerAs(t, "3f2a9c1b7d4e", true)
 
 			got := editionSwitchStep(tc.kind, false)
@@ -283,9 +290,8 @@ func TestUpdateOnACommunityBuildWithABusinessLicenseTakesTheBusinessBuild(t *tes
 	doc := availableDoc()
 	doc.Current, doc.Available, doc.Action = "0.3", "0.3", upgradeActionInstalled
 	f := &fakeUpgrade{doc: doc}
-	svc := licensedService(t, f, installContainer, "business")
+	svc := licensedService(t, f, installBinary, "business")
 	_, svc.settings = bootForSettings(t)
-	readContainerAs(t, "3f2a9c1b7d4e", true)
 
 	got, err := svc.UpdateStatus(context.Background())
 	if err != nil {
@@ -294,9 +300,9 @@ func TestUpdateOnACommunityBuildWithABusinessLicenseTakesTheBusinessBuild(t *tes
 	if i := slices.Index(f.calls[0], "--edition"); i < 0 || f.calls[0][i+1] != "business" || !slices.Contains(f.calls[0], "--check") || slices.Contains(f.calls[0], "--connect") {
 		t.Fatalf("status ran %v, want `upgrade --edition business --check` with no --connect (nothing is connected)", f.calls[0])
 	}
-	want := &api.EditionSwitchDTO{To: "business", Install: installContainer,
-		Command: "docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition business --yes",
-		Then:    editionSwitchStep(installContainer, false).Then, ConsoleAction: true}
+	want := &api.EditionSwitchDTO{To: "business", Install: installBinary,
+		Command: "olivares upgrade --edition business",
+		Then:    editionSwitchStep(installBinary, false).Then, ConsoleAction: true}
 	if got.EditionSwitch == nil || *got.EditionSwitch != *want {
 		t.Fatalf("edition_switch = %+v, want %+v", got.EditionSwitch, want)
 	}
@@ -460,14 +466,18 @@ func TestSwitchWithoutADownloadTokenOffersNoButton(t *testing.T) {
 // A package-owned file and a pod are switched where the owner runs the printed step, never by the
 // engine, token or not: their apply is the public update (TestCommunityWithALicenseKeepsItsPublicChannel...).
 
-// Every command the step prints is one `olivares upgrade` accepts: the words are written once, in
-// editionswitch.go, and a flag renamed there must break here and not in an owner's terminal.
+// A container and a pod print `olivares activate` (TestEditionSwitchStepNamesTheCommandOfEachInstallation).
+// A package install prints a package switch, never an upgrade over the package's file
+// (TestPackageSwitchStepNeverSwapsThePackagesFile).
+// Every `olivares upgrade` command the step prints is one `olivares upgrade` accepts: the words are
+// written once, in editionswitch.go, and a flag renamed there must break here and not in an owner's
+// terminal.
 func TestEveryPrintedStepIsAnUpgradeTheFlagsAccept(t *testing.T) {
 	prevPM := detectPackageManager
 	t.Cleanup(func() { detectPackageManager = prevPM })
 	detectPackageManager = func() string { return "" }
 
-	for _, kind := range []string{installBinary, installContainer, installPackage} {
+	for _, kind := range []string{installBinary} {
 		t.Run(kind, func(t *testing.T) {
 			fields := strings.Fields(editionSwitchStep(kind, false).Command)
 			i := slices.Index(fields, "upgrade")
@@ -491,8 +501,8 @@ func TestEditionSwitchNoteNamesTheEditionAndOnlyAnExistingCommand(t *testing.T) 
 		t.Errorf("an Enterprise license must be named Enterprise:\n%s", ent)
 	}
 	pod := editionSwitchNote(withEdition(editionSwitchStep(installKubernetes, false), "business"))
-	if strings.Contains(pod, "Next step") || !strings.Contains(pod, "roll the Olivares AI Business image") {
-		t.Errorf("a pod has no command to print:\n%s", pod)
+	if !strings.Contains(pod, "olivares activate") || !strings.Contains(pod, "activationKeySecret") || strings.Contains(pod, "roll the") {
+		t.Errorf("a pod is activated in place or by its Secret:\n%s", pod)
 	}
 }
 

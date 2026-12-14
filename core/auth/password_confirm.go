@@ -67,6 +67,17 @@ func (p *passwordProofStore) fresh(session model.ID) bool {
 	return ok && p.now().Sub(at) < PasswordProofTTL
 }
 
+func (p *passwordProofStore) dropSessions(ids []model.ID) {
+	if len(ids) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, id := range ids {
+		delete(p.at, id)
+	}
+}
+
 // ConfirmPassword checks the account's current password for the calling session, under the
 // sign-in's attempt limit per account and address, and records the proof for that session
 // for PasswordProofTTL. A wrong password is recorded as a failed sign-in is; the proof is
@@ -108,6 +119,9 @@ func (a *Authenticator) ConfirmPassword(ctx context.Context, actor Principal, pa
 	}
 	outcome = loginSucceeded
 	if err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
+		if _, err := passwordChangeUser(ctx, as, actor, ref); err != nil {
+			return err
+		}
 		_, err := as.Audit().Append(ctx, model.AuditDraft{
 			Actor: actor.Actor(), ActorKind: actor.ActorKind(),
 			Action: "auth.password.confirmed", TargetKind: "core.auth_session", TargetID: actor.CredID,

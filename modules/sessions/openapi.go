@@ -201,6 +201,9 @@ func sessionsResponses(method, pattern string) (map[string]any, bool) {
 	if responses, ok := sessionsProjectConfigResponses(method, pattern); ok {
 		return responses, true
 	}
+	if responses, ok := sessionsGitTrustResponses(method, pattern); ok {
+		return responses, true
+	}
 	if responses, ok := sessionsConversationCandidatesResponses(method, pattern); ok {
 		return responses, true
 	}

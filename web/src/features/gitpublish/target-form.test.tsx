@@ -105,3 +105,31 @@ it('keeps the typed ids when the engine cannot list the bindings', async () => {
   )
   expect(screen.queryByRole('combobox')).toBeNull()
 })
+
+// No workspace chosen yet: the form offers the choice, instead of sending the
+// administrator to a menu that has none.
+it('lets the administrator choose the workspace of a new target', async () => {
+  const consoleModule = await import('@/features/console/api')
+  vi.spyOn(consoleModule.consoleApi, 'listWorkspaces').mockResolvedValue({
+    items: [
+      { id: 'ws-1', name: 'Default' },
+      { id: 'ws-2', name: 'Research' },
+    ],
+  } as never)
+  const list = vi.spyOn(gitpublishApi, 'bindings').mockResolvedValue({
+    items: [],
+  })
+  const user = userEvent.setup()
+  renderIntel(<TargetFormDialog onClose={() => {}} />, { auth })
+  const picker = await screen.findByRole('combobox', { name: 'Workspace' })
+  expect(list).not.toHaveBeenCalled()
+  expect(
+    screen.queryByText(/No Git host is approved for this workspace/),
+  ).toBeNull()
+  await user.click(picker)
+  await user.click(await screen.findByRole('option', { name: 'Research' }))
+  await waitFor(() => expect(list).toHaveBeenCalledWith('ws-2'))
+  expect(
+    await screen.findByText(/No Git host is approved for this workspace/),
+  ).toBeVisible()
+})

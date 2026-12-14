@@ -476,6 +476,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	ctx, cancel := context.WithCancel(m.ctx)
 	var cmd *exec.Cmd
 	var runtime string
+	releaseCmd := func() {}
 	if container {
 		runtime = c.Runtime
 		cmd = exec.CommandContext(ctx, c.Runtime, c.command(cfg)...) // #nosec G204 -- the runtime path is operator-detected and the arguments are built here without a shell
@@ -489,10 +490,13 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	} else {
 		// The release directory holds the program and its runtime libraries (lib/ollama).
 		release := filepath.Dir(filepath.Dir(program))
-		cmd, err = m.build()(ctx, []string{cfg.ModelsDir, cfg.HomeDir}, []string{release}, program, "serve")
+		cmd, releaseCmd, err = m.build()(ctx, []string{cfg.ModelsDir, cfg.HomeDir}, []string{release}, program, "serve")
 		if err != nil {
 			cancel()
 			return errors.New("Ollama could not be prepared on this node") //nolint:revive,staticcheck // error-strings, ST1005: starts with the proper noun Ollama
+		}
+		if releaseCmd == nil {
+			releaseCmd = func() {}
 		}
 		// OLLAMA_NO_CLOUD is Ollama's own switch for its cloud features (cloud models, web
 		// search, the ollama.com connection): real use saw the product-started Ollama reach
@@ -520,6 +524,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	m.mu.Lock()
 	if m.ctx.Err() != nil {
 		m.mu.Unlock()
+		releaseCmd()
 		cancel()
 		return errors.New("the engine is stopping; Ollama was not started")
 	}
@@ -528,6 +533,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	if err := cmd.Start(); err != nil {
 		m.wg.Done()
 		m.wg.Done()
+		releaseCmd()
 		cancel()
 		if container {
 			return fmt.Errorf("the Ollama container could not be started on this node: %w", err)
@@ -555,6 +561,7 @@ func (m *Module) startOllama(program string, actor auth.Principal, tenant model.
 	go func() { // the service ends: by Stop, by the engine stopping, or on its own
 		defer m.wg.Done()
 		defer close(done)
+		defer releaseCmd()
 		err := cmd.Wait()
 		var removeErr error
 		if container {

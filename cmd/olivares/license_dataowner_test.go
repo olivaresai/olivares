@@ -53,6 +53,16 @@ func engineAccountHost(t *testing.T, dir string) map[string][2]int {
 			given[filepath.Join(root.Name(), name)] = [2]int{uid, gid}
 			return nil
 		},
+		// What a command gives while it writes is given by descriptor, still under its staging
+		// name ".<name>.tmp-*": it is recorded under the name it takes.
+		GiveFile: func(f *os.File, uid, gid int) error {
+			d, base := filepath.Split(f.Name())
+			if staged := stagedName.FindStringSubmatch(base); staged != nil {
+				base = staged[1]
+			}
+			given[filepath.Join(d, base)] = [2]int{uid, gid}
+			return nil
+		},
 	}))
 	return given
 }

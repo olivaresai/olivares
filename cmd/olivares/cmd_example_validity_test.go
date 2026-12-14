@@ -317,7 +317,7 @@ func TestPrivilegedOfflineExamplesCarryAttribution(t *testing.T) {
 
 // TestPrivilegedOfflineDocsCarryAttribution applies the same rule to the fenced
 // shell blocks of the docs (every locale of the how-to pages included): a
-// documented `secrets put` that cannot run is the defect #512 reported.
+// documented `secrets put` that cannot run is the defect reported.
 func TestPrivilegedOfflineDocsCarryAttribution(t *testing.T) {
 	root := newRootCmd()
 	privileged := 0

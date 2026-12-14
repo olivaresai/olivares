@@ -4,7 +4,7 @@
 //
 // The People page of the console the Community export builds. A place is one page with one
 // tab strip (CONCEPT §1.1): People is one page, the people of the organization and the
-// invitation (an internal design note (not shipped) I1), with no second navigation. The sections it used to list
+// invitation, with no second navigation. The sections it used to list
 // live where their concept does, and their old links land there (app/old-urls.test.ts). No
 // edition panel fills the page here, so nothing draws a tab strip. People is stubbed: what is
 // under test is what the page offers and mounts.

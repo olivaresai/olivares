@@ -14,6 +14,10 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
+# The engine says what it is doing on `systemctl status olivares` (sd_notify STATUS=): the first
+# start after an upgrade or an edition switch prepares the store for minutes before the console
+# answers. Only the main process is heard. Type stays simple: the start never waits on it.
+NotifyAccess=main
 User=olivares
 Group=olivares
 EnvironmentFile=-/etc/olivares/olivares.env
@@ -31,6 +35,14 @@ ExecStart=/usr/bin/olivares serve --data-dir=/var/lib/olivares --listen=:8443 --
 # The marker blocks the start, and exit 1 skips the unit without failing it; the rollback run again finishes the
 # restore and removes the marker. The + runs the test as root: that directory is root-only.
 ExecCondition=+/usr/bin/test ! -e /var/lib/olivares-snapshots/rollback-in-progress
+# A root license command interrupted by a sudden power loss before the filesystem commits can leave one of the
+# product's own license or activation lock files root-owned in the engine's data directory. Run the internal
+# fd-safe repair helper via /usr/bin/env (which is labeled bin_t on SELinux systems so init_t transitions to
+# unconfined_service_t and stays unconfined_service_t across execve(/usr/bin/olivares), instead of /bin/sh ->
+# shell_exec_t -> initrc_t -> confined olivares_t) to repair only that fixed list of validated, regular,
+# single-link files (never recursively, never following symlinks, never touching root-owned package records
+# such as install-manifest.json) to the data directory's own account before the engine starts.
+ExecStartPre=+/usr/bin/env /usr/bin/olivares __repair-license-owner --data-dir=/var/lib/olivares
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5s
@@ -65,6 +77,14 @@ PrivateTmp=false
 RuntimeDirectory=olivares
 RuntimeDirectoryMode=0755
 PrivateDevices=true
+# A session's route to the network (git over SSH, a database, any TCP or UDP) is a user-mode stack,
+# pasta or slirp4netns, that the engine attaches to the session's own network namespace and that
+# gives it a tap device: it needs /dev/net/tun. PrivateDevices= leaves it out of the engine's /dev
+# and its device policy refuses to open it, so this one device is put back in both, read and
+# write only (no mknod). Creating an interface with it takes CAP_NET_ADMIN, which the engine has
+# only inside the session's namespace, never on the host. A host without the device starts as before.
+BindPaths=-/dev/net/tun
+DeviceAllow=/dev/net/tun rw
 ProtectClock=true
 ProtectKernelModules=true
 ProtectControlGroups=true
@@ -84,8 +104,11 @@ ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing
 # hooks and configuration read-only. On a server of two or more people every
 # session, terminal, SFTP session, Git command and MCP server also runs in its
 # own PID and IPC namespace, so it sees only its own processes; without pid and
-# ipc here each of them is refused. Every other namespace type is denied.
-RestrictNamespaces=user net mnt pid ipc
+# ipc here each of them is refused. pasta, the session's route to the network,
+# puts its own daemon in new mount, IPC, UTS and PID namespaces before it serves the
+# session (uts here for it alone; without it pasta refuses to start). Every other
+# namespace type is denied.
+RestrictNamespaces=user net mnt pid ipc uts
 RestrictSUIDSGID=true
 RestrictRealtime=true
 LockPersonality=true
@@ -105,6 +128,12 @@ SystemCallFilter=capset
 # where it holds only namespace-local capability. The engine holds no CAP_SYS_ADMIN,
 # so a mount outside that namespace still fails.
 SystemCallFilter=mount
+# pasta jails its own daemon in an empty filesystem: pivot_root into it and umount2 of
+# the old root, in the mount namespace it has just made, where it alone holds
+# CAP_SYS_ADMIN; without either call it refuses to start. On the host both still need
+# CAP_SYS_ADMIN, which the engine never holds, and a session's programs run under
+# Landlock, which refuses them both. chroot stays refused.
+SystemCallFilter=pivot_root umount2
 # The session helper raises each tool's nice value (+10) before it executes the
 # tool. setpriority is in @resources; raising one's own nice value needs no
 # privilege, and lowering it needs CAP_SYS_NICE, which the bounding set below

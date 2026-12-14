@@ -81,6 +81,67 @@ def documentation(engine: Path, stage: Path, epoch: int, stamp: str) -> list[dic
     return contents
 
 
+def package_config(spec: dict, arch: str, version: str, prerelease: str, stamp: str, binary: Path, notice: Path,
+                   unit: Path, docs: list[dict]) -> dict:
+    """The nFPM configuration of one recipe of packages.json for one architecture: the recipe whole (its
+    per-format overrides carry the scriptlets and dependencies), with the built binary, NOTICE and systemd unit."""
+    config = copy.deepcopy(spec)
+    config['name'] = config.pop('package_name')
+    bindir = config.pop('bindir', '/usr/bin')
+    for key in ('id', 'ids', 'formats'):
+        config.pop(key, None)
+    config.update(version=version, arch=arch, platform='linux', mtime=stamp)
+    if prerelease:
+        config['prerelease'] = prerelease
+    for content in config['contents']:
+        if content.get('src') == 'NOTICE':
+            content['src'] = str(notice)
+        if content.get('src') == 'packaging/systemd/olivares.service':
+            content['src'] = str(unit)
+        if content.get('src') == 'bin/olivares':
+            content['src'] = str(binary)
+    config['contents'].append({'src': str(binary), 'dst': f'{bindir}/olivares',
+                               'file_info': {'mode': 0o755, 'mtime': stamp}})
+    if spec['formats'] == ['deb', 'rpm', 'apk']:
+        config['contents'].extend(docs)
+    return config
+
+
+def build_ci_candidate(root: Path, binary: Path, version: str, epoch: int, recipe: Path, out: Path) -> list[Path]:
+    """The deb and rpm a CI check installs: the release's olivares-nfpm recipe through package_config, as build()
+    makes them, from a binary built on this host (amd64 or arm64) and the source tree's NOTICE. Written as
+    candidate.deb and candidate.rpm in out."""
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+~ci\.[0-9]+', version):
+        raise ValueError('a CI candidate version is MAJOR.MINOR.PATCH~ci.RUN')
+    arch = {'x86_64': 'amd64', 'aarch64': 'arm64'}.get(platform.machine())
+    if arch is None:
+        raise ValueError('build the CI candidate on a linux amd64 or arm64 host')
+    regular_file(binary, 'candidate binary')
+    stamp = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+    spec = next(s for s in json.loads(recipe.read_text())['nfpms'] if s['id'] == 'olivares-nfpm')
+    nfpm = subprocess.run(['bash', str(root / 'scripts/ensure-nfpm.sh'), '--dest',
+        os.environ.get('OLIVARES_NFPM_DIR', str(Path(os.environ.get('XDG_CACHE_HOME', str(Path.home() / '.cache'))) / 'olivares/nfpm'))],
+        check=True, text=True, stdout=subprocess.PIPE).stdout.strip()
+    out.mkdir(parents=True, exist_ok=True)
+    outputs = []
+    with tempfile.TemporaryDirectory(prefix='ci-candidate-', dir=out) as temporary:
+        stage = Path(temporary)
+        unit = stage / 'olivares.service'
+        unit.write_bytes(subprocess.check_output(['sh', str(root / 'scripts/render-package-systemd.sh')]))
+        unit.chmod(0o644)
+        docs = documentation(binary.resolve(), stage, epoch, stamp)
+        config = package_config(spec, arch, version, '', stamp, binary.resolve(), root / 'NOTICE', unit, docs)
+        config_file = stage / 'config.json'
+        config_file.write_text(json.dumps(config, indent=2) + '\n')
+        for fmt in ('deb', 'rpm'):
+            path = out / f'candidate.{fmt}'
+            subprocess.run([nfpm, 'package', '--config', str(config_file), '--packager', fmt, '--target', str(path)],
+                           cwd=root, check=True)
+            regular_file(path, 'CI candidate package')
+            outputs.append(path)
+    return outputs
+
+
 def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapshot: bool,
           candidate: bool = False) -> list[Path]:
     if not valid_version(version, snapshot, candidate):
@@ -146,25 +207,8 @@ def build(root: Path, dist: Path, version: str, epoch: int, recipe: Path, snapsh
                 raise ValueError('native format inventory differs from the seven-asset contract')
             arches = ('amd64',) if formats == ['archlinux'] else ('amd64', 'arm64')
             for arch in arches:
-                config = copy.deepcopy(spec)
-                config['name'] = config.pop('package_name')
-                bindir = config.pop('bindir', '/usr/bin')
-                for key in ('id', 'ids', 'formats'):
-                    config.pop(key, None)
-                config.update(version=core if rc else version, arch=arch, platform='linux', mtime=stamp)
-                if rc:
-                    config['prerelease'] = f'rc.{rc}'
-                for content in config['contents']:
-                    if content.get('src') == 'NOTICE':
-                        content['src'] = str(notices[arch])
-                    if content.get('src') == 'packaging/systemd/olivares.service':
-                        content['src'] = str(unit)
-                    if content.get('src') == 'bin/olivares':
-                        content['src'] = str(binaries[arch])
-                config['contents'].append({'src': str(binaries[arch]), 'dst': f'{bindir}/olivares',
-                                           'file_info': {'mode': 0o755, 'mtime': stamp}})
-                if formats == ['deb', 'rpm', 'apk']:
-                    config['contents'].extend(docs)
+                config = package_config(spec, arch, core if rc else version, f'rc.{rc}' if rc else '', stamp,
+                                        binaries[arch], notices[arch], unit, docs)
                 config_file = stage / f'config-{arch}.json'
                 config_file.write_text(json.dumps(config, indent=2) + '\n')
                 for fmt in formats:
@@ -198,11 +242,19 @@ def main() -> None:
     parser.add_argument('--source-date-epoch', type=int)
     parser.add_argument('--snapshot', action='store_true')
     parser.add_argument('--candidate', action='store_true', help='a release candidate: admits MAJOR.MINOR.PATCH-rc.N')
+    parser.add_argument('--ci-binary', type=Path,
+                        help="a CI check's candidate: package this binary as --dist/candidate.deb and candidate.rpm "
+                             '(version MAJOR.MINOR.PATCH~ci.RUN)')
     args = parser.parse_args()
     root, dist = args.root.resolve(), args.dist.resolve()
     epoch = args.source_date_epoch
     if epoch is None:
         epoch = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', 'HEAD'], cwd=root, text=True).strip())
+    if args.ci_binary:
+        for path in build_ci_candidate(root, args.ci_binary, args.version, epoch,
+                                       args.recipe or root / 'packaging/nfpm/packages.json', dist):
+            print(path.name)
+        return
     if not (dist / policy_package_name(args.version)).exists():
         subprocess.run(['bash', str(root / 'scripts/build-selinux-package.sh'), '--dist', str(dist), '--version', args.version],
                        check=True, stdout=subprocess.DEVNULL)

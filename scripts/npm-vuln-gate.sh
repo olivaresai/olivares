@@ -33,7 +33,7 @@ set -euo pipefail
 # invoked FROM rather than the one it just cd'd into, and then report that tree's verdict as this
 # one's. It also pairs that git call with a `mktemp -d` sandbox, which is the second half of the
 # same hazard: the session-numbers battery was measured in 2026-08-06 driving throwaway git
-# commands straight into the live repository and leaving PR #526's branch on a fixture commit.
+# commands straight into the live repository and leaving PR's branch on a fixture commit.
 # Fail closed: a missing sanitiser is "I could not isolate", never "isolation was not needed".
 #
 # The derived ratchet in the git-env isolation gate found this file the moment it landed —

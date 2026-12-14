@@ -105,7 +105,7 @@ func settings(h *tui.Host, report rootStatusReport) string {
 		"  Context       " + valueOr(oneRow(report.Context), "none"),
 		"  Engine        " + valueOr(oneRow(report.Engine), "none found on this machine"),
 		"  Signed in as  " + valueOr(oneRow(report.SignedIn), "no one"),
-		"  Edition       " + editionLabel(thisEdition.name) + " · version " + version,
+		"  Edition       " + editionLabelHere() + " · version " + version,
 		"",
 		"  Configuration this computer reads (secrets hidden):",
 	}

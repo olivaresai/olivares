@@ -1,23 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// v3 §7.3 — los dos permits positivos del terminal gobernado.
+// §7.3 of the cockpit architecture: the two positive permits of the governed terminal.
 //
-// Ningún rol, incluido tenant admin, obtiene terminal remoto por amplitud RBAC: las
-// rutas de shell:open e input:write declaran RequireScopedGrant, que retira el término
-// RBAC, de modo que la decisión queda Grant ∧ ¬Forbid ∧ ¬deny-overlay y HACE FALTA uno
-// de estos permits.
+// No role, tenant admin included, gets a remote terminal through the breadth of RBAC: the
+// shell:open and input:write routes declare RequireScopedGrant, which drops the RBAC term, so the
+// decision is Grant ∧ ¬Forbid ∧ ¬deny-overlay and one of these permits IS REQUIRED.
 //
-// El target va en atributos del recurso porque el servidor los materializa desde
-// bindings administrativos, nunca desde el cuerpo de la petición. `context.aal >= 3` es
-// la precondición de nivel de autenticación; se escribe también aquí para que una policy
-// mal copiada no sea el único sitio donde AAL3 se exige.
+// The target is in attributes of the resource because the server materializes them from
+// administrative bindings, never from the request body. `context.aal >= 3` is the
+// authentication-level precondition; it is written here too so that a badly copied policy is not
+// the only place where AAL3 is required.
 //
-// `unix_uid` se compara como CADENA porque Resource.Extra es map[string]string y el
-// resolver copia esos pares como cedar.String (baseResourceAttrs). Escribirlo como
-// entero haría que la condición ERRE y Cedar SALTE la regla en silencio: el permit no
-// concedería y nadie vería un error. Ese silencio es justo el modo de fallo que
-// baseResourceAttrs documenta para los atributos ausentes.
+// `unix_uid` is compared as a STRING because Resource.Extra is map[string]string and the resolver
+// copies those pairs as cedar.String (baseResourceAttrs). Written as an integer, the condition
+// would ERROR and Cedar would SKIP the rule silently: the permit would grant nothing and nobody
+// would see an error. That silence is exactly the failure mode baseResourceAttrs documents for
+// missing attributes.
 permit(
   principal in Group::"<<TERMINAL_OPERATORS_GROUP_ID>>",
   action == Action::"session-cockpit:shell:write",

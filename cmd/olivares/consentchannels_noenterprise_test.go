@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// Channels are part of Olivares AI Engineer (EDITIONS K3). The consent
+// Channels are part of Olivares AI Engineer. The consent
 // checks' activated communication estate (communicationconsentretirementmessaging_test.go)
 // runs in the licensed build; below it these stand in for it.
 

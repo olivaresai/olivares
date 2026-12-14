@@ -27,8 +27,8 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
-// THE SECRET DOOR OF A SESSION HELD TO NO HOST, IN THE LAB'S SHAPE (COURSE.md journey 9,
-// Engineer step 3, on a vendor's own login whose inference goes through this server's gateway).
+// THE SECRET DOOR OF A SESSION HELD TO NO HOST, IN THE LAB'S SHAPE (on a vendor's own login
+// whose inference goes through this server's gateway).
 //
 // The lab of TestRealGrantedSecretStaysOutOfTheSession, with one difference: the engine routes
 // Claude Code's inference through its gateway and Ivan's session runs on the tool's own sign-in,

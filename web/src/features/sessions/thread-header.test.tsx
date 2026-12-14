@@ -139,7 +139,7 @@ function run(over: Partial<RunDTO> = {}): RunDTO {
     provider_driver: 'codex',
     model_ref: 'stub-model',
     workspace_ref: 'ws-demo',
-    workspace_path: '/home/olv/work/W320/job-5cfa2f96/projects/demo',
+    workspace_path: '/home/user/projects/demo',
     tool_mode: 'untrusted · dangerFullAccess',
     input_tokens: 12,
     output_tokens: 18,
@@ -236,13 +236,10 @@ describe('thread header — one line', () => {
     // The folder by NAME, the whole path on the hover.
     const folder = await within(h).findByTestId('narrative-folder')
     expect(folder).toHaveTextContent('demo')
-    expect(folder.textContent).not.toContain('/home/olv')
+    expect(folder.textContent).not.toContain('/home/user')
     // A breadcrumb as T3 draws it: the folder above, then the session's folder.
     expect(folder.textContent).toBe('projects / demo')
-    expect(folder).toHaveAttribute(
-      'title',
-      '/home/olv/work/W320/job-5cfa2f96/projects/demo',
-    )
+    expect(folder).toHaveAttribute('title', '/home/user/projects/demo')
     expect(within(h).getByTestId('thread-tool').textContent).toBe('Codex')
   })
 
@@ -377,7 +374,7 @@ describe('thread header — one line', () => {
     expect(within(h).queryByTestId('narrative-mode')).toBeNull()
     expect(within(h).queryByText(/Working folder/)).toBeNull()
     expect(h.textContent).not.toContain('dangerFullAccess')
-    expect(h.textContent).not.toContain('/home/olv')
+    expect(h.textContent).not.toContain('/home/user')
   })
 
   it('moves those facts into the Context pane in plain words', () => {
@@ -388,7 +385,7 @@ describe('thread header — one line', () => {
     expect(mode).toHaveTextContent('Supervised')
     expect(mode.textContent).not.toContain('dangerFullAccess')
     expect(within(side).getByTestId('conversation-folder')).toHaveTextContent(
-      'Working folder: /home/olv/work/W320/job-5cfa2f96/projects/demo',
+      'Working folder: /home/user/projects/demo',
     )
     // And the session's own page of the thread carries none of them.
     expect(

@@ -866,7 +866,7 @@ none) ;;
 security)
 	refuse "${RELEASE_TAG} DECLARED a security release: ${declaration#*$'\t'}" \
 		"This finalizer publishes the stable channel only. Cryptographic verification of" \
-		"the security channel is #644; until it lands, a release that declared advisories" \
+		"the security channel is tracked separately; until it lands, a release that declared advisories" \
 		"is not published here. Nothing was published."
 	;;
 *)

@@ -94,6 +94,22 @@ func WithAuthorizationRecording(ctx context.Context, sink func(AuthorizationReco
 	return context.WithValue(ctx, authorizationSinkKey{}, sink)
 }
 
+// RecordRefusalsOnly keeps recording the refusals answered under ctx and drops the allowed
+// answers: for a read that a console polls, changes nothing and carries its own audit where
+// it discloses something, an allowed admission per poll is no evidence an auditor needs,
+// while a refusal still is. Without a recording sink, ctx is returned as it is.
+func RecordRefusalsOnly(ctx context.Context) context.Context {
+	sink, _ := ctx.Value(authorizationSinkKey{}).(func(AuthorizationRecord))
+	if sink == nil {
+		return ctx
+	}
+	return WithAuthorizationRecording(ctx, func(record AuthorizationRecord) {
+		if record.Outcome != EvidenceAllow {
+			sink(record)
+		}
+	})
+}
+
 // RecordStepUpRefusal records an established refusal with incomplete replay inputs. Its
 // caller has just asked the gate (RouteMetadata.RequiresStepUp), and the gate filed its
 // own outcome: what is read here is that outcome, never an earlier decision's.

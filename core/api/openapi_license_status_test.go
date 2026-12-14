@@ -87,7 +87,7 @@ func TestOpenAPILicenseStatusNamesTheAddonFamilies(t *testing.T) {
 	}
 }
 
-// A license is active on one server at a time and nothing counts servers (EDITIONS.md rule 6, F8):
+// A license is active on one server at a time and nothing counts servers:
 // the license card reads active_on_this_server, a boolean, while an instance lease runs here. The
 // schema and the Go type name it the same way, and neither carries a count of instances.
 func TestOpenAPILicenseStatusSaysActiveOnThisServerAndCountsNoInstances(t *testing.T) {

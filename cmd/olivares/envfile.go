@@ -194,7 +194,7 @@ func (p installPlan) validate() error {
 	}
 	// The engine builds its residency registry from the same two values at boot; asking it
 	// here refuses up front what that boot would refuse, in its words (the Community build
-	// holds no data residency, EDITIONS A11), so no config the engine cannot start is written.
+	// holds no data residency), so no config the engine cannot start is written.
 	if _, err := residency.NewRegistry(p.Region, p.KnownRegions); err != nil {
 		return err
 	}

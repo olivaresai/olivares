@@ -60,6 +60,14 @@ func consoleDRConfig(cfg bootConfig, engine store.Engine, registerSchema func(st
 	config.SealKeys = func(cipher *dr.KeyCipher) (map[string][]byte, []dr.KeyRef, []dr.SealerProbe, error) {
 		return sealSigningKeys(cfg.DataDir, cipher)
 	}
+	config.SealLicense = func(cipher *dr.KeyCipher) (map[string][]byte, *dr.LicenseCustody, []dr.NotIncluded, error) {
+		return sealLicenseCustody(cfg.DataDir, cipher, osGetenv)
+	}
+	config.RestoreLicense = func(work string, m *dr.Manifest, cipher *dr.KeyCipher) string {
+		plan := planLicenseRestore(m, cfg.DataDir)
+		wrote, _, failed := plan.apply(work, cfg.DataDir, cipher)
+		return plan.after(cfg.DataDir, wrote, failed, thisEdition.name != "community", osGetenv)
+	}
 	config.TreeSources = func(ctx context.Context, snapshot string) ([]dr.TreeSource, []dr.NotIncluded, dr.Masking, error) {
 		sources, left, err := drTreeSources(ctx, cfg.DataDir, drStoreSnapshot{engine: engine, path: snapshot, pgRestore: drRestoreClientForDump("pg_dump")})
 		if err != nil {

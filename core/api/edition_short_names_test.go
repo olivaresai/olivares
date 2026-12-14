@@ -18,7 +18,7 @@ import (
 
 // shortEditionName finds an edition named without its product name: «Business», «Engineer» or
 // «Enterprise» not preceded by «Olivares AI ». The editions are Olivares AI Engineer, Olivares AI
-// Business and Olivares AI Enterprise (an internal design note (not shipped)), so «requires Business», «is a Business
+// Business and Olivares AI Enterprise, so «requires Business», «is a Business
 // feature» and «the Business edition» say a short form that is not the name.
 var shortEditionName = regexp.MustCompile(`(^|[^\w/])(Business|Engineer|Enterprise)([^\w/]|$)`)
 

@@ -25,6 +25,7 @@ import type {
   ProfileModelDTO,
   RunDTO,
 } from '@/lib/api/sessions/types'
+import { busyRetry, busyRetryDelay, isBusyWaiting } from '@/lib/api/query'
 import './i18n'
 
 /** The engine caches a catalog for two minutes; asking again sooner only repeats it. */
@@ -39,6 +40,9 @@ export type CatalogStatus =
 
 export interface ModelChoices {
   status: CatalogStatus
+  /** The list is being asked again after the engine said a session's start keeps the tool's
+   * home busy: status stays 'loading', and the picker says it waits. */
+  waiting: boolean
   /** The catalog, only while it is a real answer with models. */
   catalog: ProfileModelCatalogDTO | undefined
   /** The model a session starts on with the current choice; undefined while none is known. */
@@ -95,7 +99,10 @@ export function useModelChoices({
       agentOpsApi.profileModels(profileRef, { tenant: activeTenant, signal }),
     enabled: allowed,
     staleTime: CATALOG_STALE_MS,
-    retry: false,
+    // A tool that did not answer is not asked again at once; a home that a session's start
+    // keeps busy is, after the engine's Retry-After (busyRetry).
+    retry: busyRetry,
+    retryDelay: busyRetryDelay,
   })
   const answer = allowed && !query.isError ? query.data : undefined
   const shipped = enabled && !profileRef && beforeFirstProfile
@@ -130,6 +137,7 @@ export function useModelChoices({
   const defaultEffort = own?.profile_default_effort || start?.default_effort
   return {
     status,
+    waiting: status === 'loading' && isBusyWaiting(query),
     catalog,
     start,
     efforts,

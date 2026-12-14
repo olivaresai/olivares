@@ -294,10 +294,16 @@ func TestOpenCodeRuntimeKeyRecordConfinesTheChildOnLaunchAndResume(t *testing.T)
 		t.Fatal("a bound provider must not require a separate own-login credential")
 		return false, false, nil
 	}
-	// The fixture is read from where the child runs: openCodeLaunch's launcher's own home.
+	// The fixture is read from where the child runs: the launcher's own home (no forwarded
+	// host variable, so settleSessionHome keeps the launcher's home rather than allocating a
+	// per-session home).
 	own := launcherHomes(t, m, tenant, prof, "user:u1")
 	first := setOpenCodeFixture(t, own, openCodeFixture{SessionID: "ses-key"})
-	run, err := openCodeLaunch(t, m, tenant, prof)
+	run, err := createProfiledTestRun(t, m, context.Background(), tenant, CreateRunParams{
+		Transport: TransportStreamJSON, Isolation: IsolationNative,
+		Actor: "user:u1", ActorKind: model.ActorUser,
+		ProviderProfileRef: prof.Ref,
+	})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}

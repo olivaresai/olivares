@@ -113,7 +113,7 @@ describe('the supply chain figures and components', () => {
     expect(figures()).toHaveTextContent('Components3')
     expect(figures()).toHaveTextContent('Signature verified0 of 3')
     expect(figures()).toHaveTextContent(
-      'Nothing verified: This installation has no provisioned release identity',
+      'Nothing verified: No local release trust pin is installed on this host',
     )
     expect(figures()).toHaveTextContent('With an SBOM—Not read')
     expect(figures()).toHaveTextContent('Vulnerabilities—')
@@ -169,7 +169,7 @@ describe('the supply chain figures and components', () => {
       expect(figures()).toHaveTextContent('Components0')
       expect(figures()).toHaveTextContent('Signature verified0 of 0')
       expect(figures()).toHaveTextContent(
-        'Nothing verified: This installation has no provisioned release identity',
+        'Nothing verified: No local release trust pin is installed on this host',
       )
       expect(figures()).toHaveTextContent('Vulnerabilities—')
       const table = screen.getByRole('table', {

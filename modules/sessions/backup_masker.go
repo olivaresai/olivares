@@ -26,8 +26,8 @@ import (
 )
 
 // Every backup carries a masked copy of every tool's home, whatever its sessions (live, ended
-// or never used), deny closed, for COURSE.md's «No secret that
-// Olivares AI holds appears in plain text in ... a backup». What it masks is every value the
+// or never used), deny closed, so that no secret that Olivares AI holds appears in plain
+// text in a backup. What it masks is every value the
 // sealed store holds and every token a launch wrote for a session in its run's directory, each
 // in every form the redactor knows and every encoding of those. Each file is read through the
 // backup's own read-only handle, and nothing beside it is looked up by path: the walk hands the
@@ -84,13 +84,8 @@ func NewBackupMasker(values [][]byte) *BackupMasker {
 		// A value encoded alone ends padded: its whole encoding is a form of its own.
 		add(base64.StdEncoding.EncodeToString(v))
 		add(base64.URLEncoding.EncodeToString(v))
-		for _, form := range secretForms(string(v)) {
+		for _, form := range maskForms(string(v), 1) {
 			add(form)
-			if len(form) >= minSecretValue {
-				for _, encoded := range encodedForms(form) {
-					add(encoded)
-				}
-			}
 		}
 	}
 	b.scan = newNeedleScan(needles)
@@ -231,7 +226,7 @@ func (b *BackupMasker) copyDatabase(path string, dir *os.Root, name, scratch str
 		return leave("the copy of this database could not be read through SQLite to mask it")
 	}
 	if len(found) > 0 {
-		if err := maskBackupCopy(ctx, copyPath, found, b.scan.needles); err != nil {
+		if err := maskBackupCopy(ctx, copyPath, found, b.scan); err != nil {
 			return leave("the mask of this database's copy could not be proven, so the backup does not carry it")
 		}
 	}
@@ -246,15 +241,16 @@ func (b *BackupMasker) copyDatabase(path string, dir *os.Root, name, scratch str
 }
 
 // maskBackupCopy masks found out of the settled copy at path through SQL and proves it: no form
-// of any needle through SQL, a full-text search or the copy's bytes, and integrity_check ok.
-func maskBackupCopy(ctx context.Context, path string, found, needles [][]byte) error {
+// of any needle in scan (including JSON \uXXXX escapes) through SQL, a full-text search or the
+// copy's bytes, and integrity_check ok.
+func maskBackupCopy(ctx context.Context, path string, found [][]byte, scan *needleScan) error {
 	conn, closeConn, err := openSQLiteHeld(ctx, path, "rw")
 	if err != nil {
 		return err
 	}
-	err = maskSQLiteRows(ctx, conn, found)
+	_, err = maskSQLiteRowsWithScan(ctx, conn, found, scan)
 	if err == nil {
-		err = proveSQLiteMasked(ctx, conn, needles)
+		err = proveSQLiteMasked(ctx, conn, scan.needles)
 	}
 	if err == nil {
 		_, err = settleSQLite(ctx, conn)
@@ -268,7 +264,7 @@ func maskBackupCopy(ctx context.Context, path string, found, needles [][]byte) e
 		return err
 	}
 	defer root.Close()
-	if n, err := scanToolFile(root, filepath.Base(path), needles); err != nil || n > 0 {
+	if n, err := scanToolFile(root, filepath.Base(path), scan.needles); err != nil || n > 0 {
 		return errors.Join(err, errors.New("a form of a value is still in the copy's bytes"))
 	}
 	return nil
@@ -348,16 +344,24 @@ func storeFilesDigest(dir *os.Root, name, dst string) (string, error) {
 }
 
 // foundInCopy is what the settled copy at path holds of the values: in its bytes, and in every
-// TEXT and BLOB value of every table read through SQL.
+// TEXT and BLOB value of every table read through SQL, including arbitrary JSON \uXXXX escapes.
 func (b *BackupMasker) foundInCopy(ctx context.Context, path string) ([][]byte, error) {
 	hit := make([]bool, len(b.scan.needles))
+	seenEsc := map[string]bool{}
+	var esc [][]byte
+	addEsc := func(orig []byte) {
+		if !seenEsc[string(orig)] {
+			seenEsc[string(orig)] = true
+			esc = append(esc, orig)
+		}
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	info, err := f.Stat()
 	if err == nil {
-		err = b.scan.markReader(f, info.Size(), hit)
+		err = b.scan.markReaderWithJSONEscapes(f, info.Size(), hit, addEsc)
 	}
 	_ = f.Close()
 	if err != nil {
@@ -397,13 +401,14 @@ func (b *BackupMasker) foundInCopy(ctx context.Context, path string) ([][]byte, 
 					return nil, err
 				}
 				b.scan.mark(v, len(v), hit)
+				jsonEscapeHits(v, len(v), b.scan, func(_ int, orig []byte) { addEsc(orig) })
 			}
 			if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 				return nil, err
 			}
 		}
 	}
-	return b.scan.hits(hit), nil
+	return append(b.scan.hits(hit), esc...), nil
 }
 
 // loneSQLiteLog reports a file that begins as a SQLite write-ahead log or rollback journal

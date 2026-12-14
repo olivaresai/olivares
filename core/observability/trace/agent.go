@@ -13,7 +13,7 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
-// GenAI agent-operation spans (issue #429), the semconv siblings of the model
+// GenAI agent-operation spans (issue), the semconv siblings of the model
 // spans in genai.go. Attribute keys and span-name shapes verified against
 // open-telemetry/semantic-conventions-genai (status: Development):
 // docs/gen-ai/gen-ai-agent-spans.md — invoke_agent: "Span name SHOULD be
@@ -22,7 +22,7 @@ import (
 // `execute_tool {gen_ai.tool.name}`", INTERNAL kind, gen_ai.tool.name Required,
 // gen_ai.conversation.id Conditionally Required "if available".
 // load_skill is emitted with the pending operation name the issue adopts
-// (#429's evidence lists load_skill among gen_ai.operation.name values; current
+// ('s evidence lists load_skill among gen_ai.operation.name values; current
 // main models it as an execute_tool refinement — same attributes either way).
 // Content (gen_ai.input.messages, gen_ai.output.messages, tool.call.arguments,
 // tool.call.result) is Opt-In per the conventions and Olivares emits none.

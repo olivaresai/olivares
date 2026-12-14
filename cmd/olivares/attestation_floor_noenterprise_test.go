@@ -22,8 +22,8 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// The proof of origin of the running binary is in every edition and part of the floor
-// (an internal design note (not shipped) V9); the rest of observability is Engineer's (V12). So the Community
+// The proof of origin of the running binary is in every edition and part of the floor; the
+// rest of observability is Engineer's. So the Community
 // build serves the one read at its published address, under the permission the licensed
 // build asks, from code the Community export carries, never from the observability module
 // the export withholds. On the exported tree that module's folder is absent; the read must

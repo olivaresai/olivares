@@ -149,3 +149,13 @@ func TestOpenCodeInstallRepairsADamagedRipgrep(t *testing.T) {
 		t.Fatalf("ripgrep folder after the repairs = %v %v, want only the version folder", entries, err)
 	}
 }
+
+// Installing Qwen Code places the pinned ripgrep too: where SELinux enforces, its sessions search with it, since the
+// policy refuses the rg its package bundles. Other tools still get none.
+func TestTheToolsThatSearchWithRipgrepGetThePinnedOne(t *testing.T) {
+	for driver, want := range map[string]bool{DriverOpenCode: true, "qwen-code": true, "claude": false, DriverCodex: false} {
+		if got := searchesWithRipgrep(driver); got != want {
+			t.Errorf("searchesWithRipgrep(%q) = %v, want %v", driver, got, want)
+		}
+	}
+}

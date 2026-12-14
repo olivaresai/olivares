@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -39,6 +40,42 @@ type HoldGate interface {
 // WithHoldGate wires the legal-hold gate. Without it no folder is ever held.
 func WithHoldGate(g HoldGate) Option {
 	return func(m *Module) { m.holdGate = g }
+}
+
+// detachedStoreWriteBound bounds a store write a destruction under the disposition barrier
+// makes detached from its caller: the tenant's hold placements wait for the destruction.
+const detachedStoreWriteBound = 30 * time.Second
+
+// holdWindowTestHook is nil outside tests. A destruction a legal hold can stop calls it with
+// its name: at "enter", before it takes the disposition barrier, and at "destroy", once the
+// holds cleared it and before anything is destroyed.
+var holdWindowTestHook atomic.Pointer[func(op, point string)]
+
+func holdWindow(op, point string) {
+	if hook := holdWindowTestHook.Load(); hook != nil {
+		(*hook)(op, point)
+	}
+}
+
+// underLegalHolds runs destroy, which asks the legal holds and then destroys, inside the
+// store's disposition barrier for tenant: placing or releasing a hold of tenant waits until
+// destroy returns, and destroy runs only after every hold answered before it committed. So a
+// hold answered active either came first, and destroy's own check refuses, or waited for
+// destroy to finish. Without a hold gate nothing is held and destroy just runs. A store that
+// offers no barrier cannot rule a hold out, and the destruction is refused (fail closed).
+func (m *Module) underLegalHolds(ctx context.Context, tenant model.TenantID, op string, destroy func(context.Context) error) error {
+	if m.holdGate == nil {
+		return destroy(ctx)
+	}
+	barrier, ok := m.Data.(store.DispositionBarrier)
+	if !ok {
+		m.warnf("sessions: the store offers no disposition barrier; refusing a destruction a legal hold could stop (fail closed)")
+		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; nothing was changed"}, "legal_hold_unavailable"}
+	}
+	holdWindow(op, "enter")
+	// The holds are asked inside destroy (the gate reads them in a transaction of its own,
+	// which the barrier's read scope must not nest), still under the barrier's lock.
+	return barrier.WithDispositionBarrier(ctx, tenant, func(store.Scope) error { return nil }, destroy)
 }
 
 // guardRecords refuses an edit that would destroy the bytes at the given absolute

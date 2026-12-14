@@ -72,7 +72,8 @@ func TestMaskToolFilesNeverLeavesTheSessionsHomes(t *testing.T) {
 					t.Fatalf("the mask changed %s, past a link the session made in its home (%v)", path, err)
 				}
 			}
-			if maskErr == nil || !strings.Contains(maskErr.Error(), filepath.Join(home, ".local", "share", "opencode")) {
+			// OpenCode's data lies in the XDG data home, which is masked whole: that is the folder named.
+			if maskErr == nil || !strings.Contains(maskErr.Error(), filepath.Join(home, ".local", "share")+":") {
 				t.Fatalf("mask error = %v, want the folder past the link named", maskErr)
 			}
 		})

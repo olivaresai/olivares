@@ -28,6 +28,25 @@ Audit- und Katalog-Signierschlüssel reisen **versiegelt** innerhalb des Bundles
 
 **Die registrierte DR-Wiederherstellungssteuerung unterstützt PostgreSQL 15, 16, 17 und 18** (gemessen mit 15.19, 16.15, 17.11 und 18.6). Andere Hauptversionen werden mit `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)` abgewiesen; `<major>` ist die erkannte Hauptversion des Servers. Eine Steuerung wird niemals repariert: Nach einem Upgrade der bestehenden Installation auf eine neue Hauptversion wird eine Steuerung abgewiesen, deren Katalog und Berechtigungen nicht zur neuen Hauptversion passen.
 
+Auch die Lizenz des Servers reist versiegelt im Bundle mit, zusammen mit dem
+Vertrauensdokument, das sie prüft. Auf dem Server wiederhergestellt, auf dem es
+erstellt wurde, bringt das Bundle die Lizenz zurück und sie funktioniert weiter;
+eine Lizenz, die dieser Server bereits hat, bleibt erhalten. Der Server wird an
+seiner Maschinen-ID (`/etc/machine-id`) erkannt: Eine virtuelle Maschine, die mit
+derselben Maschinen-ID geklont wurde, gilt als derselbe Server und erhält die
+Lizenz zurück; geben Sie einem Klon daher vor der Wiederherstellung eine eigene ID
+(`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`). Eine Lizenz ist
+jeweils nur auf einem Server aktiv, und der Lizenzdienst verschiebt sie. Auf einem
+anderen Server wiederhergestellt, bringt das Bundle daher nur das
+Vertrauensdokument mit: Die Wiederherstellung sagt vor dem Start und in ihrer
+letzten Zeile, dass der Server ohne aktive Lizenz zurückkommt, und nennt den
+Befehl, der sie dort aktiviert (`sudo olivares activate --transfer` oder
+`sudo olivares license install <file>` für eine Lizenzdatei). Bundles, die vor
+1.0.2<!-- release-fixed --> erstellt wurden, enthalten keine Lizenz; auf einer kostenpflichtigen Edition
+sagt die Wiederherstellung das. Eine Lizenz, die die Bereitstellung über
+`OLIVARES_LICENSE_PATH` oder `OLIVARES_LICENSE` liefert, bleibt die der
+Bereitstellung: Die Sicherung nennt sie unter dem, was sie auslässt.
+
 ## Sichern
 
 Während die Engine läuft, trägt `olivares dr backup` die Sicherung über die
@@ -37,8 +56,10 @@ eigenen Nicht-Root-Konto genügt daher nicht), oder übergeben Sie
 `--token-file <file>` (oder `OLIVARES_TOKEN`):
 
 ```bash
-sudo olivares login --server https://127.0.0.1:8443
+sudo olivares login
 ```
+
+Melden Sie sich mit einem Superadmin-Konto an oder verwenden Sie das Token eines Superadmin-Kontos (`olivares tokens issue --superadmin`): Der Ledger-Eintrag der Sicherung gilt für den ganzen Server, daher wird das Token einer Organisation, gleich mit welcher Rolle, abgelehnt, bevor die Sicherung beginnt.
 
 **SQLite** (Single-Node) — sicher, während `serve` läuft (der Snapshot verwendet
 `VACUUM INTO`; WAL erlaubt den gleichzeitigen Lesezugriff).
@@ -67,7 +88,7 @@ PITR-Setup passt (`deploy/postgres/backup/pitr-setup.md`); die Wrapper-Skripte
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` paketieren denselben
 Ablauf.
 
-Auf einer postgres-prod-Installation führen Sie ihn als root (nach `sudo olivares login --server https://127.0.0.1:8443` oder bei laufender Engine mit `--token-file <file>`) mit den
+Auf einer postgres-prod-Installation führen Sie ihn als root (nach `sudo olivares login` oder bei laufender Engine mit `--token-file <file>`) mit den
 Verbindungen aus, die `olivares setup` für den Dienst in `/etc/olivares/secrets`
 geschrieben hat:
 
@@ -208,10 +229,23 @@ sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
 sudo systemctl start olivares
 ```
 
-**PostgreSQL:** Führen Sie zuerst `sudo olivares setup` mit dem Profil
-postgres-prod aus, wie auf der ersten Maschine, damit diese Maschine ihre
-Datenbank, ihre Rollen und deren Verbindungsdateien hat. Dann dasselbe, mit
-diesen Verbindungen und der eines Datenbank-Superusers:
+**PostgreSQL:** Legen Sie zuerst den Audit-Schlüssel, den Sie mit Ihren Backups
+aufbewahrt haben (`/etc/olivares/pki/audit-ed25519.pem` der ersten Maschine), unter
+demselben Pfad auf dieser Maschine ab, statt einen neuen zu erzeugen, wie es die
+Installationsanleitung für einen neuen Server tut:
+
+```bash
+sudo install -d -m 0750 -g olivares /etc/olivares/pki
+sudo install -m 0640 -g olivares <kept-audit-key> /etc/olivares/pki/audit-ed25519.pem
+```
+
+Das Bundle nennt diesen Schlüssel, enthält ihn aber nicht: Mit einem anderen
+Schlüssel lehnt die Wiederherstellung ab und ändert nichts. Führen Sie dann
+`sudo olivares setup` mit dem Profil postgres-prod aus, wie auf der ersten
+Maschine, damit diese Maschine ihre Datenbank, ihre Rollen und deren
+Verbindungsdateien hat, und geben Sie diese Datei an, wenn nach dem
+Audit-Signaturschlüssel gefragt wird. Dann dasselbe, mit diesen Verbindungen und
+der eines Datenbank-Superusers:
 
 ```bash
 sudo systemctl stop olivares
@@ -242,6 +276,8 @@ und erstellt jede Tabelle in einer einzigen Transaktion neu, und die
 Standard-Sperrtabelle ist dafür unter 18 zu klein (15, 16 und 17 brauchen keine
 Änderung). Ohne diese Einstellung scheitert die Wiederherstellung als Ganzes,
 ändert nichts und nennt die Einstellung.
+
+Bevor sie etwas schreibt, prüft die Wiederherstellung, was sie außerhalb des Datenverzeichnisses und auf jedem Dateisystem braucht, auf das sie schreibt: dass sie jeden registrierten Ordner anlegen und beschreiben kann; unter SELinux, dass jeder Ordner die Regel hat, die ihn kennzeichnet; dass jedes Dateisystem Platz für alles hat, was darauf landet, wobei Store, Ordner und die Dateien des Datenverzeichnisses zusammengezählt werden, wenn sie eines teilen (der Platz und die Inodes, die das Konto nutzen kann, das die Wiederherstellung ausführt: als root zählen die für root reservierten Blöcke mit); und dass weder das Datenverzeichnis noch ein Ordner unter einem Einhängepunkt liegt, den das System deklariert und an dem nichts eingehängt ist. Eine Zeile in `/etc/fstab` deklariert ihren Einhängepunkt, außer sie hat `noauto`; eine systemd-Mount-Unit deklariert ihn, wenn sie aktiviert und nicht maskiert ist. Fehlt etwas, bricht sie mit Exit-Code 5 ab, nennt, was fehlt und was auszuführen ist, und lässt das Datenverzeichnis, wie es war. Für einen Einhängepunkt, an dem nichts eingehängt ist, nennt sie jeden Ausweg in dieser Reihenfolge: den Befehl, der ihn einhängt; `--files-root <directory>`, um die Ordner an einem anderen Ort wiederherzustellen; `--force`, um auf die darunterliegende Platte zu schreiben (die Wiederherstellung gibt dann für jeden solchen Pfad eine Warnzeile aus, und die Platte verdeckt diese Dateien, sobald sie eingehängt ist); und für eine Platte, die nicht mehr existiert, die Zeile in `/etc/fstab` oder die Unit, die ihn deklariert. Füllt ein anderes Programm eine Platte, während die Wiederherstellung schreibt, stellt eine SQLite-Wiederherstellung den vorgefundenen Zustand wieder her und sagt es: Die Kopien `*.pre-restore-*` erhalten ihre Namen zurück, was sie geschrieben hat, wird entfernt, und eine Datei, die sie in einem Ordner ersetzt hat, kommt zurück.
 
 Die Wiederherstellung läuft als root, weil das Bundle und seine Passphrase root
 gehören. Der Dienst läuft unter seinem eigenen Konto, `olivares`, dem das
@@ -338,6 +374,7 @@ Der Compose-Stack hat sein eigenes
 | Schlüssel | Regel |
 |---|---|
 | **Der DR-KEK** (Passphrase oder roher Schlüssel) | ohne ihn ist jedes Bundle Rauschen. Speichern Sie ihn in einem anderen System als die Bundles; beide gleichzeitig zu verlieren ist der Fehlerfall |
+| **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | der Server signiert sein Ledger mit diesem Betreiberschlüssel, und ein Bundle nennt ihn, ohne ihn zu enthalten. Bewahren Sie eine Kopie bei Ihren Bundles auf, an einem anderen Ort als den DR-KEK: Eine Wiederherstellung auf einer anderen Maschine braucht denselben Schlüssel |
 | **`audit-signing.key`** (im Data-Dir) | sichern Sie ihn beim Provisioning off-box — die Engine **warnt** nur beim ersten Boot, es gibt keinen erzwungenen Escrow, und ein verlorener Schlüssel macht das Ledger dauerhaft nicht verifizierbar. Pinnen Sie auch den Public Key off-box (`GET /v1/audit/pubkey`) |
 
 Für die KMS-basierte Verwahrung der Signierschlüssel selbst (BYOK-Envelopes,

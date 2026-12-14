@@ -297,6 +297,7 @@
     "noTargets": "No other account is ready for this",
     "summary": "Summary the new session starts from",
     "loading": "Generating the summary…",
+    "waiting": "The server is busy starting sessions: waiting, then generating the summary…",
     "transcript": "Transcript attached: {{turns}} requests, {{bytes}} bytes.",
     "confirmMove": "Move",
     "confirmHandoff": "Start new session",
@@ -388,6 +389,7 @@
     "noObservationYet": "No session activity yet.",
     "failureReasonMissing": "This session failed. The server did not report a reason.",
     "hostIsolationRemedy": "Ask the server administrator to allow unprivileged user and network namespaces and Landlock, then start the session again.",
+    "hostSELinuxRemedy": "Ask the server administrator to inspect the SELinux audit log and verify the olivares-selinux policy package, then start the session again.",
     "actionFailed": "The action could not be completed.",
     "activeRun": "acting on",
     "pickRun": "Several runs drive this session. Pick one to attach, govern or stop it.",
@@ -485,6 +487,8 @@
   "narrative": {
     "noneTitle": "Select a session",
     "noneDescription": "Choose a session in the rail to read what it did, with its evidence beside it.",
+    "notFoundTitle": "Session not found",
+    "notFoundDescription": "This session does not exist or you do not have access to it.",
     "openDetail": "Session details",
     "notReadTitle": "This session could not be read",
     "menu": "Actions for {{name}}",
@@ -638,6 +642,7 @@
     "showLess": "Show less",
     "log": "Conversation",
     "waiting": "Waiting for the session…",
+    "historyWaiting": "The server is busy starting sessions: waiting, then reading the stored conversation…",
     "empty": "No messages yet.",
     "earlier": "Show earlier output",
     "earlierFailed": "Earlier output could not be loaded.",
@@ -679,6 +684,8 @@
     "sentPending": "Sent. Waiting for the tool to take it.",
     "sentNotTaken": "The session ended before the tool took it.",
     "interrupted": "Interrupted by you",
+    "interruptedByAgent": "Interrupted by another agent",
+    "interruptedBySystem": "Interrupted by Olivares",
     "escToInterrupt": "Esc twice to interrupt",
     "background": "In the background",
     "agentWorking": "Working",
@@ -1287,6 +1294,7 @@
     "problem": {
       "step_up": "Opening a terminal needs the extra check this server asks for. Complete it in the dialog; the terminal then opens.",
       "refused": "You do not have the right to open a terminal in this folder.",
+      "revoked": "You no longer have the right to use a terminal in this folder, so this terminal has ended.",
       "busy": "You have too many terminals open. Close one first.",
       "failed": "The terminal could not be opened. Try again in a moment.",
       "unsafe": "This command was not run: it holds control or hidden characters that could act as keystrokes.",
@@ -1326,7 +1334,21 @@
     "runInTerminal": "Run in terminal",
     "links": "Open a link on screen",
     "linksHint": "Web addresses and files named on the rows in view.",
-    "noLinks": "No links on screen"
+    "noLinks": "No links on screen",
+    "gitTrust": {
+      "open": "Accept a Git repository…",
+      "title": "Accept a Git repository",
+      "hint": "Git in your terminals refuses a repository whose configuration or hooks can run a program or send credentials elsewhere, until you accept it as it is now. An agent or another person may have written it: read what it holds first.",
+      "path": "Repository folder",
+      "pathHint": "A folder inside this one, as the refusal names it.",
+      "show": "Show",
+      "untouched": "Git runs in this repository untouched: there is nothing to accept.",
+      "blocked": "Its configuration includes another file, which cannot be accepted. Copy what that file holds into the repository's own configuration.",
+      "accepted": "You accepted this repository as it is now. Any change to its configuration or hooks ends the acceptance.",
+      "reasons": "What it can run",
+      "accept": "Accept as it is now",
+      "undo": "End my acceptance"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} needs you",

@@ -17,7 +17,7 @@
 #    reported red, and the `rc 0` was not a verdict but a «could not look» in disguise.
 #
 # ⛔ THE HASH IS PINNED TO A BINARY WHOSE PROVENANCE WAS VERIFIED, not to whichever one you find.
-#    On 2026-08-31 there were two copies on the box, downloaded by two different lanes, with the SAME
+#    On 2026-08-31 there were two copies on the box, downloaded by two different jobs, with the SAME
 #    sha256 — that is corroboration, not provenance. The official release tarball was downloaded
 #    over TLS and compared: they match. Those are the two values below.
 set -euo pipefail
@@ -34,8 +34,8 @@ digest() { command sha256sum "$1" 2>/dev/null | command cut -d' ' -f1; }
 accepts() { [ -x "${1:-}" ] && [ "$(digest "$1")" = "$BIN_SHA" ]; }
 
 # --- THE DESTINATION IS A FACT OF THE EXECUTION ENVIRONMENT, NOT A FIXED PATH (2026-09-16) ----------
-# `dest=/workspace/.olivares-bin` was the path of ONE container. On the VM runners and on the
-# GitHub-hosted ones `/workspace` does not exist and cannot be created, and the gate answered «could not
+# The destination used to be a fixed directory of ONE development container. On the VM runners and on the
+# GitHub-hosted ones that directory does not exist and cannot be created, and the gate answered «could not
 # look» instead of looking: one run on a VM runner and one on ubuntu-latest,
 # `mkdir: cannot create directory '/workspace': Permission denied` → rc 2 →
 # red job, with the SAME tree green four hours earlier on a container runner. A verdict that
@@ -43,17 +43,16 @@ accepts() { [ -x "${1:-}" ] && [ "$(digest "$1")" = "$BIN_SHA" ]; }
 #   1. OLIVARES_BIN_DIR              explicit; if it cannot be written it is REFUSED by name, it does not
 #                                    silently fall back to a place the caller did not ask for
 #   2. $RUNNER_TEMP/olivares-bin     the CI runner, ephemeral and private to each job
-#   3. /workspace/.olivares-bin      this container's convention (OLIVARES_HUB_BIN_DIR displaces it
-#                                    ONLY in the battery, to simulate that it does not exist)
+#   3. $OLIVARES_HUB_BIN_DIR         when set: a directory a development box keeps for its pinned tools
 #   4. ${XDG_CACHE_HOME:-$HOME/.cache}/olivares-bin
 #   5. ${TMPDIR:-/tmp}/olivares-bin
 # The first one that can be created and written wins; if none, rc 2 with ALL those tried.
 # `--destino` prints the choice without downloading anything: it is the port through which the battery measures it.
-HUB_BIN="${OLIVARES_HUB_BIN_DIR:-/workspace/.olivares-bin}"
+HUB_BIN="${OLIVARES_HUB_BIN_DIR:-}"
 writable() { [ -n "${1:-}" ] && command mkdir -p -- "$1" 2>/dev/null && [ -w "$1" ]; }
 destination_candidates() {
 	[ -n "${RUNNER_TEMP:-}" ] && printf '%s\n' "$RUNNER_TEMP/olivares-bin"
-	printf '%s\n' "$HUB_BIN"
+	[ -n "$HUB_BIN" ] && printf '%s\n' "$HUB_BIN"
 	printf '%s\n' "${XDG_CACHE_HOME:-${HOME:-/nonexistent}/.cache}/olivares-bin"
 	printf '%s\n' "${TMPDIR:-/tmp}/olivares-bin"
 }

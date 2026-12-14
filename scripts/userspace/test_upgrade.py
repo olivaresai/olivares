@@ -9,6 +9,7 @@ import copy
 import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import io
+import itertools
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import unittest
 from unittest.mock import Mock, patch
 import urllib.error
 import urllib.request
+import uuid
 
 import upgrade
 from upgrade import KeyEcho, Upgrade, planted_in, row_diff, snapshot_rows
@@ -48,7 +50,7 @@ class ModuleReads(unittest.TestCase):
     def run_upgrade(self, database: str = 'sqlite', published: dict | None = None,
                     candidate: dict | None = None, calls: list | None = None,
                     core_versions: tuple = (30, 30), rollback_log: str | None = None,
-                    credential_leftovers: list | None = None) -> tuple:
+                    credential_leftovers: list | None = None, kept: dict | None = None) -> tuple:
         calls = [] if calls is None else calls
         disabled = (404, {'error': {'code': 'module_not_enabled'}})
         responses = {'published': published or {path: disabled for path in self.paths},
@@ -99,6 +101,15 @@ class ModuleReads(unittest.TestCase):
                             path.write_text(os.urandom(24).hex())
                             credential_paths.append(path)
 
+                if kept is not None:
+                    # Each server's own host record, as the engine writes it in its data directory, with one of the
+                    # run's secrets in it: what the run keeps of it is scrubbed.
+                    for home in ('fixture', 'second-server', 'third-server'):
+                        record = fixture.out / home / 'data' / upgrade.PROCESS_VIEW_CHECK
+                        record.parent.mkdir(parents=True, exist_ok=True)
+                        record.write_text(json.dumps({'available': False, 'deployment': 'host',
+                                                      'refusal': 'unshare: operation not permitted ' + fixture.password}))
+
                 def start(binary: Path, label: str, seed: bool = False) -> None:
                     nonlocal phase
                     phase = 'candidate' if label == 'candidate' else 'published'
@@ -113,18 +124,37 @@ class ModuleReads(unittest.TestCase):
 
                 ceremony = Mock(returncode=0, pid=12345)
                 ceremony.communicate.return_value = ('{"aal":3}', '')
-                rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
+                base_rows = snapshot_rows([('preferences', ['id'], [{'id': 1, 'value': 'keep'}])])
+                taken_rows = []
+                backup_count = 0
+
+                def take_rows():
+                    snap = copy.deepcopy(base_rows)
+                    calls.append(('rows', len(taken_rows), snap))
+                    taken_rows.append(snap)
+                    return snap
+
+                def take_backup(binary: Path) -> None:
+                    nonlocal backup_count
+                    calls.append(('backup', backup_count))
+                    backup_count += 1
+
+                def record_restore_published(*args: object) -> None:
+                    calls.append(('restore_published', args))
+
                 # One ExitStack: Python 3.12 refuses more than 20 statically nested blocks in one with.
                 with contextlib.ExitStack() as stack:
                     # The stored secrets, the record and the restore have tests of their own (StoredSecrets).
-                    for name in ('store_secrets', 'open_upgraded', 'audit_verify', 'backup', 'restore', 'sign_in',
-                                 'session', 'restore_published', 'stop', 'provision'):
+                    for name in ('store_secrets', 'open_upgraded', 'audit_verify', 'restore', 'sign_in',
+                                 'session', 'stop', 'provision'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'backup', side_effect=take_backup))
+                    stack.enter_context(patch.object(fixture, 'restore_published', side_effect=record_restore_published))
                     stack.enter_context(patch.object(fixture, 'core_version', side_effect=core_versions))
                     starts = stack.enter_context(patch.object(fixture, 'start', side_effect=start))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'command', side_effect=command))
-                    snapshots = stack.enter_context(patch.object(fixture, 'rows', return_value=rows))
+                    snapshots = stack.enter_context(patch.object(fixture, 'rows', side_effect=take_rows))
                     stack.enter_context(patch('upgrade.subprocess.Popen', return_value=ceremony))
                     stack.enter_context(patch('upgrade.os.killpg'))
                     stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
@@ -132,6 +162,10 @@ class ModuleReads(unittest.TestCase):
                 if credential_leftovers is not None:
                     credential_leftovers.extend(str(path.relative_to(fixture.out))
                                                for path in credential_paths if path.exists())
+                if kept is not None:
+                    kept['password'] = fixture.password
+                    kept.update({str(path.relative_to(fixture.out)): path.read_text()
+                                 for path in sorted(fixture.out.rglob('*')) if path.is_file()})
                 result = json.loads((fixture.out / 'result.json').read_text())
                 return rc, result, reads, [call.args[1] for call in starts.call_args_list], snapshots.call_count
             finally:
@@ -153,6 +187,29 @@ class ModuleReads(unittest.TestCase):
                 for path in self.paths:
                     self.assertIn(('published', path), reads)
                     self.assertIn(('candidate', path), reads)
+
+    def test_published_snapshot_is_taken_before_backup_and_passed_to_restore_published(self) -> None:
+        # Published `dr backup` appends its dr.backup.created audit event after snapshotting the store.
+        # `before` must be read before that backup so restore_published compares against rows that
+        # can exist in the bundle, and restore_published must receive that exact pre-backup snapshot.
+        for database in ('sqlite', 'postgres'):
+            with self.subTest(database=database):
+                calls = []
+                rc, result, _, _, _ = self.run_upgrade(database, calls=calls)
+                self.assertEqual((rc, result['failures']), (0, []))
+                row_events = [(i, entry[1], entry[2]) for i, entry in enumerate(calls) if entry[0] == 'rows']
+                backup_events = [(i, entry[1]) for i, entry in enumerate(calls) if entry[0] == 'backup']
+                restore_pub = [entry[1] for entry in calls if entry[0] == 'restore_published']
+                self.assertGreaterEqual(len(row_events), 3)
+                self.assertGreaterEqual(len(backup_events), 2)
+                # Pre-upgrade snapshot (rows #0) precedes published backup (backup #0).
+                self.assertLess(row_events[0][0], backup_events[0][0])
+                # Pre-candidate-backup snapshot (rows #2) precedes candidate backup (backup #1).
+                self.assertLess(row_events[2][0], backup_events[1][0])
+                # restore_published received the exact pre-backup published snapshot object.
+                self.assertEqual(len(restore_pub), 1)
+                self.assertEqual(len(restore_pub[0]), 1)
+                self.assertIs(restore_pub[0][0], row_events[0][2])
 
     def test_postgres_installs_the_inventory_before_the_app_owner_restart(self) -> None:
         # Without --admin-dsn an enforced store opens only through the closed directory
@@ -261,6 +318,41 @@ class ModuleReads(unittest.TestCase):
         rc, result, _, _, _ = self.run_upgrade(candidate={self.paths[1]: (501, {'error': 'unavailable'})})
         self.assertEqual(rc, 1)
         self.assertFalse(result['complete'])
+
+    def test_disabled_business_modules_transitioning_from_404_to_403_edition_required_pass(self) -> None:
+        # Disabled Business modules (recording, redteam) returned 404 module_not_enabled in 1.0.0
+        # and now return 403 edition_required so Community/Engineer admins are not told to enable them.
+        disabled = (404, {'error': {'code': 'module_not_enabled', 'module': 'recording'}})
+        edition_403 = (403, {'error': {'code': 'edition_required', 'edition': 'business',
+                                       'message': 'Requires Olivares AI Business.'}})
+        published = {path: disabled for path in self.paths}
+        candidate = {path: edition_403 for path in self.paths}
+        rc, result, _, starts, snapshots = self.run_upgrade(published=published, candidate=candidate)
+        self.assertEqual((rc, result['complete'], result['failures']), (0, True, []))
+        self.assertIn('rollback', starts)
+        self.assertEqual(snapshots, 4)
+        # Non-edition_required 403 on redteam or recording still aborts.
+        forbidden = (403, {'error': {'code': 'forbidden', 'message': 'denied'}})
+        for path in (self.paths[0], self.paths[1]):
+            with self.subTest(path=path):
+                rc, result, _, _, _ = self.run_upgrade(published=published, candidate={**candidate, path: forbidden})
+                self.assertEqual(rc, 1)
+                self.assertFalse(result['complete'])
+
+    def test_redteam_served_or_legacy_refusal_turning_into_edition_required_fails(self) -> None:
+        # Only 404 module_not_enabled -> 403 edition_required was decided for red team. A route the published release
+        # served (200), or refused in the 0.9 shape (501), must not turn into a refusal without failing the upgrade proof.
+        enabled = {path: (200, []) for path in self.paths}
+        edition_403 = (403, {'error': {'code': 'edition_required', 'edition': 'business',
+                                       'message': 'Requires Olivares AI Business.'}})
+        legacy_501 = (501, {'error': 'Red team is a Business feature: https://olivares.ai/pricing'})
+        for old_status, old in ((200, []), legacy_501):
+            for path in self.paths[1:]:
+                with self.subTest(old_status=old_status, path=path):
+                    rc, result, _, _, _ = self.run_upgrade(published={**enabled, path: (old_status, old)},
+                                                           candidate={**enabled, path: edition_403})
+                    self.assertEqual(rc, 1)
+                    self.assertIn(f'{path}: HTTP status changed from {old_status} to 403', result['failures'])
 
     def test_other_errors_still_abort(self) -> None:
         errors = [(401, {'error': {'code': 'unauthorized'}}),
@@ -819,6 +911,60 @@ class RestoreIndependence(unittest.TestCase):
                 self.assertEqual(rc, int(fail))
                 self.assertEqual(leftovers, [], 'temporary credentials survived the gate')
 
+    def test_a_run_keeps_its_results_and_each_servers_host_record_scrubbed_and_nothing_else(self):
+        """What the workflow keeps of a red run is this directory: the results, the engines' logs and each server's
+        own check of the host, scrubbed. No credential, key, store or folder of the temporary servers is in it."""
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                kept = {}
+                published = {'/v1/users': (500, {})} if fail else None
+                rc, _, _, _, _ = ModuleReads().run_upgrade(published=published, kept=kept)
+                self.assertEqual(rc, int(fail))
+                password = kept.pop('password')
+                self.assertEqual(sorted(kept), ['process-view.fixture.json', 'process-view.second-server.json',
+                                                'process-view.third-server.json', 'result.json'])
+                for name in ('fixture', 'second-server', 'third-server'):
+                    record = json.loads(kept['process-view.' + name + '.json'])
+                    self.assertEqual(record, {'available': False, 'deployment': 'host',
+                                              'refusal': 'unshare: operation not permitted <redacted>'})
+                for name, text in kept.items():
+                    self.assertNotIn(password, text, name + ' kept a secret of the run')
+
+    def test_a_host_record_that_cannot_be_kept_never_stops_the_removal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            record = fixture.home / 'data' / upgrade.PROCESS_VIEW_CHECK
+            record.parent.mkdir(parents=True)
+            record.mkdir()  # not a file: it cannot be read
+            (fixture.out / 'process-view.second-server.json').mkdir()  # nor written over
+            (fixture.out / 'second-server' / 'data').mkdir(parents=True)
+            (fixture.out / 'second-server' / 'data' / upgrade.PROCESS_VIEW_CHECK).write_text('{}')
+            fixture.keep_host_records()
+            self.assertEqual(sorted(p.name for p in fixture.out.glob('process-view.*')),
+                             ['process-view.second-server.json'])
+            self.assertTrue((fixture.out / 'process-view.second-server.json').is_dir())
+
+    def test_a_stopped_engines_log_is_kept_scrubbed(self):
+        """The engine's own output is kept as <label>.log when it stops, with every secret of the run redacted: the
+        workflow keeps that directory of a red run."""
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            secret = 'run-secret-' + uuid.uuid4().hex
+            fixture.secrets.append(secret)
+            fixture.label = 'published'
+            (fixture.out / 'published.raw').write_text('listening\nsigned in with ' + secret + ' and olst_Abc123\n')
+            fixture.process = subprocess.Popen(['true'])
+            fixture.process.wait()
+            fixture.stop()
+            log = (fixture.out / 'published.log').read_text()
+            self.assertNotIn(secret, log)
+            self.assertNotIn('olst_Abc123', log)
+            self.assertEqual(log, 'listening\nsigned in with <redacted> and <redacted>\n')
+            self.assertFalse((fixture.out / 'published.raw').exists())
+            self.assertIsNone(fixture.process)
+
     def test_a_turn_requires_the_restored_account_state_on_each_store(self):
         for database in ('sqlite', 'postgres'):
             with self.subTest(database=database), tempfile.TemporaryDirectory() as directory:
@@ -909,7 +1055,7 @@ class RestoreIndependence(unittest.TestCase):
             with patch.object(fixture, 'provision'), patch.object(fixture, 'cli', side_effect=restore_command), \
                     patch.dict(os.environ, USERSPACE_POSTGRES_DSN='postgres://localhost/disposable'):
                 with self.assertRaisesRegex(RuntimeError, 'restore deliberately stopped after supplemental files'):
-                    fixture.restore_published()
+                    fixture.restore_published({})
 
     def test_restore_hides_the_source_and_returns_it_even_on_failure(self):
         for database in ('sqlite', 'postgres'):
@@ -934,7 +1080,7 @@ class RestoreIndependence(unittest.TestCase):
                             if leg == 'restore':
                                 fixture.restore({}, {})
                             else:
-                                fixture.restore_published()
+                                fixture.restore_published({})
                     self.assertTrue(source.is_dir(), 'failed restore did not return the source tree')
                     self.assertEqual(original.read_text(), 'kept on the source')
 
@@ -952,6 +1098,32 @@ class RestoreIndependence(unittest.TestCase):
                             raise
                 self.assertFalse((fixture.home / 'db-password').exists(), 'provision retained a password')
                 self.assertEqual(list(fixture.keys.glob('db-password-*')), [])
+
+    def test_pg_query_uses_staged_pg_bindir_and_scrubs_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='postgres',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.database = 'userspace_test'
+            staged = Path(directory) / 'staged-pg16'
+            seen = []
+
+            def fake_run(argv, **kwargs):
+                seen.append(argv)
+                return SimpleNamespace(returncode=0, stdout='ok\n', stderr='')
+
+            with patch.dict(os.environ, {'USERSPACE_POSTGRES_DSN': 'postgres://u:pw@127.0.0.1:5432/postgres',
+                                         'USERSPACE_PG_BINDIR': str(staged)}), \
+                    patch('upgrade.subprocess.run', side_effect=fake_run):
+                self.assertEqual(fixture.pg_query('SELECT 1'), ['ok'])
+            self.assertEqual(seen[0][0], str(staged / 'psql'))
+
+            fixture.secrets.append('secret-token-value')
+            fail_run = SimpleNamespace(returncode=2, stdout='', stderr='psql: error: secret-token-value rejected\n')
+            with patch.dict(os.environ, {'USERSPACE_POSTGRES_DSN': 'postgres://u:pw@127.0.0.1:5432/postgres',
+                                         'USERSPACE_PG_BINDIR': str(staged)}), \
+                    patch('upgrade.subprocess.run', return_value=fail_run):
+                with self.assertRaisesRegex(RuntimeError, r'fixture PostgreSQL snapshot failed: psql: error: <redacted> rejected'):
+                    fixture.pg_query('SELECT 1')
 
     def test_first_release_seeds_backs_up_and_restores_candidate_without_published(self):
         for database in ('sqlite', 'postgres'):
@@ -1262,17 +1434,18 @@ class SubscriptionSeat(unittest.TestCase):
                 fixture.result['older_bundle'] = {}
                 posted = []
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(
                         0, 'the backup carries no execution-environment identity')))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering(claim, posted)))
                     if claimed:
-                        fixture.restore_published()
+                        fixture.restore_published({})
                     else:
                         with self.assertRaisesRegex(RuntimeError, 'could not claim the subscription seat'):
-                            fixture.restore_published()
+                            fixture.restore_published({})
                 runs = [i for i, path in enumerate(posted) if path == '/v1/m/sessions/runs']
                 claims = [i for i, path in enumerate(posted) if path == '/v1/m/sessions/provider-accounts/ppf_1/claim']
                 self.assertEqual(len(claims), 1)
@@ -1298,13 +1471,14 @@ class SubscriptionSeat(unittest.TestCase):
             fixture.result['older_bundle'] = {}
             posted, turns = [], []
             with contextlib.ExitStack() as stack:
-                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets'):
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'audit_verify'):
                     stack.enter_context(patch.object(fixture, name))
+                stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                 stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                 stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
                 stack.enter_context(patch.object(fixture, 'turn', side_effect=lambda ref, text: turns.append((ref, text))))
                 stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
-                fixture.restore_published()
+                fixture.restore_published({})
             self.assertEqual(fixture.result['failures'], [])
             self.assertTrue(fixture.result['older_bundle']['says_what_happens'])
             self.assertTrue(fixture.result['older_bundle']['expected_identity'])
@@ -1341,13 +1515,14 @@ class SubscriptionSeat(unittest.TestCase):
                     return base_call(method, path, body=body, expected=expected, **kwargs)
 
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=call))
                     with self.assertRaisesRegex(RuntimeError, expected_err):
-                        fixture.restore_published()
+                        fixture.restore_published({})
 
     def test_published_restore_rejects_mismatched_or_unclear_identity_notes(self):
         carried = 'note: this server now carries the identity of the server that took the backup'
@@ -1373,12 +1548,13 @@ class SubscriptionSeat(unittest.TestCase):
                 fixture.result['older_bundle'] = {}
                 posted = []
                 with contextlib.ExitStack() as stack:
-                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn', 'audit_verify'):
                         stack.enter_context(patch.object(fixture, name))
+                    stack.enter_context(patch.object(fixture, 'rows', return_value={}))
                     stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
                     stack.enter_context(patch.object(fixture, 'cli', return_value=(0, output)))
                     stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
-                    fixture.restore_published()
+                    fixture.restore_published({})
                 self.assertFalse(fixture.result['older_bundle']['says_what_happens'])
                 self.assertEqual(fixture.result['older_bundle']['expected_identity'], expected)
                 self.assertTrue(any('did not match the bundle identity' in f for f in fixture.result['failures']))
@@ -1393,7 +1569,279 @@ class SubscriptionSeat(unittest.TestCase):
             fixture.result['older_bundle'] = {}
             with patch.object(fixture, 'cli', return_value=(0, 'restored ok')):
                 with self.assertRaisesRegex(RuntimeError, 'has no manifest.json'):
-                    fixture.restore_published()
+                    fixture.restore_published({})
+
+    def test_restore_published_requires_pre_backup_snapshot_argument(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            with self.assertRaises(TypeError):
+                fixture.restore_published()
+
+    def test_published_restore_verifies_restored_rows_and_audit_ledger(self):
+        note = 'note: this server now carries the identity of the server that took the backup'
+        before = snapshot_rows([('workspaces', ['id'], [{'id': 'ws_1', 'name': 'Upgrade workspace'}])])
+        empty = snapshot_rows([('workspaces', ['id'], [])])
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.published_bundle = self.write_bundle(
+                fixture.keys / 'published-bundle',
+                [{'name': 'execution-environment-id'}],
+            )
+            fixture.profile_homes, fixture.profile_ref, fixture.run_ref, fixture.folder_ref = {}, 'ppf_1', 'run_0', 'ws_1'
+            fixture.result['older_bundle'] = {}
+            posted = []
+            with contextlib.ExitStack() as stack:
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'turn'):
+                    stack.enter_context(patch.object(fixture, name))
+                audit = stack.enter_context(patch.object(fixture, 'audit_verify'))
+                stack.enter_context(patch.object(fixture, 'rows', return_value=empty))
+                stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
+                stack.enter_context(patch.object(fixture, 'call', side_effect=self.answering((200, {'owner_id': 'owner'}), posted)))
+                fixture.restore_published(before)
+            self.assertTrue(any(f.startswith('older-restored workspaces: stored row removed') for f in fixture.result['failures']),
+                            fixture.result['failures'])
+            audit.assert_called_once_with(fixture.args.candidate, 'older-restored')
+
+    def test_rows_fails_closed_when_store_has_no_tables_or_no_rows(self):
+        import sqlite3
+        with tempfile.TemporaryDirectory() as directory:
+            sqlite_fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'sqlite', database='sqlite',
+                                                     published=Path(__file__), candidate=Path(__file__)))
+            (sqlite_fixture.home / 'data').mkdir(parents=True)
+            db_path = sqlite_fixture.home / 'data/olivares.db'
+            sqlite3.connect(db_path).close()
+            with self.assertRaisesRegex(RuntimeError, 'store snapshot found no tables'):
+                sqlite_fixture.rows()
+            with sqlite3.connect(db_path) as db:
+                db.execute('CREATE TABLE workspaces (id TEXT PRIMARY KEY)')
+            with self.assertRaisesRegex(RuntimeError, 'store snapshot found no stored rows'):
+                sqlite_fixture.rows()
+
+            pg_fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'pg', database='postgres',
+                                                 published=Path(__file__), candidate=Path(__file__)))
+            with patch.object(pg_fixture, 'pg_query', return_value=[]):
+                with self.assertRaisesRegex(RuntimeError, 'store snapshot found no tables'):
+                    pg_fixture.rows()
+            with patch.object(pg_fixture, 'pg_query', side_effect=[['workspaces'], ['id'], []]):
+                with self.assertRaisesRegex(RuntimeError, 'store snapshot found no stored rows'):
+                    pg_fixture.rows()
+
+    def test_initial_session_fails_when_no_durable_events_recorded(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.profile_ref, fixture.folder_ref = 'ppf_1', 'ws_1'
+            with patch.object(fixture, 'call', return_value=(201, {'run_ref': 'run_1'})), \
+                    patch.object(fixture, 'turn'), \
+                    patch.object(fixture, 'run_events', return_value=[]):
+                with self.assertRaisesRegex(RuntimeError, 'recorded no durable events'):
+                    fixture.session('published')
+
+
+class OneCauseOneFailure(unittest.TestCase):
+    """A session refused on the initial server is one failure, said whole; what could not run because of it is said
+    once as not measured, never as failures of its own; and a refusal the engine's own check puts on the host is
+    "could not look". None of them is a pass."""
+
+    VIEW = ('this server cannot give a confined child a private view of processes, which keeps it from reading or '
+            'signaling the processes of another person\'s sessions; with more than one person on the server every '
+            'confined child needs it (the engine\'s own check, deployment host, was refused: confine: this host does '
+            'not give a child a private view of processes (unprivileged user and PID namespaces, and a /proc mounted '
+            'in them): exit status 126: make the mount namespace private: permission denied); to allow it: allow the '
+            'engine unprivileged user, mount, PID and IPC namespaces and the /proc, tmpfs and devpts mounts in them '
+            '(on Ubuntu, the AppArmor profile the package installs); the session-confinement check of olivares doctor '
+            'reports the engine\'s own check; it was not started')
+
+    def fixture(self, directory):
+        fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                          published=Path(__file__), candidate=Path(__file__)))
+        fixture.profile_ref, fixture.folder_ref = 'ppf_1', 'ws_1'
+        fixture.result['complete'] = True
+        return fixture
+
+    def refused(self, fixture, check=None):
+        """The initial session refused with the 502 a host without the view gets, then every later session check."""
+        if check is not None:
+            (fixture.home / 'data').mkdir(parents=True, exist_ok=True)
+            (fixture.home / 'data' / 'process-view.json').write_text(json.dumps(check))
+        with patch.object(fixture, 'call', return_value=(502, {'error': {'message': self.VIEW}})):
+            fixture.probe('a session that answered a turn on the published server', fixture.session, 'published')
+        fixture.probe('the session after the upgrade', fixture.session, 'candidate')
+        fixture.probe('the session on the restored server', fixture.session, 'restored')
+
+    def test_a_refusal_is_said_whole(self):
+        self.assertEqual(upgrade.refusal({'error': {'message': self.VIEW}}), self.VIEW)
+        self.assertEqual(upgrade.last_line('starting\n' + self.VIEW + '\n'), self.VIEW)
+
+    def test_a_refused_initial_session_is_one_failure_and_its_consequences_are_not_measured(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.fixture(directory)
+            self.refused(fixture)
+            self.assertEqual(fixture.result['failures'], [
+                'a session that answered a turn on the published server: POST /v1/m/sessions/runs: HTTP 502: ' + self.VIEW])
+            self.assertEqual(fixture.result['not_measured'], [
+                'the session after the upgrade: the initial server started no session to carry across',
+                'the session on the restored server: the initial server started no session to carry across'])
+            self.assertEqual(fixture.result['could_not_look'], [])
+            self.assertFalse(fixture.passed())
+
+    def test_the_engines_own_check_refused_on_this_host_is_could_not_look_and_not_a_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.fixture(directory)
+            self.refused(fixture, {'available': False, 'deployment': 'host', 'refusal': 'confine: this host does not '
+                                   'give a child a private view of processes'})
+            self.assertEqual(fixture.result['failures'], [])
+            self.assertEqual(fixture.result['could_not_look'], [
+                'a session that answered a turn on the published server: POST /v1/m/sessions/runs: HTTP 502: ' + self.VIEW])
+            self.assertEqual(len(fixture.result['not_measured']), 2)
+            self.assertFalse(fixture.result['process_view']['published']['available'])
+            self.assertFalse(fixture.passed())
+
+    def test_a_refusal_the_engines_check_does_not_put_on_the_host_stays_a_failure(self):
+        # The record says the view is available: a 502 that says the record's refusal is still not this host's.
+        for label, check in (('published', {'available': True, 'deployment': 'host'}),
+                             ('published', {'available': True, 'deployment': 'host', 'refusal': 'confine: this host '
+                                            'does not give a child a private view of processes'}),
+                             ('published', None),
+                             ('candidate', {'available': False, 'deployment': 'host', 'refusal': 'refused'})):
+            with self.subTest(label=label, check=check), tempfile.TemporaryDirectory() as directory:
+                fixture = self.fixture(directory)
+                fixture.first_release = label == 'candidate'
+                if check is not None:
+                    (fixture.home / 'data').mkdir(parents=True)
+                    (fixture.home / 'data' / 'process-view.json').write_text(json.dumps(check))
+                with patch.object(fixture, 'call', return_value=(502, {'error': {'message': self.VIEW}})):
+                    fixture.probe('the initial session', fixture.session, label)
+                self.assertEqual(fixture.result['could_not_look'], [])
+                self.assertEqual(len(fixture.result['failures']), 1)
+
+    def test_a_refusal_the_record_does_not_explain_stays_a_failure(self):
+        # The record says the view is unavailable, but this answer is not that refusal: another status, or a 502 that
+        # does not say the record's refusal (a record written earlier, a refusal of another cause).
+        record = {'available': False, 'deployment': 'host', 'refusal': 'confine: this host does not give a child a '
+                  'private view of processes'}
+        for status, message in ((500, self.VIEW), (503, self.VIEW), (502, 'the provider account is not reachable'),
+                                (502, self.VIEW.replace('confine: this host does not', 'confine: the host did not'))):
+            for check in (record, dict(record, refusal=''), {k: v for k, v in record.items() if k != 'refusal'}):
+                if status == 502 and message == self.VIEW and check.get('refusal'):
+                    continue
+                with self.subTest(status=status, message=message[:40], check=check), \
+                        tempfile.TemporaryDirectory() as directory:
+                    fixture = self.fixture(directory)
+                    (fixture.home / 'data').mkdir(parents=True)
+                    (fixture.home / 'data' / 'process-view.json').write_text(json.dumps(check))
+                    with patch.object(fixture, 'call', return_value=(status, {'error': {'message': message}})):
+                        fixture.probe('the initial session', fixture.session, 'published')
+                    self.assertEqual(fixture.result['could_not_look'], [])
+                    self.assertEqual(len(fixture.result['failures']), 1)
+
+    def test_a_published_restore_without_an_initial_session_measures_the_rest_and_resumes_nothing(self):
+        note = 'note: this server now carries the identity of the server that took the backup'
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = self.fixture(directory)
+            fixture.published_bundle = SubscriptionSeat.write_bundle(
+                fixture.keys / 'published-bundle', [{'name': 'execution-environment-id'}])
+            fixture.profile_homes = {}
+            fixture.result['older_bundle'] = {}
+            posted, turns = [], []
+            with contextlib.ExitStack() as stack:
+                for name in ('start', 'stop', 'step_up', 'sign_in', 'open_secrets', 'audit_verify'):
+                    stack.enter_context(patch.object(fixture, name))
+                stack.enter_context(patch.object(fixture, 'rows', return_value={}))
+                stack.enter_context(patch.object(fixture, 'login', return_value={'user_id': 'owner'}))
+                stack.enter_context(patch.object(fixture, 'cli', return_value=(0, note)))
+                stack.enter_context(patch.object(fixture, 'turn', side_effect=lambda ref, text: turns.append(ref)))
+                stack.enter_context(patch.object(fixture, 'call', side_effect=SubscriptionSeat.answering(
+                    (200, {'owner_id': 'owner'}), posted)))
+                fixture.restore_published({})
+            self.assertFalse(any(path.endswith('/resume') for path in posted))
+            self.assertEqual(fixture.result['older_bundle']['resume'], {
+                'measured': False, 'why': 'the initial server started no session to carry across'})
+            self.assertEqual(fixture.result['not_measured'], [
+                'resume after published restore: the initial server started no session to carry across'])
+            self.assertEqual(fixture.result['older_bundle']['new_session'], 'answered a turn')
+            self.assertEqual(turns, ['run_1'])
+            self.assertEqual(fixture.result['failures'], [])
+            self.assertFalse(fixture.passed())
+
+
+class ExitDecision(unittest.TestCase):
+    """The step's exit code is the battery's verdict on an upgrade of real servers: 0 only when the run is complete and
+    nothing failed, nothing went unmeasured and nothing could not be looked at. «Could not look» and «not measured»
+    are said as what they are and never count as passed (the truth table of the review of this battery, 1.0.2)."""
+
+    def run_with(self, complete, failed, unmeasured, unlooked, raises=None):
+        """run() over a stand-in for its work that records the given entries through probe(), as the checks do:
+        returns the exit code, passed(), the line the step prints and the stored result.json."""
+        def raising(error):
+            def check():
+                raise error
+            return check
+
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite', published=None,
+                                              candidate=Path(__file__), first_release=True))
+
+            def work():
+                for i in range(failed):
+                    fixture.probe(f'check {i}', raising(RuntimeError('broke')))
+                for i in range(unmeasured):
+                    fixture.probe(f'consequence {i}', raising(upgrade.NotMeasured('nothing to carry across')))
+                for i in range(unlooked):
+                    fixture.probe(f'session {i}', raising(upgrade.CouldNotLook('HTTP 502: this host refused the view')))
+                if raises is not None:
+                    raise raises
+                if complete:
+                    fixture.result['complete'] = True
+
+            with patch.object(fixture, 'run_first_release', side_effect=work), \
+                    contextlib.redirect_stdout(io.StringIO()) as out:
+                code = fixture.run()
+            said = json.loads(out.getvalue().strip().splitlines()[-1])
+            stored = json.loads((fixture.out / 'result.json').read_text())
+            return code, fixture.passed(), said, stored
+
+    def test_the_exit_code_and_passed_follow_the_truth_table(self):
+        for complete, failed, unmeasured, unlooked in itertools.product((True, False), (0, 1), (0, 1), (0, 1)):
+            with self.subTest(complete=complete, failures=failed, not_measured=unmeasured, could_not_look=unlooked):
+                code, passed, said, stored = self.run_with(complete, failed, unmeasured, unlooked)
+                green = complete and not (failed or unmeasured or unlooked)
+                self.assertEqual(code, 0 if green else 1)
+                self.assertEqual(passed, green)
+                # Each entry is said under its own name, in the step's line and in result.json: never as a pass and
+                # never as another kind.
+                for record in (said, stored):
+                    self.assertEqual(record['complete'], complete)
+                    self.assertEqual(len(record['failures']), failed)
+                    self.assertEqual(len(record['not_measured']), unmeasured)
+                    self.assertEqual(len(record['could_not_look']), unlooked)
+
+    def test_a_host_that_could_not_look_alone_is_red(self):
+        code, passed, said, _ = self.run_with(True, 0, 0, 1)
+        self.assertEqual((code, passed), (1, False))
+        self.assertEqual(said['could_not_look'], ['session 0: HTTP 502: this host refused the view'])
+        self.assertEqual((said['failures'], said['not_measured']), ([], []))
+
+    def test_only_not_measured_is_red(self):
+        code, passed, said, _ = self.run_with(True, 0, 2, 0)
+        self.assertEqual((code, passed), (1, False))
+        self.assertEqual(said['not_measured'], ['consequence 0: nothing to carry across',
+                                                'consequence 1: nothing to carry across'])
+
+    def test_the_shape_of_the_red_of_2026_12_10_is_red(self):
+        # One session the host could not look at, its three consequences not measured, no failure, the run complete.
+        code, passed, said, _ = self.run_with(True, 0, 3, 1)
+        self.assertEqual((code, passed), (1, False))
+        self.assertEqual((len(said['could_not_look']), len(said['not_measured']), said['failures']), (1, 3, []))
+
+    def test_a_run_that_stops_is_incomplete_and_red(self):
+        code, passed, said, _ = self.run_with(True, 0, 0, 0, raises=RuntimeError('the engine did not start'))
+        self.assertEqual((code, passed), (1, False))
+        self.assertFalse(said['complete'])
+        self.assertEqual(said['failures'], ['the engine did not start'])
 
 
 if __name__ == '__main__':

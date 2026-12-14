@@ -28,7 +28,7 @@ import (
 // refusal reads "<Title> is part of Olivares AI <Edition>." A row without a Title keeps its own refusal.
 // Refusal is that refusal for a row whose module a build does not carry: the build answers
 // every signed-in call under the namespace with it, as the module itself answered before
-// the export withheld it (EDITIONS 3.15: the refusal that clients know stays).
+// the export withheld it (the refusal that clients know stays).
 type Spec struct {
 	Namespace         string                      `json:"namespace"`
 	Name              string                      `json:"name"`

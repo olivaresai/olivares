@@ -33,8 +33,13 @@ func TestGRPCError_LoginEnforcementUnavailable(t *testing.T) {
 	if !strings.HasPrefix(st.Message(), "login_enforcement_unavailable: ") {
 		t.Fatalf("message = %q, want the login_enforcement_unavailable code prefix", st.Message())
 	}
-	if !strings.Contains(st.Message(), "this build cannot enforce it") {
-		t.Fatalf("message = %q, want the curated refusal text", st.Message())
+	if want := "login_enforcement_unavailable: " + honestSeamMessage["login_enforcement_unavailable"]; st.Message() != want {
+		t.Fatalf("message = %q, want the curated refusal text %q", st.Message(), want)
+	}
+	for _, part := range []string{"open only to administrators", "Install Olivares AI Business", "lift"} {
+		if !strings.Contains(st.Message(), part) {
+			t.Fatalf("message = %q, want it to say %q", st.Message(), part)
+		}
 	}
 	for _, leak := range []string{"hunter2", "db.internal", "open capability"} {
 		if strings.Contains(st.Message(), leak) {

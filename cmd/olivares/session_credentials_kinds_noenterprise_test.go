@@ -8,5 +8,5 @@ package main
 
 // sessionCredentialKinds are the credentials a launch hands its child in a Community build
 // (TestSessionCredentialsEndWithTheSession): the hook PEP bearer and the work token. The
-// communication token is the licensed build's (EDITIONS K3).
+// communication token is the licensed build's.
 var sessionCredentialKinds = []string{"hook PEP bearer", "work token"}

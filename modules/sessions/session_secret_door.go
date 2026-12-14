@@ -25,8 +25,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
-// A GRANTED SECRET IS USED THROUGH THE SERVER (COURSE.md journey 9;
-// GUARDRAILS.md checks 2, 4, 8, 15 and 23).
+// A GRANTED SECRET IS USED THROUGH THE SERVER.
 //
 // A secret that agents use never enters the session of the person it was granted to. The
 // session holds a stand-in in the secret's variable, minted for that launch. The session
@@ -45,7 +44,7 @@ import (
 // The first use of each secret by a launch is one entry in the record, with the person,
 // the session, the secret, the grant and the address, and so is the first use of each new
 // value IT put in its place while the session lives: a use of the replacement is a use the
-// record must hold (COURSE.md journeys 8 and 9), and a thousand uses of one value are one
+// record must hold, and a thousand uses of one value are one
 // entry, not a thousand. A use that cannot be recorded is refused. No entry, sentence or
 // log line carries a value, a stand-in or anything derived from either.
 

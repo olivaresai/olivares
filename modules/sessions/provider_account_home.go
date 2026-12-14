@@ -48,6 +48,8 @@ func (m *Module) UseAccountsRoot(root string) {
 		return
 	}
 	m.accountsRoot = resolved
+	// Its persons folder exists before any child starts, and every confined child has it covered.
+	m.usesAccountsRoot()
 }
 
 // AccountsRoot reports the bound accounts root ("" = none, and no home can be
@@ -62,10 +64,10 @@ const accountCodeWriterConfined = "workspace_confined_account_writer"
 // Empty keeps the legacy one-request behavior; retrying clients must retain a key.
 // Owner, when set, makes the account that person's own login (CreateOwnProviderAccount).
 type CreateProviderAccountInput struct {
-	// SharedProvider marks a shared key/route/local-model account (EDITIONS P5); never set on AuthSourceAccountHome.
+	// SharedProvider marks a shared key/route/local-model account; never set on AuthSourceAccountHome.
 	SharedProvider bool
 	// AnotherOwn is server authority from the own-account route's new_profile: the owner may
-	// already have an account of this tool, and this one is another (EDITIONS P2).
+	// already have an account of this tool, and this one is another.
 	AnotherOwn                                   bool
 	Driver, Name, EnvironmentRef, IdempotencyKey string
 	Owner                                        model.ID
@@ -354,8 +356,8 @@ func (m *Module) CreateOwnProviderAccount(ctx context.Context, actor auth.Princi
 }
 
 // CreateAnotherOwnProviderAccount adds another profile of driver owned by the caller, with a
-// home of its own, under name or the next free one (EDITIONS P2: a person keeps several
-// profiles of one tool, in every edition). key is the caller's retry key: the same key
+// home of its own, under name or the next free one (a person keeps several profiles of one
+// tool, in every edition). key is the caller's retry key: the same key
 // answers the same profile, and it is the caller's alone, since the stored key is derived
 // from it and the owner.
 func (m *Module) CreateAnotherOwnProviderAccount(ctx context.Context, actor auth.Principal, tenant model.TenantID, driverIn, name, key string) (ProviderAccount, error) {

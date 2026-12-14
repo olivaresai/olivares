@@ -211,7 +211,7 @@ func TestAttestationPublishedRelease(t *testing.T) {
 //
 // IT IS DIFFERENTIAL, and that is the whole point of the 2026-08-14 rewrite. As
 // written before, it asserted only the NEGATIVE half — so it passed unchanged against
-// the pre-#730 body (`measuredRelease` ignoring its inputs and returning
+// the pre- body (`measuredRelease` ignoring its inputs and returning
 // false/not_published), which is the very code it was published to refute. A
 // contrafactual that the defect also satisfies measures nothing about the defect. So
 // it now pins BOTH sides of the same guard in one run, through the handler: the unstamped build
@@ -375,7 +375,7 @@ func TestReleaseIdentityShapes(t *testing.T) {
 //
 // EVERY BOUNDARY IS ASSERTED THROUGH measuredRelease, not only on the helper, and that
 // is the 2026-08-14 rewrite. Asserting describeSuffix alone made this file's most
-// detailed test pass unchanged against the pre-#730 body — the helper can be perfectly
+// detailed test pass unchanged against the pre- body — the helper can be perfectly
 // calibrated and completely dead while the endpoint answers from a constant. A
 // boundary that never reaches the DTO is not a boundary of the product.
 func TestDescribeSuffixBoundaries(t *testing.T) {

@@ -158,7 +158,7 @@ func TestResolveChannelRefusals(t *testing.T) {
 	})
 	t.Run("an unknown channel is refused", func(t *testing.T) {
 		t.Parallel()
-		if _, err := ResolveChannel("https://github.com/olivaresai/olivares", "nightly"); err == nil {
+		if _, err := ResolveChannel("https://github.com/olivaresai/olivares", "canary"); err == nil {
 			t.Fatal("an unrecognized channel must be refused, not spliced into a URL")
 		}
 	})

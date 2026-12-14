@@ -72,8 +72,8 @@ command -v curl >/dev/null 2>&1 || {
 # gate that trips on its own client is a gate that reports the site broken when it is not.
 UA='Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36'
 CURL=(curl -sS --max-time 20 -A "$UA" -o /dev/null)
-# The deploy runner's source IP is behind the docs host's WAF (403 measured in Actions run
-# 33254456401), while the same host answers 200 from an allowed vantage. agreed bypass is
+# The deploy runner's source IP is behind the docs host's WAF (403 measured in an Actions
+# run), while the same host answers 200 from an allowed vantage. The agreed bypass is
 # one exact secret header; the workflow supplies only its value. No domain rule is edited here and
 # the value is never printed. With no secret the ordinary browser probe remains useful, but a WAF
 # refusal stays answer 2 instead of becoming a finding about this tree.

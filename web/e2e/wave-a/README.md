@@ -43,14 +43,14 @@ in their own script). `docs-captures.sh` refuses a host without them, before any
   beside them can change too: in the Overview rows an account label is whole or cut («Anthropic team
   ...») depending on the width of the time next to it.
 
-As heavy jobs (`heavy-job.sh --remote <LANE>-<step> <kind> -- …`, from the clone's root):
+As separate jobs on a build host, from the clone's root, each keeping its output:
 
-| Step     | Kind                                                   | Command                                                                                                                                                                                                                                                                  |
-| -------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| binary   | `build`, with `--fetch bin/olivares`                   | `bash -c 'pnpm --dir web install --frozen-lockfile && (cd web && node node_modules/vite/bin/vite.js build) && cp web/public/PLACEHOLDER core/internal/webui/dist/ && bash scripts/build-connectors.sh && . scripts/lib/build-bin.sh && build_olivares_bin bin/olivares'` |
-| captures | `browser`, with `--fetch web/playwright-report/wave-a` | `bash -c 'rm -rf web/playwright-report/wave-a; OLIVARES_BIN=$PWD/bin/olivares REVIEW_CAPTURE_DIR=playwright-report/wave-a bash scripts/docs-captures.sh e2e/console-review-captures.spec.ts --grep @wave-a-<issue>'`                                                     |
+| Step     | Output                         | Command                                                                                                                                                                                                                                                                  |
+| -------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| binary   | `bin/olivares`                 | `bash -c 'pnpm --dir web install --frozen-lockfile && (cd web && node node_modules/vite/bin/vite.js build) && cp web/public/PLACEHOLDER core/internal/webui/dist/ && bash scripts/build-connectors.sh && . scripts/lib/build-bin.sh && build_olivares_bin bin/olivares'` |
+| captures | `web/playwright-report/wave-a` | `bash -c 'rm -rf web/playwright-report/wave-a; OLIVARES_BIN=$PWD/bin/olivares REVIEW_CAPTURE_DIR=playwright-report/wave-a bash scripts/docs-captures.sh e2e/console-review-captures.spec.ts --grep @wave-a-<issue>'`                                                     |
 
-`scripts/build-web.sh` runs `tsc -b` before vite and goes over the 4 GiB limit of a heavy job (rc 137).
+`scripts/build-web.sh` runs `tsc -b` before vite and goes over a 4 GiB memory limit (rc 137).
 The binary line skips only that type check, which runs as its own job, project by project (`tsc --noEmit` at
 `web/` checks nothing: its `tsconfig.json` lists no files):
 

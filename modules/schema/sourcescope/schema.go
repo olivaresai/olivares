@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
 // Package sourcescope holds the table declarations of the source-scoping module
-// (Olivares AI Engineer, EDITIONS.md P6), which the Community export withholds, and its
+// (Olivares AI Engineer), which the Community export withholds, and its
 // account-retirement step over them, with the values the composition root reads in every
 // build (the guard profiles of a knowledge base, the error of a setting that is not text).
 // Both builds register the same tables: the licensed build through the module, which

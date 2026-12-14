@@ -3,7 +3,8 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '@/lib/api/errors'
-import { classifyLicenseRead } from './license-read'
+import i18n from '@/lib/i18n'
+import { classifyLicenseRead, licenseEditionName } from './license-read'
 
 describe('classifyLicenseRead — failed refresh is not current success', () => {
   const valid = {
@@ -71,5 +72,52 @@ describe('classifyLicenseRead — failed refresh is not current success', () => 
       lastSuccess: undefined,
       status: 500,
     })
+  })
+})
+
+// The card names the license it shows, as `olivares license status` and `olivares version` name it:
+// an expired Business license is Business, expired, never «Community»; with no license the licensed
+// build serves Community and says so.
+describe('licenseEditionName — the license the card shows', () => {
+  const t = i18n.t.bind(i18n)
+  it.each([
+    [
+      'valid Engineer',
+      { licensed_edition: 'engineer', license_edition: 'engineer' },
+      'engineer',
+    ],
+    [
+      'valid Business',
+      { licensed_edition: 'business', license_edition: 'business' },
+      'business',
+    ],
+    [
+      'expired Business',
+      { licensed_edition: 'community', license_edition: 'business' },
+      'business',
+    ],
+    [
+      'expired Engineer',
+      { licensed_edition: 'community', license_edition: 'engineer' },
+      'engineer',
+    ],
+    ['removed', { licensed_edition: 'community' }, 'community'],
+  ] as const)('%s on the licensed build', (_, license, key) => {
+    expect(licenseEditionName({ edition: 'enterprise', ...license }, t)).toBe(
+      t(`console:license.editions.${key}`),
+    )
+  })
+
+  it('names Community on the Community build whatever the license says', () => {
+    expect(
+      licenseEditionName(
+        {
+          edition: 'community',
+          licensed_edition: 'community',
+          license_edition: 'business',
+        },
+        t,
+      ),
+    ).toBe(t('console:license.editions.community'))
   })
 })

@@ -149,14 +149,19 @@ type LaunchSpec struct {
 	// the person's other sessions and terminals, and with no other person's.
 	Person string `json:"-"`
 	// DedicatedTemp gives the child its own private ChildTempDir removed immediately on
-	// exit even when Person is set, preventing large self-unpacking archives (.par) from
-	// accumulating across a person's concurrent sessions.
+	// exit even when Person is set, preventing self-unpacking archives (.par) or extracted
+	// native caches (such as GitHub Copilot's SEA package cache) from sharing or accumulating
+	// in the person's shared temporary directory.
 	DedicatedTemp bool `json:"-"`
 	// LaunchFiles and HelperPath carry governed hook configuration, never credentials.
 	LaunchFiles []LaunchFile `json:"launch_files,omitempty"`
 	HelperPath  string       `json:"helper_path,omitempty"`
 	// Program is the executable ("claude").
 	Program string
+	// ManagedToolsRoot is the configured root directory owning Olivares-managed tool
+	// installations (<root>/<driver>/<release>/bin/<program>). Only launchers under this
+	// root are unwrapped.
+	ManagedToolsRoot string `json:"-"`
 	// Args is the fully-formed argv (no shell, no quoting hazards).
 	Args []string
 	// Dir is the working directory (the workspace).
@@ -223,6 +228,12 @@ type LaunchSpec struct {
 	// was when the launch was resolved: the child is granted them only while they are still
 	// those directories.
 	ConfinementJudgedDirs []confine.ReadFile `json:"-"`
+	// ConfinementJudgedHomes are profile, account, skill-cache, and terminal home directories
+	// judged without symlinks at launch resolution time and forwarded into Policy.JudgedDirs
+	// alongside ConfinementJudgedDirs so a concurrent session cannot swap a home path for a
+	// symlink before confinement is installed. Kept separate from ConfinementJudgedDirs so
+	// tool-file secret masking does not treat profile homes as excluded workspace folders.
+	ConfinementJudgedHomes []confine.ReadFile `json:"-"`
 	// ConfinementNoDelete are folders the child may write but never remove a name
 	// from or move one out of (workspace mount_mode write_no_delete). They are not in
 	// Confinement.ReadWrite: a writable grant over one would give the rights back.
@@ -231,6 +242,15 @@ type LaunchSpec struct {
 	// (a mount namespace of its own; Landlock cannot deny inside a grant). A host
 	// without namespaces starts the child without them and says so in the state.
 	ConfinementMounts confine.Mounts `json:"-"`
+	// PersonsRoots is the roots of people's homes on this server (the accounts root's persons
+	// folder and every named HOME's). The runner covers each one, keeping only the one entry the
+	// child's grants are in (personsCover). Module.launch and Module.confinedCommand set it: the
+	// engine starts no child another way.
+	PersonsRoots *PersonsRoots `json:"-"`
+	// ownTemp names, in the mount table, the /tmp and /var/tmp of the child's own that its process
+	// init mounts (confine.OwnTemp.Source): pr.command grants them under that name and
+	// withPrivateProcesses hands the name to the init.
+	ownTemp string
 	// ConfinementSealedTrees are paths of Confinement.Sealed that the engine wrote for this
 	// launch (the session's skills trees in its HOME): below Landlock ABI 3 each regular file in
 	// them is bound read-only and no directory is (confine.SealFileByFile), so a tool's start-up

@@ -66,7 +66,7 @@ export function useCopy(): {
  * A «copied» mark that turns itself off after `ms`. THE TIMER DIES WITH ITS COMPONENT: a bare
  * `setTimeout(() => setCopied(false))` outlives an unmount and then calls into React with no
  * document left (vitest: «window is not defined» after a test file's environment is torn down,
- * main-suite run 43883289034 from work-panes.test.tsx through RefChip). A second mark restarts it.
+ * a measured CI run from work-panes.test.tsx through RefChip). A second mark restarts it.
  */
 export function useBriefFlag(ms: number): [boolean, () => void] {
   const [on, setOn] = useState(false)

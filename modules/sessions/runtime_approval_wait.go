@@ -221,8 +221,11 @@ func (m *Module) stopApprovalWorkers(ctx context.Context) {
 	}
 }
 
+// clearQueuedLaunchAuthority clears what a queued launch kept to be run on its approval. The names
+// of the variables it forwards stay: they are the record of what the session was forwarded
+// (tool_files_forwarded.go), and only the approval path reads them back as launch terms.
 func clearQueuedLaunchAuthority(row model.Record) {
-	for _, column := range []string{colRunQueuedUserID, colRunQueuedActor, colRunQueuedActorKind, colRunQueuedCredentialID, colRunQueuedCredentialKind, colRunQueuedCredentialVersion, colRunQueuedCredentialSeal, colRunQueuedIntent, colRunEnvAllow} {
+	for _, column := range []string{colRunQueuedUserID, colRunQueuedActor, colRunQueuedActorKind, colRunQueuedCredentialID, colRunQueuedCredentialKind, colRunQueuedCredentialVersion, colRunQueuedCredentialSeal, colRunQueuedIntent} {
 		row[column] = nil
 	}
 }

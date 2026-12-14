@@ -39,6 +39,7 @@ const (
 type Config struct {
 	Origin  string
 	CACert  string
+	CAPEM   []byte
 	Timeout time.Duration
 }
 
@@ -67,7 +68,7 @@ func Check(ctx context.Context, cfg Config) (Result, error) {
 	if cfg.Timeout <= 0 {
 		return result, errors.New("--timeout must be positive")
 	}
-	if scheme != "https" && cfg.CACert != "" {
+	if scheme != "https" && (cfg.CACert != "" || len(cfg.CAPEM) > 0) {
 		return result, errors.New("--ca-cert requires an https --server")
 	}
 
@@ -79,14 +80,17 @@ func Check(ctx context.Context, cfg Config) (Result, error) {
 		}).DialContext,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
 	}
-	if scheme == "https" && cfg.CACert != "" {
+	if scheme == "https" && (len(cfg.CAPEM) > 0 || cfg.CACert != "") {
 		roots, rerr := x509.SystemCertPool()
 		if rerr != nil || roots == nil {
 			roots = x509.NewCertPool()
 		}
-		pemBytes, rerr := os.ReadFile(cfg.CACert)
-		if rerr != nil {
-			return result, fmt.Errorf("read --ca-cert: %w", rerr)
+		pemBytes := cfg.CAPEM
+		if len(pemBytes) == 0 {
+			pemBytes, rerr = os.ReadFile(cfg.CACert)
+			if rerr != nil {
+				return result, fmt.Errorf("read --ca-cert: %w", rerr)
+			}
 		}
 		if !roots.AppendCertsFromPEM(pemBytes) {
 			return result, errors.New("--ca-cert contains no PEM certificate")

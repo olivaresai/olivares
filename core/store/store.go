@@ -374,3 +374,20 @@ type DispositionPreflight interface {
 	CheckDelete(context.Context, model.ID) error
 	CheckReplacement(context.Context, model.Record) error
 }
+
+// DispositionBarrier serializes a destruction outside the core store with
+// preservation-authority changes for the same tenant using the store's tenant
+// disposition lock.
+//
+// The barrier acquires the tenant's disposition lock, runs check inside a
+// read-only scope pinned to tenant, and runs destroy only if check returns nil.
+// The disposition lock stays held until destroy returns, so no preservation
+// authority record for tenant can commit between check and destroy.
+type DispositionBarrier interface {
+	WithDispositionBarrier(
+		ctx context.Context,
+		tenant model.TenantID,
+		check func(Scope) error,
+		destroy func(context.Context) error,
+	) error
+}

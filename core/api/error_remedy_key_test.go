@@ -62,6 +62,17 @@ func TestRemedyKeyTravelsWithTheRemedy(t *testing.T) {
 		}
 		textOf[key] = remedy
 	}
+	// A case's remedy (errorRemedyCase) belongs to a code the table holds and has a key and a
+	// text of its own.
+	for key, c := range errorRemedyCase {
+		if _, held := errorRemedy[c.Code]; !held || c.Remedy == "" {
+			t.Errorf("remedy case %q: code %q held %v, remedy %q", key, c.Code, held, c.Remedy)
+		}
+		if prior, seen := textOf[key]; seen {
+			t.Errorf("remedy case %q is also a code's key, with %q", key, prior)
+		}
+		textOf[key] = c.Remedy
+	}
 	keyOf := map[string]string{}
 	for key, text := range textOf {
 		if other, seen := keyOf[text]; seen {
@@ -97,6 +108,9 @@ func TestEveryRemedyKeyIsTranslatedInEveryLocale(t *testing.T) {
 		if key := remedyKey(code); key != "" {
 			want[key] = remedy
 		}
+	}
+	for key, c := range errorRemedyCase {
+		want[key] = c.Remedy
 	}
 	root := filepath.Join("..", "..", "web", "src", "lib", "i18n", "locales")
 	for _, lang := range remedyLocales {

@@ -17,8 +17,8 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Shared vaults are Business (EDITIONS X7, ent:shared-vaults), and the Community build does not
-// carry them (EDITIONS rule 5 and section 3.15: it refuses the module's reads too). In this build
+// Shared vaults are Business (ent:shared-vaults), and the Community build does not
+// carry them (it refuses the module's reads too). In this build
 // a vault item is only ever its owner's: vault/<user-id>/. An item of a shared vault that a
 // licensed server stored (vault/<vault-id>/<item>) is no person's here, so a grant at the vault's
 // folder opens nothing. Writing, revealing, reading the code of or removing the item answers 403

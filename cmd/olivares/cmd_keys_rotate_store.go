@@ -27,6 +27,7 @@ import (
 	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // `olivares keys rotate-store`: IT changes the key every stored secret is sealed
@@ -358,6 +359,9 @@ func (r *rotateStoreRun) fromKeyFile(ctx context.Context, pending bool, nextPath
 		}
 		if sealedAgain && state.Current == 0 {
 			// Step 2 committed in the interrupted run, with its entry in the record.
+			if err := r.resealRunValues(ctx, next); err != nil {
+				return err
+			}
 			if err := promoteNextStoreKey(nextPath, keyPath); err != nil {
 				return err
 			}
@@ -407,6 +411,9 @@ func (r *rotateStoreRun) fromKeyFile(ctx context.Context, pending bool, nextPath
 	res, err := auth.RekeySecretStore(ctx, r.eng.store, r.current, next, r.actor, backup.recordMeta("file"))
 	if err != nil {
 		return r.rolledBack(ctx, err, nextPath, created)
+	}
+	if err := r.resealRunValues(ctx, next); err != nil {
+		return err
 	}
 	rotateStoreStep(rotateStoreStepSealedAgain)
 	if err := promoteNextStoreKey(nextPath, keyPath); err != nil {
@@ -532,6 +539,9 @@ func (r *rotateStoreRun) fromEnvironment(ctx context.Context) error {
 	}
 	setVariable := fmt.Sprintf("Set %s on every node from %s before you start any of them: a node started with the old value opens no stored secret.", secretStoreKeyEnv, nextFile)
 	if state.Current == 0 && state.Next > 0 {
+		if err := r.resealRunValues(ctx, plain); err != nil {
+			return err
+		}
 		if err := r.say("Every stored secret (%d) is already sealed with the key in %s.", state.Next, nextFile); err != nil {
 			return err
 		}
@@ -567,6 +577,9 @@ func (r *rotateStoreRun) fromEnvironment(ctx context.Context) error {
 		}
 		return fmt.Errorf("%w. Run this command again: it reads whether any secret was sealed again", err)
 	}
+	if err := r.resealRunValues(ctx, next); err != nil {
+		return err
+	}
 	rotateStoreStep(rotateStoreStepSealedAgain)
 	if err := r.say("The store's key was rotated: %d stored secrets were sealed again with the key in %s, and the old key opens none of them.", res.Resealed+res.AlreadyNext, nextFile); err != nil {
 		return err
@@ -575,6 +588,25 @@ func (r *rotateStoreRun) fromEnvironment(ctx context.Context) error {
 		return err
 	}
 	return r.closing(backup, true, true)
+}
+
+// resealRunValues seals again under next the values each session's run keeps sealed for the mask
+// of its tool's files (sessions.ResealRunValues), so the next start and a backup still open them
+// once the key changed. Run again, it leaves what next already opens.
+func (r *rotateStoreRun) resealRunValues(ctx context.Context, next auth.SecretSealer) error {
+	resealed, unopened, err := sessions.ResealRunValues(ctx, r.dataDir, r.current, next)
+	if err != nil {
+		return fmt.Errorf("every stored secret is sealed with the new key, but the values a session keeps sealed for the mask of its tool's files could not all be sealed again: %w. Run this command again: it reads what was sealed again", err)
+	}
+	if resealed > 0 {
+		if err := r.say("The values that %d session(s) keep sealed for the mask of their tools' files were sealed again with the new key.", resealed); err != nil {
+			return err
+		}
+	}
+	if unopened > 0 {
+		return r.say("The values that %d session(s) keep sealed for the mask of their tools' files open with neither key; they stay as they are, and the next start lists the files they may be in.", unopened)
+	}
+	return nil
 }
 
 // unopenableRefusal names the entries no key opens, never a value.

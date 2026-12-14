@@ -94,7 +94,7 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `GET` | `/runs` | Page of managed runs. Optional `state`, `live_ref`, `claude_session_id` (legacy) |
 | `GET` | `/runs/{ref}` | One run. `state` is derived. `exit_code` is observed. No fabricated success field. `archived_at` (RFC 3339, UTC) is present while the session is archived |
 | `GET` | `/runs/{ref}/events` | Lifecycle evidence rows |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output` frames, `lag` if the ring evicted below the cursor, `end` or a not-live `notice`. A Grok, OpenCode or Gemini CLI session resumed after a launch of a run given vault secrets, a repository credential, a managed credential or a package registry token does not stream the conversation its tool replays on resume, and says so in one `olivares_notice` frame (`history_withheld`) |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output` frames, `lag` if the ring evicted below the cursor, `end` or a not-live `notice`. A Grok, OpenCode or Gemini CLI session resumed after a launch of a run given vault secrets, a repository credential, a managed credential or a package registry token does not stream the conversation its tool replays on resume, and says so in one `olivares_notice` frame (`history_withheld`). With `history=1`, a stored conversation the engine cannot read because a session's start keeps the tool's home busy is read again, up to six times; each wait is announced by a `history_wait` event (`retry_after` in seconds and `try`) before the history |
 | `POST` | `/runs/{ref}/input` | stdin. Stream-json uses `line`/`message`. Codex/Grok use `text`. 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | SIGTERM then SIGKILL of the process group. Observed exit status on the row |
 | `POST` | `/runs/{ref}/resume` | New process generation. Exact stored conversation. No silent new-conversation fallback |
@@ -120,7 +120,9 @@ Base: `/v1/m/sessions`. Authenticate. Send `X-Olivares-Tenant`.
 | `GET` | `/runs/{ref}/activity` | What a Claude Code or Codex session's tool is doing, read from its own native record on each request: `agents`, `tasks` (commands and background work), `files` (path, `added`, `removed`, `created`), `todos`, `skills`, `mcp_servers`, `model`, `context_tokens`, nullable `context_window` when the tool reports it and `context_percent` (percentage for Claude Code, null when unknown), `compactions`, and `transcript` (`read`, `pending` before the tool wrote it, `missing` when it should be there). Agents and tasks are `running`, `completed`, `failed`, `stopped` or `scheduled`. Codex uses its rollout file without launching another app-server; context tokens describe the latest request, not cumulative usage. Read-only; recorded in the audit ledger once per reader and session every 15 minutes. An unsupported tool answers 422; a session given vault secrets, a repository credential or a managed credential answers 409, and so does a session that used a package registry token when it is stopped or runs after a resume that follows a launch that used one |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | One Claude Code subagent's transcript in plain turns (`role`, `text`). Read-only, recorded in the audit ledger. 404 for an unknown agent. Codex reports child state in the root Activity answer; child transcript reads are not offered |
 | `GET` | `/runs/{ref}/messages` | The messages of a Claude Code or Codex session, read on each request from the tool's own transcript, in pages: `items` (`id`, `role` `user` or `assistant`, `at`, `first_line`), `total`, `next`, `transcript` (`read`, `pending`, `missing`). By default only what the person sent; `role=all` adds the tool's answers. `q` keeps messages with that phrase anywhere in them (case-insensitive, at most 256 bytes); `at` (RFC 3339) keeps messages at or after that time, so the first item is the anchor; `order` is `asc` (default) or `desc`, `limit` at most 200 and `cursor` the id a page continues from (`next`); items are always oldest first. `id` reads one message whole (`text`, and `later_same`, how many later messages of the same sender repeat its first line; no filter applies and `total` is the session's message count). `text=1` adds `text` to every item of the page, bounded at 64 KiB per message as a read by `id` is, and no `later_same`; a text cut at that bound ends in ` [...]` and its item carries `clipped: true`, in a read by `id` too; such a page holds at most 50 messages; follow `next` to copy a whole conversation. A message's `id` is its position among the session's messages and does not change as the transcript grows. Read-only; recorded in the audit ledger once per reader, session and window of 15 minutes, as `sessions.run.messages`, and a read with `text=1` as `sessions.run.messages.text`. An unsupported tool answers 422; a session given vault secrets, a repository credential or a managed credential answers 409; an unknown `id` 404; an invalid parameter 400 |
-| `DELETE` | `/runs/{ref}` | Needs `sessions:run:admin`. Deletes a released session's record. A session that is not released answers 409 `session must be cleaned before delete (state=…)`. Recorded in the audit ledger as `sessions.run.deleted`, in the transaction of the delete |
+| `DELETE` | `/runs/{ref}` | Needs `sessions:run:admin`. Deletes a released session's record. A session that is not released answers 409 `session must be cleaned before delete (state=…)`. Recorded in the audit ledger as `sessions.run.deleted`, in the transaction of the delete. When the home of its own the session's tool kept its files in cannot be removed, or lies under no folder the server can prove holds it, the session is deleted all the same: the home is left as it is, the answer carries `home_left` `{path, reason}`, and the audit record names it (`home_left`, `home_left_reason`) |
+| `POST` | `/forwarded-variables/mask` | Body `{names, dry_run}`. Needs tenant administration. Masks the present values of the named variables of the server's environment in the tool files of the homes where another person's session can run. 200 `{masked, files, touched, unproven}`; a name not in the environment, a value shorter than 8 characters or an absolute path answers 400 |
+| `POST` | `/tool-file-masks/give-up` | Body `{run, dry_run}`. Needs tenant administration. Gives up the mask of a session's tool files that cannot complete (`run` is the session's reference, or `variables-forwarded-by-hand` or `sessions-before-this-version`): masks once more what can be masked with the values the session kept sealed, keeps what it cannot prove listed for good, and removes the session's account with those values. 200 `{run, paths, listed, complete, removed}`; with `dry_run` nothing changes. 404 when no mask of that session is waiting, 409 while the session runs |
 | `GET` | `/runs/{ref}/diff` | A worktree session's branch against where it began: `branch`, `base`, `head` and the changed `files` (`path`, `status`). 404 without a worktree |
 | `GET` | `/runs/{ref}/diff/file?path=` | One path's text at `base` and at `head` (`original`, `modified`, at most the smaller of the workspace's `max_read_bytes` and 64 KiB each) |
 | `GET` | `/runs/{ref}/checkpoints` | What each turn of the session changed, oldest turn first: `available`, `reason` (when not available) and `turns`, each `{seq, prompt, clipped, at, open, files, truncated}` with the files (`path`, `status`: added, modified or deleted) the turn changed. A turn starts with each message the tool takes while no turn is open; the newest one (`open`) lists the folder's changes so far. The engine keeps one snapshot of the folder per turn in its own data directory, never in the folder, and reads nothing from the folder but its files and `.gitignore`: files that `.gitignore` names, empty folders and nested repositories are not in a snapshot. `available` is false, with its `reason`, when the node keeps no checkpoints or the session has no readable folder. Each turn also carries `checkpoint`: `complete`, `delayed` (its snapshot passed the 400 ms a message waits and is still being taken; the turn keeps its number) or `failed`, with `checkpoint_reason` when it is `failed`. A delayed snapshot keeps a file, or a folder's listing, only when it was last changed more than 2 seconds before the message, so a later edit is never taken for the message's version; a path changed in those 2 seconds, or removed, replaced or made a repository after the message, makes the turn `failed`. A fork (`from_checkpoint`) and a turn's file read (`side=start` or `end`) of a delayed or failed turn answer 409 `checkpoint_delayed` or `checkpoint_failed`, as a rewind does. Limits: this trusts that a file's change time comes from this server's clock, on the same base as the message's moment, so a later change can pass as older on a network filesystem whose server clock runs more than 2 seconds behind, or when the server's wall clock is stepped back by more than 2 seconds after the message |
@@ -518,6 +520,73 @@ reason. It also loads files of parent folders, which this check does not read.
 
 With the CLI, use `olivares agent workspace project-config <ref>` to read it and
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` to approve.
+
+## Git in a person's terminal (Olivares AI Community)
+
+Every git a person's terminal runs is the guard: the engine's own binary, standing for
+`git` on the terminal's `PATH` and, in the terminal's mount namespace, bound over the
+real git and over the git in Git's exec path, which Git itself runs for a submodule, a
+hook or a push to a repository on the server. The guard runs the real git only in a
+repository whose configuration holds no key that can run a program or send credentials
+elsewhere (a filter, an alias, a pager, an editor, an ssh command, a credential helper, a
+proxy, a URL rewrite, an include) and has no hook, or whose configuration and hooks the
+person accepted exactly as they are now. It refuses any other repository whole and
+prints the repository, each key with its file, each hook, and the command that accepts it:
+
+```text
+fatal: the repository at '/srv/projects/app/.git' is not accepted on this server: its git configuration or hooks can run a program or send credentials elsewhere (filter.lfs-x.clean in /srv/projects/app/.git/config)
+Nobody has accepted them as they are now (an agent or another person may have written them):
+	filter.lfs-x.clean in /srv/projects/app/.git/config
+Read them, and if you trust them, accept the repository from your own computer or the console:
+	olivares git trust '/srv/projects/app/.git'
+```
+
+A git a repository's configuration starts (a submodule's, a nested repository's) meets
+the guard too, and its refusal names that repository. The keys a repository may hold
+without acceptance are its format, the identity that commits, branches, remotes whose
+URL is `http`, `https`, `ssh`, `git` or a path on the server (never `file://`, `ext::`,
+another transport helper, or a value, host or path that starts with `-`), submodules
+with such URLs and a named update mode, `core.worktree` inside the folder, and the
+filter `git lfs install` writes, while `git-lfs` on the terminal's `PATH` is a file
+outside every folder. The keys that name a program by themselves (`core.pager`,
+`core.editor`, `core.sshCommand`, `core.fsmonitor`, `credential.helper` and the others
+of the same kind) are set at command scope to the person's own values for every git the
+guard runs, so the repository's file never decides them. An accepted repository's hooks
+run from a copy the guard checked; in a folder other people may write, no hook runs, as
+before.
+
+On a host that gives the terminal no mount namespace, the guard stands first on `PATH`
+only: a git run by its full path, and the git Git itself starts, are the real one, and
+the terminal's confinement reason says so.
+
+The engine's own git in a folder (a worktree's start and release) runs through the same
+guard, with hooks off; a session's git (the Git section, the Changes tab) runs in the
+session's confinement with the network closed. This covers Git run through Olivares AI;
+Git run by hand outside Olivares AI on the same files is not covered.
+
+An acceptance is the person's alone, kept beside their home where only the engine
+writes; a later change to the configuration or the hooks ends it. Only a person signed
+in accepts: an API token, a session's credential, a delegated credential and an agent
+are refused with `403 git_trust_person_only`, and the deployment's step-up for a terminal
+applies. The routes need what opening a terminal in the folder needs; each also answers
+under `/runs/{ref}/git-trust` for a session's own folder.
+
+- `GET /workspaces/{ref}/git-trust?path=<directory>` shows the repository at a directory
+  inside the folder (relative to it, or from the server's root; `.` by default):
+  `repository` (its common Git directory), `digest`, `reasons` (empty: git runs there
+  untouched), `blocked` (its configuration includes another file, which cannot be
+  accepted) and `accepted`. Reading it changes nothing. No repository there answers `404
+  git_repository_not_found`.
+- `POST /workspaces/{ref}/git-trust` takes `{"path":"<directory>","digest":"<digest read>"}`
+  and accepts the repository as it is now, with a `sessions.git_trust.accept` audit entry
+  first. A repository that changed since it was read answers `409 git_repository_changed`;
+  one that includes another file answers `409 git_repository_cannot_be_accepted`.
+- `DELETE /workspaces/{ref}/git-trust?path=<directory>` ends the caller's acceptance, with a
+  `sessions.git_trust.undo` audit entry.
+
+With the CLI, `olivares git trust <path>` shows a repository and accepts it after asking,
+and `olivares git trust <path> --undo` ends the acceptance. In the console, the terminal's
+menu has **Accept a Git repository…**.
 
 ## Transport (Olivares AI Community)
 

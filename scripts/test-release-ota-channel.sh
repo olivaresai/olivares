@@ -28,7 +28,7 @@ set -uo pipefail
 # "builds a throwaway directory in a tree that may be a LINKED WORKTREE", and there git
 # exports GIT_DIR, which outranks `-C`: a later case added to this file that so much as
 # calls `git init "$tmp"` would act on the LIVE repository. That is not hypothetical — it
-# stamped core.bare=true on a live repo and left PR #526's branch pointing at a fixture
+# stamped core.bare=true on a live repo and left PR's branch pointing at a fixture
 # commit (scripts/check-git-env-isolation.sh:9-16). Sourcing this is inert while no git
 # call exists and correct the moment one does; fail closed, because a missing sanitiser is
 # "I could not isolate", never "isolation was not needed".

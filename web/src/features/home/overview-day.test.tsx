@@ -468,7 +468,7 @@ describe('Overview: Running tiles, Finished today and Today', () => {
   )
 
   // The Today column's Cost is the Usage place's too (the case above for a tree without it),
-  // and Usage, the usage across sessions, is Olivares AI Engineer (EDITIONS U2): a Community
+  // and Usage, the usage across sessions, is Olivares AI Engineer: a Community
   // server's Today column tells the sessions and no cost; a session's own cost stays in that
   // session (U1).
   it.skipIf(!HOLDS_EDITION_FOLDERS)(

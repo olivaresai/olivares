@@ -39,7 +39,7 @@ func (l *lockedLog) Bytes() []byte {
 }
 
 // communityStoredKeyring writes a local K3 keyring as a Community server upgraded from 0.9
-// holds it (channels were Community there; EDITIONS 3.15 moved them to Engineer). This build
+// holds it (channels were Community there and are Engineer now). This build
 // never opens one, so the bytes are a stand-in that carries a secret no output may show.
 func communityStoredKeyring(t *testing.T, dir, name string, mode os.FileMode) (content []byte, secret string) {
 	t.Helper()
@@ -59,8 +59,8 @@ func communityStoredKeyring(t *testing.T, dir, name string, mode os.FileMode) (c
 	return content, secret
 }
 
-// What an earlier release stored is backed up and restored in every edition (EDITIONS rule
-// 5): a Community backup carries the local K3 keyrings an upgraded server holds, sealed
+// What an earlier release stored is backed up and restored in every edition: a Community backup
+// carries the local K3 keyrings an upgraded server holds, sealed
 // under the bundle cipher as the licensed build seals them (communicationdr_test.go), a
 // restore on a clean second server writes them back byte for byte, and the channel feature
 // stays refused there: 403 edition_required naming Engineer.

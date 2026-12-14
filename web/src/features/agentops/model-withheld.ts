@@ -60,7 +60,7 @@ export function useWithheldModels(): Withheld & { failed: boolean } {
   const boundary = useAuthBoundary()
   // The list is the models module's: with that module off there is nothing to read (EU18).
   const modelsOn = useModuleOn('models')
-  // Model access is the models module's (EDITIONS P7, Engineer): its permission is asked only
+  // Model access is the models module's (Engineer): its permission is asked only
   // where that module runs.
   const on = useModuleEnabled()
   const may = (permission: string) => can(permission) && on(permission)

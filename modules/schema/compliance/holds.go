@@ -55,22 +55,48 @@ type HoldDecision struct {
 	Holds []HoldRef `json:"holds,omitempty"`
 }
 
+// LockHolds takes the tenant's disposition lock in sc's transaction (store.DispositionLockKey),
+// so the holds read after it stay the tenant's holds until the transaction ends: no hold is
+// placed or released in between. A transaction that asks the holds and then destroys rows no
+// preservation descriptor covers calls it before asking. A scope that cannot take the lock
+// refuses (fail closed).
+func LockHolds(ctx context.Context, sc store.Scope) error {
+	locker, ok := sc.(store.TransactionLocker)
+	if !ok {
+		return errors.New("compliance: the legal holds cannot be locked in this transaction")
+	}
+	return locker.LockTransaction(ctx, store.DispositionLockKey(sc.Tenant()))
+}
+
 // EvalHolds runs the §4 matching rule against the tenant's ACTIVE holds inside an
 // existing scope (shared by CheckHold, the HTTP face and the sweep's class check).
 func EvalHolds(ctx context.Context, sc store.Scope, sub HoldSubject) (HoldDecision, error) {
-	recs, err := ActiveHoldRows(ctx, sc)
+	decs, err := EvalHoldsBatch(ctx, sc, []HoldSubject{sub})
 	if err != nil {
 		return HoldDecision{}, err
 	}
-	var dec HoldDecision
-	for _, rec := range recs {
-		if !holdCovers(rec, sub) {
-			continue
-		}
-		dec.Held = true
-		dec.Holds = append(dec.Holds, holdRefOf(rec))
+	return decs[0], nil
+}
+
+// EvalHoldsBatch evaluates every subject in subs against one read of the
+// tenant's active holds inside sc's transaction. Even an empty subs slice reads
+// active holds so an unreadable hold table still fails closed.
+func EvalHoldsBatch(ctx context.Context, sc store.Scope, subs []HoldSubject) ([]HoldDecision, error) {
+	recs, err := ActiveHoldRows(ctx, sc)
+	if err != nil {
+		return nil, err
 	}
-	return dec, nil
+	out := make([]HoldDecision, len(subs))
+	for i, sub := range subs {
+		for _, rec := range recs {
+			if !holdCovers(rec, sub) {
+				continue
+			}
+			out[i].Held = true
+			out[i].Holds = append(out[i].Holds, holdRefOf(rec))
+		}
+	}
+	return out, nil
 }
 
 // holdCovers is the ONE matching rule (§4): a tenant-scope hold covers everything;

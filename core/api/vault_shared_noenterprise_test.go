@@ -18,7 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Shared vaults are Business (EDITIONS X7) and the Community build does not carry them (rule 5,
+// Shared vaults are Business and the Community build does not carry them (rule 5,
 // section 3.15). A shared vault a licensed server stored, with a person granted the read and the
 // write right at its folder, opens nothing here. Writing, revealing, the authenticator code and
 // removal answer 403 edition_required naming Olivares AI Business, without the value, and the

@@ -93,6 +93,31 @@ func (m *Module) readToolModels(ctx context.Context, home ProviderHomeSnapshot) 
 }
 
 func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnapshot) (models []CatalogModel, err error) {
+	switch home.Driver {
+	case providerDriverCodex, providerDriverClaude, providerDriverGrok, providerDriverOpenCode:
+	case providerDriverAntigravity:
+		return readAntigravityStaticCatalog(home.ConfigHome)
+	default:
+		return nil, ErrToolModelListUnsupported
+	}
+	if m.rt.Runner == nil {
+		return nil, errors.New("tool model catalog runtime is unavailable")
+	}
+	env := toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome))
+	if home.Driver == providerDriverOpenCode {
+		// cliruntime knows only its own kinds: OpenCode's account config home and
+		// its no-update switch come from its driver, as for its sign-in and sessions.
+		env = append(env, EnvVar{Name: m.configHomeEnvForDriver(home.Driver), Value: home.ConfigHome},
+			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"})
+	}
+	// The list (and Claude Code's sign-in read before it) runs the tool in the account home and
+	// opens its state (OpenCode its database): never while a session's start initializes that
+	// home (start_admission.go). The tool's 15 seconds count from when the read holds the home.
+	held, err := m.holdToolHome(ctx, home.Driver, LaunchSpec{Env: env}, m.rt.starts.readWait)
+	if err != nil {
+		return nil, err
+	}
+	defer held.release()
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var program string
@@ -102,9 +127,6 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		program = m.driverProgram(NewCodexDriver())
 		args = NewCodexDriver().LaunchArgs(DriverLaunch{})
 	case providerDriverClaude:
-		if m.rt.Runner == nil {
-			return nil, errors.New("tool model catalog runtime is unavailable")
-		}
 		program = m.claudeProgram()
 		if err := m.requireClaudeCatalogLogin(ctx, home, program); err != nil {
 			return nil, err
@@ -122,32 +144,20 @@ func (m *Module) readToolModelCatalog(ctx context.Context, home ProviderHomeSnap
 		// runs no user automation.
 		program = m.driverProgram(NewOpenCodeDriver())
 		args = []string{"models", "--pure"}
-	case providerDriverAntigravity:
-		return readAntigravityStaticCatalog(home.ConfigHome)
-	default:
-		return nil, ErrToolModelListUnsupported
-	}
-	if m.rt.Runner == nil {
-		return nil, errors.New("tool model catalog runtime is unavailable")
-	}
-	env := toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome))
-	if home.Driver == providerDriverOpenCode {
-		// cliruntime knows only its own kinds: OpenCode's account config home and
-		// its no-update switch come from its driver, as for its sign-in and sessions.
-		env = append(env, EnvVar{Name: m.configHomeEnvForDriver(home.Driver), Value: home.ConfigHome},
-			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"})
 	}
 	// The tool's own binary runs in the person's account home: an engine that requires
 	// confinement refuses the read on a host that cannot confine, as it refuses a session, and an
 	// installer's bytes never run unconfined.
 	facts, _ := driverfacts.Lookup(home.Driver)
+	policy := m.sessionConfinement("", &home, PresetNone)
 	spec := LaunchSpec{Program: program, Args: args, Dir: home.UserHome,
 		Env:       env,
 		Isolation: IsolationNative, WaitDelay: time.Second,
-		Confinement:         m.sessionConfinement("", &home, PresetNone),
-		ConfinementRequired: m.rt.confineRequired || facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
+		Confinement:            policy,
+		ConfinementJudgedHomes: judgedHomeDirs(policy, &home),
+		ConfinementRequired:    m.rt.confineRequired || facts.Installer == driverfacts.InstallPackage || facts.Installer == driverfacts.InstallOriginTarball,
 	}
-	proc, err := m.rt.Runner.Launch(ctx, spec)
+	proc, err := m.launch(ctx, m.rt.Runner, spec)
 	if err != nil {
 		var launchErr *runErr
 		if errors.As(err, &launchErr) {
@@ -448,10 +458,11 @@ func readClaudeModelCatalog(ctx context.Context, proc Process) ([]CatalogModel, 
 }
 
 func (m *Module) requireClaudeCatalogLogin(ctx context.Context, home ProviderHomeSnapshot, program string) (err error) {
+	policy := m.sessionConfinement("", &home, PresetNone)
 	spec := LaunchSpec{Program: program, Args: []string{"auth", "status", "--json"}, Dir: home.UserHome,
 		Env: toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome)), Isolation: IsolationNative, WaitDelay: time.Second,
-		Confinement: m.sessionConfinement("", &home, PresetNone), ConfinementRequired: m.rt.confineRequired}
-	proc, err := m.rt.Runner.Launch(ctx, spec)
+		Confinement: policy, ConfinementJudgedHomes: judgedHomeDirs(policy, &home), ConfinementRequired: m.rt.confineRequired}
+	proc, err := m.launch(ctx, m.rt.Runner, spec)
 	if err != nil {
 		// A host that cannot confine the tool says so and names what it lacks.
 		var refused *runErr

@@ -17,7 +17,7 @@ import (
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
-// Voice is part of Olivares AI Engineer (EDITIONS.md), and the Community export
+// Voice is part of Olivares AI Engineer, and the Community export
 // withholds it: the registry placeholder holds the voice namespace and its
 // tables, and this build opens no voice session and mounts no call receiver.
 

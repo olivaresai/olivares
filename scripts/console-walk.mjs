@@ -42,26 +42,10 @@
 //   OLIVARES_WALK_CHROMIUM explicit browser executable; otherwise Playwright's own is used
 //   OLIVARES_WALK_PW       path to the playwright module when it is not resolvable normally
 //
-// ⛔ THIS INSTRUMENT HAS NO CALLER, AND IT IS DECLARED MANUAL INSTEAD OF PRETENDING (C15-P9).
-// Measured on 2026-08-16 on `origin/main`: ZERO references to `console:walk` in `.github/` and in
-// `.githooks/`. That is, the only instrument in the repository that opens a REAL browser against
-// a live engine runs if someone remembers — which is the same class of defect that this
-// file denounces for other things: green locally and nowhere else.
-//
-// WHAT IT WOULD COST TO WIRE IT, measured so that the decision is not an open question:
-//   · Its natural place is `.github/workflows/drills-nightly.yml`, NOT `mainline-ci`: that job ALREADY
-//     starts the engine (`task smoke:quickstart`), its steps do not abort each other on purpose
-//     —«a DR incident does not hide a PSIRT one»— and the nightly cadence is the one that same
-//     file chose in writing so as not to spend a runner on every push.
-//   · What that job lacks: `actions/setup-node`, the `web/` dependencies and the Playwright
-//     browser. No workflow of the repository mentions playwright or chromium today, so
-//     the browser is NOT there and has to be installed — it is not a one-line step.
-//   · And the two variables that this file already documents above: OLIVARES_WALK_BASE against the
-//     engine that the drill left standing, and OLIVARES_WALK_TOKEN on the first start.
-//
-// ⛔ This session does NOT wire it, and the reason is not priority: `.github/` and `Taskfile.yml` do not belong
-// to the product lane. The proposal goes to the integration lane with this measurement; until it lands,
-// the walk is manual AND SAYS SO, which is the opposite of a gate that nobody runs and everybody cites.
+// WHERE IT RUNS. Nightly, in `.github/workflows/drills-nightly.yml`, through `task -x console:walk`
+// against an engine that job builds and starts with `olivares quickstart`, with the browser from
+// web/'s own locked Playwright. Answers 1 and 2 there file or update a drills-nightly issue and keep
+// the run red. It also runs by hand, as shown under Usage.
 //
 // FINDING PLAYWRIGHT, because the default could never work and the failure looked like a
 // verdict. This script lives at the repo root, whose node_modules holds commitlint and

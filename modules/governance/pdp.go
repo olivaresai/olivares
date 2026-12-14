@@ -47,7 +47,7 @@ type PDPConfig struct {
 	OPAToken        string
 }
 
-// newOPAEvaluator builds the Open Policy Agent adapter (EDITIONS R21, Olivares AI Business).
+// newOPAEvaluator builds the Open Policy Agent adapter (Olivares AI Business).
 // opa.go sets it where the build carries the adapter; the Community export withholds that
 // file, so there the opa engine answers errOPANotInBuild. The Community composition root
 // refuses OLIVARES_PDP_ENGINE before it gets here (cmd/olivares wire.go errPDPEngineBusiness).

@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -2006,5 +2007,18 @@ func TestOllamaContainerKeepsTheUnreadableRecordNoteWhenVerificationFails(t *tes
 	msg, _ := st["message"].(string)
 	if !strings.Contains(msg, "could not be read") || !strings.Contains(msg, "could not confirm") {
 		t.Fatalf("row = %q, want the unreadable-record note kept beside the verification failure", msg)
+	}
+}
+
+// The Ollama service's output stays in its container's storage: podman would otherwise log it
+// to the host's journal wherever it can list /var/log/journal. Docker's driver is its daemon's.
+func TestOllamaContainerKeepsItsOutputOutOfTheJournal(t *testing.T) {
+	cfg := OllamaConfig{Addr: "127.0.0.1:11434", ModelsDir: "/m", HomeDir: "/h"}
+	for runtime, want := range map[string]bool{"/usr/bin/podman": true, "/usr/bin/podman-remote": true, "/usr/bin/docker": false} {
+		args := OllamaContainer{Runtime: runtime, Image: "docker.io/ollama/ollama:test"}.command(cfg)
+		i := slices.Index(args, sessions.PodmanLogDriver)
+		if (i >= 0) != want || (want && i > slices.Index(args, "docker.io/ollama/ollama:test")) {
+			t.Errorf("%s: %s at %d, want named before the image = %v: %v", runtime, sessions.PodmanLogDriver, i, want, args)
+		}
 	}
 }

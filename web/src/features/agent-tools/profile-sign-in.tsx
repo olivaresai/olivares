@@ -32,7 +32,11 @@ import {
   useKeyTriggerFocus,
 } from '@/features/first-hour/key-instead'
 import type { ProviderRecordDTO } from '@/features/providers/types'
-import { firstHourKeys, type SignInTool } from '@/features/first-hour/api'
+import {
+  firstHourKeys,
+  isAccountSignInStatusKey,
+  type SignInTool,
+} from '@/features/first-hour/api'
 import { useAuth } from '@/lib/auth/context'
 import { useOwnAccount } from './own-account'
 import { PHONE_SHEET } from './phone-sheet'
@@ -260,7 +264,7 @@ export function ProfileSignInDialog({
     if (!open) {
       void qc.invalidateQueries({ queryKey: firstHourKeys.all(tenant) })
       void qc.invalidateQueries({
-        predicate: (query) => query.queryKey.includes('account-sign-in'),
+        predicate: (query) => isAccountSignInStatusKey(query.queryKey),
       })
     }
     onOpenChange(open)

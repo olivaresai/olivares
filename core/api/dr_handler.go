@@ -60,6 +60,13 @@ type DRConfig struct {
 	// and the sealer probes a restore checks its keys against. A failure aborts the
 	// backup; the signing-only fallback is used only when nil.
 	SealKeys func(*dr.KeyCipher) (map[string][]byte, []dr.KeyRef, []dr.SealerProbe, error)
+	// SealLicense seals this server's license files beside the keys (dr.LicenseCustody) and names
+	// a license it leaves out; nil carries none.
+	SealLicense func(*dr.KeyCipher) (map[string][]byte, *dr.LicenseCustody, []dr.NotIncluded, error)
+	// RestoreLicense puts back what a restore on this server gets of the bundle's license (on the
+	// server the bundle was made on, the files it lacks; elsewhere only the trust document) and
+	// returns what it says about it; nil restores none. It never fails the restore.
+	RestoreLicense func(work string, m *dr.Manifest, cipher *dr.KeyCipher) string
 	// Getenv reads the effective sealer overrides used by the engine at boot.
 	// Nil uses the process environment for standalone API compositions.
 	Getenv func(string) string
@@ -152,6 +159,8 @@ type drSchedule struct {
 	// carry no lock of their own, so only "compliance" keeps its copies from a
 	// stolen server credential. Absent until a copy ran against this bucket.
 	OffsiteLock string `json:"offsite_lock,omitempty"`
+	// Since is when the engine seeded the default schedule (not shown by the API).
+	Since string `json:"-"`
 	// RequireDualControl reports the effective console restore gate. When armed,
 	// a distinct administrator account must approve; two accounts need not be
 	// two humans. CLI restore uses a declared-operator record, not this gate,
@@ -166,6 +175,29 @@ type drSchedule struct {
 	// It survives a spent DisarmAt and clears only on re-arming; the next disarm
 	// records its requester again. Other administrators can restore after the delay.
 	DisarmBy string `json:"dual_control_disarm_requested_by,omitempty"`
+}
+
+// since is the instant a schedule that never ran counts its cadences from: when the
+// engine seeded it, or the zero time (the last day, as cron.DueSince reads it) for a
+// schedule an earlier release stored or an administrator set.
+func (d drSchedule) since() time.Time {
+	t, err := time.Parse(time.RFC3339, d.Since)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// firstDueAfter is where a schedule that never ran starts counting: the instant the
+// default was seeded, so the first tick after a fresh install does not take the
+// period that passed before it. A seeding instant after now (a clock stepped back
+// since) does not count, and the cron's own look-back applies, as before seeding was
+// recorded.
+func (d drSchedule) firstDueAfter(now time.Time) time.Time {
+	if since := d.since(); !since.IsZero() && !since.After(now) {
+		return since
+	}
+	return time.Time{}
 }
 
 // setOffsite applies a saved offsite target; an empty bucket disables the copy.
@@ -777,6 +809,20 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		}
 	}
 
+	var licenseCustody *dr.LicenseCustody
+	var licenseLeft []dr.NotIncluded
+	if svc.cfg.SealLicense != nil {
+		var licenseSealed map[string][]byte
+		licenseSealed, licenseCustody, licenseLeft, err = svc.cfg.SealLicense(cipher)
+		if err != nil {
+			fail(fmt.Errorf("seal the license: %w", err))
+			return
+		}
+		for file, blob := range licenseSealed {
+			sealedKeys[file] = blob
+		}
+	}
+
 	// The bundle attests its own tip: one signed checkpoint per tenant
 	// before the snapshot, as the scheduler signs them, so a ledger restored from it
 	// verifies under `audit verify --strict` even when the scheduler never fired
@@ -878,6 +924,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		return
 	}
 	manifest.SealerProbes = sealerProbes
+	manifest.License = licenseCustody
 
 	if svc.cfg.EngineKind == "postgres" {
 		for _, tip := range manifest.Tenants {
@@ -938,6 +985,7 @@ func (s *Server) runBackup(ctx context.Context, jobID, passphrase, notes, actor 
 		trees = append(trees, packed...)
 		notIncluded = append(notIncluded, append(left, missing...)...)
 	}
+	notIncluded = licenseCustody.DropCarried(append(notIncluded, licenseLeft...))
 	manifest.DurationMS = time.Since(started).Milliseconds()
 
 	update("bundle", 70)
@@ -1669,6 +1717,16 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 		fail(fmt.Errorf("place the files of the bundle: %w", err))
 		return
 	}
+	// A file the restore replaces in a registered folder is kept beside it until the
+	// restore completes, so a restore that stops part way can give the folder back.
+	suffix := ".pre-restore-" + jobID
+	for i := range treeTargets {
+		treeTargets[i].Keep = suffix
+	}
+	if err := checkConsoleRestoreWrites(dataDir, manifest, treeTargets); err != nil {
+		fail(err)
+		return
+	}
 	stage, err := stageConsoleRestoreKeys(dataDir, tmpDir, manifest, cipher)
 	if err != nil {
 		fail(err)
@@ -1694,7 +1752,6 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 		fail(fmt.Errorf("drain store: %w; live data and keys were not replaced; restart the engine before retrying", err))
 		return
 	}
-	suffix := ".pre-restore-" + jobID
 	if err := stage.preserve(ctx, dataDir, suffix); err != nil {
 		fail(fmt.Errorf("preserve current state: %w; live data and keys were not replaced; restart the engine before retrying", err))
 		return
@@ -1705,35 +1762,46 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	// From here until the journal is removed, a stop leaves the journal behind and
 	// the next start puts the preserved state back (RecoverInterruptedConsoleRestore):
 	// the store, the keys and the data folders are never served from two estates.
-	if err := writeConsoleRestoreJournal(dataDir, jobID, suffix, stage, treeTargets); err != nil {
+	journal, err := writeConsoleRestoreJournal(dataDir, jobID, suffix, stage, treeTargets)
+	if err != nil {
 		fail(fmt.Errorf("record the restore journal: %w; live data and keys were not replaced; restart the engine before retrying", err))
 		return
 	}
 	svc.atRestoreBoundary("journaled")
-	// A failure that left the previous state in place ends the journal with it.
-	discard := func() {
-		if err := removeConsoleRestoreJournal(dataDir); err != nil {
-			s.log.Warn("dr: the journal of a restore that changed nothing could not be removed; the next start puts the preserved state back", "job", jobID, "err", err)
+	// A restore that cannot finish changes nothing: from here a failure puts the state
+	// before it back at once, from the copies it preserved, and removes what it wrote
+	// (rollbackConsoleRestore, which needs no room). Should that fail too, the journal
+	// stays and the next start finishes it.
+	var files dr.TreeRestoreReport
+	undo := func(cause error) {
+		left := dr.UndoTreeRestore(files, suffix)
+		if err := rollbackConsoleRestore(dataDir, journal); err != nil {
+			fail(fmt.Errorf("%w; putting back the state before this restore failed too (%w); restart the engine: it puts back the state before this restore (*%s) before it serves", cause, err, suffix))
+			return
 		}
+		promoted = false
+		svc.jobs.update(jobID, func(j *drJob) { j.Notes = "" })
+		err := fmt.Errorf("nothing was restored: %w; the state before this restore is back (the copies it kept as *%s are back under their names, and what it wrote is removed); restart the engine to serve again", cause, suffix)
+		if left != nil {
+			err = fmt.Errorf("%w; left as it is: %w", err, left)
+		}
+		fail(err)
 	}
 	// The restart that loads this estate applies the erasures its backup predates
 	// before it serves (dr.ErasureReplayMarker).
 	if err := dr.MarkErasureReplay(dataDir); err != nil {
-		discard()
-		fail(fmt.Errorf("mark the erasure replay: %w; live data and keys were not replaced; restart the engine before retrying", err))
+		undo(fmt.Errorf("mark the erasure replay: %w", err))
 		return
 	}
 	if err := dr.MarkRestoredSessions(dataDir); err != nil {
-		discard()
-		fail(fmt.Errorf("mark the restored sessions: %w; live data and keys were not replaced; restart the engine before retrying", err))
+		undo(fmt.Errorf("mark the restored sessions: %w", err))
 		return
 	}
 	svc.atRestoreBoundary("erasure_marked")
 	update("restoring_store", 50)
 	snapshotPath := filepath.Join(tmpDir, filepath.FromSlash(manifest.Store.File))
 	if err := promoteSQLiteSnapshot(ctx, snapshotPath, filepath.Join(dataDir, "olivares.db")); err != nil {
-		discard()
-		fail(fmt.Errorf("restore store: %w; the signing keys were not replaced; restart the engine before retrying", err))
+		undo(fmt.Errorf("restore store: %w", err))
 		return
 	}
 	promoted = true
@@ -1744,7 +1812,9 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 			fail(fmt.Errorf("%w; rollback failed: %w; do not restart until the database and all custody keys are recovered from the preserved state or the complete bundle", err, rollbackErr))
 		} else {
 			promoted = false
-			discard()
+			if err := removeConsoleRestoreJournal(dataDir); err != nil {
+				s.log.Warn("dr: the journal of a restore that changed nothing could not be removed; the next start puts the preserved state back", "job", jobID, "err", err)
+			}
 			fail(fmt.Errorf("%w; rolled back to the pre-restore state; restart the engine before retrying", err))
 		}
 		return
@@ -1754,12 +1824,13 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 	if len(treeTargets) > 0 {
 		update("restoring_files", 80)
 		if err := dr.PreserveDataTrees(treeTargets, suffix); err != nil {
-			fail(fmt.Errorf("%w; restart the engine: it puts back the state before this restore (*%s), then restore again", err, suffix))
+			undo(err)
 			return
 		}
 		rep, err := dr.RestoreTreesWith(cipher, tmpDir, treeTargets, svc.cfg.RestoreTree)
+		files = rep
 		if err != nil {
-			fail(fmt.Errorf("the files are not restored: %w; restart the engine: it puts back the state before this restore (*%s), then restore again", err, suffix))
+			undo(fmt.Errorf("the files are not restored: %w", err))
 			return
 		}
 		filesNote = fmt.Sprintf(". Restored %d files (%d bytes) from %d folders", rep.Files, rep.Bytes, len(treeTargets))
@@ -1786,6 +1857,10 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 		return
 	}
 	svc.atRestoreBoundary("committed")
+	if err := dr.CommitTreeRestore(files, suffix); err != nil {
+		s.log.Warn("dr: a restored folder keeps copies of the files the restore replaced", "job", jobID, "err", err)
+		filesNote += fmt.Sprintf("; these copies of the files it replaced could not be removed: %v", err)
+	}
 	getenv := svc.cfg.Getenv
 	if getenv == nil {
 		getenv = envconfig.Get
@@ -1799,6 +1874,12 @@ func (s *Server) runRestore(ctx context.Context, jobID, bundlePath, passphrase, 
 		"job", jobID, "actor", actor, "engine", manifest.EngineKind)
 
 	notes := custody + ". " + preservation + filesNote
+	// The license, last: what this server gets of the bundle's, and whether it has one to start with.
+	if svc.cfg.RestoreLicense != nil {
+		if line := svc.cfg.RestoreLicense(tmpDir, manifest, cipher); line != "" {
+			notes += ". " + line
+		}
+	}
 	if w := manifest.UnsealedSnapshotWarning(); w != "" {
 		s.log.Warn("dr: restored from a bundle whose store snapshot is not encrypted", "job", jobID)
 		notes += ". Warning: " + w

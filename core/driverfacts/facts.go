@@ -218,6 +218,12 @@ type Facts struct {
 	// ACP is how the one generic ACP driver runs a registry agent that has sessions
 	// (Registry set and Session true): the agent's own words for the choices a launch makes.
 	ACP ACPAgent
+	// NotOffered, when set, says in one sentence why this release offers the tool no more:
+	// it is not installed anew, not listed where it is not installed, and not offered for a
+	// new account or session. An install a server already has stays listed, runs, updates
+	// and can be removed. Every list of tools (readiness, the tools read, `olivares tool`,
+	// the console) reads it here.
+	NotOffered string
 }
 
 // ACPAgent holds what differs between ACP Registry agents for the generic ACP driver
@@ -241,6 +247,11 @@ type ACPAgent struct {
 	// ForceFileStorageEnv, when set, names the environment variable set to "1" so the
 	// agent keeps credentials in its per-profile file store instead of the host keyring.
 	ForceFileStorageEnv string
+	// NoRelaunchEnv, when set, names the environment variable set to "true" so the agent
+	// runs in the process the engine started instead of re-executing its runtime (Qwen Code
+	// 0.28.4 relaunches Node.js with a larger heap unless QWEN_CODE_NO_RELAUNCH is set, and
+	// the operating system's confinement refuses a tool running its own program again).
+	NoRelaunchEnv string
 	// OffOptions are config options a launch sets to "off" whenever the agent offers them:
 	// switches that would approve without asking whatever the mode (GitHub Copilot's
 	// allow_all, which its own settings can turn on). An offered one without "off" refuses the
@@ -417,6 +428,7 @@ var rows = []Facts{
 		// OAuth endpoint; a Gemini API key calls the Gemini API.
 		SessionHosts:  []string{"https://cloudcode-pa.googleapis.com", "https://oauth2.googleapis.com", "https://generativelanguage.googleapis.com"},
 		SupportedFrom: "0.62.0", SupportedBelow: "1.0.0",
+		NotOffered: "Google's official tool is Antigravity.",
 	},
 	// Cursor CLI (cursor.com/docs/cli): `agent login` prints one link and waits for the
 	// browser; its credential is the account, so no provider kind binds it. CURSOR_CONFIG_DIR
@@ -530,7 +542,7 @@ var rows = []Facts{
 		KeyPhrase:          "an OpenAI-compatible key or a local model",
 		BindingDescription: "Qwen Code runs on an OpenAI key, an OpenAI-compatible endpoint or a local model (Ollama)",
 		Bindings:           []Binding{{"openai", EgressConfigured}, {"openai_compatible", EgressConfigured}, {"ollama", EgressConfigured}},
-		ACP:                ACPAgent{AskMode: "default", KeyAuthMethod: "openai", CarriesModel: true, SessionMCP: true},
+		ACP:                ACPAgent{AskMode: "default", KeyAuthMethod: "openai", CarriesModel: true, SessionMCP: true, NoRelaunchEnv: "QWEN_CODE_NO_RELAUNCH"},
 		EgressMeasured:     true,
 		SupportedFrom:      "0.28.4", SupportedBelow: "1.0.0",
 	},

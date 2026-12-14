@@ -305,7 +305,7 @@ describe('the session menu — what a row can do', () => {
 })
 
 // The terminal is a verb of the session: the menu and the palette, which lists the session's
-// verbs, open it (EDITIONS T1), for a session in a registered folder and for one in a folder
+// verbs, open it, for a session in a registered folder and for one in a folder
 // of its own («A new folder for this session»).
 describe('the session menu — the terminal', () => {
   afterEach(() => useTerminalDrawer.getState().setOpen('run-a', false))

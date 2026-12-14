@@ -47,9 +47,11 @@ func TestRootVersionWired(t *testing.T) {
 	}
 }
 
-// TestVersionTextNamesTheEdition: an administrator reads which build runs, and on a
-// Business build whether this host's license is live, from the text line of `version`
-// and `--version`, not only from the JSON form.
+// TestVersionTextNamesTheEdition: an administrator reads which edition this server serves,
+// and on the licensed build whether this host's license is live, from the text line of
+// `version` and `--version`, not only from the JSON form. Without a license the licensed
+// build serves Olivares AI Community and says so, as every other surface does; its
+// ", license none" still tells it from the Community build, which prints no license state.
 func TestVersionTextNamesTheEdition(t *testing.T) {
 	previous := thisEdition
 	t.Cleanup(func() { thisEdition = previous })
@@ -69,7 +71,7 @@ func TestVersionTextNamesTheEdition(t *testing.T) {
 		edition, dataDir, unitDir, want string
 	}{
 		{"community", t.TempDir(), licensed, version + " Community (commit "},
-		{"enterprise", t.TempDir(), licensed, version + " Business, license none (commit "},
+		{"enterprise", t.TempDir(), licensed, version + " Community, license none (commit "},
 		{"enterprise", licensed, t.TempDir(), version + " Business, license valid (commit "},
 		{"enterprise", "", licensed, version + " Business, license valid (commit "},
 	} {

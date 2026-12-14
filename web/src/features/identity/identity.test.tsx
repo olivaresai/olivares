@@ -141,7 +141,7 @@ describe('ADM-IDN-02 — NHI roster', () => {
     expect(
       within(sheet).getByText(/converges by its external ID/i),
     ).toBeInTheDocument()
-    // The access map is a page of features/access-map (EDITIONS M1): a tree without it
+    // The access map is a page of features/access-map: a tree without it
     // tells the identity and offers no door to the map.
     if (!HOLDS_EDITION_FOLDERS) {
       expect(

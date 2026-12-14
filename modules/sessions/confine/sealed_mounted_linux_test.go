@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -42,8 +43,8 @@ func TestSealedPathsAreBoundReadOnlyWhereLandlockCannotBlockTruncation(t *testin
 	if state.Reason != "" {
 		t.Fatalf("a sealed command bound read-only states a limit: %q", state.Reason)
 	}
-	if !strings.Contains(strings.Join(cmd.Args, " "), `"ReadOnly":["`+f.folder+`"]`) {
-		t.Fatalf("the command does not bind the sealed path read-only: %q", cmd.Args)
+	if layer, _ := coreconfine.CommandMounts(cmd); !slices.Contains(layer.ReadOnly, f.folder) {
+		t.Fatalf("the command does not bind the sealed path read-only: %+v", layer)
 	}
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -113,8 +114,11 @@ func TestASealedPathWithAMountInsideItIsRefusedWhereThatMountCannotBeMadeReadOnl
 		t.Fatalf("a required launch whose sealed path holds a mount = %v, want a refusal naming the mount", err)
 	}
 	cmd, state, err := CommandWithTruncateProtection(context.Background(), p, false, "/bin/sh", "-c", "exit 0")
-	if err != nil || state.Reason != truncationLimit || strings.Contains(strings.Join(cmd.Args, " "), `"ReadOnly":["`+f.folder) {
-		t.Fatalf("an unrequired launch = %v (%q, %q), want a start that binds nothing and states the limit", err, state.Reason, cmd.Args)
+	if err != nil || state.Reason != truncationLimit {
+		t.Fatalf("an unrequired launch = %v (%q), want a start that states the limit", err, state.Reason)
+	}
+	if layer, _ := coreconfine.CommandMounts(cmd); slices.Contains(layer.ReadOnly, f.folder) {
+		t.Fatalf("an unrequired launch binds the sealed path: %+v", layer)
 	}
 }
 

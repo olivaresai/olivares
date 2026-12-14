@@ -24,7 +24,7 @@ func TestTheAuditReadsPublishEveryFilterTheyRead(t *testing.T) {
 		}
 		return out
 	}
-	filters := []string{"since", "until", "actor", "action", "target_kind", "target_id", "q"}
+	filters := []string{"since", "until", "actor", "action", "target_kind", "target_id", "q", "exclude_internal"}
 	for path, more := range map[string][]string{
 		"/v1/audit":        {"from", "limit", "exclude_action", "tool", "folder", "order"},
 		"/v1/audit/system": {"from", "limit", "exclude_action", "order"},

@@ -29,8 +29,8 @@
     "cliHint": "Для полной автономной проверки, включая подписи событий, выполните:"
   },
   "notice": {
-    "signedAt": "Цепочка проверена · последняя запись подписана {{time}}",
-    "pending": "Цепочка проверена · подписанных записей пока нет",
+    "signedAt": "Цепочка проверена · заверена до записи {{seq}} контрольной точкой от {{time}}",
+    "pending": "Цепочка проверена · подписанных контрольных точек пока нет",
     "attested": "Цепочка проверена · заверена до записи {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Одноразовый код создан из секрета общего хранилища",
     "sessions_egress_grant": "Сессии предоставлен доступ к сети",
     "sessions_connection_used": "Сессия использовала подключение",
+    "sessions_source_refused": "Привязка источника запретила сессии источник",
     "sessions_git_attribution_changed": "Указание автора Git изменено",
+    "sessions_git_trust_accept": "Репозиторий Git принят",
+    "sessions_git_trust_undo": "Принятие репозитория Git отменено",
     "sessions_limit_resume_settings_changed": "Настройки возобновления после лимита изменены",
     "sessions_personal_folders_changed": "Личные папки изменены",
     "sessions_provider_account_adopt": "Учётная запись провайдера принята",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Терминал закрыт",
     "sessions_terminal_command": "Выполнена команда в терминале",
     "sessions_terminal_start": "Терминал открыт",
+    "sessions_tool_file_mask_given_up": "Маскирование файлов инструмента сессии прекращено",
     "sessions_tool_version_pinned": "Версия инструмента закреплена",
     "sessions_tool_version_unpinned": "Закрепление версии инструмента снято",
     "sessions_workspace_agent": "Файл в папке прочитан агентом",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Сессия разбужена отслеживаемым pull request",
     "gitpublish_pr_watch_cleaned_deleted_run": "Наблюдение за pull request удалено после удаления сессии",
     "session_request_secret": "Сессия запросила секрет",
-    "sessions_skills_degraded": "Неподдерживаемые навыки пропущены для сессии"
+    "sessions_skills_degraded": "Неподдерживаемые навыки пропущены для сессии",
+    "auth_login_policy_lifted": "Сохранённая политика входа снята",
+    "governance_access_lifted": "Ограничение папок снято",
+    "sessions_providers_assigned": "Правило назначения провайдеров записано",
+    "sessions_providers_lifted": "Правило назначения провайдеров снято",
+    "sessions_restrictions_lifted": "Сохранённое ограничение снято"
   },
   "targets": {
     "core_policy": "Политика"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Показать внутренние записи",
     "hide": "Скрыть внутренние записи",
-    "allHidden": "Всё загруженное до сих пор — внутренние записи."
+    "noneShown": "Пока внутренние записи скрыты, показывать нечего."
   },
   "ledger": {
     "query": "Запрос к реестру",

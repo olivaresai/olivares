@@ -18,8 +18,9 @@ import (
 // can route to the host. Every sibling receiver in this tree already refuses
 // that shape unless the operator declares it (connectors/{ssf,claude,cowork,
 // aaa,envoy,claude-managed-agents}); this connector did not, and the default
-// address was the WILDCARD ":9800" (from the the model contrast of
-// PR #565, finding H-03).
+// address was the WILDCARD ":9800". A bind that is not loopback (a wildcard, an
+// address without a host, which binds every interface, or one of the host's own
+// addresses) is refused unless the operator declares it with allow_public_bind.
 
 func validGitHubSettings(addr string) map[string]string {
 	return map[string]string{

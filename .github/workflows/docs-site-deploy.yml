@@ -88,30 +88,39 @@ jobs:
     # for the time before the environment carries its policy (GitHub creates a named environment without one).
     environment: docs-deploy
     steps:
-      # ⛔ WHICH SITE THIS RUN PUBLISHES IS DECIDED HERE, FROM A FIXED TABLE, BEFORE ANY CREDENTIAL.
-      # This file ships in three repositories: the private development hub, the public Community
-      # repository and the Community repository that declares that profile. Until 2026-09-12 every copy deployed
-      # docs-site/wrangler.jsonc, i.e. the PRODUCTION `olivares-docs` Worker on docs.olivares.ai, so the
-      # preprod copy would have published production the first time it held a token.
-      # The table is keyed by `github.repository_id`: GitHub assigns it, nobody dispatching can choose
-      # it. Renames preserve the ID; a newly created repository gets a new one and is refused. No owner or repository
-      # name is used as a key or interpolated into a path or a host. (The private owner and hub names
-      # cannot be written here at all: this file is part of the public export, whose leak gate refuses
-      # them, so that row names its role.) An unmapped repository, such as a fork, refuses first.
+      # ⛔ WHICH SITE THIS RUN PUBLISHES IS DECIDED HERE, BEFORE ANY CREDENTIAL.
+      # The public Community repository id is built in. Any other repository (such as a private
+      # development repository or rehearsal target) must declare the repository variable
+      # DOCS_SITE_DEPLOY_TARGET as `<repository_id>:<wrangler_config>:<host>`, whose leading id
+      # must match `github.repository_id` (assigned by GitHub; nobody dispatching can choose it).
+      # Renames preserve the id; an unmapped repository, a fork, or a missing/mismatched variable
+      # refuses first and emits no outputs.
       - name: refuse anything but an explicit PUBLISH, from main
         id: target
         run: |
           set -u
+          config=""
+          host=""
           case "${REPOSITORY_ID}" in
-          1263277317) config=wrangler.jsonc host=docs.olivares.ai ;; # private development hub
           1268548683) config=wrangler.jsonc host=docs.olivares.ai ;; # olivaresai/olivares (public)
-          1269477539) config=wrangler.preprod.jsonc host=docs-preprod.olivaresai.dev ;; # rehearsal target
           *)
-            echo "::error::REFUSING: ${REPOSITORY} (repository id '${REPOSITORY_ID}') has no docs deploy target."
-            echo "::error::Only the repository ids listed in this step may publish; none is derived from a name."
-            exit 1
+            if [[ "${REPOSITORY_ID}" =~ ^[1-9][0-9]*$ ]] && [ -n "${DOCS_SITE_DEPLOY_TARGET:-}" ]; then
+              IFS=':' read -r target_id target_config target_host <<<"${DOCS_SITE_DEPLOY_TARGET}"
+              if [ "${DOCS_SITE_DEPLOY_TARGET}" = "${target_id}:${target_config}:${target_host}" ] \
+                && [ "${target_id}" = "${REPOSITORY_ID}" ] \
+                && [[ "${target_config}" =~ ^wrangler(\.[a-z0-9-]+)?\.jsonc$ ]] \
+                && [[ "${target_host}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]]; then
+                config="${target_config}"
+                host="${target_host}"
+              fi
+            fi
             ;;
           esac
+          if [ -z "${config}" ] || [ -z "${host}" ]; then
+            echo "::error::REFUSING: ${REPOSITORY} (repository id '${REPOSITORY_ID}') has no docs deploy target."
+            echo "::error::Only the built-in public repository id or a repository-bound DOCS_SITE_DEPLOY_TARGET may publish."
+            exit 1
+          fi
           if [ "${CONFIRM}" != "PUBLISH" ]; then
             echo "::error::This job publishes https://${host}. Re-run it with confirm=PUBLISH."
             exit 1
@@ -133,6 +142,7 @@ jobs:
           REF: ${{ github.ref }}
           REPOSITORY_ID: ${{ github.repository_id }}
           REPOSITORY: ${{ github.repository }}
+          DOCS_SITE_DEPLOY_TARGET: ${{ vars.DOCS_SITE_DEPLOY_TARGET }}
 
       # THE THIRD ANSWER, FIRST: without the credential this job has not published and has not
       # verified anything, and it must not read as either. Named secret, so the reader knows what
@@ -157,7 +167,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
 
@@ -227,9 +237,9 @@ jobs:
       # claiming `--no-install` "makes the absence LOUD instead of a silent fetch".
       # `--no-install` is an NPX flag, not an `npm exec` flag. npm says so itself —
       # `npm warn Unknown cli config "--install"` — and IGNORES it. wrangler was also absent from
-      # docs-site/package.json entirely, so both deploys of 2026-08-29 (runs 33254456401 and
-      # 33263930597) FETCHED wrangler 4.127.1 from the registry at deploy time and ran it with
-      # CLOUDFLARE_API_TOKEN in scope. It is in run 33263930597's log: the warning twice, then
+      # docs-site/package.json entirely, so both deploys of 2026-08-29 FETCHED wrangler 4.127.1
+      # from the registry at deploy time and ran it with
+      # CLOUDFLARE_API_TOKEN in scope. It is in the second deploy's log: the warning twice, then
       # `⛅️ wrangler 4.127.1`. Nobody chose that version; it was whatever the registry served.
       #
       # ⛔ SO THIS DOES NOT TRUST A FLAG. Flags get renamed, deprecated and silently ignored, and
@@ -251,7 +261,7 @@ jobs:
         # proved that binary is the pinned one. Without that proof this line is a registry fetch
         # wearing a local name.
         # `--config` is the file the first step selected. Wrangler resolves it inside `--cwd`: measured
-        # with the pinned 4.128.0, `--cwd <dir> --config wrangler.preprod.jsonc` reads that file from
+        # with the pinned 4.128.0, `--cwd <dir> --config <file>` reads that file from
         # <dir>, and without `--cwd` it looks in the repository root and fails.
         run: npm --prefix docs-site exec -- wrangler deploy --cwd docs-site --config "${DOCS_WRANGLER_CONFIG}"
         env:

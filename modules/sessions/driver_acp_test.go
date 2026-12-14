@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -292,32 +293,40 @@ func TestACPDriverIsWiredLikeTheOtherACPTools(t *testing.T) {
 		t.Error("template instructions were discarded for Mistral Vibe")
 	}
 	if !SessionMCPDriver("mistral-vibe") {
-		t.Error("Mistral Vibe should receive the Olivares session MCP via VIBE_MCP_CONFIG")
+		t.Error("Mistral Vibe should receive the Olivares session MCP via VIBE_MCP_SERVERS")
 	}
 	if sessionMCPOverACP(providerDriverCursor) {
 		t.Error("Cursor receives the Olivares session MCP over ACP session/new before it was measured with an account")
 	}
-	mcpDir := t.TempDir()
+	// Mistral Vibe 3.1.1 reads no VIBE_MCP_CONFIG: its MCP servers come from its configuration,
+	// whose VIBE_* environment layer takes mcp_servers as JSON. The token stays in its own
+	// variable, named by api_key_env, and no file is written for it.
 	spec := &LaunchSpec{
 		RunOn: "remote-node",
 		Env:   []EnvVar{{Name: envHookPEPToken, Value: "tok_vibe_test"}},
 	}
-	cleanup, err := ConfigureSessionMCP(spec, "mistral-vibe", mcpDir, "run_vibe_test", "http://127.0.0.1:18443/session/mcp", envHookPEPToken)
+	cleanup, err := ConfigureSessionMCP(spec, "mistral-vibe", t.TempDir(), "run_vibe_test", "http://127.0.0.1:18443/session/mcp", envHookPEPToken)
 	if cleanup != nil {
 		defer cleanup()
 	}
-	vibeCfgPath := ""
+	raw := ""
 	for _, item := range spec.Env {
-		if item.Name == "VIBE_MCP_CONFIG" {
-			vibeCfgPath = item.Value
+		if item.Name == "VIBE_MCP_SERVERS" {
+			raw = item.Value
 		}
 	}
-	if err != nil || len(spec.LaunchFiles) != 1 || vibeCfgPath == "" {
-		t.Fatalf("ConfigureSessionMCP(mistral-vibe) = files:%d vibeCfg:%q err:%v", len(spec.LaunchFiles), vibeCfgPath, err)
+	var servers []map[string]string
+	if err != nil || json.Unmarshal([]byte(raw), &servers) != nil || len(servers) != 1 {
+		t.Fatalf("ConfigureSessionMCP(mistral-vibe) = VIBE_MCP_SERVERS %q err:%v", raw, err)
 	}
-	tomlBody := string(spec.LaunchFiles[0].Data)
-	if !strings.Contains(tomlBody, `[[mcp_servers]]`) || !strings.Contains(tomlBody, `transport = "streamable-http"`) || !strings.Contains(tomlBody, envHookPEPToken) {
-		t.Fatalf("Mistral Vibe MCP TOML = %s", tomlBody)
+	want := map[string]string{"name": "olivares", "transport": "streamable-http", "url": "http://127.0.0.1:18443/session/mcp", "api_key_env": envHookPEPToken}
+	for k, v := range want {
+		if servers[0][k] != v {
+			t.Errorf("Mistral Vibe's MCP server %s = %q, want %q", k, servers[0][k], v)
+		}
+	}
+	if strings.Contains(raw, "tok_vibe_test") || len(spec.LaunchFiles) != 0 {
+		t.Errorf("Mistral Vibe's MCP server carries the token or a file: %q files:%d", raw, len(spec.LaunchFiles))
 	}
 	if !strings.Contains(mcpGovernanceWarning("mistral-vibe"), "not governed by Olivares") {
 		t.Error("Mistral Vibe's own MCP servers are reported as governed")

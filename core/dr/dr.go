@@ -143,6 +143,9 @@ type Manifest struct {
 	// read, and how many values (or a vault item's fields) were too short to mask, which the
 	// bundle may carry as they are.
 	Masking *Masking `json:"masking,omitempty"`
+	// License is what the bundle carries of the license of the server it was made on
+	// (license.go). Bundles made before 1.0.2 have none.
+	License *LicenseCustody `json:"license,omitempty"`
 	// Files binds every non-manifest payload in the bundle by path, size and
 	// digest. Authentication below covers this complete list.
 	Files []FileDigest `json:"files,omitempty"`

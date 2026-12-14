@@ -25,8 +25,8 @@ export const VIEWS = [
     },
     helpHref: '/reference/console',
     icon: LockKeyhole,
-    // Every role may keep a vault; the engine admits a person to their own items only.
-    permission: 'tenant:read',
+    // Every role may keep a personal vault, and members with governance:vault:read also read
+    // shared vaults granted to them or their department; the engine confines each item.
     element: lazyView(VaultView),
   },
 ] satisfies ViewEntry[]

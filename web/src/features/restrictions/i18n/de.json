@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "Ordner bleiben eingeschränkt wie unter Olivares AI Engineer: Jeder ist nur über seine Freigaben erreichbar, und ohne diese Lizenz kann keine Freigabe hinzugefügt oder geändert werden.",
+    "lifted": "Ein Administrator hat die Ordnereinschränkung aufgehoben: Jeder Ordner ist nach Rolle erreichbar. Die Installation der Olivares AI Engineer-Lizenz stellt sie wieder her."
+  },
+  "providers": {
+    "inForce": "Anbieter bleiben zugewiesen wie unter Olivares AI Business: Jede Person erreicht nur die ihr zugewiesenen Anbieter, und ohne diese Lizenz kann keine Zuweisung hinzugefügt oder geändert werden.",
+    "lifted": "Ein Administrator hat die Anbieterzuweisung aufgehoben: Die Anbieter der Organisation sind erreichbar wie ohne Olivares AI Business. Die Installation ihrer Lizenz stellt sie wieder her."
+  },
+  "waysOut": "Zwei Auswege: die Lizenz installieren oder die Einschränkung für die Organisation aufheben.",
+  "liftAction": "Aufheben…",
+  "dialogTitle": {
+    "folders": "Ordnereinschränkung aufheben",
+    "providers": "Anbieterzuweisung aufheben"
+  },
+  "dialogDescription": {
+    "folders": "Jeder Ordner ist wieder nach Rolle erreichbar: Bearbeiter arbeiten darin, Betrachter lesen ihn. Die Freigaben bleiben gespeichert und aufgelistet.",
+    "providers": "Die Anbieter der Organisation sind erreichbar wie ohne Olivares AI Business: Ein Schlüssel, den ein Administrator geteilt hat, gehört allen."
+  },
+  "oneWay": "Ohne die Lizenz lässt sich das nicht rückgängig machen: Nur ihre Installation stellt die Einschränkung wieder her.",
+  "opensTitle": "Was sich öffnet, und für wen",
+  "opensNothing": "Niemand erhält jetzt Zugriff, aber später hinzugefügte Ordner oder Anbieter sind nicht eingeschränkt.",
+  "access": {
+    "work": "arbeiten",
+    "read": "lesen",
+    "use": "nutzen"
+  },
+  "kind": {
+    "folder": "Ordner",
+    "provider_profile": "Anbieter",
+    "provider_key": "Anbieterschlüssel"
+  },
+  "confirm": "Für die Organisation aufheben",
+  "lifted_toast": "Die Einschränkung ist aufgehoben. Das Audit-Protokoll hält es fest.",
+  "controls": {
+    "waysOut": "Zwei Auswege: Olivares AI Business installieren oder die Vorgabe auf diesem Server aufheben.",
+    "liftAction": "Aufheben…",
+    "confirm": "Aufheben",
+    "storedTitle": "Was gespeichert ist",
+    "loginPostureOneWay": "Das Audit-Protokoll hält die Aufhebung und den Inhalt der Vorgabe fest. Die gespeicherte Anmeldevorgabe wird gelöscht, daher stellt die Installation von Olivares AI Business sie nicht wieder her: Legen Sie sie dort bei Bedarf erneut fest.",
+    "oneWay": "Das Audit-Protokoll hält die Aufhebung fest. Sie beendet die Ablehnung dessen, was jetzt gespeichert ist: Ändert sich das oder wird Olivares AI Business installiert, gilt sie wieder. Nichts Gespeichertes wird gelöscht.",
+    "liftedToast": "Aufgehoben. Das Audit-Protokoll hält es fest.",
+    "login-posture": {
+      "inForce": "Die Anmeldung steht nur Administratoren offen: Dieser Server speichert eine Anmeldevorgabe (Single Sign-on oder eine Netzwerk-Zulassungsliste), die dieser Build nicht durchsetzen kann.",
+      "title": "Gespeicherte Anmeldevorgabe aufheben",
+      "lift": "Single Sign-on ist nicht mehr Pflicht und die Netzwerk-Zulassungsliste wird geleert: Alle melden sich wieder mit Passwort an, von jeder Adresse."
+    },
+    "managed-scim": {
+      "inForce": "Das Entfernen eines Mitglieds wird abgelehnt: Diese Organisation speichert ein verwaltetes SCIM-Ziel, an das dieser Build nicht übertragen kann; der Zugang der Person dort bliebe bestehen.",
+      "title": "Verwaltetes SCIM-Ziel aufheben",
+      "lift": "Mitglieder können wieder entfernt werden. Das Ziel erfährt nichts davon: Entfernen Sie die Person dort selbst."
+    },
+    "tool-pins": {
+      "inForce": "Ein Werkzeug, dessen Definition nicht mehr der von dieser Organisation festgeschriebenen entspricht, wird abgelehnt: Dieser Build kann es weder prüfen noch neu festschreiben.",
+      "title": "Gespeicherte Werkzeug-Pins aufheben",
+      "lift": "Werkzeuge werden unabhängig von ihrer Definition aufgerufen, ohne Pin-Prüfung."
+    },
+    "department-policies": {
+      "inForce": "Personen, denen eine Genehmigungsrichtlinie oder ein DLP-Regelsatz zugewiesen wurde (nach Abteilung, Gruppe, Rolle oder Person), wird verweigert, was diese regelt: Dieser Build kann sie nicht auswählen.",
+      "title": "Zugewiesene Richtlinien aufheben",
+      "lift": "Diese Personen erhalten die organisationsweiten Richtlinien, wie alle anderen."
+    },
+    "recording": {
+      "inForce": "Auf den Bereichen, die diese Organisation aufzeichnen lässt, wird allen außer Administratoren der Zugriff verweigert: Dieser Build kann nicht aufzeichnen.",
+      "title": "Vorgeschriebene Aufzeichnung aufheben",
+      "lift": "Diese Bereiche stehen allen offen, und nichts wird aufgezeichnet."
+    },
+    "decoys": {
+      "inForce": "Dieser Server ist mit Köder-Zugangsdaten konfiguriert (OLIVARES_DECOY_CREDENTIALS_CONFIG), und dieser Build legt keine aus und überwacht keine.",
+      "title": "Köder-Zugangsdaten aufheben",
+      "lift": "Der Server warnt nicht mehr, dass er ohne seine Köder läuft. Keiner wird ausgelegt oder überwacht."
+    }
+  },
+  "storedKind": {
+    "require_sso": "Single Sign-on vorgeschrieben",
+    "network_allow_cidr": "Zugelassenes Netzwerk",
+    "managed_scim_target": "SCIM-Ziel",
+    "tool_pin": "Festgeschriebenes Werkzeug",
+    "approval-policy": "Genehmigungsrichtlinie",
+    "dlp-ruleset": "DLP-Regelsatz",
+    "recorded_namespace": "Aufgezeichneter Bereich",
+    "decoy_config": "Köder-Datei"
+  }
+}

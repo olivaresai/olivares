@@ -36,7 +36,8 @@ func asInstalledPackage(t *testing.T, pkgPath string) {
 // place — the file no longer matched the package manager's database (`rpm -V`
 // fails) and the next package upgrade silently overwrote it. The swap must be
 // refused, before any download, with a usage exit code and one line naming the
-// package-manager route; `--check` and an explicit `--target` keep working.
+// package-manager route, named by `--target` or not; `--check` and a `--target` no package
+// owns keep working.
 func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go toolchain not available to build stub binaries")
@@ -111,23 +112,23 @@ func TestUpgradeRefusesToReplaceThePackageOwnedBinary(t *testing.T) {
 		}
 	})
 
-	// The refusal is keyed on "no --target was given" (targetIsSelf), not on the path
-	// alone: an operator who NAMES the package path has taken over the choice, and
-	// that published path must keep its exit-0 swap. A guard re-keyed on the
-	// package's answer alone would turn this subtest red.
-	t.Run("an explicit --target naming the package path still replaces it", func(t *testing.T) {
+	// An operator who NAMES the package path is refused like the running binary is: the
+	// file is the package's, and the next routine package update would put the package's
+	// build back over the swapped one (a paid build silently becoming Community again).
+	t.Run("an explicit --target naming the package path is refused before any download", func(t *testing.T) {
 		f := newUpdFixture(t, "1.8.0", "1.6.0", v2)
+		downloaded := false
+		f.onArtifact = func() { downloaded = true }
 		_, err := runUpgradeCmd(t, "--endpoint", f.server.URL, "--pubkey", f.pubB64,
 			"--target", pkg, "--os", "linux", "--arch", "amd64", "--yes", "--data-dir", t.TempDir())
-		if err != nil {
-			t.Fatalf("an explicit --target naming the package path is the operator's choice: %v", err)
+		if got := runsVersion(t, pkg); !strings.Contains(got, "1.7.0") {
+			t.Fatalf("the package-owned binary named by --target was replaced in place (now %q)", got)
 		}
-		if got := runsVersion(t, pkg); !strings.Contains(got, "1.8.0") {
-			t.Fatalf("an explicit --target naming the package path should still upgrade: %q", got)
+		if err == nil || exitcode.From(err) != exitcode.Usage {
+			t.Fatalf("err = %v, want a usage refusal", err)
 		}
-		// Restore the 1.7.0 package binary the sibling subtests share.
-		if err := os.WriteFile(pkg, v1, 0o755); err != nil {
-			t.Fatal(err)
+		if downloaded {
+			t.Fatal("the refusal must happen before the artifact download")
 		}
 	})
 

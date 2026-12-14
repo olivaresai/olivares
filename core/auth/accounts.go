@@ -497,11 +497,18 @@ func setPasswordTx(ctx context.Context, as store.AuthScope, actor Principal, u m
 // transaction, and returns how many were still live: after a password change
 // the person, and the bearers derived from their sessions, authenticate again.
 func revokeAccountSessions(ctx context.Context, as store.AuthScope, user model.ID) (int, error) {
+	ids, err := revokeAccountSessionsIDs(ctx, as, user)
+	return len(ids), err
+}
+
+// revokeAccountSessionsIDs revokes every non-revoked session (including pending
+// pairing rows) of user in the caller's transaction and returns their IDs.
+func revokeAccountSessionsIDs(ctx context.Context, as store.AuthScope, user model.ID) ([]model.ID, error) {
 	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", user.String(), 0))
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	ended := 0
+	var ended []model.ID
 	for _, session := range sessions {
 		if session.Revoked {
 			continue
@@ -510,7 +517,7 @@ func revokeAccountSessions(ctx context.Context, as store.AuthScope, user model.I
 		if _, err := as.Sessions().Update(ctx, session); err != nil {
 			return ended, err
 		}
-		ended++
+		ended = append(ended, session.ID)
 	}
 	return ended, nil
 }
@@ -648,7 +655,7 @@ func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal,
 		// Guard the TARGET's current role too: a non-superadmin actor may not modify
 		// (e.g. demote) a member who already outranks the actor — checking only the
 		// NEW role would let an admin overwrite an owner's membership.
-		if err := checkRoleCeiling(actor, tenant, m.Role); err != nil {
+		if err := checkPersonCeiling(actor, tenant, m.Role, actChangeRole); err != nil {
 			return model.Membership{}, "", err
 		}
 		// A person's role is changed by another administrator, never by themselves: one
@@ -662,7 +669,9 @@ func grantMembershipTx(ctx context.Context, as store.AuthScope, actor Principal,
 		// owner out of that role, by a lower role or a workspace confinement, needs
 		// another one.
 		if m.Role == RoleOwner && m.WorkspaceID.IsZero() && (role != RoleOwner || !workspaceID.IsZero()) {
-			if err := keepsAnActiveOwner(ctx, as, tenant, userID); err != nil {
+			if err := keepsAnActiveOwner(ctx, as, tenant, userID); errors.Is(err, ErrLastOwner) {
+				return model.Membership{}, "", lastOwnerRoleChange{}
+			} else if err != nil {
 				return model.Membership{}, "", err
 			}
 		}

@@ -777,7 +777,7 @@ describe('the palette with no sidebar', () => {
   // The palette is the sidebar's list (useViewAccess().listed): at Community it goes to the
   // pages Community has. A page the module spec places above it is no entry, though its
   // stored data stays readable at its address (reads below), and Ask Olivares' module,
-  // models (EDITIONS), is one of them.
+  // models, is one of them.
   it('goes, at Community, only to the pages Community has, reads-below pages included', () => {
     server.answer = {
       isSuccess: true,
@@ -808,7 +808,7 @@ describe('the palette with no sidebar', () => {
     expect(leaked).toEqual([])
     const community = goTo().filter((v) => !placed.includes(v))
     // Twenty-eight pages are Community's in the tree that holds the edition folders (each
-    // ships with its folder; Usage is Engineer, EDITIONS U2; policy export to AWS AgentCore is
+    // ships with its folder; Usage is Engineer; policy export to AWS AgentCore is
     // Business, R30, and only the licensed overlay holds its view): the floor is that count, so
     // losing one fails here. The Community console registers fewer pages in all (above), so
     // the export keeps its own floor.

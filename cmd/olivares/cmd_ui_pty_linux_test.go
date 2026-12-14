@@ -221,7 +221,7 @@ func TestUIOpensTheMenuOnATerminal(t *testing.T) {
 	cmd := startCLI(t, cliProcessEnv(t), slave, slave, slave, "ui")
 	screen := termrender.StripANSI(readScreen(t, master, "Get started"))
 	for _, want := range []string{
-		"Olivares AI", editionLabel(thisEdition.name),
+		"Olivares AI", editionLabelHere(),
 		"Get started", "AI tools", "Sessions", "Security", "Settings", "All commands",
 		"▸", "q quit",
 	} {

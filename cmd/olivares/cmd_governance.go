@@ -62,8 +62,8 @@ func newGovernanceCmd() *cobra.Command {
 	}
 	flags.addPersistent(root)
 	root.AddCommand(governanceKillSwitchCmd(flags), governanceBreakGlassCmd(flags), governancePdpCmd(flags), governanceRBACCmd(flags), governanceNHICmd(flags),
-		governanceApprovalsCmd(flags))
-	// Guardian loops are AI runtime security (EDITIONS R27): the R27 add-on adds `guardian`.
+		governanceApprovalsCmd(flags), governanceRestrictionsCmd(flags))
+	// Guardian loops are AI runtime security: the R27 add-on adds `guardian`.
 	if governanceGuardianCmd != nil {
 		if guardian := governanceGuardianCmd(flags); guardian != nil {
 			root.AddCommand(guardian)

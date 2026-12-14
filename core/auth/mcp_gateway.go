@@ -519,10 +519,70 @@ var mcpToolName = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,128}$`)
 var mcpScope = regexp.MustCompile(`^[A-Za-z0-9_:.-]{1,128}$`)
 var mcpEnvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 
-// The runner supplies a private child home and scratch directory. The roster
-// must not redirect package caches into a project or another account's home.
+// BlockedMCPEnvName reports whether name is a runner-owned, dynamic-linker,
+// interpreter, toolchain, shell, proxy/CA, credential-locator, XDG, or engine
+// internal environment variable that a local stdio MCP server must never set
+// via env or env_secret_refs (and that must be stripped on launch for stored rows).
+func BlockedMCPEnvName(name string) bool {
+	upper := strings.ToUpper(name)
+	switch upper {
+	case "HOME", "TMPDIR", "TMP", "TEMP", "PATH",
+		"ENV", "BASH_ENV", "ZDOTDIR", "CDPATH", "IFS", "PROMPT_COMMAND", "SHELLOPTS", "BASHOPTS", "PS4",
+		"SSH_AUTH_SOCK", "SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "PGSERVICEFILE", "PGPASSFILE",
+		"GLIBC_TUNABLES", "GCONV_PATH", "LOCPATH", "NLSPATH", "HOSTALIASES", "RES_OPTIONS", "LOCALDOMAIN",
+		"MALLOC_TRACE", "GETCONF_DIR", "RESOLV_HOST_CONF",
+		"CURL_HOME", "NETRC",
+		"OPENSSL_CONF", "OPENSSL_MODULES", "OPENSSL_ENGINES", "SSLKEYLOGFILE", "SSL_CERT_FILE", "SSL_CERT_DIR",
+		"NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "AWS_CA_BUNDLE",
+		"NODE_TLS_REJECT_UNAUTHORIZED",
+		"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY",
+		"NODE_OPTIONS", "NODE_PATH", "NODE_REPL_EXTERNAL_MODULE", "NODE_COMPILE_CACHE", "NVM_DIR", "PNPM_HOME",
+		"PERLLIB", "GEMRC",
+		"JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "JAVA_OPTS", "JAVA_HOME", "JDK_HOME", "JRE_HOME", "JAVACMD", "CLASSPATH",
+		"M2_HOME", "MVNW_REPOURL", "ANT_OPTS", "ANT_ARGS", "SBT_OPTS",
+		"PHPRC", "PHP_INI_SCAN_DIR", "COMPOSER", "JSR_URL",
+		"CC", "CXX", "AR", "ARFLAGS", "RANLIB", "LD", "FC", "GCCGO",
+		"CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS",
+		"PKG_CONFIG", "PKG_CONFIG_PATH", "PKG_CONFIG_LIBDIR", "PKG_CONFIG_SYSROOT_DIR",
+		"GOPATH", "GOBIN", "GOROOT", "GOENV", "GOFLAGS", "GOCACHE", "GOMODCACHE",
+		"GOTOOLCHAIN", "GOWORK", "GOCACHEPROG", "GOAUTH", "GOPACKAGESDRIVER",
+		"GOPROXY", "GONOPROXY", "GOPRIVATE", "GOSUMDB", "GONOSUMDB", "GONOSUMCHECK", "GOINSECURE", "GOVCS",
+		"RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTDOC", "RUSTFMT", "RUSTFLAGS", "RUSTDOCFLAGS",
+		"EDITOR", "VISUAL", "PAGER", "LESSOPEN", "LESSCLOSE", "BROWSER",
+		"GIT_SSH_COMMAND", "GIT_SSH", "GIT_SSH_VARIANT", "GIT_ASKPASS", "GIT_EXEC_PATH",
+		"GIT_PROXY_COMMAND", "GIT_EXTERNAL_DIFF", "GIT_PAGER", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
+		"GIT_TEMPLATE_DIR", "GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+		"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+		"GIT_SSL_CAINFO", "GIT_SSL_CAPATH", "GIT_SSL_NO_VERIFY", "GIT_ALLOW_PROTOCOL", "GIT_PROXY_SSL_CAINFO":
+		return true
+	}
+	for _, prefix := range []string{
+		"LD_", "DYLD_",
+		"PYTHON", "PYENV_",
+		"PERL5", "PERL_",
+		"RUBY", "GEM_",
+		"LUA_PATH", "LUA_CPATH", "LUA_INIT",
+		"DENO_",
+		"MAVEN_", "GRADLE_",
+		"CARGO_", "RUSTUP_",
+		"NPM_CONFIG_", "PNPM_CONFIG_", "YARN_", "PIP_",
+		"COREPACK_", "CGO_", "BUN_", "UV_", "COMPOSER_", "PHP_PEAR_",
+		"DOTNET_", "COMPLUS_", "CORECLR_", "COR_", "ORG_GRADLE_PROJECT_", "BUNDLE_",
+		"GIT_CONFIG",
+		"XDG_", "OLIVARES_",
+	} {
+		if strings.HasPrefix(upper, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// The runner supplies a private child home, scratch directory and tool path. The
+// roster must not redirect package caches, PATH, toolchain roots, linkers,
+// interpreters, XDG dirs or credential locators.
 func mcpRunnerEnvName(name string) bool {
-	return name == "HOME" || name == "TMPDIR" || name == "TMP" || name == "TEMP"
+	return BlockedMCPEnvName(name)
 }
 
 // WithDefaults selects the transport from the provided command or URL. It does

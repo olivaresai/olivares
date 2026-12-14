@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
 
-// Area 4949, V10 (WCAG 1.4.10, reflow at 320 px; 2.1.1, keyboard): a table wider than its pane scrolls
+// WCAG 1.4.10 (reflow at 320 px) and 2.1.1 (keyboard): a table wider than its pane scrolls
 // inside its own container, never the page and never clipped, and that container is the shared one. A bare
 // `overflow-x-auto` box scrolls, but when a table holds no link or button (the reach table is plain text) a
 // keyboard cannot reach it in Firefox or Safari, and axe reports `scrollable-region-focusable`. `XScroll`

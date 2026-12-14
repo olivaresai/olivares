@@ -16,7 +16,7 @@
 # upstream fix is never allowlisted — the dependency is bumped instead. Reviewed
 # scanner false positives require an exact, dated scope for EVERY called finding.
 #
-# go.work caveat (golang/go): govulncheck ./... only covers the current
+# go.work caveat (golang/go#50745): govulncheck ./... only covers the current
 # module, so this runs it per workspace module plus cloud/control-plane.
 set -euo pipefail
 
@@ -28,7 +28,7 @@ if ! command -v "${GOVC}" >/dev/null 2>&1; then
 	# `go install` honours GOBIN when set — runner installations define a
 	# per-runner GOBIN (e.g. /home/runner/actions-runner-3/gobin) precisely so
 	# parallel runners do not race on a shared bin dir, and the binary lands
-	# THERE, not in GOPATH/bin (measured: run 30610521531, "not found" seconds
+	# THERE, not in GOPATH/bin (measured: "not found" seconds
 	# after a successful install). Check GOBIN first, then the GOPATH default.
 	GOBIN_DIR="$(go env GOBIN)"
 	if [ -n "${GOBIN_DIR}" ] && [ -x "${GOBIN_DIR}/govulncheck" ]; then

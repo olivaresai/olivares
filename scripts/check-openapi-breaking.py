@@ -5,7 +5,7 @@
 """check-openapi-breaking.py: a breaking change of the REST API is red.
 
 Compares a committed OpenAPI snapshot with the same snapshot at a base commit (in the compile checks,
-ci-compile.yml, the checked commit's first parent: main, on a pull request's merge commit) and fails on a change
+the checked commit's first parent: main, on a pull request's merge commit) and fails on a change
 that breaks a client written against the base. The compatibility policy (CHANGELOG.md, AGENTS.md «We do not break
 users») keeps routes, fields and status codes. A break is:
 

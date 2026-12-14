@@ -51,8 +51,8 @@ paths = [
   # generic-api-key rule is a variable NAME — `const SIGNING_KEY = VECTORS.private_key_b64`
   # — whose value is read at runtime from core/license/testdata/wireformat_vectors.json.
   # That testdata path is NO LONGER path-exempt (A-04); the vector's exact Secret
-  # is in the A-04 regex block. Measured 2026-08-11 on commit 8b3cf6936,
-  # where two such lines reddened the secrets leg of every OTHER branch in the repository,
+  # is in the A-04 regex block. Measured on 2026-08-11, when two such lines
+  # reddened the secrets leg of every OTHER branch in the repository,
   # because the scan reads full history across every ref in the clone.
   #
   # Deliberately scoped to this test directory rather than to `.*\.test\.ts$` anywhere: a
@@ -140,8 +140,7 @@ regexes = [
                                                                         # "access" to the filler "map. A hash-chained, " and captures the
                                                                         # next word as the secret: `…the access map. A hash-chained,
                                                                         # Ed25519-signed audit ledger…` (docs/launch/v26.8.0/devto-article.md:113,
-                                                                        # commit 8df579c37; entropy 3.52; CI-710c, mainline-ci 33685919433 on
-                                                                        # main 710c59f3d). The phrase is how the product describes its own
+                                                                        # entropy 3.52). The phrase is how the product describes its own
                                                                         # ledger and recurs (README.md:132, README.ja.md:133, comments in
                                                                         # cmd/olivares), so it is exempted as an exact value rather than by
                                                                         # fingerprint, which would come back on the next text that uses it.
@@ -220,7 +219,7 @@ regexes = [
   '''^brezo/contabilidad$''',                                           # Synthetic repository slug in cmd/olivares/gitpublish_console_approval_test.go
                                                                         # (gp.PublicationRepositoriesKey for reserved host forge.lan.example:3000),
                                                                         # not a credential. generic-api-key joins "Key" in the constant name to the
-                                                                        # repository slug (entropy 3.61) in commit 322d6a3d. Anchored to the exact
+                                                                        # repository slug (entropy 3.61) in a development commit. Anchored to the exact
                                                                         # slug so any real secret in the same file still blocks.
   '''^certcrypto\.EC256$''',                                            # The lego key-type constant in core/secure/acme.go
                                                                         # (cfg.Certificate.KeyType = certcrypto.EC256): a Go identifier that
@@ -310,15 +309,15 @@ regexes = [
     # test body. That fixture identifies it as a test value.
     '''^SECRETO-QUE-NO-DEBE-VIAJAR$''',
     #
-    # 3) cmd/olivares/dr_erasure_replay_test.go:136 at 62cef8709fb4 (2026-10-28, "test(dr):
-    #    reproduce an erased person coming back with a restore"): the password of the replay
+    # 3) cmd/olivares/dr_erasure_replay_test.go:136, added 2026-10-28 with the test that
+    #    reproduces an erased person coming back with a restore: the password of the replay
     #    harness's test user, sent to the engine under test; it opens nothing outside it. The
-    #    tree builds it at run time since 41d85409e, but the scan reads HEAD history. Value
+    #    tree now builds it at run time, but the scan reads HEAD history. Value
     #    exact, as gitleaks captures it.
     '''^subject-pw-123456$''',
     #
-    # 4) cmd/olivares/folder_grant_server_data_test.go:40 at 7e6ae3d18e18 (2026-11-12, "test(cmd):
-    #    a folder grant on a folder that holds server data is refused"): the password of the
+    # 4) cmd/olivares/folder_grant_server_data_test.go:40, added 2026-11-12 with the test that
+    #    refuses a folder grant on a folder that holds server data: the password of the
     #    person the test creates in the engine under test (ana@grants.test); it opens nothing
     #    outside it. Value exact, as gitleaks captures it; no path is exempted, so any other
     #    value in that file is still a finding.
@@ -377,84 +376,6 @@ regexes = [
     '''idempotency_key"\s*:\s*"[A-Za-z0-9_-]{8,}"''',
   ]
 
-# Historical false positive in the German README. On 2026-08-29 the whole-tree
-# scan reported only “A2A-Delegation” in the prose following Sessions-API.
-# The 14-character word had measured entropy 3.52. Other translations used
-# shorter words there. Rewording the German sentence fixed the working tree
-# and the export. This entry covers the old text still present in history.
-# The earlier proposal covering a class of translated README prose was rejected.
-# Tests with synthetic inputs established three problems: it affected unrelated
-# rules, could not reliably distinguish a compound word from a credential, and
-# lost coverage in the scanner's working-directory mode. Keep the historical
-# exception tied to the specific report. Review any fresh finding individually.
-[[allowlists]]
-  description = "exact historical German README false positive (A2A-Delegation), superseded by the content fix"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["b5d913a43aceb3fa521b90eb66f9cef31370fa9c"]
-  paths = ['''^README\.de\.md$''']
-  regexTarget = "secret"
-  regexes = ['''^A2A-Delegation$''']
-
-# Exact historical false positives use targetRules, a commit and an anchored path.
-# They exempt immutable history only; the working and exported trees were cleaned.
-# Do not repeat credential-shaped decoy values in regexes: that would commit the
-# same values again. Commit plus path identifies one historical file without them.
-[[allowlists]]
-  description = "gitleaks contrast report: synthetic decoys committed in b7dbbc943e87, scrubbed from the tree"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["b7dbbc943e877173b83306a608e112d415b45320"]
-  # Keep the anchored path without publishing its internal session identifier.
-  # This configuration is exported, while design/ is removed and only comments
-  # are scrubbed. Removing paths would exempt every matching secret in all nine
-  # files touched by this commit, including shipped scripts and README.de.md.
-  # The [^/]* prefix preserves the single-file scope without naming the session.
-  paths = ['''^design/[^/]*CONTRASTE-GITLEAKS-2026-08-29\.md$''']
-
-# The seventh is the retired ignore file's own fingerprint line. It named a commit,
-# file, rule and line to suppress one report but was itself detected as key-shaped.
-# The exception covers the commit that introduced the file.
-[[allowlists]]
-  description = "the fingerprint line of the retired .gitleaksignore is itself key-shaped, in c66f8f72aca4"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["c66f8f72aca4b2dd853ebe6c733d170b0000f82a"]
-  paths = ['''^\.gitleaksignore$''']
-
-# Four more exact historical false positives of generic-api-key, triaged 2026-11-22 when a full-history scan of
-# main reported ten (history is never rewritten): module checksums of go.work.sum inside a regeneration tarball
-# committed by mistake (not in the tree), the planted decoy a redaction test asserts never leaves, the ACME
-# client's certificate key-type setting (a named constant) and the public fingerprint of a tracked channel key.
-# Commit plus anchored path, no values.
-[[allowlists]]
-  description = "go.work.sum module checksums inside a regeneration tarball committed in dbaeffb2536a, not in the tree"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["dbaeffb2536acbed64b6038278ac4c571b5920b0"]
-  paths = ['''^regen\.tar$''']
-
-[[allowlists]]
-  description = "the planted decoy of the session activity redaction test, committed in 82d580882bd7"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["82d580882bd7e8d7a13b4d9504368a116690f3cc"]
-  paths = ['''^modules/sessions/session_activity_call_test\.go$''']
-
-[[allowlists]]
-  description = "the ACME client's certificate key-type setting (a named constant, no literal), committed in f42ca56f3016"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["f42ca56f3016dc10a647beca67f11ed34a1dc5b5"]
-  paths = ['''^core/secure/acme\.go$''']
-
-[[allowlists]]
-  description = "the OpenPGP public-key fingerprint of the tracked rc-test channel key, committed in f9d69a48a54a"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["f9d69a48a54a3330849a748cad0920cff5e37cbb"]
-  paths = ['''^appliance/test/test_recipe_composition\.py$''']
-
 # The seed-payload verifier's rejection tests supply synthetic credential-shaped
 # values to prove the redactor removes them. The source explains why one specimen
 # changed after it matched the GitHub token rule. On 2026-08-31 the repository
@@ -474,8 +395,8 @@ regexes = [
 # ── 2026-09-06 · FOUR historical generic-api-key findings on the private dev recovery range,
 #    each classified NON-SECRET by independent source and OpenPGP packet inspection ──────────
 #
-# Context, so nobody widens these. The private recovery bundle of 2026-09-06 (85 heads over the
-# prerequisite 99a1e964) was scanned with the previous revision of THIS file and returned exactly
+# Context, so nobody widens these. A history scan of 2026-09-06 (85 heads) with the previous
+# revision of THIS file returned exactly
 # four findings, all `generic-api-key`, none a credential. Each block below is rule-specific AND
 # exact-path AND exact-expression: `targetRules` names the ONE rule, `condition = "AND"` makes
 # every listed term mandatory, `paths` is one anchored file, and the regex is anchored to the
@@ -494,7 +415,7 @@ regexes = [
 # v8.30.1, the version CI pins. `targetRules` is therefore load-bearing, and it is the one term
 # the history-mode cases cannot see dropped: case 16 exists for exactly that mutant.
 #
-# Deliberately WITHOUT `commits`, unlike the README.de and contrast-report blocks: those lines
+# Deliberately WITHOUT `commits`, unlike the history-only blocks (which the Community export drops): those lines
 # were removed from the tree by a content fix and survive only in history, so a commit pin is
 # the exact scope. These three lines are LIVE source that the export re-commits under other
 # SHAs (see the retired .gitleaksignore note at the top of this file): a commit pin would clear
@@ -608,8 +529,8 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^ghp_SENUELOdelDIAGNOSTICOquenodebeSALIR0$''']
 
-# ── 2026-09-12 · R74 · the three findings of the `secrets` job of mainline-ci 34692649320
-#    (job 103550537584) that were reachable from community 495781cbda91 ────────────────────
+# ── 2026-09-12 · the three findings of a history scan's `secrets` job that were reachable
+#    from the branch being merged ─────────────────────────────────────────────────────────
 #
 # The run named 15 findings: 12 not reachable from HEAD, carried by old branches of the
 # runner's persistent clone, and these three, reported `IN what you are merging`. Each was
@@ -638,7 +559,7 @@ regexes = [
 # residuals in history mode and in correctly rooted directory mode, each with a no-fire control
 # that removes the block.
 
-# ── R74-F1 · aws-access-token · cmd/olivares/support_bundle_http_wiring_test.go:29 (0ba7e9464b94)
+# ── aws-access-token · cmd/olivares/support_bundle_http_wiring_test.go:29
 # A support-bundle redaction witness. The 20-byte capture is hand-built: it decomposes exactly as
 # the literal `AKIA` + `SUPPORT` + `BUNDLE` + a three-letter tail, naming the fixture's own
 # subject. sha256 91b4d1d6653f823c… . It occurs on one line of one tracked file and in no config,
@@ -656,7 +577,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^AKIASUPPORTBUNDLEWIT$''']
 
-# ── R74-F2 · generic-api-key · cmd/olivares/inferenceproxy_contentfirewall_test.go:195 (1a6484dbbf61)
+# ── generic-api-key · cmd/olivares/inferenceproxy_contentfirewall_test.go:195
 # The 16-byte capture is the password of a second test user that the content-firewall fixture
 # creates through `eng.authr.CreateUser` and then authenticates against the in-process engine at
 # 127.0.0.1, to show that a viewer of one tenant cannot read another's. It is self-describing
@@ -672,7 +593,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^other\-pass\-12345$''']
 
-# ── R74-F3 · generic-api-key · web/e2e-communications/engine-lifecycle.controls.ts:233 (6557f93d1ebb)
+# ── generic-api-key · web/e2e-communications/engine-lifecycle.controls.ts:233
 # The 36-byte capture is `SECRET_SENTINEL`, a leak probe. The controls inject fake lifecycle
 # dependencies — a stubbed `inspect`, a `startHelper` returning a canned completion, and a
 # throwing `io.rename` — and plant the constant in the environment, in that fake child's stdout
@@ -693,7 +614,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^k3\-synthetic\-secret\-4f2b9c17e05d43a8$''']
 
-# ── R107-F1 · generic-api-key · core/internal/store/sqlstore/finopscustodynul_test.go:61 (7d90229645a8)
+# ── generic-api-key · core/internal/store/sqlstore/finopscustodynul_test.go:61
 # The detector captures the Go identifier on the right-hand side of
 # `nulSuffixKeyRef = custodyKeyRefG1 + "\x00" + "evil"` (15-byte Secret, sha256 420ea708322c…).
 # That identifier names the 30-byte sequential key-ref fixture declared in the sibling
@@ -708,7 +629,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^custodyKeyRefG1$''']
 
-# ── R107-F2 · generic-api-key · core/internal/store/sqlstore/finopscustodymigration_test.go:76 (c00f2fa81856)
+# ── generic-api-key · core/internal/store/sqlstore/finopscustodymigration_test.go:76
 # `custodyKeyRefG2` is a 29-byte sequential key-reference identity (`kr1_` + digits then
 # letters) used only as CHECK-constraint fixture data for FinOps custody relations.
 # The detector captures the exact quoted literal (sha256 751fbb5b5608…). A different
@@ -721,7 +642,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^kr1_234567abcdefghijklmnopqrs$''']
 
-# ── R107-F3 · generic-api-key · core/auth/mutation_authority_internal_test.go:466 (720f5d87c055; HEAD line 484)
+# ── generic-api-key · core/auth/mutation_authority_internal_test.go:484 (466 where it was found)
 # TestRouteMutationAuthorityDigestVector pins completeDigest to a 64-hex expected codec
 # vector for the token-directory-only principal. The detector captures that digest
 # (sha256 517c23be8dc0…). It is a public test oracle, not a credential. A one-byte
@@ -773,10 +694,10 @@ regexes = [
   regexTarget = "match"
   regexes = ['''^Olivares-Connect-New-Key-Proof": "oQ4kdmdnB_Gi2fhgBHh58xEB1ApsBu-OT2nKiMyzv-0SRCxj-2UEMRVNYWdAeX6Sa1U6uO62J5btnULWNdexCg"$''']
 
-# The license Worker's retained-capture pin lists the SHA-256 of each retained Dodo capture by its
+# The license Worker's retained-capture pin lists the SHA-256 of each retained vendor capture by its
 # path. One capture's file name contains `secreto` ("secret" in Spanish), so `generic-api-key`
-# reads the 64-hex digest after it as a key. The value is the digest OF a public evidence file in
-# commercial/dodo-sandbox/evidence, and test/retained-capture-language.test.ts recomputes it. The
+# reads the 64-hex digest after it as a key. The value is the digest OF a retained vendor evidence
+# file, and the Worker's retained-capture test recomputes it. The
 # entry is anchored to the whole captured match on this one file: another value, another key or
 # another file is still a finding.
 [[allowlists]]
@@ -822,24 +743,6 @@ regexes = [
   regexTarget = "match"
   paths = ['''^connectors/claude-api/contentscan\.go$''']
   regexes = ['''^key, "arguments/key"$''']
-
-# ── 2026-09-26 · generic-api-key · appliance/images/toolchain/input-lock.json, history only
-# The first appliance toolchain lock (345cc0093b) recorded the repository it then took KIWI from,
-# the openSUSE Build Service repository Virtualization:Appliances:Builder/Debian_13_x86_64, with
-# the OpenPGP fingerprint of that repository's PUBLIC signing key (signing_key_fingerprint) and
-# the SHA-256 of the key file (signing_key_sha256). Both identify a public key that anyone
-# downloads beside the repository; neither authorizes anything. A later commit on the same branch
-# dropped that route, so the lines live only in history. Rule-specific AND commit AND exact-path
-# AND exact-Secret: the same value in another commit or file, another value on those lines, or
-# any other rule stays a finding.
-[[allowlists]]
-  description = "appliance toolchain lock history: the public OBS repository signing-key fingerprint and key digest, not credentials"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["345cc0093ba56d7999dbe918911b4e071e43dcaf"]
-  paths = ['''^appliance/images/toolchain/input-lock\.json$''']
-  regexTarget = "secret"
-  regexes = ['''^85E26470357A6391DBA1BC9E0739B8027BF939EF$''', '''^b4a55c9bfb197702bbeda3cd261c0c2f6f4dd273b43b9bc8510b10caa9e0a083$''']
 
 # Public repository signing identifiers, pinned by production-key-descriptor.json
 # and the appliance AlmaLinux repository metadata. They identify public keys and
@@ -925,34 +828,6 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^other-replacement1$''']
 
-# 2026-10-05 · generic-api-key · three synthetic fixtures, removed from the tree by a content fix.
-# The tree now builds or shows them as non-keys (a '0' * 8 drifted license key, the core/api shared
-# test password, a token:<token-id> placeholder), so they survive only in the commits that added
-# them. Same form as the historical README and contrast-report blocks above: rule AND one commit AND
-# one anchored path, without regexes, so the values are not written again. One block per commit, so
-# no commit is exempted on another commit's path. They clear immutable history only; any new finding
-# on these paths, in any later commit, is still a finding.
-[[allowlists]]
-  description = "release first-hour stub: synthetic drifted license key added in 1b6d5200b55f, removed from the tree"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["1b6d5200b55f408da73cbcc13f6a1aa9c3c6cce7"]
-  paths = ['''^scripts/test-release-first-hour\.py$''']
-
-[[allowlists]]
-  description = "default-workspace scoping test: synthetic user password added in 47aee3ea5d96, removed from the tree"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["47aee3ea5d9659c254bc6915b738e8da569a0bad"]
-  paths = ['''^core/api/handlers_scoping_default_workspace_test\.go$''']
-
-[[allowlists]]
-  description = "Paperclip guide: example proxy token id in ledger output added in f24cf0d8b984, removed from the tree"
-  targetRules = ["generic-api-key"]
-  condition = "AND"
-  commits = ["f24cf0d8b984adc9cededb9b2d56d5c5dba310af"]
-  paths = ['''^docs/integrations/paperclip-guide\.md$''']
-
 # Exact fixtures: setup, sign-in redaction, DR sealers, and plain-git transport.
 # Each block requires the rule AND anchored path AND complete captured bytes.
 # Other values, other paths, and other rules remain findings. The unchanged
@@ -969,7 +844,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^published/existing$''']
 
-# c7286878a07a · generic-api-key · cmd/olivares/cmd_setup_existing_env_test.go
+# generic-api-key · cmd/olivares/cmd_setup_existing_env_test.go
 # The capture is a database connection-count assignment, not a key. The map
 # appends it to the shipped env file in t.TempDir and asserts setup refuses to
 # overwrite that operator configuration. SHA256 prefix 49cbf2d2d7c45df7.
@@ -983,7 +858,7 @@ regexes = [
     '''^OLIVARES_DB_MAX_CONNS=40$''',
   ]
 
-# b81b7602ee53 · jwt · cmd/olivares/internal/agenttoolsapi/signin_failure_test.go
+# jwt · cmd/olivares/internal/agenttoolsapi/signin_failure_test.go
 # The JWT is a signInReason redaction witness with a sequential numeric subject.
 # Its header, payload, and signature prefix match the older sign-in decoy in
 # this configuration. The test only asks that token fragments be absent from
@@ -999,7 +874,7 @@ regexes = [
     '''^eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0NTY3ODkwIn0\.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U$''',
   ]
 
-# 67b73e2fec9a / 83affa363a9c · generic-api-key · cmd/olivares/cmd_dr_sealer_test.go
+# generic-api-key · cmd/olivares/cmd_dr_sealer_test.go
 # drValidSealerKey and drOtherSealerKey decode to 32 ASCII bytes: a repeated
 # digit/hex-letter sequence and its reversal. Only the local DR test uses them
 # to distinguish matching from wrong sealer keys. Gitleaks also scans their
@@ -1019,12 +894,12 @@ regexes = [
     '''^fedcba9876543210fedcba9876543210$''',
   ]
 
-# 78f0810ee66b · private-key · connectors/gitpublish/plaingit_test.go
+# private-key · connectors/gitpublish/plaingit_test.go
 # The capture spans two bare fake SSH key opening markers and the Go code
 # between them (PushTarget assertions and the next test declaration). There is
 # no encoded key body. The test checks the transport/header shape, not SSH
 # authentication. Match the entire captured source fragment, never a PEM
-# opening marker alone. SHA256 prefix 13e96149ef60f93f. Since fcbd2917 the current
+# opening marker alone. SHA256 prefix 13e96149ef60f93f. The current
 # file builds that header at run time and has no capture; the block covers the history.
 [[allowlists]]
   description = "Exact synthetic fixture: connectors/gitpublish/plaingit_test.go"
@@ -1036,7 +911,7 @@ regexes = [
     '''^-----BEGIN OPENSSH PRIVATE KEY-----"\)\}, f\.x\)\n\tif err != nil \{\n\t\tt\.Fatal\(err\)\n\t\}\n\tu, scheme, hdr = ssh\.PushTarget\(tok\)\n\tif u != "ssh://git@lan\.example:2222/srv/git/tools\.git" \|\| scheme != "ssh" \|\| !hdr\.IsZero\(\) \{\n\t\tt\.Fatalf\("ssh target = %q %q %v", u, scheme, hdr\)\n\t\}\n\}\n\nfunc TestNewPlainGitRefusesBadBindings\(t \*testing\.T\) \{\n\tf := newGitFixture\(t\)\n\tkey := NewSecret\("-----BEGIN OPENSSH PRIVATE KEY-----$''',
   ]
 
-# 33fd15ef59 · private-key · web/eslint-rules/hardcoded-text-allowed.json
+# private-key · web/eslint-rules/hardcoded-text-allowed.json
 # The lint allowlist of hardcoded JSX text keys each allowed string by its text, and two of those
 # texts are the placeholder headers of PEM fields («-----BEGIN PRIVATE KEY-----» of
 # server-certificate-settings.tsx, «-----BEGIN PUBLIC KEY-----» further down). The rule's lazy
@@ -1046,7 +921,7 @@ regexes = [
 # same bytes at HEAD are covered too, and any edit inside that span reddens the gate again.
 # Since then the two placeholder entries sit next to each other in the file, so the capture at HEAD
 # is that one entry (213 characters) and an edit elsewhere in the file no longer moves it; the first
-# regex keeps the historical capture of 33fd15ef59 covered.
+# regex keeps the historical capture covered.
 [[allowlists]]
   description = "Exact non-secret capture: the PEM placeholder keys of web/eslint-rules/hardcoded-text-allowed.json"
   targetRules = ["private-key"]
@@ -1087,23 +962,7 @@ regexes = [
 
 # End exact fixtures.
 
-# The Community WIF refusal test formerly used a JWT-shaped local exchange witness.
-# Its payload names probe-workload; the signature decodes to the literal
-# probe-signature (15 bytes), not an RSA signature. It authorizes nothing.
-# The test requires an explicit refusal, an empty token, and zero HTTP calls.
-# The current test builds it from its public claims and fake signature.
-# Exempt only its immutable introduction: rule AND commit AND path AND value.
-# Current source, later commits, other paths and other rules remain findings.
-[[allowlists]]
-  description = "Community WIF refusal history: exact synthetic exchange witness in its introduction only"
-  targetRules = ["jwt"]
-  condition = "AND"
-  commits = ["5a9cc9965854f15f1c52f2b20663ac78fba4a2f4"]
-  paths = ['''^connectors/claude-wif/wif_unavailable_test\.go$''']
-  regexTarget = "secret"
-  regexes = ['''^eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJwcm9iZS13b3JrbG9hZCJ9\.cHJvYmUtc2lnbmF0dXJl$''']
-
-# ── gitlab-pat · modules/sessions/workspace_remote_test.go:22 (3318505b7777)
+# ── gitlab-pat · modules/sessions/workspace_remote_test.go:22
 # `folderRemoteToken` is the credential the folder-remote tests store for a folder's own Git
 # remote, through the in-process engine's API (a GitLab-shaped `glpat-` value). The tests assert
 # that the API's answers, the folder's record and the session launch spec never carry it, and
@@ -1122,7 +981,7 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^glpat\-FOLDER\-REMOTE\-CANARY$''']
 
-# ── generic-api-key · modules/sessions/usage_limits_test.go:146,151 (32182d3ee8e7)
+# ── generic-api-key · modules/sessions/usage_limits_test.go:146,151
 # `limits-person-pass1` is the password of the two test users the limits-per-person fixture
 # creates through the in-process engine's API (POST /v1/users, line 146) and then logs in with
 # (POST /v1/auth/login, line 151), its only consumers, to read and change each other's limits
@@ -1130,7 +989,7 @@ regexes = [
 # one tracked file and in no config, environment or deployment, and the users exist only in the
 # test's own store: it authenticates nothing outside that process. The rule captures the value
 # itself, so the Secret is `limits-person-pass1` (19 bytes, sha256 efd0f1fabd695e70…; measured
-# with gitleaks 8.30.1 over 3c024b6b963e..HEAD, RuleID generic-api-key, both lines), and the
+# with gitleaks 8.30.1 over the history to HEAD, RuleID generic-api-key, both lines), and the
 # value below is that capture.
 # No `commits` key: the Community export re-commits this live source under new SHAs. A different
 # value on this path, or this value on another path or for another rule, remains a finding.
@@ -1142,22 +1001,19 @@ regexes = [
   regexTarget = "secret"
   regexes = ['''^limits\-person\-pass1$''']
 
-# The export leak-gate unit tests formerly wrote two adjacent PEM header literals in
-# scripts/release/test_export_release.py; gitleaks's private-key detector spanned the Python
-# test code between them (zero key material — only assertions calling _pem_header_fixture and
-# assertRaisesRegex). The current test builds the marker strings dynamically.
-# Exempt only its immutable introduction: rule AND commit AND path AND exact spans.
+# ── generic-api-key · scripts/inspect-package-channel.py:24
+# Module docstring prose: `tampered immutable packages or keys, corrupted/foreign/missing RPM OpenPGP`.
+# `generic-api-key` joins the word `keys` to the slash-joined English adjectives
+# `corrupted/foreign/missing` (25 bytes). It is plain English documentation prose, not a credential.
+# No `commits` key: the Community export re-commits this live source under new SHAs. A different
+# value on this path, or this value on another path or for another rule, remains a finding.
 [[allowlists]]
-  description = "export release test history: adjacent PEM header marker literals spanning Python test assertions in its introduction only"
-  targetRules = ["private-key"]
+  description = "inspect-package-channel docstring prose: slash-joined English words after 'keys,' mis-flagged by generic-api-key"
+  targetRules = ["generic-api-key"]
   condition = "AND"
-  commits = ["671b4fc2f112e306b43861141bc79d83b939141f"]
-  paths = ['''^scripts/release/test_export_release\.py$''']
+  paths = ['''^scripts/inspect-package-channel\.py$''']
   regexTarget = "secret"
-  regexes = [
-    '''(?s)^-{5}BEGIN PRIVATE KEY-{5}\.",'\n        out, src, clone, exceptions = self\._pem_header_fixture\(\[\('i18n/en\.json', message\)\]\)\n.*?\n        \(out / 'i18n/en\.json'\)\.write_text\('\{\\n' \+ message \+ '\\n\}\\n-{5}BEGIN PRIVATE KEY-{5}$''',
-    '''(?s)^-{5}BEGIN PRIVATE KEY-{5}\\\\n' \+ body\.replace\('\\n', ''\)\n.*?\n    def test_unused_or_malformed_pem_header_exception_refuses\(self\):\n        message = 'const hint = "the file begins with -{5}BEGIN PRIVATE KEY-{5}$''',
-  ]
+  regexes = ['''^corrupted/foreign/missing$''']
 
 # ── Production package-repository OpenPGP signing-key fingerprint
 # The 40-hex OpenPGP fingerprint of the production package repository signing
@@ -1181,3 +1037,45 @@ regexes = [
   targetRules = ["generic-api-key"]
   regexTarget = "secret"
   regexes = ['''^AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8$''']
+
+# ── generic-api-key · cmd/olivares/modelsrecordask_test.go:24
+# `askStandInKey` is a synthetic Bearer token checked only by the test's in-process
+# httptest.NewServer stand-in (`askStandIn`). It authenticates nothing outside that test process.
+# No `commits` key: the Community export re-commits live source under new SHAs. A different value
+# on this path, or this value on another path or for another rule, remains a finding.
+[[allowlists]]
+  description = "ask stand-in test fixture: synthetic Bearer key checked only by the in-process httptest server"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^cmd/olivares/modelsrecordask_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^sk\-ask\-standin\-fixture\-0001$''']
+
+# ── generic-api-key · modules/sessions/start_admission_people_test.go:380,395
+# Synthetic redaction canary passed only to newSecretRedactor in
+# TestARefusedStartLogsTheToolsJSONRPCError to verify tool JSON-RPC errors are masked before
+# logging. It authenticates nothing outside that unit test.
+# No `commits` key: the Community export re-commits live source under new SHAs.
+[[allowlists]]
+  description = "refused-start redaction test fixture: synthetic canary passed only to newSecretRedactor"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^modules/sessions/start_admission_people_test\.go$''']
+  regexTarget = "secret"
+  regexes = ['''^sk\-live\-0123456789abcdef$''']
+
+# ── generic-api-key · modules/sessions/provider_key_release_test.go:124,163
+# Synthetic rotated-key fixture literals used only with an in-process hookedVault in
+# TestOpenProviderKeyRefuses and TestOpenProviderKeyRefusesARecordChangedWhileItOpened.
+# They authenticate nothing outside those unit tests.
+# No `commits` key: the Community export re-commits live source under new SHAs.
+[[allowlists]]
+  description = "provider key release test fixture: synthetic rotated-key literals for in-process hookedVault tests"
+  targetRules = ["generic-api-key"]
+  condition = "AND"
+  paths = ['''^modules/sessions/provider_key_release_test\.go$''']
+  regexTarget = "secret"
+  regexes = [
+    '''^sk\-rotated\-fixture\-key\-0003$''',
+    '''^sk\-rotated\-fixture\-key\-0004$''',
+  ]

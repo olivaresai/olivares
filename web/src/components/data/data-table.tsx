@@ -76,7 +76,7 @@ import { DENSITY_ROW, usePreferencesStore } from '@/stores/preferences'
  *
  *    Measured on 2026-08-18: **55 files imported `ColumnDef` directly from
  *    `@tanstack/react-table`** and ZERO took it from here. With that, a major version change of the
- *    library does not cost one file: it costs 56. That is exactly what PR #844 (v8 → v9) measures, and its
+ *    library does not cost one file: it costs 56. That is exactly what PR (v8 → v9) measures, and its
  *    cost is not caused by v9 — it is caused by **a missing abstraction**.
  *
  * ✅ RE-MEASURED on 2026-09-01, and the figure above NO LONGER DESCRIBES THE TREE — it is left with its date

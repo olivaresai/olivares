@@ -78,7 +78,7 @@ func TestProductCause_NamesTheProductsStepForAToolThatIsNotSignedIn(t *testing.T
 
 // A Node launcher that dies prints its error with the stack and the error's
 // properties after it, or Node's version line: its last line ("}") says nothing.
-// The cause is the error line that heads the stack (#499: the run said "exit 1: }"
+// The cause is the error line that heads the stack (: the run said "exit 1: }"
 // for Codex's "spawn ... EACCES"). The runner records stderr one line per frame
 // without its newline (pumpDiagnostics); a frame that holds several lines reads
 // the same.

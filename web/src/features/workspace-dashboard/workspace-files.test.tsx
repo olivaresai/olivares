@@ -780,6 +780,72 @@ describe('the /workspace states', () => {
     )
   })
 
+  it('shows SELinux labeling guidance inline inside the dialog on 403 folder_selinux_denied', async () => {
+    const command =
+      "sudo semanage fcontext -a -t olivares_workspace_t '/srv/unlabeled(/.*)?' && sudo restorecon -Rv /srv/unlabeled"
+    vi.mocked(agentOpsApi.createWorkspace).mockRejectedValue(
+      new ApiError(
+        403,
+        'folder_selinux_denied',
+        'SELinux on this server does not let Olivares access /srv/unlabeled',
+        'req-selinux-add',
+        {
+          folder: '/srv/unlabeled',
+          selinux_type: 'var_t',
+          required_type: 'olivares_workspace_t',
+          command,
+          action: 'add',
+        },
+      ),
+    )
+    const user = userEvent.setup()
+    show()
+    await tree()
+    await user.click(screen.getByRole('button', { name: 'Add folder' }))
+    const dialog = await screen.findByRole('dialog')
+    await user.type(
+      within(dialog).getByLabelText('Folder on the server'),
+      '/srv/unlabeled',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Add folder' }))
+    const alert = await within(dialog).findByTestId('selinux-folder-refusal')
+    expect(alert).toBeVisible()
+    expect(alert).toHaveTextContent('SELinux blocks access to this folder')
+    expect(alert).toHaveTextContent('/srv/unlabeled')
+    expect(alert).toHaveTextContent('var_t')
+    expect(alert).toHaveTextContent('olivares_workspace_t')
+    expect(alert).toHaveTextContent(command)
+    expect(alert).not.toHaveTextContent(/not authorized/i)
+  })
+
+  it('shows SELinux labeling guidance when opening a folder fails with 424 folder_selinux_denied', async () => {
+    const command =
+      "sudo semanage fcontext -a -t olivares_workspace_t '/srv/repo(/.*)?' && sudo restorecon -Rv /srv/repo"
+    vi.mocked(agentOpsApi.listFiles).mockRejectedValue(
+      new ApiError(
+        424,
+        'folder_selinux_denied',
+        'SELinux on this server does not let Olivares open /srv/repo',
+        'req-selinux-open',
+        {
+          folder: '/srv/repo',
+          selinux_type: 'var_t',
+          required_type: 'olivares_workspace_t',
+          command,
+          action: 'open',
+        },
+      ),
+    )
+    show()
+    const alert = await screen.findByTestId('selinux-folder-refusal')
+    expect(alert).toBeVisible()
+    expect(alert).toHaveTextContent('SELinux blocks access to this folder')
+    expect(alert).toHaveTextContent('/srv/repo')
+    expect(alert).toHaveTextContent('var_t')
+    expect(alert).toHaveTextContent('olivares_workspace_t')
+    expect(alert).toHaveTextContent(command)
+  })
+
   it('renames and removes the folder shown', async () => {
     vi.mocked(agentOpsApi.renameWorkspace).mockResolvedValue({
       ...LAB,

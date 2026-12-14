@@ -404,7 +404,7 @@ func loadClaudeInference(getenv func(string) string, inferenceDoer modelprovider
 		// UP a level in that very sweep rather than down.
 		//
 		// TestLoadClaudeInference_NoEmbeddingsWarnsAndStatusIsLocalHash pins it. Neither branch
-		// was red alone: the demotion shipped on a feature lane, which runs fast lints only.
+		// was red alone: the demotion shipped through a check that runs fast lints only.
 		log.Warn("knowledge: no usable embeddings provider configured; keeping zero-egress LocalHashEmbedder — retrieval is lexical, NOT semantic", "reason", embReason)
 	}
 	return ci

@@ -53,12 +53,20 @@ func (a *Authenticator) StepUpWithTOTP(ctx context.Context, actor Principal, cod
 	var user model.User
 	var cred model.TOTPCredential
 	var session model.AuthSession
+	var sessionRefused bool
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		s, err := as.Sessions().Get(ctx, actor.CredID)
 		if err != nil {
 			return err
 		}
 		session = s
+		if _, err := a.principalFromSession(ctx, as, s); err != nil {
+			if errors.Is(err, ErrUnauthenticated) {
+				sessionRefused = true
+				return nil
+			}
+			return err
+		}
 		u, err := as.Users().Get(ctx, actor.UserID)
 		if err != nil {
 			return err
@@ -80,6 +88,12 @@ func (a *Authenticator) StepUpWithTOTP(ctx context.Context, actor Principal, cod
 			return ErrUnauthenticated
 		}
 		return err
+	}
+	if sessionRefused {
+		outcome = loginFailed
+		a.recordTOTPFailure(ctx, actor.UserID, ip)
+		a.auditStepUpFailure(ctx, actor, "totp", "session_refused")
+		return ErrUnauthenticated
 	}
 	if user.Status != model.StatusActive || user.DeletedAt != nil || cred.ID.IsZero() {
 		outcome = loginFailed
@@ -129,6 +143,9 @@ func (a *Authenticator) recordSessionMethod(ctx context.Context, as store.AuthSc
 	}
 	if s.UserID != actor.UserID || s.Revoked || s.DeletedAt != nil || !a.clock.Now().Before(s.ExpiresAt) {
 		return ErrUnauthenticated
+	}
+	if _, err := a.principalFromSession(ctx, as, s); err != nil {
+		return err
 	}
 	if a.factorNeedsPassword(s, factorAt) {
 		return ErrPasswordConfirmationRequired

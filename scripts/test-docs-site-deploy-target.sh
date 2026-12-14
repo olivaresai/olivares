@@ -51,34 +51,48 @@ check() { # etiqueta esperado obtenido
 	fi
 }
 
-# guard <script> <repository_id> <ref> <confirm> -> prints rc; outputs in $WORK/out, log in $WORK/log
+# guard <script> <repository_id> <ref> <confirm> [target_var] -> prints rc; outputs in $WORK/out, log in $WORK/log
 guard() {
 	: >"$WORK/out"
 	(cd "$WORK" && env -i PATH="$PATH" REPOSITORY_ID="$2" REPOSITORY="owner/name-under-test" \
-		REF="$3" CONFIRM="$4" GITHUB_OUTPUT="$WORK/out" bash "$1") >"$WORK/log" 2>&1
+		REF="$3" CONFIRM="$4" DOCS_SITE_DEPLOY_TARGET="${5:-}" GITHUB_OUTPUT="$WORK/out" bash "$1") >"$WORK/log" 2>&1
 	echo $?
 }
 outputs() { tr '\n' '|' <"$WORK/out"; }
 
-HUB=1263277317     # private development hub: its existing production dispatch target
-PUBLIC=1268548683  # olivaresai/olivares: carries this workflow, production target
-PREPROD=1269477539 # olivares.preprod: the Community repository that declares that profile
+PUBLIC=1268548683    # olivaresai/olivares: built-in public production target
+PRIVATE_ID=9000000001 # synthetic private repository id (bound via DOCS_SITE_DEPLOY_TARGET)
+STAGING_ID=9000000002 # synthetic secondary target id (bound via DOCS_SITE_DEPLOY_TARGET)
+PRIVATE_TARGET="${PRIVATE_ID}:wrangler.jsonc:docs.olivares.ai"
+STAGING_TARGET="${STAGING_ID}:wrangler.staging.jsonc:docs-staging.example.invalid"
 MAIN=refs/heads/main
 G="$WORK/guard.sh"
 
-echo "== positive: the three mapped repositories, from main, with PUBLISH"
-check "hub id -> exit 0" 0 "$(guard "$G" "$HUB" "$MAIN" PUBLISH)"
-check "hub id -> production config and host" "config=wrangler.jsonc|host=docs.olivares.ai|" "$(outputs)"
-check "public Community id -> exit 0" 0 "$(guard "$G" "$PUBLIC" "$MAIN" PUBLISH)"
+echo "== positive: built-in public repository and variable-bound private targets"
+check "public Community id without variable -> exit 0" 0 "$(guard "$G" "$PUBLIC" "$MAIN" PUBLISH)"
 check "public Community id -> production config and host" "config=wrangler.jsonc|host=docs.olivares.ai|" "$(outputs)"
-check "preprod id -> exit 0" 0 "$(guard "$G" "$PREPROD" "$MAIN" PUBLISH)"
-check "preprod id -> preprod config and host" \
-	"config=wrangler.preprod.jsonc|host=docs-preprod.olivaresai.dev|" "$(outputs)"
+check "private id with matching target variable -> exit 0" 0 "$(guard "$G" "$PRIVATE_ID" "$MAIN" PUBLISH "$PRIVATE_TARGET")"
+check "private id -> production config and host" "config=wrangler.jsonc|host=docs.olivares.ai|" "$(outputs)"
+check "secondary id with matching target variable -> exit 0" 0 "$(guard "$G" "$STAGING_ID" "$MAIN" PUBLISH "$STAGING_TARGET")"
+check "secondary id -> secondary config and host" \
+	"config=wrangler.staging.jsonc|host=docs-staging.example.invalid|" "$(outputs)"
 
-echo "== negative: unmapped repository ids refuse and emit no target"
-for id in 1 "" "*" "$PREPROD " "${PREPROD}9" "x$HUB" "$HUB;true"; do
-	check "id '$id' -> exit 1" 1 "$(guard "$G" "$id" "$MAIN" PUBLISH)"
-	check "id '$id' -> no outputs" "" "$(outputs)"
+echo "== negative: unmapped or variable-missing repository ids fail closed and emit no target"
+for id in 1 "" "*" "$PRIVATE_ID" "$STAGING_ID" "${PUBLIC}9" "x$PUBLIC" "$PUBLIC;true"; do
+	check "id '$id' without variable -> exit 1" 1 "$(guard "$G" "$id" "$MAIN" PUBLISH)"
+	check "id '$id' without variable -> no outputs" "" "$(outputs)"
+done
+check "mismatched target variable id -> exit 1" 1 "$(guard "$G" "$STAGING_ID" "$MAIN" PUBLISH "$PRIVATE_TARGET")"
+check "mismatched target variable id -> no outputs" "" "$(outputs)"
+for bad in \
+	"${PRIVATE_ID}:../evil.jsonc:docs.olivares.ai" \
+	"${PRIVATE_ID}:wrangler.jsonc:bad/host" \
+	"${PRIVATE_ID}:wrangler.jsonc:docs.olivares.ai:extra" \
+	"${PRIVATE_ID}:wrangler.jsonc:docs.olivares.ai:" \
+	":wrangler.jsonc:docs.olivares.ai" \
+	"0:wrangler.jsonc:docs.olivares.ai"; do
+	check "malformed target '$bad' -> exit 1" 1 "$(guard "$G" "$PRIVATE_ID" "$MAIN" PUBLISH "$bad")"
+	check "malformed target '$bad' -> no outputs" "" "$(outputs)"
 done
 guard "$G" 1 "$MAIN" PUBLISH >/dev/null
 grep -q 'has no docs deploy target' "$WORK/log" && d=si || d=no
@@ -86,38 +100,34 @@ check "unmapped refusal says why" si "$d"
 
 echo "== negative: mapped repository, wrong ref"
 for ref in refs/heads/feature refs/tags/v26.9.0 refs/heads/main2 ""; do
-	check "preprod id, ref '$ref' -> exit 1" 1 "$(guard "$G" "$PREPROD" "$ref" PUBLISH)"
-	check "preprod id, ref '$ref' -> no outputs" "" "$(outputs)"
+	check "secondary id, ref '$ref' -> exit 1" 1 "$(guard "$G" "$STAGING_ID" "$ref" PUBLISH "$STAGING_TARGET")"
+	check "secondary id, ref '$ref' -> no outputs" "" "$(outputs)"
 done
-guard "$G" "$PREPROD" refs/heads/feature PUBLISH >/dev/null
-grep -q 'publishes https://docs-preprod.olivaresai.dev and may only run from main' "$WORK/log" && d=si || d=no
+guard "$G" "$STAGING_ID" refs/heads/feature PUBLISH "$STAGING_TARGET" >/dev/null
+grep -q 'publishes https://docs-staging.example.invalid and may only run from main' "$WORK/log" && d=si || d=no
 check "ref refusal names the selected host" si "$d"
 
 echo "== negative: mapped repository, confirmation not given exactly"
 for c in "" publish "PUBLISH " PUBLISHED; do
-	check "hub id, confirm '$c' -> exit 1" 1 "$(guard "$G" "$HUB" "$MAIN" "$c")"
-	check "hub id, confirm '$c' -> no outputs" "" "$(outputs)"
+	check "public id, confirm '$c' -> exit 1" 1 "$(guard "$G" "$PUBLIC" "$MAIN" "$c")"
+	check "public id, confirm '$c' -> no outputs" "" "$(outputs)"
 done
 
-echo "== the selected config really declares the selected host"
-for id in "$HUB" "$PUBLIC" "$PREPROD"; do
-	guard "$G" "$id" "$MAIN" PUBLISH >/dev/null
-	cfg="$(sed -n 's/^config=//p' "$WORK/out")"
-	host="$(sed -n 's/^host=//p' "$WORK/out")"
-	if [ -r "$RAIZ/docs-site/$cfg" ] && grep -Fq "\"pattern\": \"$host/*\"" "$RAIZ/docs-site/$cfg"; then d=si; else d=no; fi
-	check "id $id: docs-site/$cfg routes $host/*" si "$d"
-done
-[ -r "$RAIZ/docs-site/preprod-worker.ts" ] && d=si || d=no
-check "the preprod config's Worker entry exists" si "$d"
+echo "== the selected public config really declares the selected host"
+guard "$G" "$PUBLIC" "$MAIN" PUBLISH >/dev/null
+cfg="$(sed -n 's/^config=//p' "$WORK/out")"
+host="$(sed -n 's/^host=//p' "$WORK/out")"
+if [ -r "$RAIZ/docs-site/$cfg" ] && grep -Fq "\"pattern\": \"$host/*\"" "$RAIZ/docs-site/$cfg"; then d=si; else d=no; fi
+check "id $PUBLIC: docs-site/$cfg routes $host/*" si "$d"
 
 echo "== wiring: the outputs reach the deploy and the live verification, after the guard"
 n() { grep -n -F -- "$1" "$WF" | head -1 | cut -d: -f1; }
-# The first step of the deploy job (the authorize job before it holds the dispatch confirmation, the Business distribution).
+# The first step of the deploy job (the authorize job before it holds the dispatch confirmation).
 deploy_job="$(n '  deploy:')"
 first_step="$(awk -v from="$deploy_job" 'NR > from && /^      - / { print NR; exit }' "$WF")"
 check "the guard is the deploy job's first step" "$((first_step + 1))" "$(n '        id: target')"
 check "no secret is referenced before the guard's env ends" yes \
-	"$([ "$(n 'secrets.')" -gt "$(n 'REPOSITORY_ID: ${{ github.repository_id }}')" ] && echo yes || echo no)"
+	"$([ "$(n 'secrets.')" -gt "$(n 'DOCS_SITE_DEPLOY_TARGET: ${{ vars.DOCS_SITE_DEPLOY_TARGET }}')" ] && echo yes || echo no)"
 check "the guard block interpolates no expression" 0 "$(grep -c -F '${{' "$G")"
 check "deploy passes the selected config" 1 \
 	"$(grep -c -F 'wrangler deploy --cwd docs-site --config "${DOCS_WRANGLER_CONFIG}"' "$WF")"
@@ -133,9 +143,11 @@ check "pin check still runs before the deploy" yes \
 	"$([ "$(n 'run: node scripts/check-wrangler-pin.mjs')" -lt "$(n 'wrangler deploy --cwd docs-site')" ] && echo yes || echo no)"
 check "deploys still serialize without cancelling" 1 "$(grep -c -E '^  cancel-in-progress: false$' "$WF")"
 
-echo "== control: the test notices a missing table row"
-grep -v -F "$PREPROD)" "$G" >"$WORK/mutant.sh"
-check "mutant without the preprod row refuses the preprod id" 1 "$(guard "$WORK/mutant.sh" "$PREPROD" "$MAIN" PUBLISH)"
+echo "== control: the test notices a missing built-in public row or dropped id equality"
+grep -v -F "$PUBLIC)" "$G" >"$WORK/mutant.sh"
+check "mutant without the public row refuses the public id" 1 "$(guard "$WORK/mutant.sh" "$PUBLIC" "$MAIN" PUBLISH)"
+grep -v -F 'target_id}" = "${REPOSITORY_ID}' "$G" >"$WORK/mutant-id.sh"
+check "mutant without id equality admits mismatched id (proves guard is load-bearing)" 0 "$(guard "$WORK/mutant-id.sh" "$STAGING_ID" "$MAIN" PUBLISH "$PRIVATE_TARGET")"
 
 echo "test-docs-site-deploy-target: $pasados passed, $fallados failed"
 [ "$fallados" -eq 0 ] || exit 1

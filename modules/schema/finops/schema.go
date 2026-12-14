@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Package finops holds the table declarations of the FinOps module (Olivares AI Business,
-// EDITIONS.md U5), which the Community export withholds, and its account-retirement step over
+// Package finops holds the table declarations of the FinOps module (Olivares AI Business),
+// which the Community export withholds, and its account-retirement step over
 // them. Both builds register the same tables: the licensed build through the module, which
 // delegates here, and a Community build through the module's registry placeholder.
 package finops

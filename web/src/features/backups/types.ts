@@ -53,6 +53,34 @@ export interface Manifest {
   /** Directories the bundle leaves out, with the real path and the reason.
    *  Absent in bundles taken before the list existed. */
   not_included?: ManifestNotIncluded[]
+  /** The license of the server the backup was made on, sealed (core/dr.LicenseCustody).
+   *  Absent in bundles made before 1.0.2 and on servers without a license. */
+  license?: {
+    /** True when the server was licensed by an activation key, false for a license file. */
+    activation?: boolean
+    files?: ManifestKey[]
+  }
+}
+
+/** licenseFilesSaid names the bundle's license files as the restore says them: the files of the
+ *  connection to the license service (connect/…) as one folder (cmd/olivares licenseNamesSaid). */
+export function licenseFilesSaid(license: Manifest['license']): string {
+  const names = (license?.files ?? []).map((f) => f.name)
+  const connect = names.filter((n) => n.startsWith('connect/')).length
+  const out = names.filter((n) => !n.startsWith('connect/'))
+  if (connect > 0) out.push(`connect/ (${connect})`)
+  return out.join(', ')
+}
+
+/** licenseActivateCommand is the one command that activates the bundle's license on a server it
+ *  was restored on without it (cmd/olivares licenseActivateCommand). */
+export function licenseActivateCommand(license: Manifest['license']): string {
+  const carriesFile = (license?.files ?? []).some(
+    (f) => f.name === 'license.key',
+  )
+  return carriesFile && !license?.activation
+    ? 'sudo olivares license install <your license file>'
+    : 'sudo olivares activate --transfer'
 }
 
 /** One entry of core/dr.Manifest.NotIncluded. */

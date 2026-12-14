@@ -168,6 +168,27 @@ func ceremonyKey(kind ceremonyKind, credID model.ID) string {
 	return string(kind) + ":" + credID.String()
 }
 
+func (c *ceremonyStore) dropSessions(ids []model.ID) {
+	if len(ids) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	drop := make(map[model.ID]struct{}, len(ids))
+	for _, id := range ids {
+		drop[id] = struct{}{}
+		delete(c.m, ceremonyKey(ceremonyRegister, id))
+		delete(c.m, ceremonyKey(ceremonyLogin, id))
+	}
+	for k, e := range c.m {
+		if e.osAccount != nil {
+			if _, ok := drop[e.osAccount.admin.credentialID]; ok {
+				delete(c.m, k)
+			}
+		}
+	}
+}
+
 // put stores a pending ceremony, replacing any prior one for the same key (a
 // re-begin invalidates the previous challenge) and sweeping expired entries.
 func (c *ceremonyStore) put(kind ceremonyKind, credID model.ID, s webauthn.SessionData) {
@@ -531,6 +552,10 @@ func (a *Authenticator) FinishWebAuthnStepUp(ctx context.Context, actor Principa
 		if errors.Is(err, store.ErrNotFound) {
 			return ErrUnauthenticated
 		}
+		if err != nil {
+			return err
+		}
+		_, err = a.principalFromSession(ctx, as, signedIn)
 		return err
 	}); err != nil {
 		return model.AuthSession{}, err

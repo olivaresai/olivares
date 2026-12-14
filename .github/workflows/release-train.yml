@@ -13,16 +13,18 @@
 #            ─► packages: publish-packages.yml on the tag (its clean apt, rpm and APK clients verify the staged
 #               channels before it promotes them, and its run is green only if they do)
 #            ─► verify, only after that run is green: the documentation from main (docs-site-deploy.yml, which
-#               deploys only from main), once per verified run; then release-first-hour.yml, which builds
-#               candidate bytes from main and replays the README's Compose first use: a report on main that holds
-#               nothing, not a test of the published artifacts
+#               deploys only from main), once per verified run (the first-hour Compose journey already ran in
+#               release.yml phase 1 on the exact built image before publication)
 #
 # The «latest» surfaces move only after the artifacts are verified: GitHub's latest release, the container tags and
-# the Homebrew tap in release.yml phase 2 (after phase 1 verified the draft, this workflow installed it on every
-# supported system, and a person approved it), each job checking for itself that the release is the latest
-# published one and that this workflow qualified its draft after its last build (scripts/release-train.py latest
-# and qualified); the website reads GitHub's latest release; the package channels are promoted by
-# publish-packages.yml only after its clean clients pass; the documentation in the verify stage.
+# the Homebrew tap in release.yml phase 2 (after phase 1 verified the draft, a person approved it, phase 2 published
+# it, and every supported system's installer passed — either in this workflow's qualify stage or in phase 2's
+# post-publication installer-matrix run), each job checking for itself that the release is the latest published one
+# and was proven on this commit (scripts/release-train.py latest and qualified); the website reads GitHub's latest
+# release; the package channels are promoted by publish-packages.yml only after its clean clients pass; the
+# documentation in the verify stage. A person may also dispatch «train qualify <version>» for the latest published
+# release to repair refused surfaces: it qualifies that release's signed assets and exits green without requesting
+# phase 2 again.
 #
 # release.yml's phase 2 binds what it publishes to a COMPLETED, successful tag-push run of release.yml itself, and
 # users verify the documented identity .github/workflows/release.yml@refs/tags/<version>: so the train never builds,
@@ -187,6 +189,8 @@ jobs:
     uses: ./.github/workflows/installer-matrix.yml
     with:
       draft_release: ${{ needs.train.outputs.version }}
+      # The legs check out this commit and refuse any other: the caller's own commit is the default branch's.
+      draft_commit: ${{ needs.train.outputs.commit }}
       # Only a dispatch asks for it, and only a private repository reads it; workflow_run carries no input.
       macos: ${{ inputs.macos == true }}
 
@@ -215,6 +219,8 @@ jobs:
           if [ "$answer" = request=yes ]; then
             gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/dispatches" -f "ref=${VERSION}" -f "inputs[release_tag]=${VERSION}" -f "inputs[release_commit]=${COMMIT}"
             echo "Phase 2 of ${VERSION} requested: approve its publish-ota-manifest job (environment ota-release-ceremony) to publish it." >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$answer" = request=published ]; then
+            echo "${VERSION} is already the latest published release; nothing requested. Re-run the failed jobs of its phase-2 run to move any «latest» surfaces that were refused." >> "$GITHUB_STEP_SUMMARY"
           else
             echo "Phase 2 of ${VERSION} runs or ran already; nothing requested." >> "$GITHUB_STEP_SUMMARY"
           fi
@@ -223,7 +229,7 @@ jobs:
     needs: train
     if: needs.train.outputs.stage == 'packages'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: write
@@ -232,6 +238,15 @@ jobs:
         timeout-minutes: 3
         with:
           persist-credentials: false
+      - name: require a passing post-publication installer-matrix verdict before publishing packages
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.train.outputs.version }}
+          COMMIT: ${{ needs.train.outputs.commit }}
+        run: |
+          set -euo pipefail
+          python3 -I scripts/release-train.py published-installer --repository "$GITHUB_REPOSITORY" --version "$VERSION" --commit "$COMMIT"
       - name: publish the packages of the published release (publish-packages.yml, on the tag)
         timeout-minutes: 5
         env:
@@ -283,8 +298,3 @@ jobs:
         timeout-minutes: 1
         run: |
           echo "docs-site-deploy skipped: a rehearsal has no documentation host of its own." >> "$GITHUB_STEP_SUMMARY"
-      - name: start the first-hour report on main (it builds candidate bytes from main; holds nothing)
-        timeout-minutes: 3
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/workflows/release-first-hour.yml/dispatches" -f "ref=main"

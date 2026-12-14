@@ -118,13 +118,6 @@ func TestNoAliasCollidesWithASiblingName(t *testing.T) {
 	}
 }
 
-// costCentersUKAlias is the invocation under test, named once. It is a literal the US-locale
-// spell linter flags and must: the linter cannot tell an accepted invocation from prose, and
-// the tree's mechanism for that is `.golangci.yml`'s ignore-rules (`mitre`, `mosquitto`),
-// which is an integration decision rather than this test's. Naming it once keeps the count of
-// unavoidable findings at one instead of four.
-const costCentersUKAlias = "cost-centres" //nolint:misspell // CLI alias, a user contract
-
 // THIS TREE HAS ONE NAME FOR LISTING, AND THREE COMMANDS DID NOT KNOW IT.
 //
 // Measured on 2026-08-21 over the built command tree: the listing verb is spelled `ls` almost

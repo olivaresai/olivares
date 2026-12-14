@@ -21,6 +21,17 @@ type Error struct {
 	Status      int
 	// Intent names the intent the refusal concerns, when one exists.
 	Intent model.ID
+	// message is the answer's message when the code alone does not say what to
+	// change: which field of a request is missing or wrong, or why the folder refused
+	// a commit. Empty, the message is the code.
+	message string
+	// Reason is the cause of a commit_refused or nothing_to_ship, answered as the
+	// envelope's reason so a client says that cause alone.
+	Reason string
+	// LeftOut and LeftOutTruncated carry the folder's left-out changes on a 409
+	// nothing_to_ship with reason nothing_of_this_session (N11).
+	LeftOut          []gp.LeftChange
+	LeftOutTruncated bool
 	// cause is why a host lookup failed (lookup_incomplete), for the operator's log
 	// only (OnLookupFailure); it never reaches the answer.
 	cause error
@@ -29,6 +40,12 @@ type Error struct {
 func (e *Error) Error() string { return "gitpublish: " + e.Code }
 
 func refuse(code string, status int) *Error { return &Error{Code: code, Status: status} }
+
+// invalidField refuses a request whose field is missing or wrong, naming the
+// field and what it must be, so the caller knows what to change.
+func invalidField(field, want string) *Error {
+	return &Error{Code: errInvalid.Code, Status: errInvalid.Status, message: field + " " + want}
+}
 
 // incomplete refuses a request whose host lookup failed, keeping the cause for the log.
 func incomplete(cause error) *Error {

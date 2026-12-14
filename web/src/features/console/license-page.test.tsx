@@ -276,6 +276,67 @@ describe('LicenseTab', () => {
     ).toBeInTheDocument()
   })
 
+  // A server activated with a key whose switch stopped: the activation's state is the one next step. The license-file
+  // route (the `license connect` form, the download token) and the sentence about asking the package manager under
+  // SELinux are not this server's, and the page never shows them beside it (RU-PAID-102, Documents 10).
+  it('shows a key activation whose switch stopped with one next step, never the license-file route beside it', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      edition: 'community',
+      version: '1.0.2',
+      available: '1.0.2',
+      update_available: false,
+      running_sessions: 0,
+      edition_switch: {
+        to: 'business',
+        install: 'unknown',
+        route: 'activate',
+        command: 'sudo olivares activate',
+        then: 'This server is activated with a key, and the switch to the Olivares AI Business package has not completed.',
+        console_action: false,
+      },
+    })
+    api.getLicense.mockResolvedValue({
+      ...validLicense,
+      edition: 'community',
+      licensed_edition: 'business',
+      edition_switch_available: false,
+      key_activation: {
+        edition: 'business',
+        state: 'unfinished',
+        command: 'sudo olivares activate',
+      },
+      edition_switch_status: {
+        phase: 'failed',
+        edition: 'business',
+        error_code: 'network_unreachable',
+        message:
+          "dnf swap failed: exit status 1 (Curl error (7): Couldn't connect to server)",
+      },
+    })
+    wrap(<LicenseTab />)
+    expect(
+      await screen.findByText(
+        /Olivares AI Business is activated, but the last switch to its package could not reach the private package repository/,
+      ),
+    ).toBeInTheDocument()
+    expect(screen.getAllByText('sudo olivares activate')).toHaveLength(1)
+    expect(screen.getByText(/Couldn't connect to server/)).toHaveAttribute(
+      'lang',
+      'en',
+    )
+    // The build guidance still says what the license is for, without a second route.
+    expect(
+      screen.getByText(
+        'Your license is for Olivares AI Business; this installation runs the Community build.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByLabelText('Business ID')).toBeNull()
+    expect(document.body.textContent).not.toMatch(
+      /license connect|could not ask the package manager|license status --data-dir|edition-switch|Edition switch failed/,
+    )
+    expect(document.querySelector(`a[href="${NEXT_STEP}"]`)).toBeNull()
+  })
+
   // An Engineer license on Community was explained as «Business/Enterprise», with
   // the Business list and a «Switch to Olivares AI Business» button.
   it('explains an Engineer license on Community as Engineer, with what Engineer adds and the switch to it', async () => {
@@ -389,7 +450,7 @@ describe('LicenseTab', () => {
       ).toBeNull()
       expect(screen.queryByRole('button', { name: /^Switch to / })).toBeNull()
       expect(
-        screen.getByText(/^Community edition: applying a verified license/),
+        screen.getByText(/^Community edition: a license file installed here/),
       ).toBeInTheDocument()
     },
   )
@@ -419,7 +480,7 @@ describe('LicenseTab', () => {
       screen.queryByRole('link', { name: /^How the switch works/ }),
     ).toBeNull()
     expect(
-      screen.queryByText(/^Community edition: applying a verified license/),
+      screen.queryByText(/^Community edition: a license file installed here/),
     ).toBeNull()
   })
 
@@ -541,8 +602,9 @@ describe('LicenseTab', () => {
     expect(help?.open).toBe(false)
     expect(help?.textContent).toMatch(/not a binary swap or a data upgrade/i)
     expect(help?.textContent).toMatch(
-      /applying a verified license displays its details here/i,
+      /a license file installed here shows its details and does not change this build/i,
     )
+    expect(help?.textContent).toMatch(/Activate and switch/)
     expect(help?.textContent).not.toMatch(/a verified license is shown/i)
     const summary = help?.querySelector('summary')
     expect(summary).toBeInstanceOf(HTMLElement)
@@ -565,16 +627,19 @@ describe('LicenseTab', () => {
     wrap(<LicenseTab />)
     expect(await screen.findByText('No license')).toBeInTheDocument()
     expect(screen.getByText('Olivares AI Community')).toBeInTheDocument()
+    // The note says what happens on this page: a license file changes nothing about the build,
+    // the activation key form's Activate and switch does (measured on 1.0.2 packages).
     const note = screen.getByText(
-      'Community edition: applying a verified license displays its details here; it does not change this build.',
+      'Community edition: a license file installed here shows its details and does not change this build. “Activate and switch”, with your activation key, switches this server to the licensed build.',
     )
     expect(note.textContent).not.toMatch(/a verified license is shown/i)
     const help = document.querySelector(
       '[data-slot="license-apply-help"]',
     ) as HTMLDetailsElement | null
     expect(help?.textContent).toMatch(
-      /applying a verified license displays its details here/i,
+      /a license file installed here shows its details and does not change this build/i,
     )
+    expect(help?.textContent).toMatch(/Activate and switch/)
     expect(help?.textContent).not.toMatch(/a verified license is shown/i)
   })
 
@@ -618,7 +683,7 @@ describe('LicenseTab', () => {
     expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
     expect(screen.getByText('License valid')).toBeInTheDocument()
     expect(screen.getByText('Olivares AI Business')).toBeInTheDocument()
-    // EDITIONS.md rule 6: no edition counts people, not as usage and not as a limit, even when
+    // No edition counts people, not as usage and not as a limit, even when
     // an engine of an older build still sends the figures.
     expect(screen.queryByText('Active user accounts')).not.toBeInTheDocument()
     expect(screen.queryByText('12')).not.toBeInTheDocument()
@@ -648,6 +713,93 @@ describe('LicenseTab', () => {
 
   // The lease of a license activated on this server (Business/Engineer builds): the engine's
   // sentence is shown as it came, in the warning style, with the words around it localized.
+  // An Olivares AI Server whose entitled package channel cannot be read or renewed: the package manager
+  // only skips it, so this is where the server says since when and the one command to run.
+  describe('entitled package channel', () => {
+    const SINCE = '2026-12-10T06:00:00Z'
+    const when = new Date(SINCE)
+      .toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' })
+      .replace(/\s+/g, ' ')
+    const notice = () =>
+      document.querySelector<HTMLElement>('[data-slot="license-channel"]')
+    const COMMAND =
+      "sudo dnf -y --disablerepo='olivares-entitled-*' --enablerepo=olivares --allowerasing upgrade 'olivares*' && sudo olivares license uninstall --data-dir /var/lib/olivares --yes"
+
+    it('says the channel is not renewed, since when, and the command, localizing the action guidance', async () => {
+      api.getLicense.mockResolvedValue({
+        ...validLicense,
+        entitled_channel: {
+          state: 'not_renewed',
+          action: 'way_back',
+          since: SINCE,
+          checked_at: '2026-12-10T12:00:00Z',
+          reason:
+            'the product obtained no credential: outcome refused (licence_revoked)',
+          command: COMMAND,
+          then: 'Raw server text that is superseded when action is present.',
+        },
+      })
+      wrap(<LicenseTab />)
+      expect(await screen.findByText(COMMAND)).toBeInTheDocument()
+      expect(notice()).toHaveAttribute('data-state', 'not_renewed')
+      expect(notice()).toHaveAttribute('role', 'status')
+      expect(
+        within(notice()!).getByText('Package channel not renewed'),
+      ).toBeInTheDocument()
+      expect(within(notice()!).getByText(`Since ${when}.`)).toBeInTheDocument()
+      expect(notice()!.textContent).toMatch(/Renew it in the customer portal/)
+      expect(notice()!.textContent).not.toMatch(/Raw server text/)
+      expect(notice()!.textContent).toMatch(/licence_revoked/)
+      expect(notice()!.textContent).toMatch(/operating system's updates go on/)
+    })
+
+    it('falls back to server then text when action is omitted', async () => {
+      api.getLicense.mockResolvedValue({
+        ...validLicense,
+        entitled_channel: {
+          state: 'not_renewed',
+          since: SINCE,
+          checked_at: SINCE,
+          command: COMMAND,
+          then: 'Legacy server guidance.',
+        },
+      })
+      wrap(<LicenseTab />)
+      expect(
+        await screen.findByText('Legacy server guidance.'),
+      ).toBeInTheDocument()
+    })
+
+    it('names an unreadable channel as its own state', async () => {
+      api.getLicense.mockResolvedValue({
+        ...validLicense,
+        entitled_channel: {
+          state: 'unreadable',
+          since: SINCE,
+          checked_at: SINCE,
+          command: 'sudo systemctl start olivares-edition.service',
+        },
+      })
+      wrap(<LicenseTab />)
+      expect(
+        await screen.findByText('Package channel cannot be read'),
+      ).toBeInTheDocument()
+      expect(notice()).toHaveAttribute('data-state', 'unreadable')
+      expect(
+        within(notice()!).getByText(
+          'sudo systemctl start olivares-edition.service',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('draws nothing while the channel is read', async () => {
+      api.getLicense.mockResolvedValue(validLicense)
+      wrap(<LicenseTab />)
+      expect(await screen.findByText('Acme Corp')).toBeInTheDocument()
+      expect(notice()).toBeNull()
+    })
+  })
+
   describe('instance lease renewal', () => {
     const LEASE_END = '2026-11-15T15:00:00Z'
     // Newer ICU puts a narrow no-break space before AM/PM; the DOM text matcher collapses it.
@@ -718,6 +870,45 @@ describe('LicenseTab', () => {
       expect(notice()!.textContent).not.toMatch(/connect this server/)
       // No lease end came with it: no lease line, not a past or a future date.
       expect(within(notice()!).queryByText(/lease end/)).toBeNull()
+    })
+
+    it('shows one state when a refusal ended the lease, hiding valid, auto-renewal and provisional lease rows', async () => {
+      const warning =
+        'license renewal refused by the license service: the license no longer covers this server; since 2026-12-06T22:10:00Z paid features are stopped on this server and everything stored stays readable; check the subscription in your customer portal'
+      api.getLicense.mockResolvedValue({
+        ...validLicense,
+        renewal: 'refused',
+        renewal_warning: warning,
+        renewed_by: 'service',
+        lease_until: LEASE_END,
+      })
+      wrap(<LicenseTab />)
+      expect(await screen.findByText(warning)).toBeInTheDocument()
+      expect(
+        screen.getByText('No longer covers this server'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText('License valid')).toBeNull()
+      expect(screen.queryByText(/Nothing to do/)).toBeNull()
+      expect(screen.queryByText(/renews it by itself/)).toBeNull()
+    })
+
+    it('shows one state when a refusal ended the lease of a grace-phase license', async () => {
+      const warning =
+        'license renewal refused by the license service: the license no longer covers this server; since 2026-12-06T22:10:00Z paid features are stopped on this server and everything stored stays readable; check the subscription in your customer portal'
+      api.getLicense.mockResolvedValue({
+        ...validLicense,
+        status: 'grace',
+        renewal: 'refused',
+        renewal_warning: warning,
+        renewed_by: 'service',
+      })
+      wrap(<LicenseTab />)
+      expect(await screen.findByText(warning)).toBeInTheDocument()
+      expect(
+        screen.getByText('No longer covers this server'),
+      ).toBeInTheDocument()
+      expect(screen.queryByText(/Nothing to do/)).toBeNull()
+      expect(screen.queryByText(/renews it by itself/)).toBeNull()
     })
 
     it('shows nothing when the license carries no renewal state', async () => {
@@ -822,7 +1013,9 @@ describe('LicenseTab', () => {
     wrap(<LicenseTab />)
     expect(await screen.findByText('Expires')).toBeInTheDocument()
     expect(screen.getByText(/10\/12\/2027/)).toBeInTheDocument()
-    expect(screen.getByText('Lease until')).toBeInTheDocument()
+    const leaseLabel = screen.getByText('Lease until')
+    expect(leaseLabel).toBeInTheDocument()
+    expect(leaseLabel.closest('details')).toBeNull()
     expect(screen.getByText(/10\/15\/2026/)).toBeInTheDocument()
     // The lease of a connected purchase renews itself; the note asks for nothing.
     expect(
@@ -1317,8 +1510,8 @@ describe('the Edition page: summary card, build facts, refusal', () => {
     ).toBeInTheDocument()
   })
 
-  // A license is active on one server at a time and nothing counts servers (EDITIONS.md rule 6,
-  // F8). The engine sends active_on_this_server only while an instance lease runs here (never
+  // A license is active on one server at a time and nothing counts servers. The engine sends
+  // active_on_this_server only while an instance lease runs here (never
   // offline, never in Community); the card then says so, with no number in any form.
   describe('activation on this server', () => {
     const card = async () =>
@@ -1427,7 +1620,7 @@ describe('the Edition page: summary card, build facts, refusal', () => {
     expect(await navigator.clipboard.readText()).toBe(FINGERPRINT)
   })
 
-  // Business-hours email support is Olivares AI Business (EDITIONS V14): the row and its
+  // Business-hours email support is Olivares AI Business: the row and its
   // address are drawn only where a Business license is in effect on a licensed build.
   it('names support during the grace period of a Business license', async () => {
     withInfo({
@@ -1549,7 +1742,7 @@ describe('the Edition page: summary card, build facts, refusal', () => {
 
 // The plan's capabilities that start off are hidden from navigation until a module is turned
 // on, so Settings › Edition names them and points to Settings › Modules. Which edition holds a
-// module is the module spec's (EDITIONS.md), never the page's: knowledge is Olivares AI
+// module is the module spec's, never the page's: knowledge is Olivares AI
 // Engineer (R11-R13) and finops, Cost, is Olivares AI Business (U5). The four activation
 // families are Business: an Engineer licence is not shown them as «not included».
 describe('Settings › Edition and the plan modules that are off', () => {

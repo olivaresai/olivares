@@ -25,6 +25,24 @@ catálogo viajan **selladas** dentro del bundle.
 
 **El control de restauración de DR registrado admite PostgreSQL 15, 16, 17 y 18** (medido en 15.19, 16.15, 17.11 y 18.6). Las demás versiones principales se rechazan con `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, donde `<major>` es la versión principal detectada del servidor. Un control nunca se repara: tras actualizar la instalación existente a una nueva versión principal, se rechaza un control que no coincida con el catálogo y los permisos de esa versión.
 
+La licencia del servidor también viaja sellada en el bundle, junto con el
+documento de confianza que la verifica. Restaurado en el servidor donde se creó,
+el bundle devuelve la licencia y esta sigue funcionando; una licencia que ese
+servidor ya tenga se conserva. El servidor se reconoce por su identificador de
+máquina (`/etc/machine-id`): una máquina virtual clonada con el mismo
+identificador cuenta como el mismo servidor y recupera la licencia, así que da a
+un clon su propio identificador (`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`)
+antes de restaurar en él. Una licencia está activa en un solo servidor a la
+vez y es el servicio de licencias quien la mueve, así que, restaurado en otro
+servidor, el bundle solo aporta el documento de confianza: la restauración lo dice
+antes de empezar y en su última línea, el servidor vuelve sin licencia activa, y
+da el comando que la activa allí (`sudo olivares activate --transfer`, o
+`sudo olivares license install <file>` para un archivo de licencia). Los bundles
+creados antes de la 1.0.2<!-- release-fixed --> no llevan licencia; en una edición de pago la
+restauración lo indica. Una licencia que el despliegue aporta con
+`OLIVARES_LICENSE_PATH` u `OLIVARES_LICENSE` sigue siendo del despliegue: la copia
+la nombra entre lo que deja fuera.
+
 ## Hacer la copia de seguridad
 
 Mientras el motor está en ejecución, `olivares dr backup` registra la copia en el
@@ -34,8 +52,10 @@ iniciar sesión con tu cuenta no root no basta), o pasa `--token-file <file>` (o
 `OLIVARES_TOKEN`):
 
 ```bash
-sudo olivares login --server https://127.0.0.1:8443
+sudo olivares login
 ```
+
+Inicia sesión con una cuenta superadmin o usa el token de una cuenta superadmin (`olivares tokens issue --superadmin`): la entrada de la copia en el ledger es de todo el servidor, así que el token de una organización, sea cual sea su rol, se rechaza antes de que empiece la copia.
 
 **SQLite** (nodo único) — segura mientras `serve` está en ejecución (el snapshot usa
 `VACUUM INTO`; el WAL permite la lectura concurrente).
@@ -62,7 +82,7 @@ se empareja con tu configuración PITR de archivado de WAL
 (`deploy/postgres/backup/pitr-setup.md`); los scripts envoltorio
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` empaquetan el mismo flujo.
 
-En una instalación postgres-prod, ejecútalo como root (tras `sudo olivares login --server https://127.0.0.1:8443`, o con `--token-file <file>` mientras el motor está en ejecución) con las conexiones que
+En una instalación postgres-prod, ejecútalo como root (tras `sudo olivares login`, o con `--token-file <file>` mientras el motor está en ejecución) con las conexiones que
 `olivares setup` escribió para el servicio en `/etc/olivares/secrets`:
 
 ```bash
@@ -197,10 +217,22 @@ sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
 sudo systemctl start olivares
 ```
 
-**PostgreSQL:** primero ejecuta `sudo olivares setup` con el perfil
+**PostgreSQL:** primero pon la clave de auditoría que guardaste con tus copias,
+el `/etc/olivares/pki/audit-ed25519.pem` de la primera máquina, en la misma ruta de
+esta máquina, en lugar de crear una nueva como hace la guía de instalación para un
+servidor nuevo:
+
+```bash
+sudo install -d -m 0750 -g olivares /etc/olivares/pki
+sudo install -m 0640 -g olivares <kept-audit-key> /etc/olivares/pki/audit-ed25519.pem
+```
+
+El bundle nombra esa clave y no la lleva: con otra clave, la restauración se niega
+y no cambia nada. Después ejecuta `sudo olivares setup` con el perfil
 postgres-prod, como en la primera máquina, para que esta tenga su base de datos,
-sus roles y sus archivos de conexión. Después, lo mismo, con esas conexiones y la
-de un superusuario de la base de datos:
+sus roles y sus archivos de conexión, y dale ese archivo cuando pregunte por la
+clave de firma de auditoría. Después, lo mismo, con esas conexiones y la de un
+superusuario de la base de datos:
 
 ```bash
 sudo systemctl stop olivares
@@ -229,6 +261,8 @@ servidor nuevo borra y vuelve a crear todas las tablas en una sola transacción,
 la tabla de bloqueos por defecto se queda corta para eso en la 18 (la 15, la 16 y
 la 17 no necesitan cambios). Sin ello, la restauración falla entera, no cambia
 nada y nombra el parámetro.
+
+Antes de escribir nada, la restauración comprueba lo que necesita fuera del directorio de datos y en cada sistema de archivos en el que escribe: que puede crear y escribir cada carpeta registrada; en SELinux, que cada carpeta tiene la regla que la etiqueta; que cada sistema de archivos tiene espacio para todo lo que cae en él, contando juntos el almacén, las carpetas y los archivos del directorio de datos cuando comparten uno (el espacio y los inodos que puede usar la cuenta que ejecuta la restauración: como root, cuentan también los bloques que el sistema de archivos reserva para root); y que ni el directorio de datos ni ninguna carpeta están bajo un punto de montaje que el sistema declara sin nada montado. Una línea de `/etc/fstab` declara su punto de montaje salvo que tenga `noauto`; una unidad de montaje de systemd lo declara cuando está habilitada y no enmascarada. Si falta algo, se detiene con el código de salida 5, nombra lo que falta y lo que hay que ejecutar, y deja el directorio de datos como estaba. Para un punto de montaje sin nada montado nombra cada salida, en este orden: el comando que lo monta; `--files-root <directory>`, para restaurar las carpetas en otro lugar; `--force`, para escribir en el disco de debajo (la restauración muestra entonces una línea de aviso por cada una de esas rutas, y el disco, una vez montado, oculta esos archivos); y, para un disco que ya no existe, la línea de `/etc/fstab` o la unidad que lo declara. Si otro programa llena un disco mientras la restauración escribe, una restauración de SQLite devuelve el estado que encontró y lo dice: las copias `*.pre-restore-*` recuperan sus nombres, lo que escribió se elimina y un archivo que reemplazó en una carpeta vuelve.
 
 La restauración se ejecuta como root, porque el bundle y su frase de paso son de
 root. El servicio se ejecuta con su propia cuenta, `olivares`, que es la dueña del
@@ -316,6 +350,7 @@ El stack de Compose tiene su propio
 | Clave | Regla |
 |---|---|
 | **La DR KEK** (passphrase o clave en bruto) | sin ella todo bundle es ruido. Guárdala en un sistema distinto al de los bundles; perder ambas a la vez es el modo de fallo |
+| **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | el servidor firma su ledger con esta clave del operador, y un bundle la nombra sin llevarla. Guarda una copia con tus bundles, en otro lugar que la DR KEK: una restauración en otra máquina necesita la misma clave |
 | **`audit-signing.key`** (en el directorio de datos) | haz una copia fuera de banda en el aprovisionamiento — el motor solo **advierte** en el primer arranque, no hay escrow obligatorio, y una clave perdida deja el ledger permanentemente inverificable. Fija también la clave pública fuera de banda (`GET /v1/audit/pubkey`) |
 
 Para la custodia basada en KMS de las propias claves de firma (envelopes BYOK, ceremonias

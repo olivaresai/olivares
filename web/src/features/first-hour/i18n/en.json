@@ -141,7 +141,7 @@
     "keyToStart": "<key/> to start",
     "advanced": "Advanced launch options",
     "secrets": "Secrets as environment variables",
-    "secretsHint": "Agents use it; nobody reads it. The session receives each chosen secret in the variable you name. The value is never shown, logged or written to the folder.",
+    "secretsHint": "Agents use it; nobody reads it. The session receives each chosen secret in the variable you name, so its agent holds the value: it can print it, and what it writes into the folder stays there. Olivares AI withholds the value from the session's transcript, its tool's files once it ends, the log, the record and backups. To keep a value out of a session altogether, grant the secret with the HTTPS address where it is used: the session then holds a stand-in, and the server adds the value to its requests to that address.",
     "secretsNone": "No session secrets yet. Add one with a name that begins with env/.",
     "secretUse": "Give this session {{name}}",
     "secretVariable": "Variable for {{name}}",

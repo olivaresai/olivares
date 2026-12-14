@@ -81,8 +81,13 @@ func TestEveryToolChildGoesThroughTheChildCommand(t *testing.T) {
 			t.Errorf("%s: its TMPDIR %s outlived it (%v)", name, tmp, err)
 		}
 		want := []string{filepath.Join(home, c.tool, facts.ConfigDir), tmp, filepath.Join(home, c.tool)}
+		wantDir := envValue(c.cmd.Env, "HOME")
 		if envValue(c.cmd.Env, "HOME") == engineHome { // the tool's own login, in the engine user's home
 			want = []string{filepath.Join(engineHome, facts.ConfigDir), tmp}
+			wantDir = tmp
+		}
+		if c.cmd.Dir != wantDir || c.cmd.Dir == engineHome {
+			t.Errorf("%s ran with Dir %q, want %q and never the engine user's home", name, c.cmd.Dir, wantDir)
 		}
 		if c.tool == "opencode" {
 			want = c.rw[:len(want)] // OpenCode's data, state and cache homes follow

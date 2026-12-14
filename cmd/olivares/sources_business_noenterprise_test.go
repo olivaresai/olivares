@@ -156,7 +156,7 @@ func TestCommunityBusinessKindRefusalsNameBusiness(t *testing.T) {
 	}
 }
 
-// Knowledge and workspace connectors are placed above Community (Engineer, EDITIONS R11, P6)
+// Knowledge and workspace connectors are placed above Community (Engineer)
 // and withheld from the Community build: a workspace-scoped ingest answers 403 edition_required
 // naming Engineer at the route gate and never opens a Business document source.
 func TestCommunityWorkspaceIngestRefusesBusinessDocumentKinds(t *testing.T) {

@@ -51,7 +51,7 @@ set -uo pipefail
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
 # from every LINKED worktree, i.e. from every parallel session — this script's throwaway
 # repositories would be driven into the LIVE repository instead. Measured 2026-08-06;
-# it left the branch of PR #526 pointing at a fixture commit. Fail closed: a missing
+# it left the branch of PR pointing at a fixture commit. Fail closed: a missing
 # sanitiser is "I could not isolate", never "isolation was not needed".
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
@@ -82,8 +82,8 @@ skip=0
 # PATH. It has to satisfy one property that no path can be assumed to have: execve must
 # work there. The dev container mounts /tmp noexec, so a stub there dies with EACCES and
 # `command -v` skips it — the row would then pass for the wrong reason. But hardcoding
-# the container's own scratch path is not the answer either: this file went into CI as
-# `/workspace/.olivares-tmptest/...` and the runner does not have a /workspace at all,
+# the container's own scratch path is not the answer either: this file went into CI with
+# that path and the runner does not have that directory at all,
 # which killed the whole `license boundary` step with
 #   mkdir: cannot create directory '/workspace': Permission denied
 # — after check-boundary.sh itself had already passed. A developer path baked into a gate
@@ -93,7 +93,7 @@ skip=0
 # script is EXECUTED. Only a location that actually runs it is used.
 pick_exec_dir() {
 	local base d   # mktemp-keep: d handed out by $(pick_exec_dir) as STUBS, which the EXIT trap removes
-	for base in "${RUNNER_TEMP:-}" "${TMPDIR:-}" /workspace/.olivares-tmptest /tmp; do
+	for base in "${RUNNER_TEMP:-}" "${TMPDIR:-}" /tmp /var/tmp; do
 		[ -n "$base" ] || continue
 		mkdir -p "$base" 2>/dev/null || continue
 		d="$(mktemp -d "$base/failclosed.XXXXXX" 2>/dev/null)" || continue
@@ -110,7 +110,7 @@ pick_exec_dir() {
 
 STUBS="$(pick_exec_dir)" || {
 	echo "test-gates-failclosed: found no directory that permits execve (tried RUNNER_TEMP," >&2
-	echo "  TMPDIR, /workspace/.olivares-tmptest, /tmp). The stubs cannot be installed." >&2
+	echo "  TMPDIR, /tmp, /var/tmp). The stubs cannot be installed." >&2
 	exit 2
 }
 cleanup() { rm -rf "$STUBS"; }

@@ -4,6 +4,12 @@
 
 package api
 
+import (
+	"errors"
+
+	"github.com/olivaresai/olivares/core/auth"
+)
+
 // errorRemedy is the one table of the REST error codes: every code a handler can
 // put in {"error":{"code":…}}, and for a code a person can act on, the one next step,
 // served as error.remedy. Every envelope this package builds reads it (errorBody and
@@ -42,6 +48,7 @@ var errorRemedy = map[string]string{
 	"checkpoint_files_gone":                  "",
 	"checkpoint_not_found":                   "",
 	"edition_required":                       "Add a license in Settings > Edition, or see https://olivares.ai/pricing",
+	"stored_restriction":                     "An administrator reads what is stored with olivares governance restrictions show, then lifts it or installs the edition that enforces it.",
 	"unclassified_route":                     "Tell your administrator: this build does not place this operation in an edition, so it refuses it.",
 	"address_set_by_deployment":              "",
 	"already_member":                         "To give the member a new password, reset it: People › the member › Reset password, or olivares users reset-password.",
@@ -68,6 +75,7 @@ var errorRemedy = map[string]string{
 	"cannot_reset_own_password":              "Change your own password from the Account menu (Change password), with the one you have now.",
 	"commit_outcome_unknown":                 "",
 	"commit_refused":                         "",
+	"confirmation_required":                  "",
 	"conflict":                               "",
 	"connector_onboarding_unavailable":       "",
 	"connector_test_failed":                  "",
@@ -85,16 +93,24 @@ var errorRemedy = map[string]string{
 	"domain_claimed":                         "Choose the one identity provider or directory that signs people in with this domain; the message names the one that holds it now.",
 	"domain_claimed_elsewhere":               "",
 	"dr_unavailable":                         "",
+	"edition_in_force":                       "",
 	"entity_authorization_unavailable":       "",
 	"exposure_requires_step_up":              "Confirm with a passkey or security key, or with your authenticator code when the message asks for it. Enroll either under Settings › Sign-in.",
 	"exposure_unavailable":                   "",
 	"field_not_accepted":                     "",
 	"folder_mismatch":                        "",
+	"folder_not_writable":                    "",
 	"folder_read_only":                       "",
+	"folder_selinux_denied":                  "",
 	"folder_target":                          "Change the folder's remote instead: its publication target follows it.",
 	"forbidden":                              "",
+	"git_file_hard_linked":                   "On the server, outside Olivares AI, give each file the message names a copy of its own (cp -p FILE FILE.copy && mv FILE.copy FILE), then start the session again.",
 	"git_host_diff_unavailable":              "",
 	"git_host_forbidden":                     "",
+	"git_repository_cannot_be_accepted":      "Copy what the included file holds into the repository's own configuration, remove the include, and read the repository again.",
+	"git_repository_changed":                 "Read the repository again, check what it now holds, and accept that.",
+	"git_repository_not_found":               "",
+	"git_trust_person_only":                  "Sign in to the console or the CLI as yourself and accept the repository there.",
 	"global_idp_must_be_default":             "Use the alias \"default\" for the deployment-wide identity provider.",
 	"group_cycle":                            "Choose a parent group that is not inside this group.",
 	"group_origin_adopted":                   "",
@@ -126,6 +142,7 @@ var errorRemedy = map[string]string{
 	"last_owner":                             "Make another member an owner first.",
 	"last_superadmin":                        "Enable another superadmin account first.",
 	"last_webauthn_credential":               "",
+	"launcher_mismatch":                      "",
 	"legal_hold":                             "",
 	"legal_hold_unavailable":                 "",
 	"license_downgrade_requires_acknowledge": "",
@@ -171,6 +188,7 @@ var errorRemedy = map[string]string{
 	"not_tenant_governed":                    "",
 	"not_waiting":                            "",
 	"nothing_paused":                         "",
+	"nothing_to_lift":                        "",
 	"nothing_to_run_on":                      "",
 	"nothing_to_ship":                        "",
 	"notify_destination_test_failed":         "",
@@ -213,7 +231,7 @@ var errorRemedy = map[string]string{
 	"retirement_pending":                     "",
 	"rights_data_stale":                      "",
 	"role_ceiling":                           "Ask someone whose role is at least the one you are granting to make this change.",
-	"role_unavailable":                       "",
+	"role_unavailable":                       "Available in Olivares AI Business: https://olivares.ai/pricing",
 	"policy_unavailable":                     "",
 	"route_decision_unavailable":             "",
 	"runs_programs":                          "",
@@ -233,6 +251,7 @@ var errorRemedy = map[string]string{
 	"setup_required":                         "Finish setup first: open the console and enter the one-time setup token the engine printed at its first start.",
 	"setup_token_unreadable":                 "",
 	"sign_in_required":                       "",
+	"source_binding_refused":                 "",
 	"source_roster_unavailable":              "",
 	"sso_account":                            "This person signs in with the organization's single sign-on, which keeps their password: add them without one, and reset it there.",
 	"sso_builder_unavailable":                "",
@@ -306,8 +325,30 @@ var errorRemedyShared = map[string]string{
 	"departments_unavailable":       "available_in_business",
 	"multi_idp_requires_enterprise": "available_in_business",
 	"posture_export_unavailable":    "available_in_business",
+	"role_unavailable":              "available_in_business",
 	"exposure_requires_step_up":     "confirm_step_up",
 	"step_up_required":              "confirm_step_up",
+}
+
+// errorRemedyCase holds the remedies of a code that tells cases apart: a refusal whose
+// error names one of these keys (RemedyCase) is served this remedy and this key in place of
+// its code's. Each is fixed text, as errorRemedy's are, and belongs to one code.
+var errorRemedyCase = map[string]struct{ Code, Remedy string }{
+	// The person acted on holds a role above the caller's (auth.RoleCeilingPersonAbove).
+	auth.RoleCeilingPersonAbove: {"role_ceiling", "Ask someone whose role is at least that person's to make this change."},
+}
+
+// remedyCaseOf is the key of err's own remedy case for code, or "" when it has none.
+func remedyCaseOf(err error, code string) string {
+	var cased interface{ RemedyCase() string }
+	if !errors.As(err, &cased) {
+		return ""
+	}
+	key := cased.RemedyCase()
+	if c, ok := errorRemedyCase[key]; ok && c.Code == code {
+		return key
+	}
+	return ""
 }
 
 // remedyKey is the stable key of code's remedy, served as error.remedy_key beside the

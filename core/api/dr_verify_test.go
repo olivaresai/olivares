@@ -30,6 +30,13 @@ func buildTestBundle(t *testing.T) (bundlePath string, cipher *dr.KeyCipher) {
 
 func buildTestBundleWithPassphrase(t *testing.T, passphrase string, extraKeys ...string) (bundlePath string, cipher *dr.KeyCipher) {
 	t.Helper()
+	return buildTestBundleWithTrees(t, passphrase, nil, extraKeys...)
+}
+
+// buildTestBundleWithTrees is buildTestBundleWithPassphrase with trees packed into the bundle (a
+// registered folder, a data tree), as a backup packs them.
+func buildTestBundleWithTrees(t *testing.T, passphrase string, trees []dr.TreeSource, extraKeys ...string) (bundlePath string, cipher *dr.KeyCipher) {
+	t.Helper()
 	ctx := context.Background()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "olivares.db")
@@ -115,6 +122,14 @@ func buildTestBundleWithPassphrase(t *testing.T, passphrase string, extraKeys ..
 		}
 		m.Keys = append(m.Keys, dr.KeyRef{File: path, Name: name, Role: dr.RoleOther})
 	}
+	var packed []*dr.PackedTree
+	for _, src := range trees {
+		p, err := dr.PackTree(cipher, src, dir)
+		if err != nil {
+			t.Fatalf("pack %s: %v", src.Path, err)
+		}
+		packed = append(packed, p)
+	}
 	bundlePath = filepath.Join(dir, "test.drbundle")
 	bf, err := os.Create(bundlePath)
 	if err != nil {
@@ -122,7 +137,7 @@ func buildTestBundleWithPassphrase(t *testing.T, passphrase string, extraKeys ..
 	}
 	if err := dr.WriteAuthenticatedBundle(bf, dr.BundleInput{
 		Manifest: m, KEK: cipher.Params(), SnapshotPath: snap,
-		SealedKeys: sealedKeys,
+		SealedKeys: sealedKeys, Trees: packed,
 	}, cipher); err != nil {
 		t.Fatal(err)
 	}

@@ -21,7 +21,7 @@
   "groups": [
     {
       "name": "core-hot",
-      "measured": "race-full 44858860972 (2026-11-21, 8c264e71): core-hot#a finished in 37.7 min of job time; core-hot#b hit the 70-minute go timeout with 209 of its 221 tests done in 4167 s, 609 s of them TestAuthenticateLatencyB9 timing 2000 calls under -race. With that bench at 20 calls under -race, b measures 3675 s (61 min, 0.277 min a test): the four shards of 2026-10-01 (estimated 40.2 min) no longer hold their margin. Five shards at b's density hold about 169 tests, 46.8 min, plus 3 min startup.",
+      "measured": "measured race-full run (2026-11-21, 8c264e71): core-hot#a finished in 37.7 min of job time; core-hot#b hit the 70-minute go timeout with 209 of its 221 tests done in 4167 s, 609 s of them TestAuthenticateLatencyB9 timing 2000 calls under -race. With that bench at 20 calls under -race, b measures 3675 s (61 min, 0.277 min a test): the four shards of 2026-10-01 (estimated 40.2 min) no longer hold their margin. Five shards at b's density hold about 169 tests, 46.8 min, plus 3 min startup.",
       "patterns": [
         "github.com/olivaresai/olivares/core/auth/..."
       ],
@@ -50,7 +50,7 @@
     },
     {
       "name": "core-api",
-      "measured": "race-full 36808708564 (2026-10-01): core/api completed in 2756.045 s; two prefix shards include 20% scheduling margin and 3 min startup margin, each estimated below 45 min.",
+      "measured": "measured race-full run (2026-10-01): core/api completed in 2756.045 s; two prefix shards include 20% scheduling margin and 3 min startup margin, each estimated below 45 min.",
       "patterns": [
         "github.com/olivaresai/olivares/core/api"
       ],
@@ -70,14 +70,14 @@
     },
     {
       "name": "core-api-protocols",
-      "measured": "race-full 36808708564 (2026-10-01): API protocol packages completed in 15.356 s combined. Kept unfiltered to retain the SCIM fuzz seed; 20% scheduling margin and 3 min startup margin estimate 3.4 min.",
+      "measured": "measured race-full run (2026-10-01): API protocol packages completed in 15.356 s combined. Kept unfiltered to retain the SCIM fuzz seed; 20% scheduling margin and 3 min startup margin estimate 3.4 min.",
       "patterns": [
         "github.com/olivaresai/olivares/core/api/ratelimit/..."
       ]
     },
     {
       "name": "heavy-stores",
-      "measured": "core/internal/store/sqlstore was CUT at 70.0 min of Go on hosted run 35136307725 (2026-09-16, 4 vCPU) with modules/compliance (30.1 min) in the same job: 872 of 1074 top-level tests done, sequential (70 min of test time in 70 of wall clock). compliance moves to its own group; the store is split into three shards by prefix families (~29 min estimated each, 2.4x below the -timeout). \u2014 RE-SPLIT 2026-11-15 from 3 to 8 shards for the worst case, until a completed sweep measures our runners. race-full 43276052259 (2026-11-12, two self-hosted runners beside a battery) cut all three shards at the 70-minute Go timeout with 250/473, 217/518 and 155/505 top-level tests done: against .github/ci/go-test-seconds.json that is 4.0x, 5.2x and 6.0x the recorded non-race time. The normal factor, 1.9x, is the hosted run 35136307725 (2026-09-16), whose 70-minute cut at 872 of 1074 tests puts the whole near 86 minutes for what records about 46 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner (scripts/lib/test_name_shard.py) on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (e, 11.4 min) is 68.4 minutes, inside the 70-minute Go timeout; at the normal one 21.7, inside 35.",
+      "measured": "core/internal/store/sqlstore was CUT at 70.0 min of Go on a hosted run (2026-09-16, 4 vCPU) with modules/compliance (30.1 min) in the same job: 872 of 1074 top-level tests done, sequential (70 min of test time in 70 of wall clock). compliance moves to its own group; the store is split into three shards by prefix families (~29 min estimated each, 2.4x below the -timeout). \u2014 RE-SPLIT 2026-11-15 from 3 to 8 shards for the worst case, until a completed sweep measures our runners. A race-full run (2026-11-12, two self-hosted runners beside a battery) cut all three shards at the 70-minute Go timeout with 250/473, 217/518 and 155/505 top-level tests done: against .github/ci/go-test-seconds.json that is 4.0x, 5.2x and 6.0x the recorded non-race time. The normal factor, 1.9x, is a hosted run (2026-09-16), whose 70-minute cut at 872 of 1074 tests puts the whole near 86 minutes for what records about 46 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner (scripts/lib/test_name_shard.py) on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (e, 11.4 min) is 68.4 minutes, inside the 70-minute Go timeout; at the normal one 21.7, inside 35.",
       "patterns": [
         "github.com/olivaresai/olivares/core/internal/store/..."
       ],
@@ -128,7 +128,7 @@
     },
     {
       "name": "modules-compliance",
-      "measured": "modules/compliance: 30.1 min of Go time on the 4-vCPU hosted run 35136307725 (2026-09-16) while sharing its job with sqlstore, which was cut at 70; alone it sits at 0.43 of the 70.",
+      "measured": "modules/compliance: 30.1 min of Go time on a 4-vCPU hosted run (2026-09-16) while sharing its job with sqlstore, which was cut at 70; alone it sits at 0.43 of the 70.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/compliance/..."
       ],
@@ -196,7 +196,7 @@
     },
     {
       "name": "sdk-and-tools",
-      "measured": "race-full 46893177223 (2026-12-02, self-hosted runner): cmd/olivares/internal/agenttoolsapi alone ran out Go's 70 min -timeout (4200 s, 286 of its 296 top-level tests started, serial: 2 call t.Parallel) and has its own group, cmd-agenttoolsapi; of the rest, inferencepep took 690 s and clients/generator 70 s, every other package under 20 s.",
+      "measured": "measured race-full run (2026-12-02, self-hosted runner): cmd/olivares/internal/agenttoolsapi alone ran out Go's 70 min -timeout (4200 s, 286 of its 296 top-level tests started, serial: 2 call t.Parallel) and has its own group, cmd-agenttoolsapi; of the rest, inferencepep took 690 s and clients/generator 70 s, every other package under 20 s.",
       "patterns": [
         "github.com/olivaresai/olivares/sdk/...",
         "github.com/olivaresai/olivares/clients/...",
@@ -215,7 +215,7 @@
     },
     {
       "name": "cmd-agenttoolsapi",
-      "measured": "race-full 46893177223 (2026-12-02, self-hosted runner, in sdk-and-tools): the package ran out Go's 70 min -timeout, 4200 s of test time for 286 of 296 top-level tests, run one after another (2 call t.Parallel). The time is the fixtures': each subtest costs 11-14 s under -race whatever it checks (179 tests at 10-20 s, median 11.9 s, slowest 117 s). Three shards by the generated assignment, each estimated from those seconds (the 10 not started at the median): a 22.5, b 24.4, c 25.6 min.",
+      "measured": "measured race-full run (2026-12-02, self-hosted runner, in sdk-and-tools): the package ran out Go's 70 min -timeout, 4200 s of test time for 286 of 296 top-level tests, run one after another (2 call t.Parallel). The time is the fixtures': each subtest costs 11-14 s under -race whatever it checks (179 tests at 10-20 s, median 11.9 s, slowest 117 s). Three shards by the generated assignment, each estimated from those seconds (the 10 not started at the median): a 22.5, b 24.4, c 25.6 min.",
       "patterns": [
         "github.com/olivaresai/olivares/cmd/olivares/internal/agenttoolsapi"
       ],
@@ -260,7 +260,7 @@
     },
     {
       "name": "modules-governance",
-      "measured": "The other one that never finished in the single step. Its own job for the same measurement. \u2014 RE-MEASURED 2026-09-16 (hosted, 35136307725): 51.3 min of Go, 518 sequential tests (0.73 of the 70 -timeout). Two shards by prefix families, ~26 min each. \u2014 RE-SPLIT 2026-11-15 from 2 to 6 shards for the worst case, until a completed sweep measures our runners. race-full 43276052259 (2026-11-12, two self-hosted runners beside a battery) cut both shards at the 70-minute Go timeout with 306/379 and 179/336 top-level tests done: about 17x the recorded non-race time. The normal factor, 6.2x, is the hosted run 35136307725 (2026-09-16): 51.3 minutes for 518 tests that record about 8.3 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (f, 2.5 min) is 43.0 minutes; at the normal one 15.5.",
+      "measured": "The other one that never finished in the single step. Its own job for the same measurement. \u2014 RE-MEASURED 2026-09-16 (hosted): 51.3 min of Go, 518 sequential tests (0.73 of the 70 -timeout). Two shards by prefix families, ~26 min each. \u2014 RE-SPLIT 2026-11-15 from 2 to 6 shards for the worst case, until a completed sweep measures our runners. A race-full run (2026-11-12, two self-hosted runners beside a battery) cut both shards at the 70-minute Go timeout with 306/379 and 179/336 top-level tests done: about 17x the recorded non-race time. The normal factor, 6.2x, is a hosted run (2026-09-16): 51.3 minutes for 518 tests that record about 8.3 minutes without -race. nonrace_minutes is each shard's recorded non-race time under the real assigner on main 859e2014; minutes_est is that times the normal factor. At the worst factor the largest shard (f, 2.5 min) is 43.0 minutes; at the normal one 15.5.",
       "patterns": [
         "github.com/olivaresai/olivares/modules/governance/..."
       ],
@@ -357,7 +357,7 @@
     },
     {
       "name": "modules-sessions",
-      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance \u2014 not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. \u21d2 CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued \u00d7 ~6.5 s \u00f7 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. \u2014 RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full 35136307725, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. The planner that assigns these shards stays outside the published tree. \u2014 RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8).",
+      "measured": "EXHAUSTED the 35 min of the Go `-timeout` inside modules-rest: 2,100 s measured. Its own job for the SAME measurement as finops and governance \u2014 not for size, but because it consumes the whole clock of its shard and drags along everything that shares the job. \u21d2 CURE: `-parallel 8`. The package did not hang: it did not fit. 799 tests, 730 with t.Parallel(), and only TWO slots on the runner (GOMAXPROCS = the cgroup quota). 403 queued \u00d7 ~6.5 s \u00f7 2 = ~22 min, which are the 23 of the dump. The two tests seen running had been in for 1 s and 25 s: they were FINE. \u2014 RE-MEASURED 2026-09-16 (hosted 4 vCPU, race-full, 80/70): BOTH halves exhausted the 70 min of Go (a: 379 of 631 top-level tests done, 225 min of test time in 70 of wall clock; b: 421 of 614, 266 min). It did not hang: it did not fit. Eight shards by prefix families, assigned by the model wall = sequential + parallel/P with P=7.4 calibrated on those two halves (-parallel 8): ~27 min estimated per shard, 2.6x below the -timeout. \u2014 RE-MEASURED 2026-10-31 (hosted 4 vCPU, race-full of the 0.5 candidate export, -parallel 8): shards a, c and d were cut at the 70 min -timeout and b and f took 68-70 min of Go time; the package grew since 0.4 (slowest shard 69 min then). Per-test costs of that run fit wall = sequential + parallel/7.4 within 1.5 min on the seven complete shards (3342 top-level tests; cut tests at their elapsed lower bound, never-started ones at the parallel p90). 19 shards keep every predicted job, including 3.4 min of measured start-up, at or under 45 min (slowest 44.8).",
       "patterns": [
         "github.com/olivaresai/olivares/modules/sessions/..."
       ],
@@ -487,7 +487,6 @@
   "cloud_runtime_inputs": [
     "Taskfile.yml",
     "scripts/private-leg.sh",
-    "commercial/dodo-sandbox/evidence",
     "commercial/license-worker"
   ],
   "root_package": "github.com/olivaresai/olivares/cmd/olivares",

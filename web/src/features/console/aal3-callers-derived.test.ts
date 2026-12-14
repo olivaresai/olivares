@@ -335,7 +335,7 @@ describe('the census of AAL3-gated writes is DERIVED from the engine', () => {
     //    written as a literal, the composer disappears and this check turns red so that
     //    the exception is withdrawn instead of staying fossilized.
     //    The composer lives with the provider reads and writes: in the licensed console's
-    //    sso-api.ts (Business, EDITIONS I4), which the Community export withholds with the
+    //    sso-api.ts (Business), which the Community export withholds with the
     //    routes themselves. The exception is held to it wherever it is used.
     if (
       HOLDS_EDITION_FOLDERS &&

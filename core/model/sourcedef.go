@@ -50,7 +50,7 @@ type SourceDef struct {
 	// secret values. Stored as a JSON column.
 	Config map[string]string
 	// Plugin provisions this source as an EXTERNAL (third-party) connector plugin
-	// binary (S142): an operator-pinned digest + Sigstore attestation the admission
+	// binary: an operator-pinned digest + Sigstore attestation the admission
 	// gate verifies against the deployment's connector-trust policy. nil ⇒ a
 	// first-party kind. Stored as a JSON column.
 	Plugin *SourcePluginRef

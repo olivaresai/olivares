@@ -14,7 +14,7 @@ import (
 )
 
 // newRecordingModule builds nothing in a Community build: privileged-session recording
-// is part of Olivares AI Business (EDITIONS.md O3), and the export withholds it.
+// is part of Olivares AI Business, and the export withholds it.
 // The recorder is nil, so the API records no route and break-glass keeps
 // the deny-closed gate; the registry placeholder holds the namespace and its tables.
 func newRecordingModule(claudeInference, *sessions.Module, runtimeObservationSink, *slog.Logger) (privilegedRecorder, []api.Module) {

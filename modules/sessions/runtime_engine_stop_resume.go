@@ -7,15 +7,39 @@ package sessions
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/store"
 )
 
 // engineResumeDetail is the run ledger's line for a resume the engine made by itself.
 const engineResumeDetail = "resumed automatically after the engine stopped"
+
+// updateReaskDetail is the run ledger's line for a start or a resume the engine asked again by
+// itself because the engine an update replaced could not finish it (launchesFailedByTheUpdate).
+const updateReaskDetail = "started again after the update: the engine the update replaced could not start it"
+
+// updateReaskKey marks, on the context of the engine's own resume, a launch asked again after an
+// update (engineResumeNote).
+type updateReaskKey struct{}
+
+// WithUpdateWindow is the span in which an engine that an update outlived still ran while the new
+// binary was at its path: from the moment the update put that file there to this engine's start.
+// The composition root gives it only when this start follows an update (the binary the previous
+// start recorded is not this one). Every start or resume that ended failed in it, before its
+// program ran, is asked again by this engine as after a restart (launchesFailedByTheUpdate): the
+// person does nothing. Zero values give no window.
+func WithUpdateWindow(from, to time.Time) Option {
+	return func(m *Module) {
+		if !from.IsZero() && to.After(from) {
+			m.rt.updateFrom, m.rt.updateTo = from, to
+		}
+	}
+}
 
 // engineResumeWorkerKey names the one background pass in approvalWorkers, so a
 // second recovery while it runs (a leader promotion) starts no duplicate and
@@ -39,6 +63,9 @@ func engineResumeFrom(ctx context.Context) (auth.Principal, bool) {
 func engineResumeNote(ctx context.Context) string {
 	if _, ok := ctx.Value(limitResumeKey{}).(limitResumeAttempt); ok {
 		return "resumed by schedule after usage reset"
+	}
+	if updateReask, _ := ctx.Value(updateReaskKey{}).(bool); updateReask {
+		return updateReaskDetail
 	}
 	if _, ok := engineResumeFrom(ctx); ok {
 		return engineResumeDetail
@@ -100,6 +127,18 @@ func (m *Module) resumeTenantEngineStoppedRuns(ctx context.Context, tenant model
 		m.warnf("sessions: cannot list all the runs the engine stopped; those not read stay stopped until the next start or a person resumes them",
 			"tenant", tenant.String(), "err", redactErr(err))
 	}
+	// The launches the engine an update outlived could not finish in its last seconds are asked
+	// again, as the runs it stopped are.
+	failed, err := m.launchesFailedByTheUpdate(ctx, tenant)
+	if err != nil && ctx.Err() == nil {
+		m.warnf("sessions: cannot list all the launches that failed while the update replaced the engine; those not read stay failed until a person resumes them",
+			"tenant", tenant.String(), "err", redactErr(err))
+	}
+	reasked := map[string]bool{}
+	for _, row := range failed {
+		reasked[row.String(colRunRef)] = true
+	}
+	rows = append(rows, failed...)
 	waiting := 0
 	for _, row := range rows {
 		if ctx.Err() != nil {
@@ -149,6 +188,9 @@ func (m *Module) resumeTenantEngineStoppedRuns(ctx context.Context, tenant model
 		// between the revalidation above and the resume's writes refuses them.
 		// A cut turn whose tool call waited on a person's approval is continued saying so.
 		resumeCtx := withApprovalCut(withQueuedLaunchUser(withEngineResume(ctx, principal), principal.UserID), row.String(colReason))
+		if reasked[runRef] {
+			resumeCtx = context.WithValue(resumeCtx, updateReaskKey{}, true)
+		}
 		_, err = m.resumeRun(resumeCtx, tenant, runRef, principal.Actor(), principal.ActorKind(), "")
 		if waiting, intent, ok := waitingApprovalFrom(err); ok && waiting.ref != "" {
 			m.watchResumeApproval(tenant, runRef, waiting.ref, intent, credential, row.String(model.ColID), model.ID(row.String(colRunAuthzWorkspaceID)))
@@ -186,10 +228,80 @@ func ceilingLeft(rec model.Record) (time.Duration, bool) {
 }
 
 // stillAwaitsEngineResume reports whether the run is still stopped with the engine's reason,
-// true when it cannot be read: a refusal must then be logged, never taken for a person's.
+// or still failed with an update launch failure, true when it cannot be read: a refusal must
+// then be logged, never taken for a person's.
 func (m *Module) stillAwaitsEngineResume(ctx context.Context, tenant model.TenantID, runRef string) bool {
 	d, err := m.getRun(ctx, tenant, runRef)
-	return err != nil || (d.State == stateStopped && endedByTheEngine(d.Reason))
+	return err != nil || (d.State == stateStopped && endedByTheEngine(d.Reason)) || (d.State == stateFailed && launchFailedByUpdateReason(d.Reason))
+}
+
+// launchesFailedByTheUpdate reads the tenant's runs whose start or resume ended failed before
+// their program ran due to a confinement, network-boundary, or binary-mismatch failure inside
+// the update window (WithUpdateWindow): the engine the update outlived made them, with the new
+// binary at its path, in the seconds before the update restarted it. Nothing when this start
+// follows no update.
+func (m *Module) launchesFailedByTheUpdate(ctx context.Context, tenant model.TenantID) ([]model.Record, error) {
+	if m.rt.updateFrom.IsZero() {
+		return nil, nil
+	}
+	rows, err := m.runsWhere(ctx, tenant, eq(colState, stateFailed))
+	var out []model.Record
+	for _, row := range rows {
+		if m.failedByTheUpdate(row) {
+			out = append(out, row)
+		}
+	}
+	return out, err
+}
+
+// failedByTheUpdate reports whether the run's start or resume ended failed before its program ran
+// due to a confinement, network-boundary, or binary-mismatch launch failure inside the update
+// window: what launchesFailedByTheUpdate lists, and what the resume checks again on the row it
+// is about to change. A running program killed by a signal (exit -1, e.g. SIGKILL/OOM) and
+// non-upgrade launch failures (work launch bind, missing tool binary, bad dir/config, policy or
+// driver refusals) are never matched.
+func (m *Module) failedByTheUpdate(rec model.Record) bool {
+	if m.rt.updateFrom.IsZero() || rec.String(colState) != stateFailed {
+		return false
+	}
+	if !launchFailedByUpdateReason(rec.String(colReason)) {
+		return false
+	}
+	at, err := model.ParseTimestamp(rec.String(model.ColUpdatedAt))
+	if err != nil {
+		return false
+	}
+	t := at.Time()
+	return !t.Before(m.rt.updateFrom) && t.Before(m.rt.updateTo)
+}
+
+// launchFailedByUpdateReason reports whether a failed run's stored reason is a confinement,
+// network-boundary, or binary-mismatch launch failure before its program ran (including a
+// 1.0.0/1.0.1 proc!=nil "launch_error" where finalize had no failureDetail), distinct from
+// any exit of a running program ("exit ...") or non-upgrade refusal.
+func launchFailedByUpdateReason(reason string) bool {
+	if reason == "" || strings.HasPrefix(reason, "exit ") {
+		return false
+	}
+	if strings.HasPrefix(reason, networkBoundaryErrPrefix) {
+		return !strings.Contains(reason, ": chdir ")
+	}
+	if reason == "launch_error" || strings.HasPrefix(reason, "launch_error;") {
+		return true
+	}
+	for _, marker := range []string{
+		coreconfine.EngineReplaced,
+		coreconfine.EngineReplacedRemedy,
+		"unexpected confinement argument",
+		"invalid explicit confinement payload",
+		"mount layer: no valid descriptor",
+		"mount layer: no payload",
+	} {
+		if strings.Contains(reason, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // engineStoppedRuns reads the tenant's stopped runs whose reason is the engine's own: the
@@ -215,7 +327,12 @@ func (m *Module) engineStoppedRuns(ctx context.Context, tenant model.TenantID) (
 }
 
 func (m *Module) stoppedRunsWhere(ctx context.Context, tenant model.TenantID, reason model.Filter) ([]model.Record, error) {
-	q := model.Query{Limit: 200, Filters: []model.Filter{eq(colState, stateStopped), reason}}
+	return m.runsWhere(ctx, tenant, eq(colState, stateStopped), reason)
+}
+
+// runsWhere reads every run of the tenant the filters match, page by page.
+func (m *Module) runsWhere(ctx context.Context, tenant model.TenantID, filters ...model.Filter) ([]model.Record, error) {
+	q := model.Query{Limit: 200, Filters: filters}
 	var out []model.Record
 	for {
 		var rows []model.Record

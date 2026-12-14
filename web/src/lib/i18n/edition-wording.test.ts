@@ -58,8 +58,8 @@ const ALLOWED = new Set([
   'console.granular.modelGroups.tierSelectorsHint',
   'identity.console.blindSpots.auditExport',
   'agent-tools.signIn.geminiAccounts',
-  // Several organizations in one deployment is held by a contract, Olivares AI Enterprise
-  // (EDITIONS.md 3.14), not by an edition: the engine's remedy names that contract.
+  // Several organizations in one deployment is held by a contract, Olivares AI Enterprise, not by an
+  // edition: the engine's remedy names that contract.
   'errors.remedy.organizations_unavailable',
   // Antigravity sign-in names Google's own "Gemini Enterprise" account type, not an Olivares edition.
   'first-hour.signIn.methods.oauth-business',

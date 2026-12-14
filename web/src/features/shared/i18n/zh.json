@@ -64,5 +64,31 @@
   },
   "folders": {
     "distinct": "{{folder}}（{{detail}}）"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "人员",
+      "department": "部门",
+      "group": "目录组",
+      "role": "角色"
+    },
+    "sections": {
+      "user": "人员",
+      "department": "部门",
+      "group": "目录组"
+    },
+    "placeholder": "选择人员、部门或目录组",
+    "placeholderUser": "选择人员",
+    "search": "按名称、邮箱或部门搜索",
+    "searchUser": "按名称或邮箱搜索",
+    "empty": "没有可用的人员、部门或目录组。",
+    "emptyUser": "没有可用的人员。",
+    "noMatch": "没有匹配的人员、部门或目录组。",
+    "noMatchUser": "没有匹配的人员。",
+    "load": {
+      "user": "人员",
+      "department": "部门",
+      "group": "目录组"
+    }
   }
 }

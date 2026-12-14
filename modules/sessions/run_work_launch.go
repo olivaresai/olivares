@@ -11,7 +11,7 @@ import (
 )
 
 // The shape of a work launch as the shared runtime path carries it (createRunInternal): only a
-// work item's launch, which is Olivares AI Engineer (EDITIONS K2, runtime_work_launch.go), gives
+// work item's launch, which is Olivares AI Engineer (runtime_work_launch.go), gives
 // that path a work call; an ordinary launch passes none.
 
 // WorkLaunchAttemptLeaseBind is the first K4 launch-attempt vocabulary. It is

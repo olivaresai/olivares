@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/stepup"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 )
@@ -85,14 +86,10 @@ func TestSettingTheServerAddressKeepsTheOfferedAuthorityVouchingByNameAndLANAddr
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		defer resp.Body.Close()
+		code, text := stepup.Send(t, client, req)
 		out := map[string]any{}
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out
+		_ = json.Unmarshal(text, &out)
+		return code, out
 	}
 	serve := func(during func()) error {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -116,14 +113,13 @@ func TestSettingTheServerAddressKeepsTheOfferedAuthorityVouchingByNameAndLANAddr
 	const email, password = "it@olivares.test", "a-long-first-admin-passphrase"
 	var secret string
 	var usedPeriod int64
-	// A TOTP code is accepted once: ask for the second factor once per period.
+	// A TOTP code is accepted once: each step-up sends the code of a period after the last one sent, and records
+	// that code's own period (nextTOTP). Recording the period before the sign-in and computing the code after it
+	// sent one period's code twice when the sign-in crossed a period's end (root-b, 2026-12-08: 401).
 	stepUpSession := func() string {
-		for time.Now().Unix()/30 == usedPeriod {
-			time.Sleep(500 * time.Millisecond)
-		}
-		usedPeriod = time.Now().Unix() / 30
+		code := nextTOTP(t, secret, &usedPeriod)
 		_, login := call("POST", "/v1/auth/login", "", map[string]any{"email": email, "password": password})
-		_, done := call("POST", "/v1/auth/totp/challenge", "", map[string]any{"mfa_token": login["mfa_token"], "code": totpNow(t, secret)})
+		_, done := call("POST", "/v1/auth/totp/challenge", "", map[string]any{"mfa_token": login["mfa_token"], "code": code})
 		session, _ := done["token"].(string)
 		return session
 	}
@@ -156,6 +152,9 @@ func TestSettingTheServerAddressKeepsTheOfferedAuthorityVouchingByNameAndLANAddr
 		}
 		return err
 	}
+	// saveAddress saves an address the server restarts for. Its call goes through stepup.Send: a step-up gate that cannot
+	// read the step-up policy within its bound answers 503 policy_unavailable, which a -race engine met
+	// (a loaded host, 2026-12-11), and that answer, and only it, is sent again after its Retry-After.
 	saveAddress := func(session, address string) map[string]any {
 		t.Helper()
 		code, state := call("PUT", "/v1/server/address", session, map[string]any{"public_url": address})

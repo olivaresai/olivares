@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/stepup"
 )
 
 // An administrator changes the console's port (2026-11-16: «cambiar el puerto … al que
@@ -63,14 +65,10 @@ func TestSavedConsolePortMovesTheListener(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s on %d: %v", method, path, port, err)
-		}
-		defer resp.Body.Close()
+		code, text := stepup.Send(t, client, req)
 		out := map[string]any{}
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out
+		_ = json.Unmarshal(text, &out)
+		return code, out
 	}
 	// served is the fingerprint of the leaf the console serves on port.
 	served := func(port int) [32]byte {
@@ -343,15 +341,10 @@ func TestContainerPortIsTheMapping(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		defer resp.Body.Close()
-		text, _ := io.ReadAll(resp.Body)
+		code, text := stepup.Send(t, client, req)
 		out := map[string]any{}
 		_ = json.Unmarshal(text, &out)
-		return resp.StatusCode, string(text), out
+		return code, string(text), out
 	}
 	serve := func(during func()) {
 		t.Helper()

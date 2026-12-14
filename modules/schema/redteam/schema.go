@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Package redteam declares the tables of modules/redteam (Olivares AI Business, EDITIONS.md R28).
+// Package redteam declares the tables of modules/redteam (Olivares AI Business).
 // It is a Community package: a build that withholds modules/redteam registers the same
 // tables through its registry placeholder, so a binary swap between editions finds them.
 package redteam

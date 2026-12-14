@@ -7,10 +7,12 @@ package main
 import (
 	"bytes"
 	"io"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -221,7 +223,19 @@ func TestDynamicCompletionsNoServer(t *testing.T) {
 // the OCSF projection reachable but undiscoverable. A new format added to the
 // engine now fails here until the CLI surfaces it.
 func TestAuditExportFormatSurfacesDeriveFromTheEngineRegistry(t *testing.T) {
-	t.Parallel()
+	// Audit export requires a Business license at rest in the licensed build; install one
+	// directly with the dev key so the format-validation path runs without weakening the
+	// edition gate or depending on an overlay-only test helper.
+	if audit.ExportLinked {
+		dir := t.TempDir()
+		blob := signTestLicence(t, "audit-export-format-test", time.Now().Add(365*24*time.Hour))
+		path := licenseDataDirPath(dir)
+		if err := os.WriteFile(path, []byte(blob+"\n"), 0o600); err != nil {
+			t.Fatalf("write test license: %v", err)
+		}
+		t.Setenv("OLIVARES_LICENSE", "")
+		t.Setenv("OLIVARES_LICENSE_PATH", path)
+	}
 
 	cmd := auditExportCmd()
 	fn, ok := cmd.GetFlagCompletionFunc("format")

@@ -5,7 +5,7 @@
 //go:build !enterprise
 
 // Package residency is, in the Community build, single-region only. Data
-// residency (EDITIONS A11) is Business: pinning a tenant to a region and running
+// residency is Business: pinning a tenant to a region and running
 // a region-scoped instance. The Community build holds no registry, so no tenant is
 // ever pinned (the first organization is pinned only by an enforcing registry, and
 // the organization routes that set a region answer organizations_unavailable), and

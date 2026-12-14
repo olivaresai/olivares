@@ -161,7 +161,7 @@ export function useFreshRead<T>({
       (err: unknown) => {
         if (gen !== generation.current || ac.signal.aborted) return
         controller.current = null
-        if (err instanceof ApiError && err.isForbidden) {
+        if (err instanceof ApiError && err.isRoleRefusal) {
           setState({ status: 'forbidden' })
           return
         }

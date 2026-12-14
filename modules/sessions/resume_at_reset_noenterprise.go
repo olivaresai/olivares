@@ -16,7 +16,7 @@ import (
 // limitResumeEdition answers whether this build continues a session after its usage limit
 // resets: a resume scheduled for the reset (POST /runs/{ref}/resume with at_reset), the
 // automatic setting turned on, and the sweep that schedules for that setting. It is part of a
-// person's own limits, Olivares AI Engineer (EDITIONS U3, key usage), so the
+// person's own limits, Olivares AI Engineer (key usage), so the
 // Community build answers the refusal the route gate gives for the usage row: 403
 // edition_required naming Engineer. Turning the setting off, canceling a scheduled resume and
 // a plain resume stay open in every edition.

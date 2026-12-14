@@ -100,6 +100,21 @@ class ReleaseGate(unittest.TestCase):
                 index = next(i for i, s in enumerate(steps) if 'check-release-environment-tag-policy.sh' in s.get('run', ''))
                 steps[index] = dict(steps[index], **change)
                 self.assertTrue(guard.check(changed, ci))
+        for label, mutate in (
+            ('missing job', lambda d: d['jobs'].pop('first-hour')),
+            ('advisory job', lambda d: d['jobs']['first-hour'].__setitem__('continue-on-error', True)),
+            ('missing goreleaser need', lambda d: d['jobs']['first-hour']['needs'].remove('goreleaser')),
+            ('unpinned image ref', lambda d: next(
+                s for s in d['jobs']['first-hour']['steps'] if 'release-first-hour.sh' in s.get('run', '')
+            )['env'].__setitem__('FIRST_HOUR_PREBUILT_IMAGE', '')),
+            ('advisory step', lambda d: next(
+                s for s in d['jobs']['first-hour']['steps'] if 'release-first-hour.sh' in s.get('run', '')
+            ).__setitem__('continue-on-error', True)),
+        ):
+            with self.subTest(first_hour=label):
+                changed = yaml.safe_load(yaml.safe_dump(self.release))
+                mutate(changed)
+                self.assertTrue(guard.check(changed, ci))
         for command in ('# task openapi:check', 'echo "task openapi:check"', 'echo scripts/require-green-run.sh'):
             changed = yaml.safe_load(yaml.safe_dump(self.release))
             changed['jobs']['goreleaser']['steps'].append({'run': command})

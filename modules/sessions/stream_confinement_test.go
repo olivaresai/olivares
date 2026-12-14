@@ -114,6 +114,7 @@ func newStreamConfinementFixtureScoped(t *testing.T, cfg store.Config, govOpts [
 	}
 	authr := auth.NewAuthenticator(st, nil)
 	authz := auth.NewAuthorizer(gov.RequestEvaluator(), auth.WithScopedGrants(gov.ScopedGrants()))
+	m.WorkAuthorizer = authz // the engine's authorizer, as boot.go wires it
 	opts := api.Options{
 		Store: st, Authenticator: authr, Authorizer: authz, Signer: signer,
 		SetupToken: setup, Version: "test", Modules: []api.Module{m, gov},

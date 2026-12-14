@@ -224,7 +224,7 @@ command -v ssh curl jq less ps ip tar gzip unshare pasta slirp4netns`)
 	// A rich dependency «(X if Y)» asks for X only where Y is installed, and «(A or B)» asks
 	// for either alternative, as rpm itself reads it (`rpm -q --whatprovides` takes one plain
 	// capability name at a time).
-	ifRe := regexp.MustCompile(`^\((\S+) if (\S+)\)$`)
+	ifRe := regexp.MustCompile(`^\((.+?) if (\S+)\)$`)
 	orRe := regexp.MustCompile(`^\((\S+) or (\S+)\)$`)
 	var plain []string
 	for _, w := range wanted {
@@ -309,6 +309,12 @@ func imageContracts(t *testing.T, img images) {
 		if !strings.Contains(owner, w) {
 			t.Errorf("seeded directories:\n%s\nwant %q", owner, w)
 		}
+	}
+	// The build leaves no tool cache behind: uv's cache of the documents converter's install is
+	// not part of the image. Read as root, since /root is closed to the image's user.
+	if out := docker(t, "run", "--rm", "--user", "0", "--entrypoint", "/bin/sh", img.alma, "-c",
+		`if [ -e /root/.cache ]; then find /root/.cache -maxdepth 2; else echo "no build cache"; fi`); !strings.Contains(out, "no build cache") {
+		t.Errorf("the image ships a build cache in /root/.cache:\n%s", out)
 	}
 }
 

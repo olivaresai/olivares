@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Package scaffold generates a complete, compiling, boundary-clean OUT-OF-TREE
-// connector repository — the starting point of "build your first connector"
-// (S142). It renders one of the five CONNECTOR-SDK archetype templates
+// connector repository — the starting point of "build your first connector".
+// It renders one of the five CONNECTOR-SDK archetype templates
 // (content-source, access-edge-source, output-sink, agent-surface,
 // model-provider) plus a lifecycle test, a README that walks build → test →
 // sign → register → operate, a standalone check-boundary.sh, and optionally

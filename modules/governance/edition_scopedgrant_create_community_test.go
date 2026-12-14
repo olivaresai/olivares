@@ -15,8 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// COURSE.md Editions and rulings 14, 19 and 31: granting a folder to
-// people is Engineer and to departments Business, so the Community build authors neither:
+// Granting a folder to people is Engineer and to departments Business, so the Community build authors neither:
 // both answer the edition refusal naming Engineer, the edition that opens folder grants,
 // before the folder check the composition root wires is asked.
 func TestCommunityRefusesFolderGrants(t *testing.T) {

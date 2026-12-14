@@ -17,7 +17,7 @@ import (
 )
 
 // shareLinkRefusal is the refusal of a share link: sharing a folder by link is part of Olivares
-// AI Business (EDITIONS K4, key session-sharing).
+// AI Business (key session-sharing).
 var shareLinkRefusal = api.SessionSharingEditionRequired("Sharing a folder by link")
 
 // withShareLinkRefusal answers a share link (GET or HEAD /v1/shares/{token}[/{path}]) with 403

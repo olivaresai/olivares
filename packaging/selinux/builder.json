@@ -134,23 +134,23 @@
   },
   {
    "name": "glibc",
-   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-2.39-147.el10_3.alma.1.x86_64.rpm",
-   "sha256": "4a9ed585dc863c49f82c458fe0442e7981626cd2cf81b244c46677b0020050e1"
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-2.39-147.el10_3.2.alma.1.x86_64.rpm",
+   "sha256": "81a81ad136d969ba250ee13c58ab9b468c369bb0a06c2ef9c5898c96ca31ff69"
   },
   {
    "name": "glibc-common",
-   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-common-2.39-147.el10_3.alma.1.x86_64.rpm",
-   "sha256": "25524c8625c140e79bdef5080b5f641386b163ba689ed43cc6352f0505d022ca"
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-common-2.39-147.el10_3.2.alma.1.x86_64.rpm",
+   "sha256": "7ec86cb7ad1324413d35cc76700e6448b47c7c3078a832b445c7955d96f2d750"
   },
   {
    "name": "glibc-gconv-extra",
-   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-gconv-extra-2.39-147.el10_3.alma.1.x86_64.rpm",
-   "sha256": "31eb44fb3203fae7b21c3f9495aa547250423c1383b686084a15af303422811f"
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-gconv-extra-2.39-147.el10_3.2.alma.1.x86_64.rpm",
+   "sha256": "31a9bcc931a838b8cfd48471f6b14e63ee3ea10e88b23ee8489840fba3e5a672"
   },
   {
    "name": "glibc-minimal-langpack",
-   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-minimal-langpack-2.39-147.el10_3.alma.1.x86_64.rpm",
-   "sha256": "4ea08d3eff7eedc907947263759dcfff121d00c02e554edd1af2b86f3251c212"
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/glibc-minimal-langpack-2.39-147.el10_3.2.alma.1.x86_64.rpm",
+   "sha256": "cfd6d07be60017a57d817be6829563adcea80242a58ff45231fe5b5bfe16519d"
   },
   {
    "name": "go-srpm-macros",
@@ -439,8 +439,8 @@
   },
   {
    "name": "zstd",
-   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/zstd-1.5.5-9.el10.x86_64.rpm",
-   "sha256": "adf51488a4145d632442fc3e6a6861500442fad7b25c5165c465b608beadb0ff"
+   "url": "https://repo.almalinux.org/almalinux/10.3/BaseOS/x86_64/os/Packages/zstd-1.5.5-9.el10_3.1.x86_64.rpm",
+   "sha256": "452e2962be18a479dc7ef1cadb3045f475949dea2f7cad64c2c8b0870bfc0d71"
   }
  ]
 }

@@ -194,6 +194,9 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 		fmt.Fprintf(out, "Last started:   %s (recorded at boot; this command does not check that the engine is running)\n",
 			state.BootedAt.Format(time.RFC3339))
 		writeConsoleAddresses(out, state)
+		if state.SELinuxUnconfined {
+			writeSELinuxUnconfined(out, state.SELinux)
+		}
 	}
 	writeLocalCA(out, dataDir, firstBootConsoleOrPlaceholder(state, stateErr))
 	fmt.Fprintln(out)
@@ -284,7 +287,7 @@ func runFirstBoot(dest io.Writer, dataDir string, newToken bool) error {
 // file exists. Only root can give the file away, so only root needs the engine's
 // account for certain: it writes the file as that account, as the appliance's first
 // boot does with the token it mints (appliance/layer/base/adapters.go), and refuses
-// when the record cannot say. Any other run mints as itself, as before #514, unless
+// when the record cannot say. Any other run mints as itself, as before, unless
 // the record names another non-root account, which could not read the result: that
 // run is refused before anything changes, with the command that works. An engine
 // running as root reads a file of any owner (unless its capabilities were dropped,

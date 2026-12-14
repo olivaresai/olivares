@@ -27,6 +27,13 @@
     "grantedByOwner": "Ein Eigentümer dieser Organisation kann ihn gewähren.",
     "grantedByAnotherOwner": "Ein anderer Eigentümer dieser Organisation kann Ihre Zugriffsrechte überprüfen."
   },
+  "selinuxFolder": {
+    "title": "SELinux blockiert den Zugriff auf diesen Ordner",
+    "descriptionAdd": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf {{folder}}, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "descriptionOpen": "SELinux auf diesem Server verhindert das Öffnen von {{folder}} durch Olivares, da die aktuelle Kennzeichnung {{selinuxType}} statt {{requiredType}} lautet. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "descriptionGeneric": "SELinux auf diesem Server verhindert den Zugriff von Olivares auf diesen Ordner. Kennzeichnen Sie den Ordner auf dem Server und versuchen Sie es danach erneut.",
+    "commandLabel": "Auf dem Server ausführen"
+  },
   "systemAdminOnly": "Das gilt für die gesamte Installation. Bitten Sie einen Systemadministrator, es anzusehen oder zu ändern.",
   "serverError": {
     "title": "Etwas ist schiefgelaufen",
@@ -109,6 +116,10 @@
     "domain_claimed": "Wählen Sie den einen Identitätsanbieter oder das eine Verzeichnis, über das sich Personen mit dieser Domain anmelden; die Meldung nennt, wer sie derzeit hält.",
     "edition_required": "Fügen Sie unter Einstellungen > Edition eine Lizenz hinzu, oder siehe https://olivares.ai/pricing",
     "folder_target": "Ändern Sie stattdessen das Remote des Ordners: sein Veröffentlichungsziel folgt ihm.",
+    "git_file_hard_linked": "Geben Sie auf dem Server, außerhalb von Olivares AI, jeder in der Meldung genannten Datei eine eigene Kopie (cp -p FILE FILE.copy && mv FILE.copy FILE) und starten Sie die Sitzung erneut.",
+    "git_repository_cannot_be_accepted": "Übernehmen Sie den Inhalt der eingebundenen Datei in die eigene Konfiguration des Repositorys, entfernen Sie die Einbindung und lesen Sie das Repository erneut.",
+    "git_repository_changed": "Lesen Sie das Repository erneut, prüfen Sie, was es jetzt enthält, und akzeptieren Sie das.",
+    "git_trust_person_only": "Melden Sie sich selbst in der Konsole oder der CLI an und akzeptieren Sie das Repository dort.",
     "global_idp_must_be_default": "Verwenden Sie für den Identitätsanbieter der gesamten Installation den Alias \"default\".",
     "group_cycle": "Wählen Sie eine übergeordnete Gruppe, die nicht in dieser Gruppe liegt.",
     "host_account_name_invalid": "Wählen Sie einen anderen Kontonamen: Kleinbuchstaben, Ziffern, _ und -, kein Systemkonto.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "Bestätigen Sie den Hinweis zur Aufzeichnung und versuchen Sie es dann erneut.",
     "request_body_too_large": "Senden Sie einen kleineren Anfragetext.",
     "role_ceiling": "Bitten Sie jemanden, dessen Rolle mindestens der vergebenen entspricht, diese Änderung vorzunehmen.",
+    "role_ceiling_person_above": "Bitten Sie jemanden, dessen Rolle mindestens der dieser Person entspricht, diese Änderung vorzunehmen.",
     "scope_active_idp_exists": "Deaktivieren Sie zuerst den aktuellen Identitätsanbieter.",
     "secret_store_key_mismatch": "Starten Sie diesen Server mit dem Speicherschlüssel, den die anderen Server des Speichers verwenden (OLIVARES_SECRET_STORE_KEY oder secret-store.key im Datenverzeichnis); `olivares doctor` zeigt, welchen Schlüssel dieser Server liest.",
     "setup_complete": "Diese Engine ist bereits eingerichtet: Melden Sie sich mit einem ihrer Konten an.",
     "setup_required": "Schließen Sie zuerst die Einrichtung ab: Öffnen Sie die Konsole und geben Sie das einmalige Einrichtungstoken ein, das die Engine beim ersten Start ausgegeben hat.",
     "sso_account": "Diese Person meldet sich über das Single Sign-on der Organisation an, das ihr Passwort verwaltet: Fügen Sie sie ohne Passwort hinzu und setzen Sie es dort zurück.",
     "sso_required": "Verwenden Sie auf der Anmeldeseite der Konsole die Schaltfläche „Mit … anmelden“ Ihres Identitätsanbieters.",
+    "stored_restriction": "Ein Administrator liest mit olivares governance restrictions show, was gespeichert ist, und hebt es dann auf oder installiert die Edition, die es durchsetzt.",
     "totp_code_refused": "Geben Sie den Code ein, den Ihre Authenticator-App gerade anzeigt, oder einen unbenutzten Wiederherstellungscode.",
     "totp_not_enrolled": "Richten Sie unter Einstellungen › Anmeldung eine Authenticator-App ein.",
     "totp_required": "Melden Sie sich erneut an und schließen Sie den Authenticator-Schritt ab: Geben Sie den Code ein oder richten Sie die App ein, wenn Sie dazu aufgefordert werden.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "Wählen Sie ein übergeordnetes Element, das nicht in dieser Abteilung liegt."
   },
   "tenantMoved": "Diese Aktion war für {{asked}}; Sie haben zu {{current}} gewechselt; es wurde nichts gesendet.",
-  "tenantMovedNone": "keine Organisation"
+  "tenantMovedNone": "keine Organisation",
+  "roleCeiling": {
+    "grant": "Sie können keine Rolle über Ihrer eigenen vergeben.",
+    "personAbove": "Die Rolle dieser Person liegt über Ihrer, daher kann Ihre Rolle diese Änderung nicht vornehmen."
+  },
+  "sourceBindingRefused": {
+    "model": "Ihre Organisation erlaubt Ihnen hier nicht, das Modell {{ref}} zu verwenden. Wählen Sie ein anderes Modell, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
+    "provider": "Ihre Organisation erlaubt Ihnen hier nicht, den Anbieter {{ref}} zu verwenden. Wählen Sie einen anderen Anbieter, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
+    "mcp": "Ihre Organisation erlaubt Ihnen hier nicht, den MCP-Server {{ref}} zu verwenden. Wählen Sie einen anderen MCP-Server, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
+    "profile": "Ihre Organisation erlaubt Ihnen hier nicht, das Anbieterprofil {{ref}} zu verwenden. Wählen Sie ein anderes Anbieterprofil, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
+    "tool": "Ihre Organisation erlaubt Ihnen hier nicht, das KI-Werkzeug {{ref}} zu verwenden. Wählen Sie ein anderes KI-Werkzeug, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.",
+    "other": "Ihre Organisation erlaubt Ihnen hier nicht, {{ref}} zu verwenden. Wählen Sie eine andere Quelle, oder bitten Sie einen Administrator, ihre Quellbindung zu ändern."
+  }
 }

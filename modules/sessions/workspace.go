@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -120,7 +121,7 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 	if err := validateWorkspace(&p); err != nil {
 		return workspaceDTO{}, err
 	}
-	folders, err := m.normalizeWorkspaceReadOnlyFolders(p.ReadOnlyFolders)
+	roInputs, folders, err := m.normalizeWorkspaceReadOnlyFolderInputs(p.ReadOnlyFolders)
 	if err != nil {
 		return workspaceDTO{}, err
 	}
@@ -144,6 +145,13 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 	if t := m.serverDataTouched(tenant, rootReal, p.personal); t.touches() {
 		return workspaceDTO{}, m.serverDataRefusalAtRegistration(p.RootPath, t)
 	}
+	personalRoot := ""
+	if p.personal {
+		personalRoot = rootReal
+	}
+	if err := m.validateWorkspaceReadOnlyFoldersServerData(tenant, personalRoot, roInputs); err != nil {
+		return workspaceDTO{}, err
+	}
 	if p.checkHostPaths != nil {
 		if err := p.checkHostPaths(append([]string{rootReal}, folders...)); err != nil {
 			return workspaceDTO{}, err
@@ -159,24 +167,50 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 	if t := folderOverlap(registered, tenant, "", p.Owner, rootReal); t.touches() {
 		return workspaceDTO{}, m.serverDataRefusalAtRegistration(p.RootPath, t)
 	}
+	// Nor inside a root of people's homes, over another person's or organization's named profile
+	// home, nor, on a server of several people, over the HOME of a shared profile, which keeps
+	// each person's home on it (persons_homes.go).
+	if t, touches := m.peoplesHomesTouchedFor(ctx, tenant, p.Owner, rootReal); touches {
+		return workspaceDTO{}, errFolderOverPeoplesHomes(p.RootPath, t)
+	}
+	if err := m.validateWorkspaceReadOnlyFoldersAccess(ctx, tenant, "", p.Owner, registered, roInputs); err != nil {
+		return workspaceDTO{}, err
+	}
 	if err := m.guardRecordsRegistration(ctx, tenant, rootReal); err != nil {
 		return workspaceDTO{}, err
+	}
+	// A folder whose SELinux type the engine may not use is refused from its label, before the probe
+	// below would be refused by the policy (and logged as a denial).
+	if selinuxErr := selinuxFolderLabelRefusal(http.StatusForbidden, p.RootPath, rootReal, p.MountMode != mountRO, "add", "add the folder again"); selinuxErr != nil {
+		return workspaceDTO{}, selinuxErr
 	}
 	if p.MountMode != mountRO {
 		// Probe as the engine user: mode bits alone miss ACLs and read-only mounts.
 		probe, err := os.MkdirTemp(rootReal, ".olivares-write-check-")
 		if err != nil {
-			status := http.StatusForbidden
-			message := fmt.Sprintf("The folder %s is not writable by the engine user (UID %d). Grant this user write and search access to the folder, or choose another folder.", p.RootPath, os.Geteuid())
-			if !errors.Is(err, fs.ErrPermission) {
-				status = http.StatusBadRequest
-				message = fmt.Sprintf("The folder %s cannot be written by the engine user (UID %d). Check that the filesystem is writable and has free space, or choose another folder.", p.RootPath, os.Geteuid())
+			if selinuxErr := selinuxFolderRefusalErr(http.StatusForbidden, p.RootPath, rootReal, err, true, "add", "add the folder again"); selinuxErr != nil {
+				// The owner, mode and ACL let the engine user in: enforcing SELinux policy keeps it out.
+				return workspaceDTO{}, selinuxErr
 			}
+			if errors.Is(err, fs.ErrPermission) {
+				// Its own code: the folder's permissions refuse the engine's user, which is
+				// neither a role refusal nor SELinux (folder_selinux_denied) — a client says the
+				// engine's reason and remedy, never «not authorized».
+				message := fmt.Sprintf("The folder %s is not writable by the engine user (UID %d). Grant this user write and search access to the folder, or choose another folder.", p.RootPath, os.Geteuid())
+				return workspaceDTO{}, errors.Join(&codedRunErr{&runErr{http.StatusForbidden, message}, folderNotWritableCode}, err)
+			}
+			message := fmt.Sprintf("The folder %s cannot be written by the engine user (UID %d). Check that the filesystem is writable and has free space, or choose another folder.", p.RootPath, os.Geteuid())
 			// Keep the OS cause for diagnosis; the HTTP mapper sends only the message.
-			return workspaceDTO{}, errors.Join(&runErr{status, message}, err)
+			return workspaceDTO{}, errors.Join(&runErr{http.StatusBadRequest, message}, err)
 		}
 		if err := os.Remove(probe); err != nil {
 			return workspaceDTO{}, fmt.Errorf("remove workspace write check: %w", err)
+		}
+	} else if err := listRoot(rootReal); err != nil {
+		// A read-only folder is listed, never written. Refused here only for its SELinux label, the
+		// cause a person cannot see; any other cause stays as it was, at its first use.
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusForbidden, p.RootPath, rootReal, err, false, "add", "add the folder again"); selinuxErr != nil {
+			return workspaceDTO{}, selinuxErr
 		}
 	}
 
@@ -220,7 +254,11 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 		if p.Backup != nil {
 			row[colWsBackup] = *p.Backup
 		}
-		setIf(row, colWsName, p.Name)
+		displayName := strings.TrimSpace(p.Name)
+		if displayName == "" {
+			displayName = defaultWorkspaceName(rootReal)
+		}
+		setIf(row, colWsName, displayName)
 		if subpathsJSON != "" {
 			row[colWsAllowSubpaths] = subpathsJSON
 		}
@@ -229,7 +267,7 @@ func (m *Module) createWorkspace(ctx context.Context, tenant model.TenantID, p C
 		}
 		// Use one ID for the registered folder and its Resource anchor. The
 		// resource tree, grants, filters and forbids then govern the real folder.
-		name := p.Name
+		name := displayName
 		if name == "" {
 			name = ref
 		}
@@ -344,29 +382,34 @@ func (m *Module) deleteWorkspace(ctx context.Context, tenant model.TenantID, ref
 	if err != nil {
 		return err
 	}
-	if err := m.guardRecordsRegistration(ctx, tenant, rec.String(colWsRootPath)); err != nil {
-		return err
-	}
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(workspaceKind)
-		if err != nil {
+	// The registration is what a hold on the folder names: a hold answered active before
+	// the deregistration commits keeps it (underLegalHolds).
+	err = m.underLegalHolds(ctx, tenant, "folder-deregister", func(ctx context.Context) error {
+		if err := m.guardRecordsRegistration(ctx, tenant, rec.String(colWsRootPath)); err != nil {
 			return err
 		}
-		r, err := findWorkspaceRec(ctx, repo, ref)
-		if err != nil {
-			return err
-		}
-		id, perr := model.ParseID(r.String(model.ColID))
-		if perr != nil {
-			return badRequest("malformed workspace id")
-		}
-		if aerr := appendWorkspaceAudit(ctx, sc, wsMutationInput{
-			workspaceID: id, workspaceRef: ref, op: "deregister", path: r.String(colWsRootPath),
-			actor: actor, actorKind: actorKind,
-		}); aerr != nil {
-			return aerr
-		}
-		return repo.Delete(ctx, id)
+		holdWindow("folder-deregister", "destroy")
+		return m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(workspaceKind)
+			if err != nil {
+				return err
+			}
+			r, err := findWorkspaceRec(ctx, repo, ref)
+			if err != nil {
+				return err
+			}
+			id, perr := model.ParseID(r.String(model.ColID))
+			if perr != nil {
+				return badRequest("malformed workspace id")
+			}
+			if aerr := appendWorkspaceAudit(ctx, sc, wsMutationInput{
+				workspaceID: id, workspaceRef: ref, op: "deregister", path: r.String(colWsRootPath),
+				actor: actor, actorKind: actorKind,
+			}); aerr != nil {
+				return aerr
+			}
+			return repo.Delete(ctx, id)
+		})
 	})
 	if err == nil {
 		m.rt.folderIndex.forget()
@@ -422,6 +465,11 @@ func (m *Module) resolveWorkspace(ctx context.Context, tenant model.TenantID, re
 	case errors.Is(err, errRootChanged):
 		return nil, folderRootChanged
 	case err != nil:
+		// A folder whose SELinux label keeps the engine out (one restored on a host whose policy
+		// does not label its path) is named with the command that labels it.
+		if selinuxErr := selinuxFolderRefusalErr(http.StatusFailedDependency, rootReal, rootReal, err, false, "open", "open it again"); selinuxErr != nil {
+			return nil, selinuxErr
+		}
 		return nil, &runErr{http.StatusFailedDependency, "workspace root is not a directory on this node"}
 	}
 	if refusal := m.folderUseRefusal(tenant, rec, rootReal); refusal != nil {
@@ -497,7 +545,7 @@ func (m *Module) resolveLaunchWorkspace(ctx context.Context, tenant model.Tenant
 	if err != nil {
 		var re *runErr
 		if errors.As(err, &re) && re.status == http.StatusNotFound {
-			return nil, badRequest("workspace_ref is not a registered workspace")
+			return nil, errFolderRefUnknown
 		}
 		return nil, err
 	}
@@ -505,17 +553,27 @@ func (m *Module) resolveLaunchWorkspace(ctx context.Context, tenant model.Tenant
 		ws.close()
 		return nil, folderRootChanged
 	}
-	for _, path := range ws.readOnlyFolders {
-		file, err := confine.OpenDirectory(path)
+	if len(ws.readOnlyFolders) > 0 {
+		registered, err := m.registeredFolders(tenant, true)
 		if err != nil {
 			ws.close()
-			return nil, &runErr{http.StatusFailedDependency, "The read-only folder " + path + " is unavailable or has changed on this server."}
+			m.warnf("sessions: cannot read the registered folders to check read_only_folders at launch; the folder is not used", "tenant", tenant.String(), "err", redactErr(err))
+			return nil, errFolderIndexUnread
 		}
-		ws.readOnlyHandles = append(ws.readOnlyHandles, file)
-		for _, protected := range m.rt.confineProtect {
-			if pathsOverlap(path, protected) {
+		personalRoot := ""
+		if ws.personal {
+			personalRoot = ws.rootReal
+		}
+		for _, path := range ws.readOnlyFolders {
+			file, err := confine.OpenDirectory(path)
+			if err != nil {
 				ws.close()
-				return nil, &runErr{http.StatusFailedDependency, "read_only_folders cannot overlap protected engine folders"}
+				return nil, &runErr{http.StatusFailedDependency, "The read-only folder " + path + " is unavailable or has changed on this server."}
+			}
+			ws.readOnlyHandles = append(ws.readOnlyHandles, file)
+			if refusal := m.readOnlyFolderUseRefusal(ctx, tenant, ws.id, ws.owner, personalRoot, registered, path); refusal != nil {
+				ws.close()
+				return nil, refusal
 			}
 		}
 	}
@@ -841,66 +899,83 @@ func (m *Module) writeWorkspaceFile(ctx context.Context, tenant model.TenantID, 
 	if err != nil {
 		return writeResponse{}, mapFSErr(err)
 	}
-	created := !ws.exists(abs)
-	if !exclusive {
-		if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
-			return writeResponse{}, err
-		}
-	}
-	if cond != nil {
-		if err := refuseNonRegular(ws.root, name); err != nil {
-			return writeResponse{}, err
-		}
-		defer m.rawWrites.lock(abs)()
-		if err := cond.check(&m.rawWrites, ws.root, name, ws.maxReadBytes, int64(len(content))); err != nil {
-			return writeResponse{}, err
-		}
-		created = !ws.exists(abs)
-		exclusive = exclusive || cond.createOnly
-	}
-	hash := sha256Hex(content)
-	// The write is labeled like a read of the same bytes. The deny posture guards reads: the
-	// published write contract stays open, so the verdict is dropped and only the labels stay.
-	hits, _ := m.classifyContent(ctx, ws.dlpMode, content)
-	if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
-		workspaceID: ws.id, workspaceRef: ref, op: "write", path: normRel(rel), contentHash: hash,
-		actor: actor, actorKind: actorKind, classes: dlpClasses(hits),
-	}); serr != nil {
-		return writeResponse{}, &runErr{http.StatusServiceUnavailable, "could not record the write (denied)"}
-	}
-	if exclusive {
-		root := ws.root
-		if cond == nil {
-			// The route's path as written; with a precondition, as the jail resolved it.
-			name = rel
-		}
-		f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-		if errors.Is(err, os.ErrExist) && cond != nil {
-			return writeResponse{}, &versionErr{http.StatusConflict, msgNameExists, ""}
-		}
-		if errors.Is(err, os.ErrExist) {
-			info, statErr := root.Lstat(rel)
-			if statErr != nil || !info.Mode().IsRegular() {
-				return writeResponse{}, conflictErr("wiki path changed")
+	// A write that may replace a file asks the legal holds under the store's disposition
+	// barrier: a hold answered active before the bytes are replaced keeps them
+	// (underLegalHolds). Creating a new file destroys nothing.
+	guarded := !exclusive
+	write := func(ctx context.Context) (writeResponse, error) {
+		created := !ws.exists(abs)
+		if guarded {
+			if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
+				return writeResponse{}, err
 			}
-			return writeResponse{Path: normRel(rel), Created: false}, nil
+			holdWindow("folder-write", "destroy")
 		}
-		if err != nil {
-			return writeResponse{}, mapFSErr(err)
+		if cond != nil {
+			if err := refuseNonRegular(ws.root, name); err != nil {
+				return writeResponse{}, err
+			}
+			defer m.rawWrites.lock(abs)()
+			if err := cond.check(&m.rawWrites, ws.root, name, ws.maxReadBytes, int64(len(content))); err != nil {
+				return writeResponse{}, err
+			}
+			created = !ws.exists(abs)
+			exclusive = exclusive || cond.createOnly
 		}
-		_, writeErr := f.Write(content)
-		closeErr := f.Close()
-		if err := errors.Join(writeErr, closeErr); err != nil {
-			return writeResponse{}, mapFSErr(err)
+		hash := sha256Hex(content)
+		// The write is labeled like a read of the same bytes. The deny posture guards reads: the
+		// published write contract stays open, so the verdict is dropped and only the labels stay.
+		hits, _ := m.classifyContent(ctx, ws.dlpMode, content)
+		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
+			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: "write", path: normRel(rel), contentHash: hash,
+			actor: actor, actorKind: actorKind, classes: dlpClasses(hits), paths: activityPaths(normRel(rel), name),
+		}); serr != nil {
+			return writeResponse{}, &runErr{http.StatusServiceUnavailable, "could not record the write (denied)"}
 		}
-	} else if err := writeRegular(ws.root, name, content); err != nil {
-		return writeResponse{}, err
+		if exclusive {
+			root := ws.root
+			if cond == nil {
+				// The route's path as written; with a precondition, as the jail resolved it.
+				name = rel
+			}
+			f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+			if errors.Is(err, os.ErrExist) && cond != nil {
+				return writeResponse{}, &versionErr{http.StatusConflict, msgNameExists, ""}
+			}
+			if errors.Is(err, os.ErrExist) {
+				info, statErr := root.Lstat(rel)
+				if statErr != nil || !info.Mode().IsRegular() {
+					return writeResponse{}, conflictErr("wiki path changed")
+				}
+				return writeResponse{Path: normRel(rel), Created: false}, nil
+			}
+			if err != nil {
+				return writeResponse{}, mapFSErr(err)
+			}
+			_, writeErr := f.Write(content)
+			closeErr := f.Close()
+			if err := errors.Join(writeErr, closeErr); err != nil {
+				return writeResponse{}, mapFSErr(err)
+			}
+		} else if err := writeRegular(ws.root, name, content); err != nil {
+			return writeResponse{}, err
+		}
+		out := writeResponse{Path: normRel(rel), Size: int64(len(content)), SHA256: hash, Created: created, Sensitivity: hits}
+		if cond != nil {
+			out.ETag = cond.written(&m.rawWrites, ws.root, name, hash)
+		}
+		return out, nil
 	}
-	out := writeResponse{Path: normRel(rel), Size: int64(len(content)), SHA256: hash, Created: created, Sensitivity: hits}
-	if cond != nil {
-		out.ETag = cond.written(&m.rawWrites, ws.root, name, hash)
+	if !guarded {
+		return write(ctx)
 	}
-	return out, nil
+	var out writeResponse
+	err = m.underLegalHolds(ctx, tenant, "folder-write", func(ctx context.Context) error {
+		var werr error
+		out, werr = write(ctx)
+		return werr
+	})
+	return out, err
 }
 
 // mkdir creates a directory (and parents) under the workspace.
@@ -923,14 +998,15 @@ func (m *Module) mkdir(ctx context.Context, tenant model.TenantID, ref, rel, act
 	if err := ws.refuseGitPath(rel, abs); err != nil {
 		return fileEntry{}, err
 	}
-	if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
-		workspaceID: ws.id, workspaceRef: ref, op: "mkdir", path: normRel(rel), actor: actor, actorKind: actorKind,
-	}); serr != nil {
-		return fileEntry{}, &runErr{http.StatusServiceUnavailable, "could not record the mkdir (denied)"}
-	}
 	relPath, err := ws.name(abs)
 	if err != nil {
 		return fileEntry{}, mapFSErr(err)
+	}
+	if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
+		workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: "mkdir", path: normRel(rel), actor: actor, actorKind: actorKind,
+		paths: activityPaths(normRel(rel), relPath),
+	}); serr != nil {
+		return fileEntry{}, &runErr{http.StatusServiceUnavailable, "could not record the mkdir (denied)"}
 	}
 	if err := ws.root.MkdirAll(relPath, 0o755); err != nil {
 		return fileEntry{}, mapFSErr(err)
@@ -981,25 +1057,29 @@ func (m *Module) moveFile(ctx context.Context, tenant model.TenantID, ref, from,
 	if err != nil {
 		return mapFSErr(err)
 	}
-	if err := m.guardRecords(ctx, tenant, ws, fromAbs, toAbs); err != nil {
-		return err
-	}
-	defer m.rawWrites.lock(toAbs)()
-	if fromAbs != toAbs {
-		if err := m.rawWrites.moveTargetCheck(ws.root, toName, replace, ws.maxReadBytes); err != nil {
+	// A legal hold answered active before the entry moves keeps both ends (underLegalHolds).
+	return m.underLegalHolds(ctx, tenant, "folder-move", func(ctx context.Context) error {
+		if err := m.guardRecords(ctx, tenant, ws, fromAbs, toAbs); err != nil {
 			return err
 		}
-	}
-	if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
-		workspaceID: ws.id, workspaceRef: ref, op: "move", path: normRel(from), path2: normRel(to),
-		actor: actor, actorKind: actorKind,
-	}); serr != nil {
-		return &runErr{http.StatusServiceUnavailable, "could not record the move (denied)"}
-	}
-	if err := ws.root.Rename(fromName, toName); err != nil {
-		return mapFSErr(err)
-	}
-	return nil
+		holdWindow("folder-move", "destroy")
+		defer m.rawWrites.lock(toAbs)()
+		if fromAbs != toAbs {
+			if err := m.rawWrites.moveTargetCheck(ws.root, toName, replace, ws.maxReadBytes); err != nil {
+				return err
+			}
+		}
+		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
+			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: "move", path: normRel(from), path2: normRel(to),
+			actor: actor, actorKind: actorKind, paths: activityPaths(normRel(from), fromName, normRel(to), toName),
+		}); serr != nil {
+			return &runErr{http.StatusServiceUnavailable, "could not record the move (denied)"}
+		}
+		if err := ws.root.Rename(fromName, toName); err != nil {
+			return mapFSErr(err)
+		}
+		return nil
+	})
 }
 
 // deleteFile removes a file or (with recursive) a directory subtree. The workspace
@@ -1030,28 +1110,33 @@ func (m *Module) deleteFile(ctx context.Context, tenant model.TenantID, ref, rel
 	if err != nil {
 		return mapFSErr(err)
 	}
-	if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
-		return err
-	}
-	op := "delete"
-	if recursive {
-		op = "delete-recursive"
-	}
-	if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
-		workspaceID: ws.id, workspaceRef: ref, op: op, path: normRel(rel), actor: actor, actorKind: actorKind,
-	}); serr != nil {
-		return &runErr{http.StatusServiceUnavailable, "could not record the delete (denied)"}
-	}
-	if recursive {
-		if err := ws.root.RemoveAll(name); err != nil {
+	// A legal hold answered active before the entry is removed keeps it (underLegalHolds).
+	return m.underLegalHolds(ctx, tenant, "folder-delete", func(ctx context.Context) error {
+		if err := m.guardRecords(ctx, tenant, ws, abs); err != nil {
+			return err
+		}
+		holdWindow("folder-delete", "destroy")
+		op := "delete"
+		if recursive {
+			op = "delete-recursive"
+		}
+		if serr := m.sealWorkspaceMutation(ctx, tenant, wsMutationInput{
+			workspaceID: ws.id, workspaceRef: ref, folder: ws.rootReal, op: op, path: normRel(rel), actor: actor, actorKind: actorKind,
+			paths: activityPaths(normRel(rel), name),
+		}); serr != nil {
+			return &runErr{http.StatusServiceUnavailable, "could not record the delete (denied)"}
+		}
+		if recursive {
+			if err := ws.root.RemoveAll(name); err != nil {
+				return mapFSErr(err)
+			}
+			return nil
+		}
+		if err := ws.root.Remove(name); err != nil {
 			return mapFSErr(err)
 		}
 		return nil
-	}
-	if err := ws.root.Remove(name); err != nil {
-		return mapFSErr(err)
-	}
-	return nil
+	})
 }
 
 // loadWorkspaceRec reads the workspace row by ref (typed not-found).
@@ -1245,6 +1330,24 @@ func normRel(rel string) string {
 		return "."
 	}
 	return c
+}
+
+// activityPaths returns unique non-empty slash-separated relative paths for folder_activity.
+// Recording both the caller's path and the jail-resolved path ensures writes through internal
+// symlinks match Git-tracked paths.
+func activityPaths(paths ...string) []string {
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if p == "" {
+			continue
+		}
+		p = filepath.ToSlash(filepath.Clean(filepath.FromSlash(p)))
+		if p == "." || slices.Contains(out, p) {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 // classSuffix renders the DLP classes for an error message (no values).

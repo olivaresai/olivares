@@ -114,7 +114,7 @@ export function useLicensedCapability(minimum: PaidEdition) {
  * Whether a view (or a closed row) opens at the edition this installation holds. Below its
  * edition a view whose stored data stays readable (`readsBelow`) still opens while its
  * module runs (`moduleOn`); with the module off there is nothing to read. The open read of
- * every edition (`listedBelow`, the proof of origin, EDITIONS V9) is never the edition's to
+ * every edition (`listedBelow`, the proof of origin) is never the edition's to
  * close: with its module off, turning that module on opens it (the engine lets any edition
  * turn on a module that serves such a read, core/api moduleAboveEdition), so the route says
  * that instead of the edition line. This is the route's question (RequirePermission) and the

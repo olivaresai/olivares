@@ -155,7 +155,7 @@ func TestAuthenticateDistinguishesABusyStoreFromAnInvalidCredential(t *testing.T
 			log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		}
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", validSession))
-		_, err := s.grpcAuthenticate(ctx)
+		_, _, err := s.grpcAuthenticate(ctx)
 		if status.Code(err) != codes.Unavailable {
 			t.Fatalf("code = %v (%v), want Unavailable", status.Code(err), err)
 		}
@@ -170,7 +170,7 @@ func TestAuthenticateDistinguishesABusyStoreFromAnInvalidCredential(t *testing.T
 			log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
 		}
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", validSession))
-		_, err := s.grpcAuthenticate(ctx)
+		_, _, err := s.grpcAuthenticate(ctx)
 		if status.Code(err) != codes.Unauthenticated {
 			t.Fatalf("code = %v (%v), want Unauthenticated", status.Code(err), err)
 		}

@@ -112,6 +112,11 @@ type LicenseStatus struct {
 	// enterprise; absent for a product this build does not know. A Community build stays Community
 	// whatever it says.
 	LicensedEdition string `json:"licensed_edition,omitempty"`
+	// LicenseEdition is the edition the installed license names, whatever its state
+	// (license.Verified.NamedEdition): Business for a Business license that expired, while
+	// LicensedEdition, what it entitles now, is community. Absent with no license that verifies
+	// and for a product this build does not know.
+	LicenseEdition string `json:"license_edition,omitempty"`
 	// HotApply is true when this engine applies a license change without a restart
 	// (always true here — the holder is live). Display honesty for the upgrade UX.
 	HotApply bool `json:"hot_apply"`
@@ -186,11 +191,25 @@ type LicenseStatus struct {
 	// ActiveOnThisServer is true while an instance lease of the valid license runs on this server;
 	// the license card then says «Active on this server». Absent offline, with no lease holder in
 	// the build, and once the lease ended. A license is active on one server at a time, and no field
-	// counts servers or instances (EDITIONS.md rule 6, F8). Display only; it grants nothing.
+	// counts servers or instances. Display only; it grants nothing.
 	ActiveOnThisServer bool `json:"active_on_this_server,omitempty"`
+	// KeyActivation is this server's key activation state (`olivares activate` / console
+	// 1-click switch). Display only; it grants nothing.
+	KeyActivation *LicenseKeyActivation `json:"key_activation,omitempty"`
+	// EditionSwitchStatus is the live progress of an in-flight or recently finished
+	// root package switch or binary OTA switch (`<dataDir>/public/edition-switch-status.json`).
+	EditionSwitchStatus *EditionSwitchStatusDTO `json:"edition_switch_status,omitempty"`
+	// EditionSwitchAvailable reports whether 1-click edition switching is active on this server
+	// (e.g. `olivares-edition-switch.path` enabled on a package install, or binary/container OTA).
+	EditionSwitchAvailable bool `json:"edition_switch_available,omitempty"`
+	// EntitledChannel is what the Olivares AI Server's entitled package channel last answered when it could not be read
+	// or renewed (`<dataDir>/public/entitled-channel.status`, written by the appliance's channel helper): since when, the
+	// reason, and the one command to run on the server. Absent while the channel is read, and on a server that has no
+	// entitled channel. Display only; it grants nothing.
+	EntitledChannel *EntitledChannelStatus `json:"entitled_channel,omitempty"`
 
-	// SeatLimit, SeatLimited, ActiveUsers and ActiveUsersCapped counted people. EDITIONS.md rule 6
-	// («No count») forbids that in every edition, so no build fills them and they are omitted from
+	// SeatLimit, SeatLimited, ActiveUsers and ActiveUsersCapped counted people. No edition limits
+	// the number of users, so no build fills them and they are omitted from
 	// the answer. The fields stay so a Go caller that names them still compiles.
 	//
 	// Deprecated: always zero, never sent. A client that read seat_limited as «limited» or
@@ -199,6 +218,62 @@ type LicenseStatus struct {
 	SeatLimited       bool `json:"seat_limited,omitempty"`
 	ActiveUsers       int  `json:"active_users,omitempty"`
 	ActiveUsersCapped bool `json:"active_users_capped,omitempty"`
+}
+
+// LicenseKeyActivation is the state of an activation with a license key.
+type LicenseKeyActivation struct {
+	Edition        string     `json:"edition"`
+	State          string     `json:"state"`
+	Reason         string     `json:"reason,omitempty"`
+	NextRefresh    *time.Time `json:"next_refresh,omitempty"`
+	LastRefresh    *time.Time `json:"last_refresh,omitempty"`
+	RefreshFailing bool       `json:"refresh_failing,omitempty"`
+	// Command is the one next step while State is unfinished: the command `olivares license status` prints under
+	// edition_switch.command for this server, built by the same code. Absent in the other states.
+	Command string `json:"command,omitempty"`
+}
+
+// EditionSwitchStatusDTO is the live status of a package or OTA edition switch.
+type EditionSwitchStatusDTO struct {
+	Phase     string     `json:"phase"`
+	Edition   string     `json:"edition,omitempty"`
+	UpdatedAt *time.Time `json:"updated_at,omitempty"`
+	Message   string     `json:"message,omitempty"`
+	ErrorCode string     `json:"error_code,omitempty"`
+}
+
+// EntitledChannelStatus is the state of an entitled package channel that cannot be read or renewed.
+type EntitledChannelStatus struct {
+	// State is not_renewed (the licensing service gave no new download credential) or unreadable (dnf could not read the
+	// channel with the credential it holds).
+	State string `json:"state"`
+	// Action classifies the derived remediation step (retry, bind, way_back, or inspect).
+	Action    string     `json:"action,omitempty"`
+	Since     *time.Time `json:"since,omitempty"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	Reason    string     `json:"reason,omitempty"`
+	Command   string     `json:"command"`
+	Then      string     `json:"then,omitempty"`
+}
+
+// LicenseKeyActivationResult is the answer of POST /v1/console/license/activate.
+type LicenseKeyActivationResult struct {
+	Result                 string         `json:"result"`
+	Message                string         `json:"message"`
+	Edition                string         `json:"edition,omitempty"`
+	InstanceID             string         `json:"-"`
+	Finished               bool           `json:"finished"`
+	Switching              bool           `json:"switching,omitempty"`
+	EditionSwitchAvailable bool           `json:"edition_switch_available,omitempty"`
+	Command                string         `json:"command,omitempty"`
+	ErrorCode              string         `json:"error_code,omitempty"`
+	License                *LicenseStatus `json:"license,omitempty"`
+}
+
+// LicenseKeyActivator is optionally implemented by a LicenseService that supports
+// one-field key activation and 1-click edition switching (`POST /v1/console/license/activate`).
+type LicenseKeyActivator interface {
+	ActivateLicenseKey(ctx context.Context, key string, transfer bool) (LicenseKeyActivationResult, error)
 }
 
 // License service errors. NONE is an authorization control — they are edition/UX

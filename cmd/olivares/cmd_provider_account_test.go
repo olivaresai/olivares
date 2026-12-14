@@ -327,7 +327,7 @@ func TestProviderAccountCommands_AddExitCodes(t *testing.T) {
 		})
 	}
 
-	// --mine adds another profile of the caller's own (EDITIONS P2, every edition): the
+	// --mine adds another profile of the caller's own (every edition): the
 	// own-account route with new_profile, never the shared provider route.
 	t.Run("add --mine adds a profile of the caller's own", func(t *testing.T) {
 		p := newAccountProbeServer(t, http.StatusCreated, managedAccountJSON)

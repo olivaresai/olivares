@@ -52,6 +52,10 @@ func sessionMCPOverACP(driver string) bool {
 	return ok && f.Registry != "" && f.Session && f.ACP.SessionMCP
 }
 
+// vibeSessionMCPEnv is the variable Mistral Vibe reads its MCP servers from: the mcp_servers
+// field of its VIBE_* configuration layer, as JSON.
+const vibeSessionMCPEnv = "VIBE_MCP_SERVERS"
+
 // SessionMCPDriver says whether ConfigureSessionMCP connects the session MCP
 // endpoint for driver at all. A caller that gates on a driver asks here, so there
 // is one list of the tools that receive it.
@@ -61,7 +65,8 @@ func SessionMCPDriver(driver string) bool {
 
 // ConfigureSessionMCP writes only public connection settings under run/runRef.
 // Claude reads its generated JSON; Codex receives the equivalent mcp_servers
-// config overrides without changing the account's config.toml. The generated
+// config overrides without changing the account's config.toml; Mistral Vibe receives
+// the server in VIBE_MCP_SERVERS. The generated
 // TOML records those same overrides. OpenCode, Gemini CLI and Grok Build receive
 // the connection through ACP session setup. Credentials are sourced from the
 // launch environment.
@@ -101,7 +106,17 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 		spec.SessionMCPURL, spec.SessionMCPTokenEnv = endpoint, tokenEnv
 		return noop, nil
 	}
-	if driver != providerDriverClaude && driver != providerDriverCodex && driver != "mistral-vibe" {
+	if driver == "mistral-vibe" {
+		// Mistral Vibe 3.1.1 reads its MCP servers from its configuration, whose VIBE_*
+		// environment layer is above the user's and the project's config.toml and parses
+		// the list as JSON; its server of the same name there gives way to this one. The
+		// token stays in its own variable, named by api_key_env.
+		servers, _ := json.Marshal([]map[string]string{{"name": sessionMCPServerName, "transport": "streamable-http",
+			"url": endpoint, "api_key_env": tokenEnv}})
+		spec.Env = append(spec.Env, EnvVar{Name: vibeSessionMCPEnv, Value: string(servers)})
+		return noop, nil
+	}
+	if driver != providerDriverClaude && driver != providerDriverCodex {
 		return noop, nil
 	}
 	dir := filepath.Join(dataDir, "run", runRef)
@@ -113,9 +128,6 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 	switch driver {
 	case providerDriverClaude:
 		raw, _ = json.Marshal(map[string]any{"mcpServers": map[string]any{"olivares": map[string]any{"type": "http", "url": endpoint, "headers": map[string]string{"Authorization": "Bearer ${" + tokenEnv + "}"}}}})
-	case "mistral-vibe":
-		suffix = "toml"
-		raw = []byte("[[mcp_servers]]\nname = \"olivares\"\ntransport = \"streamable-http\"\nurl = " + strconv.Quote(endpoint) + "\napi_key_env = " + strconv.Quote(tokenEnv) + "\n")
 	default:
 		suffix = "toml"
 		raw = []byte("[mcp_servers.olivares]\nurl = " + strconv.Quote(endpoint) + "\nbearer_token_env_var = " + strconv.Quote(tokenEnv) + "\n")
@@ -135,15 +147,13 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 		cleanup()
 		return noop, errors.New("session MCP configuration could not be written")
 	}
-	if spec.RunOn != "" && (driver == providerDriverClaude || driver == "mistral-vibe") {
+	if spec.RunOn != "" && driver == providerDriverClaude {
 		spec.LaunchFiles = append(spec.LaunchFiles, LaunchFile{Path: path, Data: raw, Mode: 0o600})
 	}
 	spec.AllowRead(path)
 	switch driver {
 	case providerDriverClaude:
 		spec.Args = append(spec.Args, "--mcp-config", path, "--strict-mcp-config")
-	case "mistral-vibe":
-		spec.Env = append(spec.Env, EnvVar{Name: "VIBE_MCP_CONFIG", Value: path})
 	default:
 		spec.Args = append([]string{"-c", "mcp_servers.olivares.url=" + strconv.Quote(endpoint), "-c", "mcp_servers.olivares.bearer_token_env_var=" + strconv.Quote(tokenEnv)}, spec.Args...)
 	}

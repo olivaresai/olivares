@@ -5,7 +5,7 @@
 // Package sessioncockpit holds the namespace of the Business build's cockpit module in a build
 // without it: a descriptor, a declared read permission and nothing else.
 //
-// The cockpit of a person's own sessions is Olivares AI Engineer (EDITIONS.md K1) and is
+// The cockpit of a person's own sessions is Olivares AI Engineer and is
 // public: GET /v1/m/sessions/cockpit in modules/sessions, placed at Engineer by
 // core/api placedRoutes, and the console's Sessions > Cockpit. What the Business build adds
 // under /v1/m/session-cockpit (the inventory of other machines, the mTLS agent listener, the

@@ -29,13 +29,13 @@ func TestLoadClaudeInference_RefusesNonDirectGatewayWithoutBaseURL(t *testing.T)
 	}
 	// With the base URL present, it wires.
 	env["ANTHROPIC_VERTEX_BASE_URL"] = "https://vertex.example.com"
-	ci2 := loadClaudeInference(func(k string) string { return env[k] }, nil, discardLog())
-	if ci2.judge == nil {
+	withBase := loadClaudeInference(func(k string) string { return env[k] }, nil, discardLog())
+	if withBase.judge == nil {
 		t.Error("non-direct gateway WITH base URL must wire the judge")
 	}
 	// Direct (default) with just a key wires fine.
-	ci3 := loadClaudeInference(func(k string) string { return map[string]string{"ANTHROPIC_API_KEY": "k"}[k] }, nil, discardLog())
-	if ci3.judge == nil {
+	direct := loadClaudeInference(func(k string) string { return map[string]string{"ANTHROPIC_API_KEY": "k"}[k] }, nil, discardLog())
+	if direct.judge == nil {
 		t.Error("direct gateway with a key must wire the judge")
 	}
 }

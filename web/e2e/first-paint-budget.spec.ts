@@ -8,16 +8,17 @@
 // transferred bytes of the first page). «Cold» is a fresh browser context each time: no HTTP cache,
 // no service worker, nothing the console wrote; only the signed-in session is carried, so the page
 // measured is the console and not the sign-in form. The best of three cold loads is held, so one
-// slow frame on a shared runner does not fail the run. The figures are the browser's own
+// slow frame does not fail the run. The figures are the browser's own
 // (PerformanceObserver paint entries and the navigation timing), never a stopwatch around them.
 //
-// AN IDLE HOST, NOT A BUSY RUNNER. The figure is the browser's, and the browser paints with the CPU
-// it gets, so the cold loads start when the CPU is not oversubscribed (quiet-cpu.ts): every load
-// stays cold, the budgets stay as they are, and every verdict names the CPU share it had before
-// and after the loads.
+// CPUS OF ITS OWN, NOT A BUSY RUNNER. The figure is the browser's, and the browser paints with the CPU it
+// gets, so the cold loads are timed on CPUs the proof has to itself (quiet-cpu.ts): every load stays
+// cold, the budgets are never stretched, and a window in which other work took those CPUs fails with
+// «could not measure» before any verdict on the console.
 //
 // It carries the demo guard the other live specs carry: without a seeded engine the sign-in finds nothing.
-// CI runs it: pr-ci and console-first-use start scripts/web-e2e-demo.sh with E2E_DEMO_SPECS naming it.
+// CI runs it on the speed runner: console-first-use's console-proofs (and pr-web, on the public
+// repository's own runner) start scripts/web-e2e-demo.sh with E2E_DEMO_SPECS naming it.
 import {
   expect,
   test,
@@ -25,7 +26,14 @@ import {
   type BrowserContext,
 } from '@playwright/test'
 import { signInFixture } from './fixture-sign-in'
-import { cpuShare, QUIET_WAIT_MS, untilQuiet } from './quiet-cpu'
+import {
+  couldNotMeasure,
+  QUIET_WAIT_MS,
+  seenBetween,
+  snapshot,
+  told,
+  untilAlone,
+} from './quiet-cpu'
 
 const demoTenant = process.env.DEMO_TENANT ?? ''
 
@@ -97,11 +105,12 @@ for (const viewport of VIEWPORTS) {
       20_000,
     )
     const state = await page.context().storageState()
-    const before = await untilQuiet()
+    const before = await untilAlone()
     const runs: Paint[] = []
+    const window = snapshot()
     for (let i = 0; i < 3; i++)
       runs.push(await coldLoad(browser, state, baseURL ?? '', viewport))
-    const after = cpuShare()
+    const seen = seenBetween(window, snapshot())
     const said =
       runs
         .map(
@@ -109,10 +118,12 @@ for (const viewport of VIEWPORTS) {
             `fp ${Math.round(r.fp)} / fcp ${Math.round(r.fcp)} ms, ${Math.round(r.bytes / 1024)} KiB`,
         )
         .join('; ') +
-      ` (before: ${before}; after: CPU share ${after.toFixed(2)})`
+      ` (budgets fp ${FIRST_PAINT_MS} / fcp ${FIRST_CONTENTFUL_PAINT_MS} ms; while measuring: ${told(seen)}; before: ${before})`
     // The numbers the row asks for, in the report whether the budget holds or not.
     test.info().annotations.push({ type: 'first paint', description: said })
     console.log(`first paint (${viewport.name}): ${said}`)
+    // Validity first: a window other work shared says nothing of the console, either way.
+    expect(couldNotMeasure(seen), `first paint: ${said}`).toBeNull()
     for (const r of runs) {
       expect(Number.isFinite(r.fcp), `a paint entry each run: ${said}`).toBe(
         true,

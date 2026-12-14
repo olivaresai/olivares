@@ -55,7 +55,7 @@ import { fakeRouter } from '@/test/fake-router'
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => authState }))
 const edition = vi.hoisted(() => ({
   sharesKeys: false,
-  // The Engineer licence Usage needs (EDITIONS U2): the spend read asks for it too.
+  // The Engineer licence Usage needs: the spend read asks for it too.
   holdsEngineer: false,
   licenseStatus: undefined as string | undefined,
 }))
@@ -1491,7 +1491,7 @@ describe('which profiles run on each key', () => {
 })
 
 describe('what each key spent in 30 days', () => {
-  // Money is read under the Engineer licence that Usage holds (EDITIONS U2).
+  // Money is read under the Engineer licence that Usage holds.
   beforeEach(() => {
     edition.holdsEngineer = true
   })

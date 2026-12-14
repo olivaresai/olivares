@@ -41,7 +41,7 @@ func newSecurityCmd() *cobra.Command {
 			"advisory path that was never rehearsed is not a response capability.",
 		Example: securityExample(),
 	}
-	// The self-check is in every edition (EDITIONS V9). The PSIRT advisory producer, the
+	// The self-check is in every edition. The PSIRT advisory producer, the
 	// hot-reload rule-pack channel (connectors/threatfeed) and the drill are where their files
 	// are: cmd_security_response.go and cmd_security_drill.go.
 	addCommands(cmd, newSecurityCheckCmd(), withheldCommand("security drill"),

@@ -4,8 +4,10 @@ description: Qué puede hacer cada herramienta en Olivares AI, sus límites y re
 ---
 
 Elige una herramienta según la integración que necesites. Que una herramienta sea visible en el
-inventario no significa que tenga una conversación gestionada. Estas tablas describen la
-implementación de Olivares AI Community; una versión instalada puede ser anterior a un adaptador listado.
+inventario no significa que tenga una conversación gestionada. Estas tablas describen los
+adaptadores de Olivares AI entre ediciones (las definiciones de columnas indican qué capacidades
+pertenecen a Olivares AI Community o a Olivares AI Engineer); una versión instalada puede ser
+anterior a un adaptador listado.
 Empieza por [Tu primera hora](/es/how-to/first-hour/) y después
 [opera una sesión de proveedor](/es/how-to/operate-provider-sessions/).
 
@@ -17,12 +19,16 @@ con sesión iniciada o vinculada a un proveedor, y lista en el host del motor.
 herramienta.
 **Aprobaciones** significa que el controlador gestionado puede detener una llamada a una herramienta
 para que alguien decida; no significa que cada acción bajo cada preajuste de permisos pida permiso.
-**MCP** significa la entrega del servidor MCP de sesión gobernado de Olivares AI, sujeto a sus
-concesiones y, en las herramientas ACP, al soporte anunciado de MCP por HTTP.
-**Skills** significa la entrega de skills fijados del catálogo en la carpeta de descubrimiento de la
-herramienta para una conversación nueva. La entrega requiere confinamiento nativo del sistema de
-archivos; los lanzamientos en contenedor no pueden recibir skills asignados. No promete que un skill
-se ejecute.
+**MCP** significa la entrega del **servidor MCP de sesión** gobernado de Olivares AI (Community),
+sujeto a sus concesiones y, en las herramientas ACP, al soporte anunciado de MCP por HTTP; los
+**servidores MCP gestionados por el administrador** están en **Engineer**.
+**Skills** (**Engineer**) significa la entrega de skills fijados del catálogo en la carpeta de
+descubrimiento de la herramienta para una conversación nueva. La entrega requiere confinamiento
+nativo del sistema de archivos; los lanzamientos en contenedor no pueden recibir skills asignados.
+No promete que un skill se ejecute.
+**Ventanas de uso de la cuenta** significa que las ventanas de límite de 5 horas y semanales de
+tus propias cuentas se muestran en **Community**; la **página de Uso** completa, las cuotas y los
+límites de cuentas compartidas están en **Engineer**.
 
 | Herramienta (`--tool`) | Profundidad | Sesión gestionada | Hooks | Aprobaciones | MCP | Skills | Reanudar | Traspaso de conversación | Ventanas de uso de la cuenta |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -58,7 +64,7 @@ gobernado.
 
 Cada sesión se ejecuta en un espacio de nombres de red propio detrás del proxy de sesión, con un
 filtro de sockets, y también una terminal abierta en una carpeta. Llega a la red de tu organización
-y a internet como llegaría este servidor (por cualquier protocolo cuando el motor dispone de `/dev/net/tun` y `pasta` o `slirp4netns`; solo HTTP y HTTPS a través del proxy de sesión en instalaciones systemd empaquetadas de <!-- release -->`1.0.1`<!-- /release --> donde `PrivateDevices=true` oculta `/dev/net/tun`), y nunca al loopback propio de este
+y a internet como llegaría este servidor (por cualquier protocolo cuando el motor dispone de `/dev/net/tun` y `pasta` o `slirp4netns`; solo HTTP y HTTPS a través del proxy de sesión en un host o contenedor sin `/dev/net/tun`), y nunca al loopback propio de este
 servidor, a sus propias direcciones ni al servicio de metadatos de la nube (169.254.169.254), salvo
 los endpoints que declara su lanzamiento (la pasarela de inferencia de este servidor, un registro de
 proveedor o un registro de paquetes en este servidor); no abre ningún socket Unix. Un servidor que no
@@ -166,8 +172,13 @@ Por ejemplo, si gana `race-codex`:
    la herramienta no es una credencial de repositorio. Selecciona el destino con
    `--target <target-id>` cuando haya varios.
 4. Detén la sesión ganadora con `olivares session stop race-codex` para que ningún turno pueda editar
-   mientras se hace el commit. Ship confirma todos los cambios no ignorados de esa carpeta: inspecciónalos
-   antes por completo. Ejecuta el comando ship. Si la política exige aprobación de publicación, termina
+   mientras se hace el commit. Ship confirma solo los cambios de esta sesión (construidos a partir de
+   la instantánea evaluada) y deja sin confirmar el resto de cambios de la carpeta, listando qué quedó
+   fuera y por qué; los ajustes manuales hechos en la carpeta se confirman desde el panel de Git. Una
+   edición hecha fuera de Olivares (por ejemplo, en un editor externo o en tu propia terminal) mientras
+   corre un turno, o justo antes de que termine la instantánea de cierre de turno, cuenta como cambio
+   de ese turno. Antes de hacer push, Ship muestra el commit de este envío y cuántos commits ya en la
+   rama no fueron hechos por esta sesión. Ejecuta el comando ship. Si la política exige aprobación de publicación, termina
    con el código de salida 11; una segunda persona aprueba en **Aprobaciones**, y después vuelves a
    ejecutar el mismo comando ship. Que falte el repositorio, la rama, la credencial o el destino es una
    negativa que hay que corregir, no un permiso para saltarse la política.

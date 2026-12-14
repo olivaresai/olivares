@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// Session templates (EDITIONS) are part of Olivares AI Engineer. Below it the sessions
+// Session templates are part of Olivares AI Engineer. Below it the sessions
 // module keeps the template table registered (schema.go), so a binary swap finds it, and holds
 // no template behavior: every template route answers 403 edition_required, and a launch, a
 // resume or an access change governed by a stored template is refused the same way, never run

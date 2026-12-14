@@ -678,8 +678,8 @@ class PackedLiterals(unittest.TestCase):
         cls.rules = []
         for own in cls.generator.OWN_RULES:
             cls.rules.append({'id': own['id'], 'upstream': own['regex'], 'effective': effective[own['id']],
-                              'secretGroup': 0, 'entropy': 0.0, 'allow': [], 'keywords': own['keywords'],
-                              'kept': False, 'token': True})
+                              'secretGroup': 0, 'entropy': float(own.get('entropy', 0.0)), 'allow': [],
+                              'keywords': own['keywords'], 'kept': False, 'token': True})
         for rule_id, rule in sorted(cls.defaults.items()):
             if rule['regex'] is None or rule_id in cls.generator.DISABLED:
                 continue
@@ -816,6 +816,94 @@ class PackedLiterals(unittest.TestCase):
                 self.assertNotIn(SOURCEGRAPH_CANARY, result.stdout + result.stderr)
                 self.assertEqual(result.returncode, code, result.stdout + result.stderr)
                 self.assertEqual('sourcegraph-access-token-prefixed' in found['olivares'], code == 1)
+
+    def test_packed_split_prefixed_tokens_block_and_pass_with_the_anchors_back(self):
+        vault_canary = 'hvs.' + (
+            base64.urlsafe_b64encode(hashlib.sha512(b'Olivares synthetic Vault A').digest()).decode('ascii').rstrip('=')
+            + base64.urlsafe_b64encode(hashlib.sha512(b'Olivares synthetic Vault B').digest()).decode('ascii').rstrip('=')
+        )[:92]
+        square_canary = 'sq0atp-' + base64.urlsafe_b64encode(
+            hashlib.sha256(b'Olivares synthetic Square token').digest()
+        ).decode('ascii').rstrip('=')[:26]
+        alibaba_canary = 'LTAI5t' + base64.b32encode(
+            hashlib.sha256(b'Olivares synthetic Alibaba key').digest()
+        ).decode('ascii')[:18]
+        for rule_id, canary in (
+            ('vault-service-token-prefixed', vault_canary),
+            ('square-access-token-prefixed', square_canary),
+            ('alibaba-access-key-id-prefixed', alibaba_canary),
+        ):
+            name = f'olivares-{rule_id}'
+            path = self.scratch / 'binaries' / name
+            path.write_bytes(b'\x7fELF' + b'\x00' * 60 + PACKED[0].encode() + canary.encode()
+                             + PACKED[1].encode() + b'\x00')
+            for checker, code in ((CHECK, 1), (self.control_checker, 0)):
+                with self.subTest(rule=rule_id, checker=checker.parent.name):
+                    result, found = self.scan(checker, [name])
+                    self.assertNotIn(canary, result.stdout + result.stderr)
+                    self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+                    self.assertEqual(rule_id in found[name], code == 1)
+
+
+class DurableReleaseFiles(unittest.TestCase):
+    """Durable release files uploaded outside checksums.txt are secret-scanned before signing, attestation, or upload."""
+
+    def test_release_workflow_scans_all_four_durable_files_before_publish(self):
+        wf = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        exec_lines = [ln for ln in wf.splitlines() if not ln.lstrip().startswith('#')]
+        joined = '\n'.join(exec_lines)
+        for target, publish_marker in (
+            ('dist/stable-manifest.json', 'gh release upload "${RELEASE_TAG}" dist/stable-manifest.json'),
+            ('dist/security-manifest.json', 'gh release upload "${RELEASE_TAG}" dist/security-manifest.json'),
+            ('olivares.spdx.sbom.json', 'cosign-verified.sh attest --yes --type spdxjson --predicate olivares.spdx.sbom.json'),
+            ('olivares.vex.openvex.json', 'cosign-verified.sh attest --yes --type openvex --predicate olivares.vex.openvex.json'),
+        ):
+            with self.subTest(durable_file=target):
+                scan_cmd = f'python3 -I scripts/check-artifact-secrets.py {target}'
+                self.assertIn(scan_cmd, joined)
+                self.assertIn(publish_marker, joined)
+                self.assertLess(joined.index(scan_cmd), joined.index(publish_marker))
+
+    def test_durable_release_json_files_pass_clean_and_block_on_planted_secret(self):
+        if not shutil.which('gitleaks'):
+            self.skipTest('gitleaks is unavailable on this host')
+        clean_payloads = {
+            'stable-manifest.json': json.dumps({
+                'schema': 'olivares.ai/ota-manifest/v1', 'channel': 'stable', 'version': '1.0.2',
+                'artifacts': {'linux_amd64': {'sha256': '0' * 64}},
+            }, indent=2) + '\n',
+            'security-manifest.json': json.dumps({
+                'schema': 'olivares.ai/ota-manifest/v1', 'channel': 'security', 'version': '1.0.2',
+                'advisories': ['CVE-2026-0001'],
+            }, indent=2) + '\n',
+            'olivares.spdx.sbom.json': json.dumps({
+                'spdxVersion': 'SPDX-2.3', 'SPDXID': 'SPDXRef-DOCUMENT', 'name': 'olivares',
+                'packages': [{'name': 'olivares', 'versionInfo': '1.0.2'}],
+            }, indent=2) + '\n',
+            'olivares.vex.openvex.json': json.dumps({
+                '@context': 'https://openvex.dev/ns/v0.2.0', 'author': 'Olivares AI', 'statements': [],
+            }, indent=2) + '\n',
+        }
+        with tempfile.TemporaryDirectory(prefix='durable-secrets-') as tmp:
+            root = Path(tmp)
+            paths = []
+            for name, body in clean_payloads.items():
+                p = root / name
+                p.write_text(body, encoding='utf-8')
+                paths.append(p)
+            clean = subprocess.run([sys.executable, '-I', str(CHECK), *map(str, paths)], capture_output=True, text=True)
+            self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
+
+            for name, body in clean_payloads.items():
+                with self.subTest(planted=name):
+                    p = root / name
+                    p.write_text(body.replace('1.0.2', CANARY).replace('Olivares AI', CANARY), encoding='utf-8')
+                    try:
+                        bad = subprocess.run([sys.executable, '-I', str(CHECK), str(p)], capture_output=True, text=True)
+                        self.assertEqual(bad.returncode, 1, bad.stdout + bad.stderr)
+                        self.assertNotIn(CANARY, bad.stdout + bad.stderr)
+                    finally:
+                        p.write_text(body, encoding='utf-8')
 
 
 class Unanchored(unittest.TestCase):

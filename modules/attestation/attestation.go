@@ -64,7 +64,7 @@ const (
 	// releaseProvenanceSelfDeclared is the ONLY provenance kind a running process can
 	// report about its own release identity, and releaseProvenanceNote is the sentence
 	// that says so on the surface. See the provenanceDTO doc in dto.go for why this is
-	// a constant and why that is not the defect PR #730 fixed.
+	// a constant and why that is not the defect PR fixed.
 	releaseProvenanceSelfDeclared = "self_declared"
 	releaseProvenanceNote         = "SELF-DECLARED build provenance, not an attestation: the version stamp and the OTA anchor are both link-time values chosen by whoever linked this binary, and this process holds no trust anchor that was not also chosen then. A build carrying both facts is release-SHAPED; whether an official release was published is a repository/distribution fact this process cannot observe. `olivares version` reports the same anchors under the same caveat (cmd/olivares/main.go)."
 )
@@ -220,7 +220,7 @@ func (m *Module) selfSHA256() (hash, note string) {
 // WHAT THE CONJUNCTION IS NOT — AND THE SENTENCE THAT USED TO BE HERE.
 // This comment used to say the anchor is injected "ONLY by a `-tags release` build",
 // and the positive verdict called itself a "published release". Both were measured
-// false on 2026-08-14 (Codex sol max contrast of PR #730, reproduced here):
+// false on 2026-08-14 (Codex sol max contrast of PR, reproduced here):
 //
 //	go build -trimpath -ldflags '-X main.version=26.8.0 \
 //	  -X …/core/release.artifactVerifyKeyB64=AAAA…AAA=' -o probe ./cmd/olivares

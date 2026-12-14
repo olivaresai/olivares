@@ -631,12 +631,19 @@ func (m *Module) queueLaunched(lr *liveRun) {
 
 // queueTurnEnded is the bridge's word that a turn ended. The send runs off the bridge:
 // it writes to the child's stdin, and the answer to that arrives through the same loop.
-// The checkpoint's background pass starts after it, so a queued message's own snapshot
-// does not wait behind the pass.
+// The folder as the turn left it is kept first (keepTurnLeft), before a queued message
+// starts the next turn: that is what tells this session's changes from those made while
+// it waited (run_ship_own.go). A queued message's own snapshot then reads only what
+// changed since. The checkpoint's background pass starts after the send, so that
+// snapshot does not wait behind the pass.
 func (m *Module) queueTurnEnded(lr *liveRun) {
 	if lr.context == nil {
 		return
 	}
+	seq := lr.checkpoints.ended()
+	// Take the turn's Left snapshot at the turn-end frame itself (not in a later
+	// goroutine), closing the lag between the turn ending and the folder being read.
+	m.keepTurnLeft(lr, seq)
 	m.startRunFollowUp(func() {
 		if m.Data != nil {
 			m.drainRunQueue(lr.context, lr.tenant, lr.runRef)

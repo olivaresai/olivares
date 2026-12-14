@@ -8,8 +8,8 @@
 #
 # WHY. scripts/test-nfpm-openrc.sh and scripts/nfpm-apk-postinstall-runtime.sh read real
 # .deb/.rpm/.apk with bsdtar. Until 2026-09-08 the CI step obtained it with
-# `sudo apt-get install libarchive-tools`, and in mainline-ci run 34167328609 (job
-# control-plane, id 101880875672, runner actions-runner-9) that install ended rc 100 because
+# `sudo apt-get install libarchive-tools`, and in a development CI run (job
+# control-plane) that install ended rc 100 because
 # open(2) of /var/lib/dpkg/lock-frontend returned ENOENT — the host's dpkg layout, not a
 # permission, a token or contention. Two steps then went red for ONE missing tool: the
 # battery answered exit 2 («could not look») at scripts/test-nfpm-openrc.sh, and no
@@ -45,7 +45,7 @@
 # inside the battery. Adding another architecture means another signed manifest and its own
 # acceptance run; nothing here is extrapolated to arm64.
 #
-# USAGE:  ensure-bsdtar.sh --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR]
+# USAGE:  ensure-bsdtar.sh --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR | --cache-dir ABSOLUTE_DIR]
 #   Prints ONE line on stdout: the absolute root that was published.
 #   exit 0  the root satisfies the complete manifest
 #   exit 2  could not provide one — bad argument, unsupported OS/architecture/ABI, missing
@@ -55,6 +55,9 @@
 #   --artifact-dir is the offline mode: the SAME pinned .deb set is read from that directory
 #   by file name and verified identically. It substitutes neither digests nor URLs, and in
 #   that mode the network is never touched.
+#   --cache-dir keeps each downloaded .deb, once verified, for the next run (scripts/fetch-pinned.sh):
+#   a file it holds is not downloaded again. It is a convenience, never a trust source: every
+#   size, digest and control-field check below runs on what it gives.
 set -euo pipefail
 LC_ALL=C
 export LC_ALL
@@ -113,12 +116,13 @@ refuse() {
 	exit 2
 }
 usage() {
-	printf 'usage: %s --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR]\n' "$me" >&2
+	printf 'usage: %s --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR | --cache-dir ABSOLUTE_DIR]\n' "$me" >&2
 	exit 2
 }
 
 dest=
 artifact_dir=
+cache_dir=
 while [[ $# -gt 0 ]]; do
 	case "$1" in
 	--dest)
@@ -137,6 +141,15 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--artifact-dir=*)
 		artifact_dir=${1#--artifact-dir=}
+		shift
+		;;
+	--cache-dir)
+		[[ $# -ge 2 ]] || usage
+		cache_dir=$2
+		shift 2
+		;;
+	--cache-dir=*)
+		cache_dir=${1#--cache-dir=}
 		shift
 		;;
 	*) usage ;;
@@ -161,6 +174,22 @@ fi
 if [[ -L "$dest" ]]; then
 	refuse "--dest is a symlink, which is never published into: $dest"
 fi
+# The cache is validated like the destination, and only the network mode has anything to cache.
+if [[ -n "$cache_dir" ]]; then
+	[[ -z "$artifact_dir" ]] ||
+		refuse "--cache-dir and --artifact-dir exclude each other: the offline mode reaches no network to cache"
+	case "$cache_dir" in
+	/*) ;;
+	*) refuse "--cache-dir must be an absolute directory (got '$cache_dir')" ;;
+	esac
+	case "$cache_dir" in
+	*/) refuse "--cache-dir must not end in a slash (got '$cache_dir')" ;;
+	esac
+	[[ ! -L "$cache_dir" ]] || refuse "--cache-dir is a symlink, which is never written through: $cache_dir"
+fi
+fetch_pinned="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/fetch-pinned.sh"
+cache_args=()
+[[ -z "$cache_dir" ]] || cache_args=(--cache-dir "$cache_dir")
 
 # --- platform and measured ABI -------------------------------------------------
 # Refused BEFORE anything is fetched: an unsupported host must not spend a download to learn
@@ -355,6 +384,7 @@ for tool in sha256sum cut head stat mktemp mkdir mv cp dpkg-deb ldd getconf unam
 done
 if [[ -z "$artifact_dir" ]]; then
 	command -v curl >/dev/null 2>&1 || refuse "missing curl, needed to fetch the pinned artifacts"
+	[[ -f "$fetch_pinned" ]] || refuse "missing $fetch_pinned, needed to fetch the pinned artifacts"
 fi
 
 command mkdir -p -- "$dest"
@@ -378,12 +408,11 @@ for row in "${artifact_rows[@]}"; do
 		https://*) ;;
 		*) refuse "refusing a non-HTTPS artifact URL: $url" ;;
 		esac
-		command curl -sS --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			--location --max-redirs 3 \
-			--connect-timeout 20 --max-time 300 --retry 2 --retry-delay 2 \
-			--max-filesize "$p_size" \
-			-o "$deb" "$url" ||
-			refuse "could not download $base from $url"
+		# The helper's bounded retries outlast the snapshot service's intermittent 5xx answers, and its
+		# cache spares a runner the download next time: the size and digest checks below still decide
+		# what is accepted.
+		bash "$fetch_pinned" --url "$url" --size "$p_size" --sha256 "$p_sha" --out "$deb" "${cache_args[@]}" ||
+			refuse "could not download $base from $url (HTTP or network error)"
 	fi
 	got_size="$(command stat -c '%s' -- "$deb" 2>/dev/null || printf 'unknown')"
 	[[ "$got_size" == "$p_size" ]] ||

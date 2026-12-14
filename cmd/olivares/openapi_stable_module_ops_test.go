@@ -156,7 +156,7 @@ func TestStableOpenAPIHoldsEveryJourneyModuleOperation(t *testing.T) {
 	}
 	// A pinned prefix names a route Community serves, or one the route gate places above Community:
 	// an operation of the Community documents sits under it, or a placed route row in an edition above
-	// Community refuses its reads on the whole prefix (as the usage reads at Engineer, EDITIONS U2).
+	// Community refuses its reads on the whole prefix (as the usage reads at Engineer).
 	// Any other prefix names nothing Community serves and nothing the gate refuses: red.
 	seen := map[string]bool{}
 	for _, side := range []map[string]string{stable, beta} {

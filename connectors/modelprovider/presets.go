@@ -17,7 +17,7 @@ const (
 
 // ServiceDeepSeek identifies the hosted DeepSeek OpenAI-compatible API: its record
 // serves both native tool sessions (OpenCode, Kimi Code, Qwen Code) and governed
-// inference (ResolveProviderCredential).
+// inference (OpenProviderKey).
 const (
 	ServiceDeepSeek   = "deepseek"
 	DeepSeekBaseURL   = "https://api.deepseek.com"

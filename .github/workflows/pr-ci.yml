@@ -181,7 +181,7 @@ jobs:
       - name: install go-task (pinned)
         uses: ./.github/actions/olivares-tool-cache
       # Development runners rebuild from the pinned head instead of transferring artifacts.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
@@ -357,7 +357,12 @@ jobs:
           sudo apt-get install -y rpm
           proof="$RUNNER_TEMP/package-service"
           [[ "$(ps -p 1 -o comm=)" == systemd ]]
-          trap 'sudo systemctl stop olivares.service 2>/dev/null || true' EXIT
+          # Whatever step of this fails, the service's own account of it is in the log.
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then
+              sudo systemctl status olivares.service --no-pager || true
+              sudo journalctl -u olivares.service --no-pager | sed -E "s/olst_[A-Z2-7]{52}/[setup token redacted]/g" || true
+            fi
+            sudo systemctl stop olivares.service 2>/dev/null || true' EXIT
           ready() {
             # Never restart here: an upgrade must start the new binary itself.
             for _ in {1..60}; do
@@ -375,8 +380,9 @@ jobs:
           }
           install_package() {
             case "$fmt" in
-              # A kept operator edit of a conffile never waits for an answer.
-              deb) sudo dpkg --force-confold -i "$1" ;;
+              # As the documentation installs it: apt takes the package's dependencies. A kept operator
+              # edit of a conffile never waits for an answer.
+              deb) sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confold "$1" ;;
               # Ubuntu's OS providers are tracked by dpkg, not the RPM database.
               rpm) sudo rpm -Uvh --nodeps "$1" ;;
             esac
@@ -630,7 +636,7 @@ jobs:
       - name: install go-task (pinned)
         uses: ./.github/actions/olivares-tool-cache
       # Development runners rebuild from the pinned head instead of transferring artifacts.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: github.repository != 'olivaresai/olivares' && runner.environment == 'self-hosted'
         with:
           node-version-file: .node-version
@@ -756,7 +762,7 @@ jobs:
   # that — it stops the siblings from being cancelled and folds their verdicts in all the
   # same.
   pr-test:
-    needs: [pr-test-shard, pr-static, pr-security, pr-clients, pr-web-unit]
+    needs: [pr-test-shard, pr-static, pr-security, pr-clients, pr-web-unit, pr-confinement]
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_RELEASE_PROFILE == 'preprod' || vars.OLIVARES_DEV_CI == 'true')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER }}
     timeout-minutes: 5
@@ -769,6 +775,7 @@ jobs:
           RESULT_SECURITY: ${{ needs.pr-security.result }}
           RESULT_CLIENTS: ${{ needs.pr-clients.result }}
           RESULT_WEB_UNIT: ${{ needs.pr-web-unit.result }}
+          RESULT_CONFINEMENT: ${{ needs.pr-confinement.result }}
         run: |
           set -euo pipefail
           failed=0
@@ -801,6 +808,7 @@ jobs:
           check_result pr-security "$RESULT_SECURITY"
           check_result pr-clients "$RESULT_CLIENTS"
           check_result pr-web-unit "$RESULT_WEB_UNIT"
+          check_result pr-confinement "$RESULT_CONFINEMENT"
           exit "$failed"
 
   pr-web:
@@ -827,7 +835,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: ${{ runner.environment == 'github-hosted' && 'pnpm' || '' }}
@@ -885,16 +893,17 @@ jobs:
         # The journey starts a bound session, which fails closed (502) where the host refuses
         # the boundary: a hosted runner does, until this clears its AppArmor switch.
         run: bash scripts/ci-session-boundary.sh
-      # The reload budget needs a seeded estate to sign in to, so it runs against the demo engine
-      # built above (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs
-      # proves nothing). Best of three reloads to a composer that takes typing; then every route the
-      # shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the fold
-      # and panel keys across a reload. ONE list: two proofs never replace each other.
-      - name: console proofs on the seeded demo engine (reload to a usable composer, every route at 390 px)
+      # These proofs need a seeded estate to sign in to, so they run against the demo engine built above
+      # (scripts/web-e2e-demo.sh alone is a manual task, and a spec only that script runs proves nothing): every
+      # route the shell mounts at 390 px (sideways scroll, axe, keyboard), and the shell's header at 390 px with the
+      # fold and panel keys across a reload. ONE list: two proofs never replace each other. The timed proofs (reload
+      # to a usable composer, first paint) are not here: they judge raw time on CPUs nothing else uses, which a
+      # hosted or shared runner does not give, so they run in console-first-use's console-proofs on the speed runner.
+      - name: console proofs on the seeded demo engine (every route at 390 px, shell header)
         timeout-minutes: 30
         env:
           OLIVARES_BIN: ${{ github.workspace }}/bin/olivares
-          E2E_DEMO_SPECS: e2e/session-reload-speed.spec.ts e2e/first-paint-budget.spec.ts e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
+          E2E_DEMO_SPECS: e2e/console-every-route-phone.spec.ts e2e/navigation-places.spec.ts
         run: bash scripts/web-e2e-demo.sh
       - name: first-use console journey (fresh setup, model, folder, panes, stop)
         id: journey
@@ -970,6 +979,91 @@ jobs:
         timeout-minutes: 10
         run: task lint:guide-docs
 
+  # The installed-confinement gate (scripts/confinement-gate.sh) on this pull request's own binary, packaged by the
+  # release's builder (build-native-release-packages.py --ci-binary) beside the policy package
+  # (scripts/build-selinux-package.sh): on a booted KVM guest, never a container, the packages install by the guide's
+  # command, `systemctl enable --now olivares` starts the service, /readyz answers, the ordinary journeys are walked
+  # against the model double, and the denial census since the install is empty (the allow-list is empty). AlmaLinux 10
+  # with SELinux Enforcing takes the rpm and its policy package; Ubuntu 24.04 with AppArmor takes the deb with apt.
+  pr-confinement:
+    needs: pr-build
+    if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true')
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_KVM || vars.CI_RUNNER }}
+    # Step timeouts total 84 minutes (1 + 10 + 5 + 2 + 5 + 3 + 10 + 48); keep the job ceiling above them.
+    timeout-minutes: 95
+    strategy:
+      fail-fast: false
+      # One guest per runner host: on our runners the legs run one after the other (GitHub's runners are one VM each).
+      max-parallel: ${{ github.repository == 'olivaresai/olivares' && 2 || 1 }}
+      matrix:
+        include:
+          - { system: almalinux-10, format: rpm }
+          - { system: ubuntu-24.04, format: deb }
+    steps:
+      - name: require the existing PR build to succeed
+        timeout-minutes: 1
+        env:
+          BUILD_RESULT: ${{ needs.pr-build.result }}
+        run: test "$BUILD_RESULT" = success
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 10
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        timeout-minutes: 5
+        with:
+          name: cli-development-verification
+          path: ${{ runner.temp }}/confinement-input
+      - name: bind the existing binary to this candidate
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          python3 scripts/userspace/extract_build.py \
+            "$RUNNER_TEMP/confinement-input/cli-development-verification.tar.gz" "$RUNNER_TEMP/confinement-bin"
+          test -x "$RUNNER_TEMP/confinement-bin/olivares"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        timeout-minutes: 5
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}   # self-hosted runners keep the Go caches on local disk
+          cache-dependency-path: go.work.sum
+      - name: KVM and QEMU on the runner
+        timeout-minutes: 3
+        run: |
+          set -euo pipefail
+          if [[ $RUNNER_ENVIRONMENT == github-hosted ]]; then
+            # GitHub's Linux runners have /dev/kvm; its default mode admits only root and the kvm group.
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+            sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+            sudo apt-get -qq update && sudo apt-get -qq install -y --no-install-recommends qemu-system-x86 qemu-utils > /dev/null
+          fi
+          test -r /dev/kvm && test -w /dev/kvm
+          qemu-system-x86_64 --version | head -n 1
+      - name: package the candidate with the release's builder, and the policy package
+        timeout-minutes: 10
+        env:
+          FORMAT: ${{ matrix.format }}
+        run: |
+          set -euo pipefail
+          version="$(sh scripts/build-ldflags.sh --version | sed 's/^v//')~ci.$GITHUB_RUN_ID"
+          dist="$RUNNER_TEMP/confinement-dist"
+          OLIVARES_NFPM_DIR="$RUNNER_TEMP/package-tools" python3 scripts/build-native-release-packages.py \
+            --ci-binary "$RUNNER_TEMP/confinement-bin/olivares" --version "$version" --dist "$dist"
+          mkdir -p "$RUNNER_TEMP/confinement-packages"
+          cp "$dist/candidate.$FORMAT" "$RUNNER_TEMP/confinement-packages/"
+          if [[ $FORMAT == rpm ]]; then
+            # The policy package the rpm requires on a host with the targeted policy (its own version line).
+            bash scripts/build-selinux-package.sh --dist "$RUNNER_TEMP/confinement-packages" --version "${version%%~*}"
+          fi
+          ls -l "$RUNNER_TEMP/confinement-packages"
+      - name: install, start and walk on ${{ matrix.system }}, then read every denial
+        timeout-minutes: 48
+        env:
+          SYSTEM: ${{ matrix.system }}
+          OLV_GATE_MINUTES: '45'
+        run: bash scripts/confinement-gate.sh --system "$SYSTEM" --packages "$RUNNER_TEMP/confinement-packages"
+
   userspace-compat:
     needs: pr-build
     if: always() && (github.repository == 'olivaresai/olivares' || vars.OLIVARES_DEV_CI == 'true')
@@ -1025,7 +1119,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1061,8 +1155,12 @@ jobs:
       - name: the runner allows the session boundary's user and network namespaces
         timeout-minutes: 2
         run: bash scripts/ci-session-boundary.sh
+      # 40 minutes for the check, plus 12 for the PostgreSQL 16 client it may fetch: at scripts/fetch-pinned.sh's worst
+      # case, 3 x its 180 s retry window plus each file's attempt bound (128 s in all), 668 s, and 0.3 s to
+      # unpack and check it. The tool cache keeps the three debs between jobs on self-hosted runners only: a
+      # GitHub-hosted runner starts each job without them.
       - name: preserve published contracts and upgrade both stores
-        timeout-minutes: 40
+        timeout-minutes: 52
         env:
           USERSPACE_POSTGRES_DSN: postgres://postgres:userspace-test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/postgres?sslmode=disable
         run: bash scripts/userspace/compat.sh "$USERSPACE_OUT/candidate-bin/olivares"
@@ -1249,7 +1347,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1279,7 +1377,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version
@@ -1323,7 +1421,7 @@ jobs:
         with:
           dest: ${{ runner.temp }}/setup-pnpm
           standalone: true
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         timeout-minutes: 5
         with:
           node-version-file: .node-version

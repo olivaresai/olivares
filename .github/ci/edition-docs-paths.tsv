@@ -6,6 +6,7 @@ docs-site/public/asyncapi/asyncapi.enterprise.yaml	engineer	docs	Documentation p
 docs-site/public/console/identity-dark.png	business	docs	Documentation placement
 docs-site/public/console/identity-light.png	business	docs	Documentation placement
 docs-site/src/content/docs/*/explanation/work-plane.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/*/how-to/ask-olivares.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/*/how-to/build-a-workflow.md	business	docs	Documentation placement
 docs-site/src/content/docs/*/how-to/change-port-and-certificate.md	community	docs	Documentation placement
 docs-site/src/content/docs/*/how-to/claude-code-enterprise-otel.md	business	docs	Documentation placement
@@ -181,6 +182,7 @@ docs-site/src/content/docs/fr/reference/modules/xxi-executive-dashboards.md	busi
 docs-site/src/content/docs/fr/reference/modules/xxii-health.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/xxiii-fine-tuning.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/xxiii-model-operations.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/how-to/ask-olivares.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/how-to/build-a-workflow.md	business	docs	Documentation placement
 docs-site/src/content/docs/how-to/change-port-and-certificate.md	community	docs	Documentation placement
 docs-site/src/content/docs/how-to/claude-code-enterprise-otel.md	business	docs	Documentation placement

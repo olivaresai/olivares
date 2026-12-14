@@ -42,7 +42,16 @@
       "identity-binding": "Binding an agent to an identity",
       "guardian-rules": "Automatic containment by guardian rules",
       "identity-inventory": "Resync roster",
-      "agentcore-export": "AgentCore export"
+      "agentcore-export": "AgentCore export",
+      "provider-assignment": "Assigning providers to people, groups and departments",
+      "tool-assignment": "Assigning AI tools to people, groups and departments",
+      "instructions-assignment": "Assigning instructions to departments and groups",
+      "template-assignment": "Assigning session templates to departments and groups",
+      "approval-policy-assignment": "Assigning approval policies to departments and groups",
+      "dlp-ruleset-assignment": "Assigning DLP rulesets to departments and groups",
+      "binding-end-dates": "An end date on a source binding",
+      "access-requests": "Access requests",
+      "siem-push": "SIEM push"
     }
   },
   "errors": {

@@ -16,7 +16,7 @@ import (
 )
 
 // The department narrowing of a runs read, which every build carries: the Sessions list takes
-// it, and who used what per department is Olivares AI Business (EDITIONS U4b, O2), refused below
+// it, and who used what per department is Olivares AI Business, refused below
 // it with the edition that holds it.
 
 // departmentQuery reads the optional department narrowing of a runs read: the id of one
@@ -52,8 +52,8 @@ func runsOfDepartment(recs []model.Record, department string) []model.Record {
 	return kept
 }
 
-// perDepartment reports whether this edition holds who used what per department (EDITIONS.md
-// U4b, O2): Olivares AI Business, through the seam of the cost of other people.
+// perDepartment reports whether this edition holds who used what per department: Olivares AI
+// Business, through the seam of the cost of other people.
 func (m *Module) perDepartment() bool {
 	return m.rt.CostOfOthers != nil && m.rt.CostOfOthers() == nil
 }

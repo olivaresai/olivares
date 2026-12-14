@@ -131,7 +131,7 @@ var sessionDoors = []sessionDoor{
 	{"/v1/m/sessions/decision-requests", doorOwnRule, "TestCommunicationMessagingFreshHTTP", "answered by the recipient of the request (K3)"},
 	{"/v1/m/sessions/protocol-bindings", doorOwnRule, "TestCommunicationMessagingFreshHTTP", "protocol bindings of a workspace under the sessions:protocol-binding permissions; owner_kind and owner_ref filter by the binding's owner (K3)"},
 	{"/v1/m/sessions/protocol-binding-specs", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
-	{"/v1/m/sessions/shares", doorOwnRule, "TestCommunityRefusesSessionSharing", "a share of a session is Olivares AI Business (EDITIONS K4): the Community build answers every operation 403 edition_required naming Business before anything is read; the licensed build's overlay serves them under the Business license"},
+	{"/v1/m/sessions/shares", doorOwnRule, "TestCommunityRefusesSessionSharing", "a share of a session is Olivares AI Business: the Community build answers every operation 403 edition_required naming Business before anything is read; the licensed build's overlay serves them under the Business license"},
 	{"/v1/m/sessions/share-links", doorNoSession, "", "the folder share-link policy names no session; the Community build answers it 403 edition_required naming Business (TestCommunityRefusesSessionSharing)"},
 	{"/v1/m/sessions/workspaces", doorOwnRule, "TestTerminalAPIHidesATerminalFromAnotherPerson", "a registered folder: its files under the folder's rights (workspaceRight); a terminal there is its opener's only (terminal.go)"},
 	{"/v1/m/sessions/workspace-candidates", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
@@ -149,7 +149,10 @@ var sessionDoors = []sessionDoor{
 	{"/v1/m/sessions/personal-folders-settings", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
 	{"/v1/m/sessions/push", doorNoSession, "", "the caller's own Web Push devices"},
 	{"/v1/m/sessions/email", doorNoSession, "", "the signed-in caller's own account address for session mail (session_mail.go handleEmail); it reads no session, and its path, query and body name none"},
+	{"/v1/m/sessions/restrictions", doorNoSession, "", "stored restrictions that hold without a license; its published path, query and body name no session; this test fails it if one appears"},
 	{"/v1/m/sessions/source-items", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
+	{"POST /v1/m/sessions/tool-file-masks/give-up", doorOwnRule, "TestGiveUpRunMaskRecordsAuditEvent", "gives up the pending tool-file mask of a named run under tenant administration (handleGiveUpRunMask checks mayUseSecretEnv)"},
+	{"POST /v1/m/sessions/forwarded-variables/mask", doorNoSession, "", "masks values of named server environment variables across shared tool homes under tenant administration (mayUseSecretEnv); its path, query and body name no session"},
 	{"/v1/m/sessions/tools", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
 }
 
@@ -294,10 +297,10 @@ func publishedSessionOperations(t *testing.T) map[string][]string {
 		}
 	}
 	// The floor proves the walk read the modules' whole surface: 300 operations of the four modules in the licensed
-	// build. evals (EDITIONS.md R16) and knowledge (R11) are Engineer: a Community build wires neither
+	// build. evals and knowledge (R11) are Engineer: a Community build wires neither
 	// (wire_evals_noenterprise.go, wire_knowledge_noenterprise.go) and their registry placeholders publish no
 	// operation, so there sessions and gitpublish carry the floor of 273 (measured once the Community export also
-	// withholds the seven session template operations with the templates, EDITIONS).
+	// withholds the seven session template operations with the templates).
 	floor := 300
 	if !evalsBuilt() {
 		for op := range ops {
@@ -313,12 +316,13 @@ func publishedSessionOperations(t *testing.T) map[string][]string {
 	return ops
 }
 
-// evalsBuilt says whether this build composes the evals module: only the licensed build does (evals is Engineer,
-// EDITIONS.md R16; a Community build has its registry placeholder).
+// evalsBuilt says whether this build composes the evals module: only the licensed build does
+// (evals is Engineer;
+// a Community build has its registry placeholder).
 func evalsBuilt() bool { return thisEdition.name == "enterprise" }
 
 // withheldDoorModule says whether an operation belongs to a door module only the licensed build composes: evals
-// (EDITIONS.md R16) and knowledge (R11), both Engineer; a Community build has their registry placeholders.
+// and knowledge (R11), both Engineer; a Community build has their registry placeholders.
 func withheldDoorModule(op string) bool {
 	return strings.Contains(op, "/v1/m/evals/") || strings.Contains(op, "/v1/m/evals ") ||
 		strings.Contains(op, "/v1/m/knowledge/") || strings.HasSuffix(op, "/v1/m/knowledge")
@@ -380,7 +384,7 @@ func TestEveryPublishedOperationThatNamesASessionIsClassified(t *testing.T) {
 	}
 	declaredIn := map[string][]string{} // a test name and the files that declare it
 	for _, dir := range []string{".", "../../modules/sessions", "../../modules/knowledge", "../../modules/evals", "../../modules/gitpublish"} {
-		// The Community export withholds the evals (EDITIONS R16) and knowledge (EDITIONS R11)
+		// The Community export withholds the evals and knowledge
 		// modules whole: a tree without them has no test of theirs to read. A tree that holds
 		// them reads them all.
 		if _, err := os.Stat(dir); (dir == "../../modules/evals" || dir == "../../modules/knowledge") && errors.Is(err, fs.ErrNotExist) {
@@ -475,7 +479,7 @@ func TestEveryPublishedOperationThatNamesASessionIsClassified(t *testing.T) {
 				continue
 			}
 			// The licensed build's sessions module registers no sharing route (its overlay serves
-			// them, Business, EDITIONS K4): the Community build's refusals are the only ones here.
+			// them, Business): the Community build's refusals are the only ones here.
 			if !sharingRefusedHere() && isSharingDoor(row.op) {
 				continue
 			}

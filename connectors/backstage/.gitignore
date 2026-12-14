@@ -1,8 +1,7 @@
-# El directorio de dependencias de este paquete, ignorado igual que en sus dos hijos
-# (plugin-backend/.gitignore:1 y plugin-frontend/.gitignore:1) y que en `web` y
-# `clients/typescript` desde el .gitignore raiz.
+# The dependency directory of this package, ignored as in its two children
+# (plugin-backend/.gitignore:1 and plugin-frontend/.gitignore:1) and as the root .gitignore
+# ignores it for `web` and `clients/typescript`.
 #
-# ⛔ Faltaba, y no era inocuo: medidos 519 MB sin seguir el 2026-09-01 al instalar aqui para
-# subir `browserslist`. Cualquier `git add -A` en esta zona los habria commiteado — la clase
-# que el propio CLAUDE.md documenta con los 51 ficheros de `console-walk-out/`.
+# Without this line an install here left 519 MB untracked (measured on 2026-09-01), and any
+# `git add -A` in this directory would have committed them.
 node_modules/

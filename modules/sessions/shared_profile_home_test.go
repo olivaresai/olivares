@@ -9,6 +9,7 @@ package sessions
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"os"
@@ -20,6 +21,7 @@ import (
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // One private home per person on a shared provider profile.
@@ -93,7 +95,7 @@ func (f *sharedProfileFixture) personsDir(person string) string {
 func launcherHomes(t *testing.T, m *Module, tenant model.TenantID, prof ProviderProfile, actor string) ProviderProfile {
 	t.Helper()
 	owner := launchHomeOwner(CreateRunParams{Actor: actor, ActorKind: model.ActorUser})
-	snap, err := m.sessionHomes(tenant, prof, ProviderHomeSnapshot{ConfigHome: prof.ConfigHome, UserHome: prof.UserHome}, owner)
+	snap, err := m.sessionHomes(context.Background(), tenant, prof, ProviderHomeSnapshot{ConfigHome: prof.ConfigHome, UserHome: prof.UserHome}, owner)
 	if err != nil {
 		t.Fatalf("the homes %s launches %s in: %v", actor, prof.Ref, err)
 	}
@@ -530,4 +532,74 @@ func retirementRecords(t *testing.T, f *sharedProfileFixture) []model.AuditEvent
 		t.Fatal(err)
 	}
 	return out
+}
+
+// An OpenCode session on a profile the organization shares starts in the launcher's own home:
+// the launch prepares OpenCode's configuration folder there through the path every launch
+// takes (mintLaunchAuthority), and the session's view covers the persons tree so that only
+// the launcher's own home is reachable in it. On an installed node the launcher's home is
+// labeled for the tools (olivares_person_tool_home_t) while the persons tree around it stays
+// out of every tool's reach; a launch that could not write the stub refused the session.
+func TestSharedProfileOpenCodeLaunchPreparesTheLaunchersOwnHome(t *testing.T) {
+	f := newSharedProfileFixture(t, providerDriverOpenCode)
+	ivan, pedro := model.NewID().String(), model.NewID().String()
+	a, b := f.launch(t, ivan), f.launch(t, pedro)
+
+	cred, env, err := f.m.mintLaunchAuthority(context.Background(), f.tenant, "", a)
+	if err != nil {
+		t.Fatalf("Ivan's OpenCode launch on the shared profile: %v", err)
+	}
+	for _, name := range []string{"package.json", "package-lock.json"} {
+		path := filepath.Join(a.ProviderHome.ConfigHome, name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("the launch did not prepare %s in the launcher's own configuration folder: %v, %v", path, info, err)
+		}
+	}
+	if _, err := os.Lstat(filepath.Join(b.ProviderHome.ConfigHome, "package.json")); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Ivan's launch prepared Pedro's configuration folder: %v", err)
+	}
+
+	accounts, err := filepath.EvalSymlinks(filepath.Join(f.data, "accounts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	persons := filepath.Join(accounts, ".persons")
+	a.WorkspaceDir = t.TempDir()
+	spec := f.m.childSpec(a, childDecision{cred: cred, providerEnv: env})
+	if spec.Confinement == nil {
+		t.Fatal("an OpenCode session in a folder has no confinement policy")
+	}
+	// The runner covers what the launch names (Module.launch, procRunner.command).
+	roots, done := f.m.PersonsRoots().start()
+	defer done()
+	covers, uncovered, err := personsCover(spec, *spec.Confinement, roots)
+	if err == nil && len(uncovered) > 0 {
+		t.Fatalf("the runner could not cover %+v", uncovered)
+	}
+	if err != nil {
+		t.Fatalf("the runner refused the session's persons cover: %v", err)
+	}
+	var cover *confine.DirIsolate
+	for i, iso := range covers {
+		if iso.Root == persons {
+			cover = &covers[i]
+		}
+	}
+	if cover == nil {
+		t.Fatalf("the session's view does not cover the persons tree %q: %+v", persons, covers)
+	}
+	if cover.Keep != a.ProviderHome.UserHome {
+		t.Fatalf("the cover keeps %q, want only Ivan's own home %q", cover.Keep, a.ProviderHome.UserHome)
+	}
+	for _, foreign := range []string{b.ProviderHome.UserHome, b.ProviderHome.ConfigHome, f.personsDir(pedro)} {
+		if pathsOverlap(cover.Keep, foreign) {
+			t.Fatalf("Ivan's session keeps %q in view, which reaches Pedro's %q", cover.Keep, foreign)
+		}
+	}
+	for _, grant := range grantsOf(spec) {
+		if pathsOverlap(grant, b.ProviderHome.UserHome) {
+			t.Fatalf("Ivan's session is granted %q, which reaches Pedro's home", grant)
+		}
+	}
 }

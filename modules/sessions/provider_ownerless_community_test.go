@@ -18,7 +18,7 @@ import (
 // release that had no owners) is used by administrators only: a member who starts on it,
 // naming its profile or by the server's default, is refused with 403 edition_required naming
 // Olivares AI Engineer, which shares one key with everyone, and told to add their own
-// provider (EDITIONS P1, P5). Nothing starts.
+// provider. Nothing starts.
 func TestCommunityMemberIsToldWhyAKeyWithNoOwnerIsNotTheirs(t *testing.T) {
 	f := newLaunchPeople(t)
 	f.m.rt.OrganizationKeys = func() error {

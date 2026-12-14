@@ -128,7 +128,7 @@ describe('SessionTimeline', () => {
     renderTimeline()
     const title = await screen.findByText('1200 in / 800 out tokens')
     const row = title.closest('li')!
-    // Money is told where the Usage page opens (features/usage, EDITIONS U2): a tree
+    // Money is told where the Usage page opens (features/usage): a tree
     // without that page names the same event by its tokens, to this person too.
     const kind = HOLDS_EDITION_FOLDERS ? 'Cost' : 'Tokens'
     expect(within(row).getByText(kind)).toBeInTheDocument()

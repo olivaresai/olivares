@@ -8,7 +8,7 @@
 # runner's persistent RUNNER_TOOL_CACHE, extracts the binary into a job-private directory and
 # exposes it on PATH for the following steps.
 #
-# MEASURED, not preventive: in run 34854565361 (2026-09-14) `go install …/task@v3.51.1` compiled
+# MEASURED, not preventive: in a measured run (2026-09-14) `go install …/task@v3.51.1` compiled
 # go-task from source in 15 jobs, 4m00s–6m20s each on build-host, and gitleaks took 45–56 s
 # more. A verified release tarball takes seconds and, because these runners keep their disk
 # between jobs, the second job on a runner re-verifies the cached archive and skips the download.

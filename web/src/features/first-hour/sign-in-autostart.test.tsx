@@ -6,7 +6,7 @@
 // in, so the login starts without a second button. The device code is a large box with a
 // Copy button, and the paste field shows when the engine says the tool waits for a code
 // (state needs_code), whatever the tool.
-import { screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderWithProviders } from '@/test/intel'
@@ -138,23 +138,35 @@ describe('SignIn that starts on its own', () => {
     expect(start).not.toHaveBeenCalled()
   })
 
-  it.each([403, 0])(
-    'says in one quiet line that it lost touch with the sign-in (%i), instead of waiting for ever',
-    async (status) => {
-      vi.spyOn(signInApi, 'start').mockResolvedValue(device)
-      vi.mocked(signInApi.get).mockRejectedValue(
-        status === 0
-          ? new NetworkError('offline')
-          : new ApiError(status, 'forbidden', 'No.'),
-      )
-      renderWithProviders(
-        <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
-      )
-      expect(
-        await screen.findByText(
-          'Lost touch with the server. The sign-in may still be running.',
-        ),
-      ).toBeInTheDocument()
-    },
-  )
+  it('says in one quiet line that it lost touch with the sign-in, instead of waiting for ever', async () => {
+    vi.spyOn(signInApi, 'start').mockResolvedValue(device)
+    vi.mocked(signInApi.get).mockRejectedValue(new NetworkError('offline'))
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+    )
+    expect(
+      await screen.findByText(
+        'Lost touch with the server. The sign-in may still be running.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('says the refusal when the sign-in is refused (403), and asks it no more', async () => {
+    vi.spyOn(signInApi, 'start').mockResolvedValue(device)
+    vi.mocked(signInApi.get).mockRejectedValue(
+      new ApiError(403, 'forbidden', 'No.'),
+    )
+    renderWithProviders(
+      <SignIn driver="codex" accountRef="ppf_b" tenantId="t1" autoStart />,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('No.')
+    expect(
+      screen.queryByText(
+        'Lost touch with the server. The sign-in may still be running.',
+      ),
+    ).toBeNull()
+    // Past one more polling interval (1.5 s): nothing asks it again.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 2000)))
+    expect(signInApi.get).toHaveBeenCalledTimes(1)
+  }, 10_000)
 })

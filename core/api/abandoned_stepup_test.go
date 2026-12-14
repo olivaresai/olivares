@@ -159,7 +159,7 @@ func TestNoDoorMountsADisclosureQuestionUnderAnAssuranceFloor(t *testing.T) {
 	// hands to handle (an entity reference, metadata, or both) before it is named.
 	want := []string{
 		"Handle", "HandleEntity", "HandleEntityNoStore", "HandleMember", "HandleMemberCollectionRead",
-		"HandleNoStore", "HandlePolicy", "HandleSealed", "HandleSystem", "WithCollectionScope",
+		"HandleNoStore", "HandlePolicy", "HandleSealed", "HandleSystem", "HandleSystemPoll", "WithCollectionScope",
 	}
 	if got := api.RegistrarDoorsForTest(); !slices.Equal(got, want) {
 		t.Errorf("the registrar's doors = %v, want %v", got, want)

@@ -1016,7 +1016,7 @@ func (e *engine) callSchedule(ctx context.Context, w http.ResponseWriter, sessio
 			}
 
 			// Pausing (enabled=false with no other field modified) is always permitted under
-			// Reads-below (EDITIONS.md 2.5); active or modified schedules (including title
+			// Reads-below; active or modified schedules (including title
 			// edits on paused recurring schedules) check edition.
 			if row.Enabled || triggerChanged || a.BindToCurrentSession != nil || a.FreshSession != nil || a.Prompt != nil || a.Title != nil {
 				minEd := sessionScheduleRequiredEdition(row.ScheduleType, row.BindCurrent, row.FreshSession)

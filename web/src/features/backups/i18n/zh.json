@@ -214,6 +214,9 @@
     "notIncluded": "此备份不包含",
     "notIncludedHint": "这些路径不在此备份中。每个路径下方的原因会说明需要采取的措施（如有）。",
     "notIncludedReason": "原因：{{reason}}",
+    "license": "许可证",
+    "licenseCarried": "已封存在此备份中：{{files}}。恢复到创建它的服务器上时，许可证继续有效（该服务器届时持有的许可证会保留）。恢复到其他服务器时，该服务器在您于其上激活之前没有有效许可证：{{command}}",
+    "licenseTrustOnly": "此备份中只封存了许可证信任文档，没有许可证。",
     "loadFailed": "无法加载备份详情。"
   },
   "empty": {

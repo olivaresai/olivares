@@ -26,12 +26,15 @@ from pathlib import Path
 
 from package_repository_lib import (
     INVENTORIES,
+    PUBLISHED_CHANNEL_INVENTORIES,
     ContractError,
     Package,
     SHA256,
     UnmeasurableError,
     digest_file,
     load_release_packages,
+    manifest_record_tree_arch,
+    published_record_specs,
     rpm_tree_arches,
     rpm_tree_packages,
     write_canonical_json,
@@ -639,7 +642,7 @@ def parse_args() -> argparse.Namespace:
         "--inventory",
         choices=sorted(INVENTORIES),
         default="release",
-        help="candidate: a release candidate's amd64 deb and rpm, signed only with a test key",
+        help="release (Community + Server), community-release (Community only when Server is absent/draft), or candidate (test key only)",
     )
     return parser.parse_args()
 
@@ -658,7 +661,7 @@ def main() -> int:
         if not args.out.parent.is_dir():
             blind(f"output parent is missing: {args.out.parent}")
         descriptor, openpgp_secret, apk_secret, openpgp_passphrase, apk_passphrase = read_descriptor()
-        if args.inventory != "release" and descriptor["environment"] != "test":
+        if args.inventory == "candidate" and descriptor["environment"] != "test":
             fail("the candidate inventory is signed only with a test key")
         packages = load_release_packages(
             args.checksums,
@@ -703,6 +706,17 @@ def main() -> int:
                     args.source_date_epoch,
                 )
             records += render_apk(staging, args.channel, packages, signer, args.source_date_epoch, scratch)
+            if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
+                expected_keys = {
+                    (spec.format, spec.asset, spec.tree_arch)
+                    for spec in published_record_specs(args.version, args.inventory)
+                }
+                actual_keys = {
+                    (str(item["format"]), str(item["asset"]), manifest_record_tree_arch(args.channel, item))
+                    for item in records
+                }
+                if actual_keys != expected_keys or len(records) != len(expected_keys):
+                    fail(f"rendered {args.inventory} manifest rows do not match published shape contract")
             manifest = {
                 "schema": MANIFEST_SCHEMA,
                 "schema_version": 1,

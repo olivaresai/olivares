@@ -171,6 +171,7 @@ export default defineConfig({
     sitemap({
       filter: (page) => {
         const path = new URL(page).pathname
+        if (path.startsWith('/reference/api-beta/operations/')) return false
         return !ARCHIVED_SLUGS.some((slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`))
       },
     }),
@@ -297,6 +298,17 @@ export default defineConfig({
       // the reading scale (Starlight --sl-text-* / --sl-text-h* and splash/button sizing).
       // motion.css is hand-authored component selectors. Both load after brand.css so the
       // generated file stays purely token-derived and can be regenerated without losing anything.
+      // Wrap long shell one-liners (such as the SHA-256-verified package-repository commands)
+      // so visitors can read the full command before pasting, without altering Markdown fences
+      // or wrapping plain-text diagrams.
+      expressiveCode: {
+        defaultProps: {
+          overridesByLang: {
+            sh: { wrap: true },
+            bash: { wrap: true },
+          },
+        },
+      },
       customCss: ['./src/styles/brand.css', './src/styles/type.css', './src/styles/motion.css'],
       // The site ships from the public repository: every page links to its own
       // source for edits and contributions.
@@ -362,7 +374,6 @@ export default defineConfig({
                 // license goes. The steps existed only in INSTALL.md and
                 // docs/UPGRADE-AND-ROLLBACK.md — repo files the site does not serve.
                 { label: 'Install a license', slug: 'how-to/install-a-license' },
-                { label: 'Rehearse the commercial cycle', slug: 'how-to/rehearse-commercial-cycle' },
                 { label: 'Monitor with Prometheus', slug: 'how-to/monitor-with-prometheus' },
                 { label: 'Troubleshooting', slug: 'how-to/troubleshooting' },
               ],

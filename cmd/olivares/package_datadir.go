@@ -136,7 +136,7 @@ func readTrustedPackageEnvFile(path string) (map[string]string, bool) {
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
 			continue
 		}
-		key, val, ok := strings.Cut(strings.TrimPrefix(line, "export "), "=")
+		key, val, ok := strings.Cut(stripExportPrefix(line), "=")
 		key = strings.TrimSpace(key)
 		if !ok || !strings.HasPrefix(key, "OLIVARES_") {
 			continue
@@ -145,12 +145,27 @@ func readTrustedPackageEnvFile(path string) (map[string]string, bool) {
 		if len(val) >= 2 && (val[0] == '"' || val[0] == '\'') && val[len(val)-1] == val[0] {
 			val = val[1 : len(val)-1]
 		}
-		values[key] = val
+		values[key] = strings.TrimSpace(val)
 	}
 	if scanner.Err() != nil {
 		return nil, false
 	}
 	return values, true
+}
+
+func stripExportPrefix(s string) string {
+	if strings.HasPrefix(s, "export") && len(s) > len("export") && (s[len("export")] == ' ' || s[len("export")] == '\t') {
+		return strings.TrimLeft(s[len("export"):], " \t")
+	}
+	return s
+}
+
+func canonicalDataDir(path string) string {
+	clean := filepath.Clean(absOrSame(path))
+	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
+		return filepath.Clean(resolved)
+	}
+	return clean
 }
 
 func extractDataDirFromExtraArgs(extra string) string {

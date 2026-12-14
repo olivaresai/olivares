@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE COMMUNITY ESTATE HAS NO WORK ITEMS (EDITIONS K2, Engineer; the estate page is T7).
+// THE COMMUNITY ESTATE HAS NO WORK ITEMS (Engineer; the estate page is T7).
 // Work items, their dependencies and the change of one are the Work folder's, which the
 // Community export withholds, so the page reaches them through the EstateWork slot. A
 // console that holds no fill reads no work family and its inspector has no work part: no

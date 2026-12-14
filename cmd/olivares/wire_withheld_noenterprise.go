@@ -34,7 +34,7 @@ type withheldModules struct{}
 
 // newWithheldModules configures only the observability stand-in in a Community build: no
 // sandbox runs on the isolated runtime it is handed.
-func newWithheldModules(*connectorDispatcher, mcpc.ToolPinVerifier, eventingWiring, evalsWiring, *sessions.Module, *sandboxrt.Engine) (withheldModules, []api.Module) {
+func newWithheldModules(*connectorDispatcher, mcpc.ToolPinVerifier, eventingWiring, evalsWiring, *sessions.Module, *sandboxrt.Engine, string) (withheldModules, []api.Module) {
 	return withheldModules{}, []api.Module{newObservabilityStandIn()}
 }
 
@@ -45,9 +45,6 @@ func (withheldModules) bindInventorySweep(store.Store, *residency.Registry) {}
 func (withheldModules) notifyOutboxPump(func(string) string, store.Store, *slog.Logger) scheduledPump {
 	return nil
 }
-
-// routeLicence asks nothing in a Community build: it delivers as it always did.
-func routeLicence(string) func() error { return nil }
 
 // ledgerForwardPump schedules nothing in a Community build: it does not forward the
 // audit ledger to SIEM towers.

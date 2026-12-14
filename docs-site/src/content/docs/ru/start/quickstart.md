@@ -15,6 +15,10 @@ Olivares AI Engineer, собраны в [отдельном разделе](#oli
 [self-hosting](/ru/how-to/self-hosting/). Путь через Docker Compose подробно разобран
 в [первом часе](/ru/how-to/first-hour/).
 
+:::note[Для сессий нужен хост с Linux или Docker Desktop]
+Для сессий (шаги 5 и 6) нужен хост с Linux для изоляции на уровне ОС. Нативный сервер на macOS отказывается запускать сессию: он отвечает HTTP 502 и `this server cannot confine sessions`. На Mac (или Windows) пропустите нативную установку ниже и запускайте сервер в Docker Desktop — см. [Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
+:::
+
 ## 1. Установка
 
 На Linux-сервере установите пакет из подписанного репозитория пакетов
@@ -24,29 +28,23 @@ Olivares AI Engineer, собраны в [отдельном разделе](#oli
 **AlmaLinux 10 (dnf):**
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
 **Debian 12 и 13, Ubuntu 24.04 и 26.04 (apt):**
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Выполняйте команду в POSIX-совместимой оболочке (`bash`, `sh` или `zsh`, но не `fish`).
 
 При установке из пакета выпустите одноразовый токен первоначальной настройки от имени root
 в терминале сервера: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
 (см. [Установка из пакета](/ru/how-to/install-from-packages/)). Пакет уже запустил сервер
 (`systemctl status olivares`): переходите к шагу 2 с именем или адресом этого сервера.
 
-Чтобы попробовать Olivares AI в одном терминале без root (или на macOS), скачайте
+Чтобы попробовать Olivares AI на Linux в одном терминале без root (на macOS используйте Docker Desktop выше), скачайте
 установщик, прочитайте его и только потом запустите. В Alpine сначала выполните `apk add curl` от имени root.
 
 ```bash
@@ -77,11 +75,6 @@ olivares quickstart
 ```bash
 olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ```
-
-Для сессий (шаги 5 и 6) нужен хост с Linux. Нативный сервер на macOS отказывается
-запускать сессию: он отвечает HTTP 502 и `this server cannot confine sessions`. На Mac
-запускайте сервер в Docker Desktop. См.
-[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
 
 Другие способы установки описаны в [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md).
 Проверка первого часа для релиза выполняется на пути через Docker Compose.
@@ -146,6 +139,8 @@ Windows, macOS, Linux, Firefox, Android и iPhone. Если у вашей ком
 Раздел **Git** индексирует изменения, делает коммиты и переключает ветки. Для push или
 pull request нужно одно согласование на всю публикацию.
 
+Git в терминале работает только в репозитории, конфигурация которого не может запустить программу или отправить учётные данные в другое место, или в репозитории, который вы приняли в нынешнем виде; любой другой отклоняется с командой, которая его принимает, `olivares git trust <path>`, или **Принять репозиторий Git…** в меню терминала. Последующее изменение конфигурации отменяет принятие, а агент принять не может никогда. См. [Git в терминале человека](/ru/reference/session-runtime-api/).
+
 ## 7. Проверьте подписанную запись
 
 Olivares AI ведёт подписанную запись того, что выполнялось. Откройте **Реестр аудита**
@@ -183,10 +178,13 @@ olivares audit verify --tenant "$TENANT"
 `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
 
 Отчёт в формате JSON. `chain` и `event_sigs` охватывают каждое событие. `status` равен
-`ok`, когда подписанная контрольная точка охватывает цепочку. У нового сервера ещё нет
-контрольной точки, и он сообщает `unattested`. Это не подмена. Сервер записывает
-контрольные точки по расписанию. Запишите одну сейчас и проверьте снова. С `--strict`
-команда завершается со статусом 0 только тогда, когда статус `ok`:
+`ok`, когда подписанная контрольная точка охватывает цепочку, а `latest_attested_at`
+сообщает, когда эта контрольная точка была подписана. Сервер подписывает её по
+завершении первоначальной настройки, при каждом запуске и по расписанию, поэтому новый
+сервер уже сообщает `ok`. `unattested` означает, что подписанной контрольной точки ещё
+нет. Это не подмена. Записи, сделанные после последней контрольной точки, охватит
+следующая. Чтобы охватить их сейчас, запишите контрольную точку и проверьте снова. С
+`--strict` команда завершается со статусом 0 только тогда, когда статус `ok`:
 
 ```bash
 olivares audit checkpoint --tenant "$TENANT"

@@ -79,7 +79,7 @@ export const OPENAPI_BASES = ['reference/api', 'reference/api-beta']
  * declaration nor a declaration without a card can slip through.
  *
  * EMPTY ON PURPOSE: today all 2,156 pages share a single card. The per-class images are
- * produced by the brand lane, which owns the parametric template and decides how they look; the
+ * produced by the design team, which owns the parametric template and decides how they look; the
  * wiring is already proven in both directions and switches on by itself when they arrive.
  */
 export const OG_CLASS_CARDS = []

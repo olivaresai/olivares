@@ -52,7 +52,8 @@
     "ended": "Terminada",
     "failed": "Fallida",
     "paused": "En pausa",
-    "cleaned": "Limpiada"
+    "cleaned": "Limpiada",
+    "queued": "En cola"
   },
   "transport": {
     "stream-json": "Gobernado (stream-json)",
@@ -209,6 +210,7 @@
     "search": "Buscar modelos",
     "none": "Ningún modelo coincide.",
     "loading": "Leyendo los modelos que ofrece esta herramienta…",
+    "waiting": "El servidor está ocupado iniciando sesiones: esperando para volver a leer los modelos…",
     "failed": "La herramienta no respondió, así que no hay lista. Escribe un modelo o deja el valor por defecto.",
     "unsupported": "Esta herramienta no lista sus modelos. Escribe uno o deja el valor por defecto.",
     "unavailable": "La lista de modelos no está disponible aquí. Escribe un modelo o deja el valor por defecto.",
@@ -399,6 +401,7 @@
     "deleteBody": "Esto elimina solo el registro — nunca toca ficheros del host. Las sesiones que lo apunten no podrán arrancar.",
     "deleteConfirm": "Desregistrar",
     "deleted": "Espacio de trabajo desregistrado",
+    "ownerLeft": "Dejó la organización. Se lista para darla de baja; los archivos siguen siendo suyos.",
     "open": "Explorar ficheros",
     "readOnly": {
       "title": "Carpetas de solo lectura",
@@ -1188,5 +1191,9 @@
     "noFolder": "Todavía no hay carpetas en las que buscar.",
     "addFolder": "Añadir una carpeta",
     "close": "cerrar"
+  },
+  "start_queue": {
+    "server": "Esperando para arrancar, número {{position}} entre las sesiones en espera de la misma persona: el servidor está ocupado arrancando sesiones.",
+    "tool_home": "Esperando para arrancar, número {{position}} entre las sesiones en espera de la misma persona: otra de ellas está arrancando en la misma carpeta de la herramienta."
   }
 }

@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Verifiziert",
       "unreadable": "Kein Nachweis installiert oder nicht lesbar",
-      "trust_unavailable": "Diese Installation hat keine bereitgestellte Release-Identität",
+      "trust_unavailable": "Auf diesem Host ist kein lokaler Release-Vertrauens-Pin installiert",
       "invalid_record": "Der Datensatz ist fehlerhaft",
       "incomplete_evidence": "Der Nachweis ist unvollständig",
       "unsupported": "Das Format des Datensatzes wird nicht unterstützt",
@@ -61,6 +61,9 @@
       "identity_mismatch": "Der Datensatz gehört zu einem anderen Release oder einer anderen Komponente",
       "subject_mismatch": "Die ausführbare Datei ist nicht die, die der Datensatz signiert",
       "document_mismatch": "Ein Dokument stimmt nicht mit seinem Datensatz überein"
+    },
+    "nextStep": {
+      "trust_unavailable": "Prüfen Sie die installierte Binärdatei anhand der signierten Release-Prüfsummen unter Lieferkette oder installieren Sie einen lokalen Vertrauens-Pin."
     }
   },
   "live": {

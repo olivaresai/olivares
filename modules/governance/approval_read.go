@@ -256,7 +256,7 @@ func askOwnDecision(rec model.Record, decider auth.PersonRef, pols []model.Polic
 }
 
 // launcherOwnDecision is the other way to decide without governance:approval:admin: the
-// person who launched a session decides what that session asks (its tool calls, COURSE
+// person who launched a session decides what that session asks (its tool calls
 // journey 7), deciding as themselves, when no approval policy matches the request. A matching
 // policy keeps its approvers, quorum and separation of duty. launched_by is the engine's own
 // stamp from the session credential; only a session can name session_ref.

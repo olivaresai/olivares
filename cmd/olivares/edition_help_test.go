@@ -205,8 +205,7 @@ func TestNoStringNamesTheEnterpriseBuild(t *testing.T) {
 			t.Fatalf("glob %s: %v", dir, err)
 		}
 		// The Community export withholds the Go files of modules/capabilities,
-		// modules/compliance and modules/reporting (EDITIONS.md R15, A6, A8, A9;
-		// ci/edition-paths.tsv): scan the
+		// modules/compliance and modules/reporting (ci/edition-paths.tsv): scan the
 		// packages this tree carries. The export may keep such a directory for files
 		// that are not Go, or drop it. A package that is missing or has no Go files
 		// still fails in a tree that carries ci/edition-paths.tsv (every development and

@@ -173,7 +173,12 @@ func newToolListCmd() *cobra.Command {
 				if findErr != nil {
 					return findErr
 				}
-				st, readErr := cfg.readToolSignInStatus(cmd.Context(), account.Driver, account.Ref)
+				target := toolSignInTarget{accountRef: account.Ref, ownAccount: account.OwnerID != ""}
+				st, readErr := cfg.readToolSignInStatusFor(cmd.Context(), account.Driver, target)
+				if !target.ownAccount && notSystemAdmin(readErr) {
+					target.ownAccount = true
+					st, readErr = cfg.readToolSignInStatusFor(cmd.Context(), account.Driver, target)
+				}
 				if readErr != nil {
 					return readErr
 				}
@@ -366,6 +371,10 @@ func (c *agentClientConfig) toolRows(ctx context.Context) ([]toolRow, error) {
 	}
 	out := make([]toolRow, 0, len(rows))
 	for _, r := range rows {
+		// A tool this release offers no more is listed only where it is installed.
+		if facts, _ := driverfacts.Lookup(r.Driver); facts.NotOffered != "" && !r.Installed {
+			continue
+		}
 		out = append(out, *r)
 	}
 	// The tool table's declaration order is the one order every list of tools uses.
@@ -417,11 +426,28 @@ func (c *agentClientConfig) toolSignInStatus(ctx context.Context, driver string)
 }
 
 func (c *agentClientConfig) readToolSignInStatus(ctx context.Context, driver, accountRef string) (toolSignInState, error) {
+	return c.readToolSignInStatusFor(ctx, driver, toolSignInTarget{accountRef: accountRef})
+}
+
+func (c *agentClientConfig) readToolSignInStatusFor(ctx context.Context, driver string, target toolSignInTarget) (toolSignInState, error) {
+	if target.ownAccount {
+		path := providerAccountsPath + "/" + url.PathEscape(target.accountRef) + "/sign-in"
+		status, b, err := c.do(ctx, "GET", path, nil)
+		if err != nil {
+			return toolSignInState{}, err
+		}
+		if status != http.StatusOK {
+			return toolSignInState{}, httpErr(status, b)
+		}
+		var st toolSignInState
+		err = json.Unmarshal(b, &st)
+		return st, err
+	}
 	// The own login is the organization's: the status is asked for the
 	// tenant of the saved sign-in, by name, because the route ignores the selection.
 	path := agentToolsPath + "/sign-in?driver=" + url.QueryEscape(driver) + "&tenant_id=" + url.QueryEscape(c.tenant)
-	if accountRef != "" {
-		path += "&account_ref=" + url.QueryEscape(accountRef)
+	if target.accountRef != "" {
+		path += "&account_ref=" + url.QueryEscape(target.accountRef)
 	}
 	status, b, err := c.do(ctx, "GET", path, nil)
 	if err != nil {
@@ -659,7 +685,7 @@ func newToolLoginCmd() *cobra.Command {
 			if err := cfg.resolve(); err != nil {
 				return err
 			}
-			accountRef := ""
+			target := toolSignInTarget{}
 			if cmd.Flags().Changed("account") {
 				account, err := cfg.findToolAccount(cmd.Context(), accountName)
 				if err != nil {
@@ -668,7 +694,7 @@ func newToolLoginCmd() *cobra.Command {
 				if account.Driver != driver {
 					return sentence(exitcode.Conflict, "This account uses %s. Run olivares tool login %s --account %s.", toolName(account.Driver), account.Driver, termSafe(accountName))
 				}
-				accountRef = account.Ref
+				target = toolSignInTarget{accountRef: account.Ref, ownAccount: account.OwnerID != ""}
 			}
 			// Ctrl-C or TERM must also end the login on the engine, or the tool's own login
 			// process keeps waiting there: the signal cancels this context instead of
@@ -676,8 +702,21 @@ func newToolLoginCmd() *cobra.Command {
 			ctx, stop := toolLoginSignals(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			out := cmd.OutOrStdout()
-			st, statusErr := cfg.readToolSignInStatus(ctx, driver, accountRef)
-			if accountRef != "" && statusErr != nil {
+			st, statusErr := cfg.readToolSignInStatusFor(ctx, driver, target)
+			if !target.ownAccount && notSystemAdmin(statusErr) {
+				if target.accountRef != "" {
+					target.ownAccount = true
+					st, statusErr = cfg.readToolSignInStatusFor(ctx, driver, target)
+				} else {
+					own, ownErr := cfg.ensureOwnToolAccount(ctx, driver)
+					if ownErr != nil {
+						return ownErr
+					}
+					target = toolSignInTarget{accountRef: own.Ref, ownAccount: true}
+					st, statusErr = cfg.readToolSignInStatusFor(ctx, driver, target)
+				}
+			}
+			if target.accountRef != "" && statusErr != nil {
 				return statusErr
 			}
 			if statusErr == nil && st.SignedIn {
@@ -691,11 +730,18 @@ func newToolLoginCmd() *cobra.Command {
 			if driver == "gemini-cli" {
 				fmt.Fprint(out, geminiAccountsNote)
 			}
-			// The login is the organization's own, named because the route
-			// ignores the tenant selection.
-			body := map[string]any{"driver": driver, "tenant_id": cfg.tenant}
-			if accountRef != "" {
-				body["account_ref"] = accountRef
+			var body map[string]any
+			if target.ownAccount {
+				// Own-account sign-in derives driver, tenant and account from the URL and
+				// caller; its strict body accepts only optional method and GCP options.
+				body = map[string]any{}
+			} else {
+				// The login is the organization's own, named because the route
+				// ignores the tenant selection.
+				body = map[string]any{"driver": driver, "tenant_id": cfg.tenant}
+				if target.accountRef != "" {
+					body["account_ref"] = target.accountRef
+				}
 			}
 			if cmd.Flags().Changed("method") {
 				body["method"] = method
@@ -711,7 +757,7 @@ func newToolLoginCmd() *cobra.Command {
 				body["gcp_location"] = gcpLocation
 			}
 			var s toolSignIn
-			err = cfg.startToolSignIn(ctx, body, &s)
+			err = cfg.startToolSignInFor(ctx, driver, target, body, &s)
 			if err != nil && ctx.Err() != nil {
 				fmt.Fprintf(cmd.ErrOrStderr(), "\nCanceled. A sign-in the engine had started ends by itself within 15 minutes.\n")
 				return exitcode.New(exitcode.Err, nil)
@@ -729,7 +775,7 @@ func newToolLoginCmd() *cobra.Command {
 				if s.State == "signed_in" {
 					return
 				}
-				canceled := cfg.cancelToolSignIn(s.ID)
+				canceled := cfg.cancelToolSignInFor(target, s.ID)
 				if ctx.Err() == nil {
 					return // not interrupted: the error already says what happened
 				}
@@ -802,14 +848,14 @@ func newToolLoginCmd() *cobra.Command {
 						}
 						continue
 					}
-					err = cfg.sendToolSignInCode(flowCtx, &s, code)
+					err = cfg.sendToolSignInCodeFor(flowCtx, target, &s, code)
 				case "needs_key":
 					key, kerr := readToolLoginKey(flowCtx, cmd, lines, driver)
 					if kerr != nil {
 						return kerr
 					}
 					// The key goes to the tool's own login on the engine and nowhere else.
-					err = cfg.sendToolSignInCode(flowCtx, &s, key)
+					err = cfg.sendToolSignInCodeFor(flowCtx, target, &s, key)
 				default:
 					if s.State != "starting" && s.URL == "" {
 						return toolSignInFailed(driver, s)
@@ -819,7 +865,7 @@ func newToolLoginCmd() *cobra.Command {
 						return flowCtx.Err()
 					case <-time.After(2 * time.Second):
 					}
-					err = cfg.readToolSignIn(flowCtx, &s)
+					err = cfg.readToolSignInFor(flowCtx, target, &s)
 				}
 				if err != nil {
 					return err
@@ -839,58 +885,130 @@ func newToolLoginCmd() *cobra.Command {
 // long `olivares tool login` and the AI tools screen wait for it.
 const signInWindow = 15 * time.Minute
 
-// startToolSignIn asks the engine to start the tool's own login and reads its
-// first state into s.
+// toolSignInTarget identifies whether sign-in calls use the operator routes
+// (/v1/m/agenttools/sign-in) or the caller's own-account routes
+// (/v1/m/sessions/provider-accounts/{ref}/sign-in).
+type toolSignInTarget struct {
+	accountRef string
+	ownAccount bool
+}
+
+func (t toolSignInTarget) signInBasePath() string {
+	if t.ownAccount {
+		return providerAccountsPath + "/" + url.PathEscape(t.accountRef) + "/sign-in"
+	}
+	return agentToolsPath + "/sign-in"
+}
+
+// ensureOwnToolAccount creates or returns the signed-in caller's own provider
+// account for driver through POST /v1/m/sessions/provider-accounts/mine.
+func (c *agentClientConfig) ensureOwnToolAccount(ctx context.Context, driver string) (toolAccount, error) {
+	status, b, err := c.do(ctx, "POST", providerAccountsPath+"/mine",
+		map[string]any{"driver": driver}, http.StatusOK, http.StatusCreated)
+	if err != nil {
+		return toolAccount{}, err
+	}
+	if status != http.StatusOK && status != http.StatusCreated {
+		return toolAccount{}, httpErr(status, b)
+	}
+	var account struct {
+		Ref     string `json:"account_ref"`
+		Name    string `json:"name"`
+		Driver  string `json:"driver"`
+		OwnerID string `json:"owner_id"`
+	}
+	if err := json.Unmarshal(b, &account); err != nil {
+		return toolAccount{}, err
+	}
+	if account.Ref == "" {
+		return toolAccount{}, sentence(exitcode.Server, "The engine did not return your provider account.")
+	}
+	if account.Driver == "" {
+		account.Driver = driver
+	}
+	return toolAccount{Ref: account.Ref, Name: account.Name, Driver: account.Driver, OwnerID: account.OwnerID}, nil
+}
+
+// startToolSignIn starts an operator-level tool sign-in on /v1/m/agenttools/sign-in.
 func (c *agentClientConfig) startToolSignIn(ctx context.Context, body map[string]any, s *toolSignIn) error {
-	status, b, err := c.do(ctx, "POST", agentToolsPath+"/sign-in", body, http.StatusAccepted, http.StatusNotFound)
+	driver, _ := body["driver"].(string)
+	return c.startToolSignInFor(ctx, driver, toolSignInTarget{}, body, s)
+}
+
+func (c *agentClientConfig) readToolSignIn(ctx context.Context, s *toolSignIn) error {
+	return c.readToolSignInFor(ctx, toolSignInTarget{}, s)
+}
+
+func (c *agentClientConfig) sendToolSignInCode(ctx context.Context, s *toolSignIn, code string) error {
+	return c.sendToolSignInCodeFor(ctx, toolSignInTarget{}, s, code)
+}
+
+func (c *agentClientConfig) cancelToolSignIn(id string) bool {
+	return c.cancelToolSignInFor(toolSignInTarget{}, id)
+}
+
+// startToolSignInFor asks the engine to start the tool's own login and reads its
+// first state into s.
+func (c *agentClientConfig) startToolSignInFor(ctx context.Context, driver string, target toolSignInTarget, body map[string]any, s *toolSignIn) error {
+	accepted := []int{http.StatusAccepted}
+	if !target.ownAccount {
+		accepted = append(accepted, http.StatusNotFound)
+	}
+	status, b, err := c.do(ctx, "POST", target.signInBasePath(), body, accepted...)
 	if err != nil {
 		var refusal *apiRefusal
-		if driver, _ := body["driver"].(string); errors.As(err, &refusal) {
+		if errors.As(err, &refusal) {
 			refusal.text = hideOtherAddresses(driver, refusal.text)
 		}
 		return err
 	}
 	if status != http.StatusAccepted {
+		if target.ownAccount {
+			return httpErr(status, b)
+		}
 		return toolHTTPErr(status, b)
 	}
 	return json.Unmarshal(b, s)
 }
 
-// readToolSignIn reads the login's state into s, keeping what the engine leaves out.
-func (c *agentClientConfig) readToolSignIn(ctx context.Context, s *toolSignIn) error {
-	status, b, err := c.do(ctx, "GET", agentToolsPath+"/sign-in/"+url.PathEscape(s.ID), nil)
-	return readToolSignInAnswer(s, status, b, err)
+// readToolSignInFor reads the login's state into s, keeping what the engine leaves out.
+func (c *agentClientConfig) readToolSignInFor(ctx context.Context, target toolSignInTarget, s *toolSignIn) error {
+	status, b, err := c.do(ctx, "GET", target.signInBasePath()+"/"+url.PathEscape(s.ID), nil)
+	return readToolSignInAnswer(s, target.ownAccount, status, b, err)
 }
 
-// sendToolSignInCode gives the login the code a person pasted from the sign-in page.
-func (c *agentClientConfig) sendToolSignInCode(ctx context.Context, s *toolSignIn, code string) error {
-	status, b, err := c.do(ctx, "POST", agentToolsPath+"/sign-in/"+url.PathEscape(s.ID)+"/code",
+// sendToolSignInCodeFor gives the login the code a person pasted from the sign-in page.
+func (c *agentClientConfig) sendToolSignInCodeFor(ctx context.Context, target toolSignInTarget, s *toolSignIn, code string) error {
+	status, b, err := c.do(ctx, "POST", target.signInBasePath()+"/"+url.PathEscape(s.ID)+"/code",
 		map[string]any{"code": code}, http.StatusOK, http.StatusAccepted)
-	return readToolSignInAnswer(s, status, b, err)
+	return readToolSignInAnswer(s, target.ownAccount, status, b, err)
 }
 
-func readToolSignInAnswer(s *toolSignIn, status int, b []byte, err error) error {
+func readToolSignInAnswer(s *toolSignIn, ownAccount bool, status int, b []byte, err error) error {
 	if err != nil {
 		return err
 	}
 	if status != http.StatusOK && status != http.StatusAccepted {
+		if ownAccount {
+			return httpErr(status, b)
+		}
 		return toolHTTPErr(status, b)
 	}
 	return json.Unmarshal(b, s)
 }
 
-// cancelToolSignIn ends a login on the engine, within five seconds, and reports
+// cancelToolSignInFor ends a login on the engine, within five seconds, and reports
 // whether the engine confirmed it (or no longer knew it). A login nobody ends
 // ends by itself within 15 minutes.
-func (c *agentClientConfig) cancelToolSignIn(id string) bool {
+func (c *agentClientConfig) cancelToolSignInFor(target toolSignInTarget, id string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	status, _, err := c.do(ctx, "DELETE", agentToolsPath+"/sign-in/"+url.PathEscape(id), nil,
+	status, _, err := c.do(ctx, "DELETE", target.signInBasePath()+"/"+url.PathEscape(id), nil,
 		http.StatusOK, http.StatusNotFound)
 	return err == nil && (status == http.StatusOK || status == http.StatusNotFound)
 }
 
-type toolAccount struct{ Ref, Name, Driver string }
+type toolAccount struct{ Ref, Name, Driver, OwnerID string }
 
 // findToolAccount resolves an existing tenant account, never creates one. Names
 // can repeat across execution environments, so a name must match exactly once.
@@ -918,7 +1036,22 @@ func (c *agentClientConfig) findToolAccount(ctx context.Context, name string) (t
 		if profile.Ref != name || profile.Driver == "" {
 			return toolAccount{}, sentence(exitcode.Server, "The engine did not return the selected provider profile.")
 		}
-		return toolAccount{Ref: profile.Ref, Name: name, Driver: profile.Driver}, nil
+		acct := toolAccount{Ref: profile.Ref, Name: name, Driver: profile.Driver}
+		// Read account metadata when present so a person-owned profile routes
+		// through the own-account sign-in surface directly.
+		if aStatus, ab, aErr := c.do(ctx, "GET", providerAccountsPath+"/"+url.PathEscape(name), nil); aErr == nil && aStatus == http.StatusOK {
+			var meta struct {
+				Name    string `json:"name"`
+				OwnerID string `json:"owner_id"`
+			}
+			if json.Unmarshal(ab, &meta) == nil {
+				if meta.Name != "" {
+					acct.Name = meta.Name
+				}
+				acct.OwnerID = meta.OwnerID
+			}
+		}
+		return acct, nil
 	}
 	var found toolAccount
 	cursor := ""
@@ -937,9 +1070,10 @@ func (c *agentClientConfig) findToolAccount(ctx context.Context, name string) (t
 		}
 		var page struct {
 			Items []struct {
-				Ref    string `json:"account_ref"`
-				Name   string `json:"name"`
-				Driver string `json:"driver"`
+				Ref     string `json:"account_ref"`
+				Name    string `json:"name"`
+				Driver  string `json:"driver"`
+				OwnerID string `json:"owner_id"`
 			} `json:"items"`
 			HasMore bool   `json:"has_more"`
 			Cursor  string `json:"cursor"`
@@ -957,7 +1091,7 @@ func (c *agentClientConfig) findToolAccount(ctx context.Context, name string) (t
 			if found.Ref != "" {
 				return toolAccount{}, sentence(exitcode.Conflict, "More than one account is named %q. Use its profile reference with --account.", termSafe(name))
 			}
-			found = toolAccount{Ref: account.Ref, Name: account.Name, Driver: account.Driver}
+			found = toolAccount{Ref: account.Ref, Name: account.Name, Driver: account.Driver, OwnerID: account.OwnerID}
 		}
 		if !page.HasMore {
 			break

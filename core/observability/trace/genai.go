@@ -44,8 +44,9 @@ const (
 	attrGenAICacheCreation = "gen_ai.usage.cache_creation.input_tokens"
 	attrGenAITokenType     = "gen_ai.token.type"
 	// attrGenAICacheWrite and attrGenAITokenModality belong to the pending
-	// latest-experimental form (#440 renames cache_creation → cache_write; the
-	// #374 counters require gen_ai.token.modality), emitted only behind
+	// latest-experimental form (open-telemetry/semantic-conventions-genai#440 renames
+	// cache_creation → cache_write; the open-telemetry/semantic-conventions-genai#374
+	// counters require gen_ai.token.modality), emitted only behind
 	// OTEL_SEMCONV_STABILITY_OPT_IN containing gen_ai_latest_experimental.
 	attrGenAICacheWrite    = "gen_ai.usage.cache_write.input_tokens"
 	attrGenAITokenModality = "gen_ai.token.modality"
@@ -80,8 +81,8 @@ const (
 	metricTokenUsage = "gen_ai.client.token.usage"
 	metricOpDuration = "gen_ai.client.operation.duration"
 
-	// The pending latest-experimental token metrics (#374, verified against
-	// open-telemetry/semantic-conventions-genai docs/gen-ai/gen-ai-token-metrics.md
+	// The pending latest-experimental token metrics (open-telemetry/semantic-conventions-genai#374,
+	// verified against open-telemetry/semantic-conventions-genai docs/gen-ai/gen-ai-token-metrics.md
 	// at main, 2026-10-05): per-tier usage COUNTERS replace the token.usage
 	// histogram and its gen_ai.token.type attribute. Emitted only behind
 	// OTEL_SEMCONV_STABILITY_OPT_IN containing gen_ai_latest_experimental; the
@@ -113,14 +114,14 @@ const maxGenAIBody = 4 << 20 // 4 MiB
 type genAIInstruments struct {
 	tokenUsage metric.Int64Histogram
 	duration   metric.Float64Histogram
-	// latestUsage holds the #374 per-tier counters; nil when the meter refused
+	// latestUsage holds the open-telemetry/semantic-conventions-genai#374 per-tier counters; nil when the meter refused
 	// to create one of them — an OPT-IN-ONLY instrument must not fail the whole
 	// telemetry provider, so recording then degrades to the default form (the
 	// transport's nil guard) after one otel.Handle diagnostic.
 	latestUsage *genAILatestUsage
 }
 
-// genAILatestUsage are the pending-form per-tier token counters.
+// genAILatestUsage are the pending-form per-tier token counters (open-telemetry/semantic-conventions-genai#374).
 type genAILatestUsage struct {
 	input      metric.Int64Counter
 	output     metric.Int64Counter
@@ -311,7 +312,7 @@ func (t *genAITransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			span.SetAttributes(attribute.Int64(attrGenAICacheRead, parsed.usage.CacheReadInputTokens))
 		}
 		if parsed.usage.CacheCreationInputTokens > 0 {
-			// #440: the pending form renames cache_creation to cache_write; the
+			// open-telemetry/semantic-conventions-genai#440: the pending form renames cache_creation to cache_write; the
 			// opt-in picks the spelling, never both.
 			cacheAttr := attrGenAICacheCreation
 			if t.p.genAILatest {
@@ -323,7 +324,7 @@ func (t *genAITransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		// instrument names or legacy attributes are emitted, because duplicate
 		// metric streams add cardinality/cost with no consumer demand while
 		// GenAI remains Development. The opt-in switches to the pending
-		// #374/#440 form instead of adding a second stream: the four per-tier
+		// open-telemetry/semantic-conventions-genai#374 / open-telemetry/semantic-conventions-genai#440 form instead of adding a second stream: the four per-tier
 		// usage counters replace the token.usage histogram and its
 		// gen_ai.token.type attribute, on the same meter.
 		if t.p.genAILatest && t.p.genai.latestUsage != nil {

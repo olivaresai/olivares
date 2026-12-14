@@ -15029,6 +15029,171 @@
         "x-stability": "beta"
       }
     },
+    "/v1/m/sessions/forwarded-variables/mask": {
+      "post": {
+        "description": "Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "description": "Say which files the mask would touch and change nothing.",
+                    "type": "boolean"
+                  },
+                  "names": {
+                    "description": "Variables of this server's environment that were forwarded to sessions (env_allow); the mask covers their present values. A name not in the environment, a value shorter than 8 characters or a value that is an absolute path is refused with 400.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "names"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "files": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "masked": {
+                      "format": "int64",
+                      "type": "integer"
+                    },
+                    "touched": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "unproven": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "files",
+                    "masked"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "How many places the mask masked in how many files, the files a dry run would touch, and what it could not mask"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:run:write",
+        "x-stability": "beta"
+      }
+    },
     "/v1/m/sessions/git-attribution-settings": {
       "get": {
         "description": "Reads or changes the organization's AI-assistance commit trailer.",
@@ -18388,6 +18553,4617 @@
         "x-stability": "beta"
       }
     },
+    "/v1/m/sessions/restrictions": {
+      "get": {
+        "description": "Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "restrictions": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "edition": {
+                            "description": "The edition whose rule the restriction is.",
+                            "enum": [
+                              "engineer",
+                              "business"
+                            ],
+                            "type": "string"
+                          },
+                          "edition_in_force": {
+                            "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                            "type": "boolean"
+                          },
+                          "in_force": {
+                            "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                            "type": "boolean"
+                          },
+                          "lifted": {
+                            "description": "True once an administrator lifted it below the edition.",
+                            "type": "boolean"
+                          },
+                          "opens": {
+                            "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "enum": [
+                                    "folder",
+                                    "provider_profile",
+                                    "provider_key"
+                                  ],
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "people": {
+                                  "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                                  "items": {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "access": {
+                                        "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                        "enum": [
+                                          "work",
+                                          "read",
+                                          "use"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "email": {
+                                        "description": "The person's address, when the account has one.",
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "description": "The person's display name, when the account has one.",
+                                        "type": "string"
+                                      },
+                                      "user_id": {
+                                        "description": "The person's user id.",
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "user_id",
+                                      "access"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "ref": {
+                                  "description": "The folder's or the provider's reference.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "ref",
+                                "people"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "refusal": {
+                            "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                            "type": "string"
+                          },
+                          "restriction": {
+                            "enum": [
+                              "folders",
+                              "providers",
+                              "login-posture",
+                              "managed-scim",
+                              "tool-pins",
+                              "department-policies",
+                              "recording",
+                              "decoys"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                            "enum": [
+                              "organization",
+                              "deployment"
+                            ],
+                            "type": "string"
+                          },
+                          "stored": {
+                            "description": "What a stored control stored; empty when nothing is.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "kind": {
+                                  "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                                  "type": "string"
+                                },
+                                "ref": {
+                                  "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "kind",
+                                "ref"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          }
+                        },
+                        "required": [
+                          "restriction",
+                          "edition",
+                          "edition_in_force",
+                          "in_force",
+                          "lifted",
+                          "opens"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restrictions"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls; a control the deployment stored is listed to a superadmin only"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The store, or the organization's people, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/decoys": {
+      "get": {
+        "description": "Says whether the server is configured with decoy credentials, whether this build plants and watches them, and the warning it gives while it does not; a superadmin reads it.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "decoys"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored decoys: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not a superadmin: the deployment stored this control"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/decoys/lift": {
+      "post": {
+        "description": "Lifts the configured decoy credentials this build plants and watches for none, on an explicit confirmation, and records it in the audit log; a superadmin lifts it, and a changed configuration is in force again.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "decoys"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored decoys is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not a superadmin: the deployment stored this control"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/department-policies": {
+      "get": {
+        "description": "Says which approval policies and DLP rulesets the organization assigned to a department, group, role or person, whether this build selects them, and the refusal the people they reach answer while it does not.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "department-policies"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored department-policies: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/department-policies/lift": {
+      "post": {
+        "description": "Lifts the organization's assigned approval policies and DLP rulesets this build cannot select, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "department-policies"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored department-policies is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/folders": {
+      "get": {
+        "description": "Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "folders",
+                        "providers"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored restriction of folders reached only through their grants: whether it is in force below Olivares AI Engineer and exactly what a lift would open, and to whom"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The store, or the organization's people, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/folders/lift": {
+      "post": {
+        "description": "Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift opens what GET lists, for the whole organization, and only installing Olivares AI Engineer restores the restriction.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "folders",
+                        "providers"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The restriction of folders reached only through their grants is lifted below Olivares AI Engineer; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Olivares AI Engineer is in force (edition_in_force: change the restriction grant by grant), or nothing is restricted or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The store, or the organization's people, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/login-posture": {
+      "get": {
+        "description": "Says what login posture (single sign-on or a network allow-list) the server stores, whether this build enforces it, and the refusal sign-in answers while it does not; a superadmin reads it.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "login-posture"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored login-posture: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not a superadmin: the deployment stored this control"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/login-posture/lift": {
+      "post": {
+        "description": "Lifts the stored login posture this build cannot enforce, on an explicit confirmation: the posture is cleared, sign-in opens to everyone again, and the audit log records what was stored; a superadmin lifts it.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "login-posture"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored login-posture is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not a superadmin: the deployment stored this control"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/managed-scim": {
+      "get": {
+        "description": "Says what managed SCIM target the organization stores, whether this build pushes to it, and the refusal removing or disabling a member answers while it does not.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "managed-scim"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored managed-scim: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/managed-scim/lift": {
+      "post": {
+        "description": "Lifts the organization's stored managed SCIM target this build cannot push to, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "managed-scim"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored managed-scim is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/providers": {
+      "get": {
+        "description": "Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "folders",
+                        "providers"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored restriction of the organization's providers reached only by the people they were assigned to: whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:profile:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The store, or the organization's people, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.",
+        "x-required-permission": "sessions:profile:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/providers/lift": {
+      "post": {
+        "description": "Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift opens what GET lists, for the whole organization, and only installing Olivares AI Business restores the restriction.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "folders",
+                        "providers"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The restriction of the organization's providers reached only by the people they were assigned to is lifted below Olivares AI Business; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:profile:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Olivares AI Business is in force (edition_in_force: change the restriction grant by grant), or nothing is restricted or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The store, or the organization's people, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:profile:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/recording": {
+      "get": {
+        "description": "Says on which surfaces the organization requires recording, whether this build records, and the refusal those surfaces answer while it does not.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "recording"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored recording: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/recording/lift": {
+      "post": {
+        "description": "Lifts the organization's required recording this build cannot honor, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "recording"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored recording is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/tool-pins": {
+      "get": {
+        "description": "Says which tool pins the organization stores, whether this build verifies them, and the refusal a tool whose definition changed answers while it does not.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "tool-pins"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored tool-pins: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
+    "/v1/m/sessions/restrictions/tool-pins/lift": {
+      "post": {
+        "description": "Lifts the organization's stored tool pins this build cannot review or re-pin, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "confirm": {
+                    "description": "Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "confirm"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "edition": {
+                      "description": "The edition whose rule the restriction is.",
+                      "enum": [
+                        "engineer",
+                        "business"
+                      ],
+                      "type": "string"
+                    },
+                    "edition_in_force": {
+                      "description": "True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused.",
+                      "type": "boolean"
+                    },
+                    "in_force": {
+                      "description": "True while a restriction the organization stored applies, or a stored control refuses, below the edition.",
+                      "type": "boolean"
+                    },
+                    "lifted": {
+                      "description": "True once an administrator lifted it below the edition.",
+                      "type": "boolean"
+                    },
+                    "opens": {
+                      "description": "Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "folder",
+                              "provider_profile",
+                              "provider_key"
+                            ],
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "people": {
+                            "description": "The people the lift opens it to, administrators excepted: they reach it already.",
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "access": {
+                                  "description": "What the lift gives the person: work (read and change) or read in a folder, use on a provider.",
+                                  "enum": [
+                                    "work",
+                                    "read",
+                                    "use"
+                                  ],
+                                  "type": "string"
+                                },
+                                "email": {
+                                  "description": "The person's address, when the account has one.",
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The person's display name, when the account has one.",
+                                  "type": "string"
+                                },
+                                "user_id": {
+                                  "description": "The person's user id.",
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "access"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "ref": {
+                            "description": "The folder's or the provider's reference.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref",
+                          "people"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "refusal": {
+                      "description": "What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out.",
+                      "type": "string"
+                    },
+                    "restriction": {
+                      "enum": [
+                        "tool-pins"
+                      ],
+                      "type": "string"
+                    },
+                    "scope": {
+                      "description": "A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.",
+                      "enum": [
+                        "organization",
+                        "deployment"
+                      ],
+                      "type": "string"
+                    },
+                    "stored": {
+                      "description": "What a stored control stored; empty when nothing is.",
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "description": "What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest.",
+                            "type": "string"
+                          },
+                          "ref": {
+                            "description": "Which one: the address range, the target, the tool, the policy, the namespace or the file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "ref"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "restriction",
+                    "edition",
+                    "edition_in_force",
+                    "in_force",
+                    "lifted",
+                    "opens"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The stored tool-pins is lifted on this build; the audit log records it under the administrator"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The body does not confirm the lift: confirmation_required"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What is stored, or its lift, cannot be read here"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "sessions module route (requires sessions:workspace:admin)",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:workspace:admin",
+        "x-stability": "beta"
+      }
+    },
     "/v1/m/sessions/source-items": {
       "get": {
         "description": "Reads the issue or pull request a start names, for a registered workspace, with the approved repository binding that lists it.",
@@ -18633,6 +23409,173 @@
         "x-stability": "beta"
       }
     },
+    "/v1/m/sessions/tool-file-masks/give-up": {
+      "post": {
+        "description": "Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "dry_run": {
+                    "description": "Say what it would mask and what is listed now, and change nothing.",
+                    "type": "boolean"
+                  },
+                  "run": {
+                    "description": "Session reference whose mask is waiting, or variables-forwarded-by-hand or sessions-before-this-version for a non-session mask.",
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "run"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "complete": {
+                      "type": "boolean"
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "listed": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "paths": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "removed": {
+                      "type": "boolean"
+                    },
+                    "run": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "complete",
+                    "removed",
+                    "run"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What giving up the mask of the run's tool files did, or with dry_run would do"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:run:write",
+        "x-stability": "beta"
+      }
+    },
     "/v1/m/sessions/tools": {
       "get": {
         "description": "Lists the tools this engine knows, in its own order: each tool's key, product name, the word its account names start from, whether a session runs on it, the provider kinds it runs on with the endpoint rule for each, the kinds of catalog member (skill, agent, command, rule) a session of it receives when they are assigned to it, the range of its releases this release supports, and whether the release installed here is supported or unsupported by this release, naming that release, with one sentence naming the supported range when it is not.",
@@ -18703,6 +23646,9 @@
                             "type": "string"
                           },
                           "name_stem": {
+                            "type": "string"
+                          },
+                          "not_offered": {
                             "type": "string"
                           },
                           "refused_services": {

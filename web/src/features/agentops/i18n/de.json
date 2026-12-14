@@ -52,7 +52,8 @@
     "ended": "Beendet",
     "failed": "Fehlgeschlagen",
     "paused": "Pausiert",
-    "cleaned": "Bereinigt"
+    "cleaned": "Bereinigt",
+    "queued": "In Warteschlange"
   },
   "transport": {
     "stream-json": "Gesteuert (stream-json)",
@@ -208,6 +209,7 @@
     "search": "Modelle suchen",
     "none": "Kein Modell passt.",
     "loading": "Die Modelle dieses Werkzeugs werden gelesen…",
+    "waiting": "Der Server startet gerade Sitzungen: Es wird gewartet, dann werden die Modelle erneut gelesen…",
     "failed": "Das Werkzeug hat nicht geantwortet, daher gibt es keine Liste. Geben Sie ein Modell ein oder behalten Sie die Vorgabe.",
     "unsupported": "Dieses Werkzeug listet seine Modelle nicht auf. Geben Sie eines ein oder behalten Sie die Vorgabe.",
     "unavailable": "Die Modellliste ist hier nicht verfügbar. Geben Sie ein Modell ein oder behalten Sie die Vorgabe.",
@@ -397,6 +399,7 @@
     "deleteBody": "Dies entfernt nur die Registrierung — es berührt niemals Dateien auf dem Host. Sitzungen, die darauf verweisen, können nicht gestartet werden.",
     "deleteConfirm": "Abmelden",
     "deleted": "Arbeitsbereich abgemeldet",
+    "ownerLeft": "Hat die Organisation verlassen. Gelistet zum Abmelden; die Dateien bleiben bei der Person.",
     "open": "Dateien durchsuchen",
     "readOnly": {
       "title": "Schreibgeschützte Ordner",
@@ -1185,5 +1188,9 @@
     "noFolder": "Es ist noch kein Ordner zum Durchsuchen verfügbar.",
     "addFolder": "Ordner hinzufügen",
     "close": "schließen"
+  },
+  "start_queue": {
+    "server": "Wartet auf den Start, Platz {{position}} unter den wartenden Sitzungen derselben Person: Der Server ist mit dem Starten von Sitzungen beschäftigt.",
+    "tool_home": "Wartet auf den Start, Platz {{position}} unter den wartenden Sitzungen derselben Person: Eine andere davon startet gerade im selben Werkzeugverzeichnis."
   }
 }

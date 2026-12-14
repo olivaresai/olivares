@@ -104,6 +104,7 @@
       "monogram": "GC",
       "color": "#5087E8",
       "session": true,
+      "not_offered": "Google's official tool is Antigravity.",
       "sign_in": "paste-code",
       "supported_from": "0.62.0",
       "supported_below": "1.0.0",

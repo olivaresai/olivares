@@ -504,10 +504,10 @@ func (s *grokSession) resumeConversation(ctx context.Context, resume, state stri
 	})
 	if err != nil {
 		s.endReplay()
-		return DriverHandshake{}, &runErr{
+		return DriverHandshake{}, refusalWithCause(&runErr{
 			http.StatusConflict,
 			"the provider could not resume the stored conversation for this session; refusing to start a different one",
-		}
+		}, err)
 	}
 	// A null result is a legitimate success here and unmarshals into the zero value.
 	var resp grokSessionIDResponse

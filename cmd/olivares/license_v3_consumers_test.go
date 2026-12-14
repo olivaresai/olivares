@@ -92,8 +92,8 @@ func TestTheHolderReadsAV3Credential(t *testing.T) {
 	if d.status != "valid" {
 		t.Fatalf("holder status = %q, want valid — the engine rejected the credential the issuer signs", d.status)
 	}
-	if d.licensee != "DODO-10 Sub A" {
-		t.Fatalf("licensee = %q, want %q", d.licensee, "DODO-10 Sub A")
+	if d.licensee != "Example Customer A" {
+		t.Fatalf("licensee = %q, want %q", d.licensee, "Example Customer A")
 	}
 	if !d.verified {
 		t.Fatal("a correctly-signed credential was not marked verified")
@@ -127,8 +127,8 @@ func TestTheStatusDTOCarriesTheCredentialFacts(t *testing.T) {
 	svc := &licenseService{holder: h, edition: "community", log: discardLogger(), getenv: func(string) string { return "" }}
 
 	info := svc.LicenseDisplay()
-	if info.Status != "valid" || info.Licensee != "DODO-10 Sub A" {
-		t.Fatalf("server-info display = %+v, want valid/DODO-10 Sub A", info)
+	if info.Status != "valid" || info.Licensee != "Example Customer A" {
+		t.Fatalf("server-info display = %+v, want valid/Example Customer A", info)
 	}
 	if info.SupportProfile != "business" {
 		t.Fatalf("product tier = %q, want business", info.SupportProfile)
@@ -425,13 +425,12 @@ func TestTheCLIReportShowsEveryPurchasedLine(t *testing.T) {
 	}
 	doc := string(raw)
 	for _, want := range []string{
-		"pdt_0NkL6fPms1DwlDsUUcawf", // the base product
-		// The add-on id below starts with the Dodo add-on product-id PREFIX, not a misspelling of "and": the id
-		// is four times over in the SIGNED cross-language vector this test verifies
-		// (core/license/testdata/credential_v3_ts_vector.json), whose bytes cannot be
-		// edited to match without invalidating the signature. The misspell pass of
-		// 9e077afb5 rewrote it here and left this test red.
-		"adn_0NkL6ebYpt2k6K5c973u8", //nolint:misspell // external product id, not a word; the add-on, which a flat report would have dropped
+		"pdt_SYNTH0000000000000001", // the base product
+		// The add-on id below starts with the provider's add-on id PREFIX, not a misspelling of "and": it is
+		// the id in the SIGNED cross-language vector this test verifies
+		// (core/license/testdata/credential_v3_ts_vector.json, synthetic provider ids), whose bytes
+		// cannot be edited to match without invalidating the signature.
+		"adn_SYNTH0000000000000001", //nolint:misspell // external product id, not a word; the add-on, which a flat report would have dropped
 		`"issuance_phase":"term"`,
 		`"issuance_phase":"refund_window"`, // the two lines are in DIFFERENT phases
 		"cred_01JZQAP6C8M4R2T7V9W1X3Y5ZA",

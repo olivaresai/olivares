@@ -6,7 +6,7 @@
 // edition is what answers. `isForbidden` is the role refusal every view branches on, so it
 // answers false for an edition refusal, and those views reach the edition line.
 import { describe, expect, it } from 'vitest'
-import { ApiError } from './errors'
+import { ApiError, selinuxFolderRefusal } from './errors'
 
 describe('ApiError: a role refusal and an edition refusal are two answers', () => {
   it.each([
@@ -61,5 +61,77 @@ describe('ApiError: a role refusal and an edition refusal are two answers', () =
     expect(err.isForbidden).toBe(false)
     expect(err.isForbiddenOrEdition).toBe(false)
     expect(err.isEditionRefusal).toBe(false)
+    expect(err.isSELinuxFolderRefusal).toBe(false)
+  })
+
+  it('403/424 folder_selinux_denied is an SELinux folder refusal, never a role or edition refusal', () => {
+    const cmd =
+      "sudo semanage fcontext -a -t olivares_workspace_t '/srv/proj(/.*)?' && sudo restorecon -Rv /srv/proj"
+    for (const status of [403, 424]) {
+      const err = new ApiError(
+        status,
+        'folder_selinux_denied',
+        'SELinux denied access',
+        'req-1',
+        {
+          folder: '/srv/proj',
+          selinux_type: 'var_t',
+          required_type: 'olivares_workspace_t',
+          command: cmd,
+          action: status === 424 ? 'open' : 'add',
+        },
+      )
+      expect(err.isSELinuxFolderRefusal).toBe(true)
+      expect(err.isForbidden).toBe(false)
+      expect(err.isForbiddenOrEdition).toBe(false)
+      expect(err.isEditionRefusal).toBe(false)
+      expect(selinuxFolderRefusal(err)).toEqual({
+        folder: '/srv/proj',
+        selinuxType: 'var_t',
+        requiredType: 'olivares_workspace_t',
+        command: cmd,
+        action: status === 424 ? 'open' : 'add',
+        message: 'SELinux denied access',
+        requestId: 'req-1',
+      })
+    }
+  })
+})
+
+// The console says «your role can't perform this action» only for
+// the role's refusal, told by its CODE. Every other 403 the engine answers carries its own
+// reason, which the console says as it is.
+describe('ApiError.isRoleRefusal: the role refusal by code, never by status', () => {
+  it.each([
+    ['forbidden', 'This needs the "sessions:workspace:admin" permission.'],
+    ['module_error', 'forbidden'],
+    ['module_error', ''],
+  ])('403 %s %j is the role refusal', (code, message) => {
+    expect(new ApiError(403, code, message).isRoleRefusal).toBe(true)
+  })
+  it.each([
+    [
+      'folder_not_writable',
+      'The folder /srv/x is not writable by the engine user (UID 999).',
+    ],
+    [
+      'module_error',
+      'The folder /srv/x is not writable by the engine user (UID 999).',
+    ],
+    ['role_ceiling', 'auth: cannot grant a role above your own'],
+    ['workspace_confined', 'workspace confined'],
+    ['step_up_required', 'step-up required'],
+    ['tenant_admission_required', 'requires tenant admission'],
+    ['folder_selinux_denied', 'SELinux denied access'],
+    ['edition_required', ''],
+    ['addon_requires_license', 'the add-on is required'],
+    ['separation_of_duty', 'separation_of_duty'],
+    ['commit_refused', 'commit_refused'],
+  ])('403 %s is not the role refusal', (code, message) => {
+    expect(new ApiError(403, code, message).isRoleRefusal).toBe(false)
+  })
+  it('no status but 403 is a role refusal', () => {
+    for (const status of [400, 401, 404, 409, 422, 500])
+      expect(new ApiError(status, 'forbidden', 'x').isRoleRefusal).toBe(false)
   })
 })

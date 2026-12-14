@@ -311,8 +311,8 @@ func TestDRBootDoesNotRefuseServiceOwnedSessionSkillHomes(t *testing.T) {
 	if err := ro.Close(); err != nil {
 		t.Fatalf("close read-only engine: %v", err)
 	}
-	// Security control: a serving engine that delivers catalog skills (skills_wire_enterprise.go,
-	// EDITIONS R8) still validates session-skill-homes at boot. A build without the skills
+	// Security control: a serving engine that delivers catalog skills (skills_wire_enterprise.go)
+	// still validates session-skill-homes at boot. A build without the skills
 	// catalog never reads that tree, so its serving engine boots.
 	srv, err := boot(t.Context(), bootConfig{
 		DataDir: dataDir, Engine: "sqlite", Version: version, Logger: discardLogger(), ServeMode: true, NoIngest: true,

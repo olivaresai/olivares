@@ -120,15 +120,32 @@ func Guard(inner store.Store, log *slog.Logger) store.Store {
 	// "supported" bool, so forwarding false is a truthful answer.
 	_, hasRollout := inner.(store.RolloutStater)
 	_, hasSelective := inner.(store.SelectiveMutator)
+	_, hasBarrier := inner.(store.DispositionBarrier)
 	switch {
+	case hasRollout && hasSelective && hasBarrier:
+		return &guardStoreWithRolloutSelectiveBarrier{
+			guardStoreWithRolloutSelective: &guardStoreWithRolloutSelective{
+				guardStoreWithSelective: &guardStoreWithSelective{guardStore: g},
+			},
+		}
 	case hasRollout && hasSelective:
 		return &guardStoreWithRolloutSelective{
 			guardStoreWithSelective: &guardStoreWithSelective{guardStore: g},
+		}
+	case hasSelective && hasBarrier:
+		return &guardStoreWithSelectiveBarrier{
+			guardStoreWithSelective: &guardStoreWithSelective{guardStore: g},
+		}
+	case hasRollout && hasBarrier:
+		return &guardStoreWithRolloutBarrier{
+			guardStoreWithRollout: &guardStoreWithRollout{guardStore: g},
 		}
 	case hasSelective:
 		return &guardStoreWithSelective{guardStore: g}
 	case hasRollout:
 		return &guardStoreWithRollout{guardStore: g}
+	case hasBarrier:
+		return &guardStoreWithBarrier{guardStore: g}
 	}
 	return g
 }
@@ -436,6 +453,71 @@ func (g *guardStoreWithRolloutSelective) RolloutHistory(ctx context.Context, key
 
 func (g *guardStoreWithRolloutSelective) SetRolloutMode(ctx context.Context, t store.RolloutTransition) (store.RolloutState, error) {
 	return g.inner.(store.RolloutStater).SetRolloutMode(ctx, t)
+}
+
+func (g *guardStore) withDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	barrier := g.inner.(store.DispositionBarrier)
+	if g.passThrough(tenant) || check == nil {
+		return barrier.WithDispositionBarrier(ctx, tenant, check, destroy)
+	}
+	return barrier.WithDispositionBarrier(ctx, tenant, g.wrap(ctx, tenant, check), destroy)
+}
+
+type guardStoreWithBarrier struct {
+	*guardStore
+}
+
+func (g *guardStoreWithBarrier) WithDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	return g.withDispositionBarrier(ctx, tenant, check, destroy)
+}
+
+type guardStoreWithRolloutBarrier struct {
+	*guardStoreWithRollout
+}
+
+func (g *guardStoreWithRolloutBarrier) WithDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	return g.withDispositionBarrier(ctx, tenant, check, destroy)
+}
+
+type guardStoreWithSelectiveBarrier struct {
+	*guardStoreWithSelective
+}
+
+func (g *guardStoreWithSelectiveBarrier) WithDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	return g.withDispositionBarrier(ctx, tenant, check, destroy)
+}
+
+type guardStoreWithRolloutSelectiveBarrier struct {
+	*guardStoreWithRolloutSelective
+}
+
+func (g *guardStoreWithRolloutSelectiveBarrier) WithDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	return g.withDispositionBarrier(ctx, tenant, check, destroy)
 }
 
 func (g *guardStore) Engine() store.Engine { return g.inner.Engine() }

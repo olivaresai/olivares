@@ -45,10 +45,12 @@ func TestAStopRightAfterARestartHoldsAndNoProcessKeepsTheSecret(t *testing.T) {
 	vault.values[tenant.String()+"|env/github"] = secretCanary
 	vault.values[tenant.String()+"|env/other"] = otherSecret
 	launcher := model.NewID()
+	// Each session is handed another secret, so each runs on a profile of its own.
 	launch := func(sid string, secrets []SecretEnvRef) string {
 		t.Helper()
 		runner.initSID = sid
 		params := secretEnvParams(secrets, true)
+		params.ProviderProfileRef = ownRuntimeTestProfileRef(t, m, tenant)
 		params.queuedCredential = launchCredential(launcher)
 		run, err := createRestartableTestRun(t, m, ctx, tenant, params)
 		if err != nil {

@@ -124,7 +124,7 @@ func TestMoney_ACallerWithoutSpendReadSeesNoCostButTheirOwn(t *testing.T) {
 	} {
 		t.Run(path, func(t *testing.T) {
 			if strings.HasPrefix(path, "/usage") && !usagePageHeld {
-				// The usage page is Engineer's (EDITIONS U2): a build without it refuses every
+				// The usage page is Engineer's: a build without it refuses every
 				// caller alike, naming Engineer, and so reads no money at all.
 				for _, token := range []string{admin, person, overseer} {
 					if r := h.do("GET", "/v1/m/sessions"+path, token, tenantHdr(tenant)); r.code != http.StatusForbidden || !strings.Contains(r.raw, `"edition":"engineer"`) {

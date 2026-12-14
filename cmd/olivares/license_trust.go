@@ -217,6 +217,7 @@ func licenseTrustStatusCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "status",
+		Aliases:     []string{"show"},
 		Short:       "Show the effective license trust keyring of a data directory",
 		Long: "status prints every trusted license key with its derived key id, state, pinned epoch, retirement\n" +
 			"window and source (embedded or data-dir), and the key_epoch fence. An unusable trust document is an\n" +

@@ -82,6 +82,8 @@ func sessionsRunVocabularies(properties map[string]any) {
 	setEnum(objectProperty("work_lease_state"), "active", "ended", "unknown")
 	// runtime_denial_budget.go: the one reason a person must answer today.
 	setEnum(objectProperty("needs_person")["properties"].(map[string]any)["code"].(map[string]any), needsPersonRepeatedDenials)
+	// start_admission.go: what a start that waits for its turn waits for.
+	setEnum(objectProperty("start_queue")["properties"].(map[string]any)["waiting_for"].(map[string]any), "server", "tool_home")
 	// session_peers.go: the rules a run's peers can be set by.
 	setEnum(objectProperty("peers_rule"), sameTemplatePeerRule, ownSessionsPeerRule)
 	// session_delegation.go: how the session that started a run relates to it.

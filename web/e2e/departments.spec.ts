@@ -4,8 +4,8 @@
 //
 // dev step 5 (J3): an administrator creates the department Contabilidad and adds Ana; the
 // department lists one person, and what Ana reaches names Contabilidad. Departments are the
-// Business Organization page (its groups of the operator's own); a Community engine answers
-// the group writes with edition_required, so the spec runs on a Business build and is skipped
+// Business Organization page (each department a workspace of the organization); a Community
+// engine does not draw that page, so the spec runs on a Business build and is skipped
 // elsewhere, saying why. The checks CI runs for the same rows: cmd/olivares
 // reach_departments_noenterprise_test.go and features/console/reach-panel.test.tsx («the
 // departments a person is in»); the Organization page's own overlay tests in the Business build.
@@ -62,18 +62,33 @@ test('a department with Ana in it, and Ana reaching it', async ({
     await ana.close()
   }
 
-  // Contabilidad, with Ana in it.
+  // Contabilidad, with Ana in it. A department is a workspace of the organization (a group
+  // is not a department: it gives a role or rules to people wherever they are).
   await page.goto('/organization')
-  await page.getByRole('button', { name: /new (group|department)/i }).click()
-  await page.getByRole('textbox', { name: /name/i }).fill('Contabilidad')
-  await page.getByRole('button', { name: /^create/i }).click()
-  const row = page.getByRole('row', { name: /Contabilidad/ })
-  await row.getByRole('button', { name: /add (a )?person/i }).click()
-  await page.getByRole('option', { name: /ana-dept@example\.com/ }).click()
-  await page.getByRole('button', { name: /^add$/i }).click()
-  await expect(page.getByRole('row', { name: /Contabilidad/ })).toContainText(
-    '1',
-  )
+  await page
+    .getByRole('button', { name: 'New department', exact: true })
+    .click()
+  const create = page.getByRole('dialog')
+  await create
+    .getByRole('textbox', { name: 'Name', exact: true })
+    .fill('Contabilidad')
+  await create
+    .getByRole('button', { name: 'Create department', exact: true })
+    .click()
+  await expect(create).toHaveCount(0)
+  await page
+    .getByRole('button', { name: 'Add people to Contabilidad', exact: true })
+    .click()
+  const add = page.getByRole('dialog')
+  await add.getByRole('checkbox', { name: /ana-dept@example\.com/ }).check()
+  await add.getByRole('button', { name: 'Add 1 person', exact: true }).click()
+  await expect(add).toHaveCount(0)
+  const people = page.getByRole('list', {
+    name: 'People in Contabilidad',
+    exact: true,
+  })
+  await expect(people.getByRole('listitem')).toHaveCount(1)
+  await expect(people).toContainText('ana-dept@example.com')
 
   // What Ana reaches names Contabilidad.
   await page.goto('/identity')

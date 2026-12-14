@@ -25,7 +25,9 @@ rpmsign runs.
 rpmsign rewrites only the signature header. RPM format v4 (rpm.org/docs/6.0.x
 manual/format_v4, read 2026-09-27): a 96-byte lead, the signature header
 zero-padded to a multiple of 8, then the header and the payload. Every byte
-after the padded signature header must be the same before and after signing.
+after the padded signature header must be the same before and after signing,
+and the signed file keeps the lead it came with: a signed package differs from
+the package it was signed from only in its signature header.
 """
 
 from __future__ import annotations
@@ -243,11 +245,11 @@ def import_secret(gpg: str, home: Path, secret: Path) -> dict[str, str]:
 def rpm_body(data: bytes, name: str) -> bytes:
     """Return the bytes after the lead and the padded signature header.
 
-    The 96-byte lead is checked for its magic and then not compared: rpm reads
-    only the magic and type from it ("the rest of the data in the Lead is
-    historical only", rpm.org format_v4), so an rpm with another lead name
-    installs the same. Everything rpm verifies, the header and the payload,
-    is in the returned bytes.
+    The 96-byte lead is checked for its magic here and is not part of the
+    returned bytes: rpm reads only the magic and type from it ("the rest of
+    the data in the Lead is historical only", rpm.org format_v4), and no
+    signature or digest covers it. Everything rpm verifies, the header and the
+    payload, is in the returned bytes; sign_one keeps the lead itself.
     """
     if len(data) < RPM_LEAD_SIZE + 16 or data[:4] != RPM_LEAD_MAGIC:
         refuse(f"{name} has no rpm lead")
@@ -378,13 +380,19 @@ def sign_one(
     public_key: Path,
     query: str,
 ) -> None:
-    original = rpm_body(rpm_path.read_bytes(), rpm_path.name)
+    before = rpm_path.read_bytes()
+    original = rpm_body(before, rpm_path.name)
     signed = run(sign_command(rpmsign, fingerprint, home, rpm_path), env)
     if signed.returncode != 0:
         signing_diagnostics(signed, home, env)
         refuse(f"rpmsign --addsign failed for {rpm_path.name}")
-    if rpm_body(rpm_path.read_bytes(), rpm_path.name) != original:
+    after = rpm_path.read_bytes()
+    if rpm_body(after, rpm_path.name) != original:
         refuse(f"rpmsign changed {rpm_path.name} outside its signature header")
+    if after[:RPM_LEAD_SIZE] != before[:RPM_LEAD_SIZE]:
+        # rpmsign may write the lead anew from the header. Nothing verifies the lead, so the one the
+        # package came with goes back before the signature is checked below.
+        rpm_path.write_bytes(before[:RPM_LEAD_SIZE] + after[RPM_LEAD_SIZE:])
     if not header_has_signature(signature_text(rpm_bin, query, rpm_path)):
         refuse(f"{rpm_path.name} signature header has no OpenPGP signature after rpmsign --addsign")
     db = home.parent / f"rpmdb-{rpm_path.name}"

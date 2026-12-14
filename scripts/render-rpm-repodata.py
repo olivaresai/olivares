@@ -37,6 +37,7 @@ import bz2
 import contextlib
 import gzip
 import hashlib
+import importlib.util
 import json
 import lzma
 import os
@@ -698,7 +699,31 @@ def _primary_rpm_relations(element: ET.Element) -> dict[str, list[str]]:
     return relations
 
 
-def check_rpm_policy_invariants(repo: Path, *, shared_repo: bool, allow_candidate: bool = False) -> None:
+def _load_package_repository_lib():
+    """Load sibling package_repository_lib.py on demand (only needed for --allow-community-only)."""
+    existing = sys.modules.get("package_repository_lib")
+    if existing is not None:
+        return existing
+    lib_path = Path(__file__).resolve().with_name("package_repository_lib.py")
+    if not lib_path.is_file() or lib_path.is_symlink():
+        blind(f"package_repository_lib.py is required for --allow-community-only but is absent: {lib_path}")
+    spec = importlib.util.spec_from_file_location("package_repository_lib", lib_path)
+    if spec is None or spec.loader is None:
+        blind(f"could not load package_repository_lib.py from {lib_path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def check_rpm_policy_invariants(
+    repo: Path,
+    *,
+    shared_repo: bool,
+    allow_candidate: bool = False,
+    allow_community_only: bool = False,
+    max_unpaired_policy_evr: str = "",
+) -> None:
     """Enforce policy EVR pairing and shared-repository package safety invariants."""
     raw = read_opened(repomd_location(repo, "primary"))
     if b"<!DOCTYPE" in raw.upper() or b"<!ENTITY" in raw.upper():
@@ -763,10 +788,29 @@ def check_rpm_policy_invariants(repo: Path, *, shared_repo: bool, allow_candidat
 
     if shared_repo:
         if "x86_64" in arches and policy is not None and not allow_candidate:
-            if appliance_policy is None:
-                refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-selinux")
-            if appliance_base is None:
-                refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-base")
+            if allow_community_only:
+                if (appliance_policy is None) != (appliance_base is None):
+                    refuse(
+                        "shared x86_64 repository must not serve only half of the Server appliance RPM pair "
+                        "(olivares-appliance-base and olivares-appliance-selinux must appear together)"
+                    )
+                if appliance_policy is None:
+                    lib = _load_package_repository_lib()
+                    policy_evr = (int(str(policy["epoch"])), str(policy["ver"]), str(policy["rel"]))
+                    if max_unpaired_policy_evr:
+                        try:
+                            ceiling_evr = lib.parse_rpm_evr(max_unpaired_policy_evr)
+                        except lib.UnmeasurableError as exc:
+                            blind(str(exc))
+                    else:
+                        ceiling_evr = lib.SERVER_BASELINE_POLICY_EVR
+                    if lib.compare_rpm_evr(policy_evr, ceiling_evr) > 0:
+                        refuse(lib.unpaired_policy_refusal_message(policy_evr, ceiling_evr))
+            else:
+                if appliance_policy is None:
+                    refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-selinux")
+                if appliance_base is None:
+                    refuse("shared x86_64 repository must not serve olivares-selinux without olivares-appliance-base")
         if appliance_policy is not None and policy is None:
             refuse("shared repository must not serve olivares-appliance-selinux without olivares-selinux")
         if appliance_base is not None:
@@ -786,10 +830,18 @@ def verify_delivery(
     *,
     shared_repo: bool = False,
     allow_candidate: bool = False,
+    allow_community_only: bool = False,
+    max_unpaired_policy_evr: str = "",
 ) -> dict[str, object]:
     """Refuse a delivery.json that does not describe the tree beside it."""
     verify_repository(repo, require_standard=True)
-    check_rpm_policy_invariants(repo, shared_repo=shared_repo, allow_candidate=allow_candidate)
+    check_rpm_policy_invariants(
+        repo,
+        shared_repo=shared_repo,
+        allow_candidate=allow_candidate,
+        allow_community_only=allow_community_only,
+        max_unpaired_policy_evr=max_unpaired_policy_evr,
+    )
     document = load_delivery(repo)
     if fingerprint is not None and document["key_fingerprint"] != fingerprint:
         refuse(f"delivery.json key_fingerprint is not {fingerprint}")
@@ -829,12 +881,23 @@ def write_delivery(
     *,
     shared_repo: bool = False,
     allow_candidate: bool = False,
+    allow_community_only: bool = False,
+    max_unpaired_policy_evr: str = "",
 ) -> None:
     destination = repo / DELIVERY_NAME
     destination.write_text(json.dumps(delivery_document(repo, fingerprint), indent=2) + "\n", encoding="utf-8")
     os.chmod(destination, 0o644)
     try:
-        verify_delivery(repo, fingerprint, None, expect, shared_repo=shared_repo, allow_candidate=allow_candidate)
+        verify_delivery(
+            repo,
+            fingerprint,
+            None,
+            expect,
+            shared_repo=shared_repo,
+            allow_candidate=allow_candidate,
+            allow_community_only=allow_community_only,
+            max_unpaired_policy_evr=max_unpaired_policy_evr,
+        )
     except SystemExit:
         destination.unlink()
         raise
@@ -873,6 +936,8 @@ def render(
     *,
     shared_repo: bool = False,
     allow_candidate: bool = False,
+    allow_community_only: bool = False,
+    max_unpaired_policy_evr: str = "",
 ) -> None:
     createrepo = require_tool("createrepo_c")
     gpg = require_tool("gpg")
@@ -908,7 +973,15 @@ def render(
         env = import_secret(gpg, home, secret)
         sign_repomd(gpg, home, env, fingerprint, repomd, repodata / SIGNATURE_NAME, passphrase)
     verify_repository(repo, require_standard=True)
-    write_delivery(repo, fingerprint, expect or [], shared_repo=shared_repo, allow_candidate=allow_candidate)
+    write_delivery(
+        repo,
+        fingerprint,
+        expect or [],
+        shared_repo=shared_repo,
+        allow_candidate=allow_candidate,
+        allow_community_only=allow_community_only,
+        max_unpaired_policy_evr=max_unpaired_policy_evr,
+    )
     write_checksums(repo)
     print(f"rpm-repodata: signed rpm-md repository and {DELIVERY_NAME} at {repo}")
 
@@ -944,6 +1017,16 @@ def main(argv: list[str]) -> int:
     render_parser.add_argument("--expect-package", action="append", default=[], help="Exact package name; repeat.")
     render_parser.add_argument("--shared-repo", action="store_true", help="Enforce shared-repository logos and policy-pair rules.")
     render_parser.add_argument("--allow-candidate", action="store_true", help="Allow Community-only candidate inventory under --shared-repo.")
+    render_parser.add_argument(
+        "--allow-community-only",
+        action="store_true",
+        help="Allow Community-only release inventory under --shared-repo when olivares-selinux EVR does not advance past --max-unpaired-policy-evr.",
+    )
+    render_parser.add_argument(
+        "--max-unpaired-policy-evr",
+        default="",
+        help="Maximum olivares-selinux EVR allowed without olivares-appliance-selinux under --allow-community-only (defaults to SERVER_BASELINE_POLICY_EVR from package_repository_lib.py).",
+    )
     verify_parser = sub.add_parser("verify", help="Refuse a repo whose repomd links, sizes, or hashes do not resolve.")
     verify_parser.add_argument("--repo", required=True)
     verify_parser.add_argument("--public-key", default="")
@@ -954,10 +1037,27 @@ def main(argv: list[str]) -> int:
     delivery_parser.add_argument("--expect-package", action="append", default=[], help="Exact package name; repeat.")
     delivery_parser.add_argument("--shared-repo", action="store_true", help="Enforce shared-repository logos and policy-pair rules.")
     delivery_parser.add_argument("--allow-candidate", action="store_true", help="Allow Community-only candidate inventory under --shared-repo.")
+    delivery_parser.add_argument(
+        "--allow-community-only",
+        action="store_true",
+        help="Allow Community-only release inventory under --shared-repo when olivares-selinux EVR does not advance past --max-unpaired-policy-evr.",
+    )
+    delivery_parser.add_argument(
+        "--max-unpaired-policy-evr",
+        default="",
+        help="Maximum olivares-selinux EVR allowed without olivares-appliance-selinux under --allow-community-only (defaults to SERVER_BASELINE_POLICY_EVR from package_repository_lib.py).",
+    )
     args = parser.parse_args(argv)
     repo = absolute_directory(args.repo)
     if args.command == "render":
-        render(repo, args.expect_package, shared_repo=args.shared_repo, allow_candidate=args.allow_candidate)
+        render(
+            repo,
+            args.expect_package,
+            shared_repo=args.shared_repo,
+            allow_candidate=args.allow_candidate,
+            allow_community_only=args.allow_community_only,
+            max_unpaired_policy_evr=args.max_unpaired_policy_evr,
+        )
         return 0
     public_key = None
     if args.public_key:
@@ -976,6 +1076,8 @@ def main(argv: list[str]) -> int:
         args.expect_package,
         shared_repo=args.shared_repo,
         allow_candidate=args.allow_candidate,
+        allow_community_only=args.allow_community_only,
+        max_unpaired_policy_evr=args.max_unpaired_policy_evr,
     )
     print(f"rpm-repodata: {DELIVERY_NAME} describes the signed tree at {repo}")
     return 0

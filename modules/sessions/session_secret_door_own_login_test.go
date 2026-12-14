@@ -15,8 +15,8 @@ import (
 	"testing"
 )
 
-// COURSE.md journey 9, Engineer step 3, as the release candidate repeats it: «in a session whose
-// tool signed in with a vendor's own login: the result must be the same». A person who is not
+// In a session whose tool signed in with a vendor's own login, the result must be the same.
+// A person who is not
 // an administrator starts a session on the tool's own sign-in (the runtime test profile:
 // Claude Code, no provider record, on an engine whose gateway does not carry its inference, so
 // the session is held to its vendor's hosts behind its session proxy), and the secret they were

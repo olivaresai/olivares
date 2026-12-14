@@ -133,8 +133,8 @@ func auditVerifies(t *testing.T, eng *engine, tenant model.TenantID) {
 	}
 }
 
-// Community (EDITIONS.md X4: a secret an administrator attaches at launch is Engineer; the
-// store and the personal vault are Community): the launch that attaches a stored secret is
+// Community (a secret an administrator attaches at launch is Engineer; the store and the
+// personal vault are Community): the launch that attaches a stored secret is
 // refused with 403 edition_required naming Engineer, as the route gate refuses the
 // capability's writes, nothing opens the secret and nothing writes a secret.use entry (X5).
 // The entry already stored stays readable and removable, the store's own write and a
@@ -215,7 +215,7 @@ func TestCommunityRefusesASecretAttachedAtLaunchAndKeepsTheStoredEntry(t *testin
 	auditVerifies(t, eng, tenant)
 }
 
-// Olivares AI Engineer and Business (EDITIONS.md X5, journey 8 step 5):
+// Olivares AI Engineer and Business (journey 8 step 5):
 // the same launch writes one secret.use entry in the organization's record naming the
 // launching person, the session and the secret, never the value; the last use names the
 // person and the session; the record verifies. The department is the Business build's to

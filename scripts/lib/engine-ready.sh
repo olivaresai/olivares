@@ -7,7 +7,7 @@
 # /healthz answers, at once when the engine process exits, or at a bound.
 #
 # THE BOUND IS MEASURED, NOT GUESSED. A fixed 20 s stopped runs whose engine was still starting
-# (main-suite / console-first-use, run 44427622635: 20 s from boot to the error). Five fresh demo-seeded
+# (the development suite / console-first-use, a measured run: 20 s from boot to the error). Five fresh demo-seeded
 # boots on a CI host at load1 ~11 on 8 threads took 10.7, 11.8, 11.8, 11.5 and 20.2 s to answer, and a
 # loaded GitHub runner once took 100 s. ENGINE_READY_BOUND_S defaults to 180 s, nearly twice the slowest
 # boot ever seen; a run that needs more is a host to look at, and the error says so.

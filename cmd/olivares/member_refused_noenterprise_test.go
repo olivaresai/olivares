@@ -193,7 +193,7 @@ func TestAMemberIsRefusedEveryRouteTheirRoleDoesNotHold(t *testing.T) {
 	// stand for a judgment nobody makes: the list follows the documents. FinOps is Business
 	// (modules/finops/ in ci/edition-paths.tsv): a build without the module documents none of
 	// its routes, so its row names nothing to walk there. The skills catalog is Engineer's
-	// (EDITIONS R8) and the same holds for its assignment.
+	// and the same holds for its assignment.
 	financeDocumented := slices.ContainsFunc(routes, func(r route) bool { return strings.HasPrefix(r.path, "/v1/m/finops/") })
 	skillsDocumented := slices.ContainsFunc(routes, func(r route) bool { return strings.HasPrefix(r.path, "/v1/m/skills/") })
 	for key := range inBody {

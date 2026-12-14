@@ -61,7 +61,7 @@ describe('edition placement of the console routes', () => {
     }
   })
 
-  // EDITIONS.md A6: retention (classes, schedules, sweep) is Business, and its page
+  // Retention (classes, schedules, sweep) is Business, and its page
   // lives in the Business compliance folder, so Community answers its bookmark with the edition.
   it('answers the Retention bookmark with Business where the tree does not hold its folder', () => {
     expect(census.paths).toContain('/retention')

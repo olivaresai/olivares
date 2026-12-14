@@ -20,9 +20,9 @@ import (
 )
 
 // The Community answers to creating a department, to granting a folder and to assigning providers,
-// as an internal design note (not shipped) places them: local groups and departments are Business (I8), a folder
-// granted to a person is Engineer (T8), every other grant shape is Business (T9), and providers
-// and AI tools assigned to people, groups or departments are Business (P12).
+// as they are placed: local groups and departments are Business, a folder granted to a person
+// is Engineer, every other grant shape is Business, and providers and AI tools assigned to
+// people, groups or departments are Business.
 // A Community build refuses each, naming the edition that has it; the shapes that build them are
 // tested in the licensed builds.
 
@@ -151,11 +151,11 @@ func wantShape(t *testing.T, h *harness, route string, body any, edition, title,
 	}
 	want := title + " is part of Olivares AI " + map[string]string{"engineer": "Engineer", "business": "Business"}[edition] + "."
 	if code != http.StatusForbidden || got.Error.Code != "edition_required" || got.Error.Edition != edition || got.Error.Message != want {
-		t.Errorf("EDITIONS %s: got %d %s, want 403 edition_required %s %q", rows, code, raw, edition, want)
+		t.Errorf("placement %s: got %d %s, want 403 edition_required %s %q", rows, code, raw, edition, want)
 	}
 }
 
-// The admission catalog and these independently specified EDITIONS rows must
+// The admission catalog and these independently specified placement rows must
 // agree before another source or recipient can ship.
 func TestCommunityBindingRefusalReasons(t *testing.T) {
 	h, arm := communityGateHarness(t)
@@ -176,7 +176,7 @@ func TestCommunityBindingRefusalReasons(t *testing.T) {
 	}
 	src, rcpt := schemasourcescope.BindingKinds()
 	if !slices.Equal(src, slices.Sorted(maps.Keys(sources))) || !slices.Equal(rcpt, slices.Sorted(maps.Keys(recipients))) {
-		t.Fatalf("every admitted shape needs an EDITIONS row: sources %v, recipients %v", src, rcpt)
+		t.Fatalf("every admitted shape needs a placement row: sources %v, recipients %v", src, rcpt)
 	}
 	const route = "/v1/m/sourcescope/bindings"
 	for source, thing := range sources {
@@ -241,7 +241,7 @@ func TestCommunityGrantRefusalReasons(t *testing.T) {
 		{"user", "person", "tenant", "viewer", "", "", false, "business", "Granting an organization to a person", "T9 + I1"},
 	} {
 		if c.rows == "" {
-			t.Fatalf("missing EDITIONS rows for %s", c.reason)
+			t.Fatalf("missing placement rows for %s", c.reason)
 		}
 		covered["subject_kind"][c.subject] = true
 		covered["scope_tree"][c.scope] = true
@@ -281,7 +281,7 @@ func TestCommunityGrantRefusalReasons(t *testing.T) {
 		}
 		for _, kind := range kinds {
 			if !covered[field][kind] {
-				t.Errorf("grant %s=%s has no refusal test citing its EDITIONS rows", field, kind)
+				t.Errorf("grant %s=%s has no refusal test citing its placement rows", field, kind)
 			}
 		}
 	}

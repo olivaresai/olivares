@@ -29,7 +29,7 @@ _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/g
 }
 unset _olivares_git_env
 
-export TMPDIR="${TMPDIR:-/workspace/.kernel-tmpdir}"
+export TMPDIR="${TMPDIR:-/tmp}"
 SUBJ="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/check-token-template-form.sh"
 pass=0; fail=0
 

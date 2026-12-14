@@ -302,7 +302,7 @@ describe('session adoption credential ownership', () => {
     it('over https a transport failure names the certificate and the next step', async () => {
       await failLogout(
         () => Promise.reject(new TypeError('Failed to fetch')),
-        'https://192.168.8.17:8443/',
+        'https://192.0.2.17:8443/',
       )
       expect(toasts.error).toHaveBeenCalledWith('Secure connection failed', {
         duration: Infinity,
@@ -313,7 +313,7 @@ describe('session adoption credential ownership', () => {
     it('over https an answered failure (503) is not worded as a certificate failure', async () => {
       await failLogout(
         () => Promise.resolve(new Response('unavailable', { status: 503 })),
-        'https://192.168.8.17:8443/',
+        'https://192.0.2.17:8443/',
       )
       expect(toasts.error).toHaveBeenCalledTimes(1)
       expect(toasts.error).toHaveBeenCalledWith('Server unreachable', {

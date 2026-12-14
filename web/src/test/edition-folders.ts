@@ -16,8 +16,8 @@ export const HOLDS_EDITION_FOLDERS =
 
 /**
  * The views whose source only the licensed overlay holds: policy export to AWS AgentCore is
- * Olivares AI Business, and session templates are Olivares AI Engineer as a whole (EDITIONS
- *), so this tree registers no view for them while their translations, labels and census
+ * Olivares AI Business, and session templates are Olivares AI Engineer as a whole, so this tree
+ * registers no view for them while their translations, labels and census
  * paths stay here. A licensed build registers them through the overlay's own edition folders;
  * the console's censuses count them as moved, not lost.
  */

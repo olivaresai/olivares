@@ -71,12 +71,17 @@ const threatIntelPublishBuffer = 1024
 //
 // and publishes the resulting findings back on the bus (additive). A subscribe
 // error leaves the add-on inactive — never a boot failure.
-func subscribeThreatIntel(ctx context.Context, getenv func(string) string, bus eventbus.Bus, gates *editionLiveGates, log *slog.Logger) {
+//
+// It returns the loop of its publisher, which the engine's Close stops and waits for,
+// or nil when nothing was started. The publisher (and the source's refresh) also ends
+// with ctx, as before; but a boot whose context is never canceled (a command, a test)
+// must not leave it behind once the engine has closed.
+func subscribeThreatIntel(ctx context.Context, getenv func(string) string, bus eventbus.Bus, gates *editionLiveGates, log *slog.Logger) *engineLoop {
 	// Community has no add-on. An edition that has it subscribes whether or not a feed is
 	// configured now, because an administrator's settings can turn one on while the engine
 	// runs; with no source configured the handler below answers nothing (edition_live.go).
 	if thisEdition.threatIntelSource == nil {
-		return
+		return nil
 	}
 	source := gates.threatIntel.bootFrom(func() threatIntelSource { return thisEdition.threatIntelSource.get(getenv, log) })
 
@@ -89,18 +94,24 @@ func subscribeThreatIntel(ctx context.Context, getenv func(string) string, bus e
 	// buffer overflow sheds ADDITIVE findings (logged — no silent cap), which is
 	// acceptable because the open engine's own findings are unaffected.
 	pending := make(chan event.Event, threatIntelPublishBuffer)
-	go func() {
+	// The refresh ends with the publisher: with ctx, or when Close stops the loop.
+	refreshCtx, stopRefresh := context.WithCancel(ctx)
+	loop := newEngineLoop("the threat-intel publisher")
+	loop.Go(func(loopCtx context.Context) {
+		defer stopRefresh()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-loopCtx.Done():
+				return
 			case ev := <-pending:
-				if err := bus.Publish(ctx, ev); err != nil && log != nil {
+				if err := bus.Publish(refreshCtx, ev); err != nil && log != nil {
 					log.Warn("threatintel: publishing additive finding failed", "err", err)
 				}
 			}
 		}
-	}()
+	})
 	enqueue := func(tenant string, fs []sdkmodel.FindingReport) {
 		for _, f := range fs {
 			select {
@@ -140,12 +151,13 @@ func subscribeThreatIntel(ctx context.Context, getenv func(string) string, bus e
 		if log != nil {
 			log.Warn("threatintel: bus subscription failed; add-on inactive", "err", err)
 		}
-		return
+		return loop
 	}
 	if src := source(); src != nil {
-		src.StartRefresh(ctx) // optional in-process periodic pull (no-op unless configured)
+		src.StartRefresh(refreshCtx) // optional in-process periodic pull (no-op unless configured)
 		if log != nil {
 			log.Info("threatintel: curated feed engine active (additive findings only)")
 		}
 	}
+	return loop
 }

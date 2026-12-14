@@ -114,8 +114,8 @@ func withSecrets(out []destination, p Policy) []destination {
 		switch {
 		case at < 0:
 			out = append(out, destination{secret: true, secretOnly: true, host: host, port: port, scheme: "https"})
-		case at == 0 && len(p.Providers) > 0, out[at].control, out[at].scheme != "https":
-			// The first destination is the bound provider (destinations).
+		case out[at].provider, out[at].control, out[at].scheme != "https":
+			// Provider and control destinations never receive a granted secret.
 		default:
 			out[at].secret = true
 		}

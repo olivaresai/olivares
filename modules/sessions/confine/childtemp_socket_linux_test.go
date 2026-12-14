@@ -18,7 +18,7 @@ import (
 // A person's temporary directory holds the sockets their tools make in it: tmux makes
 // tmux-<uid>/default there. A Unix socket's path is at most 107 bytes on Linux, so the
 // directory's own name must leave room under a root of the length a server or a runner has.
-// main-suite's runner gave the children's root 48 bytes (2026-11-19), and a person's
+// The development suite's runner gave the children's root 48 bytes (2026-11-19), and a person's
 // directory named p-<32 hex digits>-<n> left tmux «bind: invalid argument», so no
 // terminal and no session of that person started.
 func TestAPersonsTemporaryDirectoryHoldsATmuxSocketUnderALongRoot(t *testing.T) {

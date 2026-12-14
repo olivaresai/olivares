@@ -12,7 +12,7 @@ import (
 
 // What a new installation runs beyond the selection 0.9 published is Community
 // modules only, so a module above Community is not run where it would only cost
-// work. Health belongs to Engineer (EDITIONS V11) and is not added: its
+// work. Health belongs to Engineer and is not added: its
 // routes refuse new work below Engineer and its view leaves the navigation. The one
 // exception is a module that serves a row every edition holds: observability is
 // Engineer's (V12), but the proof of origin of the running binary (V9) is read
@@ -45,7 +45,7 @@ func TestANewInstallationRunsTheCommunityReadOnlyModules(t *testing.T) {
 	}
 }
 
-// The proof of origin of the running binary is in every edition (EDITIONS V9):
+// The proof of origin of the running binary is in every edition:
 // a new installation answers it without a module being turned on first.
 func TestANewInstallationServesTheProofOfOrigin(t *testing.T) {
 	_, h, admin, tenant := bootWithModuleProfile(t, standardModuleSelection())

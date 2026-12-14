@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-// The usage page (EDITIONS U2): the totals of the runs across sessions, the uses of each
+// The usage page: the totals of the runs across sessions, the uses of each
 // connection and of each secret, is part of Olivares AI Engineer, and its reads are placed
 // (core/api placedRoutes, key usage). A build without it registers the same routes, which the
 // route gate already refuses, and answers each with the same refusal. The tokens and cost of each

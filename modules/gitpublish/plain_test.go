@@ -181,7 +181,7 @@ func plainGitModule(t *testing.T, defaultBranch, mergeBase string) plainFixture 
 	run(work, "commit", "-q", "-am", "later")
 	other, otherTree := run(work, "rev-parse", "HEAD"), run(work, "rev-parse", "HEAD^{tree}")
 	// The managed server repository holds both commits; the remote starts at
-	// base. Feeding the server from a session is #420, not this change.
+	// base. Feeding the server from a session is, not this change.
 	run(work, "push", "-q", server, "HEAD:refs/heads/feed", base+":refs/heads/"+defaultBranch)
 	args := []string{"push", "-q", remote, base + ":refs/heads/" + defaultBranch}
 	if mergeBase != defaultBranch {

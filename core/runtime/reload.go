@@ -447,7 +447,7 @@ func (r *Runtime) reapPlugin(c *goplugin.Client) {
 
 // secureConfigFor decodes an operator-pinned sha256 digest into a go-plugin
 // SecureConfig (exec-time re-hash). A malformed digest is refused outright — a
-// supplied-but-unusable pin never degrades to an unpinned launch (S142 parity).
+// supplied-but-unusable pin never degrades to an unpinned launch (the same rule as the first launch).
 func secureConfigFor(path, sha256Hex string) (*goplugin.SecureConfig, error) {
 	sum, err := hex.DecodeString(sha256Hex)
 	if err != nil || len(sum) != sha256.Size {

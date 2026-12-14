@@ -33,6 +33,13 @@ var ripgrepPins = map[string]helperPin{
 		ProgramSHA256: "968cabe8efed72fd8fd482cb76b6084fcb695fc5293af7fb62296b02f487fb69"},
 }
 
+// searchesWithRipgrep reports whether installing driver places the pinned ripgrep: OpenCode's
+// glob and grep run it, and a Qwen Code session where SELinux enforces searches with it instead
+// of the rg its package bundles, which the policy refuses (modules/sessions prepareQwenSearch).
+func searchesWithRipgrep(driver string) bool {
+	return driver == DriverOpenCode || driver == "qwen-code"
+}
+
 // ripgrep is the helper OpenCode's glob and grep run.
 var ripgrep = helper{
 	Name: "ripgrep", Folder: RipgrepFolder, Program: "rg", For: "OpenCode's glob and grep",

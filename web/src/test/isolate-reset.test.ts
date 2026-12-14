@@ -220,6 +220,86 @@ describe('resetFileModules', () => {
     expect(fakeRouterNode.evaluated).toBe(true)
   })
 
+  // extensions.composition.test.ts mocks ./extension-routes and imports
+  // e2e-visual/routes.ts, which sits beside src/, not under it. Only src/ was reset, so the next
+  // file's registry.a11y-coverage.test.ts got the real router with the fixture's route lists.
+  it('invalidates and detaches first-party modules outside src/ but keeps node_modules hot', () => {
+    const evaluatedModules = createFakeEvaluatedModules()
+    const firstParty = [
+      makeNode('e2e-visual/routes.ts', { AUTH_ROUTES: ['/extension-fixture'] }),
+      makeNode('e2e/browser-session.ts', { journeyShellLink: () => '' }),
+      makeNode('eslint-rules/no-small-text.js', { default: {} }),
+      makeNode('scripts/pwa-icons.mjs', { ICONS: [] }),
+      makeNode('openapi/openapi.json', { default: {} }),
+      makeNode('index.html?raw', { default: '' }),
+    ]
+    const vendorNode = makeNode('node_modules/sonner/dist/index.mjs', {
+      toast: {},
+    })
+    const prebundledNode = makeNode('node_modules/.vite/vitest/deps/react.js', {
+      default: {},
+    })
+    const outsideRootNode: FakeModuleNode = {
+      ...makeNode('unused.ts', {}),
+      id: '/elsewhere/lib/shared.ts',
+      url: '/@fs/elsewhere/lib/shared.ts',
+      file: '/elsewhere/lib/shared.ts',
+    }
+    for (const node of [
+      ...firstParty,
+      vendorNode,
+      prebundledNode,
+      outsideRootNode,
+    ]) {
+      registerNode(evaluatedModules, node)
+    }
+
+    resetWithFakeVitestGlobals(
+      { config: { root: ROOT, isolate: false }, evaluatedModules },
+      { reset: vi.fn() },
+    )
+
+    for (const node of firstParty) {
+      expect(node.evaluated, node.id).toBe(false)
+      expect(node.exports, node.id).toBeUndefined()
+      expect(
+        evaluatedModules.idToModuleMap.get(node.id),
+        node.id,
+      ).toBeUndefined()
+      expect(
+        evaluatedModules.urlToIdModuleMap.get(node.url),
+        node.id,
+      ).toBeUndefined()
+      expect(
+        evaluatedModules.fileToModulesMap.get(node.file),
+        node.id,
+      ).toBeUndefined()
+    }
+    for (const node of [vendorNode, prebundledNode, outsideRootNode]) {
+      expect(evaluatedModules.idToModuleMap.get(node.id), node.id).toBe(node)
+      expect(node.evaluated, node.id).toBe(true)
+    }
+  })
+
+  it('does not take a sibling directory that shares the root as a prefix for the project', () => {
+    const evaluatedModules = createFakeEvaluatedModules()
+    const sibling: FakeModuleNode = {
+      ...makeNode('unused.ts', {}),
+      id: `${ROOT}-other/routes.ts`,
+      url: '/@fs/repo/web-other/routes.ts',
+      file: `${ROOT}-other/routes.ts`,
+    }
+    registerNode(evaluatedModules, sibling)
+
+    resetWithFakeVitestGlobals(
+      { config: { root: ROOT, isolate: false }, evaluatedModules },
+      { reset: vi.fn() },
+    )
+
+    expect(evaluatedModules.idToModuleMap.get(sibling.id)).toBe(sibling)
+    expect(sibling.evaluated).toBe(true)
+  })
+
   it('gives Vitest its own worker state back before the test goes on', () => {
     const own = g.__vitest_worker__
     expect(own?.rpc).toBeDefined()

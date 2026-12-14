@@ -433,8 +433,8 @@ it('waits for a tenant before reading automatic resume preferences', async () =>
   expect(await screen.findByRole('checkbox')).not.toBeChecked()
 })
 
-// Continuing a session after its usage limit resets is Olivares AI Engineer (EDITIONS.md
-// U3): below it the engine refuses a resume scheduled for the reset and the automatic
+// Continuing a session after its usage limit resets is Olivares AI Engineer: below it the
+// engine refuses a resume scheduled for the reset and the automatic
 // setting turned on, and keeps cancelling and turning off open.
 describe('resume after a limit reset, by edition', () => {
   it('withholds scheduling and stored preferences while the licence is unanswered', () => {

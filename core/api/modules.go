@@ -216,6 +216,25 @@ type EntityRef struct {
 	// again, so a concealed request does no module read. It requires DeniedReadPermission
 	// and a module Kind, never a body kind selector. Nil keeps the permission alone.
 	DeniedReadReaches func(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, row model.Record) bool
+	// DeniedRoleDisclosed tells a denial as 403, whatever the row, to a caller whose role
+	// grants the route's permission nowhere in the tenant: that refusal is the same for every
+	// reference, an unknown one included, so it says nothing about any row. It keeps the 403
+	// such a caller always had on a route that did not conceal before. It requires
+	// ConcealDeniedAsNotFound.
+	DeniedRoleDisclosed bool
+	// HiddenFrom is the module's rule for a stored row that does not exist for this caller,
+	// such as another person's own folder. The engine asks it once for every authenticated
+	// request, after reading the row and before any authorization decision, and asks it of
+	// an absent row too (row nil), so that a hidden row and an absent one cost the same to
+	// tell apart. A hidden row is then answered exactly as an absent one: the decision is
+	// asked about the same collection-level resource an unknown reference gets, it is
+	// recorded the same way, and the answer is the same concealed 404. It never admits a
+	// request: a row it does not hide is still authorized as before. An error is an
+	// unavailable fact and answers 503, never 404, so a rule must fail alike for a row
+	// and for an absent one: an error that depends on the row tells the row apart. It
+	// requires ConcealDeniedAsNotFound, a module Kind and IDParam, never a body locator or
+	// a body kind selector.
+	HiddenFrom func(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, row model.Record) (bool, error)
 }
 
 // ModuleHandler is a module route handler. It receives the authorized principal,
@@ -386,9 +405,21 @@ type DataConsumer interface {
 // moduleData adapts a store.Store to ModuleData, withholding System by construction.
 type moduleData struct{ st store.Store }
 
+// moduleDataWithBarrier preserves the optional store.DispositionBarrier
+// capability when the underlying store provides it, applying the same
+// request-scoped confinement to the barrier's read check.
+type moduleDataWithBarrier struct{ moduleData }
+
+var _ store.DispositionBarrier = moduleDataWithBarrier{}
+
 // NewModuleData returns a least-privilege ModuleData over st (used by the engine
 // boot to satisfy a module's DataConsumer seam).
-func NewModuleData(st store.Store) ModuleData { return moduleData{st: st} }
+func NewModuleData(st store.Store) ModuleData {
+	if _, ok := st.(store.DispositionBarrier); ok {
+		return moduleDataWithBarrier{moduleData: moduleData{st: st}}
+	}
+	return moduleData{st: st}
+}
 
 // View/Mutate honor the same request-scoped confinement as ScopedData. A module
 // holds this handle from boot, so it has no principal of its own; the authority
@@ -402,6 +433,18 @@ func (m moduleData) View(ctx context.Context, tenant model.TenantID, fn func(sto
 
 func (m moduleData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
 	return m.st.Mutate(ctx, tenant, confineIfMarked(ctx, tenant, fn))
+}
+
+func (m moduleDataWithBarrier) WithDispositionBarrier(
+	ctx context.Context,
+	tenant model.TenantID,
+	check func(store.Scope) error,
+	destroy func(context.Context) error,
+) error {
+	if check != nil {
+		check = confineIfMarked(ctx, tenant, check)
+	}
+	return m.st.(store.DispositionBarrier).WithDispositionBarrier(ctx, tenant, check, destroy)
 }
 
 // DepartmentAuthority returns ctx for a handler whose route admitted the caller at

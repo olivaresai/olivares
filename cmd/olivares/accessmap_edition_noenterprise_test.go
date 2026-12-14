@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// The access map is Olivares AI Engineer (EDITIONS.md M1, M2) and the Community export
+// The access map is Olivares AI Engineer and the Community export
 // withholds its package. The Community build holds its
 // namespace only, so a signed-in request under /v1/m/accessmap answers 403
 // edition_required naming Engineer on every verb and path, never a graph, 404 or 405.

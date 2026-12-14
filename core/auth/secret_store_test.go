@@ -14,6 +14,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // secretTestSealer is an AAD-binding stand-in for the engine sealer.
@@ -337,5 +338,65 @@ func TestSecretStoreConcurrentCreatesKeepOneValue(t *testing.T) {
 	}
 	if got, err := svc.Resolve(ctx, scope, "fleet/key"); err != nil || string(got) != stored[0] {
 		t.Fatalf("the store holds (%q, %v), want %q", got, err, stored[0])
+	}
+}
+
+func TestDeploymentStoreRefusesVaultNamesFromEveryWriter(t *testing.T) {
+	st := testStore(t)
+	sealer := secretTestSealer{}
+	svc := auth.NewSecretStore(st, sealer)
+	ctx := context.Background()
+	op, err := auth.NewSystemOperator("cli", "refusal holds for the operator too")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	name := "vault/" + model.NewID().String() + "/x"
+	for _, actor := range []auth.Principal{adminActor(), op} {
+		for _, candidate := range []string{name, "  " + name + "  "} {
+			if _, err := svc.Put(ctx, actor, auth.GlobalSecretScope, candidate, "deployment-value-0001", ""); !errors.Is(err, auth.ErrBadSecretName) {
+				t.Fatalf("Put(%s) of %q in the deployment store = %v, want ErrBadSecretName", actor.Actor(), candidate, err)
+			}
+			if _, err := svc.Create(ctx, actor, auth.GlobalSecretScope, candidate, "deployment-value-0001", ""); !errors.Is(err, auth.ErrBadSecretName) {
+				t.Fatalf("Create(%s) of %q in the deployment store = %v, want ErrBadSecretName", actor.Actor(), candidate, err)
+			}
+		}
+	}
+
+	// Legacy global operator reference store:vault/token remains allowed.
+	if _, err := svc.Put(ctx, op, auth.GlobalSecretScope, "vault/token", "deployment-value-0002", ""); err != nil {
+		t.Fatalf("vault/token stays an ordinary deployment name: %v", err)
+	}
+	// Organization vault scope still accepts vault/<id>/<item>.
+	if _, err := svc.Put(ctx, adminActor(), model.TenantID("tenant-1"), name, "tenant-vault-value", ""); err != nil {
+		t.Fatalf("the organization's vault still takes it: %v", err)
+	}
+
+	// A pre-existing legacy 1.0.0 row in GlobalSecretScope stays readable, resolvable, and deletable,
+	// while updates to it are refused.
+	legacy := "vault/" + model.NewID().String() + "/legacy"
+	sealed, err := sealer.Seal(ctx, auth.GlobalSecretScope, []byte("legacy-deployment-val"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
+		_, cerr := as.Secrets().Create(ctx, model.SecretEntry{
+			Scope: auth.GlobalSecretScope, Name: legacy, Hint: "legacy-hint", ValueSealed: sealed,
+		})
+		return cerr
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := svc.Get(ctx, auth.GlobalSecretScope, legacy); err != nil || !found {
+		t.Fatalf("Get legacy %s = (%v, %v), want found", legacy, found, err)
+	}
+	if got, err := svc.Resolve(ctx, auth.GlobalSecretScope, legacy); err != nil || string(got) != "legacy-deployment-val" {
+		t.Fatalf("Resolve legacy %s = (%q, %v), want legacy value", legacy, got, err)
+	}
+	if _, err := svc.Put(ctx, op, auth.GlobalSecretScope, legacy, "rotated-value-0001", ""); !errors.Is(err, auth.ErrBadSecretName) {
+		t.Fatalf("Put update on legacy %s = %v, want ErrBadSecretName", legacy, err)
+	}
+	if err := svc.Delete(ctx, op, auth.GlobalSecretScope, legacy); err != nil {
+		t.Fatalf("Delete legacy %s = %v, want nil", legacy, err)
 	}
 }

@@ -373,7 +373,7 @@ export function useSessionMenu(
           }),
       })
     // The session's terminal, in its folder or in the folder of its own: the drawer under
-    // the conversation, as Ctrl+J opens it (EDITIONS T1). The palette lists it as well.
+    // the conversation, as Ctrl+J opens it. The palette lists it as well.
     if (
       run &&
       (run.workspace_ref || ownFolderOf(run)) &&

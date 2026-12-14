@@ -55,20 +55,45 @@ APPLIANCE_POLICY_ASSET_NAME = re.compile(
 FORBIDDEN_SHARED_RPM_NAMES = frozenset({"olivares-logos"})
 FORBIDDEN_DISTRO_PACKAGES = frozenset({"almalinux-logos", "system-logos", "redhat-logos"})
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+# Shipped Server 1.0.0 policy EVR (epoch, version, release). Installed Server 1.0.0
+# appliances pin olivares-appliance-selinux to this exact EVR (Requires: olivares-selinux =
+# <ver>-<rel>) with dnf best=True. A Community-only shared x86_64 repo whose
+# olivares-selinux EVR exceeds this ceiling without a matching olivares-appliance-selinux
+# breaks `dnf upgrade` (including OS security updates) on every installed Server appliance.
+# Single source of truth: render-rpm-repodata.py, check_channel_release_parity.py, and
+# test-server-dnf-upgrade.sh all read this constant rather than duplicating the literal.
+SERVER_BASELINE_POLICY_EVR: tuple[int, str, str] = (0, "1.0.0", "52.el10")
+SERVER_BASELINE_POLICY_EVR_TEXT = (
+    f"{SERVER_BASELINE_POLICY_EVR[0]}:{SERVER_BASELINE_POLICY_EVR[1]}-{SERVER_BASELINE_POLICY_EVR[2]}"
+)
+PUBLISHED_CHANNEL_INVENTORIES: tuple[str, ...] = ("community-release", "release")
+INTERNAL_ARCHES: dict[str, dict[str, str]] = {
+    "deb": {"amd64": "amd64", "arm64": "arm64"},
+    "rpm": {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"},
+    "apk": {"amd64": "x86_64", "arm64": "aarch64"},
+}
+SERVER_ONLY_PACKAGES = frozenset({APPLIANCE_BASE_PACKAGE, APPLIANCE_POLICY_PACKAGE})
 # The native assets a repository is rendered from, as (package_name, asset_arch, format).
-# "release" is every published release: it ALWAYS includes the two x86_64 Server appliance RPMs
-# (olivares-appliance-base and olivares-appliance-selinux) beside the Community set so no
-# published x86_64 revision ever serves olivares-selinux alone (which would break dnf upgrade
-# on installed Server hosts). "candidate" is a Community release candidate's amd64 deb and rpm
-# and the policy package, for a private staging repository signed with a test key only.
+# "release" is a full published release including the two x86_64 Server appliance RPMs
+# (olivares-appliance-base and olivares-appliance-selinux) beside the Community set.
+# "community-release" is a published Community release when the Server release of the same
+# version does not exist yet or is a draft; it is permitted only while olivares-selinux EVR
+# does not advance past SERVER_BASELINE_POLICY_EVR (enforced by validate_shared_rpm_packages
+# and render-rpm-repodata.py so installed Server appliances never break on dnf upgrade).
+# "candidate" is a Community release candidate's amd64 deb and rpm and the policy package,
+# for a private staging repository signed with a test key only.
 # "community-build" is used only to validate Community release.yml's own native outputs before
-# the Server RPMs join them for repository publication; it is never publishable.
+# repository publication; it is never publishable directly.
 INVENTORIES = {
     "release": (
         *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
         (POLICY_PACKAGE, "noarch", "rpm"),
         (APPLIANCE_BASE_PACKAGE, "amd64", "rpm"),
         (APPLIANCE_POLICY_PACKAGE, "noarch", "rpm"),
+    ),
+    "community-release": (
+        *(("olivares", arch, fmt) for arch in ("amd64", "arm64") for fmt in ("deb", "rpm", "apk")),
+        (POLICY_PACKAGE, "noarch", "rpm"),
     ),
     "candidate": (
         ("olivares", "amd64", "deb"),
@@ -86,6 +111,99 @@ def inventory_asset_name(version: str, asset_arch: str, fmt: str, package_name: 
     if package_name == "olivares" and asset_arch == "noarch":
         return f"{POLICY_PACKAGE}_{version}_linux_noarch.{fmt}"
     return f"{package_name}_{version}_linux_{asset_arch}.{fmt}"
+
+
+@dataclass(frozen=True)
+class PublishedRecordSpec:
+    format: str
+    package_name: str
+    asset_arch: str
+    internal_arch: str
+    tree_arch: str
+    asset: str
+    from_server: bool
+
+
+def published_record_specs(version: str, inventory: str) -> tuple[PublishedRecordSpec, ...]:
+    """Single source of truth for the published channel manifest matrix of INVENTORY."""
+    if inventory not in PUBLISHED_CHANNEL_INVENTORIES:
+        raise UnmeasurableError(f"not a published channel inventory: {inventory!r}")
+    entries = INVENTORIES[inventory]
+    rpm_arches = sorted(
+        {INTERNAL_ARCHES["rpm"][arch] for _, arch, fmt in entries if fmt == "rpm" and arch != "noarch"}
+    )
+    rows: list[PublishedRecordSpec] = []
+    for pkg_name, asset_arch, fmt in entries:
+        manifest_fmt = "apt" if fmt == "deb" else fmt
+        internal_arch = INTERNAL_ARCHES[fmt][asset_arch]
+        asset = inventory_asset_name(version, asset_arch, fmt, pkg_name)
+        from_server = pkg_name in SERVER_ONLY_PACKAGES
+        if fmt == "rpm" and asset_arch == "noarch":
+            trees = ("x86_64",) if pkg_name == APPLIANCE_POLICY_PACKAGE else tuple(rpm_arches)
+            for tree_arch in trees:
+                rows.append(
+                    PublishedRecordSpec(
+                        format=manifest_fmt,
+                        package_name=pkg_name,
+                        asset_arch=asset_arch,
+                        internal_arch=internal_arch,
+                        tree_arch=tree_arch,
+                        asset=asset,
+                        from_server=from_server,
+                    )
+                )
+        else:
+            rows.append(
+                PublishedRecordSpec(
+                    format=manifest_fmt,
+                    package_name=pkg_name,
+                    asset_arch=asset_arch,
+                    internal_arch=internal_arch,
+                    tree_arch=internal_arch,
+                    asset=asset,
+                    from_server=from_server,
+                )
+            )
+    return tuple(sorted(rows, key=lambda row: (row.format, row.asset_arch, row.tree_arch, row.asset)))
+
+
+PUBLISHED_CHANNEL_RECORD_COUNTS: dict[str, int] = {
+    inv: len(published_record_specs("1.0.0", inv)) for inv in PUBLISHED_CHANNEL_INVENTORIES
+}
+
+
+def infer_published_inventory(record_count: int) -> str:
+    """Map a published manifest's package-row count to its exact inventory name, or fail closed."""
+    for inv, count in PUBLISHED_CHANNEL_RECORD_COUNTS.items():
+        if count == record_count:
+            return inv
+    allowed = ", ".join(f"{count} ({inv})" for inv, count in PUBLISHED_CHANNEL_RECORD_COUNTS.items())
+    raise ContractError(
+        f"published manifest has {record_count} package record(s); expected one of: {allowed}"
+    )
+
+
+def manifest_record_tree_arch(channel: str, item: dict[str, object]) -> str:
+    """Extract the architecture tree that serves a repository-manifest.json package row."""
+    fmt = str(item.get("format", ""))
+    repo_path = str(item.get("repo_path", ""))
+    if not repo_path or ".." in Path(repo_path).parts:
+        raise ContractError(f"unsafe repository package path: {repo_path!r}")
+    if fmt == "rpm":
+        match = re.fullmatch(rf"{re.escape(channel)}/rpm/([A-Za-z0-9_]+)/[A-Za-z0-9._/+:-]+", repo_path)
+        if match is None:
+            raise ContractError(f"unsafe RPM repository package path: {repo_path!r}")
+        return match.group(1)
+    if fmt == "apk":
+        match = re.fullmatch(rf"{re.escape(channel)}/apk/([A-Za-z0-9_]+)/[A-Za-z0-9._/+:-]+", repo_path)
+        if match is None:
+            raise ContractError(f"unsafe APK repository package path: {repo_path!r}")
+        return match.group(1)
+    if fmt == "apt":
+        if not re.fullmatch(rf"{re.escape(channel)}/apt/[A-Za-z0-9._/+:-]+", repo_path):
+            raise ContractError(f"unsafe APT repository package path: {repo_path!r}")
+        return str(item.get("internal_arch", ""))
+    raise ContractError(f"unknown manifest record format: {fmt!r}")
 
 
 @dataclass(frozen=True)
@@ -447,7 +565,119 @@ def _base_version(package: Package) -> str:
     return value
 
 
-def validate_shared_rpm_packages(packages: list[Package], *, require_server_pair: bool = False) -> None:
+def _rpm_vercmp(left: str, right: str) -> int:
+    """Compare two RPM version or release strings using librpm's rpmvercmp ordering."""
+    if left == right:
+        return 0
+    i = j = 0
+    len_l, len_r = len(left), len(right)
+    while i < len_l or j < len_r:
+        while i < len_l and not left[i].isalnum() and left[i] not in "~^":
+            i += 1
+        while j < len_r and not right[j].isalnum() and right[j] not in "~^":
+            j += 1
+        if (i < len_l and left[i] == "~") or (j < len_r and right[j] == "~"):
+            if not (i < len_l and left[i] == "~"):
+                return 1
+            if not (j < len_r and right[j] == "~"):
+                return -1
+            i += 1
+            j += 1
+            continue
+        if (i < len_l and left[i] == "^") or (j < len_r and right[j] == "^"):
+            if i >= len_l:
+                return -1
+            if j >= len_r:
+                return 1
+            if left[i] != "^":
+                return 1
+            if right[j] != "^":
+                return -1
+            i += 1
+            j += 1
+            continue
+        if i >= len_l or j >= len_r:
+            break
+        is_num = left[i].isdigit()
+        start_i, start_j = i, j
+        if is_num:
+            while i < len_l and left[i].isdigit():
+                i += 1
+            while j < len_r and right[j].isdigit():
+                j += 1
+        else:
+            while i < len_l and left[i].isalpha():
+                i += 1
+            while j < len_r and right[j].isalpha():
+                j += 1
+        seg_l, seg_r = left[start_i:i], right[start_j:j]
+        if not seg_r:
+            return 1 if is_num else -1
+        if is_num:
+            seg_l = seg_l.lstrip("0")
+            seg_r = seg_r.lstrip("0")
+            if len(seg_l) != len(seg_r):
+                return 1 if len(seg_l) > len(seg_r) else -1
+        if seg_l != seg_r:
+            return 1 if seg_l > seg_r else -1
+    if i >= len_l and j >= len_r:
+        return 0
+    return 1 if i < len_l else -1
+
+
+def parse_rpm_evr(text: str) -> tuple[int, str, str]:
+    """Parse EPOCH:VERSION-RELEASE (or VERSION-RELEASE with epoch 0)."""
+    raw = text.strip()
+    if ":" in raw:
+        epoch_text, rest = raw.split(":", 1)
+        if not epoch_text.isdigit():
+            raise UnmeasurableError(f"invalid RPM EVR epoch: {text!r}")
+        epoch = int(epoch_text)
+    else:
+        epoch = 0
+        rest = raw
+    if "-" not in rest:
+        raise UnmeasurableError(f"RPM EVR must carry VERSION-RELEASE: {text!r}")
+    version, release = rest.rsplit("-", 1)
+    if not version or not release:
+        raise UnmeasurableError(f"RPM EVR has empty version or release: {text!r}")
+    return epoch, version, release
+
+
+def compare_rpm_evr(left: tuple[int, str, str], right: tuple[int, str, str]) -> int:
+    """Return -1, 0, or 1 comparing two (epoch, version, release) tuples."""
+    if left[0] != right[0]:
+        return 1 if left[0] > right[0] else -1
+    ver_cmp = _rpm_vercmp(left[1], right[1])
+    if ver_cmp != 0:
+        return ver_cmp
+    return _rpm_vercmp(left[2], right[2])
+
+
+def format_rpm_evr(evr: tuple[int, str, str]) -> str:
+    return f"{evr[0]}:{evr[1]}-{evr[2]}"
+
+
+def unpaired_policy_refusal_message(
+    policy_evr: tuple[int, str, str],
+    ceiling_evr: tuple[int, str, str] = SERVER_BASELINE_POLICY_EVR,
+) -> str:
+    """Two-line actionable refusal when a Community-only policy bump exceeds the Server ceiling."""
+    return (
+        f"refusing Community-only {POLICY_PACKAGE} {format_rpm_evr(policy_evr)} > "
+        f"Server baseline {format_rpm_evr(ceiling_evr)}: installed Server appliances pin "
+        f"{APPLIANCE_POLICY_PACKAGE} to the exact policy EVR, so an unpaired bump breaks dnf upgrade (best=True).\n"
+        f"Wait for the matching olivares-server release and publish in one full run; "
+        f"do not raise SERVER_BASELINE_POLICY_EVR while un-upgraded Server hosts remain."
+    )
+
+
+def validate_shared_rpm_packages(
+    packages: list[Package],
+    *,
+    require_server_pair: bool = False,
+    max_unpaired_policy_evr: tuple[int, str, str] | None = None,
+) -> None:
     """Enforce shared-repository RPM safety and policy/appliance pairing invariants."""
     rpms = [package for package in packages if package.format == "rpm"]
     for package in rpms:
@@ -484,6 +714,21 @@ def validate_shared_rpm_packages(packages: list[Package], *, require_server_pair
             raise ContractError(
                 f"refusing to publish {APPLIANCE_POLICY_PACKAGE} without {APPLIANCE_BASE_PACKAGE}"
             )
+    else:
+        if (appliance_policy is None) != (appliance_base is None):
+            raise ContractError(
+                f"refusing to publish partial Server appliance RPM pair "
+                f"({APPLIANCE_BASE_PACKAGE} and {APPLIANCE_POLICY_PACKAGE} must appear together)"
+            )
+        if (
+            max_unpaired_policy_evr is not None
+            and policy is not None
+            and appliance_policy is None
+            and product_x86_64 is not None
+        ):
+            policy_evr = (policy.epoch, policy.version, policy.release)
+            if compare_rpm_evr(policy_evr, max_unpaired_policy_evr) > 0:
+                raise ContractError(unpaired_policy_refusal_message(policy_evr, max_unpaired_policy_evr))
     if policy is not None and appliance_policy is not None:
         policy_evr = (policy.epoch, policy.version, policy.release)
         appliance_evr = (appliance_policy.epoch, appliance_policy.version, appliance_policy.release)
@@ -508,6 +753,7 @@ def load_release_packages(
     *,
     server_checksums: Path | None = None,
     server_artifact_dir: Path | None = None,
+    max_unpaired_policy_evr: tuple[int, str, str] | None = SERVER_BASELINE_POLICY_EVR,
 ) -> list[Package]:
     if inventory == "community-build":
         spec = COMMUNITY_BUILD_INVENTORY
@@ -590,11 +836,6 @@ def load_release_packages(
 
     packages: list[Package] = []
     parsers = {"deb": parse_deb, "rpm": parse_rpm, "apk": parse_apk}
-    internal_arches = {
-        "deb": {"amd64": "amd64", "arm64": "arm64"},
-        "rpm": {"amd64": "x86_64", "arm64": "aarch64", "noarch": "noarch"},
-        "apk": {"amd64": "x86_64", "arm64": "aarch64"},
-    }
     for name, expected_pkg, asset_arch, fmt, table, directory in sorted(selected, key=lambda item: item[0]):
         path = directory / name
         regular_file(path, f"release asset {name}")
@@ -610,7 +851,7 @@ def load_release_packages(
             "size": path.stat().st_size,
         }
         package = parsers[fmt](path, common)
-        expected_arch = internal_arches[package.format][package.asset_arch]
+        expected_arch = INTERNAL_ARCHES[package.format][package.asset_arch]
         if expected_pkg in (POLICY_PACKAGE, APPLIANCE_POLICY_PACKAGE):
             if (package.name, package.arch) != (expected_pkg, "noarch"):
                 raise ContractError(
@@ -632,7 +873,11 @@ def load_release_packages(
             )
         packages.append(package)
 
-    validate_shared_rpm_packages(packages, require_server_pair=(inventory == "release"))
+    validate_shared_rpm_packages(
+        packages,
+        require_server_pair=(inventory == "release"),
+        max_unpaired_policy_evr=(max_unpaired_policy_evr if inventory == "community-release" else None),
+    )
     return packages
 
 
@@ -663,3 +908,16 @@ def rpm_tree_packages(packages: list[Package], arch: str) -> list[Package]:
 
 def write_canonical_json(path: Path, value: object) -> None:
     path.write_text(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:] == ["--print-server-baseline-policy-evr"]:
+        print(SERVER_BASELINE_POLICY_EVR_TEXT)
+        raise SystemExit(0)
+    print(
+        "usage: package_repository_lib.py --print-server-baseline-policy-evr",
+        file=sys.stderr,
+    )
+    raise SystemExit(2)

@@ -144,7 +144,7 @@ engine_port_owner() {
 
 # engine_proc_starttime <pid> — field 22 of /proc/<pid>/stat, or empty if it is gone.
 #
-# A PID IS NOT AN IDENTITY, and this is the half that #625 contributed to this file.
+# A PID IS NOT AN IDENTITY, and this is the half that contributed to this file.
 # The pidfile used to hold a bare number. If an engine dies on its own and the kernel
 # recycles its number before cleanup runs, signalling that number reaches WHOEVER holds it
 # now — and on this host that is another contributor's work, because three containers share it.
@@ -177,6 +177,26 @@ engine_proc_gone() {
 	[ "$state" = "Z" ]
 }
 
+# engine_console_port <data-dir> — the HTTP port of the engine serving <data-dir>, read from the
+# console.json it writes once it holds every listener (cmd/olivares/consolestate.go). It fails,
+# printing nothing, while the file is not there or names no port.
+engine_console_port() {
+	python3 -I - "$1/console.json" <<'PY'
+import json
+import sys
+import urllib.parse
+
+try:
+    with open(sys.argv[1]) as f:
+        port = urllib.parse.urlsplit(json.load(f)["browse"]).port
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(1)
+if not port:
+    sys.exit(1)
+print(port)
+PY
+}
+
 # boot_engine_at <bin> <port> <data-dir> <pidfile> [polls] — start an engine, prove it is
 # OURS, print its one-time setup token on stdout, and record the child's pid in <pidfile> so
 # the caller's cleanup trap can kill it. It waits up to <polls> half-second polls (default
@@ -196,24 +216,36 @@ engine_proc_gone() {
 # them. Fixing only the probe would have left the script generating its own blockers.
 # Found by this file's own battery asserting that the caller can see the child — a case
 # written to confirm the happy path, which failed instead.
+# PORT 0 lets the kernel choose both ports while the engine binds them, so no other process can
+# take a port between a check and the bind (the pre-flight below can only refuse what is already
+# there; on a host whose runners share one loopback, the gRPC port next to a free port was taken
+# in that window, 2026-12-10). With 0 there is no pre-flight, and the caller reads the port the
+# engine holds with `engine_console_port <data-dir>`.
 # The default bound is the measured one of scripts/lib/engine-ready.sh, ENGINE_READY_BOUND_S
 # seconds (180: a fresh engine on a loaded CI host took up to 20.2 s, a loaded runner once
 # 100 s), two polls a second. A fixed 40 polls (20 s) stopped first-boot runs while the
 # engine was still starting.
 boot_engine_at() {
 	local bin="$1" port="$2" data="$3" pidfile="$4" polls="${5:-$((${ENGINE_READY_BOUND_S:-180} * 2))}"
-	local grpc log pid i owner token
+	local grpc log pid i owner token chosen=""
 	grpc="$((port + 1))"
 	log="${data}/engine.log"
 	mkdir -p "${data}"
+	if [ "${port}" = 0 ]; then
+		chosen=1 grpc=0
+		# A console.json of an earlier engine of this data directory would name its port.
+		rm -f "${data}/console.json"
+	fi
 
 	# --- 1. PRE-FLIGHT -------------------------------------------------------------
-	# BOTH ports, which is what #625 added: the engine binds ${port} AND ${grpc}, so a
+	# BOTH ports, which is what added: the engine binds ${port} AND ${grpc}, so a
 	# stranger on the gRPC port alone lets the HTTP probe succeed while the engine dies on
 	# its second bind — the failure whose log says nothing this side can read.
 	local busy=""
-	engine_port_listener "${port}" && busy="${port}"
-	engine_port_listener "${grpc}" && busy="${busy:+${busy} and }${grpc}"
+	if [ -z "${chosen}" ]; then
+		engine_port_listener "${port}" && busy="${port}"
+		engine_port_listener "${grpc}" && busy="${busy:+${busy} and }${grpc}"
+	fi
 	if [ -n "${busy}" ]; then
 		owner="$(engine_port_owner "${port}")"
 		[ -n "${owner}" ] || owner="$(engine_port_owner "${grpc}")"
@@ -266,7 +298,10 @@ boot_engine_at() {
 			sed 's/^/         /' "${log}" >&2 || true
 			return 1
 		fi
-		if curl -sf "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1 &&
+		if [ "${port}" = 0 ]; then
+			port="$(engine_console_port "${data}")" || port=0
+		fi
+		if [ "${port}" != 0 ] && curl -sf "http://127.0.0.1:${port}/healthz" >/dev/null 2>&1 &&
 			grep -qE 'olst_[A-Z0-9]+' "${log}"; then break; fi
 		sleep 0.5
 	done

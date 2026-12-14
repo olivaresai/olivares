@@ -22,10 +22,10 @@ description: >-
 
 | 你的安装方式 | 路径 |
 |---|---|
-| deb、rpm、apk 或 AUR 软件包 | 包管理器。[从软件包安装](/zh/how-to/install-from-packages/) |
+| deb、rpm、apk 或 AUR 软件包 | 包管理器。 在使用 systemd 的 deb 和 rpm 主机上，升级和版本切换会在 `/var/lib/olivares/backups/pre-upgrade/` 下创建本地迁移前快照（保留最近 3 个；PostgreSQL 主机需要 `/etc/olivares/olivares.env` 中的 `--admin-dsn` 和 `pg_dump`；相同版本的重新安装不需要）。 [从软件包安装](/zh/how-to/install-from-packages/) |
 | 主机上的二进制文件、systemd（非软件包安装） | `olivares upgrade`——本页 |
-| Olivares AI Engineer 或 Olivares AI Business 构建 | `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证；若为软件包安装，还需将服务器关联到购买项目（授权软件包渠道）。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
-| Docker 或 Podman 容器 | 运行 `docker compose exec olivares olivares upgrade`，然后重新创建容器。镜像无法更改，因此该版本会保存在数据卷中（数据目录下的 `ota/`），镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。命令见 [Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose)。 |
+| Olivares AI Engineer 或 Olivares AI Business 构建 | 在 deb 或 rpm 安装上，使用软件包管理器，从激活保持续期的已授权软件包渠道更新（[更新到更高版本](/zh/how-to/install-a-license/#更新到更高版本)）；`olivares upgrade` 在那里会被拒绝。在二进制文件或容器安装上，使用 `olivares upgrade --edition engineer` 或 `--edition business`，需要有效许可证。Engineer 与 Business 是同一个带许可证的构建。带许可证的构建对单独的 `olivares upgrade` 也同样处理：它从不从只提供 Community 的公共渠道安装，否则替换会丢失该版本。[安装许可证](/zh/how-to/install-a-license/) |
+| Docker 或 Podman 容器 | 拉取新版本的镜像，并在同一数据卷上重新创建容器。已激活 Olivares AI Engineer 或 Olivares AI Business 的容器会在开始提供服务前，把新版本的已授权构建下载到数据卷（数据目录下的 `ota/`）；在该构建不可用期间，它运行已有的已授权构建。在容器中运行 `olivares upgrade` 也会把更新的版本安装到 `ota/`，镜像中的二进制文件每次启动时，只要该版本比镜像新或是同一版本的另一种构建，就会启动它。删除 `ota/` 即可让容器回到其镜像中的二进制文件。[Docker 与 Compose](/zh/how-to/install-a-license/#docker-与-compose) |
 | Kubernetes / Helm (Olivares AI Business) | 设置镜像，让 operator 执行滚动更新。不要在 pod 内运行 `olivares upgrade`：部署是声明式的，下一次协调会撤销它。 |
 
 ## 首先阅读计划
@@ -46,21 +46,20 @@ olivares upgrade --check
 *已安装版本*作出的判断，因此两者都无法求值。命令会拒绝继续，不会猜测。声明你确定
 已经安装的版本，所有保护仍会启用：
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## 发布渠道
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` 跟随一个发布**渠道**。共有 **3** 个，按稳定性递增顺序声明在
+`olivares upgrade` 跟随一个发布**渠道**。共有 **4** 个，按稳定性递增顺序声明在
 `core/release/manifest.go` 中：
 
 | `--channel` 值 | 声明为 |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -106,7 +105,8 @@ olivares upgrade
    未验证路径。
 2. **拒绝后退。** 安装比当前运行版本更旧的版本会被阻止，除非传入
    `--force-rollback`；该操作会写入审计记录。
-3. 在执行任何字节前，**将制品绑定到清单签名的 SHA-256**。
+3. 在执行任何字节前，**将制品绑定到清单签名的 SHA-256**。制品在下载时写入二进制文件旁边的一个文件，新的二进制文件从该文件中解包，
+   因此升级所用的内存不会随版本大小而增长；该目录需要容纳下载文件、新的二进制文件和备份的空间。
 4. **探测候选文件**，然后进行原子替换，并保留被替换二进制文件的带时间戳备份。
    如果新安装的二进制文件无法运行，命令会自行恢复该备份。
 5. **不干扰正在运行的进程。** 替换只改变磁盘上的文件。服务重启后，新代码才会接管。
@@ -237,6 +237,8 @@ olivares upgrade --check
 同一秒完成的安装会覆盖彼此的回滚备份，失败一方的自动回滚随后会恢复*另一个*二进制
 文件并报告成功。就在替换前，命令还会重新读取目标字节；如果它们不是计划所依据的
 字节，命令就会拒绝继续，因为防回滚和最低版本判断是针对某个特定已安装文件的判断。
+未完成就结束的运行（被终止或断电）不会占用任何东西：内核已随其进程释放了锁，下一次运行会用
+一行说明这一点，并删除它留在二进制文件旁边的文件。
 
 其他问题请使用通用[故障排除](/zh/how-to/troubleshooting/)路径；控制台的 **Logs**
 屏幕（`/logs`）会流式显示引擎自己的日志。

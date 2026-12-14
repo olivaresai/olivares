@@ -124,13 +124,13 @@ leg root-core test:commerce-core:norace
 # them would need a setup job, and a job costs a runner on every pull request. What makes the two
 # agree is scripts/check-pr-suite-shards.sh, which compares them INCLUDING ORDER and refuses on any
 # difference — so adding a shard means editing this file and both workflows, and forgetting either
-# one is a red and not a drift. The scheduled main-suite is the exception: it derives the matrix of
+# one is a red and not a drift. The scheduled development suite is the exception: it derives the matrix of
 # its cmd/olivares root-package job from these name groups with `partition`, so a group
 # change here reaches that job without editing a list, and the gate still pins the other two.
 #
 # THE BATTERIES' CLOCKS (the regression, decided 2026-10-18). The numbers below are the BLOCKING
 # path's: pr-ci.yml and mainline-ci.yml, pinned to them by
-# scripts/check-pr-suite-shards.sh. The scheduled batteries (merge-gate-check.yml) run the same
+# scripts/check-pr-suite-shards.sh. The scheduled batteries (the development merge gate) run the same
 # shards off the merge path, where a clock detects a hang and does not gate speed, so they run
 # under these clocks TIMES ONE FACTOR, OLIVARES_SHARD_CLOCK_FACTOR=2: 90 minutes of Go, 110 of
 # step, 205 of job. This is not a second set of numbers. Go's 45m timeout stays PER TEST BINARY

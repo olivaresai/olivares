@@ -14,7 +14,7 @@ import (
 // ClearGroupRole removes the role a group's members are elevated to in the group's
 // tenant: the clear of PUT /v1/groups/{id}/role with role "". It is the one clear of
 // every build: the licensed ConfigureGroupRole hands role "" here, and a build without
-// the Business mapping (EDITIONS I9) reaches it directly, because removing a stored
+// the Business mapping reaches it directly, because removing a stored
 // mapping only narrows access (docs/editions.md). It can set no role.
 //
 // The group is read in its STORED tenant (groupInTenant: another tenant's group is

@@ -132,10 +132,11 @@ func TestLoginComponentAbsent_ConfigWriterCommitsBeforeNewSession(t *testing.T) 
 	ctx := context.Background()
 	st := testStore(t)
 	a := auth.NewAuthenticator(st, nil)
-	user, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password)
-	if err != nil {
+	if _, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
+	// The member, not the superadmin: administrators keep signing in to lift the posture.
+	user := r5Member(t, a)
 	recordLoginCapability(t, st)
 	installClassified(t, a, auth.NewFederationService(st, fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, nil), false, false, nil)
 	before := authSessionCount(t, st, user.ID)
@@ -155,7 +156,7 @@ func TestLoginComponentAbsent_ConfigWriterCommitsBeforeNewSession(t *testing.T) 
 
 	loginErr := make(chan error, 1)
 	go func() {
-		_, _, err := a.Login(ctx, r5Email, r5Password, r5IP)
+		_, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP)
 		loginErr <- err
 	}()
 	select {

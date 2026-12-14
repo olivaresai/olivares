@@ -17,8 +17,8 @@ BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 # next one, must bind too. Both are closed before the engine binds them, and a port in the
 # kernel's ephemeral range is not safe in that window: any outbound connection on the host
 # (another job's browser, a download) can be given it as its source port, and then the
-# engine's bind fails with "address already in use" though nothing listens (run
-# 43294621284, job 2). So the pair is drawn below that range when there is room, and a boot
+# engine's bind fails with "address already in use" though nothing listens (a measured
+# run). So the pair is drawn below that range when there is room, and a boot
 # that still loses the race is retried on another pair (see the boot below).
 pick_ports() {
   python3 -c '

@@ -35,3 +35,51 @@ func judgedDirs(ws *resolvedWorkspace, policy *confine.Policy) []confine.ReadFil
 	}
 	return judged
 }
+
+// judgedHomeDir opens path as a canonical directory with no symlink in any component and
+// returns its identity for Policy.JudgedDirs. A path that cannot be opened without symlinks
+// (a symlink planted in its place, a non-directory, or a missing directory) gets an identity
+// nothing matches, so the confinement helper refuses the launch instead of granting by name.
+func judgedHomeDir(path string) confine.ReadFile {
+	clean := filepath.Clean(path)
+	dir, err := confine.OpenDirectory(clean)
+	if err != nil {
+		return confine.ReadFile{Path: clean}
+	}
+	defer dir.Close()
+	info, err := dir.Stat()
+	if err != nil || !info.IsDir() {
+		return confine.ReadFile{Path: clean}
+	}
+	return confine.ReadFileOf(clean, info)
+}
+
+// judgedHomeDirs records the directory identities of every profile home directory granted in
+// policy.ReadWrite so the confinement helper verifies each without following symlinks and
+// matches the exact directory judged at launch time.
+func judgedHomeDirs(policy *confine.Policy, home *ProviderHomeSnapshot) []confine.ReadFile {
+	if policy == nil || home == nil {
+		return nil
+	}
+	var out []confine.ReadFile
+	seen := map[string]bool{}
+	add := func(path string) {
+		if path == "" || !filepath.IsAbs(path) {
+			return
+		}
+		clean := filepath.Clean(path)
+		if seen[clean] {
+			return
+		}
+		if !slices.ContainsFunc(policy.ReadWrite, func(rw string) bool { return filepath.Clean(rw) == clean }) {
+			return
+		}
+		seen[clean] = true
+		out = append(out, judgedHomeDir(clean))
+	}
+	add(home.ConfigHome)
+	if !isEngineUserHome(home.UserHome) {
+		add(home.UserHome)
+	}
+	return out
+}

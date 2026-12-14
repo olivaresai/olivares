@@ -69,7 +69,7 @@ func newAgentManagedSettingsCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "write"},
 		Use:         "managed-settings",
-		Short:       "Render the Claude Code managed-settings.json that governs operated sessions (PEP hook)",
+		Short:       "Render the Claude Code managed-settings.json that enforces policy on operated sessions (PEP hook)",
 		Long: "managed-settings renders the non-overridable Claude Code managed-settings.json that makes an\n" +
 			"operated session's tool-calls pass the governed PEP: a managed PreToolUse hook running\n" +
 			"`olivares claude-hook`. User and project hooks are restricted to preserve the PEP's\n" +

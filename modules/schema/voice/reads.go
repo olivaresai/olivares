@@ -21,7 +21,7 @@ import (
 )
 
 // THE READS OF WHAT A VOICE BUILD STORED. Voice reads below its edition (modules.json
-// reads_below, EDITIONS rule 2.5): in the build that carries the module, what a person stored
+// reads_below): in the build that carries the module, what a person stored
 // stays readable under a lapsed or lower license. The voice module serves these reads through
 // this file. The Community build carries no voice: there its registry placeholder serves
 // nothing and refuses every route naming Engineer, and the rows stay in the store.

@@ -20,8 +20,8 @@ func TestModuleProfileRunsTheSelectionItsRequirementsAndTheKernel(t *testing.T) 
 		{nil, []string{"governance", "sessions"}},
 		{[]string{"orchestration"}, []string{"finops", "governance", "notify", "orchestration", "sessions"}},
 		{[]string{"siemforward"}, []string{"eventing", "governance", "sessions", "siemforward"}},
-		// Knowledge no longer brings Compliance and its access map (EDITIONS R11), nor the
-		// proxy and models FinOps (EDITIONS P7, P10).
+		// Knowledge no longer brings Compliance and its access map, nor the
+		// proxy and models FinOps.
 		{[]string{"inferenceproxy"}, []string{"governance", "inferenceproxy", "knowledge", "models", "sessions", "sourcescope"}},
 		{[]string{"sandbox", "sandbox"}, []string{"evals", "governance", "sandbox", "sessions"}},
 	} {
@@ -69,7 +69,7 @@ func TestModuleProfileNamesWhatRequiresAModule(t *testing.T) {
 	if got := p.Selected(); !slices.Equal(got, []string{"orchestration", "voice"}) {
 		t.Errorf("Selected = %v", got)
 	}
-	// Knowledge is Olivares AI Engineer's (EDITIONS R11-R13): turning it on runs Source scope
+	// Knowledge is Olivares AI Engineer's: turning it on runs Source scope
 	// (Engineer) with it and no module of Olivares AI Business, so an Engineer server runs it
 	// from its first boot. The legal holds that veto a knowledge delete are read from the
 	// stored records in every edition (storedrecords.go), never from a running compliance module.
@@ -90,8 +90,8 @@ func TestModuleProfileNamesWhatRequiresAModule(t *testing.T) {
 		}
 	})
 	// No module of Olivares AI Community or Engineer runs one of Olivares AI Business when it is
-	// turned on: models and the inference proxy route and proxy with no FinOps (EDITIONS P7,
-	// P10), each budget gate asking FinOps only where it runs (budgetgate.go,
+	// turned on: models and the inference proxy route and proxy with no FinOps, each budget gate
+	// asking FinOps only where it runs (budgetgate.go,
 	// inferenceproxyserver.go). An Engineer server turns any of them on with no Business module.
 	t.Run("no Engineer module runs a Business module", func(t *testing.T) {
 		for name, spec := range moduleCatalog {
@@ -193,7 +193,7 @@ func TestModuleProfileLiveIngestDoesNotStartVoiceOrFinops(t *testing.T) {
 	}
 }
 
-// Voice is Engineer's (EDITIONS.md) and FinOps Business's (U5): turning voice on runs
+// Voice is Engineer's and FinOps Business's (U5): turning voice on runs
 // voice and governance, never FinOps, so an Engineer server runs voice from its first boot.
 func TestVoiceRunsWithoutFinops(t *testing.T) {
 	p, err := resolveModuleProfile([]string{"voice"})

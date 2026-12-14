@@ -49,7 +49,7 @@ func TestTheConsoleReadsArePublishedAsTheirHandlersWriteThem(t *testing.T) {
 		{"SourceReloadReport", oas.SchemaFor[SourceReloadReport](), nil, nil},
 		{"LicenseStatus", oas.SchemaFor[LicenseStatus](),
 			[]string{".holder", ".valid"},
-			// EDITIONS.md rule 6: no edition counts people; the type keeps the four fields of an
+			// No edition counts people; the type keeps the four fields of an
 			// earlier answer and nothing sets them (license.go).
 			[]string{".active_users", ".active_users_capped", ".seat_limit", ".seat_limited"}},
 	} {

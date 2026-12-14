@@ -106,7 +106,13 @@ func TestProviderAccount_CreateAdmissionPrecedesFilesystem(t *testing.T) {
 				request := map[string]any{"driver": "claude"}
 				base := "/v1/m/sessions/provider-accounts"
 				for _, existing := range []bool{false, true} {
-					if existing {
+					if !existing {
+						// UseAccountsRoot eagerly prepares root/.persons for confinement; remove
+						// root here so the assertion proves the denied writer does not recreate it.
+						if err := os.RemoveAll(root); err != nil {
+							t.Fatal(err)
+						}
+					} else {
 						if err := os.Mkdir(root, 0755); err != nil {
 							t.Fatal(err)
 						}

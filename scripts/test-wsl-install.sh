@@ -164,7 +164,9 @@ if [ -n "${FAKE_CERT_IDENTITY:-}" ]; then
   if [ -n "$exact" ]; then
     [ "$exact" = "$FAKE_CERT_IDENTITY" ] || exit 1
   elif [ -n "$re" ]; then
-    printf '%s\n' "$FAKE_CERT_IDENTITY" | grep -Eq -- "$re" || exit 1
+    grep -Eq -- "$re" <<IDENTITY || exit 1
+$FAKE_CERT_IDENTITY
+IDENTITY
   else
     exit 1
   fi

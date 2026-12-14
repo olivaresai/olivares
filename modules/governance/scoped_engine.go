@@ -1121,6 +1121,15 @@ func (e *scopedEngine) scopedWithExplanation(ctx context.Context, req auth.Reque
 		if err != nil {
 			return auth.ScopedDecision{}, err // deny-closed: cannot determine the target workspace
 		}
+		if !known || targetWS == confinedWS {
+			// The rows the exception below reads, read for every other resource too and
+			// discarded: a question about another department's or the organization's folder
+			// takes as long as one about an id that names nothing, so its time does not tell
+			// that the folder exists. It decides nothing.
+			if _, err := e.confinedFolderGrantsNaming(ctx, req); err != nil {
+				return auth.ScopedDecision{}, err
+			}
+		}
 		switch {
 		case known && targetWS != confinedWS:
 			// The one exception: a folder of the organization that a live grant names

@@ -228,6 +228,10 @@ func (m *Module) agentRunMessages(ctx context.Context, tenant model.TenantID, re
 			return messagesDTO{}, errActivityRegistryToken
 		}
 		rawLines, herr := m.openCodeHistory(ctx, tenant, rec)
+		if IsToolHomeBusy(herr) {
+			// A session's start keeps the home busy: the refusal, not «another tool».
+			return messagesDTO{}, herr
+		}
 		if herr != nil {
 			return messagesDTO{}, errActivityOtherTool
 		}
@@ -270,5 +274,5 @@ func (m *Module) AgentMessages(ctx context.Context, tenant model.TenantID, sessi
 	default:
 		q.desc = true
 	}
-	return m.agentRunMessages(ctx, tenant, target, q)
+	return m.agentRunMessages(withHomeReader(ctx, tenant, launcher.Actor()), tenant, target, q)
 }

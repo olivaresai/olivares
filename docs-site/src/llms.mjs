@@ -34,7 +34,6 @@ export const SESSION_TOOLS = [
   'Codex',
   'Grok Build',
   'OpenCode',
-  'Gemini CLI',
   'Cursor CLI',
   'Antigravity',
   'Muse Code',

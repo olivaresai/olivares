@@ -14,6 +14,7 @@ import type {
 import type { MCPGatewaySnapshot, MCPServer } from './console/mcp-gateway-api'
 import type { ProviderRecordDTO } from './providers/types'
 import type { EstateNode, EstatePage } from './estate/types'
+import type { SubjectPickerError } from './shared/subject-picker'
 import type { SessionSecretDTO } from './governance/types'
 import type { ConsoleAccessExtension } from './panels'
 import type {
@@ -344,9 +345,9 @@ export interface EditionSlots {
   /** Settings (A9, Reports): the system administrator's switch for signing evidence
    * bundles. Settings offers its section only where the slot is filled. */
   readonly ReportSigning?: ComponentType<{ heading?: boolean }>
-  /** First hour (EDITIONS S1): the preview, in the new-session form, of the skills the
-   * session will get from its profile and folder, which is the skills catalog's (EDITIONS
-   * R8, Engineer). */
+  /** First hour: the preview, in the new-session form, of the skills the
+   * session will get from its profile and folder, which is the skills catalog's
+   * (Engineer). */
   readonly SessionSkillsPreview?: ComponentType<{
     profileRef?: string
     folderRef?: string
@@ -449,13 +450,13 @@ export interface EditionSlots {
    * Olivares AI Business): the management controls of Administration > Connections. A console
    * without it, or below Business, names Olivares AI Business in one line. */
   readonly Connections?: ComponentType
-  /** The Business families of the Edition and license page (EDITIONS V15): each family turned on
+  /** The Business families of the Edition and license page: each family turned on
    * or off, the add-ons and their presets. The page (V7) is in every edition. */
   readonly LicenseActivation?: ComponentType
   readonly ProviderScopeBadge?: ComponentType<{
     record: ProviderRecordDTO
   }>
-  /** Files (EDITIONS.md T8, Engineer): granting the folder shown to a person, to read or to
+  /** Files (Engineer): granting the folder shown to a person, to read or to
    * work. Files draws nothing where the slot is not filled. */
   readonly FolderGrant?: ComponentType<{ folder: FolderChoice }>
   /** People › Roles (T8, Engineer): the grant form below Olivares AI Business, which grants
@@ -490,6 +491,8 @@ export type SecretHolderKind = 'user' | 'group' | 'department'
 export interface SecretHolderChoice {
   id: string
   label: string
+  /** Optional secondary detail (for example the department a directory group belongs to). */
+  detail?: string
   /** Further terms the picker's filter matches (a person's address and name). */
   keywords?: string[]
 }
@@ -497,6 +500,12 @@ export interface SecretHolderChoice {
 export interface SecretGrantFormProps extends SecretGrantControlProps {
   secret: SessionSecretDTO
   choices: Record<SecretHolderKind, SecretHolderChoice[]>
+  /** Which subject kinds the caller is allowed to choose from. */
+  kinds?: readonly SecretHolderKind[]
+  /** True while one or more subject sources are still fetching. */
+  loading?: boolean
+  /** Failed subject source reads, surfaced with Retry inside the picker. */
+  errors?: readonly SubjectPickerError[]
 }
 
 /** What the MCP servers' tab gives its management controls. */

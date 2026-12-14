@@ -157,10 +157,15 @@ func TestAbandonedFolderRequestIsNotAnsweredAsARefusal(t *testing.T) {
 	path := "/v1/m/sessions/workspaces/" + folder.WorkspaceRef + "/files"
 	requireLeavingIs408(t, h, logs, path, admin, tenantHdr(tenant))
 
-	// A decision the server could not evaluate is a refusal, as today.
+	// A decision the server could not evaluate is no refusal and says nothing of the folder:
+	// 503, the answer a reference never issued gets under the same outage.
 	decision.failed.Store(true)
-	if r := h.do("GET", path, admin, tenantHdr(tenant)); r.code != http.StatusForbidden {
-		t.Errorf("a folder decision the server could not evaluate = %d %s, want 403", r.code, r.raw)
+	r := h.do("GET", path, admin, tenantHdr(tenant))
+	if r.code != http.StatusServiceUnavailable {
+		t.Errorf("a folder decision the server could not evaluate = %d %s, want 503", r.code, r.raw)
+	}
+	if absent := h.do("GET", "/v1/m/sessions/workspaces/ws_never_issued_outage/files", admin, tenantHdr(tenant)); absent.code != r.code || absent.raw != r.raw {
+		t.Errorf("under the same outage a reference never issued = %d %s, the folder %d %s; want the same answer", absent.code, absent.raw, r.code, r.raw)
 	}
 }
 
@@ -223,7 +228,8 @@ func (withoutTheRight) MayRunModel(ctx context.Context, _ model.TenantID, _ auth
 }
 
 // A person without the right on the folder is refused wherever their request is
-// abandoned: every point is the refusal or 408, and none is answered as allowed.
+// abandoned: every point is the refusal or 408, and none is answered as allowed. A folder
+// they may not read is not theirs to see: the refusal is the 404 of a folder never issued.
 func TestPersonWithoutTheFolderRightIsRefusedWhereverTheRequestIsAbandoned(t *testing.T) {
 	logs := new(faultLines)
 	m := New(WithSessionWorkspaceRoot(t.TempDir()))
@@ -232,7 +238,7 @@ func TestPersonWithoutTheFolderRightIsRefusedWhereverTheRequestIsAbandoned(t *te
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "refused-folder")
 	folder := mkWorkspace(t, m, tenant, CreateWorkspaceParams{})
-	requireLeavingKeeps(t, h, logs, "/v1/m/sessions/workspaces/"+folder.WorkspaceRef+"/files", admin, tenantHdr(tenant), http.StatusForbidden)
+	requireLeavingKeeps(t, h, logs, "/v1/m/sessions/workspaces/"+folder.WorkspaceRef+"/files", admin, tenantHdr(tenant), http.StatusNotFound)
 }
 
 // A person the tool is not assigned to is refused its provider profile wherever their
@@ -319,5 +325,34 @@ func TestModelAssignmentReadRefusesAndIsAFaultOnlyWhenTheServerFailedIt(t *testi
 	}
 	if len(logs.take()) == 0 {
 		t.Error("a model assignment read the server failed logged nothing above INFO")
+	}
+}
+
+// Abandoned reads of stored-restriction routes must answer 408 request_abandoned,
+// never 503 unavailable, while a server-side failure still answers 503.
+func TestAbandonedRestrictionReadIsNotAnsweredAsUnavailable(t *testing.T) {
+	f, reader, logs := newMoveFixture(t), new(storeRead), new(faultLines)
+	f.m.log = slog.New(logs)
+	f.m.UseStoredControl(auth.ControlToolPins, StoredControl{
+		Edition: "business",
+		Read: func(ctx context.Context, _ model.TenantID) (StoredControlState, error) {
+			if err := reader.read(ctx); err != nil {
+				return StoredControlState{}, err
+			}
+			return StoredControlState{}, nil
+		},
+	})
+	for _, path := range []string{
+		"/v1/m/sessions/restrictions",
+		"/v1/m/sessions/restrictions/providers",
+		"/v1/m/sessions/restrictions/tool-pins",
+	} {
+		requireLeavingIs408(t, f.h, logs, path, f.admin, f.hdr)
+	}
+
+	// A stored-control read that fails on the server's side keeps its 503.
+	reader.failed.Store(true)
+	if r := f.h.do("GET", "/v1/m/sessions/restrictions/tool-pins", f.admin, f.hdr); r.code != http.StatusServiceUnavailable {
+		t.Errorf("a stored-control read the server failed = %d %s, want 503", r.code, r.raw)
 	}
 }

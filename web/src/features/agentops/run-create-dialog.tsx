@@ -1496,7 +1496,10 @@ export function RunCreateDialog({
 
             {create.isError && isSignInRequired(create.error) ? (
               // No account of their own signed in to run on: the single state, one button.
-              <SignInFirst onGo={() => onOpenChange(false)} />
+              <SignInFirst
+                onGo={() => onOpenChange(false)}
+                orAsk={!canSetUpAccount}
+              />
             ) : (
               create.isError && (
                 <div

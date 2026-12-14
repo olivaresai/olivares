@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -571,6 +572,17 @@ func (e *rpcError) Error() string {
 	return "provider protocol error " + strconv.Itoa(e.Code)
 }
 
+// rpcErrorCode names the JSON-RPC error err carries by its code ("provider protocol error
+// -32603"), otherwise when it carries none. The message stays out: it is the tool's own text
+// and reaches the log only masked (liveRun.redactedCause).
+func rpcErrorCode(err error, otherwise string) string {
+	var rpc *rpcError
+	if errors.As(err, &rpc) && rpc != nil {
+		return rpc.Error()
+	}
+	return otherwise
+}
+
 // rpcFrame is the union of the four NDJSON frame shapes. `id` is kept RAW because
 // the wire type is string OR integer (RequestId.json) and correlation must not
 // depend on which one the provider chose.
@@ -969,10 +981,15 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 	}
 	lr.driver = d
 	sessionMCP := openCodeSessionMCP(spec)
-	ownMCPOnly := len(sessionMCP) > 0 && launchOwnMCPOnly(launchDriverKey(p), p.ProviderHome, spec.Dir)
-	if len(sessionMCP) > 0 && !ownMCPOnly && launchDriverKey(p) == providerDriverGemini {
-		m.warnf("sessions: a Gemini launch has an MCP server source besides the session's own, so its session tools will be refused",
-			"run_ref", lr.runRef)
+	// Mistral Vibe receives the session's server in its launch environment, not over ACP
+	// (ConfigureSessionMCP).
+	launchesSessionMCP := len(sessionMCP) > 0 || (launchDriverKey(p) == providerDriverVibe &&
+		slices.ContainsFunc(spec.Env, func(e EnvVar) bool { return e.Name == vibeSessionMCPEnv && e.Value != "" }))
+	ownMCPOnly := launchesSessionMCP && launchOwnMCPOnly(launchDriverKey(p), p.ProviderHome, spec.Dir)
+	if launchesSessionMCP && !ownMCPOnly && (launchDriverKey(p) == providerDriverGemini || launchDriverKey(p) == providerDriverQwen ||
+		launchDriverKey(p) == providerDriverKimi || launchDriverKey(p) == providerDriverVibe) {
+		m.warnf("sessions: the tool's launch has an MCP server source besides the session's own, so its session tools will be refused",
+			"run_ref", lr.runRef, "driver", launchDriverKey(p))
 	}
 	lr.session = d.OpenSession(DriverSessionConfig{
 		Send:                 func(ctx context.Context, line []byte) error { return lr.proc.Send(ctx, line) },
@@ -1281,6 +1298,7 @@ func (m *Module) driverInputAdmittedImages(ctx context.Context, lr *liveRun, tex
 	lr.mu.Lock()
 	inputStarted := lr.driverInputStarted
 	lr.driverInputStarted = true
+	lr.sentMessage = text
 	lr.mu.Unlock()
 	waiting := lr.setDriverTurnEnded(false)
 	interrupted := lr.setTurnInterrupted(false)

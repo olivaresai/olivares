@@ -96,12 +96,15 @@ export function ToolSegmented({
   tool,
   onTool,
   labelledBy,
+  tools,
 }: {
   tool: SessionTool
   onTool: (tool: SessionTool) => void
   labelledBy?: string
+  tools?: readonly SessionTool[]
 }) {
-  const options = orderedSessionTools().map((d) => ({
+  const list = tools && tools.length > 0 ? tools : orderedSessionTools()
+  const options = list.map((d) => ({
     value: d,
     icon: (
       <span title={toolName(d)} className="inline-flex">
@@ -135,13 +138,16 @@ export function ToolPill({
   tool,
   onTool,
   profiles,
+  tools,
 }: {
   tool: SessionTool
   onTool: (tool: SessionTool) => void
   profiles: SessionProfiles | null | undefined
+  tools?: readonly SessionTool[]
 }) {
   const { t } = useTranslation('firstHour')
   const { t: agentops } = useTranslation('agentops')
+  const list = tools && tools.length > 0 ? tools : orderedSessionTools()
   const account = profiles?.selected
     ? profiles.choices.find((c) => c.value === profiles.selected)
     : undefined
@@ -171,11 +177,11 @@ export function ToolPill({
         <DropdownMenuRadioGroup
           value={tool}
           onValueChange={(v) => {
-            const next = orderedSessionTools().find((d) => d === v)
+            const next = list.find((d) => d === v)
             if (next) onTool(next)
           }}
         >
-          {orderedSessionTools()
+          {list
             .filter((d) => !ACP_REGISTRY_SESSION_TOOLS.has(d))
             .map((d) => (
               <DropdownMenuRadioItem key={d} value={d}>
@@ -183,13 +189,11 @@ export function ToolPill({
                 {toolName(d)}
               </DropdownMenuRadioItem>
             ))}
-          {orderedSessionTools().some((d) =>
-            ACP_REGISTRY_SESSION_TOOLS.has(d),
-          ) ? (
+          {list.some((d) => ACP_REGISTRY_SESSION_TOOLS.has(d)) ? (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuLabel>{t('start.acpRegistry')}</DropdownMenuLabel>
-              {orderedSessionTools()
+              {list
                 .filter((d) => ACP_REGISTRY_SESSION_TOOLS.has(d))
                 .map((d) => (
                   <DropdownMenuRadioItem key={d} value={d}>

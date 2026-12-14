@@ -196,10 +196,6 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 	j.press("\r")
 	j.see("Installed OpenCode 2.1.286.")
 	j.press("\x1b[B")
-	j.see("= olivares tool install gemini-cli")
-	j.press("\r")
-	j.see("Installed Gemini CLI 2.1.286.")
-	j.press("\x1b[B")
 	j.see("= olivares provider account ls") // the named account
 	j.press("\x1b[B")
 	j.see("= olivares provider add") // the row; the page names the redirection
@@ -283,7 +279,6 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 		{"olivares tool login codex", "", true},
 		{"olivares tool install grok", "", true},
 		{"olivares tool install opencode", "", true},
-		{"olivares tool install gemini-cli", "", true},
 		{"olivares provider account ls", "", false},
 		// The row names the command; the page names it with the redirection that
 		// feeds it. Both run: the exact form is the one whose writes are compared,
@@ -424,7 +419,7 @@ func TestUIEveryShownLineRunsOnADemoEstate(t *testing.T) {
 		case "olivares cockpit ls":
 			facts = []string{"run_0192_storefront", "claude", "running"}
 		case "olivares tool ls":
-			facts = []string{"Claude Code", "signed in as ana@example.com", "Codex", "Grok Build", "OpenCode", "Gemini CLI"}
+			facts = []string{"Claude Code", "signed in as ana@example.com", "Codex", "Grok Build", "OpenCode"}
 		case "olivares session ls":
 			facts = []string{"storefront cart fix", "running"}
 		case "olivares provider account ls":

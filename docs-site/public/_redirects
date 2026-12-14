@@ -22,6 +22,7 @@
 
 /cli           /reference/cli/    301
 /quickstart    /start/quickstart/ 301
+/sitemap.xml   /sitemap-index.xml 301
 
 # The pre-1.0 docs snapshot that lived at /2026-06/ is retired. Every URL under it, in every
 # language, answers 301 to the same page at the current version in the same language. A page

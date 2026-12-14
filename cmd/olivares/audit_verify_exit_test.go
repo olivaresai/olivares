@@ -9,9 +9,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/audit"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // A verifier that finds corruption exits non-zero in every mode: a script that runs
@@ -53,7 +57,11 @@ func TestAuditVerifyExitsNonZeroOnCorruptionInEveryMode(t *testing.T) {
 				code = exitcode.From(err)
 			}
 			var report struct {
-				Status string `json:"status"`
+				Status      string `json:"status"`
+				Checkpoints struct {
+					LatestAttestedSeq int64           `json:"LatestAttestedSeq"`
+					LatestAttestedAt  json.RawMessage `json:"LatestAttestedAt"`
+				} `json:"checkpoints"`
 			}
 			if jerr := json.Unmarshal(out.Bytes(), &report); jerr != nil {
 				t.Fatalf("verify = %v (exit %d), printed no report: %v\n%s", err, code, jerr, out.String())
@@ -61,6 +69,59 @@ func TestAuditVerifyExitsNonZeroOnCorruptionInEveryMode(t *testing.T) {
 			if report.Status != tc.status || code != tc.exit {
 				t.Fatalf("verify = status %q exit %d (%v), want status %q exit %d", report.Status, code, err, tc.status, tc.exit)
 			}
+			if tc.checkpoint && !tc.tampered {
+				var ts string
+				if err := json.Unmarshal(report.Checkpoints.LatestAttestedAt, &ts); err != nil || ts == "" {
+					t.Fatalf("checkpoints.LatestAttestedAt = %s, want RFC3339 timestamp string", string(report.Checkpoints.LatestAttestedAt))
+				}
+				if _, err := model.ParseTimestamp(ts); err != nil {
+					t.Fatalf("checkpoints.LatestAttestedAt = %q: %v", ts, err)
+				}
+			} else if !tc.checkpoint && len(report.Checkpoints.LatestAttestedAt) > 0 {
+				t.Fatalf("unattested checkpoints.LatestAttestedAt = %s, want omitted", string(report.Checkpoints.LatestAttestedAt))
+			}
 		})
+	}
+}
+
+// TestAuditRecoveryReportMatchesV100Serialization verifies that auditRecoveryReport
+// preserves its 1.0.0 JSON layout (model.Timestamp has no global MarshalText), while
+// formatAuditVerifyCheckpoints formats LatestAttestedAt locally for audit verify.
+func TestAuditRecoveryReportMatchesV100Serialization(t *testing.T) {
+	ts := model.NewTimestamp(time.Date(2026, 12, 9, 1, 2, 3, 456789000, time.UTC))
+	cr := audit.CheckpointReport{
+		Checkpoints:       1,
+		OK:                true,
+		LatestAttestedSeq: 5,
+		LatestAttestedAt:  ts,
+	}
+	rep := auditRecoveryReport{
+		OK:          true,
+		Status:      "ok",
+		Checkpoints: cr,
+		Proof:       &auditRecoveryProof{OK: true, Checkpoints: cr},
+	}
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(raw), `"LatestAttestedAt":{}`) != 2 {
+		t.Fatalf("auditRecoveryReport changed checkpoint timestamp serialization: %s", string(raw))
+	}
+
+	formatted, err := json.Marshal(formatAuditVerifyCheckpoints(cr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTS := `"LatestAttestedAt":"` + ts.String() + `"`
+	if !strings.Contains(string(formatted), wantTS) {
+		t.Fatalf("formatAuditVerifyCheckpoints = %s, want %s", string(formatted), wantTS)
+	}
+	zeroFormatted, err := json.Marshal(formatAuditVerifyCheckpoints(audit.CheckpointReport{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(zeroFormatted), "LatestAttestedAt") {
+		t.Fatalf("zero formatAuditVerifyCheckpoints = %s, want LatestAttestedAt omitted", string(zeroFormatted))
 	}
 }

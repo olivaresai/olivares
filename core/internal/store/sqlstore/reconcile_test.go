@@ -233,7 +233,7 @@ func TestReconcileCreatesMissingCoreTable(t *testing.T) {
 // of the wiring. ac43c1cc routed schema adoption through versioned
 // migrations and deleted the per-boot module reconcile; every test in this
 // package stayed green while nine modules/sessions upgrade tests went red on
-// main (issue #437), because the unit tests above call the pieces directly.
+// main (issue), because the unit tests above call the pieces directly.
 // This one boots the real Open path twice with a descriptor that grew a nullable
 // column in between, so deleting the wiring again fails HERE, in the package
 // that owns it, instead of only downstream.

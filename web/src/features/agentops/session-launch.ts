@@ -123,10 +123,12 @@ export interface QuickLaunch {
   /** The profile the person chose when the tool has several: it is the session's, and the
    * engine's rule for the default login is not asked. Absent means that rule. */
   profileRef?: string
-  /** The person's role may not set an account up (no sessions:profile:write: a member).
-   * With no profile chosen, the session runs on the profile the engine's own rule already
-   * has for them (the preview, a read that makes nothing), as an administrator prepared it;
-   * asking the engine to set one up would only be refused. */
+  /** The person's role may not set an account up (no sessions:profile:write: a member, a
+   * viewer, a person confined to a department). With no profile chosen, the session runs on
+   * the profile the engine's launch decision names for them now (the preview, a read that
+   * makes nothing): their own signed-in account, what an administrator prepared for them, or
+   * a key of their own, on which the start makes their profile. When there is none, the
+   * engine's own refusal says what they can do. */
   reusesProfile?: boolean
   /** A git worktree and branch of the session's own, made from the folder. Absent works in
    * the folder's current checkout. */
@@ -213,6 +215,11 @@ async function quickRun(
   authority: LaunchAuthority,
 ): Promise<CreateRunRequest> {
   const profileRef = quick.profileRef ?? (await quickProfile(quick, authority))
+  // No profile yet (a key of the person's own the decision named): the start names the tool,
+  // and the engine's same decision makes the profile, or refuses with its own answer.
+  const profile = profileRef
+    ? { provider_profile_ref: profileRef }
+    : { driver: quick.driver }
   const folder = quick.folder.trim()
   const workspaceRef =
     quick.workspace_ref ??
@@ -232,7 +239,7 @@ async function quickRun(
     ...(quick.runOn ? { run_on: quick.runOn } : {}),
     isolation: 'native',
     env_allow: [],
-    provider_profile_ref: profileRef,
+    ...profile,
     ...(template_id ? { template_id } : {}),
     ...(quick.secretEnv?.length ? { secret_env: quick.secretEnv } : {}),
     ...(quick.credentials?.length ? { credentials: quick.credentials } : {}),
@@ -245,43 +252,32 @@ async function quickRun(
   }
 }
 
-/** The profile of a quick launch that names none: the one the engine sets up for the tool
- * (POST resolve), or the one its rule already has for the person (the preview, a read that
- * makes nothing) when they may not set accounts up: their role lacks it (reusesProfile), or
- * the engine refuses them the set-up (403: a rule of the organization, such as their place in
- * a department, refuses it to them there). When there is nothing to reuse, the engine's own
- * answer says why the session cannot start. */
+/** The profile of a quick launch that names none, as the engine's one launch decision
+ * answers it for this person: the resolve, which may set the profile up, for a person who may
+ * set accounts up; the preview, a read that makes nothing, for anyone else (reusesProfile).
+ * Each answer is the engine's own, refusal included: nothing here falls back from one to the
+ * other, so what the form says is what the engine decided. */
 async function quickProfile(
   quick: QuickLaunch,
   authority: LaunchAuthority,
 ): Promise<string> {
-  if (quick.reusesProfile) {
-    const reused = await reusedProfile(quick.driver, authority)
-    if (reused) return reused
-  }
-  try {
-    return (await agentOpsApi.resolveProfile(quick.driver, authority)).profile
-      .profile_ref
-  } catch (err) {
-    if (!(err instanceof ApiError) || !err.isForbidden) throw err
-    const reused = await reusedProfile(quick.driver, authority).catch(
-      () => undefined,
-    )
-    if (!reused) throw err
-    return reused
-  }
+  if (quick.reusesProfile) return startableProfile(quick.driver, authority)
+  return (await agentOpsApi.resolveProfile(quick.driver, authority)).profile
+    .profile_ref
 }
 
-/** The profile the engine's rule already has for the person for this tool, if any. */
-async function reusedProfile(
+/** The profile the engine's decision names for a person who may not set accounts up, or ''
+ * when it names a key of theirs with no profile on it yet: the start then names no profile,
+ * and the engine makes it there. A refusal is the engine's own, said as it is. */
+async function startableProfile(
   driver: SessionTool,
   authority: LaunchAuthority,
-): Promise<string | undefined> {
+): Promise<string> {
   const preview = await agentOpsApi.previewProfile(driver, {
     tenant: authority.tenant,
     signal: authority.signal,
   })
-  return preview.profile?.profile_ref || undefined
+  return preview.profile?.profile_ref ?? ''
 }
 
 /** The registered folder for a path, created when it is new. */

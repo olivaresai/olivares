@@ -288,8 +288,8 @@ func ParseCredentialV3(payload []byte) (Credential, error) {
 		// The question is asked of the `schema` FIELD, never of the bytes. This used to be
 		// bytes.Contains(payload, CredentialSchemaV3), and that literal is 33 bytes of
 		// CLIENT-CONTROLLED text: a flat v2 license issued to an organization whose name
-		// happened to contain it (licensee comes straight from the purchase —
-		// commercial/license-worker/src/license/claims.ts:22) would be reported as a BROKEN v3
+		// happened to contain it (licensee comes straight from the purchase, in the license
+		// worker's claims) would be reported as a BROKEN v3
 		// instead of "not v3", and a caller that fell back on ErrNotV3 would stop falling back.
 		// Measured and named by the 2026-08-11 scope audit.
 		// ErrNotV3 ONLY when no schema key is present. It is documented permission to fall back to
@@ -628,8 +628,8 @@ func (c Credential) Status(now time.Time) Status {
 // RevokedBy reports whether r names this credential or fences its signing epoch.
 //
 // ⚠ NAMED GAP, not an oversight: r.HolderIDs is NOT matched. The flat container's holder_id is
-// the payment provider's subscription/customer/order id (commercial/license-worker/src/polar/
-// events.ts:79); a v3 credential carries entity_id and deployment_id, which the issuer has not
+// the payment provider's subscription/customer/order id (from the license worker's payment
+// events); a v3 credential carries entity_id and deployment_id, which the issuer has not
 // yet been wired to fill from that namespace. Matching them would assert an identity nobody
 // established, and matching them WRONGLY revokes a paying customer. So this matches on the two
 // facts that are unambiguous in both containers — the credential's own serial, and the

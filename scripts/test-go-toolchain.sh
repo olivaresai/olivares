@@ -209,5 +209,33 @@ d=$(mk builder_unreadable "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
 printf 'ARG GO_IMAGE\nFROM ${GO_IMAGE} AS build\n' > "$d/Dockerfile"
 run "$d" 2 "a Dockerfile with no readable Go pin is COULD NOT LOOK" "toolchain is UNKNOWN, not agreed"
 
+# ── RULE 4b: the pins outside Dockerfiles and workflows ────────────────────────────────────────
+# The move to 1.26.12 found three more places by hand: go.work's toolchain line, appliance/go.work
+# and a script's container image literal. The clean case first, then each one left behind.
+d=$(mk other_ok "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
+mkdir -p "$d/appliance" "$d/scripts"
+printf 'go 1.26.5\n\ntoolchain go1.26.5\n\nuse .\n' > "$d/appliance/go.work"
+printf '#!/bin/sh\nrun() {\n    local image=golang:1.26.5@sha256:%064d\n}\n' 0 > "$d/scripts/dr.sh"
+run "$d" 0 "go.work toolchain, a second go.work and a script image equal to it are CLEAN" "4 other pin(s)"
+
+d=$(mk other_ws_toolchain $'go 1.26.5\n\ntoolchain go1.26.4\n\nuse (\n\t./a\n\t./b\n)'); mod "$d" a 1.26.5; mod "$d" b 1.26.5
+run "$d" 1 "a go.work toolchain line off its own go line is caught" "go.work pins toolchain go1.26.4"
+
+d=$(mk other_second_work "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
+mkdir -p "$d/appliance"
+printf 'go 1.26.5\n\ntoolchain go1.26.4\n\nuse .\n' > "$d/appliance/go.work"
+run "$d" 1 "a second go.work left on the old toolchain is caught" "appliance/go.work pins 1.26.4 via go.work toolchain line"
+
+d=$(mk other_script "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
+mkdir -p "$d/scripts"
+printf '#!/bin/sh\nrun() {\n    local image=golang:1.26.4@sha256:%064d\n}\n' 0 > "$d/scripts/dr.sh"
+run "$d" 1 "a script that runs an older Go image is caught" "scripts/dr.sh pins 1.26.4 via image literal in a script"
+
+# DOES NOT FIRE: a Dockerfile written by a test script's printf is a fixture, not an assignment.
+d=$(mk other_fixture "$WK"); mod "$d" a 1.26.5; mod "$d" b 1.26.5
+mkdir -p "$d/scripts"
+printf '#!/bin/sh\nprintf "FROM golang:1.26.4-bookworm AS build\\n" > Dockerfile\n' > "$d/scripts/test-x.sh"
+run "$d" 0 "a FROM line a test script prints is not a pin" "1 other pin(s)"
+
 printf '\ngo-toolchain: %d passed, %d failed, %ds\n' "$PASS" "$FAIL" "$((SECONDS-START))"
 [ "$FAIL" -eq 0 ] || exit 1

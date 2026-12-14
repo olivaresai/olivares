@@ -61,6 +61,13 @@ var errWorkspaceNotFound = &codedRunErr{
 // /v1/m/sessions/. The relative file path travels as ?path=<rel> (never a URL
 // segment) so the jail is unambiguous and a slash cannot break routing.
 func (m *Module) workspaceRoutes(reg api.RouteRegistrar) {
+	// The collection scope is the registrar's own capability: ask it before folderRoutes
+	// wraps the registrar, which carries only the folder door.
+	create := reg
+	if scoped, capable := reg.(api.CollectionScopeRouteRegistrar); capable {
+		create = scoped.WithCollectionScope(api.CollectionScopeRef{WorkspaceBodyField: "workspace_id", WorkspaceQueryParam: "workspace_id"})
+	}
+	reg = m.folderRoutes(reg)
 	folder := api.EntityRef{Kind: workspaceKind, IDParam: "ref", LookupColumn: colWsRef, ResourceKind: "resource"}
 	concealedFolder := folder
 	concealedFolder.ConcealDeniedAsNotFound = true
@@ -79,16 +86,12 @@ func (m *Module) workspaceRoutes(reg api.RouteRegistrar) {
 	// A department's administrator registers a folder in it: the collection scope
 	// admits a scoped grant at the department the body names. A registrar without
 	// the capability keeps the tenant-wide admission, which grants less.
-	create := reg
-	if scoped, capable := reg.(api.CollectionScopeRouteRegistrar); capable {
-		create = scoped.WithCollectionScope(api.CollectionScopeRef{WorkspaceBodyField: "workspace_id", WorkspaceQueryParam: "workspace_id"})
-	}
 	create.Handle("POST", "/workspaces", permWsAdmin, m.handleCreateWorkspace)
 	reg.Handle("GET", "/workspaces", permWsRead, m.handleListWorkspaces)
 	reg.Handle("GET", "/workspace-candidates", permWsAdmin, m.handleWorkspaceCandidates)
 	reg.Handle("GET", "/personal-folders-settings", permWsRead, m.handlePersonalFoldersSettings)
 	reg.Handle("PUT", "/personal-folders-settings", permWsAdmin, m.handlePersonalFoldersSettings)
-	reg.HandleEntity("GET", "/workspaces/{ref}", permWsRead, folder, m.workspaceRight(permWsRead, auth.TrusteeRead, m.handleGetWorkspace))
+	reg.HandleEntity("GET", "/workspaces/{ref}", permWsRead, folder, m.handleGetWorkspace)
 	reg.HandleEntity("PATCH", "/workspaces/{ref}", permWsAdmin, folder, m.handlePatchWorkspace)
 	reg.HandleEntity("DELETE", "/workspaces/{ref}", permWsAdmin, folder, m.handleDeleteWorkspace)
 	reg.HandleEntity("GET", "/workspaces/{ref}/files", permWsRead, folder, m.workspaceRight(permWsRead, auth.TrusteeRead, m.handleListFiles))
@@ -103,7 +106,221 @@ func (m *Module) workspaceRoutes(reg api.RouteRegistrar) {
 	reg.HandleEntity("GET", "/workspaces/{ref}/project-config", permWsRead, concealedFolder, m.handleGetProjectConfig)
 	reg.HandleEntity("POST", "/workspaces/{ref}/project-config/approve", permWsWrite, concealedFolder, m.handleApproveProjectConfig)
 	m.terminalRoutes(reg, folder)
+	m.gitTrustRoutes(reg, folder)
 	m.sftpRoutes(reg, folder)
+}
+
+// folderRoutes is the one door of every route that takes a folder by its reference
+// (/workspaces/{ref} and everything below it, here and in the editions that add routes
+// there): a route mounted through it never answers differently for a folder the caller may
+// not know of and for a reference that was never issued.
+//
+//   - A folder the caller may not see does not exist for them (folderHiddenFrom): the
+//     engine answers it as an unknown reference, before any decision and before the
+//     handler reads the body or looks up anything under the folder, on every verb.
+//   - A route that concealed its refusals keeps concealing them, but for the ones it told
+//     a reader of the folder (api.EntityRef.DeniedReadPermission); on any other route, a
+//     refusal is told as 403 to a caller who sees the folder, and to a caller whose role
+//     grants the route's permission nowhere, who is refused alike for every reference
+//     (api.EntityRef.DeniedRoleDisclosed).
+func (m *Module) folderRoutes(reg api.RouteRegistrar) api.RouteRegistrar {
+	if _, done := reg.(folderRoutes); done {
+		return reg
+	}
+	return folderRoutes{RouteRegistrar: reg, m: m}
+}
+
+type folderRoutes struct {
+	api.RouteRegistrar
+	m *Module
+}
+
+func (f folderRoutes) HandleEntity(method, pattern string, perm auth.Permission, ref api.EntityRef, h api.ModuleHandler) {
+	if ref.Kind == workspaceKind {
+		if !ref.ConcealDeniedAsNotFound {
+			// A route that told its refusals keeps telling them to whoever sees the folder,
+			// and a role's refusal alike for every reference; to nobody else.
+			ref.ConcealDeniedAsNotFound = true
+			ref.DeniedRoleDisclosed = true
+			if ref.DeniedReadPermission == "" {
+				ref.DeniedReadPermission = permWsRead
+			}
+		}
+		// A route that concealed its refusals keeps exactly the ones it told (to a reader,
+		// where it says so); a folder hidden from the caller is never one of them.
+		if ref.DeniedReadPermission != "" {
+			ref.DeniedReadReaches = f.m.readsFolder
+		}
+		ref.HiddenFrom = f.m.folderHiddenFrom(folderManageRoutes[method+" "+pattern], perm)
+	}
+	f.RouteRegistrar.HandleEntity(method, pattern, perm, ref, h)
+}
+
+// folderManageRoutes are the folder routes an administrator of folders uses on a folder
+// that belongs to a person: a leaver's «My files» (opened, handed over or removed, its
+// remote read and removed) and a folder an administrator registered for a person. Every
+// other route on another person's folder is that person's alone (personalFolderAdmits,
+// folderRegistrar, workspaceSetupOrConfigAllowed).
+var folderManageRoutes = map[string]bool{
+	http.MethodGet + " /workspaces/{ref}":           true,
+	http.MethodPatch + " /workspaces/{ref}":         true,
+	http.MethodDelete + " /workspaces/{ref}":        true,
+	http.MethodGet + " /workspaces/{ref}/remote":    true,
+	http.MethodDelete + " /workspaces/{ref}/remote": true,
+}
+
+// folderHiddenFrom is the rule that a folder the caller may not see does not exist for
+// them (api.EntityRef.HiddenFrom): it is decided first, before the request's body is read
+// and before anything under the folder is looked up, and a hidden folder is answered as a
+// reference never issued, on every verb and in the same time. The caller sees a folder
+// they may read (mayReadFolder: another person's own folder, a folder a stored grant
+// guards from them, one their department or a stored rule keeps from them are not); on a
+// manage route an administrator of folders also sees a shared folder they administer, a
+// leaver's «My files» and a folder registered for a person, never another active person's
+// «My files». It asks the same questions of every reference, an unknown one included
+// (of a folder nobody holds), so that what it answers cannot be told by how long it takes.
+//
+// The attempt on a hidden folder stays in the authorization history as the refusal it is:
+// the refusals of those questions (the folder's read, and perm, the route's own permission,
+// on the folder) are kept with the caller and the folder, once the request has been
+// answered (api.RecordAfterAnswer), so that keeping them adds nothing to the answer's time.
+// Every path captures them alike; only a hidden folder's are kept.
+func (m *Module) folderHiddenFrom(manage bool, perm auth.Permission) func(context.Context, auth.Principal, model.TenantID, auth.ResourceAttrs, model.Record) (bool, error) {
+	return func(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, row model.Record) (bool, error) {
+		if m.Data == nil {
+			return false, nil // the handler answers the unavailable registry
+		}
+		id := model.NewID() // an id nobody holds: an unknown reference reads as a known one does
+		if row != nil {
+			id = model.ID(row.String(model.ColID))
+		}
+		resource := model.Resource{Kind: "folder"}
+		resource.ID = id
+		found := false
+		if err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+			r, err := sc.Resources().Get(ctx, id)
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			resource, found = r, true
+			return nil
+		}); err != nil {
+			return false, err
+		}
+		reads, refusals, err := m.mayReadFolder(ctx, caller, tenant, res, resource, perm)
+		if err != nil {
+			return false, err
+		}
+		var administers, left bool
+		if manage {
+			administers = m.administersFolder(ctx, caller, tenant, res)
+			left = m.ownerLeft(ctx, tenant, resource.Owner)
+		}
+		if row == nil || !found || reads {
+			return false, nil
+		}
+		if manage && administers {
+			personal := strings.HasPrefix(resource.Owner, personalOwnerPrefix)
+			if !personal || row.String(colWsPersonalRoot) == "" || left {
+				return false, nil
+			}
+		}
+		api.RecordAfterAnswer(ctx, refusals)
+		return true, nil
+	}
+}
+
+// errFolderUndecided answers a folder whose questions the server could not evaluate, for a
+// folder and an unknown reference alike: nobody said no, so it is neither a refusal nor a
+// statement that the folder does not exist.
+var errFolderUndecided = &runErr{http.StatusServiceUnavailable, "whether you may use this folder could not be decided; try again"}
+
+// mayReadFolder asks whether caller may read the folder resource at res: the owner rule, a
+// stored grant's guard and the read itself, as CheckFolderRight asks them, and perm, the
+// route's own permission, when it is another. It asks every question of every folder, a
+// person's own and one nobody holds included, so that its answer takes the same time
+// whatever it is. The decisions are not recorded as the request's: their refusals are
+// returned, for the caller to keep when the folder is hidden (folderHiddenFrom). An outage
+// of the question is returned (errFolderUndecided), never taken for a refusal; a question
+// left unanswered because the caller went away is the refusal it was before.
+func (m *Module) mayReadFolder(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs, resource model.Resource, perm auth.Permission) (bool, []auth.AuthorizationRecord, error) {
+	var refusals []auth.AuthorizationRecord
+	undecided := false
+	probe := auth.WithAuthorizationRecording(ctx, func(record auth.AuthorizationRecord) {
+		if record.Outcome == auth.EvidenceDeny {
+			refusals = append(refusals, record)
+		}
+	})
+	owned := personalFolderAdmits(resource, caller, auth.TrusteeRead)
+	personal := strings.HasPrefix(resource.Owner, personalOwnerPrefix)
+	request, guarded, err := m.guardedFolderRequest(probe, resource.ID, auth.Request{Principal: caller, Tenant: tenant, Permission: permWsRead, Resource: res}, !personal)
+	if err != nil {
+		return false, nil, err
+	}
+	allows := func(q auth.Request) bool {
+		if m.WorkAuthorizer == nil {
+			return true
+		}
+		decision := m.WorkAuthorizer.Authorize(probe, q)
+		undecided = undecided || decision.Undecided()
+		return decision.Allow
+	}
+	canonical, asked := auth.TrusteeRead.Question(caller, tenant, res)
+	module := allows(request)
+	request.Route.CedarAction = string(canonical.Permission)
+	content := allows(request)
+	if perm != "" && perm != permWsRead {
+		own := auth.Request{Principal: caller, Tenant: tenant, Permission: perm, Resource: res}
+		if guarded {
+			own.Route.RBACMinimumRole = auth.RoleAdmin // as guardedFolderRequest raised the read
+		}
+		allows(own)
+	}
+	if undecided && !auth.CallerLeft(ctx) {
+		return false, nil, errFolderUndecided
+	}
+	return owned == nil && asked && module && content, refusals, nil
+}
+
+// administersFolder asks, without recording it, whether caller administers folders at res:
+// the route's own decision, recorded, follows. Without the engine's authorizer it leaves
+// that decision to the route.
+func (m *Module) administersFolder(ctx context.Context, caller auth.Principal, tenant model.TenantID, res auth.ResourceAttrs) bool {
+	if m.WorkAuthorizer == nil {
+		return true
+	}
+	return m.WorkAuthorizer.Authorize(auth.WithAuthorizationRecording(ctx, nil), auth.Request{
+		Principal: caller, Tenant: tenant, Permission: permWsAdmin, Resource: res,
+	}).Allow
+}
+
+// ownerLeft reports whether owner, a folder's Resource.Owner, is a person who left the
+// organization. It asks for any owner, a person or none, so that asking costs the same;
+// an unreadable answer keeps the folder concealed.
+func (m *Module) ownerLeft(ctx context.Context, tenant model.TenantID, owner string) bool {
+	if m.peopleWhoLeft == nil {
+		return false
+	}
+	person := model.ID(strings.TrimPrefix(owner, personalOwnerPrefix))
+	if !strings.HasPrefix(owner, personalOwnerPrefix) || person.IsZero() {
+		person = model.NewID()
+	}
+	left, err := m.peopleWhoLeft(ctx, tenant, []model.ID{person})
+	if err != nil {
+		m.warnf("sessions: could not read who left the organization; another person's «My files» stays concealed", "err", redactErr(err))
+		return false
+	}
+	return left[person]
+}
+
+// readsFolder is the module's rule for telling a refused request apart
+// (api.EntityRef.DeniedReadReaches): a folder the door did not hide (folderHiddenFrom) is
+// one the caller sees, so a refusal there is told; a reference never issued is not.
+func (m *Module) readsFolder(_ context.Context, _ auth.Principal, _ model.TenantID, _ auth.ResourceAttrs, row model.Record) bool {
+	return row != nil
 }
 
 // workspaceRight checks the canonical trustee action at the folder Resource.
@@ -231,7 +448,7 @@ func (m *Module) authorizeWorkspaceRight(ctx context.Context, mc api.ModuleConte
 }
 
 // FolderGuard answers whether a stored grant guards a registered folder: it names the
-// folder, or a folder above it, in an edition that authors folder grants. Below an
+// folder, or a folder above it, in every license state of the server. Below an
 // administrator a grant is then the only way into that folder (F9). The governance
 // module implements it; it reads with the engine's authority, as admission does.
 type FolderGuard interface {
@@ -240,7 +457,7 @@ type FolderGuard interface {
 
 // UseFolderGuard binds the folder guard before the module serves. Without one no folder
 // is guarded: every folder is reached as the role allows, which is Community's shared
-// folders (ruling 19).
+// folders.
 func (m *Module) UseFolderGuard(g FolderGuard) { m.folderGuard = g }
 
 // CheckFolderRight validates the stored anchor and asks both the published module
@@ -252,18 +469,16 @@ func (m *Module) CheckFolderRight(ctx context.Context, data api.ModuleData, requ
 	if data == nil {
 		return &runErr{http.StatusServiceUnavailable, "folder resource is unavailable"}
 	}
-	var owned error
-	personal := false
+	var resource model.Resource
 	if err := data.View(ctx, request.Tenant, func(sc store.Scope) error {
-		resource, err := sc.Resources().Get(ctx, model.ID(request.Resource.ID))
+		var err error
+		resource, err = sc.Resources().Get(ctx, model.ID(request.Resource.ID))
 		if err != nil {
 			return err
 		}
 		if resource.Kind != "folder" {
 			return store.ErrConflict
 		}
-		personal = strings.HasPrefix(resource.Owner, personalOwnerPrefix)
-		owned = personalFolderAdmits(resource, request.Principal, right)
 		return nil
 	}); err != nil {
 		// Closed either way; when the caller went away during the read, the 503 is
@@ -271,20 +486,22 @@ func (m *Module) CheckFolderRight(ctx context.Context, data api.ModuleData, requ
 		auth.DecisionNotMade(ctx)
 		return errors.Join(&runErr{http.StatusServiceUnavailable, "folder resource is unavailable"}, err)
 	}
-	if owned != nil {
+	return m.folderRightOn(ctx, resource, request, right, decide)
+}
+
+// folderRightOn is CheckFolderRight on the folder's resource, already read: the owner
+// rule, the guard of a stored grant (F9), then the module permission and the canonical
+// right.
+func (m *Module) folderRightOn(ctx context.Context, resource model.Resource, request auth.Request, right auth.TrusteeRight, decide func(auth.Request) error) error {
+	if owned := personalFolderAdmits(resource, request.Principal, right); owned != nil {
 		return owned
 	}
 	// A person's own folder is theirs by the owner rule above, never by a grant.
 	raised := false
-	if m.folderGuard != nil && !personal && (!request.Principal.Superadmin || !request.Principal.SessionScope().IsZero()) {
-		guarded, err := m.folderGuard.FolderGuarded(ctx, request.Tenant, model.ID(request.Resource.ID))
-		if err != nil {
-			auth.DecisionNotMade(ctx)
-			return errors.Join(&runErr{http.StatusServiceUnavailable, "folder grants are unavailable"}, err)
-		}
-		if guarded && auth.RoleRank(request.Route.RBACMinimumRole) < auth.RoleRank(auth.RoleAdmin) {
-			request.Route.RBACMinimumRole = auth.RoleAdmin
-			raised = true
+	if !strings.HasPrefix(resource.Owner, personalOwnerPrefix) {
+		var err error
+		if request, raised, err = m.guardedFolderRequest(ctx, resource.ID, request, true); err != nil {
+			return err
 		}
 	}
 	canonical, ok := right.Question(request.Principal, request.Tenant, request.Resource)
@@ -298,9 +515,29 @@ func (m *Module) CheckFolderRight(ctx context.Context, data api.ModuleData, requ
 	return notGranted(raised, decide(request))
 }
 
-// errFolderNotGranted marks a refusal in a folder reached only through a grant: the
-// file routes then answer a caller who may not read the folder as if it did not exist
-// (workspaceAllowed), where a launch, a terminal and SFTP keep their 403.
+// guardedFolderRequest asks whether a stored grant guards folder, and when it does and
+// applies, raises request to what a grant alone reaches (F9): below an administrator, only
+// a grant. raised says so.
+func (m *Module) guardedFolderRequest(ctx context.Context, folder model.ID, request auth.Request, applies bool) (auth.Request, bool, error) {
+	if m.folderGuard == nil || ctx.Value(folderGuardOff{}) != nil || (request.Principal.Superadmin && request.Principal.SessionScope().IsZero()) {
+		return request, false, nil
+	}
+	guarded, err := m.folderGuard.FolderGuarded(ctx, request.Tenant, folder)
+	if err != nil {
+		auth.DecisionNotMade(ctx)
+		return request, false, errors.Join(&runErr{http.StatusServiceUnavailable, "folder grants are unavailable"}, err)
+	}
+	if !applies || !guarded || auth.RoleRank(request.Route.RBACMinimumRole) >= auth.RoleRank(auth.RoleAdmin) {
+		return request, false, nil
+	}
+	request.Route.RBACMinimumRole = auth.RoleAdmin
+	return request, true, nil
+}
+
+// errFolderNotGranted marks a refusal in a folder reached only through a grant: a caller
+// who may not read the folder is answered as if it did not exist (workspaceAllowed,
+// concealUnreadFolder); the folder door (folderHiddenFrom) and a launch (seenFolder) have
+// already answered such a caller so.
 var errFolderNotGranted = errors.New("sessions: the folder is reached only through a grant")
 
 // notGranted marks err, a refusal of CheckFolderRight, when the folder is guarded.
@@ -337,22 +574,80 @@ func launchFolderRights(mountMode string) []auth.TrusteeRight {
 // a person who may only list the folder starts no session in it. A session that runs Read
 // only (readOnly: the plan permission mode, which the operating system confines to reading,
 // child_launch.go) takes no other right there, so a person granted the folder to read starts
-// it; asked for more, such a person is told to start it Read only. An unknown ref is
-// left to the launch, which refuses it. admits is the caller's own admission: the request's
-// for a person, the authorizer's for a launcher restored from a queue or the engine's resume.
+// it; asked for more, such a person is told to start it Read only. A folder the caller may
+// not see, and a ref never registered, are refused alike (seenFolder). admits is the caller's
+// own admission: the request's for a person, the authorizer's for a launcher restored from a
+// queue or the engine's resume.
 func (m *Module) askWorkspaceRights(ctx context.Context, tenant model.TenantID, principal auth.Principal, admits func(auth.Request) bool) func(ref string, readOnly bool) error {
 	return func(ref string, readOnly bool) error {
-		rec, err := m.loadWorkspaceRec(ctx, tenant, ref)
+		rec, err := m.seenFolder(ctx, tenant, principal, ref)
 		if err != nil {
-			var missing *runErr
-			if errors.As(err, &missing) && missing.status == http.StatusNotFound {
-				return nil
-			}
 			return err
 		}
 		node := auth.ResourceAttrs{Kind: "resource", ID: rec.String(model.ColID)}
 		return m.folderLaunchRefusal(ctx, tenant, principal, node, rec.String(colWsMountMode), readOnly, admits)
 	}
+}
+
+// errFolderRefUnknown answers a folder named in a request's body or query that was never
+// registered, and one the caller may not see, alike.
+var errFolderRefUnknown = badRequest("workspace_ref is not a registered workspace")
+
+// seenFolder reads the folder that ref, taken from a request's body or query, names, under
+// the rule the folder routes' door applies to one in the path (folderHiddenFrom): a folder
+// the caller may not see and a ref never registered are both errFolderRefUnknown, after
+// the same work. What the caller sees is what their folder listing shows them: the folders
+// they may read and, to an administrator of folders, the ones they manage; the caller's
+// rights in a folder they see are asked after (folderLaunchRefusal).
+//
+// The folder is read twice, for every ref alike: as the door reads it, with the engine's
+// authority, to ask about it and keep the refusal of an attempt on it; and as the caller's
+// own store gives it, which for a person confined to a department holds no other
+// department's folder. The folder is seen only when both find it and the door's rule shows it.
+func (m *Module) seenFolder(ctx context.Context, tenant model.TenantID, principal auth.Principal, ref string) (model.Record, error) {
+	if strings.TrimSpace(ref) == "" {
+		return nil, badRequest("workspace ref required")
+	}
+	if m.Data == nil {
+		return nil, &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
+	}
+	find := func(ctx context.Context) (model.Record, error) {
+		var rec model.Record
+		err := m.Data.View(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(workspaceKind)
+			if err != nil {
+				return err
+			}
+			rec, err = findWorkspaceRec(ctx, repo, ref)
+			if errors.Is(err, errWorkspaceNotFound) {
+				rec = nil
+				return nil
+			}
+			return err
+		})
+		return rec, err
+	}
+	engine := api.EngineAuthority(ctx)
+	row, err := find(engine)
+	if err != nil {
+		return nil, err
+	}
+	rec, err := find(ctx)
+	if err != nil {
+		return nil, err
+	}
+	node := auth.ResourceAttrs{Kind: "resource", ID: model.NewID().String()}
+	if row != nil {
+		node.ID = row.String(model.ColID)
+	}
+	hidden, err := m.folderHiddenFrom(true, permWsRead)(engine, principal, tenant, node, row)
+	if err != nil {
+		return nil, err
+	}
+	if rec == nil || row == nil || hidden || rec.String(model.ColID) != row.String(model.ColID) {
+		return nil, errFolderRefUnknown
+	}
+	return rec, nil
 }
 
 // folderLaunchRefusal asks, for each action a session takes in the folder node mounted
@@ -559,7 +854,7 @@ func (m *Module) departmentFolders(ctx context.Context, mc api.ModuleContext, it
 // folders only for an administrator of folders. Another person's home ("My files",
 // the folder the engine makes for each person) is listed to nobody else while its
 // person works in the organization, an administrator included: a person's home is
-// theirs (EDITIONS S6). Once they left (removed, suspended or deactivated) their
+// theirs. Once they left (removed, suspended or deactivated) their
 // home, which keeps their work, is found by the administrators of folders, to hand
 // it over or deregister it (J2), and its content stays theirs. A folder an
 // administrator registered as one person's own is found by them too. A caller placed
@@ -581,8 +876,9 @@ func (m *Module) visibleWorkspaces(ctx context.Context, mc api.ModuleContext, it
 			continue
 		}
 		node := auth.ResourceAttrs{Kind: "resource", ID: folder.ResourceID.String()}
+		probeCtx := auth.WithAuthorizationRecording(ctx, nil)
 		access := folderAccessRead
-		err := m.authorizeWorkspaceRight(ctx, mc, permWsRead, auth.TrusteeRead, node)
+		err := m.authorizeWorkspaceRight(probeCtx, mc, permWsRead, auth.TrusteeRead, node)
 		if missing := (*runErr)(nil); errors.As(err, &missing) && missing.status == http.StatusNotFound {
 			if folder.personalRoot != "" {
 				left, err := leaversHomes()
@@ -598,7 +894,8 @@ func (m *Module) visibleWorkspaces(ctx context.Context, mc api.ModuleContext, it
 			// is not the caller's, but an administrator of folders still finds it, to
 			// manage it.
 			access = folderAccessManage
-			err = m.authorizeWorkspaceRight(ctx, mc, permWsAdmin, auth.TrusteeModify, node)
+			folder.OwnerLeft = folder.personalRoot != ""
+			err = m.authorizeWorkspaceRight(probeCtx, mc, permWsAdmin, auth.TrusteeModify, node)
 		}
 		if err == nil {
 			if access == folderAccessRead && m.mayWorkIn(ctx, mc, folder) {
@@ -662,13 +959,40 @@ func (m *Module) listVisibleWorkspacePage(ctx context.Context, mc api.ModuleCont
 	return out, nil
 }
 
+// handleGetWorkspace reads one folder the caller may read. A folder the folder list shows
+// the caller only to manage (the «My files» of a person who left, a folder registered as
+// another person's own) is read as that list shows it, with its access manage: what is
+// listed opens, and its files stay its owner's.
 func (m *Module) handleGetWorkspace(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	if m.authorizeWorkspaceRight(r.Context(), mc, permWsRead, auth.TrusteeRead, mc.Resource) != nil {
+		if managed, ok := m.managedFolder(r.Context(), mc, chi.URLParam(r, "ref")); ok {
+			writeJSON(w, http.StatusOK, managed)
+			return
+		}
+	}
+	if !m.workspaceAllowed(w, r, mc, permWsRead, auth.TrusteeRead) {
+		return
+	}
 	dto, err := m.getWorkspace(r.Context(), mc.Tenant, chi.URLParam(r, "ref"))
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto)
+}
+
+// managedFolder is ref as the folder list shows it to the caller, when it shows it only
+// to manage. Anything else, or a read that fails, is not one.
+func (m *Module) managedFolder(ctx context.Context, mc api.ModuleContext, ref string) (workspaceDTO, bool) {
+	dto, err := m.getWorkspace(ctx, mc.Tenant, ref)
+	if err != nil {
+		return workspaceDTO{}, false
+	}
+	seen, err := m.visibleWorkspaces(ctx, mc, []workspaceDTO{dto})
+	if err != nil || len(seen) != 1 || seen[0].Access != folderAccessManage {
+		return workspaceDTO{}, false
+	}
+	return seen[0], true
 }
 
 func (m *Module) handleDeleteWorkspace(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
@@ -747,7 +1071,7 @@ func (m *Module) handleWriteFile(w http.ResponseWriter, r *http.Request, mc api.
 		return
 	}
 	cond := rawWriteCondition(r)
-	resp, err := write(r.Context(), mc.Tenant, chi.URLParam(r, "ref"),
+	resp, err := write(withActingUser(r.Context(), mc.Principal), mc.Tenant, chi.URLParam(r, "ref"),
 		r.URL.Query().Get("path"), content, mc.Principal.Actor(), mc.Principal.ActorKind(), cond)
 	if err != nil {
 		writeFileErr(w, r, err)
@@ -760,7 +1084,7 @@ func (m *Module) handleWriteFile(w http.ResponseWriter, r *http.Request, mc api.
 }
 
 func (m *Module) handleMkdir(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	entry, err := m.mkdir(r.Context(), mc.Tenant, chi.URLParam(r, "ref"),
+	entry, err := m.mkdir(withActingUser(r.Context(), mc.Principal), mc.Tenant, chi.URLParam(r, "ref"),
 		r.URL.Query().Get("path"), mc.Principal.Actor(), mc.Principal.ActorKind())
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -774,7 +1098,7 @@ func (m *Module) handleMoveFile(w http.ResponseWriter, r *http.Request, mc api.M
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	if err := m.moveFile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), body.From, body.To,
+	if err := m.moveFile(withActingUser(r.Context(), mc.Principal), mc.Tenant, chi.URLParam(r, "ref"), body.From, body.To,
 		r.Header.Get("If-Match"), mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
 		writeFileErr(w, r, err)
 		return
@@ -784,7 +1108,7 @@ func (m *Module) handleMoveFile(w http.ResponseWriter, r *http.Request, mc api.M
 
 func (m *Module) handleDeleteFile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	recursive := r.URL.Query().Get("recursive") == "true"
-	if err := m.deleteFile(r.Context(), mc.Tenant, chi.URLParam(r, "ref"),
+	if err := m.deleteFile(withActingUser(r.Context(), mc.Principal), mc.Tenant, chi.URLParam(r, "ref"),
 		r.URL.Query().Get("path"), recursive, mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
 		writeRunErr(w, r, err)
 		return

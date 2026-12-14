@@ -52,7 +52,8 @@
     "ended": "Terminée",
     "failed": "Échec",
     "paused": "En pause",
-    "cleaned": "Nettoyée"
+    "cleaned": "Nettoyée",
+    "queued": "En file d'attente"
   },
   "transport": {
     "stream-json": "Gouverné (stream-json)",
@@ -209,6 +210,7 @@
     "search": "Rechercher un modèle",
     "none": "Aucun modèle ne correspond.",
     "loading": "Lecture des modèles proposés par cet outil…",
+    "waiting": "Le serveur est occupé à démarrer des sessions : attente, puis nouvelle lecture des modèles…",
     "failed": "L'outil n'a pas répondu, il n'y a donc pas de liste. Saisissez un modèle ou gardez la valeur par défaut.",
     "unsupported": "Cet outil ne liste pas ses modèles. Saisissez-en un ou gardez la valeur par défaut.",
     "unavailable": "La liste des modèles n'est pas disponible ici. Saisissez un modèle ou gardez la valeur par défaut.",
@@ -399,6 +401,7 @@
     "deleteBody": "Ceci supprime uniquement l’enregistrement — cela ne touche jamais aux fichiers de l’hôte. Les sessions qui le visent échoueront au lancement.",
     "deleteConfirm": "Désenregistrer",
     "deleted": "Espace de travail désenregistré",
+    "ownerLeft": "A quitté l’organisation. Listé pour le désenregistrer ; les fichiers restent les siens.",
     "open": "Parcourir les fichiers",
     "readOnly": {
       "title": "Dossiers en lecture seule",
@@ -1188,5 +1191,9 @@
     "noFolder": "Aucun dossier à parcourir pour le moment.",
     "addFolder": "Ajouter un dossier",
     "close": "fermer"
+  },
+  "start_queue": {
+    "server": "En attente de démarrage, numéro {{position}} parmi les sessions en attente de la même personne : le serveur est occupé à démarrer des sessions.",
+    "tool_home": "En attente de démarrage, numéro {{position}} parmi les sessions en attente de la même personne : une autre d'entre elles démarre dans le même dossier de l'outil."
   }
 }

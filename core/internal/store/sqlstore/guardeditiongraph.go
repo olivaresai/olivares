@@ -676,43 +676,6 @@ func (l guardEditionLineage) extend(node guardEditionNode, edge guardManifestEdg
 	return out
 }
 
-// lineagesEndingAt enumerates every compiled candidate history whose last node is epoch,
-// including the trivial one-node lineage (a database bootstrapped directly at that
-// edition and never upgraded).
-//
-// The order is deterministic and is part of the selector's contract: shortest first —
-// the trivial lineage, then one edge, then two — and within a length, by path. Callers
-// that accept the first match therefore prefer the history with the FEWEST transitions,
-// and the selector that requires uniqueness reports every collision rather than
-// depending on this order.
-func (g guardEditionGraph) lineagesEndingAt(epoch int64) ([]guardEditionLineage, error) {
-	node, ok := g.node(epoch)
-	if !ok {
-		return nil, fmt.Errorf("%w: edition %d is not in this graph", ErrGuardManifestNoEdge, epoch)
-	}
-	out := []guardEditionLineage{{Nodes: []guardEditionNode{node}}}
-	for _, parent := range g.parentEpochs(epoch) {
-		edge, err := g.edge(parent, epoch)
-		if err != nil {
-			return nil, err
-		}
-		prefixes, err := g.lineagesEndingAt(parent)
-		if err != nil {
-			return nil, err
-		}
-		for _, prefix := range prefixes {
-			out = append(out, prefix.extend(node, edge))
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if len(out[i].Nodes) != len(out[j].Nodes) {
-			return len(out[i].Nodes) < len(out[j].Nodes)
-		}
-		return out[i].path() < out[j].path()
-	})
-	return out, nil
-}
-
 // predecessorEdges returns every compiled parent edge of a node, which is the DAG's
 // replacement for "the" predecessor. It never derives an edge from database-supplied
 // additions: both ends are rebuilt from the closed census.

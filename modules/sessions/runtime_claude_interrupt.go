@@ -44,7 +44,6 @@ func (m *Module) interruptClaudeTurn(ctx context.Context, lr *liveRun) (bool, er
 	if err != nil {
 		return false, err
 	}
-	durableTurn := lr.durableTurn(false)
 	cursor := lr.ring.cursorNow()
 	// Read the turn count after the authority and call-cancellation waits: a queued
 	// successor can start during them, and the frame then interrupts that turn.
@@ -62,8 +61,12 @@ func (m *Module) interruptClaudeTurn(ctx context.Context, lr *liveRun) (bool, er
 	responseErr := m.awaitClaudeControlResponse(ctx, lr.ring, cursor, id)
 	err = errors.Join(callErr, responseErr)
 	if responseErr == nil {
-		lr.confirmTurnInterrupted(turnAtInterrupt)
-		settleErr := m.finishInterruptedTurn(ctx, lr, durableTurn)
+		// Every row the interrupted turn opened (a steered input joined it) settles now, so
+		// the session's turns agree with its state before the tool's own result comes.
+		var settleErr error
+		for _, durableTurn := range lr.interruptClaudeTurns(turnAtInterrupt) {
+			settleErr = errors.Join(settleErr, m.finishInterruptedTurn(ctx, lr, durableTurn))
+		}
 		err = errors.Join(callErr, settleErr)
 		if settleErr == nil && callErr != nil {
 			markInterruptStage(ctx, "call_cancellation")

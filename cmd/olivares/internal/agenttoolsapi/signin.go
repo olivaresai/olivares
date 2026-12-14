@@ -1101,7 +1101,6 @@ func (m *Module) runNativeStatus(ctx context.Context, out SignInStatus, program,
 	}
 	defer release()
 	cmd.WaitDelay = 200 * time.Millisecond
-	cmd.Dir = envValue(env, "HOME") // the organization's login home, as for the login
 	var raw []byte
 	var runErr error
 	bounded := &boundedStatusOutput{remaining: maxSignInOutput}
@@ -1273,7 +1272,7 @@ func LocalLoginStatus(ctx context.Context, engine *toolinstall.Engine, child Chi
 		return false, errors.New("local tool status requires an engine, confined child builder and absolute executable")
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	m := &Module{engine: engine, ctx: ctx, cancel: cancel, childCommand: child}
+	m := &Module{engine: engine, ctx: ctx, cancel: cancel, childCommand: wrapChildCommand(child)}
 	defer m.Close()
 	if !filepath.IsAbs(configDir) || !filepath.IsAbs(envValue(env, "HOME")) {
 		return false, errors.New("local tool login directories must be absolute")
@@ -1326,15 +1325,38 @@ func validSignInDriver(driver string) bool {
 // root engine's capabilities. The program itself is readable.
 type ChildCommand = toolinstall.ChildCommand
 
+// TrackedChildCommand is ChildCommand returning an idempotent release function
+// called on start error or after the child exits.
+type TrackedChildCommand = toolinstall.TrackedChildCommand
+
+func wrapChildCommand(f ChildCommand) TrackedChildCommand {
+	if f == nil {
+		return nil
+	}
+	return func(ctx context.Context, rw, ro []string, program string, args ...string) (*exec.Cmd, func(), error) {
+		cmd, err := f(ctx, rw, ro, program, args...)
+		return cmd, func() {}, err
+	}
+}
+
 // SetChildCommand wires how every child this module starts is built: the tool's
 // login, its status read, the provider probes, Ollama and the version probe of
 // an install or a detection, which its engine runs. Without it they run
 // unconfined, as the engine user.
 func (m *Module) SetChildCommand(f ChildCommand) {
 	m.mu.Lock()
-	m.childCommand = f
+	m.childCommand = wrapChildCommand(f)
 	m.mu.Unlock()
 	m.engine.SetChildCommand(f)
+}
+
+// SetTrackedChildCommand wires a tracked child builder whose release function
+// is called on start error or once each child has exited.
+func (m *Module) SetTrackedChildCommand(f TrackedChildCommand) {
+	m.mu.Lock()
+	m.childCommand = f
+	m.mu.Unlock()
+	m.engine.SetTrackedChildCommand(f)
 }
 
 // toolCommand builds an unconfined child when the composition wired no
@@ -1345,15 +1367,15 @@ var toolCommand = exec.CommandContext
 // substitute it. The rule itself is toolinstall.RefuseUnconfinedUnsigned.
 var hostConfinement = confine.Probe
 
-// build is the composition's ChildCommand, or an unconfined one when none is wired.
-func (m *Module) build() ChildCommand {
+// build is the composition's TrackedChildCommand, or an unconfined one when none is wired.
+func (m *Module) build() TrackedChildCommand {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.childCommand != nil {
 		return m.childCommand
 	}
-	return func(ctx context.Context, _, _ []string, program string, args ...string) (*exec.Cmd, error) {
-		return toolCommand(ctx, program, args...), nil
+	return func(ctx context.Context, _, _ []string, program string, args ...string) (*exec.Cmd, func(), error) {
+		return toolCommand(ctx, program, args...), func() {}, nil
 	}
 }
 
@@ -1404,12 +1426,29 @@ func (m *Module) command(ctx context.Context, driver, program, configDir string,
 			}
 		}
 	}
-	cmd, err := m.build()(ctx, rw, nil, program, args...)
+	if m.root != "" {
+		ctx = confine.WithManagedToolsRoot(ctx, m.root)
+	}
+	cmd, releaseCmd, err := m.build()(ctx, rw, nil, program, args...)
 	if err != nil {
 		release()
 		return nil, nil, err
 	}
+	if releaseCmd != nil {
+		prev := release
+		release = func() { releaseCmd(); prev() }
+	}
 	cmd.Env = append(append([]string{}, env...), "TMPDIR="+tmp)
+	// Run inside the organization's login home when it is not the engine user's
+	// own home (for example /var/lib/olivares, olivares_var_lib_t). Default
+	// server-home probes run in their private TMPDIR so tools that scan their
+	// working directory (such as OpenCode standalone) never read the engine data
+	// directory.
+	if home != "" && !isEngineUserHome(home) {
+		cmd.Dir = home
+	} else {
+		cmd.Dir = tmp
+	}
 	return cmd, release, nil
 }
 
@@ -1562,6 +1601,11 @@ func (m *Module) startFlow(w http.ResponseWriter, r *http.Request, mc api.Module
 	}
 	s, err := m.startSignIn(target, configDir, program, args, env, method)
 	if err != nil {
+		var mismatch *confine.ManagedLauncherMismatchError
+		if errors.As(err, &mismatch) {
+			fail(w, 503, "launcher_mismatch", mismatch.Error())
+			return
+		}
 		if toolinstall.KindOf(err) == toolinstall.KindVerificationUnavailable { // the node-wide rule, with its own sentence
 			installerError(w, err)
 			return
@@ -1791,9 +1835,6 @@ func (m *Module) startSignIn(target signInTarget, configDir, program string, arg
 	}
 	// Cancel and expiry kill the login; its output pipe must not keep Wait waiting.
 	cmd.WaitDelay = 5 * time.Second
-	// The login runs IN the organization's login home, never in the engine user's
-	// (SR2 on 65d841a1): the child's working directory is the HOME it was given.
-	cmd.Dir = envValue(env, "HOME")
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cancel()

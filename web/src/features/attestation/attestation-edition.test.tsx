@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
 // SUPPLY CHAIN ON A COMMUNITY BUILD. The proof of origin of the running binary is in every
-// edition and part of the floor (an internal design note (not shipped) V9). Its namespace is the observability
+// edition and part of the floor. Its namespace is the observability
 // module's, which the module spec places at Engineer, and the engine keeps this one read open
 // below it (core/api openRoutes); a Community administrator may also turn the namespace on
 // (core/api moduleAboveEdition). So the page never says the edition line: while the namespace

@@ -13,7 +13,7 @@ import (
 	obstrace "github.com/olivaresai/olivares/core/observability/trace"
 )
 
-// GenAI agent spans for one run (issue #429): the runtime starts the session's
+// GenAI agent spans for one run (issue): the runtime starts the session's
 // invoke_agent span when a launched process is registered and ends it when the
 // run finalizes, next to the model spans the inference transport already emits.
 // The span and its links are telemetry only: nothing here can refuse, delay or

@@ -22,7 +22,7 @@ import (
 )
 
 // The Community build withholds the compliance module, and removing a person from a tenant
-// is every edition's (EDITIONS.md I1): the compliance placeholder carries the module's
+// is every edition's: the compliance placeholder carries the module's
 // retirement step over its stored legal holds, so the census the Community composition
 // declares compliance to stays ready, and a hold a Business engine stored that names the
 // account blocks the retirement until the hold is released, as it does with the module.

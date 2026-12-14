@@ -177,7 +177,7 @@ func WithBusinessApprovals(gate func() error) Option {
 
 // WithScopedStops wires the license gate for a kill-switch stop scoped to a person, a group,
 // a provider or a node (ent row 9.2). Such a stop acts on sessions other people started,
-// which is oversight of others (EDITIONS.md O1, Business): the composition root passes the same
+// which is oversight of others (Business): the composition root passes the same
 // gate that steering another person's session asks (editionPorts.steerOthers). nil, as in
 // Community, refuses those scopes with 403 edition_required naming Business; the stop of every
 // session (S7) and of one agent stay in every edition, and a stop already stored stays listed
@@ -650,7 +650,7 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("POST", "/killswitch/{id}/review", permKillSwitchAdmin, m.handleReviewKillSwitch)
 	reg.Handle("GET", "/killswitch/{id}/evidence", permKillSwitchAdmin, m.handleKillSwitchEvidence)
 
-	// Subsystem H — guardian-agent rules are AI runtime security (EDITIONS R27, Business):
+	// Guardian-agent rules are AI runtime security (Business):
 	// the R27 add-on mounts their five routes, in the licensed build that carries it
 	// (guardianRoutes, guardian_store.go). Every other build mounts them with the refusal
 	// (guardian_refusal.go).
@@ -699,7 +699,7 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 
 	// Subsystem K — routine governance policies: operator-authored cadence,
 	// concurrency and approval controls for Claude Code Routines (routines.go). Only the
-	// build that carries them registers their routes (EDITIONS R6).
+	// build that carries them registers their routes.
 	m.registerRoutinePolicyRoutes(reg)
 
 	// Subsystem L — governed AgentCore Cedar export. Admin-tier because it

@@ -113,6 +113,7 @@ func (m *Module) bridge(lr *liveRun) {
 			frame = f
 		}
 		at := m.now()
+		lr.firstOutput.fire()
 		lr.noteIdleActivity(at)
 		if codex, ok := lr.session.(*codexSession); ok && frame.Stream == streamStdout {
 			// An answer to the engine's own skills/list, well formed or not, goes
@@ -330,7 +331,7 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 			lr.setDriverTurnEnded(true)
 			lr.forgetDurableTurn(durableTurn)
 			m.finishRunTurn(lr, driverTurnOutcome(data), durableTurn, false)
-			m.finishSessionCalls(lr, turn)
+			m.finishSessionCalls(lr, turn, 1)
 			lr.signalTurnSettled()
 			turnEnded = true
 			endedTurnKey = string(durableTurn)
@@ -351,11 +352,15 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 			state = "interrupted"
 		}
 		lr.mu.Unlock()
-		durableTurn := lr.durableTurn(true)
-		m.finishRunTurn(lr, state, durableTurn, false)
-		m.finishSessionCalls(lr, "")
+		// One result ends every input the tool read since the last one, each with this
+		// outcome: their rows and the pending count settle together.
+		inputs, durableTurns, key := lr.endClaudeTurns()
+		for _, durableTurn := range durableTurns {
+			m.finishRunTurn(lr, state, durableTurn, false)
+		}
+		m.finishSessionCalls(lr, "", inputs)
 		turnEnded = true
-		endedTurnKey = string(durableTurn)
+		endedTurnKey = key
 	} else if ok && frame.refusedCredential() {
 		if turn, first := lr.beginCredentialRefusal(); first {
 			// Off the bridge: the interrupt's answer arrives through this very loop.
@@ -363,6 +368,8 @@ func (m *Module) onStdout(ctx context.Context, lr *liveRun, data []byte, at time
 		}
 	} else if ok && frame.Type == "assistant" {
 		lr.noteClaudeOutput()
+	} else if ok && frame.inputReplay() {
+		lr.noteClaudeInputRead()
 	}
 	// Claude Code says when its commands, skills or agents changed: the catalog the
 	// engine holds is then out of date (tool_commands.go).
@@ -517,6 +524,16 @@ func (m *Module) renewLaunchClaim(ctx context.Context, lr *liveRun) {
 	if lr.claim.SID == "" || lr.claim.Holder == "" {
 		return
 	}
+	// A finalized run's process is gone and finalize gave its claim back: nothing is left
+	// to keep alive. A refused start flushes its queued effects (the conversation it
+	// captured) after that release, and renewing then only logged «lease lost» for a
+	// lease the engine itself had just released.
+	lr.mu.Lock()
+	gone := lr.finalized
+	lr.mu.Unlock()
+	if gone {
+		return
+	}
 	if m.rt.CommunicationCredentialsEnabled {
 		m.renewDualRuntimeCredentials(ctx, lr)
 		return
@@ -634,6 +651,7 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	requestedReason := lr.stopReason
 	ioEvidenceFailure := lr.ioEvidenceFailure
 	accessStopCause := lr.accessStopCause
+	launchFailed := lr.launchFailed
 	launchErr, failureDetail := lr.launchErr, lr.failureDetail
 	lr.mu.Unlock()
 	// The process is gone, so the template's duration ceiling has nothing left to
@@ -644,9 +662,13 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 	// The tool has stopped writing its own files: what this launch handed the session in
 	// hand is masked out of them before anything else can read or resume them.
 	m.maskLaunchToolFiles(lr)
+	// A session that keeps no turns: its window closes with the folder as it left it.
+	m.closeShipWindow(lr)
+	// Masked, the home is the other sessions' again.
+	lr.homeHold.release()
 
 	state, event := stateStopped, "stopped"
-	if ioEvidenceFailure != "" || lr.launchFailed || (!requested && exit != 0) {
+	if ioEvidenceFailure != "" || launchFailed || (!requested && exit != 0) {
 		state, event = stateFailed, "failed"
 	}
 	if ioEvidenceFailure != "" {
@@ -761,7 +783,14 @@ func (m *Module) finalize(lr *liveRun, exit int, waitErr error) {
 			terminalObservation: observation,
 			accessStopCause:     accessStopCause,
 			mutate: func(rec model.Record) {
-				rec[colExitCode] = int64(exit)
+				exitCode := int64(exit)
+				if launchFailed && requestedReason == "launch_error" {
+					// The launch failed before the tool program ran (for example a confinement
+					// helper exiting 126 during waitReady); record -1 rather than the helper's
+					// exit status, matching the proc==nil failure path.
+					exitCode = -1
+				}
+				rec[colExitCode] = exitCode
 				rec[colStoppedAt] = model.NewTimestamp(m.now()).String()
 				rec[colPID] = nil
 				rec[colRuntimeLaunchID] = nil

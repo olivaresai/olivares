@@ -137,6 +137,9 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 	user, err := a.findOrProvision(ctx, id, !authoritative && provisions, tenant)
 	var outside outsideProviderScope
 	if errors.As(err, &outside) {
+		if !outside.account.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+outside.account.String(), ip)
+		}
 		a.auditSSOOutsideScope(ctx, outside.account, ip, tenant)
 		return "", model.AuthSession{}, ssoRefused(SSORefusedOutsideScope, outside.reason())
 	}
@@ -144,6 +147,7 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 		return "", model.AuthSession{}, err
 	}
 	if user.Status != model.StatusActive {
+		a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
 		return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account is not active")
 	}
 	// A superadmin — the cross-tenant/system root — must authenticate FIRST-PARTY
@@ -181,6 +185,20 @@ func (a *Authenticator) completeSSO(ctx context.Context, id FederatedIdentity, i
 	}
 	token, sess, err := a.mintSession(ctx, attempt, user, scope, "sso.login", federatedLogin, methods, nil, nil)
 	if err != nil {
+		var excluded loginExcludedError
+		if errors.As(err, &excluded) {
+			auditScope := tenant
+			if !isTenantScope(auditScope) && len(excluded.scopes) == 1 {
+				auditScope = excluded.scopes[0]
+			}
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			a.auditSSORefused(ctx, user.ID, ip, auditScope, "sso_member_excluded")
+			return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account is suspended or excluded in the organization")
+		}
+		if errors.Is(err, ErrInvalidCredentials) {
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			return "", model.AuthSession{}, ssoRefused(SSORefusedAccount, "the account cannot sign in")
+		}
 		return "", model.AuthSession{}, err
 	}
 	// Admission stays in the shared mintSession path. Verified upstream assurance

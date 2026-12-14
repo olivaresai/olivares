@@ -276,6 +276,37 @@ func TestValidateCoreEntityRefRoleOnlyDisclosure(t *testing.T) {
 	}
 }
 
+// A module rule hiding a row is mounted only on a concealing route that reads a module row by
+// a path locator: on a body locator, a body kind selector (including inside one), a core kind
+// or an unconcealed route it would never be asked, or asked of a row it cannot see.
+func TestHiddenFromRequiresAConcealedModuleRowByPath(t *testing.T) {
+	hides := func(context.Context, auth.Principal, model.TenantID, auth.ResourceAttrs, model.Record) (bool, error) {
+		return false, nil
+	}
+	selected := EntityRef{Kind: "test.thing", BodyIDField: "target_id", ConcealDeniedAsNotFound: true, HiddenFrom: hides}
+	for _, tc := range []struct {
+		name  string
+		ref   EntityRef
+		valid bool
+	}{
+		{"concealed module kind by path", EntityRef{Kind: "test.thing", IDParam: "id", ConcealDeniedAsNotFound: true, HiddenFrom: hides}, true},
+		{"by lookup column", EntityRef{Kind: "test.thing", IDParam: "ref", LookupColumn: "ref", ConcealDeniedAsNotFound: true, HiddenFrom: hides}, true},
+		{"not concealed", EntityRef{Kind: "test.thing", IDParam: "id", HiddenFrom: hides}, false},
+		{"a body locator", EntityRef{Kind: "test.thing", BodyIDField: "target_id", ConcealDeniedAsNotFound: true, HiddenFrom: hides}, false},
+		{"a core kind", EntityRef{CoreKind: CoreKindSession, IDParam: "id", ConcealDeniedAsNotFound: true, HiddenFrom: hides}, false},
+		{"inside a body kind selector", EntityRef{BodyKindField: "target_kind", BodyKinds: map[string]EntityRef{"thing": selected}, ConcealDeniedAsNotFound: true}, false},
+		{"role disclosure without concealment", EntityRef{Kind: "test.thing", IDParam: "id", DeniedRoleDisclosed: true}, false},
+		{"role disclosure with concealment", EntityRef{Kind: "test.thing", IDParam: "id", ConcealDeniedAsNotFound: true, DeniedRoleDisclosed: true}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateCoreEntityRef(tc.ref, &fakeCoreResolver{})
+			if (err == nil) != tc.valid {
+				t.Fatalf("mount validation = %v, valid=%t", err, tc.valid)
+			}
+		})
+	}
+}
+
 // A module read rule for denial disclosure narrows a read permission on a module Kind: it
 // is refused at mount without the permission, without a Kind and on a body kind selector.
 func TestDenialReadReachesRequiresAReadPermissionOnAModuleKind(t *testing.T) {

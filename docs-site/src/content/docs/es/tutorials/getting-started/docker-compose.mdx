@@ -24,8 +24,8 @@ es el mismo que se verifica de extremo a extremo contra el binario en el
 [tutorial de nodo único](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-Verifica las imágenes de contenedor y los digests publicados de Olivares AI `1.0.1` antes de desplegarlos en producción.
+<Aside type="note" title="Olivares AI 1.0.2">
+Verifica las imágenes de contenedor y los digests publicados de Olivares AI `1.0.2` antes de desplegarlos en producción.
 </Aside>
 {/* /release */}
 
@@ -207,6 +207,20 @@ correcto para evaluación, **no** para producción. Un despliegue de Postgres de
 usa TLS con `sslmode=verify-full` y un secreto DSN — esa es la
 [vía de Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
 </Aside>
+
+## 5. Olivares AI Engineer u Olivares AI Business
+
+El stack ejecuta la imagen pública de Olivares AI Community. Para ejecutar una edición de pago, activa tu
+licencia en el contenedor en ejecución, desde cualquier carpeta, y pega la clave de activación de tu correo
+de licencia cuando la pida:
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+El contenedor ejecuta después el build con licencia de la misma versión y lo conserva tras un reinicio,
+tras recrearlo y tras una imagen nueva. [Instalar una licencia](/how-to/install-a-license/#docker-and-compose) explica los detalles, la forma sin
+preguntas y qué significa cada rechazo.
 
 ## Salud
 

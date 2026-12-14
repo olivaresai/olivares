@@ -115,7 +115,7 @@ import {
 } from './trigger-message'
 import { MessageBar, MessageRail } from './message-navigator'
 import { useMessageNavigator } from './use-message-navigator'
-import { hostIsolationUnavailable, isLiveRun } from './provenance'
+import { hostBoundaryBlocked, isLiveRun } from './provenance'
 import {
   sentTurnAt,
   settleTurns,
@@ -298,6 +298,17 @@ function ConversationBody({
   } | null>(null)
   // The stored conversation before the frames read here: every earlier turn, from the tool's own record.
   const [history, setHistory] = useState<string[]>([])
+  // The engine waits for the tool's home to read the stored conversation (attach.ts).
+  const [historyWaiting, setHistoryWaiting] = useState(false)
+  const onHistory = useCallback((lines: string[]) => {
+    setHistoryWaiting(false)
+    setHistory(lines)
+  }, [])
+  const onHistoryWait = useCallback(
+    (wait: { retryAfter: number; try: number } | null) =>
+      setHistoryWaiting(wait !== null),
+    [],
+  )
   const [dropped, setDropped] = useState(0)
   // Whether the engine buffers frames before the first one here, and a page being read or failed.
   const [earlier, setEarlier] = useState(false)
@@ -403,7 +414,8 @@ function ConversationBody({
     onFrame,
     onFrames,
     onDelta,
-    onHistory: setHistory,
+    onHistory,
+    onHistoryWait,
     onLag,
     tail: PAGE_FRAMES,
     onPage: setEarlier,
@@ -864,7 +876,7 @@ function ConversationBody({
   const firstMessage =
     items.length === 0 &&
     pending.length === 0 &&
-    !hostIsolationUnavailable(run) &&
+    !hostBoundaryBlocked(run) &&
     status === 'open' &&
     run.state === 'idle'
   const askedFirst = useRef<string | null>(null)
@@ -1143,10 +1155,19 @@ function ConversationBody({
                   {tShared(`live.${status}`)}
                 </p>
               ) : null}
+              {historyWaiting ? (
+                <p
+                  role="status"
+                  data-testid="history-waiting"
+                  className="mb-2 text-center text-overline font-normal text-text-3"
+                >
+                  {t('conversation.historyWaiting')}
+                </p>
+              ) : null}
               {items.length === 0 &&
               pending.length === 0 &&
               delegated.all.length === 0 &&
-              !hostIsolationUnavailable(run) &&
+              !hostBoundaryBlocked(run) &&
               status !== 'error' &&
               status !== 'connecting' &&
               // The composer draws its field, and with it the words, only for a person who may write.

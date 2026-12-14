@@ -83,13 +83,15 @@ describe('New session: secrets that agents use as environment variables', () => 
   })
 
   // A session is given the kind of secret agents use, never a vault's: the field says so in
-  // the person's words and does not call them vault secrets.
+  // the person's words and does not call them vault secrets. It says plainly that the agent
+  // holds the value, where the product withholds it, and which handing keeps it out of the
+  // session altogether.
   it('says the kind of secret a session is given: agents use it; nobody reads it', async () => {
     wrap()
     await screen.findByRole('checkbox', { name: /env\/github/ })
     expect(
       screen.getByText(
-        'Agents use it; nobody reads it. The session receives each chosen secret in the variable you name. The value is never shown, logged or written to the folder.',
+        "Agents use it; nobody reads it. The session receives each chosen secret in the variable you name, so its agent holds the value: it can print it, and what it writes into the folder stays there. Olivares AI withholds the value from the session's transcript, its tool's files once it ends, the log, the record and backups. To keep a value out of a session altogether, grant the secret with the HTTPS address where it is used: the session then holds a stand-in, and the server adds the value to its requests to that address.",
       ),
     ).toBeInTheDocument()
     expect(document.body).not.toHaveTextContent(/vault/i)

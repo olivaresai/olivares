@@ -173,7 +173,7 @@ type sourcesConfig struct {
 	// RosterSyncSeconds overrides the periodic roster-sync interval (default 900s).
 	RosterSyncSeconds int `json:"roster_sync_seconds,omitempty"`
 	// ConnectorTrust is the operator trust root for EXTERNAL (third-party)
-	// connector plugin binaries (S142): the anchors (keys/roots, optionally
+	// connector plugin binaries: the anchors (keys/roots, optionally
 	// keyless identity pins) and predicate allow-list admitExternalPlugin
 	// verifies a source's Plugin attestation against. nil ⇒ deny-closed: every
 	// external plugin source is refused — there is no observe mode and no
@@ -197,7 +197,7 @@ type sourceSpec struct {
 	// Config is the connector's settings (carries the source's secrets by value).
 	Config map[string]string `json:"config,omitempty"`
 	// Plugin provisions this source as an EXTERNAL (third-party) connector plugin
-	// binary (S142) instead of a first-party kind. When set, Kind is NOT
+	// binary instead of a first-party kind. When set, Kind is NOT
 	// consulted — the binary self-describes via its Descriptor (the kind maps are
 	// first-party routing only) — and PollSeconds is ignored exactly as it is for
 	// first-party plugin sources (one-shot/streaming; the engine owns
@@ -715,7 +715,7 @@ func knowledgeContentSources(cfg sourcesConfig, log *slog.Logger) []pendingConte
 }
 
 // wireSources registers the configured observation sources with rt as a PRODUCTION
-// caller (CB-1). An EXTERNAL plugin source (s.Plugin, S142) goes through the
+// caller (CB-1). An EXTERNAL plugin source (s.Plugin) goes through the
 // deny-closed admission gate first — signature verified against ConnectorTrust,
 // digest pinned at exec — and is refused with a WARN otherwise; a plugin-kind
 // source is extracted from the embedded set and loaded out-of-process (AutoMTLS);
@@ -750,7 +750,7 @@ func wireSources(ctx context.Context, rt *runtime.Runtime, cfg sourcesConfig, em
 		}
 		rawCfg := sdk.Config{Settings: s.Config}
 		if s.Plugin != nil {
-			// S142: EXTERNAL (third-party) connector plugin. Admission is
+			// EXTERNAL (third-party) connector plugin. Admission is
 			// deny-closed and PURE (externalplugins.go): operator-pinned digest +
 			// verified Sigstore/DSSE attestation against ConnectorTrust, or the
 			// source is NOT wired — there is no observe mode and no allow-unsigned

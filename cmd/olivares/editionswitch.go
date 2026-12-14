@@ -14,6 +14,8 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/license/activation"
+	"github.com/olivaresai/olivares/core/license/entitledrepo"
 )
 
 // editionswitch.go is the one place that says how a Community build with a Business license
@@ -52,14 +54,36 @@ var isApplianceInstall = func() bool {
 // isWSLInstall reports that this engine runs inside the Olivares AI Windows WSL 2
 // distribution (/etc/olivares/wsl-distribution, or WSLInterop alongside a package
 // install). Tests replace it.
-var isWSLInstall = func() bool {
+var isWSLInstall = wslInstall
+
+func wslInstall() bool {
 	if _, err := os.Stat("/etc/olivares/wsl-distribution"); err == nil {
 		return true
 	}
-	if _, err := os.Stat("/proc/sys/fs/binfmt_misc/WSLInterop"); err == nil && isInstalledPackage() {
-		return true
+	// Only a WSL kernel holds WSLInterop: everywhere else the look under /proc/sys/fs is not made, so
+	// an engine confined by SELinux, which may not search /proc/sys/fs, is not refused at every start.
+	if !wslKernel(procVersionFile) {
+		return false
 	}
-	return false
+	return wslInterop() && isInstalledPackage()
+}
+
+// wslInterop reports that the kernel registered Windows interop (WSLInterop under binfmt_misc); a variable so
+// a test can see whether it is looked up.
+var wslInterop = func() bool {
+	_, err := os.Stat("/proc/sys/fs/binfmt_misc/WSLInterop")
+	return err == nil
+}
+
+// procVersionFile names the running kernel and its build; a variable so a test can stand for a WSL
+// kernel or another one.
+var procVersionFile = "/proc/version"
+
+// wslKernel reports that the kernel described by file is a Windows Subsystem for Linux kernel, whose
+// release Microsoft builds with "microsoft" in its name (for example 6.6.87.2-microsoft-standard-WSL2).
+func wslKernel(file string) bool {
+	b, err := os.ReadFile(file)
+	return err == nil && strings.Contains(strings.ToLower(string(b)), "microsoft")
 }
 
 // detectPackageManager identifies whether a Linux package install uses apt (.deb) or
@@ -112,7 +136,7 @@ func isConnected(dataDir string) bool {
 // downloadTokenNeeded reports that the licensed download has no token to present: none in the
 // environment and no connected identity to fetch one. The step then says where to get it.
 func downloadTokenNeeded(dataDir string) bool {
-	return strings.TrimSpace(osGetenv("OLIVARES_UPGRADE_TOKEN")) == "" && !isConnected(dataDir)
+	return strings.TrimSpace(osGetenv("OLIVARES_UPGRADE_TOKEN")) == "" && !isConnected(dataDir) && !hasV2ChannelCredential(dataDir)
 }
 
 // tokenNote is the sentence a step carries while the licensed binary download has no token.
@@ -155,7 +179,8 @@ func usesEntitledPackageChannel(kind string) bool {
 // present, so the apply would only be refused.
 func editionSwitchStep(kind string, needsToken bool) api.EditionSwitchDTO {
 	s := editionSwitchBase(kind)
-	if needsToken && s.Command != "" {
+	// `olivares activate` asks for its activation key and needs no download token or connection.
+	if needsToken && s.Command != "" && s.Command != packageSwitchCommand {
 		switch {
 		case kind == installUnknown:
 			// The step is to ask on the server; no download is involved yet.
@@ -165,32 +190,14 @@ func editionSwitchStep(kind string, needsToken bool) api.EditionSwitchDTO {
 			s.Then += wslConnectNote
 		case kind == installPackage && usesEntitledPackageChannel(kind):
 			s.Then += packageConnectNote
-		case kind == installContainer:
-			ref, _ := containerRef()
-			s.Then += containerTokenNote(ref)
+		case kind == installContainer, kind == installKubernetes:
+			// The activation key is the credential: nothing else to fetch.
 		default:
 			s.Then += tokenNote
 		}
 		s.ConsoleAction = false
 	}
-	if kind == installContainer && s.Command != "" {
-		s.Then += containerComposeLine
-	}
 	return s
-}
-
-// containerComposeLine is the Compose form of a container's step, on a line of its own after the
-// step, written as the docs, the Compose README and the download page run Compose: from the root
-// of the repository clone, naming the file. It runs only there, which the engine cannot know.
-const containerComposeLine = "\nWith Docker Compose, the same from the clone of the repository you started it from: " +
-	"docker compose -f deploy/compose/docker-compose.yml exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes, " +
-	"then docker compose -f deploy/compose/docker-compose.yml restart olivares."
-
-// containerTokenNote is tokenNote for a container, whose connect command runs in the container.
-func containerTokenNote(ref string) string {
-	return " It needs a download token: set OLIVARES_UPGRADE_TOKEN (from the Downloads page at licenses.olivares.ai or your license email), " +
-		"or connect this installation once with `docker exec -i " + ref + " olivares license connect start --data-dir /var/lib/olivares " +
-		"--business-id <id> --holder-id <id> --license-id <id>` (from licenses.olivares.ai)."
 }
 
 // containerRef names this engine's container for `docker exec`: its ID as `docker ps` prints it,
@@ -241,6 +248,9 @@ func containerIDFromMountinfo(path string) string {
 // is there but cannot be used (open to others, an unknown schema), it names that state too:
 // `license connect start` would meet the same refusal, and main surfaced it with its path.
 func switchStepFor(kind, dataDir string) api.EditionSwitchDTO {
+	if s, ok := keyActivationStep(kind, dataDir); ok {
+		return s
+	}
 	needsToken := downloadTokenNeeded(dataDir)
 	if usesEntitledPackageChannel(kind) {
 		needsToken = !isConnected(dataDir)
@@ -249,12 +259,98 @@ func switchStepFor(kind, dataDir string) api.EditionSwitchDTO {
 		return unknownInstallStep(dataDir, runningBinaryOwnership().Unknown)
 	}
 	s := editionSwitchStep(kind, needsToken)
-	if needsToken && s.Command != "" {
+	if needsToken && s.Command != "" && s.Command != packageSwitchCommand {
 		if _, err := readConnectState(connectDir(dataDir)); errors.Is(err, errConnectStateUnsafe) {
 			s.Then += " The connected-client state here cannot be used: " + err.Error() + "."
 		}
 	}
 	return s
+}
+
+// packageSwitchCommand is the edition switch of a package host as one command: `olivares activate` installs the
+// licensed package through the host's package manager (apt, dnf or zypper), and finishes a stored activation with no
+// key. It also takes a server out of a licensed build swapped over the Community package's file.
+const packageSwitchCommand = "sudo olivares activate"
+
+// switchRouteActivate is EditionSwitchDTO.Route on a server activated with a key: its step is `olivares activate`,
+// which finishes the switch from the activation the server stores, with no key, connection or download token.
+const switchRouteActivate = "activate"
+
+// keyActivationStep is the step of a server activated with a key (`olivares activate` or Settings › Edition) whose
+// switch to the licensed package has not completed: `olivares activate` again, which finishes it from the stored
+// activation, with the reason the last attempt stopped. Where `olivares activate` switches a package (apt, dnf or
+// zypper, the Windows WSL 2 distribution, an Olivares AI Server), it is the one step whatever the engine could
+// learn about its own install (an engine confined by SELinux cannot ask rpm): the activation recorded how the server
+// was installed, and the command, run as root, asks again. A binary, a container and a pod keep their own step, which
+// already needs nothing but the activation's credential. ok is false on a server with no key activation: its step is
+// the installation's (license file, `license connect`, download token), exactly as before.
+func keyActivationStep(kind, dataDir string) (api.EditionSwitchDTO, bool) {
+	st, ok, err := activation.ReadRefreshState(dataDir)
+	if err != nil || !ok || st == nil {
+		return api.EditionSwitchDTO{}, false
+	}
+	return keyActivationStepFrom(kind, st, activation.ReadEditionSwitchStatus(dataDir))
+}
+
+// keyActivationStepFrom is keyActivationStep on the activation and the last switch status the caller holds:
+// `olivares activate` builds its own failure from the switch it just ran.
+func keyActivationStepFrom(kind string, st *activation.RefreshState, sw *activation.EditionSwitchStatus) (api.EditionSwitchDTO, bool) {
+	if kind == installUnknown {
+		switch st.Install {
+		case installPackage, installWSL, installAppliance:
+			kind = st.Install
+		}
+	}
+	s := api.EditionSwitchDTO{Install: kind, Route: switchRouteActivate, Command: packageSwitchCommand}
+	switch kind {
+	case installPackage, installUnknown:
+		// Arch Linux and Alpine have no switcher (it needs apt, dnf or zypper): the license guide's --target
+		// command, which the activation's credential lets download, stays their step.
+		if detectActivationPackageManager() == "" {
+			return api.EditionSwitchDTO{}, false
+		}
+	case installAppliance:
+	case installWSL:
+		s.Command = "wsl.exe -d Olivares -u root -- olivares activate"
+	default:
+		return api.EditionSwitchDTO{}, false
+	}
+	s.Then = keyActivationThen(st, sw)
+	if kind == installWSL {
+		s.Then += " Run it in Windows PowerShell."
+	}
+	return s, true
+}
+
+// keyActivationThen says where a key activation's switch stands and what the command does: one sentence for the
+// state, the reason the last attempt stopped in words a person can act on (the package manager's own answer after
+// it), and that no key is needed. A refusal of the license service is the exception: activating again needs the key.
+func keyActivationThen(st *activation.RefreshState, sw *activation.EditionSwitchStatus) string {
+	if st.State == activation.StateRefused {
+		return "The license service no longer accepts this server's activation. Run the command and enter the activation key to activate this server again."
+	}
+	then := "This server is activated with a key, and the switch to the Olivares AI Business package has not completed. "
+	if sw != nil {
+		said := strings.TrimSuffix(strings.TrimSpace(sw.Message), ".")
+		switch {
+		case sw.Phase == activation.SwitchPhaseChecking || sw.Phase == activation.SwitchPhaseConfiguringChannel ||
+			sw.Phase == activation.SwitchPhaseInstalling || sw.Phase == activation.SwitchPhaseRestarting:
+			then += "A switch is running now: wait for it to finish, and run the command only if it stops. "
+		case sw.Phase != activation.SwitchPhaseFailed:
+		case sw.ErrorCode == activation.SwitchErrPaidPackageOlder:
+			// The floor's refusal has its own sentence: what the channel offers, and that nothing changed.
+			then += said + ". "
+		case sw.ErrorCode == activation.SwitchErrNetworkUnreachable:
+			then += "The last attempt could not reach the private package repository, or the repository did not answer: check this server's network, proxy and firewall; if they are fine, the repository is down for now and the command works once it answers again. The package manager said: " + said + ". "
+		case sw.ErrorCode == activation.SwitchErrSignatureVerificationFailed:
+			then += "The last attempt stopped because the package manager could not verify the signature of the private package repository. The package manager said: " + said + ". "
+		case sw.ErrorCode == activation.SwitchErrPackageManagerBusy:
+			then += "The last attempt found the package manager busy with another operation: wait for it to finish. The package manager said: " + said + ". "
+		case said != "":
+			then += "The last attempt stopped: " + said + ". "
+		}
+	}
+	return then + "The command finishes the switch from the activation stored on this server: no key is needed. Your data directory and configuration stay."
 }
 
 // unknownInstallStep is the step when this process could not ask the package manager who owns
@@ -280,33 +376,49 @@ func editionSwitchBase(kind string) api.EditionSwitchDTO {
 		// `docker exec` names the container, where `docker compose exec` needs the Compose file
 		// in the folder it runs from and fails on a `docker run` container (CONTAINER-NEXT-STEP).
 		ref, read := containerRef()
-		s.Command = "docker exec -i -e OLIVARES_UPGRADE_TOKEN " + ref + " olivares upgrade --edition business --yes"
-		s.Then = "Then restart the container: docker restart " + ref + "."
+		s.Command = "docker exec -it " + ref + " olivares activate"
+		s.Then = "Enter the activation key from your license email: the server in this container restarts by itself on the Olivares AI Business build of the same version, " +
+			"kept in the data volume across a restart, a recreate and a pull of a newer image."
 		if !read {
 			s.Then += " " + ref + " is the container's name in the documented docker run and Compose files; if yours has another, use that name or the ID that docker ps shows."
 		}
-		s.Then += " The Olivares AI Business build is kept in the data volume and survives a recreate."
-		s.ConsoleAction = true
 	case installAppliance:
 		s.Command = "sudo systemctl start olivares-edition.service"
 		s.Then = "Starts olivares-edition.service to swap the Olivares AI Community package for the Olivares AI Business package through the signed entitled channel and preserve appliance rollback snapshots. Your data directory, configuration and keys stay."
 	case installWSL:
-		s.Command = `wsl.exe -d Olivares -u root -- sh -c "olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business"`
+		// The same script as the install guide's WSL 2 step: a single-quoted PowerShell string holding no quote
+		// of its own, which installs the channel's candidate only when it is not older than the running engine.
+		s.Command = `wsl.exe -d Olivares -u root --exec sh -c 'set -f; olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && v=$(dpkg-query -W -f=\${Version} olivares) && c=$(LC_ALL=C apt-cache policy olivares-business | sed -n /Candidate:.[0-9]/s/.*Candidate:.//p) && if dpkg --compare-versions ${c:-0} ge $v; then apt-get install -y olivares-business=$c; else echo No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed. >&2; exit 1; fi'`
 		s.Then = "Run this in Windows PowerShell to swap the Olivares AI Community package in the Olivares WSL 2 distribution for the Olivares AI Business package. Your data directory, configuration and keys stay."
 	case installPackage:
 		switch detectPackageManager() {
 		case pkgManagerApt:
-			s.Command = "sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && sudo apt-get install -y olivares-business"
+			// Installs the channel's candidate only when it is not older than the running engine, as the
+			// edition switch does (dpkg --compare-versions), and otherwise changes nothing and says so.
+			s.Command = `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && v=$(dpkg-query -W -f='${Version}' olivares) && c=$(LC_ALL=C apt-cache policy olivares-business | sed -n '/Candidate: [0-9]/s/^ *Candidate: //p') && if dpkg --compare-versions "$c" ge "$v"; then sudo apt-get install -y olivares-business="$c"; else echo "No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed." >&2; false; fi`
 			s.Then = "Swaps the Olivares AI Community package for the Olivares AI Business package through the signed entitled apt repository. Your data directory and configuration stay."
 		case pkgManagerDnf:
-			s.Command = "sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf swap -y olivares olivares-business"
+			// The relational request never resolves to a paid package older than the running engine.
+			s.Command = `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf swap -y olivares "olivares-business >= $(rpm -q --qf '%{VERSION}' olivares)"`
 			s.Then = "Swaps the Olivares AI Community package for the Olivares AI Business package through the signed entitled DNF repository. Your data directory and configuration stay."
 		default:
-			s.Command = "sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares"
-			s.Then = "Then restart the service. The package manager no longer describes that file, and a later package upgrade puts the Community build back: run this command again after it."
+			if detectActivationPackageManager() == entitledrepo.ManagerZypper {
+				s.Command = packageSwitchCommand
+				s.Then = "Asks for your activation key and swaps the Olivares AI Community package for the Olivares AI Business package through the signed entitled zypper repository, at the version of the engine you run or newer. Your data directory and configuration stay."
+				break
+			}
+			// apk and pacman: no licensed package, and a swap of the package's file would last only until the next
+			// package update put the Community build back over it, so no command is offered for that file.
+			s.Then = "The licensed build is packaged for deb, rpm and zypper systems only. Here it runs from the binary archive: remove the olivares package and install the archive as docs.olivares.ai/how-to/install-a-license describes for a binary install. Your data directory stays."
 		}
 	case installKubernetes:
-		s.Then = "A pod is declarative: roll the Olivares AI Business image through your manifest (docs.olivares.ai/how-to/install-a-license)."
+		pod, _ := osHostname()
+		if strings.TrimSpace(pod) == "" {
+			pod = "<pod>"
+		}
+		s.Command = "kubectl exec -it " + pod + " -- olivares activate"
+		s.Then = "Or give the activation key to the server as a Secret (the Helm chart's license.activationKeySecret, or a file named by OLIVARES_ACTIVATION_KEY_FILE). " +
+			"The pod runs the Olivares AI Business build of its image's version, kept with the license and its renewal in its volume."
 	default:
 		s.Install = installBinary
 		s.Command = "olivares upgrade --edition business"

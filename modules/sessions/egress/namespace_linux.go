@@ -42,8 +42,14 @@ import (
 const namespaceArg = "--session-network-v1"
 const containerArg = "--session-container-network-v1"
 const containerExecArg = "--session-container-exec-v1"
+const containerOwnExecArg = "--session-container-own-exec-v1"
 
 const execArg = "--session-network-exec-v1"
+
+type containerExecSpec struct {
+	ManagedToolsRoot       string `json:",omitempty"`
+	RefuseLauncherMismatch bool   `json:",omitempty"`
+}
 
 type helperSpec struct {
 	Container bool
@@ -125,7 +131,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 		routeListener, closeRouteSocket = l, closeSocket
 		routed := make(chan *attachedRoute, 1)
 		go func() {
-			a, err := serveRoute(ctx, l, p.key, routers, p.dir)
+			a, err := serveRoute(ctx, l, p.key, routers)
 			if err != nil && !errors.Is(err, net.ErrClosed) {
 				log.Printf("sessions: the session's route to the network failed: %v", err)
 			}
@@ -226,7 +232,7 @@ func Wrap(ctx context.Context, cmd *exec.Cmd, policy Policy) (waitReady func() e
 			if reason == "" {
 				reason = "helper exited before reporting readiness"
 			}
-			result <- fmt.Errorf("session network boundary could not be established (%q); enable unprivileged user/network namespaces and Landlock on the engine host", reason)
+			result <- fmt.Errorf("session network boundary could not be established (%q); %s", reason, boundaryRemedy(reason))
 			return
 		}
 		result <- nil
@@ -270,7 +276,7 @@ func DialPreview(ctx context.Context, socket, address string) (net.Conn, error) 
 
 // Handles recognizes only the private network helper flags.
 func Handles(args []string) bool {
-	return len(args) > 0 && (args[0] == namespaceArg || args[0] == execArg || args[0] == containerArg || args[0] == containerExecArg)
+	return len(args) > 0 && (args[0] == namespaceArg || args[0] == execArg || args[0] == containerArg || args[0] == containerExecArg || args[0] == containerOwnExecArg)
 }
 
 // RunHelper keeps the TCP bridges outside the filtered tool process. next
@@ -279,7 +285,7 @@ func RunHelper(args []string, next func([]string, *os.File) int) int {
 	if len(args) == 2 && args[0] == containerArg {
 		return runContainerHelper(args[1])
 	}
-	if len(args) >= 3 && (args[0] == execArg || args[0] == containerExecArg) {
+	if len(args) >= 3 && (args[0] == execArg || args[0] == containerExecArg || args[0] == containerOwnExecArg) {
 		fd, err := strconv.Atoi(args[1])
 		if err != nil || fd < 3 {
 			return 126
@@ -287,22 +293,48 @@ func RunHelper(args []string, next func([]string, *os.File) int) int {
 		ready := os.NewFile(uintptr(fd), "session-egress-ready")
 		defer ready.Close()
 		unix.CloseOnExec(fd)
-		if err := restrictSockets(args[0] == containerExecArg); err != nil {
-			_, _ = fmt.Fprintf(ready, "socket restrictions failed: %v\n", err)
-			fmt.Fprintln(os.Stderr, "olivares: session network confinement failed:", err)
-			return 126
+		if args[0] != containerOwnExecArg {
+			if err := restrictSockets(args[0] == containerExecArg); err != nil {
+				_, _ = fmt.Fprintf(ready, "socket restrictions failed: %v\n", err)
+				fmt.Fprintln(os.Stderr, "olivares: session network confinement failed:", err)
+				return 126
+			}
 		}
-		if args[0] == containerExecArg {
-			program, err := exec.LookPath(args[2])
+		if args[0] == containerExecArg || args[0] == containerOwnExecArg {
+			var execSpec containerExecSpec
+			toolArgv := args[2:]
+			if len(args) >= 5 && args[3] == "--" {
+				if err := json.Unmarshal([]byte(args[2]), &execSpec); err != nil {
+					_, _ = fmt.Fprintf(ready, "container launcher configuration failed: %v\n", err)
+					fmt.Fprintln(os.Stderr, "olivares: invalid container exec spec:", err)
+					return 126
+				}
+				toolArgv = args[4:]
+			}
+			program, err := exec.LookPath(toolArgv[0])
 			if err != nil {
 				_, _ = fmt.Fprintf(ready, "container tool lookup failed: %v\n", err)
 				fmt.Fprintln(os.Stderr, "olivares: container tool lookup failed:", err)
 				return 126
 			}
+			resolved, err := confine.ResolveManagedLauncher(program, toolArgv, os.Environ(), confine.ManagedLauncherOptions{
+				ManagedToolsRoot: execSpec.ManagedToolsRoot,
+				RefuseOnMismatch: execSpec.RefuseLauncherMismatch,
+			})
+			if err != nil {
+				_, _ = fmt.Fprintf(ready, "%v\n", err)
+				fmt.Fprintln(os.Stderr, "olivares: container tool launcher failed:", err)
+				return 126
+			}
+			defer resolved.Close()
 			if _, err := ready.WriteString("ready\n"); err != nil {
 				return 126
 			}
-			if err := syscall.Exec(program, args[2:], os.Environ()); err != nil { // #nosec G204 -- the engine's own container runner supplies the program and argv; no shell
+			if err := confine.CloseExtraFDsOnExec(); err != nil {
+				fmt.Fprintln(os.Stderr, "olivares: container tool descriptor cleanup failed:", err)
+				return 126
+			}
+			if err := confine.ExecResolved(resolved); err != nil {
 				fmt.Fprintln(os.Stderr, "olivares: container tool exec failed:", err)
 				return 126
 			}
@@ -361,7 +393,7 @@ func readHelperSpec(arg string) (helperSpec, error) {
 	if len(raw) > maxHelperSpec {
 		return req, errors.New("the session network helper's spec is too large")
 	}
-	if err := json.Unmarshal(raw, &req); err != nil {
+	if req, err = decodeHelperSpec(raw, false); err != nil {
 		return req, err
 	}
 	if fd != specFD(req.Files) {
@@ -497,7 +529,8 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 		defer l.Close()
 		go previewAccept(l, key, own)
 	}
-	self, err := os.Executable()
+	// The next stage is this stage's own image, the engine's (confine.SelfImage).
+	self, err := confine.SelfImage()
 	if err != nil {
 		return 126, err
 	}
@@ -505,22 +538,36 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	// the last stage that holds the capability (the next one drops them all).
 	helperArgs := req.Args
 	stage := containerExecArg
+	consumed := -1 // the mount layer's descriptor, closed here once read: never passed on
+	var argv []string
 	if !req.Container {
 		var err error
+		if fd, ok := confine.MountsFD(req.Args[2:]); ok {
+			consumed = fd
+		}
 		helperArgs, err = confine.ConsumeMounts(req.Args[2:])
 		if err != nil {
 			return 126, err
 		}
 		stage = execArg
+		argv = append([]string{"__olivares_confine", stage, strconv.Itoa(req.ReadyFD)}, helperArgs...)
+	} else {
+		if req.Policy.OwnNetwork {
+			// Only the relays stand between the tool and the engine: the tool keeps
+			// the runtime's own network with no proxy variable and no socket filter,
+			// while still unwrapping managed launchers and closing extra descriptors.
+			stage = containerOwnExecArg
+		}
+		execSpecBytes, err := json.Marshal(containerExecSpec{
+			ManagedToolsRoot:       req.Policy.ManagedToolsRoot,
+			RefuseLauncherMismatch: req.Policy.RefuseLauncherMismatch,
+		})
+		if err != nil {
+			return 126, err
+		}
+		argv = append([]string{"__olivares_confine", stage, strconv.Itoa(req.ReadyFD), string(execSpecBytes), "--"}, helperArgs...)
 	}
-	argv := append([]string{"__olivares_confine", stage, strconv.Itoa(req.ReadyFD)}, helperArgs...)
 	child := exec.Command(self, argv...) // #nosec G204 -- reexecutes the engine's existing helper
-	if req.Policy.OwnNetwork {
-		// Only the relays stand between the tool and the engine: the tool runs as it
-		// would without them, on the runtime's own network, with no proxy variable and
-		// no socket filter.
-		child = exec.Command(req.Args[0], req.Args[1:]...) // #nosec G204 -- the engine's own container runner supplies the program and argv; no shell
-	}
 	child.Stdin, child.Stdout, child.Stderr = os.Stdin, os.Stdout, os.Stderr
 	var caFile string
 	if len(req.CAPEM) != 0 {
@@ -544,18 +591,16 @@ func serveNamespace(req helperSpec, ready *os.File) (int, error) {
 	// this goroutine on that thread for the supervisor's whole life.
 	runtime.LockOSThread()
 	for i := 0; i < req.Files; i++ {
+		if 3+i == consumed {
+			// Its number may be taken by another file of this process by now: the child gets it closed.
+			child.ExtraFiles = append(child.ExtraFiles, nil)
+			continue
+		}
 		child.ExtraFiles = append(child.ExtraFiles, os.NewFile(uintptr(3+i), "session-grant"))
 	}
-	if !req.Policy.OwnNetwork { // the exec stage reports readiness once its filter is in place
-		child.ExtraFiles = append(child.ExtraFiles, ready)
-	}
+	child.ExtraFiles = append(child.ExtraFiles, ready)
 	if err := child.Start(); err != nil {
 		return 126, err
-	}
-	if req.Policy.OwnNetwork {
-		if _, err := ready.WriteString("ready\n"); err != nil {
-			return 126, err
-		}
 	}
 	_ = ready.Close()
 	for _, f := range child.ExtraFiles[:req.Files] {
@@ -880,4 +925,119 @@ func relayListenError(err error, port string) error {
 		return fmt.Errorf("%w; on an SELinux host, let sessions use a local model runtime on this port: setsebool -P olivares_engine_connect_local_models on", err)
 	}
 	return fmt.Errorf("%w; on an SELinux host, label the port for a local model runtime: semanage port -a -t olivares_model_runtime_port_t -p tcp %s (or port -m if it already has a label)", err, port)
+}
+
+// selinuxEnforcePath reports the kernel's SELinux enforcement state ("1" enforcing, "0" permissive).
+// selinuxCurrentAttrPath holds the calling thread's SELinux context. Both are variables so tests can
+// stand for enforcing, permissive, unconfined or non-SELinux hosts.
+var (
+	selinuxEnforcePath     = "/sys/fs/selinux/enforce"
+	selinuxCurrentAttrPath = "/proc/thread-self/attr/current"
+)
+
+func selinuxEnforcingAndConfined() bool {
+	b, err := os.ReadFile(selinuxEnforcePath)
+	if err != nil || strings.TrimSpace(string(b)) != "1" {
+		return false
+	}
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	cur, err := os.ReadFile(selinuxCurrentAttrPath)
+	if err != nil {
+		return false
+	}
+	fields := strings.SplitN(strings.TrimRight(string(cur), "\x00\n"), ":", 4)
+	return len(fields) >= 3 && fields[2] == confine.EngineDomain
+}
+
+// isArgumentRefusal reports whether a helper refused the arguments it was started with, which only
+// a helper of another release than its engine does.
+func isArgumentRefusal(reason string) bool {
+	for _, marker := range []string{"unexpected confinement argument", "invalid explicit confinement payload", "mount layer: no valid descriptor", "mount layer: no payload"} {
+		if strings.Contains(reason, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+func isSELinuxBoundaryReason(reason string) bool {
+	if !strings.Contains(reason, "permission denied") {
+		return false
+	}
+	for _, marker := range []string{
+		"mount layer:",
+		"SELinux",
+		"fscreate",
+		"setexec",
+		"loopback",
+		"dns relay",
+		"preview relay",
+		"prohibit route",
+		"netlink",
+		"pasta",
+		"seccomp",
+		"landlock",
+		"devpts",
+	} {
+		if strings.Contains(reason, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// boundaryRemedy is what the administrator does when the session's helper could not build its
+// boundary. The audit command reads the logs with --input-logs: without it ausearch reads its
+// standard input whenever that is not a terminal (a script, a command over ssh) and reports no
+// denial while the log holds one. A helper that is not the engine's own binary (an update replaced
+// it while the engine ran) names the update and the restart. A boundary «permission denied» while
+// SELinux is enforcing and the engine runs in olivares_t (for example «mount layer: cover
+// /etc/ssh/ssh_config.d: permission denied») names SELinux, the audit log and the policy package.
+// Otherwise it names namespaces and Landlock only when this host does not give the engine one of
+// them (HostBoundaryMissing): on a host that gives both, enabling them is no remedy, and it
+// points to the engine's log instead.
+func boundaryRemedy(reason string) string {
+	if strings.Contains(reason, confine.EngineReplaced) || (isArgumentRefusal(reason) && confine.ImageReplaced()) {
+		return confine.EngineReplacedRemedy
+	}
+	if isSELinuxBoundaryReason(reason) && selinuxEnforcingAndConfined() {
+		return "SELinux enforcing policy refused the session boundary: inspect the audit log (sudo ausearch --input-logs -m AVC -ts recent) " +
+			"and verify the installed policy package matches this release (rpm -q olivares-selinux)"
+	}
+	if missing := HostBoundaryMissing(); missing != "" {
+		return "enable unprivileged user/network namespaces and Landlock on the engine host (this host does not give the engine " + missing + ")"
+	}
+	return HostBoundaryPresentRemedy
+}
+
+// HostBoundaryMissing says what of a session's boundary this host does not give the engine:
+// unprivileged user and network namespaces, tried by cloning a child into both, with the identity
+// maps a session's helper gets, whose program cannot exist (nothing runs; the clone and the maps
+// are what is tried, so a container's seccomp or AppArmor refusal counts as the host's), and
+// Landlock (confine.Probe). Empty when the host gives both. Asked only after a boundary failed.
+func HostBoundaryMissing() string { return hostBoundaryMissing() }
+
+// namespaceProbeProgram is under /dev/null, which is never a directory: the probe's exec always
+// fails with ENOTDIR after the clone and the maps succeeded.
+const namespaceProbeProgram = "/dev/null/olivares-namespace-probe"
+
+var hostBoundaryMissing = func() string {
+	var missing []string
+	probe := exec.Command(namespaceProbeProgram)
+	probe.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:                 syscall.CLONE_NEWUSER | syscall.CLONE_NEWNET,
+		UidMappings:                []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
+		GidMappings:                []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+		GidMappingsEnableSetgroups: false,
+	}
+	if err := probe.Start(); err == nil {
+		_ = probe.Wait()
+	} else if !errors.Is(err, syscall.ENOTDIR) {
+		missing = append(missing, "unprivileged user and network namespaces: "+err.Error())
+	}
+	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
+		missing = append(missing, "Landlock: "+state.Reason)
+	}
+	return strings.Join(missing, "; ")
 }

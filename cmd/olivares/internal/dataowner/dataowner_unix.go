@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -22,17 +23,65 @@ import (
 )
 
 // Host is what Begin and Finish ask of the system: whether this process may give
-// files away, the account that owns a directory, and the change itself.
+// files away, the account that owns a directory, the change itself, and durability syncs.
 type Host struct {
 	AsRoot   func() bool
 	DirOwner func(dir string) (uid, gid int, err error)
 	Give     func(root *os.Root, name string, uid, gid int) error
+	// GiveFile gives an open file, by its descriptor, before it has its final name (Owner).
+	GiveFile  func(f *os.File, uid, gid int) error
+	SyncFile  func(root *os.Root, name string) error
+	SyncDir   func(root *os.Root, dir string) error
+	ChownFile func(f *os.File, uid, gid int) error
 }
 
 var host = Host{
 	AsRoot:   func() bool { return os.Geteuid() == 0 },
 	DirOwner: DirAccount,
 	Give:     func(root *os.Root, name string, uid, gid int) error { return root.Lchown(name, uid, gid) },
+	GiveFile: func(f *os.File, uid, gid int) error { return f.Chown(uid, gid) },
+	SyncFile: syncRootEntry,
+	SyncDir:  syncRootEntry,
+}
+
+func syncRootEntry(root *os.Root, name string) error {
+	f, err := root.Open(name)
+	if err != nil {
+		return err
+	}
+	serr := f.Sync()
+	cerr := f.Close()
+	if serr != nil {
+		return serr
+	}
+	return cerr
+}
+
+// MatchDirOwner gives the staged temporary file f the owner and group of dst's parent directory
+// before f is synced and renamed into place, so a file written by root never exists at dst under
+// root even briefly. When not running as real root (unless a test explicitly installed ChownFile),
+// this is a no-op.
+func MatchDirOwner(f *os.File, dst string) error {
+	chownFn := host.ChownFile
+	if chownFn == nil {
+		if os.Geteuid() != 0 {
+			return nil
+		}
+		chownFn = func(file *os.File, uid, gid int) error { return file.Chown(uid, gid) }
+	} else if !host.AsRoot() {
+		return nil
+	}
+	uid, gid, err := host.DirOwner(filepath.Dir(dst))
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if uid == 0 && gid == 0 {
+		return nil
+	}
+	return chownFn(f, uid, gid)
 }
 
 // SetTestHost replaces the fields of h that are set, for a test of a command that
@@ -51,6 +100,18 @@ func SetTestHost(h Host) (restore func()) {
 	}
 	if h.Give != nil {
 		host.Give = h.Give
+	}
+	if h.GiveFile != nil {
+		host.GiveFile = h.GiveFile
+	}
+	if h.SyncFile != nil {
+		host.SyncFile = h.SyncFile
+	}
+	if h.SyncDir != nil {
+		host.SyncDir = h.SyncDir
+	}
+	if h.ChownFile != nil {
+		host.ChownFile = h.ChownFile
 	}
 	return func() { host = prev }
 }
@@ -211,6 +272,23 @@ func Refuse(dataDir, command string) error {
 	return err
 }
 
+// RefuseRead checks whether dataDir belongs to another account that this non-root process
+// cannot read as, and returns a usage error naming the sudo commands that work without
+// creating files, taking locks, or changing ownership.
+func RefuseRead(dataDir, command string) error {
+	uid, _, err := host.DirOwner(dataDir)
+	if err != nil {
+		return nil
+	}
+	me := os.Geteuid()
+	if uid == me || host.AsRoot() {
+		return nil
+	}
+	return exitcode.New(exitcode.Usage, fmt.Errorf(
+		"%s belongs to uid %d, and uid %d cannot read it. Run it as that account (sudo -u '#%d' %s), or as root (sudo %s); nothing was changed",
+		dataDir, uid, me, uid, command, command))
+}
+
 // decide reads the account that owns dataDir and whether this run gives what it writes to
 // it (give: run by root over a directory another account owns), or refuses it.
 func decide(dataDir, command string) (uid, gid int, give bool, err error) {
@@ -242,6 +320,39 @@ func decide(dataDir, command string) (uid, gid int, give bool, err error) {
 	return uid, gid, true, nil
 }
 
+// Owner is the account one file written into a data directory belongs to, decided before the
+// file is written. A nil Owner gives nothing: the account writing the file is the one that reads it.
+//
+// It is what a writer that publishes a file by renaming a staged copy over it uses instead of a
+// Handover: the staged file is given to the account BEFORE the rename (Give), so a run stopped at
+// any instant leaves either the previous file or the new one, and either belongs to the account
+// that reads it. A Handover gives what was written at Finish, after the rename: a run killed in
+// between leaves a file of root's, mode 0600, that the engine cannot open.
+type Owner struct{ uid, gid int }
+
+// For decides the Owner of what this run writes into dataDir, as Begin does: nil when there is
+// nothing to give (no directory yet, this account owns it, or it may write there through its
+// group), the directory's account when root writes into a directory another account owns, and
+// Begin's refusal, before anything is written, for any other account.
+func For(dataDir, command string) (*Owner, error) {
+	uid, gid, give, err := decide(dataDir, command)
+	if err != nil || !give {
+		return nil, err
+	}
+	return &Owner{uid: uid, gid: gid}, nil
+}
+
+// Give hands the open file f to the Owner's account. A nil Owner gives nothing.
+func (o *Owner) Give(f *os.File) error {
+	if o == nil {
+		return nil
+	}
+	if err := host.GiveFile(f, o.uid, o.gid); err != nil {
+		return fmt.Errorf("give %s to uid %d, gid %d, the account that owns its directory: %w", f.Name(), o.uid, o.gid, err)
+	}
+	return nil
+}
+
 // Account is the account the handover gives entries to; ok is false for a nil
 // Handover, which gives nothing.
 func (h *Handover) Account() (uid, gid int, ok bool) {
@@ -269,10 +380,11 @@ func (h *Handover) Keep(paths ...string) {
 }
 
 // Finish gives the account every entry this process's account created since Begin,
-// and joins what it could not give to the command's own result. Call it on every path
-// out of the command, a failed one too: a run that stopped half way must not leave
-// the engine files it cannot open. note, when not nil, receives one line saying what
-// was given.
+// syncs every given entry and its parent directory so the ownership change is durable
+// across a sudden power loss before success is reported, and joins what it could not
+// give or sync to the command's own result. Call it on every path out of the command,
+// a failed one too: a run that stopped half way must not leave the engine files it
+// cannot open. note, when not nil, receives one line saying what was given.
 func (h *Handover) Finish(note func(string), result error) error {
 	if h == nil {
 		return result
@@ -280,7 +392,9 @@ func (h *Handover) Finish(note func(string), result error) error {
 	defer h.release()
 	given := 0
 	var linked []string
-	err := h.walk(func(root *os.Root, name string, id fileID, st *syscall.Stat_t) error {
+	var syncedRoots []*os.Root
+	dirsByRoot := map[*os.Root]map[string]struct{}{}
+	err := h.walkWithRoot(func(root *os.Root, name string, id fileID, st *syscall.Stat_t) error {
 		if _, ok := h.before[id]; ok {
 			return nil
 		}
@@ -291,9 +405,39 @@ func (h *Handover) Finish(note func(string), result error) error {
 		if err := host.Give(root, name, h.uid, h.gid); err != nil {
 			return err
 		}
+		if st.Mode&syscall.S_IFMT != syscall.S_IFLNK && host.SyncFile != nil {
+			if err := host.SyncFile(root, name); err != nil {
+				return fmt.Errorf("sync %s: %w", name, err)
+			}
+		}
+		dirs := dirsByRoot[root]
+		if dirs == nil {
+			dirs = map[string]struct{}{}
+			dirsByRoot[root] = dirs
+			syncedRoots = append(syncedRoots, root)
+		}
+		dirs[filepath.Dir(name)] = struct{}{}
+		dirs["."] = struct{}{}
 		given++
 		return nil
+	}, func(root *os.Root) error {
+		dirs := dirsByRoot[root]
+		if len(dirs) == 0 || host.SyncDir == nil {
+			return nil
+		}
+		list := make([]string, 0, len(dirs))
+		for d := range dirs {
+			list = append(list, d)
+		}
+		sort.Strings(list)
+		for _, d := range list {
+			if err := host.SyncDir(root, d); err != nil {
+				return fmt.Errorf("sync directory %s: %w", d, err)
+			}
+		}
+		return nil
 	})
+	_ = syncedRoots
 	if err == nil && len(linked) > 0 {
 		err = fmt.Errorf("%s has more than one name, and a file this command wrote has one; it was not given away", strings.Join(linked, ", "))
 	}
@@ -315,6 +459,10 @@ func (h *Handover) Finish(note func(string), result error) error {
 // walk calls fn for every entry of the handover's places that this process's account
 // owns: the whole tree below a directory, or the named entries of one.
 func (h *Handover) walk(fn func(root *os.Root, name string, id fileID, st *syscall.Stat_t) error) error {
+	return h.walkWithRoot(fn, nil)
+}
+
+func (h *Handover) walkWithRoot(fn func(root *os.Root, name string, id fileID, st *syscall.Stat_t) error, afterRoot func(root *os.Root) error) error {
 	me := uint32(os.Geteuid())
 	for _, p := range h.places {
 		root, err := os.OpenRoot(p.Dir)
@@ -345,6 +493,12 @@ func (h *Handover) walk(fn func(root *os.Root, name string, id fileID, st *sysca
 					return err
 				}
 			}
+			if afterRoot != nil {
+				if err := afterRoot(root); err != nil {
+					_ = root.Close()
+					return err
+				}
+			}
 			_ = root.Close()
 			continue
 		}
@@ -364,6 +518,9 @@ func (h *Handover) walk(fn func(root *os.Root, name string, id fileID, st *sysca
 			}
 			return visit(name, info)
 		})
+		if err == nil && afterRoot != nil {
+			err = afterRoot(root)
+		}
 		_ = root.Close()
 		if err != nil {
 			return err

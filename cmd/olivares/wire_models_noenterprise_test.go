@@ -16,7 +16,7 @@ import (
 	schemamodels "github.com/olivaresai/olivares/modules/schema/models"
 )
 
-// A Community build carries only the models module's key references (modelsStandIn, EDITIONS
+// A Community build carries only the models module's key references (modelsStandIn
 // P7). The shared sessions client still names the module's model-access read
 // (web/src/lib/api/sessions/api.ts withheldModels), which the console asks only while the
 // models module is on (useModuleOn('models'), web/src/features/agentops/model-withheld.ts);
@@ -24,12 +24,12 @@ import (
 func init() {
 	consoleEditionSeams = append(consoleEditionSeams, consoleSeam{
 		Method: "GET", Path: "/v1/m/models/model-access",
-		Reason: "the models module (EDITIONS P7, Engineer) is not in this build: the console reads the withheld models only while that module is on",
+		Reason: "the models module (Engineer) is not in this build: the console reads the withheld models only while that module is on",
 		Owner:  "Models",
 	})
 }
 
-// TestModelsStandInServesKeyRefsAndRefusesPaidRoutes verifies EDITIONS.md P7 in
+// TestModelsStandInServesKeyRefsAndRefusesPaidRoutes verifies the models placement in
 // Community: GET /v1/m/models/keys lists stored masked key references (and filters
 // them by ref_kind, provider_ref and status), while POST /v1/m/models/keys and every
 // other route under /v1/m/models return 403 edition_required naming Engineer.

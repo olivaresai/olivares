@@ -161,7 +161,7 @@ describe('Dialog width', () => {
   })
 })
 
-// Area 4949 row V6 (CONCEPT §7, WCAG 2.1.2): a dialog is a native <dialog> element, and focus returns to
+// No keyboard trap (WCAG 2.1.2): a dialog is a native <dialog> element, and focus returns to
 // what opened it however it closes. Radix keeps the focus scope, the scroll lock and the layers above it;
 // the top layer and what floats inside it are held by the tests at the end of this file.
 describe('Dialog — native <dialog>', () => {
@@ -198,7 +198,7 @@ describe('Dialog — native <dialog>', () => {
   })
 })
 
-// Area 4949 row V6, the rest (WCAG 2.1.2, CONCEPT §7): the dialog is the platform's modal, in the top
+// The rest of the dialog's contract (WCAG 2.1.2): the dialog is the platform's modal, in the top
 // layer, so the page behind it is inert and its backdrop is the platform's. jsdom has no top layer and
 // no showModal() of its own to speak of, so the stub below records the call and opens the element as the
 // platform does. Whatever a dialog holds that floats (a select, a menu, a popover, a tooltip) is
@@ -422,7 +422,7 @@ describe('Dialog — top layer', () => {
   })
 })
 
-// Area 4949 row V6, the rest: focus under a platform that moves it. Showing a modal runs the platform's
+// The rest of the dialog's contract: focus under a platform that moves it. Showing a modal runs the platform's
 // dialog focusing steps at once: focus goes to the first focusable descendant, or to the dialog. Radix's
 // focus scope chooses where focus lands only if focus is still OUTSIDE when it mounts, so a dialog shown
 // before that takes three things away: the caller's own choice (`onOpenAutoFocus`), Radix's first

@@ -1,12 +1,11 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# "Operate Claude Code" co-deployment override (FASE V). Layer it ON TOP of the
+# "Operate Claude Code" co-deployment override. Layer it ON TOP of the
 # base engine compose so the single `olivares` service runs the COMBINED image
 # (engine + the official Claude Code CLI) and the server CONDUCTS governed
 # `claude` sessions as child processes via the native procRunner — one
-# container, no Docker socket, no privilege escalation (Decision,
-# 2026-06-16). The engine owns claude's stdin/stdout (the stream-json governed
+# container, no Docker socket, no privilege escalation. The engine owns claude's stdin/stdout (the stream-json governed
 # transport); a session is launched with isolation=native (the proven path) since
 # the engine and claude already share this container.
 #

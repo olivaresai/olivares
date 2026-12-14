@@ -61,7 +61,7 @@ func licensedRouteGate(t *testing.T, blob string, clock time.Time) func(method, 
 	}
 }
 
-// The multi-session cockpit belongs to Olivares AI Engineer (EDITIONS.md K1).
+// The multi-session cockpit belongs to Olivares AI Engineer.
 // Behind the Community build's route gate its read answers 403 edition_required naming
 // Engineer, capability session-cockpit, and never a session. The Sessions list it is built
 // from stays open.
@@ -119,7 +119,7 @@ func TestAnEngineerLicenceOpensTheCockpit(t *testing.T) {
 	}
 }
 
-// EDITIONS.md K1 (5.1): below Engineer the cockpit's own namespace answers the edition
+// Below Engineer the cockpit's own namespace answers the edition
 // refusal too, not 404 by absence. This build has no handler under
 // /v1/m/session-cockpit, so at Engineer and above the same paths answer 404; the Business
 // build serves them.

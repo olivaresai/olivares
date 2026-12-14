@@ -71,7 +71,7 @@
     "title": "License",
     "caption": "Current edition, license status and actions for this installation.",
     "helpSummary": "License apply versus this build",
-    "helpBody": "Replacing the license applies on this process without a restart. That is not a binary swap or a data upgrade: those are separate operations with their own procedures. On Community, applying a verified license displays its details here; it does not change this build.",
+    "helpBody": "Replacing the license applies on this process without a restart. That is not a binary swap or a data upgrade: those are separate operations with their own procedures. On Community, a license file installed here shows its details and does not change this build; “Activate and switch”, with your activation key, switches this server to the licensed build.",
     "install": "Install license",
     "remove": "Remove license",
     "edition": "Edition",
@@ -105,7 +105,7 @@
       "env-inline": "OLIVARES_LICENSE",
       "data-dir": "data directory"
     },
-    "communityNote": "Community edition: applying a verified license displays its details here; it does not change this build.",
+    "communityNote": "Community edition: a license file installed here shows its details and does not change this build. “Activate and switch”, with your activation key, switches this server to the licensed build.",
     "licensedBuild": "the licensed build",
     "buildMismatch": "Your license is for {{edition}}; this installation runs the Community build.",
     "switchDocs": "How the switch works",
@@ -149,6 +149,7 @@
     },
     "planIncludes": "What the plan includes",
     "validLabel": "License valid",
+    "leaseEndedLabel": "No longer covers this server",
     "signedRelease": "Releases are signed.",
     "verifyRelease": "How to verify a release",
     "refusalCommand": "To find the cause, run `olivares license verify --file ./customer.license` on the server.",
@@ -158,9 +159,74 @@
       "label": "Activation",
       "activeHere": "Active on this server"
     },
+    "channel": {
+      "states": {
+        "not_renewed": "Package channel not renewed",
+        "unreadable": "Package channel cannot be read"
+      },
+      "actions": {
+        "retry": "Nothing needs doing: the next run, every six hours, tries again, and the operating system's updates go on meanwhile; the command tries now.",
+        "bind": "The server is not bound to its purchase: run the command with the identifiers the customer portal shows and approve it there; the channel is renewed at the next run.",
+        "way_back": "The licensing service no longer renews this server's channel: the license has ended or was revoked. Renew it in the customer portal, or return the server to Olivares AI Community with the command: if /etc/olivares/olivares.env sets a license, remove it there first; otherwise the public repository is checked first, the license is removed, the add-ons the license turned on by itself are turned off (any add-on you enabled stays), the Community package takes its place and starts, and the data stays.",
+        "inspect": "The entitled channel's recorded status file could not be read; inspect the unit journals for the last channel answer."
+      },
+      "since": "Since {{date}}.",
+      "effect": "Olivares AI updates from the entitled package channel stop until it is read again. The operating system's updates go on.",
+      "run": "Run on the server:",
+      "reason": "The server's last answer: {{reason}}"
+    },
     "modulesOff_one": "Your plan includes {{names}}, turned off on this server.",
     "modulesOff_other": "Your plan includes {{names}}, turned off on this server.",
-    "modulesOffLink": "Turn on in Settings › Modules"
+    "modulesOffLink": "Turn on in Settings › Modules",
+    "key": {
+      "title": "Activate with your activation key",
+      "description": "Paste the activation key from your license email or customer portal. One click verifies the license and switches this server to the edition it pays for.",
+      "label": "Activation key",
+      "submit": "Activate",
+      "submitAndSwitch": "Activate and switch",
+      "activated": "{{edition}} is active on this server.",
+      "startsLater": "This server is activated for {{edition}} and keeps the activation. The new license takes effect when this server's clock reaches its start.",
+      "clockAhead": "This server is activated for {{edition}} and keeps the activation, but its clock is ahead of the license service's, so the new license is not used yet.",
+      "inProgress": "Another activation or renewal of this server's license is in progress. Nothing was sent and nothing was changed; activate again once it has finished.",
+      "notStored": "The license service activated this server, but this server could not store its answer. Activate again now with the same key: the license service answers again.",
+      "commandLabel": "Run on the server",
+      "transferConfirm": "Transfer to this server",
+      "transferCancel": "Cancel",
+      "result": {
+        "invalid_key": "This activation key is not valid or is no longer active. Check your license email or customer portal.",
+        "in_use": "This activation key is already active on another server. Transfer it to this server (at most 3 transfers per 30 days) or deactivate the other server first.",
+        "transfer_limit": "This activation key has reached the limit of 3 transfers in 30 days. Free it on the server holding it with sudo olivares deactivate.",
+        "unreachable": "The license service could not be reached from this server. Nothing was changed; check outbound HTTPS and try again."
+      },
+      "state": {
+        "active": "{{edition}} is active on this server. Renews automatically; next refresh {{date}}.",
+        "unfinished": "{{edition}} is activated, and the package switch has not completed yet. Run this command on the server:",
+        "notInEffect": "{{edition}} was activated on this server, but its license is not in effect now (expired, removed or replaced). Run this command on the server and enter the activation key to activate it again:",
+        "stopped": "The license service no longer accepts the {{edition}} license on this server. Paid features are stopped; all stored data remains readable, exportable, and removable.",
+        "failing": "The last refresh could not reach the license service. Your local license continues working until it expires."
+      },
+      "switch": {
+        "inProgress": "Switching this server to {{edition}}...",
+        "reconnecting": "Restarting service, reconnecting...",
+        "preparing": "The server prepares its store before it answers again, which can take several minutes on the first start after a switch. This page continues on its own when the server answers (waiting {{elapsed}}).",
+        "done": "{{edition}} is active on this server.",
+        "waitingForRelease": "{{edition}} is activated, but the private package repository does not hold {{edition}} for the version this server runs yet. Nothing was changed: Olivares AI Community keeps running. Once that release is published, run this command on the server; the server also tries again each time its license renews.",
+        "stopped": {
+          "network": "{{edition}} is activated, but the last switch to its package could not reach the private package repository, or the repository did not answer. Check this server's network, proxy and firewall; if they are fine, the repository is down for now. Then run this command on the server; it needs no key:",
+          "signature": "{{edition}} is activated, but the last switch to its package stopped: the package manager could not verify the signature of the private package repository. Run this command on the server to try again; it needs no key and shows the package manager's answer:",
+          "busy": "{{edition}} is activated, but the last switch to its package found the package manager busy with another operation. Once that operation has finished, run this command on the server; it needs no key:",
+          "other": "{{edition}} is activated, but the last switch to its package did not finish. Run this command on the server to try again; it needs no key and shows why if it stops again:"
+        },
+        "phase": {
+          "checking": "Verifying license and package channel...",
+          "configuring_channel": "Configuring private package repository...",
+          "installing": "Installing licensed package...",
+          "restarting": "Restarting Olivares AI service...",
+          "done": "Edition switch complete.",
+          "failed": "Edition switch failed."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Invite",
@@ -199,6 +265,7 @@
     "lastActive": "Last active",
     "neverActive": "Never signed in",
     "password": "Password",
+    "invited": "Pending invite",
     "externalManagedNotice": "IdP-provisioned accounts can be reconciled back by the identity provider after a local enable or disable.",
     "idpManagedConfirm": "This account is provisioned by an IdP. The IdP may reconcile the active state back on its next sync.",
     "noGroups": "No groups",
@@ -245,7 +312,8 @@
       "active": "Active",
       "inactive": "Inactive",
       "error": "Error",
-      "suspended": "Suspended"
+      "suspended": "Suspended",
+      "invited": "Invited"
     },
     "roles": {
       "viewer": "Viewer",
@@ -878,7 +946,7 @@
       "noneHint": "No role is limited to a workspace or a kind of resource yet.",
       "revoke": "Revoke",
       "revokeTitle": "Revoke grant",
-      "revokeBody": "The subject loses this scoped role immediately. Revoking is itself ceiling-checked.",
+      "revokeBody": "The subject loses this scoped role immediately. Revoking is itself ceiling-checked. Without the license that gives grants, a revoked grant cannot be given back until that license is installed again.",
       "revoked": "Grant revoked.",
       "created": "Grant created.",
       "namesTooLong": "This organization has more people or folders than the console reads at once ({{pages}} pages of each list), so a grant may be listed by its ids.",
@@ -1430,7 +1498,7 @@
     "source": {
       "file": "Operator file"
     },
-    "fileOwned": "The operator file governs MCP on its configured listener. This view is read-only. Stored configuration stays inactive; nothing is merged or overridden.",
+    "fileOwned": "The operator file manages MCP on its configured listener. This view is read-only. Stored configuration stays inactive; nothing is merged or overridden.",
     "sessionTitle": "Session tools",
     "sessionHint": "Sessions can message each other and use their assigned work. It gives sessions no new permissions.",
     "tools": "Tools ({{count}})",

@@ -18,7 +18,7 @@ import (
 )
 
 // newFinopsWiring constructs nothing in a Community build: the FinOps module (budgets, spend
-// limits, spend analysis) is part of Olivares AI Business (EDITIONS.md U5), the Community
+// limits, spend analysis) is part of Olivares AI Business, the Community
 // export withholds it, and its namespace answers through the registry placeholder, which
 // keeps its tables. With no module there is no budget gate: a launch, a model call and a
 // scheduled job are admitted as they were by a module that held no budget. The licensed

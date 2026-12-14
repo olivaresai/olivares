@@ -11,6 +11,10 @@ description: >-
 本页是在一台服务器上的学习路径。完整的安装选项见[自托管](/zh/how-to/self-hosting/)，
 Docker Compose 路径的详细说明见[你的第一个小时](/zh/how-to/first-hour/)。
 
+:::note[运行会话需要 Linux 主机或 Docker Desktop]
+会话（步骤 5 和 6）需要 Linux 主机提供操作系统级隔离。原生 macOS 服务器会拒绝启动会话：它返回 HTTP 502 和 `this server cannot confine sessions`。在 Mac（或 Windows）上，请跳过下方的原生安装，改为在 Docker Desktop 中运行服务器——参见 [Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop)。
+:::
+
 ## 1. 安装
 
 在 Linux 服务器上，请通过已签名的软件包仓库（`https://packages.olivares.ai`，OpenPGP 指纹
@@ -19,28 +23,22 @@ Docker Compose 路径的详细说明见[你的第一个小时](/zh/how-to/first-
 **AlmaLinux 10（dnf）：**
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
 **Debian 12 与 13、Ubuntu 24.04 与 26.04（apt）：**
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。
 
 通过软件包安装后，以 root 身份在服务器终端生成一次性设置令牌：
 `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`（参见
 [从软件包安装](/zh/how-to/install-from-packages/)）。软件包已经启动了服务器（`systemctl status olivares`）：请使用此服务器的名称或地址直接进入步骤 2。
 
-如果要在单个终端中免 root 试用（或在 macOS 上试用），请下载安装脚本，先阅读，再运行。在 Alpine 上，请先以 root 身份运行 `apk add curl`。
+如果要在 Linux 上单个终端中免 root 试用（在 macOS 上请改用上方的 Docker Desktop），请下载安装脚本，先阅读，再运行。在 Alpine 上，请先以 root 身份运行 `apk add curl`。
 
 ```bash
 curl -fsSLo install.sh https://olivares.ai/olivares/install.sh
@@ -66,10 +64,6 @@ olivares quickstart
 ```bash
 olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ```
-
-会话（步骤 5 和 6）需要 Linux 主机。原生 macOS 服务器会拒绝启动会话：它返回 HTTP 502 和
-`this server cannot confine sessions`。在 Mac 上，请在 Docker Desktop 中运行服务器。参见
-[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop)。
 
 其他安装方式见 [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md)。
 发布版本的第一小时检查在 Docker Compose 路径上运行。
@@ -123,6 +117,8 @@ curl -k -o olivares-ca.crt https://<host>:8443/v1/server/ca.crt
 **变更** 标签页以 diff 形式显示会话在文件夹中改了什么。**文件** 标签页可以浏览、查看、上传和
 下载会话的文件。**Git** 部分可以暂存、提交和切换分支。推送或拉取请求会对整次发布请求一次批准。
 
+终端中的 Git 只在配置无法运行程序或把凭据发往别处的仓库中运行，或在你已按当前状态接受的仓库中运行；其他仓库会被拒绝，并给出接受它的命令 `olivares git trust <path>`，或终端菜单中的 **接受 Git 仓库…**。接受后配置一旦更改，接受即失效，代理永远不能接受。参见[个人终端中的 Git](/zh/reference/session-runtime-api/)。
+
 ## 7. 检查签名记录
 
 Olivares AI 会写下一份已运行内容的签名记录。在控制台中打开 **审计账本** 即可阅读。要检查记录
@@ -156,8 +152,10 @@ olivares audit verify --tenant "$TENANT"
 `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`。
 
 报告是 JSON。`chain` 和 `event_sigs` 覆盖每一个事件。当有已签名的检查点覆盖整条链时，`status`
-为 `ok`。新服务器还没有检查点，会显示 `unattested`。这不是篡改。服务器按计划写入检查点。现在
-写一个，再验证一次。加上 `--strict` 后，只有 status 为 `ok` 时命令才以状态码 0 退出：
+为 `ok`，`latest_attested_at` 说明该检查点的签名时间。服务器在初始设置完成时、每次启动时以及按计划
+签署检查点，所以新服务器已经显示 `ok`。`unattested` 表示还没有已签名的检查点，这不是篡改。最新检查点
+之后写入的条目由下一个检查点覆盖。要现在就覆盖它们，写一个检查点，再验证一次。加上 `--strict` 后，
+只有 status 为 `ok` 时命令才以状态码 0 退出：
 
 ```bash
 olivares audit checkpoint --tenant "$TENANT"

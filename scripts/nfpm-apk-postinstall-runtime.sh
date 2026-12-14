@@ -82,8 +82,8 @@ PY
 # create parents. run_n1 used to insert the mutant before prepare_witness -- the only other
 # step that creates a descendant of the case directory -- so on a fresh scratch the write
 # raised FileNotFoundError for cases/n1fresh/mutant.post-install and BOTH N1 mutants died in
-# setup, after P1/P2 had already paid for a real APK build (mainline-ci run 34286700558, job
-# 102263870572). P1/P2 never showed it: they call prepare_witness first. selftest_static
+# setup, after P1/P2 had already paid for a real APK build (a measured CI run).
+# P1/P2 never showed it: they call prepare_witness first. selftest_static
 # stages into a path whose parents do not exist yet, so the same setup defect is caught
 # without docker, without an image and without a package.
 stage_n1_mutant() {
@@ -101,8 +101,8 @@ set -eu
 # export_evidence_copy SRC DST — publish one product file into the bind-mounted /out,
 # where an unprivileged host judge reads it. This harness is root inside the container
 # and the packaged hook leaves the manifest 0640 root:olivares, so a mode-preserving
-# copy lands root-owned 0640 on the host and the judge gets EACCES (mainline run
-# 34354335844, job 102475134713: "manifest json: [Errno 13] Permission denied"). Only
+# copy lands root-owned 0640 on the host and the judge gets EACCES (a measured CI run:
+# "manifest json: [Errno 13] Permission denied"). Only
 # the exported copy is widened, and only to 0644: SRC is never chmod-ed, chown-ed or
 # rewritten, so the product manifest keeps exactly the access the hook gave it, and the
 # copy is readable but not writable by anyone but its owner. The copy is staged under a
@@ -248,7 +248,7 @@ prepare_witness() {
 # 0640 root:olivares. These controls run the real export operation out of the emitted
 # inner harness -- no docker, no package, no privilege -- instead of asserting that some
 # chmod literal appears in the source. The failure they exist for is the P1 judge read
-# that returned EACCES in mainline run 34354335844, job 102475134713.
+# that returned EACCES in a measured CI run.
 selftest_export_controls() {
 	local base=$1 inner=$2 src dst exported_mode mode_before mode_after
 	mkdir -p "$base/export/product" "$base/export/out"

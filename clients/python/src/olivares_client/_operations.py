@@ -11,7 +11,7 @@ from typing import TypedDict, cast
 from urllib.parse import quote
 
 API_VERSION = "v1"
-SPEC_HASH = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f"
+SPEC_HASH = "775ebc7a00f32ea30636e994f01facb8f8115b255bcd3173093fa3f59ddf5d18"
 STABILITY_POLICY = "https://olivares.ai/docs"
 
 class _AuthCapabilityQuestionRequired(TypedDict):
@@ -779,6 +779,13 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("DELETE", "/v1/console/license", "/v1/console/license", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_console_license_activate(self, body=None, *, tenant=None, headers=None, **query):
+        """POST /v1/console/license/activate — Activate a paid edition with a license key and optionally switch the server in place.
+
+        Stability: stable.
+        """
+        return self._do("POST", "/v1/console/license/activate", "/v1/console/license/activate", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_console_logs_buffer(self, *, tenant=None, headers=None, **query):
         """GET /v1/console/logs/buffer — The engine log's ring-buffer snapshot, newest last, with the match total and whether older matches were left out.
@@ -1683,6 +1690,27 @@ class OperationsMixin:
         """
         return self._do("GET", "/v1/m/sessions/runs/{ref}/git", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/git", query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_runs_by_ref_git_trust(self, ref, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/runs/{ref}/git-trust — Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/runs/{ref}/git-trust", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/git-trust", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_runs_by_ref_git_trust(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/runs/{ref}/git-trust — Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/runs/{ref}/git-trust", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/git-trust", body=body, query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_runs_by_ref_git_trust(self, ref, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/runs/{ref}/git-trust — Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.
+
+        Stability: stable.
+        """
+        return self._do("DELETE", "/v1/m/sessions/runs/{ref}/git-trust", "/v1/m/sessions/runs/" + quote(str(ref), safe="") + "/git-trust", query=query, headers=headers, tenant=tenant)
+
     def post_v1_m_sessions_runs_by_ref_git_abort(self, ref, body, *, tenant=None, headers=None, **query):
         """POST /v1/m/sessions/runs/{ref}/git/abort — sessions module route (requires sessions:git:write)
 
@@ -2006,7 +2034,7 @@ class OperationsMixin:
         return self._do_json_required("POST", "/v1/m/sessions/workspaces", "/v1/m/sessions/workspaces", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_workspaces_by_ref(self, ref, *, tenant=None, headers=None, **query):
-        """GET /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:read)
+        """GET /v1/m/sessions/workspaces/{ref} — Reads one folder the caller may read.
 
         Stability: stable.
         """
@@ -2088,6 +2116,27 @@ class OperationsMixin:
         Stability: stable.
         """
         return self._do("GET", "/v1/m/sessions/workspaces/{ref}/files/stat", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/files/stat", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_workspaces_by_ref_git_trust(self, ref, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/workspaces/{ref}/git-trust — Shows the Git repository at the query parameter path (relative to the folder, "." by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.
+
+        Stability: stable.
+        """
+        return self._do("GET", "/v1/m/sessions/workspaces/{ref}/git-trust", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/git-trust", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_workspaces_by_ref_git_trust(self, ref, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/workspaces/{ref}/git-trust — Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.
+
+        Stability: stable.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/workspaces/{ref}/git-trust", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/git-trust", body=body, query=query, headers=headers, tenant=tenant)
+
+    def delete_v1_m_sessions_workspaces_by_ref_git_trust(self, ref, *, tenant=None, headers=None, **query):
+        """DELETE /v1/m/sessions/workspaces/{ref}/git-trust — Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).
+
+        Stability: stable.
+        """
+        return self._do("DELETE", "/v1/m/sessions/workspaces/{ref}/git-trust", "/v1/m/sessions/workspaces/" + quote(str(ref), safe="") + "/git-trust", query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_workspaces_by_ref_project_config(self, ref, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/workspaces/{ref}/project-config — Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.
@@ -3181,6 +3230,13 @@ class OperationsMixin:
         """
         return self._do("POST", "/v1/m/sessions/engine-keys/{driver}/release", "/v1/m/sessions/engine-keys/" + quote(str(driver), safe="") + "/release", query=query, headers=headers, tenant=tenant)
 
+    def post_v1_m_sessions_forwarded_variables_mask(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/forwarded-variables/mask — Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/forwarded-variables/mask", "/v1/m/sessions/forwarded-variables/mask", body=body, query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_git_attribution_settings(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/git-attribution-settings — Reads or changes the organization's AI-assistance commit trailer.
 
@@ -3321,6 +3377,125 @@ class OperationsMixin:
         """
         return self._do("DELETE", "/v1/m/sessions/push/subscriptions/{id}", "/v1/m/sessions/push/subscriptions/" + quote(str(id), safe=""), query=query, headers=headers, tenant=tenant)
 
+    def get_v1_m_sessions_restrictions(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions — Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions", "/v1/m/sessions/restrictions", query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_decoys(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/decoys — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/decoys", "/v1/m/sessions/restrictions/decoys", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_decoys_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/decoys/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/decoys/lift", "/v1/m/sessions/restrictions/decoys/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_department_policies(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/department-policies — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/department-policies", "/v1/m/sessions/restrictions/department-policies", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_department_policies_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/department-policies/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/department-policies/lift", "/v1/m/sessions/restrictions/department-policies/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_folders(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/folders — Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/folders", "/v1/m/sessions/restrictions/folders", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_folders_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/folders/lift — Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/folders/lift", "/v1/m/sessions/restrictions/folders/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_login_posture(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/login-posture — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/login-posture", "/v1/m/sessions/restrictions/login-posture", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_login_posture_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/login-posture/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/login-posture/lift", "/v1/m/sessions/restrictions/login-posture/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_managed_scim(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/managed-scim — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/managed-scim", "/v1/m/sessions/restrictions/managed-scim", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_managed_scim_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/managed-scim/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/managed-scim/lift", "/v1/m/sessions/restrictions/managed-scim/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_providers(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/providers — Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/providers", "/v1/m/sessions/restrictions/providers", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_providers_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/providers/lift — Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/providers/lift", "/v1/m/sessions/restrictions/providers/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_recording(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/recording — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/recording", "/v1/m/sessions/restrictions/recording", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_recording_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/recording/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/recording/lift", "/v1/m/sessions/restrictions/recording/lift", body=body, query=query, headers=headers, tenant=tenant)
+
+    def get_v1_m_sessions_restrictions_tool_pins(self, *, tenant=None, headers=None, **query):
+        """GET /v1/m/sessions/restrictions/tool-pins — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do("GET", "/v1/m/sessions/restrictions/tool-pins", "/v1/m/sessions/restrictions/tool-pins", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_restrictions_tool_pins_lift(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/restrictions/tool-pins/lift — sessions module route (requires sessions:workspace:admin)
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/restrictions/tool-pins/lift", "/v1/m/sessions/restrictions/tool-pins/lift", body=body, query=query, headers=headers, tenant=tenant)
+
     def get_v1_m_sessions_source_items(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/source-items — Reads the issue or pull request a start names, for a registered workspace, with the approved repository binding that lists it.
 
@@ -3334,6 +3509,13 @@ class OperationsMixin:
         Stability: beta.
         """
         return self._do_raw("GET", "/v1/m/sessions/stream", "/v1/m/sessions/stream", query=query, headers=headers, tenant=tenant)
+
+    def post_v1_m_sessions_tool_file_masks_give_up(self, body, *, tenant=None, headers=None, **query):
+        """POST /v1/m/sessions/tool-file-masks/give-up — Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.
+
+        Stability: beta.
+        """
+        return self._do_json_required("POST", "/v1/m/sessions/tool-file-masks/give-up", "/v1/m/sessions/tool-file-masks/give-up", body=body, query=query, headers=headers, tenant=tenant)
 
     def get_v1_m_sessions_tools(self, *, tenant=None, headers=None, **query):
         """GET /v1/m/sessions/tools — Lists the tools this engine knows, in its own order: each tool's key, product name, the word its account names start from, whether a session runs on it, the provider kinds it runs on with the endpoint rule for each, the kinds of catalog member (skill, agent, command, rule) a session of it receives when they are assigned to it, the range of its releases this release supports, and whether the release installed here is supported or unsupported by this release, naming that release, with one sentence naming the supported range when it is not.

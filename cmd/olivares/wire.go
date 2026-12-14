@@ -209,11 +209,11 @@ type moduleSet struct {
 	skillsWiring
 	protocolBindingReconciler *protocolBindingReconcileMux
 	finops                    finopsModule
-	// module X (models, Engineer, EDITIONS.md P7). The licensed build holds it
+	// The models module (Engineer). The licensed build holds it
 	// (wire_models_enterprise.go); a Community build holds none and mounts modelsStandIn for
 	// GET /keys (wire_models_noenterprise.go).
 	modelsWiring
-	// inferenceProxy is the inference proxy module (Olivares AI Engineer, EDITIONS.md P10)
+	// inferenceProxy is the inference proxy module (Olivares AI Engineer)
 	// with what is built on its policy: the governed Chat path of models and Ask. Only
 	// the licensed build carries it (wire_inferenceproxy_enterprise.go, built with the models
 	// module); a Community wiring holds nothing, and boot hands the same value to the engine.
@@ -222,12 +222,12 @@ type moduleSet struct {
 	// via OLIVARES_CLAUDE_ADMIN_ACTUATOR_CONFIG). boot() subscribes it to the bus after the
 	// approval bridge's handler is bound (its governed actuator gates through that bridge).
 	finopsBackstop *finopsBackstop
-	// the knowledge module (Engineer, EDITIONS R11-R13), held in the licensed build
+	// The knowledge module (Engineer), held in the licensed build
 	// by knowledgeWiring (wire_knowledge_enterprise.go); a Community build holds none
 	// (wire_knowledge_noenterprise.go).
 	knowledgeWiring
 	knowledgeStatus *knowledgePlaneStatus
-	// the source-scoping plane (Engineer, EDITIONS.md P6). The licensed build holds
+	// The source-scoping plane (Engineer). The licensed build holds
 	// sourceScope, sourceScopeResolver and workspaceSecrets (wire_sourcescope_enterprise.go);
 	// a Community build holds none and reads already-stored profile/seat bindings directly
 	// (wire_sourcescope_noenterprise.go).
@@ -309,11 +309,17 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	gov := governance.New(append(govOpts, governance.WithBusinessApprovals(thisEdition.businessApprovals),
 		governance.WithScopedStops(thisEdition.steerOthers),
 		governance.WithGrantEdition(thisEdition.grantEdition), governance.WithMemberRole(thisEdition.memberRole))...)
-	// the source-scoping plane (Engineer, EDITIONS.md P6). The licensed build
+	// The source-scoping plane (Engineer). The licensed build
 	// constructs sourcescope.Module, its resolver and its connector sealer
 	// (wire_sourcescope_enterprise.go); a Community build constructs none and lets the
 	// registry placeholder hold its namespace, schema and retirement step.
 	ssWired, policyResolver, ssModules := newSourcescopeWiring(gov)
+	// A build that selects no policy by department keeps the approval policies and DLP rulesets
+	// an organization assigned under one (stored_controls.go storedDepartmentPolicies).
+	if policyResolver == nil {
+		policyResolver = storedDepartmentPolicies{}
+		governance.WithPolicyResolver(policyResolver)(gov)
+	}
 	// CLA-17-A: resolve the Claude inference seams (Judge / model-backed Embedder)
 	// from env. Both stay fail-closed (offline judge / zero-egress local embedder) when
 	// no credential is configured — never a false pass, never a silent egress.
@@ -345,9 +351,15 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	if err != nil {
 		return moduleSet{}, err
 	}
-	sessionOptions := append(buildSessionRuntimeOptions(osGetenv, wifBroker, dataDir, log),
+	sessionOptions := buildSessionRuntimeOptions(osGetenv, wifBroker, dataDir, log)
+	if sessionDependencies != nil && filepath.IsAbs(dataDir) {
+		// The engine's start (boot): launches the engine an update outlived could not finish are
+		// asked again (sessions.WithUpdateWindow).
+		sessionOptions = append(sessionOptions, sessions.WithUpdateWindow(engineUpdateWindow(dataDir, time.Now(), log)))
+	}
+	sessionOptions = append(sessionOptions,
 		sessions.WithManagedStopAdmissionTimeout(managedStopAdmission),
-		// #429: the run's invoke_agent span and the bearer link the inference
+		//: the run's invoke_agent span and the bearer link the inference
 		// proxy and the hook PEP parent their spans on.
 		sessions.WithTraceProvider(tracer))
 	var sm *sessions.Module
@@ -452,7 +464,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 
 	// (FIN-08): the FinOps budget admission of the actuation seams (orchestration
 	// fire, voice open) and the model-router (resolve), and its upstream-cap backstop. FinOps
-	// is Olivares AI Business's (EDITIONS.md U5): the licensed build constructs both
+	// is Olivares AI Business's: the licensed build constructs both
 	// (wire_finops_enterprise.go); a Community build has neither, so no seam has a budget
 	// gate, and the registry placeholder answers the namespace.
 	//
@@ -492,7 +504,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// the same in-process producer. Late-bound (live's Host exists only at Init) and
 	// fail-open; a no-op when no dispatcher is provisioned.
 
-	// (module X, Engineer, EDITIONS.md P7): the licensed build constructs models.Module
+	// The models module (Engineer): the licensed build constructs models.Module
 	// with its stop/scope/budget/executor/chat/rate-limit/platforms ports, and the inference
 	// proxy wiring that builds its governed Chat seam (wire_models_enterprise.go); a Community
 	// build mounts modelsStandIn for GET /keys and lets the server refuse every other route
@@ -555,7 +567,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// actively recorded session — deny-closed). Only the licensed build carries it
 	// (recording.go); a Community build has none, so break-glass keeps the
 	// deny-closed gate and its namespace answers through the registry placeholder.
-	recorder, recordingModules := newRecordingModule(ci, sm, live, log)
+	recorder, recordingModules := recordingModuleFor(ci, sm, live, log)
 	gov.UseRecordingGate(recorder)
 
 	// IX: the security module (Olivares AI Engineer) and its audit checkpoint verification;
@@ -581,7 +593,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	}
 
 	knowledgeWired, knowledgeModules := newKnowledgeWiring(ci, ssWired.resolver(), policyResolver, records, mdlWired.knowledgeModelAccess(), log, knowledgeOptions...)
-	// XVI: voice is Engineer's (EDITIONS.md). The licensed build builds it from the
+	// XVI: voice is Engineer's. The licensed build builds it from the
 	// operator's voice configuration with the approval, budget and stop gates
 	// (voicewire.go); a Community build carries none, and the registry placeholder holds
 	// its namespace and tables.
@@ -600,7 +612,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	// store. boot() threads it to the gateway via the engine.
 	pinVerifier := thisEdition.toolPinVerifier.get(osGetenv, log)
 
-	// Reports are Business (EDITIONS.md A9). The licensed build configures the module
+	// Reports are Business. The licensed build configures the module
 	// with its edition's ports (reportingadapters.go); a Community build carries none, and
 	// the registry placeholder holds its namespace and tables.
 	reports, reportingModules := newReportingModule(complianceWired, gov, pinVerifier, log)
@@ -638,7 +650,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	sm.UseDocumentConverter(documentsMod.Markdown, documentsMod.ImageOCR)
 	// The licensed build configures the modules the Community export withholds; a
 	// Community build answers their namespaces with registry placeholders.
-	withheld, withheldConfigured := newWithheldModules(notifyDispatcher, pinVerifier, eventingWired, evalsWired, sm, sbrt)
+	withheld, withheldConfigured := newWithheldModules(notifyDispatcher, pinVerifier, eventingWired, evalsWired, sm, sbrt, dataDir)
 	all, err := registry.Build(append([]api.Module{documentsMod, ocrMod,
 		gpub, gov,
 		claudePolicyConsole, agentsConsole, identityConsole, live,
@@ -661,7 +673,7 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 	return moduleSet{deployWiring: deployWired, activity: activity, all: all, bindCatalogDispatch: bindCatalogDispatch, gov: gov, approvalBridge: bridge, complianceSet: complianceWired, complianceRecords: records, knowledgeWiring: knowledgeWired, live: live, wif: wifAdapter, wifBroker: wifBroker, recorder: recorder, accountEraser: accEraser, eventingWiring: eventingWired, withheldModules: withheld, orchestrationWiring: orchWired, policyBind: policyBind, sessions: sm, sessionDependencies: sessionDependencies, skillsWiring: skillsWired, protocolBindingReconciler: protocolBindingReconciler, finops: finWired.module, finopsBackstop: finWired.backstop, modelsWiring: mdlWired, inferenceProxy: ipx, editionGates: editionGates,
 		knowledgeStatus:   ci.knowledgeStatus,
 		sourcescopeWiring: ssWired,
-		pinVerifier:       pinVerifier,
+		pinVerifier:       gatewayPinVerifier(pinVerifier),
 		identityConsole:   identityConsole,
 		reportingSet:      reports,
 		gitpublish:        gpub,
@@ -673,6 +685,10 @@ func buildModules(sessionDependencies *sessions.Dependencies, signer *audit.Sign
 // URL, bearer token or engine string, nor the wrapped constructor/OS error — a
 // composition-root error travels to an operator console, a log and a support bundle.
 // The caller reports the returned error, so the loader does not log a second copy.
+// recordingModuleFor builds the privileged-session recorder of this build (newRecordingModule); the boot
+// test hands the engine a recorder of its own here.
+var recordingModuleFor = newRecordingModule
+
 var (
 	errPDPCedarFileUnreadable = errors.New("OLIVARES_PDP_CEDAR_FILE cannot be read: check the configured path and the engine user's read permission; refusing to build the module set instead of silently dropping the configured external PDP")
 	errPDPCedarPolicyInvalid  = errors.New("OLIVARES_PDP_CEDAR_FILE is not a valid Cedar policy: fix the policy source; refusing to build the module set instead of silently dropping the configured external PDP")
@@ -680,12 +696,6 @@ var (
 	errPDPOPANotInBuild       = errors.New("OLIVARES_PDP_ENGINE selects Open Policy Agent, an Olivares AI Business capability this build does not carry: run the Olivares AI Business edition, or set the engine to cedar or none: " + pricingURL)
 	errPDPEngineUnsupported   = errors.New("OLIVARES_PDP_ENGINE is not a supported external policy engine (want cedar, opa, none, or unset): refusing to build the module set instead of silently dropping the configured external PDP")
 )
-
-// errPDPEngineBusiness is the Community refusal of an external policy engine. Like the
-// errors above it is FIXED: it never carries the supplied engine string, path, URL or token.
-var errPDPEngineBusiness = errors.New("OLIVARES_PDP_ENGINE selects an external policy engine (a Cedar file or Open Policy Agent), " +
-	"which is an Olivares AI Business capability: run the Olivares AI Business edition, or remove OLIVARES_PDP_ENGINE from the environment " +
-	"and from the activation manifest and deployment settings record (use the Olivares AI Business edition's `olivares enterprise disable <preset>`, or set the engine to none) to use the native engine alone: " + pricingURL)
 
 // pdpEngineSelector is the trimmed OLIVARES_PDP_ENGINE, or "" when it is unset, blank or
 // a case-insensitive "none": the native ABAC engine alone, valid in every edition.
@@ -695,20 +705,6 @@ func pdpEngineSelector(getenv func(string) string) string {
 		return ""
 	}
 	return engine
-}
-
-// refuseExternalPDPInCommunity makes an external policy engine a Business capability.
-// boot calls it for the serving path only (ServeMode: serve and quickstart): Community
-// refuses to serve with an engine selected, before anything is opened or any policy
-// file is read, instead of ignoring the setting: the operator would believe an external
-// restriction is enforced. Offline commands (db, dr, audit, openapi) enforce no policy,
-// so they are not refused and a restore never waits on this setting. The class is the
-// Edition exit code, as for every other Business refusal; Business builds are unchanged.
-func refuseExternalPDPInCommunity(getenv func(string) string) error {
-	if thisEdition.name == "community" && pdpEngineSelector(getenv) != "" {
-		return exitcode.New(exitcode.Edition, errPDPEngineBusiness)
-	}
-	return nil
 }
 
 // businessProtectionKeys are the operator inputs of the Business protections whose seams a
@@ -749,7 +745,10 @@ var businessProtectionKeys = []struct {
 }
 
 // refuseBusinessActivationInCommunity checks the current node file both at boot
-// and after reconciliation, before any listener starts.
+// and after reconciliation, before any listener starts. Its refusal names every Business
+// capability that is on, where each comes from (the environment, an operator's add-on in
+// the activation manifest, or an add-on the license turned on by itself) and the exact
+// command that turns each off.
 func refuseBusinessActivationInCommunity(dataDir string) error {
 	if thisEdition.name != "community" {
 		return nil
@@ -758,10 +757,101 @@ func refuseBusinessActivationInCommunity(dataDir string) error {
 	if err := refuseUnreadableActivationManifestInCommunity(manifestErr); err != nil {
 		return err
 	}
-	if err := refuseExternalPDPInCommunity(getenv); err != nil {
-		return err
+	var manifest *ActivationManifest
+	dir := activationManifestDir(dataDir)
+	if dir != "" {
+		manifest, _ = LoadActivationManifest(dir)
 	}
-	return refuseBusinessProtectionsInCommunity(getenv)
+	return businessActivationRefusal(getenv, envconfig.Get, manifest, dir)
+}
+
+// businessActivationRefusal is the Community serving boot's refusal of the Business capabilities
+// getenv turns on, or nil. processEnv is the process environment alone, so a key set there is
+// told apart from one the manifest m (in dataDir) supplies.
+func businessActivationRefusal(getenv, processEnv func(string) string, m *ActivationManifest, dataDir string) error {
+	var fromEnv, envKeys, operatorKeys, licenseKeys, operatorAddons, licenseAddons []string
+	var pdpOn bool
+	on := func(key string, switchKey bool) bool {
+		raw := strings.TrimSpace(getenv(key))
+		if raw == "" {
+			return false
+		}
+		if v, _ := strconv.ParseBool(raw); switchKey && !v {
+			return false
+		}
+		return true
+	}
+	place := func(key string) {
+		if strings.TrimSpace(processEnv(key)) != "" || m == nil {
+			fromEnv = append(fromEnv, key)
+			return
+		}
+		for _, e := range m.Entries {
+			if e.Env != key || !e.overlaid() {
+				continue
+			}
+			addon := e.Addon
+			if addon == "" {
+				addon = key
+			}
+			if e.fromLicense() {
+				licenseKeys = append(licenseKeys, key)
+				if !slices.Contains(licenseAddons, addon) {
+					licenseAddons = append(licenseAddons, addon)
+				}
+			} else {
+				operatorKeys = append(operatorKeys, key)
+				if !slices.Contains(operatorAddons, addon) {
+					operatorAddons = append(operatorAddons, addon)
+				}
+			}
+			return
+		}
+		fromEnv = append(fromEnv, key)
+	}
+	if pdpEngineSelector(getenv) != "" {
+		pdpOn = true
+		place("OLIVARES_PDP_ENGINE")
+	}
+	for _, k := range businessProtectionKeys {
+		if on(k.env, k.switchKey) {
+			place(k.env)
+		}
+	}
+	if len(fromEnv)+len(operatorKeys)+len(licenseKeys) == 0 {
+		return nil
+	}
+	envKeys = fromEnv
+	all := slices.Concat(envKeys, operatorKeys, licenseKeys)
+	var b strings.Builder
+	if len(all) == 1 {
+		fmt.Fprintf(&b, "%s configures an Olivares AI Business capability, which this Community binary does not enforce, so it does not start. ", all[0])
+	} else {
+		fmt.Fprintf(&b, "%s configure Olivares AI Business capabilities, which this Community binary does not enforce, so it does not start. ", strings.Join(all, ", "))
+	}
+	if pdpOn {
+		b.WriteString("OLIVARES_PDP_ENGINE selects an external policy engine (a Cedar file or Open Policy Agent); setting it to none uses the native engine alone. ")
+	}
+	if len(licenseAddons) > 0 {
+		fmt.Fprintf(&b, "The Olivares AI Business license on this server turned on %s by itself: finish the switch to Olivares AI Business (`sudo olivares activate`), "+
+			"or release the license (`sudo olivares deactivate`, or `sudo olivares license uninstall` for a license installed from a file), "+
+			"which turns them off. ", strings.Join(licenseAddons, ", "))
+	}
+	if len(operatorAddons) > 0 {
+		fmt.Fprintf(&b, "An operator turned on %s in the activation manifest %s and the deployment settings record it is copied from: run the Olivares AI Business edition, or turn them off with the Olivares AI Business edition's %s (it needs no license). ",
+			strings.Join(operatorAddons, ", "), ActivationManifestPath(dataDir), enterpriseDisableCommand(operatorAddons, dataDir))
+	}
+	if len(envKeys) > 0 {
+		where := "the environment"
+		if packageEnvFileExists() {
+			where = "the environment and " + packageEnvFilePath
+		}
+		fmt.Fprintf(&b, "%s %s set in %s: run the Olivares AI Business edition, or remove %s from %s. ",
+			strings.Join(envKeys, ", "), map[bool]string{true: "is", false: "are"}[len(envKeys) == 1], where,
+			map[bool]string{true: "it", false: "them"}[len(envKeys) == 1], where)
+	}
+	b.WriteString(pricingURL)
+	return exitcode.New(exitcode.Edition, errors.New(b.String()))
 }
 
 // environmentWithActivationManifest is osGetenv as it will read after boot loads the
@@ -821,7 +911,8 @@ func refuseUnreadableActivationManifestInCommunity(loadErr error) error {
 // engine, instead of ignoring the key: the operator would believe the protection is in
 // force. The message names the key, never its value. A blank key, or a switch that is not
 // true, protects nothing in either edition and is not refused. Business builds are unchanged.
-// getenv must see the activation manifest (environmentWithActivationManifest).
+// It reads getenv alone; the serving boot uses businessActivationRefusal, which also says
+// where each key comes from.
 func refuseBusinessProtectionsInCommunity(getenv func(string) string) error {
 	if thisEdition.name != "community" {
 		return nil
@@ -835,7 +926,7 @@ func refuseBusinessProtectionsInCommunity(getenv func(string) string) error {
 			continue
 		}
 		return exitcode.New(exitcode.Edition, fmt.Errorf("%s configures an Olivares AI Business capability, which this Community binary does not enforce: "+
-			"run the Olivares AI Business edition, or remove %s from the environment and from the activation manifest and deployment settings record (use the Olivares AI Business edition's `olivares enterprise disable <preset>`): %s", k.env, k.env, pricingURL))
+			"run the Olivares AI Business edition, or remove %s from the environment: %s", k.env, k.env, pricingURL))
 	}
 	return nil
 }
@@ -906,7 +997,7 @@ func loadGovernancePDP(getenv func(string) string, log *slog.Logger) ([]governan
 		}
 	case governance.PDPOPA:
 		if !governance.OPAAdapterInBuild() {
-			// The Open Policy Agent adapter (EDITIONS R21, Olivares AI Business) is not in this
+			// The Open Policy Agent adapter (Olivares AI Business) is not in this
 			// build: the Community export withholds it. A Community build refuses to serve with an
 			// external engine before this (refuseExternalPDPInCommunity), and its offline commands
 			// enforce no policy, so they run with the native engine alone and say so: a restore

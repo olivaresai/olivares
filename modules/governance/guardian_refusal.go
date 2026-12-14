@@ -13,7 +13,7 @@ import (
 )
 
 // guardianRulesRefusal is the answer of a guardian route in a build without the R27 add-on:
-// guardian rules are AI runtime security, Olivares AI Business (EDITIONS R27). Its capability
+// guardian rules are AI runtime security, Olivares AI Business. Its capability
 // key is the one the console names (guardian-rules) and the licensed build gates with.
 var guardianRulesRefusal = api.NewEditionRequired(license.EditionBusiness, "guardian-rules", "Guardian rule management")
 

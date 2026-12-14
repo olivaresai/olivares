@@ -46,31 +46,35 @@ type extensionReader struct {
 	store *sqlStore
 }
 
-// OpenExtensionReader registers a metadata projection in memory only. Optional
+// OpenExtensionReader registers metadata projections in memory only. Optional
 // fields absent from the physical table stay absent in every returned record.
-func OpenExtensionReader(ctx context.Context, cfg store.Config, projection model.EntityDescriptor) (*extensionReader, error) { //nolint:revive // unexported-return: internal package; core/engine returns it as its ExtensionReader interface
+func OpenExtensionReader(ctx context.Context, cfg store.Config, projections ...model.EntityDescriptor) (*extensionReader, error) { //nolint:revive // unexported-return: internal package; core/engine returns it as its ExtensionReader interface
 	reg := newRegistry()
 	for _, d := range currentCoreDescriptors() {
 		if err := reg.registerCore(d); err != nil {
 			return nil, err
 		}
 	}
-	if err := reg.Register(projection); err != nil {
-		return nil, err
+	for _, projection := range projections {
+		if err := reg.Register(projection); err != nil {
+			return nil, err
+		}
 	}
 	r, err := openOfflineReader(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	columns, err := r.dia.TableColumns(ctx, r.db, projection.Table)
-	if err != nil {
-		_ = r.Close()
-		return nil, err
+	for _, projection := range projections {
+		columns, err := r.dia.TableColumns(ctx, r.db, projection.Table)
+		if err != nil {
+			_ = r.Close()
+			return nil, err
+		}
+		projection.Fields = slices.DeleteFunc(slices.Clone(projection.Fields), func(f model.FieldSpec) bool {
+			return f.Nullable && !columns[f.Name]
+		})
+		reg.byKind[projection.Kind] = projection
 	}
-	projection.Fields = slices.DeleteFunc(slices.Clone(projection.Fields), func(f model.FieldSpec) bool {
-		return f.Nullable && !columns[f.Name]
-	})
-	reg.byKind[projection.Kind] = projection
 	reg.closed = true
 	st := &sqlStore{
 		engine: r.dia.Name(), db: r.db, dia: r.dia, clock: model.SystemClock{},
@@ -102,6 +106,12 @@ func (r *extensionReader) Close() error {
 
 func (r *extensionReader) View(ctx context.Context, tenant model.TenantID, read func(store.Scope) error) error {
 	return r.store.view(ctx, tenant, read, false)
+}
+
+// RolloutState reads a control's durable state, as the store's RolloutState does, through the
+// offline pool: no migration, no leadership, no write.
+func (r *extensionReader) RolloutState(ctx context.Context, key string) (store.RolloutState, error) {
+	return scanRolloutState(r.db.QueryRowContext(ctx, r.dia.Rebind(rolloutSelect+" WHERE control_key = ?"), key))
 }
 
 func (r *extensionReader) ListOrgsVisible(ctx context.Context) ([]model.Org, bool, error) {

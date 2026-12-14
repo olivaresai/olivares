@@ -1,15 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// v3 §7.3 — delegación positiva de la lectura de transcript.
+// §7.3 of the cockpit architecture: positive delegation of reading a transcript.
 //
-// Habilita a un principal explícitamente delegado (por ejemplo un viewer) sobre las
-// sesiones de un agent-group. NO reduce a un editor: un permit no estrecha. El forbid
-// de departamento, si aplica, sigue prevaleciendo — forbid-overrides-permit.
+// Enables an explicitly delegated principal (a viewer, for example) on the sessions of an
+// agent group. It does NOT narrow an editor: a permit never narrows. The department forbid,
+// where it applies, still prevails: forbid overrides permit.
 //
-// `action ==` lleva el PERMISO DE RUTA porque hoy actionUID lo construye desde
-// req.Permission. Cuando aterrice el seam de acción por ruta cambia este lado
-// izquierdo y nada más.
+// `action ==` carries the ROUTE PERMISSION because actionUID builds it today from
+// req.Permission. When the per-route action boundary lands, this left side changes and
+// nothing else.
 permit(
   principal,
   action == Action::"session-cockpit:transcript:read",

@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -61,6 +62,11 @@ var ErrLastSuperadmin = errors.New("auth: cannot disable the last active superad
 // is recoverable —
 // `olivares superadmin enable` revives an account offline.
 func (a *Authenticator) SetSuperadminActive(ctx context.Context, actor Principal, id model.ID, active bool) (model.User, error) {
+	if !active {
+		if err := a.guardDisable(ctx, id); err != nil {
+			return model.User{}, err
+		}
+	}
 	var out model.User
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		if err := prepareUserAuthorityWrite(ctx, as, id); err != nil {
@@ -189,3 +195,40 @@ func revokeAllUserCredentials(ctx context.Context, as store.AuthScope, actor Pri
 	}
 	return nil
 }
+
+// guardDisable asks the member-removal guard (SetMemberRemovalGuard) for every organization
+// the account belongs to, before a disable writes anything: a disabled account leaves each of
+// them as a removal does, so a control one of them stored that this build cannot honor (a
+// managed SCIM target the disable would not reach) refuses it the same way.
+func (a *Authenticator) guardDisable(ctx context.Context, id model.ID) error {
+	if a.memberRemoval == nil {
+		return nil
+	}
+	var tenants []model.TenantID
+	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		ms, _, err := as.Memberships().List(ctx, model.Query{Filters: []model.Filter{
+			{Column: "user_id", Op: model.OpEq, Value: id.String()},
+		}, Limit: maxGuardedMemberships + 1})
+		if err != nil {
+			return err
+		}
+		if len(ms) > maxGuardedMemberships {
+			return fmt.Errorf("auth: the account belongs to more than %d organizations; their stored controls cannot all be read", maxGuardedMemberships)
+		}
+		for _, m := range ms {
+			tenants = append(tenants, m.TargetTenantID)
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	for _, tenant := range tenants {
+		if err := a.memberRemoval(ctx, tenant); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// maxGuardedMemberships bounds the organizations guardDisable reads for one account.
+const maxGuardedMemberships = 1000

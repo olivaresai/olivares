@@ -19,7 +19,7 @@ import (
 func newSessionPeersFixture(t *testing.T, templated bool) (*orchestrationFixture, auth.Principal, string) {
 	t.Helper()
 	// The shared session credential carries the launcher's narrowed authority; these
-	// ordinary sessions need no orchestration grant, which only Business mints (EDITIONS R31).
+	// ordinary sessions need no orchestration grant, which only Business mints.
 	f := newOrchestrationFixture(t, nil)
 	// Relaunch the sender in a registered folder so the peer choice matches the
 	// console's same-folder candidates; the initial fixture run had its own folder.
@@ -157,7 +157,7 @@ type orchestrationFixture struct {
 
 // newOrchestrationFixture launches one session on a Claude profile. With capabilities, the
 // profile carries an orchestrator session work grant of them (an orchestration credential,
-// Olivares AI Business: EDITIONS R31); nil carries none, so the launch holds the worker's own
+// Olivares AI Business); nil carries none, so the launch holds the worker's own
 // credential, as every edition issues.
 func newOrchestrationFixture(t *testing.T, capabilities []string) *orchestrationFixture {
 	return newOrchestrationFixtureInWorkspace(t, capabilities, false)

@@ -18,15 +18,15 @@ import (
 
 // Community is the zero value of editionPorts plus its real behaviors. A port filled
 // here is a behavior Community has, or one that announces an absent Business capability
-// (sessionDecoys names a set key at boot; routeGate answers 403 edition_required for a
-// capability placed above Community; withoutSingleSignOn ends at start the sessions single
-// sign-on minted and names the accounts that sign in only through an identity provider;
-// httpRoutes, withShareLinkRefusal, answers a share link with 403 edition_required naming
-// Olivares AI Business, since sharing a folder by link is not in this build);
+// (routeGate answers 403 edition_required for a capability placed above Community;
+// withoutSingleSignOn ends at start the sessions single sign-on minted and names the
+// accounts that sign in only through an identity provider; httpRoutes, withShareLinkRefusal,
+// answers a share link with 403 edition_required naming Olivares AI Business, since sharing
+// a folder by link is not in this build);
 // a behavior dropped here would leave a caller with a nil it never handled.
 func TestCommunityEditionIsTheZeroValuePlusItsBehaviors(t *testing.T) {
 	want := []string{"name", "seatPolicy", "upstreamCredentialProvider", "durableBus",
-		"moduleRegistrars", "circuitBreakerDeclarations", "sessionDecoys", "routeGate",
+		"moduleRegistrars", "circuitBreakerDeclarations", "routeGate",
 		"withoutSingleSignOn", "httpRoutes"}
 	ports := reflect.ValueOf(editionPortsForBuild())
 	var filled []string

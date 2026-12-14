@@ -14,7 +14,7 @@ import (
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
-// Reports are part of Olivares AI Business (EDITIONS.md A9), and the Community export
+// Reports are part of Olivares AI Business, and the Community export
 // withholds them: the registry placeholder holds the reporting namespace and
 // its tables, and this build adds no reporting port, holds no module and schedules no
 // report.

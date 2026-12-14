@@ -237,24 +237,6 @@ precedence = "override"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "Apache-2.0"
 
-# --- Vendored third-party test fixtures --------------------------------------
-# Official OCSF v1.8.0 class schemas (JSON Schema export of schema.ocsf.io,
-# profiles=ai_operation), vendored verbatim so the SIEM encoder validates its
-# output offline against the real schema. Upstream is Apache-2.0.
-# Terraform provider example snippets. Each is a one-line `terraform import …`
-# that tfplugindocs renders VERBATIM into the published provider documentation,
-# so they deliberately carry no inline SPDX header — a header would show up
-# inside the rendered example. They are part of the AGPL provider and they DO
-# ship (measured 2026-08-01: all 7 are in the public export manifest), so they
-# are licensed here rather than left with no licence at all, which is what they
-# had until this annotation existed. scripts/check-spdx.sh excludes exactly this
-# path, and its comment points back here.
-[[annotations]]
-path = ["terraform-provider-olivares/examples/**"]
-precedence = "aggregate"
-SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "AGPL-3.0-only"
-
 # Docker's default seccomp profile (github.com/moby/profiles, seccomp v0.2.3,
 # Apache-2.0) with changes stated in their "comment" fields: the clone rule also
 # allows the user, network and mount namespaces of a session, and mount is allowed
@@ -280,22 +262,6 @@ path = ["modules/skills/builtin/mattpocock-*.tar.gz"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Matt Pocock (https://github.com/mattpocock/skills)"
 SPDX-License-Identifier = "MIT"
-
-# NOTE: the commercial enterprise subtree is no longer in this repository:
-# the additive Enterprise Edition is distributed separately under
-# LicenseRef-Olivares-Commercial, so there is no enterprise/** override here.
-
-# Locale data extracted from the commercial source retains its original license.
-[[annotations]]
-path = [
-  "commercial/commerce-lint/vocabulary/**",
-  "commercial/license-worker/src/email/locales/**",
-  "commercial/license-worker/src/commerce/locales/es/registry-names.json",
-  "commercial/license-worker/test/testdata/*.json",
-]
-precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "LicenseRef-Olivares-Commercial"
 
 # --- The license / notice / legal text files themselves ----------------------
 # License texts are not the project's copyrightable content; mark them CC0-1.0
@@ -339,26 +305,6 @@ path = ["modules/skills/builtin/olivares-wiki.tar.gz"]
 precedence = "override"
 SPDX-FileCopyrightText = "2026 Olivares AI"
 SPDX-License-Identifier = "AGPL-3.0-only"
-
-# Public trust anchors (Ed25519 .pub keys) used by release anchor identity verification.
-[[annotations]]
-path = [".github/ci/trust-anchors/*.pub"]
-precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "AGPL-3.0-only"
-
-# Withheld hub/commercial records and assets that cannot carry inline headers
-# (attestation wordings are SHA-256 bound; PNGs and trust-anchor/edition notes are withheld).
-[[annotations]]
-path = [
-  ".github/ci/trust-anchors/*.md",
-  ".github/ci/EDITIONS.md",
-  "commercial/canon/**",
-  "commercial/licenses/product-art/**",
-]
-precedence = "override"
-SPDX-FileCopyrightText = "2026 Olivares AI"
-SPDX-License-Identifier = "LicenseRef-Olivares-Commercial"
 
 # pnpm patch of a third-party dev dependency (web/package.json pnpm.patchedDependencies): a diff of MIT
 # code that pnpm applies byte for byte, so it carries no inline header.

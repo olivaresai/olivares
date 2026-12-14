@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -206,6 +208,30 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 	}
 
 	tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12}
+	// An address of the engine on this machine is trusted through that engine's certificate, as
+	// the form without --server is (localengine_trust.go), unless the caller brought its own trust.
+	// That trust is the certificate the engine serves and nothing more: the first certificate of its
+	// data directory's certificate file (the chain it serves, its own certificate first), without the
+	// authorities that file also holds (an intermediate there vouches for every certificate it issued)
+	// and without the system's, whether this command found the file, the form without --server did,
+	// or a sign-in saved it. A certificate the engine does not serve is refused on its address, even
+	// one the same public or company authority issued for the same name.
+	engineChainOnly := false
+	if u.Scheme == "https" && len(resolved.PinSHA256) == 0 && !opts.Insecure {
+		if engine, name, ok := localEngineTrust(resolved.Server); ok {
+			switch {
+			case resolved.CACert == "":
+				resolved.CACert = engine.caCert
+				if resolved.ServerName == "" {
+					resolved.ServerName = name
+				}
+				sayLocalEngineTrust(transportWriter(opts.Stderr), resolved.Server, engine.caCert)
+				engineChainOnly = true
+			case sameCLIFile(resolved.CACert, engine.caCert):
+				engineChainOnly = true
+			}
+		}
+	}
 	// The certificate names the server's declared address while the CLI dials the
 	// engine's listener on this host (localEngineAt): check the name it was issued for.
 	verifyHost := u.Hostname()
@@ -213,7 +239,11 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 		tlsConfig.ServerName, verifyHost = resolved.ServerName, resolved.ServerName
 	}
 	if resolved.CACert != "" {
-		roots, err := loadCLIRootCAs(resolved.CACert)
+		load := loadCLIRootCAs
+		if engineChainOnly {
+			load = loadServedCertificate
+		}
+		roots, err := load(resolved.CACert)
 		if err != nil {
 			return nil, nil, exitcode.New(exitcode.Usage, err)
 		}
@@ -221,13 +251,7 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 	}
 
 	if opts.Insecure {
-		stderr := opts.Stderr
-		if stderr == nil {
-			stderr = transportWarnings
-		}
-		if stderr == nil {
-			stderr = os.Stderr
-		}
+		stderr := transportWriter(opts.Stderr)
 		if _, err := fmt.Fprintln(stderr, cliInsecureWarning); err != nil {
 			return nil, nil, fmt.Errorf("write TLS warning: %w", err)
 		}
@@ -274,6 +298,32 @@ func cliTransport(opts cliTransportOptions) (*http.Client, http.Header, error) {
 		Timeout:       timeout,
 		CheckRedirect: cliRedirectPolicy(sensitive),
 	}, headers, nil
+}
+
+// sameCLIFile reports whether a and b name the same file: the same path, or the same file by
+// another path.
+func sameCLIFile(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	if filepath.Clean(a) == filepath.Clean(b) {
+		return true
+	}
+	ia, errA := os.Stat(a)
+	ib, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(ia, ib)
+}
+
+// transportWriter is where cliTransport's lines go: the caller's writer, else transportWarnings,
+// else standard error.
+func transportWriter(w io.Writer) io.Writer {
+	if w != nil {
+		return w
+	}
+	if transportWarnings != nil {
+		return transportWarnings
+	}
+	return os.Stderr
 }
 
 // cliDo performs req and classifies a TRANSPORT failure as exit 6.
@@ -346,7 +396,54 @@ func missingCLIValueError(what, flag, env string, resolved cliResolvedConfig) er
 	return exitcode.New(exitcode.Usage, errors.New(msg))
 }
 
+// loadCLIRootCAs is the trust a --ca-cert (or a saved sign-in's) gives: the system's authorities and
+// the certificates of path.
 func loadCLIRootCAs(path string) (*x509.CertPool, error) {
+	raw, err := readCLICABundle(path)
+	if err != nil {
+		return nil, err
+	}
+	roots, err := x509.SystemCertPool()
+	if err != nil || roots == nil {
+		roots = x509.NewCertPool()
+	}
+	if ok := roots.AppendCertsFromPEM(raw); !ok {
+		return nil, fmt.Errorf("CA certificate %s contains no valid PEM certificates", path)
+	}
+	return roots, nil
+}
+
+// loadServedCertificate is the trust for the engine on this machine: the first certificate of its
+// certificate file, the one it serves, alone. The TLS check accepts the served certificate because it
+// is that one, for the name checked and while it is valid; nothing else that file or the system
+// vouches for is accepted.
+func loadServedCertificate(path string) (*x509.CertPool, error) {
+	raw, err := readCLICABundle(path)
+	if err != nil {
+		return nil, err
+	}
+	for len(raw) > 0 {
+		var block *pem.Block
+		block, raw = pem.Decode(raw)
+		if block == nil {
+			break
+		}
+		if block.Type != "CERTIFICATE" {
+			continue
+		}
+		served, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return nil, fmt.Errorf("the certificate file %s of the engine on this machine: %w", path, err)
+		}
+		pool := x509.NewCertPool()
+		pool.AddCert(served)
+		return pool, nil
+	}
+	return nil, fmt.Errorf("the certificate file %s of the engine on this machine holds no certificate", path)
+}
+
+// readCLICABundle reads a certificate file a command trusts, within maxCLICABundleSize.
+func readCLICABundle(path string) ([]byte, error) {
 	f, err := os.Open(path) //nolint:gosec // operator-selected CA bundle
 	if err != nil {
 		return nil, fmt.Errorf("read CA certificate %s: %w", path, err)
@@ -359,14 +456,7 @@ func loadCLIRootCAs(path string) (*x509.CertPool, error) {
 	if len(raw) > maxCLICABundleSize {
 		return nil, fmt.Errorf("CA certificate %s exceeds %d bytes", path, maxCLICABundleSize)
 	}
-	roots, err := x509.SystemCertPool()
-	if err != nil || roots == nil {
-		roots = x509.NewCertPool()
-	}
-	if ok := roots.AppendCertsFromPEM(raw); !ok {
-		return nil, fmt.Errorf("CA certificate %s contains no valid PEM certificates", path)
-	}
-	return roots, nil
+	return raw, nil
 }
 
 // decodeSPKIPin parses one --pin-sha256 value into the 32 raw bytes of a leaf

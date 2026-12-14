@@ -172,7 +172,7 @@ func grantedSecretCarriesItsAddress(t *testing.T, h *harness, eng *engine, tenan
 	}
 }
 
-// EDITIONS.md X4 and X5: below Olivares AI Engineer a grant gives nothing, so no session
+// Below Olivares AI Engineer a grant gives nothing, so no session
 // holds a stand-in, no use exists and no entry of one is written. A grant an Engineer
 // server stored is told to nobody's launch on a Community build.
 func TestGrantGivesNoUseBelowEngineer(t *testing.T) {

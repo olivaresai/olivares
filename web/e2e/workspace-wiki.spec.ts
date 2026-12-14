@@ -53,11 +53,19 @@ test('workspace wiki: create, browse, ingest, ask and lint in the real console',
     })
     expect(response.ok(), `write ${path}: HTTP ${response.status()}`).toBe(true)
   }
-  await page.goto('/workspace')
+  // The folders list holds every folder (the overview on /workspace shows only the first
+  // 20); a folder opens in a sheet whose Wiki tab is its wiki.
+  await page.goto('/sessions?tab=workspaces')
   await page
-    .getByRole('button', { name: 'Open wiki for Wiki browser fixture' })
+    .getByRole('row', { name: /Wiki browser fixture/ })
+    .getByRole('button', { name: 'Browse files' })
     .click()
   const wiki = page.getByRole('dialog')
+  // The folder settings cards above the tabs load late and push the tabs down.
+  await expect(
+    wiki.getByRole('radiogroup', { name: 'Default permission' }),
+  ).toBeVisible()
+  await wiki.getByRole('tab', { name: 'Wiki', exact: true }).click()
   await expect(wiki.getByRole('button', { name: 'Create wiki' })).toBeVisible()
   await expect(
     wiki.getByRole('button', { name: 'Ingest', exact: true }),

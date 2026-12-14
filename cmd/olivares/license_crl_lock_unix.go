@@ -85,13 +85,21 @@ func acquireCRLStoreLock(dataDir string, ops crlPersistOps) (*crlStoreLease, err
 }
 
 func flockExclusiveNonblocking(f *os.File) error {
+	return flockNonblocking(f, syscall.LOCK_EX|syscall.LOCK_NB)
+}
+
+func flockSharedNonblocking(f *os.File) error {
+	return flockNonblocking(f, syscall.LOCK_SH|syscall.LOCK_NB)
+}
+
+func flockNonblocking(f *os.File, how int) error {
 	rc, err := f.SyscallConn()
 	if err != nil {
 		return err
 	}
 	var ferr error
 	if err := rc.Control(func(fd uintptr) {
-		ferr = syscall.Flock(int(fd), syscall.LOCK_EX|syscall.LOCK_NB)
+		ferr = syscall.Flock(int(fd), how)
 	}); err != nil {
 		return err
 	}

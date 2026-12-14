@@ -4,10 +4,9 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # race-full-yield.sh — the step after checkout in race-full's setup job (owner decision 2026-11-12).
-# race-full holds the self-hosted hosts for hours (dispatch 43276052259: 126 jobs, still open 4 h 47 min after it started),
+# race-full holds the self-hosted hosts for hours (a measured dispatch: 126 jobs, still open 4 h 47 min after it started),
 # and in their shared concurrency queue every battery that arrives meanwhile waits behind it. So a race-full run yields when
-#   - a battery is running or waiting: a merge-gate-check run, or a main-suite run of an integration pull request (a head
-#     branch with -train-integration- in it, where runs battery.yml), that is not completed;
+#   - a battery is running or waiting: a development merge-gate or train integration run that is not completed;
 #   - it is the nightly schedule and it started outside the quiet window, 23:00 to 05:00 UTC. GitHub starts this
 #     repository's schedules 4.5 to 8 hours after their cron time (measured on five workflows, 2026-10 to 2026-11), so the
 #     cron is set where that delay usually lands inside the window, and a start outside it races nothing;
@@ -85,7 +84,19 @@ if [[ $scope == run && $event == schedule ]]; then
 fi
 # Only runs that are not completed, asked by status so the lists are short, and every page of each: a battery on a later
 # page is still a battery (review of: the first 50 runs of all statuses could miss one).
-for workflow in merge-gate-check.yml; do
+# Battery workflows come from RACE_FULL_BATTERY_WORKFLOWS (when supplied) or the withheld private CI config.
+# In a public export neither is set, so there are no private battery workflows to yield to.
+battery_workflows=()
+if [[ -n ${RACE_FULL_BATTERY_WORKFLOWS:-} ]]; then
+  read -r -a battery_workflows <<<"$RACE_FULL_BATTERY_WORKFLOWS"
+else
+  # export-closure: absent-by-design .github/ci/ci-evidence-private.json — development-only CI battery config; the export withholds it and the read below is guarded by file existence
+  _private_ci_cfg="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/.github/ci/ci-evidence-private.json"
+  if [[ -r $_private_ci_cfg ]]; then
+    mapfile -t battery_workflows < <(jq -r '.race_battery_sources[]?[0] // empty' "$_private_ci_cfg")
+  fi
+fi
+for workflow in "${battery_workflows[@]}"; do
   for status in in_progress queued waiting pending requested; do
     page=1
     while :; do

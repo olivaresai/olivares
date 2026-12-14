@@ -14,7 +14,7 @@ import (
 )
 
 // grantRules is what an edition's grant route may author. One engine,
-// one set of rules per edition (COURSE.md Editions, rulings 14 and 19): Community authors no
+// one set of rules per edition: Community authors no
 // grant, Engineer grants a person read (viewer) or work (editor) on a folder, Business adds
 // the rest. A nil list allows every value.
 type grantRules struct {

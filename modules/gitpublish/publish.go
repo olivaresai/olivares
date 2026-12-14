@@ -195,9 +195,11 @@ func (m *Module) OpenPullRequest(ctx context.Context, c Caller, in PullRequestIn
 }
 
 func pullRequestSpec(in PullRequestInput) spec {
+	// validBranch forbids ':', so ':' separates head and base unambiguously while
+	// staying valid UTF-8 text on PostgreSQL (which rejects NUL bytes in text columns).
 	return spec{effect: effectPullRequest, perm: permPullRequest, action: actionPullRequest, host: gp.EffectPullRequest, target: in.Target, op: in.OperationID,
 		ack: in.AcknowledgeIntent, req: Requested{HeadRef: in.HeadRef, Base: in.Base, Commit: in.Commit, Title: in.Title}, body: in.Body, draft: in.Draft, proposal: in.Proposal,
-		from: in.SessionRun, scope: "pull_request:" + in.HeadRef + "\x00" + in.Base}
+		from: in.SessionRun, scope: "pull_request:" + in.HeadRef + ":" + in.Base}
 }
 
 // Merge merges a pull request whose head is the reviewed expected head.

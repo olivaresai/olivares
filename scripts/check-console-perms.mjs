@@ -2087,7 +2087,7 @@ const FORMS =
   '(auth.PrivilegedReadPerms) · module (Module.Permissions()) · route (the permission a ' +
   'mounted route requires)'
 
-// --- 4-ter. EDITIONS: a paid permission read by a paid view is not «undeclared» ----------
+// --- 4-ter. Editions: a paid permission read by a paid view is not «undeclared» ----------
 //
 // The engine inventory (permsdump) is the COMMUNITY build's: the modules the paid lines of .github/ci/edition-paths.tsv
 // place above Community are not in it. The development tree's console also carries the paid views (their

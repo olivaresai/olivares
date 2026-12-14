@@ -883,6 +883,10 @@ export interface WorkspaceDTO {
   /** Set on a listing, for a person's own folder (My files, `personal` true): `own` is the
    * signed-in person's, `other` another person's. */
   personal_kind?: 'own' | 'other'
+  /** Set on a listing, and on the read of a folder the person only manages: this «My
+   * files» belongs to a person who left the organization (removed, suspended or
+   * deactivated). It is listed to deregister; its files stay its owner's. */
+  owner_left?: boolean
 }
 
 /** Why a folder the person's tool used cannot be registered now (GET
@@ -1158,6 +1162,11 @@ type RunGitPath = paths['/v1/m/sessions/runs/{ref}/git']
  * its sides' texts. */
 export type RunGitStatusDTO =
   RunGitPath['get']['responses'][200]['content']['application/json']
+/** What a ship of the session would commit (this session's changes, and only them) and the
+ * folder's other changes it would leave in the work tree, with why (GET …/git?ship=1). */
+export type RunShipPreviewDTO = NonNullable<RunGitStatusDTO['ship']>
+/** Why a ship leaves a change of the folder out. */
+export type RunShipLeftReason = RunShipPreviewDTO['left_out'][number]['reason']
 /** The merge, rebase or cherry-pick paused in the folder. */
 export type RunGitOperationKind = NonNullable<
   RunGitStatusDTO['operation']

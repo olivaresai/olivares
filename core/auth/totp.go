@@ -262,6 +262,7 @@ type totpLoginPending struct {
 	scope        model.TenantID
 	continuation PrimaryLoginContinuation
 	expires      time.Time
+	revoked      bool
 }
 
 func txVerifierForTOTP(ctx context.Context, pending *totpLoginPending) func(store.AuthScope) error {
@@ -360,6 +361,47 @@ func (s *totpPendingStore) takeEnrol(key string) (*totpEnrolPending, bool) {
 		delete(s.enroll, key)
 	}
 	return p, ok
+}
+
+// revokeAccount marks all pending logins of accountID revoked (keeping accountID
+// until TTL so a subsequent attempt still writes auth.login.failed) and drops
+// pending enrolments associated with those logins.
+func (s *totpPendingStore) revokeAccount(accountID model.ID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked()
+	for k, v := range s.logins {
+		if v.accountID == accountID {
+			v.revoked = true
+			delete(s.enroll, k)
+		}
+	}
+}
+
+// revokeScope marks pending logins of accountID scoped to scope revoked and drops
+// their pending enrolments.
+func (s *totpPendingStore) revokeScope(accountID model.ID, scope model.TenantID) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.sweepLocked()
+	for k, v := range s.logins {
+		if v.accountID == accountID && v.scope == scope {
+			v.revoked = true
+			delete(s.enroll, k)
+		}
+	}
+}
+
+// dropSessions deletes pending self-service enrolments keyed by any of ids.
+func (s *totpPendingStore) dropSessions(ids []model.ID) {
+	if len(ids) == 0 {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, id := range ids {
+		delete(s.enroll, id.String())
+	}
 }
 
 // --- results ------------------------------------------------------------------
@@ -492,17 +534,9 @@ func (a *Authenticator) accountIsAdministrator(ctx context.Context, user model.U
 	}
 	admin := false
 	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
-		rows, err := drainList(ctx, as.Memberships().List, byEq("user_id", user.ID.String(), 0))
-		if err != nil {
-			return err
-		}
-		for _, m := range rows {
-			if m.Role == RoleAdmin || m.Role == RoleOwner {
-				admin = true
-				break
-			}
-		}
-		return nil
+		var err error
+		admin, err = administratorIn(ctx, as, user.ID)
+		return err
 	})
 	return admin, err
 }
@@ -552,6 +586,10 @@ func (a *Authenticator) CompleteTOTPLogin(ctx context.Context, pendingToken, cod
 	if !ok {
 		return "", model.AuthSession{}, ErrTOTPVerification
 	}
+	if pending.revoked {
+		a.recordTOTPFailure(ctx, pending.accountID, ip)
+		return "", model.AuthSession{}, ErrTOTPVerification
+	}
 	// A WRONG code re-arms the pending credential: a typo must not dump the
 	// operator back at the password form. The verification throttle is the
 	// bound on guessing (five failures lock the account+address pair), and the
@@ -583,6 +621,7 @@ func (a *Authenticator) CompleteTOTPLogin(ctx context.Context, pendingToken, cod
 
 	var user model.User
 	var cred model.TOTPCredential
+	var admitErr error
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		u, err := as.Users().Get(ctx, pending.accountID)
 		if err != nil {
@@ -599,14 +638,24 @@ func (a *Authenticator) CompleteTOTPLogin(ctx context.Context, pendingToken, cod
 		if len(rows) > 0 {
 			cred = rows[0]
 		}
+		if user.Status == model.StatusActive && user.DeletedAt == nil {
+			admitErr = loginAdmitted(ctx, as, user, pending.scope)
+		}
 		return nil
 	}); err != nil {
 		return "", model.AuthSession{}, err
 	}
-	if user.ID.IsZero() || user.Status != model.StatusActive || cred.ID.IsZero() {
+	if user.ID.IsZero() || user.Status != model.StatusActive || user.DeletedAt != nil || cred.ID.IsZero() {
 		outcome = loginFailed
 		a.recordTOTPFailure(ctx, pending.accountID, ip)
 		return "", model.AuthSession{}, ErrTOTPVerification
+	}
+	if admitErr != nil {
+		// The person's admission was withdrawn while the factor was pending: the same
+		// refusal the session mint gives, checked before the code so none is spent.
+		outcome = loginFailed
+		a.recordTOTPFailure(ctx, pending.accountID, ip)
+		return "", model.AuthSession{}, ErrUnauthenticated
 	}
 
 	activate, ok, err := a.totpCompletionActivate(ctx, user, cred, code)
@@ -783,12 +832,30 @@ func (a *Authenticator) BeginTOTPEnrolmentForLogin(ctx context.Context, pendingT
 	if !ok || !SecretMatches(secret, pending.secretHash) {
 		return nil, ErrTOTPVerification
 	}
-	// The login stays pending for its completion; the enrolment is keyed by it.
-	user, _, err := a.totpUserCredential(ctx, pending.accountID)
-	if err != nil {
+	if pending.revoked {
+		_, _ = a.totpStores().takeLogin(selector)
+		a.recordTOTPFailure(ctx, pending.accountID, pending.ip)
 		return nil, ErrTOTPVerification
 	}
-	if user.Status != model.StatusActive {
+	// The login stays pending for its completion; the enrolment is keyed by it.
+	var user model.User
+	var admitErr error
+	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		u, err := as.Users().Get(ctx, pending.accountID)
+		if err != nil {
+			return err
+		}
+		user = u
+		if user.Status == model.StatusActive && user.DeletedAt == nil {
+			admitErr = loginAdmitted(ctx, as, user, pending.scope)
+		}
+		return nil
+	}); err != nil {
+		return nil, ErrTOTPVerification
+	}
+	if user.Status != model.StatusActive || user.DeletedAt != nil || admitErr != nil {
+		_, _ = a.totpStores().takeLogin(selector)
+		a.recordTOTPFailure(ctx, pending.accountID, pending.ip)
 		return nil, ErrTOTPVerification
 	}
 	return a.newTOTPEnrolment(selector, user, issuer)
@@ -895,13 +962,33 @@ func (a *Authenticator) FinishTOTPEnrolmentForLogin(ctx context.Context, pending
 	if !ok || !SecretMatches(secret, pendingLogin.secretHash) {
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
 	}
+	if pendingLogin.revoked {
+		a.recordTOTPFailure(ctx, pendingLogin.accountID, ip)
+		return "", model.AuthSession{}, nil, ErrTOTPVerification
+	}
 	enroll, ok := a.totpStores().takeEnrol(selector)
 	if !ok {
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
 	}
-	user, _, err := a.totpUserCredential(ctx, pendingLogin.accountID)
-	if err != nil || user.Status != model.StatusActive {
+	var user model.User
+	var admitErr error
+	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		u, err := as.Users().Get(ctx, pendingLogin.accountID)
+		if err != nil {
+			return err
+		}
+		user = u
+		if user.Status == model.StatusActive && user.DeletedAt == nil {
+			admitErr = loginAdmitted(ctx, as, user, pendingLogin.scope)
+		}
+		return nil
+	}); err != nil || user.Status != model.StatusActive || user.DeletedAt != nil {
+		a.recordTOTPFailure(ctx, pendingLogin.accountID, ip)
 		return "", model.AuthSession{}, nil, ErrTOTPVerification
+	}
+	if admitErr != nil {
+		a.recordTOTPFailure(ctx, pendingLogin.accountID, ip)
+		return "", model.AuthSession{}, nil, ErrUnauthenticated
 	}
 
 	// Verify the code against the pending seed BEFORE any write.
@@ -1424,6 +1511,17 @@ func (a *Authenticator) CompleteExternalLogin(ctx context.Context, user model.Us
 	if action == "" {
 		action = "auth.external.login"
 	}
+	var admitErr error
+	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		admitErr = loginAdmitted(ctx, as, user, cont.SessionScope())
+		return nil
+	}); err != nil {
+		return LoginResult{}, err
+	}
+	if admitErr != nil {
+		a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+		return LoginResult{}, ErrUnauthenticated
+	}
 	challenge, enroll, err := a.totpGate(ctx, user)
 	if err != nil {
 		return LoginResult{}, err
@@ -1443,6 +1541,10 @@ func (a *Authenticator) CompleteExternalLogin(ctx context.Context, user model.Us
 	token, sess, err := a.mintSession(ctx, &loginAttempt{ip: ip}, user, cont.SessionScope(), action, externalLogin, amrExtra, nil,
 		txVerifierFor(ctx, cont, user.ID, cont.SessionScope()))
 	if err != nil {
+		if errors.Is(err, ErrInvalidCredentials) {
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			return LoginResult{}, ErrUnauthenticated
+		}
 		return LoginResult{}, err
 	}
 	return LoginResult{Token: token, Session: sess}, nil

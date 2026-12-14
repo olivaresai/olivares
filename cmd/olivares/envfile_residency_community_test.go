@@ -17,7 +17,7 @@ import (
 	"github.com/olivaresai/olivares/core/residency"
 )
 
-// Data residency is Olivares AI Business (EDITIONS A11), and the Community engine refuses
+// Data residency is Olivares AI Business, and the Community engine refuses
 // to start with --region or --known-regions. Its installer refuses them up front, with the
 // engine's own sentence, and writes no config the engine could not start with.
 func TestCommunityInstallerRefusesRegion(t *testing.T) {

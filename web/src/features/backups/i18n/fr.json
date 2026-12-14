@@ -218,6 +218,9 @@
     "notIncluded": "Absent de cette sauvegarde",
     "notIncludedHint": "Ces chemins ne sont pas dans cette sauvegarde. Le motif sous chacun indique quoi faire, le cas échéant.",
     "notIncludedReason": "Motif : {{reason}}",
+    "license": "Licence",
+    "licenseCarried": "Scellé dans cette sauvegarde : {{files}}. Restaurée sur le serveur où elle a été faite, la licence continue de fonctionner (une licence que ce serveur détient alors est conservée). Restaurée sur un autre serveur, celui-ci revient sans licence active jusqu'à ce que vous l'y activiez : {{command}}",
+    "licenseTrustOnly": "Seul le document de confiance de la licence est scellé dans cette sauvegarde ; aucune licence.",
     "loadFailed": "Impossible de charger le détail de la sauvegarde."
   },
   "empty": {

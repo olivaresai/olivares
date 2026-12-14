@@ -16,7 +16,7 @@ en direct, un état Claude Code dérivé, et une chronologie reconstructible. L�
 opérationnelle en direct** par session au-dessus du même flux d'observations — et ne montre
 que ce que ce flux porte honnêtement.
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
+Olivares AI <!-- release -->1.0.2<!-- /release --> **lance** aussi les CLI officielles de fournisseur comme enfants
 détenus sous un [profil fournisseur](/how-to/operate-provider-sessions/). Ce
 chemin géré est le même module. Il ne remplace pas la surcouche et ne fusionne
 pas deux homes qui annoncent le même id de session fournisseur.
@@ -65,6 +65,16 @@ authentifié. Enregistrer, renommer, désactiver/activer et retirer vivent sous
 lecture admin `configuration`. Un lancement nomme `provider_profile_ref` ; le
 serveur résout les homes et persiste un instantané non secret sur le run avant
 le spawn (`web/src/features/agentops/types.ts`).
+
+Sous la politique SELinux (`olivares-selinux`, en mode enforcing), un `user_home` nommé par un administrateur
+doit avoir un type, posé une fois en root. Le HOME d’un profil partagé par l’organisation prend les étiquettes
+d’un dossier sous le répertoire de données :
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+Le HOME du profil propre d’une personne prend le type d’un home de compte :
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+Un dossier créé avec `mkdir` garde le type de son chemin, et SELinux refuse chaque session du profil. Sous
+`/var/lib/olivares`, un profil partagé par l’organisation ne demande aucune étape. `olivares doctor` nomme chaque
+HOME de ce genre avec sa commande (vérification `selinux-named-homes`).
 
 Une observation se plie dans la ligne live de son **canal**, calculé par le
 serveur à partir de l’enregistrement de source tamponné par l’hôte :

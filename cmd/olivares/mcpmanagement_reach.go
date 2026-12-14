@@ -32,7 +32,7 @@ func mcpPersonTarget(kind string) bool {
 type mcpTargetPlacement struct{ edition, capability, title string }
 
 // mcpTreeTargets places the kinds that name a node of the run's own tree: the MCP servers
-// the administrators manage for sessions are Olivares AI Engineer (EDITIONS R14), and an
+// the administrators manage for sessions are Olivares AI Engineer, and an
 // agent group is Olivares AI Business, as the agent-groups route places its writes.
 var mcpTreeTargets = map[string]mcpTargetPlacement{
 	"workspace":   {license.EditionEngineer, "mcp-gateway", "MCP server management"},
@@ -46,8 +46,8 @@ var mcpTreeTargets = map[string]mcpTargetPlacement{
 // mcpTargetEdition places a target of kind. A kind that names people reads the one value
 // every grant to people reads, the grant rules of modules/governance: a person from
 // Olivares AI Engineer, a group from Olivares AI Business. A node of the run's tree is
-// placed by mcpTreeTargets. A kind neither names is Business (EDITIONS rule 4: in doubt,
-// the higher edition); the write validator accepts none.
+// placed by mcpTreeTargets. A kind neither names is Business (in doubt, the higher edition);
+// the write validator accepts none.
 func mcpTargetEdition(kind string) mcpTargetPlacement {
 	if mcpPersonTarget(kind) {
 		edition, ok := governance.GrantSubjectEdition(kind)

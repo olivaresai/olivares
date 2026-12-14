@@ -214,7 +214,9 @@ export function SetupPage() {
             </p>
           </div>
           <Button asChild variant="primary" className="w-full">
-            <AppLink href="/identity">{t('serverTrust:setup.person')}</AppLink>
+            <AppLink href="/identity?action=invite">
+              {t('serverTrust:setup.person')}
+            </AppLink>
           </Button>
           <Button asChild variant="secondary" className="w-full">
             <AppLink href="/sessions">{t('serverTrust:setup.later')}</AppLink>

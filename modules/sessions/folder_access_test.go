@@ -7,13 +7,18 @@ package sessions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -268,7 +273,7 @@ func byRef(items []map[string]any) map[string]map[string]any {
 
 // A listing says on each folder what the caller may do with it and whose it is. Everyone,
 // the administrator included, lists their own «My files» and the shared folders, never the
-// home of another person who works in the organization (EDITIONS S6); a leaver's is
+// home of another person who works in the organization; a leaver's is
 // TestAnAdministratorFindsOnlyTheHomesOfPeopleWhoLeft.
 func TestFolderListingSaysWhatEachFolderIsToTheCaller(t *testing.T) {
 	fx := newFolderAccessFixture(t)
@@ -369,7 +374,7 @@ func TestFolderListingFiltersHoldAcrossCursorPages(t *testing.T) {
 // J2: once a person left the organization (removed, suspended there or deactivated) an
 // administrator of folders finds their «My files», which keeps their work, to hand it over
 // or deregister it, and only theirs: the home of everyone who still works there stays out
-// of every listing but its owner's (EDITIONS S6). A leaver's home is listed to manage only:
+// of every listing but its owner's. A leaver's home is listed to manage only:
 // its files stay its owner's and no session starts in it, so no picker that starts a session
 // or opens files offers it.
 func TestAnAdministratorFindsOnlyTheHomesOfPeopleWhoLeft(t *testing.T) {
@@ -468,10 +473,10 @@ func TestSessionStartsOnlyInAFolderTheCallerMayWorkIn(t *testing.T) {
 		want      int
 	}{
 		{"emma", "emma", http.StatusCreated},
-		{"emma", "olivia", http.StatusNotFound},
-		{"emma", "liam", http.StatusNotFound},
+		{"emma", "olivia", http.StatusBadRequest},
+		{"emma", "liam", http.StatusBadRequest},
 		{"olivia", "olivia", http.StatusCreated},
-		{"olivia", "noah", http.StatusNotFound},
+		{"olivia", "noah", http.StatusBadRequest},
 	} {
 		if got := launch(tc.who, fx.homes[tc.home]); got.code != tc.want {
 			t.Errorf("%s starts a session in %s's «My files» = %d %s, want %d", tc.who, tc.home, got.code, got.raw, tc.want)
@@ -487,9 +492,8 @@ func TestSessionStartsOnlyInAFolderTheCallerMayWorkIn(t *testing.T) {
 	if err := restored(fx.homes["emma"], false); err != nil {
 		t.Errorf("a restored launch of emma's in her own «My files»: %v", err)
 	}
-	var missing *runErr
-	if err := restored(fx.homes["olivia"], false); !errors.As(err, &missing) || missing.status != http.StatusNotFound {
-		t.Errorf("a restored launch of emma's in olivia's «My files» = %v, want the 404 refusal", err)
+	if err := restored(fx.homes["olivia"], false); err != errFolderRefUnknown {
+		t.Errorf("a restored launch of emma's in olivia's «My files» = %v, want the refusal of a folder never registered", err)
 	}
 	// Every folder the listing says emma may work in is one a session of hers starts in.
 	for ref, row := range byRef(fx.list(t, "emma", "limit=50")) {
@@ -711,4 +715,540 @@ func TestConcealedAndMissingFolderReturnIdenticalNotFoundBody(t *testing.T) {
 			}
 		}
 	}
+}
+
+// folderRefRoute is one request to a route that takes a folder by its reference: its
+// method, what follows /workspaces/{ref} (with a query), and its body (nil: none).
+type folderRefRoute struct {
+	method, suffix string
+	body           map[string]any
+}
+
+func (rc folderRefRoute) String() string {
+	name := rc.method + " /workspaces/{ref}" + rc.suffix
+	if rc.body == nil {
+		name += " (no body)"
+	}
+	return name
+}
+
+// mountedRoute is one route as a module mounts it; ref is nil for a collection route.
+type mountedRoute struct {
+	method, pattern string
+	ref             *api.EntityRef
+}
+
+// routeRecorder records what a module mounts, as the engine's own route census does.
+type routeRecorder struct{ out *[]mountedRoute }
+
+func (r routeRecorder) Handle(method, pattern string, _ auth.Permission, _ api.ModuleHandler) {
+	*r.out = append(*r.out, mountedRoute{method: method, pattern: pattern})
+}
+
+func (r routeRecorder) HandleEntity(method, pattern string, _ auth.Permission, ref api.EntityRef, _ api.ModuleHandler) {
+	*r.out = append(*r.out, mountedRoute{method: method, pattern: pattern, ref: &ref})
+}
+
+// folderRouteRequests are, by route, the query and body of a request the folder's owner
+// may send; any other route is called with neither.
+var folderRouteRequests = map[string]struct {
+	query string
+	body  map[string]any
+}{
+	"PATCH /workspaces/{ref}":                       {"", map[string]any{"backup": false}},
+	"GET /workspaces/{ref}/files/stat":              {"?path=a.txt", nil},
+	"GET /workspaces/{ref}/files/search":            {"?q=a", nil},
+	"GET /workspaces/{ref}/files/raw":               {"?path=a.txt", nil},
+	"GET /workspaces/{ref}/files/archive":           {"?path=a.txt", nil},
+	"PUT /workspaces/{ref}/files/raw":               {"?path=a.txt", nil},
+	"POST /workspaces/{ref}/files/dir":              {"?path=sub", nil},
+	"POST /workspaces/{ref}/files/move":             {"", map[string]any{"from": "a.txt", "to": "b.txt"}},
+	"DELETE /workspaces/{ref}/files":                {"?path=a.txt", nil},
+	"PUT /workspaces/{ref}/remote":                  {"", map[string]any{"remote": "https://github.com/a/b", "kind": "github", "credential": "tok"}},
+	"PUT /workspaces/{ref}/setup-command":           {"", map[string]any{"command": "echo parity"}},
+	"POST /workspaces/{ref}/setup-command/approve":  {"", map[string]any{"sha256": sha256Hex([]byte("echo parity"))}},
+	"POST /workspaces/{ref}/project-config/approve": {"", map[string]any{"sha256": sha256Hex([]byte("echo parity"))}},
+	"POST /workspaces/{ref}/wiki":                   {"", map[string]any{}},
+	"POST /workspaces/{ref}/terminals":              {"", map[string]any{}},
+	"POST /workspaces/{ref}/terminals/{tid}/input":  {"", map[string]any{"data": "ls\n"}},
+	"POST /workspaces/{ref}/terminals/{tid}/size":   {"", map[string]any{"cols": 80, "rows": 24}},
+	"POST /workspaces/{ref}/shares":                 {"", map[string]any{"path": "", "access": "read"}},
+}
+
+// everyFolderRefRoute is every route m mounts on /workspaces/{ref}, read from what the
+// module registers (so a route added later is in it), each asked with no body and, where
+// the owner's request has one, with it. A route that takes a folder by its reference
+// outside the folder door (folderRoutes) fails the test.
+func everyFolderRefRoute(t *testing.T, m *Module) []folderRefRoute {
+	t.Helper()
+	var mounted []mountedRoute
+	m.APIRoutes(routeRecorder{out: &mounted})
+	var routes []folderRefRoute
+	for _, r := range mounted {
+		if !strings.HasPrefix(r.pattern, "/workspaces/{ref}") {
+			continue
+		}
+		// A route that reads the folder is an entity route through the door; a collection
+		// route reads no folder (the Community build's edition refusal of share links) and
+		// is held to the same answer below.
+		if r.ref != nil && (r.ref.Kind != workspaceKind || r.ref.HiddenFrom == nil) {
+			t.Errorf("%s %s takes a folder by its reference outside the folder door (folderRoutes)", r.method, r.pattern)
+			continue
+		}
+		suffix := strings.TrimPrefix(r.pattern, "/workspaces/{ref}")
+		suffix = routeParam.ReplaceAllString(strings.ReplaceAll(suffix, "*", "a.txt"), "x_unknown")
+		request := folderRouteRequests[r.method+" "+r.pattern]
+		routes = append(routes, folderRefRoute{r.method, suffix + request.query, nil})
+		if request.body != nil {
+			routes = append(routes, folderRefRoute{r.method, suffix + request.query, request.body})
+		}
+	}
+	if len(routes) < 29 {
+		t.Fatalf("the module mounts %d requests on /workspaces/{ref}; the census found fewer routes than it holds", len(routes))
+	}
+	return routes
+}
+
+// departmentFolders is an organization with two departments: Noah, an editor of
+// Engineering; Ava, a member of Legal (both confined to their department, as a directory
+// places them); Leo, a member of Legal; Mia, a member of no department; Ned, an editor of
+// no department; Vic, a viewer of Legal; Lex, an administrator of Legal; Emma, the
+// organization's owner; and Xena, the owner of another organization asking with this one's
+// header. Each has their own «My files»; Emma registered a folder for Noah, and a shared
+// folder in each department. Everyone may start a session with the organization's tool.
+type departmentFolders struct {
+	*streamConfinementFixture
+	tenant                 model.TenantID
+	tokens, homes          map[string]string
+	ids                    map[string]model.ID
+	noahOwned, engShared   string
+	legalShared            string
+	engineering, legalDept model.ID
+	profile                string
+}
+
+func newDepartmentFolders(t *testing.T, cfg store.Config, configure ...func(*api.Options)) *departmentFolders {
+	t.Helper()
+	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
+	f := newStreamConfinementFixture(t, cfg, configure...)
+	f.authr.SetMemberRoleGate(func() error { return nil })
+	if err := f.m.UsePersonalFilesRoot(filepath.Join(t.TempDir(), "files")); err != nil {
+		t.Fatal(err)
+	}
+	f.m.UsePeopleWhoLeft(f.authr.PeopleWhoLeft)
+	f.m.UseOwnerNames(storeOwnerNames(f.st))
+	f.m.UseActorRoles(storeActorRoles(f.st))
+	WithRunner(&fakeRunner{initSID: "department-folders"})(f.m)
+	WithCredentialSource(staticCred())(f.m)
+	root := f.adminLogin()
+	d := &departmentFolders{streamConfinementFixture: f, tenant: f.createOrg(root, "department-folders"),
+		tokens: map[string]string{}, homes: map[string]string{}, ids: map[string]model.ID{}}
+	ctx := t.Context()
+	if err := f.st.Mutate(ctx, d.tenant, func(sc store.Scope) error {
+		for slug, dst := range map[string]*model.ID{"engineering": &d.engineering, "legal": &d.legalDept} {
+			ws, err := sc.Workspaces().Create(ctx, model.Workspace{Name: slug, Slug: slug, Status: model.StatusActive})
+			if err != nil {
+				return err
+			}
+			*dst = ws.ID
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hdr := tenantHdr(d.tenant)
+	for _, p := range []struct {
+		who, role string
+		dept      model.ID
+	}{
+		{"emma", auth.RoleOwner, ""},
+		{"noah", auth.RoleEditor, d.engineering},
+		{"ava", auth.RoleMember, d.legalDept},
+		{"leo", auth.RoleMember, d.legalDept},
+		{"mia", auth.RoleMember, ""},
+		{"ned", auth.RoleEditor, ""},
+		{"vic", auth.RoleViewer, d.legalDept},
+		{"lex", auth.RoleAdmin, d.legalDept},
+	} {
+		body := map[string]any{"email": p.who + "@departments.test", "password": "memberpass1", "tenant": d.tenant.String(), "role": p.role}
+		if !p.dept.IsZero() {
+			body["workspace_id"] = p.dept.String()
+		}
+		if r := f.doJSON(http.MethodPost, "/v1/users", root, body, nil); r.code != http.StatusCreated {
+			t.Fatalf("create %s = %d %s", p.who, r.code, r.raw)
+		}
+		r := f.doJSON(http.MethodPost, "/v1/auth/login", "", map[string]any{"email": p.who + "@departments.test", "password": "memberpass1"}, nil)
+		if r.code != http.StatusOK {
+			t.Fatalf("login %s = %d %s", p.who, r.code, r.raw)
+		}
+		d.tokens[p.who] = r.body["token"].(string)
+		principal, err := f.authr.Authenticate(ctx, d.tokens[p.who])
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.ids[p.who] = principal.UserID
+		list := f.do(http.MethodGet, "/v1/m/sessions/workspaces", d.tokens[p.who], hdr)
+		items, _ := list.body["items"].([]any)
+		if list.code != http.StatusOK || len(items) != 1 {
+			t.Fatalf("%s's first listing = %d %s, want their own «My files»", p.who, list.code, list.raw)
+		}
+		d.homes[p.who] = items[0].(map[string]any)["workspace_ref"].(string)
+	}
+	register := func(body map[string]any) string {
+		t.Helper()
+		r := f.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", d.tokens["emma"], body, hdr)
+		if r.code != http.StatusCreated {
+			t.Fatalf("register %v = %d %s", body["name"], r.code, r.raw)
+		}
+		return r.body["workspace_ref"].(string)
+	}
+	d.noahOwned = register(map[string]any{"name": "noah-share", "root_path": t.TempDir(), "owner": d.ids["noah"].String()})
+	d.engShared = register(map[string]any{"name": "eng-shared", "root_path": t.TempDir(), "workspace_id": d.engineering.String()})
+	d.legalShared = register(map[string]any{"name": "legal-shared", "root_path": t.TempDir(), "workspace_id": d.legalDept.String()})
+	other := f.createOrg(root, "another-organization")
+	if r := f.doJSON(http.MethodPost, "/v1/users", root, map[string]any{"email": "xena@departments.test", "password": "memberpass1", "tenant": other.String(), "role": auth.RoleOwner}, nil); r.code != http.StatusCreated {
+		t.Fatalf("create xena = %d %s", r.code, r.raw)
+	}
+	r := f.doJSON(http.MethodPost, "/v1/auth/login", "", map[string]any{"email": "xena@departments.test", "password": "memberpass1"}, nil)
+	if r.code != http.StatusOK {
+		t.Fatalf("login xena = %d %s", r.code, r.raw)
+	}
+	d.tokens["xena"] = r.body["token"].(string)
+	d.profile = ensureRuntimeTestProfileRef(t, f.m, d.tenant)
+	var people []string
+	for who, token := range d.tokens {
+		if who != "xena" {
+			people = append(people, token)
+		}
+	}
+	f.m.rt.ProfileAccess = toolForPeople(t, f.harness, d.tenant, "claude", people...).withProfiles(d.profile)
+	return d
+}
+
+// start is POST /runs of a session in the folder ref names in the body.
+func (d *departmentFolders) start(who, ref string) resp {
+	return d.doJSON(http.MethodPost, "/v1/m/sessions/runs", d.tokens[who], map[string]any{
+		"provider_profile_ref": d.profile, "workspace_ref": ref,
+		"transport": "stream-json", "permission_mode": "default", "isolation": "native",
+	}, tenantHdr(d.tenant))
+}
+
+func (d *departmentFolders) call(who, ref string, rc folderRefRoute) resp {
+	path := "/v1/m/sessions/workspaces/" + ref + rc.suffix
+	if rc.body != nil {
+		return d.doJSON(rc.method, path, d.tokens[who], rc.body, tenantHdr(d.tenant))
+	}
+	return d.do(rc.method, path, d.tokens[who], tenantHdr(d.tenant))
+}
+
+const folderNotFoundBody = `{"error":{"code":"not_found","message":"not found"}}`
+
+// folderStranger is a caller and the folders they may not see.
+type folderStranger struct {
+	who     string
+	folders []string
+}
+
+// strangers are, for d, who may not see which folder: another person's «My files» and the
+// folder registered for him are nobody else's (Ava, a member confined to another
+// department, Leo of the same department as Ava, Mia and Ned of no department, Lex, an
+// administrator confined to Legal, Emma, the organization's owner, and Xena of another
+// organization); Engineering's shared folder is not Legal's (Ava, Leo, Vic, Lex).
+func (d *departmentFolders) strangers() []folderStranger {
+	personal := []string{d.homes["noah"], d.noahOwned}
+	return []folderStranger{
+		{"ava", append(personal, d.engShared)},
+		{"leo", append(personal, d.engShared)},
+		{"vic", append(personal, d.engShared)},
+		{"lex", append(personal, d.engShared)},
+		{"mia", personal},
+		{"ned", personal},
+		{"emma", personal[:1]},
+		{"xena", append(personal, d.engShared, d.legalShared)},
+	}
+}
+
+// sameAnswer fails unless got is the unknown reference's answer: the same status, the same
+// body byte for byte and the same headers, every one of them but those each request has
+// its own value of (its id and its date).
+func sameAnswer(t *testing.T, what string, got, absent resp) {
+	t.Helper()
+	if got.code != absent.code || got.raw != absent.raw {
+		t.Errorf("%s = %d %q, want the unknown reference's %d %q", what, got.code, got.raw, absent.code, absent.raw)
+	}
+	perRequest := map[string]bool{"X-Request-Id": true, "Date": true}
+	for _, header := range []http.Header{got.header, absent.header} {
+		for h := range header {
+			if !perRequest[h] && !slices.Equal(got.header.Values(h), absent.header.Values(h)) {
+				t.Errorf("%s: header %s = %q, want the unknown reference's %q", what, h, got.header.Values(h), absent.header.Values(h))
+			}
+		}
+	}
+}
+
+// A folder the caller may not see does not exist for them: on every route the module
+// mounts on /workspaces/{ref} (read from its registration) and every verb, with a body and
+// without, each caller gets for each folder they may not see the very answer a reference
+// that was never issued gets: the same status, the same body byte for byte, the same
+// headers. That answer is 404, except the 403 a route that did not conceal before still
+// gives, alike for every reference, to a role that grants its permission nowhere (a member
+// administering folders, opening a terminal or SFTP). Noah, the owner, reaches each route
+// (his answer is not that refusal).
+func TestEveryFolderRouteAnswersAnotherPersonsFolderAsOneThatDoesNotExist(t *testing.T) {
+	d := newDepartmentFolders(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	const missing = "ws_never_issued_parity"
+	for _, rc := range everyFolderRefRoute(t, d.m) {
+		for _, s := range d.strangers() {
+			absent := d.call(s.who, missing, rc)
+			if (absent.code != http.StatusNotFound || strings.TrimSpace(absent.raw) != folderNotFoundBody) && absent.code != http.StatusForbidden {
+				t.Errorf("%s by %s on a reference never issued = %d %q, want 404 %s or a role's 403", rc, s.who, absent.code, absent.raw, folderNotFoundBody)
+			}
+			for _, ref := range s.folders {
+				got := d.call(s.who, ref, rc)
+				t.Logf("%s | %s on %s = %d, unknown %d", rc, s.who, ref, got.code, absent.code)
+				sameAnswer(t, rc.String()+" by "+s.who+" on "+ref, got, absent)
+			}
+		}
+		// A route Noah's role (editor) never grants refuses him alike everywhere: a 403, or
+		// the wiki's concealed 404 (it needs folder administration). Any other answer of his
+		// on his own «My files» must be the folder's, not the unknown one's.
+		owner, ownMissing := d.call("noah", d.homes["noah"], rc), d.call("noah", missing, rc)
+		if owner.code != http.StatusForbidden && !strings.HasPrefix(rc.suffix, "/wiki") && owner.code == ownMissing.code && owner.raw == ownMissing.raw {
+			t.Errorf("%s by Noah on his own «My files» = %d %s, his answer for a reference never issued; want the route to reach his folder", rc, owner.code, owner.raw)
+		}
+	}
+}
+
+// A folder named in a request's body or query is held to the same rule: starting a session
+// in a folder the caller may not see, and reading an issue for one (GET /source-items), get
+// the unknown reference's answer, which is the one an unknown reference always got (400
+// "not a registered workspace"); the folder's owner starts there.
+func TestAFolderNamedInABodyOrAQueryIsUnknownToWhoMayNotSeeIt(t *testing.T) {
+	d := newDepartmentFolders(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	const missing = "ws_never_issued_parity"
+	for _, s := range d.strangers() {
+		if s.who == "xena" {
+			continue // she starts nothing in an organization she is not in
+		}
+		absent := d.start(s.who, missing)
+		if (absent.code != http.StatusBadRequest || !strings.Contains(absent.raw, "workspace_ref is not a registered workspace")) && absent.code != http.StatusForbidden {
+			t.Errorf("%s starts a session in a folder never registered = %d %s, want the 400 an unknown folder always got, or the 403 of a role that starts none", s.who, absent.code, absent.raw)
+		}
+		for _, ref := range s.folders {
+			sameAnswer(t, "POST /runs by "+s.who+" in "+ref, d.start(s.who, ref), absent)
+		}
+	}
+	if got := d.start("noah", d.homes["noah"]); got.code/100 != 2 {
+		t.Errorf("Noah starts a session in his own «My files» = %d %s, want it started", got.code, got.raw)
+	}
+	d.m.GitRead = &fakeItemSource{fakeGitRead: newFakeGitRead("https://github.com/acme/widgets.git"), item: SourceItem{Number: 1, Title: "t", URL: "https://github.com/acme/widgets/issues/1"}}
+	item := func(ref string) resp {
+		q := url.Values{"workspace_ref": {ref}, "url": {"https://github.com/acme/widgets/issues/1"}}
+		return d.do(http.MethodGet, "/v1/m/sessions/source-items?"+q.Encode(), d.tokens["emma"], tenantHdr(d.tenant))
+	}
+	absent := item(missing)
+	if absent.code != http.StatusBadRequest {
+		t.Errorf("the owner reads an issue for a folder never registered = %d %s, want 400", absent.code, absent.raw)
+	}
+	sameAnswer(t, "GET /source-items by the owner for Noah's «My files»", item(d.homes["noah"]), absent)
+}
+
+// The folder door hides only what is not the caller's to know of. A department still
+// confines its people (Ava does not reach Engineering's shared folder, and is answered as for
+// an unknown reference: 404 on a read and a write, the 403 of her role on what it never
+// grants); a person who may read a folder is still told that a refused act is refused (403):
+// Vic, a viewer of Legal, reads Legal's shared folder and may not write it or administer it;
+// Ava may not administer it either; and the organization's owner is still refused another
+// active person's «My files» with the same 404, while she administers the folder she
+// registered for Noah.
+func TestTheFolderDoorKeepsDepartmentsAndTheRefusalsAReaderKnows(t *testing.T) {
+	d := newDepartmentFolders(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	const missing = "ws_never_issued_parity"
+	get := folderRefRoute{http.MethodGet, "", nil}
+	patch := folderRefRoute{http.MethodPatch, "", map[string]any{"backup": false}}
+	write := folderRefRoute{http.MethodPut, "/files/raw?path=a.txt", nil}
+	for _, rc := range []folderRefRoute{get, patch, write, {http.MethodGet, "/files", nil}, {http.MethodGet, "/sftp", nil}} {
+		got, absent := d.call("ava", d.engShared, rc), d.call("ava", missing, rc)
+		if got.code != absent.code || got.raw != absent.raw {
+			t.Errorf("Ava %s on Engineering's shared folder = %d %s, want the unknown reference's %d %s", rc.method+rc.suffix, got.code, got.raw, absent.code, absent.raw)
+		}
+		if (rc.method == http.MethodGet && rc.suffix != "/sftp" || rc.method == http.MethodPut) && got.code != http.StatusNotFound {
+			t.Errorf("Ava %s on Engineering's shared folder = %d %s, want 404", rc.method+rc.suffix, got.code, got.raw)
+		}
+	}
+	for _, c := range []struct {
+		who  string
+		rc   folderRefRoute
+		want int
+	}{
+		{"ava", get, http.StatusOK},
+		{"vic", get, http.StatusOK},
+		{"vic", write, http.StatusForbidden},
+		{"vic", patch, http.StatusForbidden},
+		{"ava", patch, http.StatusForbidden},
+		{"noah", get, http.StatusOK},
+	} {
+		ref := d.legalShared
+		if c.who == "noah" {
+			ref = d.engShared
+		}
+		if got := d.call(c.who, ref, c.rc); got.code != c.want {
+			t.Errorf("%s %s on their department's shared folder = %d %s, want %d", c.who, c.rc.method+c.rc.suffix, got.code, got.raw, c.want)
+		}
+	}
+	for _, rc := range []folderRefRoute{get, patch, {http.MethodGet, "/files", nil}, {http.MethodGet, "/remote", nil}} {
+		got, absent := d.call("emma", d.homes["noah"], rc), d.call("emma", missing, rc)
+		if got.code != http.StatusNotFound || got.raw != absent.raw {
+			t.Errorf("the owner %s on Noah's «My files» = %d %s, want the unknown reference's %s", rc.method+rc.suffix, got.code, got.raw, absent.raw)
+		}
+	}
+	if got := d.call("emma", d.noahOwned, folderRefRoute{http.MethodGet, "/remote", nil}); got.code != http.StatusOK {
+		t.Errorf("the owner reads the remote of the folder she registered for Noah = %d %s, want 200", got.code, got.raw)
+	}
+	if got := d.call("emma", d.noahOwned, patch); got.code != http.StatusOK {
+		t.Errorf("the owner changes the folder she registered for Noah = %d %s, want 200", got.code, got.raw)
+	}
+}
+
+// An administrator of folders still manages the «My files» of a person who left — reads its
+// remote, changes and deregisters it — and never reads its files; to an editor it does not
+// exist, on the same routes, exactly as a reference never issued (404, or the 403 of a role
+// that never administers folders, alike for both).
+func TestALeaversHomeIsManagedByAnAdministratorAndUnknownToOthers(t *testing.T) {
+	fx := newFolderAccessFixture(t)
+	fx.m.WorkAuthorizer = fx.authz // the engine's authorizer, as boot.go wires it
+	fx.remove(t, "olivia")
+	hdr := tenantHdr(fx.tenant)
+	home := "/v1/m/sessions/workspaces/" + fx.homes["olivia"]
+	const missing = "/v1/m/sessions/workspaces/ws_never_issued_parity"
+	if got := fx.do(http.MethodGet, home+"/remote", fx.tokens["emma"], hdr); got.code != http.StatusOK {
+		t.Errorf("emma reads the remote of a leaver's home = %d %s, want 200", got.code, got.raw)
+	}
+	if got := fx.doJSON(http.MethodPatch, home, fx.tokens["emma"], map[string]any{"backup": false}, hdr); got.code != http.StatusOK {
+		t.Errorf("emma changes a leaver's home = %d %s, want 200", got.code, got.raw)
+	}
+	if got := fx.do(http.MethodGet, home+"/files", fx.tokens["emma"], hdr); got.code != http.StatusNotFound {
+		t.Errorf("emma reads the files of a leaver's home = %d %s, want 404", got.code, got.raw)
+	}
+	for _, c := range []struct{ method, suffix string }{{http.MethodGet, "/remote"}, {http.MethodPatch, ""}, {http.MethodDelete, ""}, {http.MethodGet, "/files"}} {
+		var got, absent resp
+		if c.method == http.MethodPatch {
+			got = fx.doJSON(c.method, home+c.suffix, fx.tokens["liam"], map[string]any{"backup": false}, hdr)
+			absent = fx.doJSON(c.method, missing+c.suffix, fx.tokens["liam"], map[string]any{"backup": false}, hdr)
+		} else {
+			got = fx.do(c.method, home+c.suffix, fx.tokens["liam"], hdr)
+			absent = fx.do(c.method, missing+c.suffix, fx.tokens["liam"], hdr)
+		}
+		if got.code != absent.code || got.raw != absent.raw {
+			t.Errorf("liam %s %s on a leaver's home = %d %s, want the unknown reference's %d %s", c.method, c.suffix, got.code, got.raw, absent.code, absent.raw)
+		}
+	}
+	if got := fx.do(http.MethodDelete, home, fx.tokens["emma"], hdr); got.code != http.StatusOK {
+		t.Errorf("emma deregisters a leaver's home = %d %s, want 200", got.code, got.raw)
+	}
+}
+
+// Telling a folder the caller may not see from an unknown reference takes no measurable
+// time: the two take the same path from the engine's door on (the same questions, the same
+// decision, recorded alike, on a file-backed store with the authorization record kept), so
+// their medians agree: another person's «My files», a department's shared folder seen from
+// another department (it measured 7 to 8 times an unknown reference's time when its refusal
+// was decided and recorded on the folder), and a folder named in a launch's body.
+func TestAnotherPersonsFolderAndAnUnknownReferenceTakeTheSameTime(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing comparison")
+	}
+	d := newDepartmentFolders(t, store.Config{Engine: store.EngineSQLite, DSN: filepath.Join(t.TempDir(), "timing.db")}, func(o *api.Options) {
+		for _, m := range o.Modules {
+			if rec, ok := m.(api.AuthorizationDecisionRecorder); ok {
+				o.AuthorizationRecorder = rec
+			}
+		}
+	})
+	const missing = "ws_never_issued_parity"
+	settle := func() { d.srv.WaitRecordedAfterAnswer(t.Context()) }
+	path := func(who string, rc folderRefRoute) func(string) resp {
+		return func(ref string) resp { return d.call(who, ref, rc) }
+	}
+	for _, c := range []struct {
+		name string
+		call func(ref string) resp
+		ref  string
+	}{
+		{"ava GET (Noah's «My files»)", path("ava", folderRefRoute{http.MethodGet, "", nil}), d.homes["noah"]},
+		{"leo GET (Ava's «My files»)", path("leo", folderRefRoute{http.MethodGet, "", nil}), d.homes["ava"]},
+		{"ava PUT files/raw (Noah's «My files»)", path("ava", folderRefRoute{http.MethodPut, "/files/raw?path=a.txt", nil}), d.homes["noah"]},
+		{"mia PATCH (the folder registered for Noah)", path("mia", folderRefRoute{http.MethodPatch, "", map[string]any{"backup": false}}), d.noahOwned},
+		{"mia GET files (the folder registered for Noah)", path("mia", folderRefRoute{http.MethodGet, "/files", nil}), d.noahOwned},
+		{"ava GET files (the folder registered for Noah)", path("ava", folderRefRoute{http.MethodGet, "/files", nil}), d.noahOwned},
+		{"ava GET (Engineering's shared folder)", path("ava", folderRefRoute{http.MethodGet, "", nil}), d.engShared},
+		{"ava GET files (Engineering's shared folder)", path("ava", folderRefRoute{http.MethodGet, "/files", nil}), d.engShared},
+		{"ava PUT files/raw (Engineering's shared folder)", path("ava", folderRefRoute{http.MethodPut, "/files/raw?path=a.txt", nil}), d.engShared},
+		{"noah GET (Legal's shared folder)", path("noah", folderRefRoute{http.MethodGet, "", nil}), d.legalShared},
+		{"mia POST /runs (Noah's «My files»)", func(ref string) resp { return d.start("mia", ref) }, d.homes["noah"]},
+		{"ava POST /runs (Engineering's shared folder)", func(ref string) resp { return d.start("ava", ref) }, d.engShared},
+	} {
+		mt, ma := sameTime(t, c.name, c.call, c.ref, missing, settle)
+		t.Logf("%s: folder median %v, unknown reference median %v, ratio %.2f", c.name, mt, ma, float64(mt)/float64(ma))
+	}
+}
+
+// sameTime calls call on ref and on missing, interleaved, and fails unless both are
+// refused and their medians are within 1.3 of each other. A loaded host can push one
+// measurement past the bound, so a measurement past it is taken again, up to three times
+// in all, and the test fails only when none is within it. settle runs after each call,
+// untimed: it waits for what the server keeps once a request has been answered (a refusal
+// kept after the answer), so that each call measures the time of its own answer, not the
+// time of the work a previous one left.
+func sameTime(t *testing.T, name string, call func(string) resp, ref, missing string, settle func()) (time.Duration, time.Duration) {
+	t.Helper()
+	var mt, ma time.Duration
+	var ratios []string
+	for range 3 {
+		mt, ma = timeBoth(t, name, call, ref, missing, settle)
+		ratio := float64(mt) / float64(ma)
+		if ratio <= 1.3 && ratio >= 1/1.3 {
+			return mt, ma
+		}
+		ratios = append(ratios, fmt.Sprintf("%.2f (%v against %v)", ratio, mt, ma))
+	}
+	t.Errorf("%s: the folder and an unknown reference take different times (median ratios %s in three measurements), want one within 1.3", name, strings.Join(ratios, ", "))
+	return mt, ma
+}
+
+// timeBoth is one measurement of sameTime: the medians of call on ref and on missing.
+func timeBoth(t *testing.T, name string, call func(string) resp, ref, missing string, settle func()) (time.Duration, time.Duration) {
+	t.Helper()
+	const rounds = 150
+	var target, absent []time.Duration
+	for i := 0; i < rounds+10; i++ {
+		first, second := ref, missing
+		if i%2 == 1 {
+			first, second = missing, ref
+		}
+		for _, r := range []string{first, second} {
+			start := time.Now()
+			got := call(r)
+			took := time.Since(start)
+			settle()
+			if got.code/100 != 4 {
+				t.Fatalf("%s on %s = %d %s, want the refusal of an unknown reference", name, r, got.code, got.raw)
+			}
+			if i < 10 {
+				continue // warm-up
+			}
+			if r == missing {
+				absent = append(absent, took)
+			} else {
+				target = append(target, took)
+			}
+		}
+	}
+	return medianDuration(target), medianDuration(absent)
+}
+
+func medianDuration(ds []time.Duration) time.Duration {
+	s := slices.Clone(ds)
+	slices.Sort(s)
+	return s[len(s)/2]
 }

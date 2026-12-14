@@ -19,7 +19,7 @@ import (
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
-// A Community build does not carry module XIX, eventing (EDITIONS R18): the
+// A Community build does not carry module XIX, eventing: the
 // Community export withholds modules/eventing and its composition-root glue. Its
 // registry placeholder registers the eventing tables, rollout controls, migrations
 // and retirement step in modules/schema/eventing, and answers requests under
@@ -45,6 +45,9 @@ func (w eventingWiring) forProfile(moduleProfile) eventingWiring { return w }
 func (w eventingWiring) newWorkEventSink() workEventSink {
 	return workEventSink{notRunning: true}
 }
+
+// bindEventPublishers has no engine to tell in a Community build.
+func (*bootState) bindEventPublishers() {}
 
 func (b *bootState) bindEventing(context.Context) error {
 	b.eventingSealerPresent = false

@@ -225,7 +225,7 @@ type harnessOpts struct {
 	// return an unauthoritative empty list — after which an engine opened with only the app
 	// pool answers 500 on /v1/setup, because setup performs exactly that read. Measured on
 	// this batch: TestCrossBackend_AuthzParity/postgres went from green on origin/main to
-	// "setup = 500" once #608 was integrated. The refusal is right; booting an engine
+	// "setup = 500" once was integrated. The refusal is right; booting an engine
 	// without the pool it now requires is what was wrong.
 	adminDSN string
 	// identityOpts are appended AFTER the default WIF wiring, so a test can wire the

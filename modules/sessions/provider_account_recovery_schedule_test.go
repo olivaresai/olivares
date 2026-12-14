@@ -104,7 +104,7 @@ func TestProviderAccount_UnownedPathsAndAliasRetarget(t *testing.T) {
 					root := acctHomeRoot(t, m)
 					configured := root
 					if fault == "root-alias-retarget" {
-						if err := os.Mkdir(root, 0700); err != nil {
+						if err := os.MkdirAll(root, 0700); err != nil {
 							t.Fatal(err)
 						}
 						configured = filepath.Join(t.TempDir(), "root-link")

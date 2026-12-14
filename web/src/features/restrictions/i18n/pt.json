@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "As pastas continuam restritas como estavam no Olivares AI Engineer: cada uma só é acessível pelas suas permissões, e sem essa licença nenhuma permissão pode ser adicionada ou alterada.",
+    "lifted": "Um administrador levantou a restrição de pastas: cada pasta é acessível por função. Instalar a licença do Olivares AI Engineer a restaura."
+  },
+  "providers": {
+    "inForce": "Os fornecedores continuam atribuídos como estavam no Olivares AI Business: cada pessoa acessa apenas os fornecedores atribuídos a ela, e sem essa licença nenhuma atribuição pode ser adicionada ou alterada.",
+    "lifted": "Um administrador levantou a atribuição de fornecedores: os fornecedores da organização são acessíveis como sem o Olivares AI Business. Instalar sua licença a restaura."
+  },
+  "waysOut": "Duas saídas: instalar a licença, ou levantar a restrição para a organização.",
+  "liftAction": "Levantar…",
+  "dialogTitle": {
+    "folders": "Levantar a restrição de pastas",
+    "providers": "Levantar a atribuição de fornecedores"
+  },
+  "dialogDescription": {
+    "folders": "Cada pasta voltará a ser acessível por função: editores trabalham nela e leitores a leem. As permissões continuam guardadas e listadas.",
+    "providers": "Os fornecedores da organização serão acessíveis como sem o Olivares AI Business: uma chave que um administrador partilhou é de todos."
+  },
+  "oneWay": "Isso não pode ser desfeito sem a licença: só instalá-la restaura a restrição.",
+  "opensTitle": "O que se abre, e para quem",
+  "opensNothing": "Ninguém ganha acesso agora, mas pastas ou fornecedores adicionados depois não serão restritos.",
+  "access": {
+    "work": "trabalhar",
+    "read": "ler",
+    "use": "usar"
+  },
+  "kind": {
+    "folder": "Pasta",
+    "provider_profile": "Fornecedor",
+    "provider_key": "Chave do fornecedor"
+  },
+  "confirm": "Levantar para a organização",
+  "lifted_toast": "A restrição foi levantada. O registro de auditoria a registra.",
+  "controls": {
+    "waysOut": "Duas saídas: instalar o Olivares AI Business, ou levantá-lo neste servidor.",
+    "liftAction": "Levantar…",
+    "confirm": "Levantar",
+    "storedTitle": "O que está armazenado",
+    "loginPostureOneWay": "O registro de auditoria registra o levantamento e o que a política continha. A política de login armazenada é apagada, então instalar o Olivares AI Business não a restaura: configure-a novamente lá se precisar.",
+    "oneWay": "O registro de auditoria registra o levantamento. Ele encerra a recusa do que está armazenado agora: se isso mudar, ou se o Olivares AI Business for instalado, volta a se aplicar. Nada do que está armazenado é excluído.",
+    "liftedToast": "Levantado. O registro de auditoria o registra.",
+    "login-posture": {
+      "inForce": "O login está aberto apenas para administradores: este servidor armazena uma política de login (logon único ou uma lista de redes permitidas) que esta compilação não consegue aplicar.",
+      "title": "Levantar a política de login armazenada",
+      "lift": "O logon único deixa de ser obrigatório e a lista de redes permitidas é esvaziada: todos voltam a entrar com senha, de qualquer endereço."
+    },
+    "managed-scim": {
+      "inForce": "A remoção de um membro é recusada: esta organização armazena um destino SCIM gerido e esta compilação não consegue enviar a ele, então o acesso da pessoa lá continuaria ativo.",
+      "title": "Levantar o destino SCIM gerido",
+      "lift": "Os membros podem ser removidos novamente. O destino não é avisado: remova você mesmo cada pessoa lá."
+    },
+    "tool-pins": {
+      "inForce": "Uma ferramenta cuja definição não corresponde mais à que esta organização fixou é recusada: esta compilação não consegue revisá-la nem fixá-la de novo.",
+      "title": "Levantar as ferramentas fixadas",
+      "lift": "As ferramentas são chamadas seja qual for a definição, sem a verificação da fixação."
+    },
+    "department-policies": {
+      "inForce": "As pessoas a quem uma política de aprovação ou um conjunto de regras DLP foi atribuído (por departamento, grupo, função ou pessoa) têm recusado o que ele rege: esta compilação não consegue selecioná-lo.",
+      "title": "Levantar as políticas atribuídas",
+      "lift": "Essas pessoas recebem as políticas de toda a organização, como todos os demais."
+    },
+    "recording": {
+      "inForce": "Nas superfícies que esta organização exige gravar, todos exceto os administradores são recusados: esta compilação não consegue gravar.",
+      "title": "Levantar a gravação obrigatória",
+      "lift": "Essas superfícies se abrem a todos, e nada é gravado."
+    },
+    "decoys": {
+      "inForce": "Este servidor está configurado com credenciais isca (OLIVARES_DECOY_CREDENTIALS_CONFIG), e esta compilação não planta nenhuma nem vigia nenhuma.",
+      "title": "Levantar as credenciais isca",
+      "lift": "O servidor deixa de avisar que funciona sem suas iscas. Nenhuma é plantada nem vigiada."
+    }
+  },
+  "storedKind": {
+    "require_sso": "Logon único obrigatório",
+    "network_allow_cidr": "Rede permitida",
+    "managed_scim_target": "Destino SCIM",
+    "tool_pin": "Ferramenta fixada",
+    "approval-policy": "Política de aprovação",
+    "dlp-ruleset": "Conjunto de regras DLP",
+    "recorded_namespace": "Superfície gravada",
+    "decoy_config": "Arquivo de iscas"
+  }
+}

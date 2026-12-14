@@ -55,7 +55,7 @@ import {
 } from './open-file'
 import type { ConversationItem } from './conversation-frames'
 import {
-  hostIsolationUnavailable,
+  hostBoundaryBlocked,
   operatorName,
   runTitle,
   primaryRun,
@@ -863,7 +863,7 @@ export function WorkSurface({
     const currentRun = primaryRun(current.session.runs)
     const pinnedHere = isPinned(pinned, current.session)
     const composerId =
-      currentRun && !hostIsolationUnavailable(currentRun)
+      currentRun && !hostBoundaryBlocked(currentRun)
         ? beside
           ? `${COMPOSER_INPUT_ID}-beside`
           : COMPOSER_INPUT_ID

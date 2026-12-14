@@ -22,13 +22,33 @@ type SystemRouteRegistrar interface {
 	HandleSystem(method, pattern string, handler ModuleHandler)
 }
 
+// SystemPollRouteRegistrar is an optional companion of SystemRouteRegistrar for a GET a
+// console polls: one that changes nothing and audits its own disclosure where it makes one.
+// Its admission is the same system:admin gate, and it records a refusal as every route does,
+// but not an allowed answer, so an open console adds no ledger entry per poll. A registrar
+// without it registers the route with HandleSystem("GET", ...).
+type SystemPollRouteRegistrar interface {
+	HandleSystemPoll(pattern string, handler ModuleHandler)
+}
+
+func (cr chiRegistrar) HandleSystemPoll(pattern string, h ModuleHandler) {
+	cr.handleSystem("GET", pattern, h, true)
+}
+
 func (cr chiRegistrar) HandleSystem(method, pattern string, h ModuleHandler) {
+	cr.handleSystem(method, pattern, h, false)
+}
+
+func (cr chiRegistrar) handleSystem(method, pattern string, h ModuleHandler, poll bool) {
 	cr = cr.withResponseHeaders(NoStoreResponseHeaders())
 	method = strings.ToUpper(method)
 	cr.declareRouteResponseHeaders(method, pattern)
 	registerAdmittedRoute(cr.r, method, pattern, "system:admin", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		for name, value := range cr.responseHeaders {
 			w.Header().Set(name, value)
+		}
+		if poll {
+			r = r.WithContext(auth.RecordRefusalsOnly(r.Context()))
 		}
 		p, ok := cr.s.authzSystem(w, r, "system:admin")
 		if !ok {

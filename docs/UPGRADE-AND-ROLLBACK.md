@@ -62,7 +62,7 @@ service); `--check` still shows the plan, and `--target` still replaces a path y
 
 ## 1. Versioning and the image coordinate
 
-Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.1`<!-- /release -->, image tags <!-- release -->`:1.0.1`<!-- /release --> and `:latest`;
+Release and container tags use bare `MAJOR.MINOR`: release <!-- release -->`1.0.2`<!-- /release -->, image tags <!-- release -->`:1.0.2`<!-- /release --> and `:latest`;
 FIPS/STIG variants are Olivares AI Business artifacts. See [versioning](../INSTALL.md#versioning).
 
 The official registry is **Docker Hub**:
@@ -81,11 +81,11 @@ digest**; a tag is mutable, a digest is exactly what you verified:
 
 <!-- release -->
 ```sh
-cosign verify docker.io/olivaresai/olivares:1.0.1 \
+cosign verify docker.io/olivaresai/olivares:1.0.2 \
   --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # then resolve and use the digest you verified (same value on either registry):
-crane digest docker.io/olivaresai/olivares:1.0.1   # -> sha256:<…>
+crane digest docker.io/olivaresai/olivares:1.0.2   # -> sha256:<…>
 ```
 <!-- /release -->
 
@@ -274,22 +274,31 @@ elector, no listeners. Every connection it opened is closed before it returns.
 
 ---
 
+**Variables forwarded to sessions before 1.0.2<!-- release-fixed -->.** Before 1.0.2<!-- release-fixed -->, a variable of the server's
+environment forwarded to a session (`env_allow`) could stay readable to the next session in a home
+that people share (a profile on the tool's own login, or one with no authorized source). 1.0.2<!-- release-fixed --> masks
+it when a session ends, masks at its first start what its records name as forwarded, and masks a
+variable forwarded by hand with `olivares session mask-forwarded <variable>...` (`--dry-run` first
+lists the files it would touch). A secret forwarded that way before should be changed.
+
 ## 4. Upgrade
 
 Pull and **verify** the new image/package first (§1), then:
 
 **Docker (`docker run`)**
 ```sh
-docker stop olivares && docker rm olivares      # the named data volume is NOT removed
 docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> \
-  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json   # the new release's session profiles
-apparmor=
+  /usr/share/olivares/olivares-sessions.json >olivares-sessions.json && # the new release's session profiles
+test -s olivares-sessions.json &&
+apparmor= &&
 if grep -qsw userns_create /sys/kernel/security/apparmor/features/namespaces/mask; then
-  docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> /usr/share/olivares/olivares-sessions.conf |
-    sudo tee /etc/apparmor.d/olivares-sessions >/dev/null
-  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions
+  docker run --rm --entrypoint cat docker.io/olivaresai/olivares@sha256:<new-digest> /usr/share/olivares/olivares-sessions.conf >olivares-sessions.apparmor &&
+  test -s olivares-sessions.apparmor &&
+  sudo install -m 0644 olivares-sessions.apparmor /etc/apparmor.d/olivares-sessions &&
+  sudo apparmor_parser -r /etc/apparmor.d/olivares-sessions &&
   apparmor=--security-opt=apparmor=olivares-sessions
-fi
+fi &&
+docker stop olivares && docker rm olivares && # the named data volume is NOT removed
 docker run -d --restart unless-stopped --name olivares --hostname olivares -p 127.0.0.1:8443:8443 -p 127.0.0.1:8444:8444 \
   --security-opt no-new-privileges --security-opt seccomp=olivares-sessions.json $apparmor \
   --security-opt systempaths=unconfined \
@@ -351,8 +360,14 @@ configuration. It writes one completed snapshot per package transaction and data
 under `<data-dir>/backups/pre-upgrade/<request-digest>/`: `olivares.db` for SQLite
 (`VACUUM INTO`, including committed WAL data), or `dump.pgcustom` for PostgreSQL.
 Directories are private and snapshot files are mode `0600`. A service restart reuses
-that transaction's completed snapshot; another package upgrade retains it and creates
-a new one. An installation that has never created its SQLite store has nothing to copy.
+that transaction's completed snapshot; another package upgrade creates a new snapshot
+and retains the **last 3** completed snapshots (the current boot's snapshot is always
+kept, and older completed snapshots beyond 3 are pruned only after the new snapshot is
+durably published and synced). An installation that has never created its SQLite store
+has nothing to copy. Same-version package reinstalls (such as `apt install --reinstall`,
+`apt remove && apt install`, or `dnf remove && dnf install` of the same version and
+edition) run no migration, take no snapshot, and do not require `--admin-dsn` or
+`pg_dump`.
 
 On the Olivares AI appliance, the update (`olivares-appliance-update.service`) and the edition
 swap (`olivares-edition.service`) also take a read-only btrfs snapshot of the whole
@@ -380,7 +395,15 @@ To return to the state before the last update, run `olivares upgrade rollback` a
 (it starts `olivares-appliance-rollback.service` and waits for it), or use the Updates
 page's rollback act. It restores the snapshot the last package transaction's request
 names and reinstalls the kept packages in one `rpm` transaction (signature required),
-then starts the product. Data written since that update is lost. It refuses, before it
+then starts the product. Data written since that update is lost, except this server's
+current license activation (`activation-refresh.json`, `license.key`,
+`channel-credential.tok` and `instance-fingerprint`): rollback takes the activation
+request lock (`activation.request.lock`) and keeps the activation the server holds now
+so a newer refresh token rotated since the update is never replaced by a retired token
+from the restore point (the snapshot's activation files are restored only when the server
+holds none). Rolling back to a version below the edition-switch version floor never
+weakens that floor: the kept packages are reinstalled, and the edition switch continues
+to enforce its floor on any subsequent package swap. It refuses, before it
 stops anything, and says why, when the last transaction took no snapshot (an upgrade by
 hand or an edition swap), the snapshot is gone, no package is kept, or `rpm`'s test
 transaction shows the kept versions cannot go back together. A rollback uses the kept
@@ -398,12 +421,34 @@ are resolved by boot, and dump credentials never enter process arguments. An exp
 connection may supply the dump when no admin DSN is configured. An ordinary
 RLS-limited application connection is never a backup fallback.
 
-The deb and rpm packages check this before they replace anything: on a PostgreSQL host
-with no `--admin-dsn` in the service's `OLIVARES_EXTRA_ARGS` (or in the PostgreSQL files saved
-in the data directory), or with no `pg_dump` on the path, the package refuses to upgrade in one
-line naming the setting, and the installed version keeps running. `--allow-privileged-db-role`
-skips only the admin-DSN check: such a host is still refused when `pg_dump` is missing. SQLite
-hosts and fresh installs are not refused.
+The deb and rpm packages check this before they replace anything on plain upgrades: on a
+PostgreSQL host with no `--admin-dsn` in the service's `OLIVARES_EXTRA_ARGS` (or in the
+PostgreSQL files saved in the data directory), or with no `pg_dump` on the path, the
+package refuses the upgrade in one line naming the setting, and the installed version
+keeps running. `--allow-privileged-db-role` skips only the admin-DSN check: such a host is
+still refused when `pg_dump` is missing. SQLite hosts, fresh installs, and same-version
+Debian reinstalls (`apt install --reinstall` and `apt remove && apt install`) are not
+refused.
+
+Switching editions (`olivares` → `olivares-business`) on a PostgreSQL host needs the same
+`--admin-dsn` and `pg_dump` prerequisites so the first start of `olivares-business` can
+capture a pre-migration `pg_dump` before applying commercial migrations:
+
+- **Through the console or CLI switcher (`olivares edition-switch` / `olivares activate`):**
+  the switcher checks `/etc/olivares/olivares.env`, saved PostgreSQL files, `--admin-dsn`,
+  and `pg_dump` **before** writing private channel files or invoking `apt`, `dnf`, or
+  `zypper`. If a prerequisite is missing, it refuses up front in CLI output and in the
+  console's switch status while leaving `olivares` (Community) installed, configured, and
+  serving.
+- **By running the package manager by hand (`apt-get install olivares-business`, `dnf swap
+  olivares olivares-business`):** the package manager completes the swap to
+  `olivares-business` (so the host never ends with neither edition installed), stages the
+  pre-migration snapshot request, leaves the PostgreSQL database untouched and unmigrated,
+  leaves `olivares` stopped, and prints one message naming the missing prerequisite
+  (`--admin-dsn` or `pg_dump`) and the single act that starts it (`add --admin-dsn=...` in
+  `/etc/olivares/olivares.env` or install the PostgreSQL client, then run
+  `sudo systemctl start olivares`). Starting `olivares` before fixing the prerequisite
+  still refuses before any migration runs (exit 15).
 
 When the distribution ships a `pg_dump` of a different major version than the server's, install a
 matching one from the PostgreSQL project's signed PGDG repository:
@@ -412,16 +457,20 @@ matching one from the PostgreSQL project's signed PGDG repository:
 (`postgresql<major>`). Check that `pg_dump --version` on the service's path reports the server's
 major before you upgrade.
 
-A snapshot error, including a failure to sync the snapshot or its directory entries
-to storage, blocks that boot before migration; correct the reported cause and restart
-the service. A retry syncs the completed snapshot's directories again without replacing
-the original database copy. Package-manager success only means the restart was requested:
-verify `/readyz` and the new running version afterward. Keep sufficient disk space;
-snapshots are retained until the operator removes them. Once that start has opened the
-migrated store, the engine records the request as done in `<data-dir>/upgrade-snapshot.consumed`,
-so removing the snapshot is safe: a later start neither copies the migrated store again nor
-refuses for lack of space. They protect the local package
-startup path, not concurrent migrations initiated by another binary or another host.
+A snapshot error, including a failure to sync the snapshot or its directory entries to
+storage or running out of disk space (`ENOSPC`), blocks that boot before any migration is
+applied; the refusal names `<data-dir>/backups/pre-upgrade/` and asks you to free space
+(older snapshots there may be removed) and restart `olivares`. A retry syncs the completed
+snapshot's directories again without replacing the original database copy. Package-manager
+success only means the restart was requested: verify `/readyz` and the new running version
+afterward. Keep sufficient disk space for the database copy; up to 3 completed pre-upgrade
+snapshots are retained automatically under `<data-dir>/backups/pre-upgrade/` (the newest
+is always kept), and you may remove older ones after the start completes. Once that start
+has opened the migrated store, the engine records the request as done in
+`<data-dir>/upgrade-snapshot.consumed`, so removing the snapshot is safe: a later start
+neither copies the migrated store again nor refuses for lack of space. They protect the
+local package startup path, not concurrent migrations initiated by another binary or
+another host.
 They contain the database only, so retain a full DR backup with the installation's
 signing keys for disaster recovery. No automatic database rollback or additional
 package downgrade guard is introduced; the store's existing downgrade refusal still
@@ -717,13 +766,20 @@ from this change on does; an Olivares AI Business build cut before it does not, 
 that names it with `--target` until a newer build replaces it). `edition_current` and `edition_available` are empty
 off the licensed route (public channel, `--bundle`). Installing from `--bundle` requires the Olivares AI Enterprise binary (§10); Olivares AI Community refuses before reading a license or bundle.
 `--bundle --check` is never gated because it installs nothing.
-On a package install (deb, rpm, apk, AUR) every run in this section except `--check` exits 2 before any
+On a package install (deb, rpm, openSUSE, apk, AUR) every run in this section except `--check` exits 2 before any
 download, because the package manager owns `/usr/bin/olivares`, `--enterprise` (the Olivares AI Community → Olivares AI Business
 switch) included. The licensed package comes from the entitled package channel: a license file alone does not move the
 installation to it. `olivares license connect start` binds the server to the purchase, the purchase owner approves it in
 the customer portal, and `olivares license connect apt-refresh` or `dnf-refresh` (as root) then writes the channel's
-repository, from which the package manager installs `olivares-business`. `--target /usr/bin/olivares` is the operator
-override; the package database then no longer matches that file.
+repository, from which the package manager installs `olivares-business`; `sudo olivares activate` does the same with an
+activation key, through apt, dnf or zypper. On a PostgreSQL host, configure `--admin-dsn` in
+`/etc/olivares/olivares.env` and install `pg_dump` before switching so the first start of `olivares-business` can
+capture its pre-migration snapshot (§4). An explicit `--target` that a package owns is refused the same way: the next
+package update would put the package's build back over the swapped file, a licensed build becoming Community again. A
+licensed build that an earlier `--target` swapped over the Community package's file (before 1.0.2<!-- release-fixed -->)
+is told so by `olivares upgrade`, and `sudo olivares activate` takes the server to `olivares-business`. The older
+licensed build has no `activate`: a server still running it takes the ordinary package update first, which brings the
+1.0.2<!-- release-fixed --> `olivares` with the command.
 
 ```bash
 olivares upgrade --check                      # community: show the plan (current -> available, CVEs), no swap
@@ -759,7 +815,7 @@ olivares upgrade --enterprise --connect --data-dir /var/lib/olivares  # connecte
 
   <!-- release -->
   ```bash
-  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.1
+  olivares upgrade --target /opt/olivares/olivares --current-version 1.0.2
   ```
   <!-- /release -->
 

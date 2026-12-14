@@ -15,7 +15,8 @@ import (
 
 // serverSecretFileEnv are the variables naming a file this engine reads a secret from: a
 // signing key and its wrapped form, a keyring, a cloud KMS token, a credential the session
-// plane is handed, the target binding key and the disaster-recovery secrets. They are the
+// plane is handed, the target binding key, the disaster-recovery secrets, the activation key
+// and the instance identity a license is bound to. They are the
 // registry's *_FILE keys (config_registry.go) but the policy file OLIVARES_PDP_CEDAR_FILE;
 // TestEveryConfiguredSecretFileIsProtected holds the two lists together.
 var serverSecretFileEnv = []string{
@@ -28,6 +29,7 @@ var serverSecretFileEnv = []string{
 	"OLIVARES_TARGET_BINDING_KEY_FILE",
 	"OLIVARES_DR_KEK_FILE", "OLIVARES_DR_PASSPHRASE_FILE",
 	"OLIVARES_DR_OFFSITE_ACCESS_KEY_ID_FILE", "OLIVARES_DR_OFFSITE_SECRET_ACCESS_KEY_FILE", "OLIVARES_DR_OFFSITE_SESSION_TOKEN_FILE",
+	envActivationKeyFile, envInstanceIDFile,
 }
 
 // serverSecretFiles are the files this engine reads a secret from, by its configuration,

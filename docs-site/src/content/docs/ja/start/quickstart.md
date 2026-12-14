@@ -14,6 +14,10 @@ description: >-
 [セルフホスティング](/ja/how-to/self-hosting/)を、Docker Compose の手順の詳細は
 [最初の 1 時間](/ja/how-to/first-hour/)を参照してください。
 
+:::note[セッションには Linux ホストまたは Docker Desktop が必要です]
+セッション（手順 5 と 6）には OS レベルの隔離のため Linux ホストが必要です。macOS のネイティブサーバーはセッションの開始を拒否し、HTTP 502 と `this server cannot confine sessions` を返します。Mac（または Windows）では以下のネイティブインストールを飛ばし、代わりに Docker Desktop でサーバーを実行してください。[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop) を参照してください。
+:::
+
 ## 1. インストールする
 
 Linux サーバーでは、署名付きパッケージリポジトリ（`https://packages.olivares.ai`、
@@ -23,28 +27,22 @@ OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`�
 **AlmaLinux 10（dnf）:**
 
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
 **Debian 12・13、Ubuntu 24.04・26.04（apt）:**
 
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+POSIX シェル（`bash`、`sh`、または `zsh`、`fish` は不可）で実行してください。
 
 パッケージインストールでは、サーバーのターミナルで root としてワンタイムのセットアップトークンを
 発行します: `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token`
 （[パッケージからインストールする](/ja/how-to/install-from-packages/)を参照）。パッケージによってサーバーはすでに起動しています（`systemctl status olivares`）。このサーバーの名前またはアドレスを使って手順 2 に進んでください。
 
-root 権限なし（または macOS）で 1 つのターミナルから試す場合は、インストーラーをダウンロードし、
+Linux で root 権限なしに 1 つのターミナルから試す場合（macOS では上記の Docker Desktop を使ってください）は、インストーラーをダウンロードし、
 内容を読んでから実行します。Alpine では、先に root で `apk add curl` を実行します。
 
 ```bash
@@ -73,12 +71,6 @@ olivares quickstart
 ```bash
 olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ```
-
-セッション（手順 5 と 6）には Linux ホストが必要です。macOS のネイティブサーバーは
-セッションの開始を拒否し、HTTP 502 と `this server cannot confine sessions` を返します。
-Mac では、サーバーを Docker Desktop で実行してください。
-[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop)
-を参照してください。
 
 そのほかのインストール方法は [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md)
 にあります。リリースの最初の 1 時間のチェックは、Docker Compose の手順で実行します。
@@ -143,6 +135,8 @@ Linux では、セッションはオペレーティングシステムの隔離�
 **Git** セクションでは、ステージ、コミット、ブランチの切り替えができます。push やプルリクエストは、
 公開全体について 1 回の承認を求めます。
 
+ターミナルの Git は、設定がプログラムを実行したり認証情報を別の場所へ送ったりできないリポジトリか、あなたが現在の状態のまま承認したリポジトリでのみ実行されます。それ以外のリポジトリは、承認するコマンド `olivares git trust <path>` またはターミナルのメニューの **Git リポジトリを承認…** とともに拒否されます。承認後に設定が変わると承認は終わり、エージェントが承認することはできません。[人のターミナルでの Git](/ja/reference/session-runtime-api/) を参照してください。
+
 ## 7. 署名付き記録を確認する
 
 Olivares AI は、実行された内容の署名付き記録を書き込みます。コンソールで **監査台帳**
@@ -178,11 +172,14 @@ olivares audit verify --tenant "$TENANT"
 `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"` です。
 
 レポートは JSON です。`chain` と `event_sigs` はすべてのイベントを対象にします。署名付き
-チェックポイントがチェーンを対象にしているとき、`status` は `ok` になります。新しい
-サーバーにはまだチェックポイントがなく、`unattested` と表示されます。これは改ざんでは
-ありません。サーバーはスケジュールに従ってチェックポイントを書き込みます。今すぐ 1 つ
-書き込み、もう一度検証します。`--strict` を付けると、status が `ok` のときだけコマンドが
-終了ステータス 0 で終わります。
+チェックポイントがチェーンを対象にしているとき、`status` は `ok` になり、`latest_attested_at`
+はそのチェックポイントが署名された時刻を示します。サーバーは初期セットアップの完了時、起動
+するたび、そしてスケジュールに従ってチェックポイントに署名するため、新しいサーバーでもすでに
+`ok` と表示されます。`unattested` は署名付きチェックポイントがまだ存在しないことを意味します。
+これは改ざんではありません。最新のチェックポイントより後に書き込まれたエントリは次のチェック
+ポイントが対象にします。今すぐ対象にするには、チェックポイントを 1 つ書き込み、もう一度検証
+します。`--strict` を付けると、status が `ok` のときだけコマンドが終了ステータス 0 で終わり
+ます。
 
 ```bash
 olivares audit checkpoint --tenant "$TENANT"

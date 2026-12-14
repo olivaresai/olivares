@@ -509,8 +509,8 @@ func (h *harness) waitForGraph(tenant string) {
 		// too is the strictly-later "batch drained" condition.
 		// The wait follows what this build mounts, not thisEdition.name: a test that
 		// composes as another edition changes the name, never the modules the build
-		// carries. A Community build holds only the inventory's namespace (EDITIONS
-		// 3.15), so no catalog materializes there and the bus drain above is the signal.
+		// carries. A Community build holds only the inventory's namespace, so no catalog materializes
+		// there and the bus drain above is the signal.
 		if h.registersRoutes("inventory") {
 			icode, iraw := h.req("GET", "/v1/m/inventory/summary", h.adminToken, tenant, nil)
 			if icode != http.StatusOK {

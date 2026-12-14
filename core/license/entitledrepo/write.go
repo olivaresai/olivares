@@ -32,12 +32,17 @@ func Write(root string, files []File, uid, gid int) error {
 // planted at its name is never written through), given its owner and mode before the first byte, written, synced
 // and renamed over the old one, then the directory is synced. A reader sees the old file or the new one, never half
 // of one, and a symbolic link left at name is replaced, never followed. uid and gid -1 leave the owner as created.
-func Replace(dir, name string, content []byte, perm os.FileMode, uid, gid int) (err error) {
+func Replace(dir, name string, content []byte, perm os.FileMode, uid, gid int) error {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return fmt.Errorf("entitledrepo: open %s: %w", dir, err)
 	}
 	defer func() { _ = root.Close() }()
+	return replaceIn(root, name, content, perm, uid, gid)
+}
+
+// replaceIn is Replace inside a directory already opened as root.
+func replaceIn(root *os.Root, name string, content []byte, perm os.FileMode, uid, gid int) (err error) {
 	tmp := "." + name + ".tmp"
 	if err := root.Remove(tmp); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("entitledrepo: remove a stale %s: %w", tmp, err)
@@ -74,11 +79,11 @@ func Replace(dir, name string, content []byte, perm os.FileMode, uid, gid int) (
 	}
 	d, err := root.Open(".")
 	if err != nil {
-		return fmt.Errorf("entitledrepo: sync %s: %w", dir, err)
+		return fmt.Errorf("entitledrepo: sync %s: %w", root.Name(), err)
 	}
 	defer func() { _ = d.Close() }()
 	if err = d.Sync(); err != nil {
-		return fmt.Errorf("entitledrepo: sync %s: %w", dir, err)
+		return fmt.Errorf("entitledrepo: sync %s: %w", root.Name(), err)
 	}
 	return nil
 }

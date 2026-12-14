@@ -5,7 +5,7 @@
 // The cross-language half of the renewal grace: this verifier must
 // accept what the TypeScript issuer signs on a derived connect credential under each reason, and
 // answer about it as agreed. The two vectors are written by the issuer
-// (commercial/license-worker/test/renewal-grace.test.ts, OLIVARES_WRITE_V3_VECTOR=1) from the
+// (the license worker's renewal-grace test, OLIVARES_WRITE_V3_VECTOR=1) from the
 // committed issuer vector, one hour after its paid term T: renewal_pending runs to T + 48 h and
 // reads valid (the bridge, nothing for the operator to do); renewal_failure runs to T + 168 h and
 // reads grace. Both keep paid_through at T.
@@ -34,7 +34,7 @@ func TestV3GraceVectorsFromTheTypeScriptIssuerAreAccepted(t *testing.T) {
 			payload, err := os.ReadFile(filepath.Clean(tc.file))
 			if err != nil {
 				t.Fatalf("the grace vector is missing (%v); regenerate it from the issuer:\n"+
-					"  cd commercial/license-worker && OLIVARES_WRITE_V3_VECTOR=1 node --test test/renewal-grace.test.ts", err)
+					"  regenerate it with the license worker's vector test (OLIVARES_WRITE_V3_VECTOR=1)", err)
 			}
 			c, err := ParseCredentialV3(payload)
 			if err != nil {

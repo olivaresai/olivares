@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The record of a secret's use, in Olivares AI Engineer and Business (EDITIONS.md X5): the
+// The record of a secret's use, in Olivares AI Engineer and Business: the
 // composition root switches it on for an edition that holds session-secrets
 // (RecordUsesWhen); elsewhere the store records no use and keeps the last use in memory.
 // Every time the engine opens a stored value for a use it is counted, and the first use
@@ -444,7 +444,7 @@ func (s *SecretStore) recordOpening(ctx context.Context, row model.SecretEntry, 
 
 // RecordUsesWhen sets the question, asked at each use, whether uses go in the record.
 // The composition root answers it from the running edition: the record of use is
-// Olivares AI Engineer and Business (EDITIONS.md X5, capability session-secrets).
+// Olivares AI Engineer and Business (capability session-secrets).
 // Without it the store records no use, keeps the last use in memory, and a reveal keeps
 // its own entry, as in Community.
 func (s *SecretStore) RecordUsesWhen(holds func() bool) { s.recordUses = holds }
@@ -536,7 +536,7 @@ func secretUseDraft(action string, scope model.TenantID, name string, target mod
 // OpenEveryForMasking opens the value of every secret the store holds, of the whole
 // deployment and of every organization, a person's own vault item included, hands each to fn
 // and returns how many: what a backup masks out of the copies it carries of the tools' homes
-// (COURSE.md: «No secret that Olivares AI holds appears in plain text in ... a backup»). A
+// (no secret that Olivares AI holds appears in plain text in a backup). A
 // backup is one audited act: these openings are not uses one by one, since no value leaves the
 // engine; the backup records itself once, with this count. Each value is cleared once fn
 // returns. A value that does not open fails the call after the others are handed, naming how

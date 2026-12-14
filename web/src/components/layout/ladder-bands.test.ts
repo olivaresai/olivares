@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { describe, expect, it } from 'vitest'
 
-// Area 4949, V12: from 961 to 1180 px the split views stack, the side panel closes (it is a layer over
+// From 961 to 1180 px the split views stack, the side panel closes (it is a layer over
 // the work, closed until a person opens it) and a four-column grid is two columns. jsdom has no layout;
 // the bands are held where they are written: the sources.
 const sources = import.meta.glob<string>(

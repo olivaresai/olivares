@@ -20,6 +20,7 @@ export type RunWordFacts = Pick<
   | 'limit'
   | 'resume_at'
   | 'resume_approval_ref'
+  | 'start_queue'
 > &
   Partial<Pick<RunDTO, 'acts_for'>>
 
@@ -57,6 +58,9 @@ export function runStateWord(
   run: Omit<RunWordFacts, 'run_ref'>,
   ledger?: readonly RunEventDTO[],
 ): string {
+  // A start (a create or a resume) waiting for its turn: the server starts one tool at a
+  // time in a tool home and only so many at once (start_queue, modules/sessions/start_admission.go).
+  if (run.start_queue) return 'queued'
   // The process is open at rest, so only this says the provider refused the last turn.
   if (run.state === 'idle' && run.turn_failed === true) return 'failed'
   // A limit fails nothing. A run at rest waits for the reset its limit names, and a

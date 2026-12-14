@@ -30,11 +30,12 @@ var serverDataEntries = []string{
 	// and operator tokens, the files a restore set aside and a download not finished yet.
 	"*.key", "*.sealed", "*.crt", "*.crt.ca", "*.token", "sftp-host-key", "*.pre-restore-*", "*.partial",
 	"license-trust.json", "license-crl.json", "license-crl.lock",
+	"channel-credential.tok", "activation-refresh.json", "activation.lock", "activation.request.lock", "instance-fingerprint",
 	// The AI tools' logins and homes: the provider accounts, the profile homes, the tools'
 	// own logins, the engine user's home with its rootless container client, the sessions'
 	// skill homes and skills, and every hidden name, which is where a tool keeps its login
 	// when the engine user's home is the data directory itself.
-	"accounts", "profile-homes", "tool-logins", "home", "claude-home", "podman-client",
+	"accounts", "profile-homes", "tool-logins", "runtime-homes", "named-homes", "home", "claude-home", "podman-client",
 	"session-skill-homes", "skills", ".*",
 	// The sessions and other people's folders: their run files and credentials and the
 	// engine's sockets, the sessions' own folders, worktrees, checkpoints and attachments,
@@ -51,7 +52,8 @@ var serverDataEntries = []string{
 	// reads, listenport.go savedPortFile), the markers a restore leaves for the next start, its logs
 	// and its macOS service wrapper.
 	"console.json", "console-port", "module-profile.json", "install-manifest.json", "enterprise-activation.json",
-	"enterprise-activation.d", "settings-restart.marker", "execution-environment-id",
+	"enterprise-activation.d", "enterprise-activation.lock", "enterprise-activation.audit.jsonl", "enterprise-activation.audit.draining.jsonl",
+	"settings-restart.marker", "execution-environment-id",
 	"upgrade-snapshot.consumed", "erasure-tombstones.jsonl", "erasure-replay.pending", "restored-sessions.pending",
 	"restored-homes.pending", "console-restore.pending", "host-metrics.jsonl", "*.log", "launchd-run.sh",
 	// What the engine last found about the sessions' memory and task ceilings on this node
@@ -60,6 +62,15 @@ var serverDataEntries = []string{
 	// The last process-view check (olivares doctor and the boot, process_view_check.go) and its
 	// temporary file.
 	"process-view.json*",
+	// Whether the start check can ask SELinux whether a tool reaches its home (olivares doctor
+	// and the boot, tool_home_selinux.go) and its temporary file.
+	"tool-home-check.json*",
+	// The record of the binary the engine's last start ran (engine_update_window.go) and its
+	// temporary file.
+	"engine-start.json*",
+	// The one-time marker written once forwarded variables from earlier sessions have been masked
+	// (tool_files_forwarded.go).
+	"forwarded-values-masked",
 	// The list of tool files whose mask could not be proven (tool_files_unproven.go): a backup
 	// refuses while one is listed.
 	"mask-unproven",

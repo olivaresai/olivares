@@ -52,3 +52,7 @@ func madeTreeDirStill(m madeTreeDir) bool {
 	info, err := os.Lstat(m.path)
 	return err == nil && info.IsDir()
 }
+
+// treeDestinationBlocked finds nothing in the way off unix: the restore reports what it could
+// not make as it goes.
+func treeDestinationBlocked(string) (string, error) { return "", nil }

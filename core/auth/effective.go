@@ -42,7 +42,7 @@ package auth
 //   - a grant whose scope tree is `workspace`/`agent_group`/`folder` projects a permit
 //     conditioned on `resource in …` (governance/scopedadmin.go cedarScopeWhen). It is
 //     per-resource, so a flat set genuinely cannot carry it: adding the permission would
-//     offer the action on every resource and 403 on most — the over-offer #578 removed.
+//     offer the action on every resource and 403 on most — the over-offer removed.
 //   - a grant whose scope tree is `tenant` projects a permit with NO condition at all, so
 //     it matches every request. It is FLAT. Nothing about it is per-resource, and the only
 //     reason it is missing here is that this function is not given the principal's grants.
@@ -54,8 +54,10 @@ package auth
 // of nature instead of a missing input.
 //
 // confined removes what workspace confinement forbids a principal REGARDLESS of
-// what the action targets: the tenant-wide access-MATRIX recon reads
-// (IsAccessGraphReconPerm), which have no per-workspace view to fall back to.
+// what the action targets (ConfinementRemoves): the tenant-wide access-MATRIX recon reads
+// (IsAccessGraphReconPerm), which have no per-workspace view to fall back to, and the own
+// provider account and the profile set-up, which every route that asks them refuses a
+// confined person (confinedRefusedPerms).
 //
 // It does NOT remove everything confinement denies, and the boundary is narrower than
 // "the rest is target-dependent" — an adversarial review corrected that claim and it is
@@ -96,7 +98,7 @@ func EffectivePermissions(role string, catalog []Permission, confined bool) []Pe
 		if !RoleGrants(role, p) {
 			return
 		}
-		if confined && IsAccessGraphReconPerm(p) {
+		if confined && ConfinementRemoves(p) {
 			return
 		}
 		seen[p] = struct{}{}

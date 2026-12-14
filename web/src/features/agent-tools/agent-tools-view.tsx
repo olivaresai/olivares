@@ -24,8 +24,8 @@ import {
 import {
   ACP_REGISTRY_SESSION_TOOLS,
   firstHourKeys,
+  isAccountSignInStatusKey,
   launchRank,
-  NOT_OFFERED_TOOLS,
 } from '@/features/first-hour/api'
 import { useTenantStore } from '@/stores/tenant'
 import { useReadyTools } from '@/features/first-hour/first-hour'
@@ -40,7 +40,7 @@ import { OllamaService } from './ollama-service'
 import '@/features/first-hour/i18n'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { PageHeader } from '@/components/ui/page-header'
-import { Spinner } from '@/components/ui/spinner'
+import { StateBlock } from '@/components/ui/state-block'
 import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useProviderBoundary } from '@/features/providers/auth-boundary'
@@ -73,6 +73,7 @@ import {
   engineTool,
   type EngineTool,
   toolName as nameOf,
+  toolOffered,
 } from '@/lib/api/sessions/engine-tools'
 import { toolFacts } from './inventory'
 import './i18n'
@@ -84,7 +85,7 @@ const AddProfile = lazy(() =>
   })),
 )
 
-/** A person adds a profile of their own to a tool in every edition (EDITIONS P2). */
+/** A person adds a profile of their own to a tool in every edition. */
 const ADD_PROFILE = 'sessions:own-account:write'
 /** The readiness code of a tool this server has not installed. */
 const TOOL_NOT_INSTALLED = 'tool_not_installed'
@@ -112,9 +113,8 @@ function Tools({ epoch }: { epoch: number }) {
   const [addingTo, setAddingTo] = useState<string | null>(null)
   const tenant = useTenantStore((s) => s.activeTenant)
   const scope = [...agentToolsKeys.all, epoch]
-  const inventoryKey = [...scope, 'inventory']
   const inventory = useQuery({
-    queryKey: inventoryKey,
+    queryKey: agentToolsKeys.inventory(tenant, epoch),
     queryFn: ({ signal }) => agentToolsApi.inventory(signal),
     enabled: isSuperadmin,
   })
@@ -136,7 +136,7 @@ function Tools({ epoch }: { epoch: number }) {
   const profileQueries = {
     queryKey: agentOpsKeys.boundaryScope(activeTenant, epoch),
     predicate: (query: { queryKey: readonly unknown[] }) =>
-      query.queryKey.includes('account-sign-in'),
+      isAccountSignInStatusKey(query.queryKey),
   }
   const criticalReads = useIsFetching(criticalQueries)
   const profileReads = useIsFetching(profileQueries)
@@ -227,17 +227,27 @@ function Tools({ epoch }: { epoch: number }) {
   })
   useEffect(() => {
     if (job.data && job.data.state !== 'running') {
-      void qc.invalidateQueries({ queryKey: inventoryKey })
+      void qc.invalidateQueries({
+        queryKey: agentToolsKeys.inventory(tenant, epoch),
+      })
       // The profile rows read the tool's own status and what it runs on: a finished
       // install changes both (acceptance: "Not installed" stayed next to "Installed" until a
       // reload).
       void qc.invalidateQueries({ queryKey: firstHourKeys.all(tenant) })
       void qc.invalidateQueries({ queryKey: [...scope, 'providers', tenant] })
+      void qc.invalidateQueries({ queryKey: [...scope, 'pins', tenant] })
+      void qc.invalidateQueries({
+        queryKey: agentOpsKeys.accounts(activeTenant, epoch),
+      })
+      void qc.invalidateQueries({
+        queryKey: agentOpsKeys.boundaryScope(activeTenant, epoch),
+        predicate: (query) => isAccountSignInStatusKey(query.queryKey),
+      })
       void qc.invalidateQueries({
         queryKey: engineToolsQuery(activeTenant).queryKey,
       })
     }
-  }, [job.data?.state, qc, epoch, tenant, activeTenant])
+  }, [job.data?.id, job.data?.state, qc, epoch, tenant, activeTenant])
   useEffect(
     () => () => {
       void qc.cancelQueries({ queryKey: scope })
@@ -289,7 +299,7 @@ function Tools({ epoch }: { epoch: number }) {
   const missing = facts.filter(
     (f) =>
       !f.installed &&
-      !NOT_OFFERED_TOOLS.has(f.driver) &&
+      toolOffered(f.driver) &&
       !pinnedDrivers.has(f.driver) &&
       (f.snapshots.length > 0 ||
         (providers.isSuccess && !providers.data.refreshing)),
@@ -317,6 +327,7 @@ function Tools({ epoch }: { epoch: number }) {
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title={t('title')}
+        titleHidden
         description={t(isSuperadmin ? 'description' : 'descriptionMember')}
         actions={
           isSuperadmin ? (
@@ -328,6 +339,14 @@ function Tools({ epoch }: { epoch: number }) {
                 // The profile rows read each login from the tool itself.
                 void qc.invalidateQueries({
                   queryKey: firstHourKeys.all(tenant),
+                })
+                void qc.invalidateQueries({
+                  queryKey: agentOpsKeys.accounts(activeTenant, epoch),
+                })
+                void qc.invalidateQueries({
+                  queryKey: agentOpsKeys.boundaryScope(activeTenant, epoch),
+                  predicate: (query) =>
+                    isAccountSignInStatusKey(query.queryKey),
                 })
               }}
               disabled={inventory.isFetching}
@@ -378,7 +397,9 @@ function Tools({ epoch }: { epoch: number }) {
           in (its own account, or an API key); the install, its version form, Detect and
           its log are behind the tool's menu. A tool that is not installed is one line. */}
           {inventory.isPending ? (
-            <Spinner />
+            <div data-testid="agent-tools-loading" className="min-h-[22rem]">
+              <StateBlock state="loading" rows={5} />
+            </div>
           ) : (
             <>
               {inventory.isError && (
@@ -737,7 +758,7 @@ function Tools({ epoch }: { epoch: number }) {
         </Suspense>
       ) : null}
       {/* Each person signs in their own account of each tool here, in every edition
-          (EDITIONS P1, P2): nobody else's sessions use it. */}
+         : nobody else's sessions use it. */}
       <InstallToolContext.Provider value={installTool}>
         {can('sessions:own-account:write') && can('sessions:account:read') ? (
           <YourAccounts />

@@ -182,21 +182,25 @@ func (r *connectRun) settle(err error, alsoRequest bool) error {
 
 // settleApprovedCompletion settles a failed completion of an owner-approved bind, recover or
 // reactivate. The service refuses such a completion with 409 quota_exhausted,
-// order_form_policy_required or license_active_elsewhere (an Engineer or Business license is
-// active on one server at a time) before it consumes the owner's approval, and it re-checks the
-// approval, the current commercial authority and capacity on every attempt. So that refusal keeps
+// order_form_policy_required, license_active_elsewhere (an Engineer or Business license is active
+// on one server at a time), or release_not_offered (the channel does not publish a release for the
+// license yet) before it consumes the owner's approval, and it re-checks the approval, the current
+// commercial authority, release availability and capacity on every attempt. So that refusal keeps
 // the approved request and this exact pending completion (same body, signer, approval and
-// Idempotency-Key): running the same command again once the contract has capacity completes with the
+// Idempotency-Key): running the same command again once the condition clears completes with the
 // same approval, under a fresh challenge. Nothing is retried here and the approval's lifetime stays
 // the service's: an expired approval, a lost authority and every other refusal end as before.
 func (r *connectRun) settleApprovedCompletion(err error) error {
 	var ref *connectRefusal
-	if errors.As(err, &ref) && ref.status == http.StatusConflict && ref.code == connectv1.ErrLicenseActiveElsewhere {
-		return fmt.Errorf("%w. The owner's approval and this completion are kept: run the same command again once the license is released there", err)
-	}
-	if errors.As(err, &ref) && ref.status == http.StatusConflict &&
-		(ref.code == connectv1.ErrQuotaExhausted || ref.code == connectv1.ErrOrderFormPolicyRequired) {
-		return fmt.Errorf("%w; the owner's approval and this completion are kept: run the same command again once the contract has deployment capacity", err)
+	if errors.As(err, &ref) && ref.status == http.StatusConflict {
+		switch ref.code {
+		case connectv1.ErrLicenseActiveElsewhere:
+			return fmt.Errorf("%w. The owner's approval and this completion are kept: run the same command again once the license is released there", err)
+		case connectv1.ErrReleaseNotOffered:
+			return fmt.Errorf("%w. The owner's approval and this completion are kept (the approval expires after 15 minutes): run the same command again once the channel publishes a release for this license", err)
+		case connectv1.ErrQuotaExhausted, connectv1.ErrOrderFormPolicyRequired:
+			return fmt.Errorf("%w; the owner's approval and this completion are kept: run the same command again once the contract has deployment capacity", err)
+		}
 	}
 	return r.settle(err, true)
 }
@@ -246,12 +250,9 @@ func (r *connectRun) verifyCredential(a connectCredentialAnswer, wantKID string,
 // install persists an accepted credential and token. The license is written first: a crash
 // before the state update repeats the same step, and the service returns the same result.
 func (r *connectRun) install(v license.Verified, a connectCredentialAnswer, phase string) error {
-	if err := writeKeyFile(licenseDataDirPath(r.dataDir), []byte(a.credential+"\n"), 0o600, true, "the installed license"); err != nil {
-		return fmt.Errorf("install the verified credential: %w", err)
-	}
-	// writeKeyFile syncs the staged bytes, not the rename. A key transition records its completion
-	// right after this, so the installed credential is made durable first.
-	if err := syncDir(r.dataDir); err != nil {
+	// Atomic and durable (the rename and its directory flushed) before a key transition records its
+	// completion, and under the key activation's locks (changeInstalledLicense).
+	if err := changeInstalledLicense(context.Background(), r.dataDir, a.credential, nil); err != nil {
 		return fmt.Errorf("install the verified credential: %w", err)
 	}
 	if err := r.store.writeToken(a.ota); err != nil {
@@ -847,16 +848,10 @@ func (r *connectRun) approvedRotation(ctx context.Context, intent, deploymentID 
 
 // ---- delete -----------------------------------------------------------------------------
 
+// deactivate runs after the command's confirmation, which is asked whenever no deactivation is pending yet, a pending
+// download refresh included: requirePendingIntent drops that refresh (it loses nothing, the helper's next cycle starts a
+// new one) and the deactivation goes on in the same run.
 func (r *connectRun) deactivate(ctx context.Context, deploymentID string, bindingEpoch int64, ownerApproval bool, evidence func() (string, error)) (connectReport, error) {
-	// The command confirms a deactivation only when no step is pending, so with a pending download
-	// refresh it did not ask. That refresh is superseded now; the deactivation waits for a run that confirms it.
-	if p := r.st.Pending; p != nil && dnfrefresh.Supersedes(p.Intent, "delete") {
-		if err := r.supersedeDownloadRefresh("delete"); err != nil {
-			return nil, err
-		}
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("the pending %s operation was superseded and nothing was deactivated: "+
-			"run the same command again to confirm the deactivation", p.Intent))
-	}
 	if err := r.requirePendingIntent("delete"); err != nil {
 		return nil, err
 	}

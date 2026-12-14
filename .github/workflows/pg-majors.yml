@@ -9,9 +9,9 @@
 # assembles the four legs and judges them once. The single-job/four-pass shape
 # this replaced could not finish: every pass was cut by `go test -timeout 45m`
 # at 45m04s, and the same suite needs 65 minutes at best and 244 at worst on
-# this host (measured in main-suite.yml). Four serial passes do not fit any
+# this host (measured in the development suite). Four serial passes do not fit any
 # GitHub job clock — 360 minutes is the cap — so one clock per leg is the only
-# budget that can hold a real pass. Each leg reuses main-suite's measured
+# budget that can hold a real pass. Each leg reuses the development suite's measured
 # 322-minute step and 300-minute go test timeout, inside a 350-minute job so
 # four-server provisioning and the evidence upload fit around a worst-case
 # pass (GitHub-hosted jobs stop at 360).
@@ -64,7 +64,7 @@ jobs:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true.
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
-    # main-suite.yml budgets the same suite at 330/322/300m after measuring
+    # The development suite budgets the same suite at 330/322/300m after measuring
     # 65 minutes at best and 244 at worst. This leg needs more than that job
     # budget: it provisions four servers and warms the build before the pass,
     # and a job that times out runs no `always()` step, so a worst-case pass
@@ -78,7 +78,7 @@ jobs:
       fail-fast: false
       matrix:
         major: ['15', '16', '17', '18']
-    # Reuse main-suite's bounded memory-backed fixture storage. Database
+    # Reuse the development suite's bounded memory-backed fixture storage. Database
     # creation forces checkpoints: runner disk syncs can take tens of seconds
     # each and cumulatively exhaust the pass budget. Keep PostgreSQL's normal
     # durability settings; only these disposable service data directories move.

@@ -11,8 +11,8 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AsyncSection, IntelPage, SectionCard } from '@/features/_intel'
 import { Badge } from '@/components/ui/badge'
+import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
-import { DisabledReason } from '@/components/ui/disabled-reason'
 import { EmptyState } from '@/components/ui/empty-state'
 import { useAuth } from '@/lib/auth/context'
 import { useWorkspaceStore } from '@/stores/workspace'
@@ -73,26 +73,24 @@ export function GitPublicationView() {
       }
       primaryAction={
         isAdmin ? (
-          // A target belongs to one workspace: without one chosen, the button says where
-          // to choose it instead of not being there.
-          <DisabledReason
-            disabled={!activeWorkspace}
-            reason={t('actions.newTargetNeedsWorkspace')}
-          >
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => setCreating(true)}
-            >
-              <Plus className="size-4" aria-hidden="true" />
-              {t('actions.newTarget')}
-            </Button>
-          </DisabledReason>
+          // A target belongs to one workspace: the form takes the one chosen, or
+          // offers the choice itself.
+          <Button variant="primary" size="sm" onClick={() => setCreating(true)}>
+            <Plus className="size-4" aria-hidden="true" />
+            {t('actions.newTarget')}
+          </Button>
         ) : undefined
       }
     >
       <p className="rounded-md border border-border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
         {t('notice')}
+      </p>
+      {/* Where targets come from: most are a folder's Remote, set in Files. */}
+      <p className="text-body text-text-2">
+        {t('sources.folderRemote')}{' '}
+        <AppLink href="/workspace" className="underline underline-offset-2">
+          {t('sources.openFiles')}
+        </AppLink>
       </p>
       <SectionCard
         title={t('targets.title')}
@@ -194,9 +192,9 @@ export function GitPublicationView() {
           onOpenIntent={setIntentId}
         />
       ) : null}
-      {creating && activeWorkspace ? (
+      {creating ? (
         <TargetFormDialog
-          workspaceId={activeWorkspace}
+          workspaceId={activeWorkspace ?? undefined}
           onClose={() => setCreating(false)}
           onOpenIntent={setIntentId}
         />

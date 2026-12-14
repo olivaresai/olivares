@@ -254,3 +254,56 @@ func TestSuperadmin_ListSuperadminsExcludesMembers(t *testing.T) {
 		}
 	}
 }
+
+// A superadmin who belongs to an organization leaves it when disabled, as a removal does: the
+// member-removal guard (a control the organization stored and this build cannot honor, such as
+// a managed SCIM target the disable would not reach) refuses the disable before anything is
+// written. An account that belongs to no guarded organization is disabled; enabling is never
+// asked.
+func TestSuperadmin_DisableAsksTheMemberRemovalGuard(t *testing.T) {
+	st := testStore(t)
+	a := auth.NewAuthenticator(st, nil)
+	ctx := context.Background()
+	mustBootstrapSuper(t, a, "a@acme.test")
+	guarded := provisionTenant(t, st, "scim-target-stored")
+	member, err := a.CreateUser(ctx, fedTestActor(), auth.NewUser{
+		Email: "b@acme.test", DisplayName: "Super", Password: testSuperPassword, Superadmin: true, Tenant: guarded, Role: auth.RoleAdmin,
+	})
+	if err != nil {
+		t.Fatalf("create a superadmin who belongs to the organization: %v", err)
+	}
+	outsider := mustCreateSuper(t, a, "c@acme.test")
+	var asked []model.TenantID
+	a.SetMemberRemovalGuard(func(_ context.Context, tenant model.TenantID) error {
+		asked = append(asked, tenant)
+		if tenant == guarded {
+			return auth.StoredRestrictionError{Control: auth.ControlManagedSCIM}
+		}
+		return nil
+	})
+
+	if _, err := a.SetSuperadminActive(ctx, fedTestActor(), member.ID, false); !errors.Is(err, auth.ErrStoredRestriction) {
+		t.Fatalf("disable a member of an organization whose stored control refuses = %v, want ErrStoredRestriction", err)
+	}
+	if len(asked) != 1 || asked[0] != guarded {
+		t.Fatalf("the guard was asked for %v, want the organization once", asked)
+	}
+	admins, err := a.ListSuperadmins(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range admins {
+		if u.ID == member.ID && u.Status != model.StatusActive {
+			t.Fatalf("after a refused disable the account is %q, want active", u.Status)
+		}
+	}
+	if got, err := a.SetSuperadminActive(ctx, fedTestActor(), outsider.ID, false); err != nil || got.Status != model.StatusInactive {
+		t.Fatalf("disable an account of no guarded organization = %+v, %v; want inactive", got, err)
+	}
+	a.SetMemberRemovalGuard(func(context.Context, model.TenantID) error {
+		return auth.StoredRestrictionError{Control: auth.ControlManagedSCIM}
+	})
+	if _, err := a.SetSuperadminActive(ctx, fedTestActor(), outsider.ID, true); err != nil {
+		t.Fatalf("enable = %v; the guard is not asked to enable", err)
+	}
+}

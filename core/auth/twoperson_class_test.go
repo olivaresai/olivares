@@ -73,7 +73,7 @@ import (
 //     REAL and is declared in sessions-*.md — it is a copy problem, not one this
 //     gate can decide.
 //
-//   - CANNOT SEE, measured and not guessed (from the external contrast on #615):
+//   - CANNOT SEE, measured and not guessed (from the external contrast on):
 //     a two-party control that never uses the vocabulary; identity that reaches the
 //     decision through a variable named for nothing; a decorative reference to the
 //     primitive, which still exempts everything except the collapse; function literals;
@@ -90,7 +90,7 @@ import (
 //     scanner does not see, and they could not adopt the primitive anyway —
 //     scripts/check-boundary.sh forbids connectors/ from importing core/auth, so the
 //     remedy this gate's failure message prescribes is architecturally unavailable there.
-//     The contract that feeds them is what has to change (PR #589 carries person and
+//     The contract that feeds them is what has to change (PR carries person and
 //     credential separately); this gate cannot decide it.
 //
 //     This gate raises the cost of the fourth defect; it does not make it impossible.
@@ -112,7 +112,7 @@ var stablePerson = regexp.MustCompile(`(?i)(user|userid|_user)$`)
 // declaration that this control's identity decision goes through core/auth.
 //
 // SamePerson and SamePersonAs are NOT here, and their absence is the fix for the P1 the
-// external contrast on PR #615 called "the front door". Both return
+// external contrast on PR called "the front door". Both return
 // `Compare(o) == PersonSame`, so both render PersonDistinct and PersonUndetermined as the
 // same `false`. Accepting them as proof of compliance meant a control could authorize on
 // `!auth.SamePerson(a, b)` — treating "I cannot tell" as "two different people", the
@@ -239,7 +239,7 @@ func quorum(decs []Record) int {
 		},
 		{
 			//. This fixture used to assert CLEAN, and the external contrast on PR
-			// #615 named it as a deliberate false negative: a quorum keyed on the stable
+			// named it as a deliberate false negative: a quorum keyed on the stable
 			// person is still wrong when it counts, because the empty string is a valid
 			// map key. decider_user is plain text with no non-empty requirement and the
 			// unique index admits ONE empty row, so "one person + one row nobody stands
@@ -383,7 +383,7 @@ func consume(rec Record, p Principal) error {
 			// one session reference in its doc comment: the fixture is a Go STRING, and
 			// lint:export scrubs internal refs out of comments but not out of strings, so
 			// a truly verbatim copy is unpublishable. Nothing the scanner reads changes.
-			// This is the site the #583 contrast reproduced end-to-end: a
+			// This is the site the contrast reproduced end-to-end: a
 			// superadmin session requested the restore and the SAME human approved with
 			// a token they had minted for themselves. A class gate nobody has seen fail
 			// on the real defect is a claim; this is the measurement.
@@ -410,7 +410,7 @@ func (ds *drService) approvePending(requestID, uploadID, approver string) (*pend
 		},
 		{
 			// VERBATIM from modules/sourcescope/posture.go as it stood before. The
-			// #580 contrast reproduced the self-signature here independently, and no
+			// contrast reproduced the self-signature here independently, and no
 			// open PR touched this file — three separate fixes closed DR and none of them fixed
 			// this one, which is the class defect stated as a fact about the estate.
 			name: "the sourcescope posture gate as it actually stood",

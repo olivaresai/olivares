@@ -288,7 +288,7 @@ describe('a long conversation', () => {
     expect(took).toBeLessThan(30_000)
   })
 
-  // THE ROW'S BUDGET (area 4949 row 2): after 300 turns the page holds under 3000 elements. The
+  // THE PAGE'S BUDGET: after 300 turns the page holds under 3000 elements. The
   // elements of every row that is in the page count, so a thread that stays whole in the page is
   // as heavy as its rows: 240 turns (480 rows, under the old limit of 500) hold more than 3000.
   it('holds under 3000 elements after 300 turns', () => {

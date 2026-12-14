@@ -165,7 +165,7 @@ func TestCommunityPublishesFollowsThePlacement(t *testing.T) {
 
 // TestCommunityUndescribedStaysOpenInTheGate pins the table of routes the Community build
 // answers only with its refusal stub: the three remediation routes of a stored non-human
-// identity (EDITIONS M7), and every route of connections (X8), break-glass (R22), shared
+// identity, and every route of connections (X8), break-glass (R22), shared
 // vaults (X7), tool version rings (FL4), the directory roster sync (I5), access requests (R23),
 // session and folder sharing (K4), a work item's session attachments (K2), the completion of a
 // stored source removal and the inbound SCIM server (I7). The gate refuses

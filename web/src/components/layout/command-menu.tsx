@@ -242,7 +242,7 @@ function PaletteBody() {
   const { activeTenant, can, logout, isSuperadmin } = useAuth()
   const askEnabled = useAskEnabled(activeTenant)
   // A permission of a module placed above Community is asked only where that module runs
-  // (Ask Olivares is the models module's, EDITIONS): a console that serves no such module
+  // (Ask Olivares is the models module's): a console that serves no such module
   // never asks for it.
   const on = useModuleEnabled()
   const may = (permission: string) => can(permission) && on(permission)

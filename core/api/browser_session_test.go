@@ -226,7 +226,7 @@ func TestBrowserSessionCookieTokenExchange(t *testing.T) {
 // TestBrowserSessionCookieAgentLaunchEdition sends the console's own exchange when it launches a
 // session as a registered agent (web/src/features/agentops/launch-agent-api.ts): the cookie
 // session as the subject, the agent as requested_actor and the console's origin as the
-// resource. Olivares AI Business holds it (EDITIONS.md M5); below Business it answers 403
+// resource. Olivares AI Business holds it; below Business it answers 403
 // edition_required naming Business, so the console says which edition launches as an agent.
 func TestBrowserSessionCookieAgentLaunchEdition(t *testing.T) {
 	for _, tc := range []struct {

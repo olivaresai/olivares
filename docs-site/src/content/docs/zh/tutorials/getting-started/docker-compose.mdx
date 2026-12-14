@@ -18,8 +18,8 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 针对二进制端到端验证过的流程相同。
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-在生产环境部署前，请先校验已发布的 Olivares AI `1.0.1` 容器镜像与摘要。
+<Aside type="note" title="Olivares AI 1.0.2">
+在生产环境部署前，请先校验已发布的 Olivares AI `1.0.2` 容器镜像与摘要。
 </Aside>
 {/* /release */}
 
@@ -186,6 +186,16 @@ docker compose -f deploy/compose/docker-compose.yml \
 生产级 Postgres 部署使用带 `sslmode=verify-full` 的 TLS 和一个 DSN secret——那就是
 [Kubernetes/Helm 路径](/tutorials/getting-started/kubernetes/)。
 </Aside>
+
+## 5. Olivares AI Engineer 或 Olivares AI Business
+
+该栈运行公开的 Olivares AI Community 镜像。如需运行付费版本，请在任意目录下，在运行中的容器里激活许可证，并在提示时粘贴许可证邮件中的激活密钥：
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+之后容器运行相同版本的已授权构建，并在重启、重新创建和更换新镜像后保留它。详细信息、无提示方式以及每种拒绝的含义，请参阅 [安装许可证](/how-to/install-a-license/#docker-and-compose)。
 
 ## 健康
 

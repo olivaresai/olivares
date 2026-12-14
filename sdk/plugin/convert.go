@@ -156,7 +156,7 @@ func labelsFromPB(m map[string]string) map[string]string {
 // analog of labelsFromPB. proto3 cannot distinguish "absent" from "empty
 // list", and the model's "none" representation is nil (see the comment
 // on model.FindingReport), so decoding empty -> nil keeps Go-side equality
-// with the pre-wire value (S142).
+// with the pre-wire value.
 func stringsFromPB(s []string) []string {
 	if len(s) == 0 {
 		return nil
@@ -404,7 +404,7 @@ func notificationFromPB(n *pb.Notification) sdk.Notification {
 		Severity: model.Severity(n.GetSeverity()),
 		Tenant:   n.GetTenant(),
 		// Empty -> nil, like labelsFromPB: a fields-less notification decodes to
-		// the same "none" representation (nil) it was encoded from (S142).
+		// the same "none" representation (nil) it was encoded from.
 		Fields:  labelsFromPB(n.GetFields()),
 		Time:    tsFromPB(n.GetTime()),
 		Actions: notificationActionsFromPB(n.GetActions()),

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE EDITION SUMMARY (, B5 step 8; EDITIONS.md rule 2.5). A server whose licence
+// THE EDITION SUMMARY. A server whose licence
 // lapsed, or holds a lower edition than the modules it runs, deletes nothing: what those
 // modules stored stays readable and exportable, and only adding to them stops. The engine
 // says which modules run above the running edition (GET /v1/console/edition/summary); this

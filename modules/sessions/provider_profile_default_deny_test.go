@@ -73,7 +73,7 @@ func TestOrganizationProfileDefaultDenyEveryDoor(t *testing.T) {
 				t.Cleanup(func() { f.m.ActiveUserCount = count })
 				f.m.ActiveUserCount = func(context.Context, int) (int, bool, error) { return 1, false, nil }
 				if err := f.m.callerMayUse(ctx, f.tenant, member, f.a, "claude"); !errors.Is(err, ErrProfileNotAssigned) {
-					t.Fatalf("EDITIONS P11/P12: unassigned managed key on a one-person server = %v, want refusal", err)
+					t.Fatalf("unassigned managed key on a one-person server = %v, want refusal", err)
 				}
 			})
 			t.Run("named-tool", func(t *testing.T) {
@@ -88,7 +88,7 @@ func TestOrganizationProfileDefaultDenyEveryDoor(t *testing.T) {
 				}
 			})
 			t.Run("resolve", func(t *testing.T) {
-				got, err := f.m.resolveProfileForCaller(ctx, mc, "claude")
+				got, err := f.m.decideLaunch(ctx, mc, "claude", launchResolve)
 				if !errors.Is(err, ErrProfileNotAssigned) {
 					t.Fatalf("organization resolve = %+v, %v; want refusal", got, err)
 				}

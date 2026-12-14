@@ -185,7 +185,7 @@ Community console answers its address by naming the edition.
 | Logs | `/logs` | The live engine log stream, with level and module filters, search and pause | `system:admin` | [how-to/troubleshooting](/how-to/troubleshooting/) |
 | Setup | `/onboarding` | Step-by-step deployment configuration | `system:admin` | [start/quickstart](/start/quickstart/) |
 | Updates | `/updates` | The version this engine runs, the newest signed release in its channel, and one action to install it | `system:admin` | [how-to/upgrade-and-rollback](/how-to/upgrade-and-rollback/) |
-| Vault | `/vault` | Your passwords, notes and authenticator codes | `tenant:read` | [reference/console](/reference/console/) |
+| Vault | `/vault` | Your passwords, notes and authenticator codes | any signed-in user | [reference/console](/reference/console/) |
 
 ### Sign-in, setup and account
 

@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"path"
 	"slices"
 	"strconv"
@@ -22,12 +23,50 @@ import (
 // input is stdin; env contains only the profile's author/committer identity.
 type LocalGitRunner func(ctx context.Context, args []string, input string, env []string) (string, error)
 
+// LocalGitStream runs local Git as LocalGitRunner does, with stdin read from in and stdout
+// written to out as Git prints it, unbounded: for a command whose input or answer grows with
+// the folder (a commit of many files, a whole tree's listing), which out reads as it comes.
+type LocalGitStream func(ctx context.Context, args []string, in io.Reader, out io.Writer, env []string) error
+
 // LocalRepository supplies the local work preceding publication through this
-// connector. No remote, publication credential, or host API is needed here.
-type LocalRepository struct{ Run LocalGitRunner }
+// connector. No remote, publication credential, or host API is needed here. Stream is
+// needed only by the reads and the commit that grow with the folder (CommitEntries).
+type LocalRepository struct {
+	Run    LocalGitRunner
+	Stream LocalGitStream
+}
 
 // ErrLocalInput identifies a refused path, message or branch name.
 var ErrLocalInput = errors.New("invalid Git input")
+
+// CommitRefusal is a refused commit of a session's folder with its cause, so the answer
+// names that cause and no other. Err wraps ErrLocalInput and says it in words.
+type CommitRefusal struct {
+	// Reason is one of the CommitRefused* causes.
+	Reason string
+	Err    error
+}
+
+func (e *CommitRefusal) Error() string { return e.Err.Error() }
+func (e *CommitRefusal) Unwrap() error { return e.Err }
+
+// The causes of a CommitRefusal.
+const (
+	// CommitRefusedReadOnly: the folder is read-only, or the session's folder access is restricted.
+	CommitRefusedReadOnly = "read_only"
+	// CommitRefusedStillWorking: work dispatched to the session still holds its folder.
+	CommitRefusedStillWorking = "still_working"
+	// CommitRefusedNoIdentity: the person's profile has no name or email, or the caller is no person.
+	CommitRefusedNoIdentity = "no_identity"
+	// CommitRefusedMessage: the commit message is empty, too long, or carries a reserved trailer.
+	CommitRefusedMessage = "message"
+	// CommitRefusedNestedRepository: the folder holds a Git repository of its own that is not published.
+	CommitRefusedNestedRepository = "nested_repository"
+	// CommitRefusedGit: Git itself refused; the words are Git's.
+	CommitRefusedGit = "git"
+	// CommitRefusedSession: the session's Git cannot be used (not live, or not isolated).
+	CommitRefusedSession = "session"
+)
 
 // LocalCommandExit retains an actual Git exit code while preserving the
 // confined runner's explanation. Validation must not hide infrastructure errors.
@@ -73,26 +112,48 @@ func (l LocalRepository) run(ctx context.Context, args []string, input string, e
 // runRefusing is run that, with mergeDrivers, also refuses a configured merge driver,
 // for a command that merges file content.
 func (l LocalRepository) runRefusing(ctx context.Context, mergeDrivers bool, args []string, input string, env []string) (string, error) {
+	if err := l.refuseConfig(ctx, mergeDrivers); err != nil {
+		return "", err
+	}
+	return l.Run(ctx, args, input, env)
+}
+
+// stream is run for a command that reads its input and prints its answer as a stream.
+func (l LocalRepository) stream(ctx context.Context, args []string, in io.Reader, out io.Writer, env []string) error {
+	if l.Stream == nil {
+		return errors.New("session Git runner unavailable")
+	}
+	if err := l.refuseConfig(ctx, false); err != nil {
+		return err
+	}
+	if in == nil {
+		in = strings.NewReader("")
+	}
+	return l.Stream(ctx, args, in, out, env)
+}
+
+// refuseConfig refuses a repository whose configuration names a program Git would run.
+func (l LocalRepository) refuseConfig(ctx context.Context, mergeDrivers bool) error {
 	if l.Run == nil {
-		return "", errors.New("session Git runner unavailable")
+		return errors.New("session Git runner unavailable")
 	}
 	// --get-regexp exits 1 for an empty result, so --list supplies the keys without
 	// turning the normal empty answer into an execution failure.
 	config, err := l.Run(ctx, []string{"config", "--includes", "--name-only", "--list"}, "", nil)
 	if err != nil {
-		return "", err
+		return err
 	}
 	for _, key := range strings.Split(config, "\n") {
 		key = strings.ToLower(strings.TrimSpace(key))
 		if strings.HasPrefix(key, "include.") || strings.HasPrefix(key, "includeif.") ||
 			(strings.HasPrefix(key, "filter.") && (strings.HasSuffix(key, ".clean") || strings.HasSuffix(key, ".smudge") || strings.HasSuffix(key, ".process"))) {
-			return "", fmt.Errorf("%w: session Git refuses command filters and included repository configuration", ErrLocalInput)
+			return fmt.Errorf("%w: session Git refuses command filters and included repository configuration", ErrLocalInput)
 		}
 		if mergeDrivers && strings.HasPrefix(key, "merge.") && strings.HasSuffix(key, ".driver") {
-			return "", fmt.Errorf("%w: session Git does not continue or abort while a merge driver is configured", ErrLocalInput)
+			return fmt.Errorf("%w: session Git does not continue or abort while a merge driver is configured", ErrLocalInput)
 		}
 	}
-	return l.Run(ctx, args, input, env)
+	return nil
 }
 
 // Status reads NUL-delimited, rename-free porcelain: paths containing spaces,
@@ -372,7 +433,7 @@ func (l LocalRepository) fileDiff(ctx context.Context, p string, staged bool) (f
 // CommitInput refuses a message or identity Commit would refuse.
 func CommitInput(message, name, email string) error {
 	if strings.TrimSpace(message) == "" || len(message) > 8192 || strings.ContainsRune(message, 0) || !utf8.ValidString(message) {
-		return fmt.Errorf("%w: a commit message of at most 8192 bytes is required", ErrLocalInput)
+		return &CommitRefusal{Reason: CommitRefusedMessage, Err: fmt.Errorf("%w: a commit message of at most 8192 bytes is required", ErrLocalInput)}
 	}
 	return identityInput(name, email)
 }
@@ -394,69 +455,51 @@ var ErrNoBranch = errors.New("the session folder is on no branch")
 var ErrNoCommit = errors.New("the session branch has no commit")
 
 // LocalHead is the branch a folder is on and the commit and tree it holds, and
-// whether CommitAll just made that commit.
+// whether CommitEntries just made that commit.
 type LocalHead struct {
 	Branch, Commit, Tree string
 	Committed            bool
+	// Paths are the paths the commit took, when one was made (CommitEntries).
+	Paths []string
+	// LeftOut are the folder's changes the commit did not take, and why. Truncated says
+	// the folder holds more changes than were read (the status lists 200).
+	LeftOut   []LeftChange
+	Truncated bool
 }
 
-// refuseNestedRepositories refuses a folder that holds a Git repository of its own that the
-// branch does not track. The status reads untracked files one by one, so the only folder it
-// lists whole («name/») is such a repository. `git add --all` would stage it as a gitlink: a
-// link to a commit that exists only in this folder, which no clone can fetch, and which the
-// Changes list (it ignores submodules) never shows. Every record is read, not Status's first
-// 200. A submodule the branch already tracks is not untracked and is not listed.
-func (l LocalRepository) refuseNestedRepositories(ctx context.Context) error {
-	raw, err := l.run(ctx, []string{"status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"}, "", nil)
-	if err != nil {
-		return err
-	}
-	var nested []string
-	for _, record := range strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00") {
-		if strings.HasPrefix(record, "?? ") && strings.HasSuffix(record, "/") {
-			nested = append(nested, record[3:])
-		}
-	}
-	switch len(nested) {
-	case 0:
-		return nil
-	case 1:
-		return fmt.Errorf("%w: %s is a Git repository of its own inside the session folder, and it is not published: move it out of the folder, remove it, or commit inside it", ErrLocalInput, nested[0])
-	}
-	return fmt.Errorf("%w: %s are Git repositories of their own inside the session folder, and they are not published: move them out of the folder, remove them, or commit inside them", ErrLocalInput, strings.Join(nested, ", "))
+// LeftChange is a change of the folder that a ship of a session leaves where it is,
+// uncommitted, and why: only what the session changed, and nothing else, is committed.
+type LeftChange struct {
+	Path string
+	// Reason is one of the Left* causes.
+	Reason string
+	// SessionRun and SessionName name the other session that changed the path, only when
+	// it is the person's own (Yours): another person's session is never named to them.
+	SessionRun, SessionName string
+	Yours                   bool
 }
 
-// CommitAll commits every change of the folder (the ignore rules still apply)
-// when there is one, and names the branch, HEAD and its tree. A clean folder
-// needs no message and no identity: its HEAD is what is published. Nothing is
-// staged when the message is refused.
-func (l LocalRepository) CommitAll(ctx context.Context, message, name, email string) (LocalHead, error) {
-	status, err := l.Status(ctx)
-	if err != nil {
-		return LocalHead{}, err
-	}
-	if status.Branch == "" {
-		return LocalHead{}, ErrNoBranch
-	}
-	head := LocalHead{Branch: status.Branch}
-	if len(status.Files) > 0 {
-		// Refused before anything is staged.
-		if err := CommitInput(message, name, email); err != nil {
-			return LocalHead{}, err
-		}
-		if err := l.refuseNestedRepositories(ctx); err != nil {
-			return LocalHead{}, err
-		}
-		if _, err := l.run(ctx, []string{"add", "--all", "--"}, "", nil); err != nil {
-			return LocalHead{}, err
-		}
-		if err := l.Commit(ctx, message, name, email); err != nil {
-			return LocalHead{}, err
-		}
-		head.Committed = true
-	}
+// The causes of a LeftChange.
+const (
+	// LeftOutsideSession: the change, or part of it, was made while none of this
+	// session's turns ran: by another session, by a person, or outside Olivares.
+	LeftOutsideSession = "outside_session"
+	// LeftOtherSession: another session worked in the same folder while this session's
+	// turn changed the path, or another person wrote it through the product, so the change
+	// is not this session's alone.
+	LeftOtherSession = "other_session"
+	// LeftOtherPerson: another person was working in the folder (for example an open
+	// terminal or SFTP connection) while this session's turn ran, so its paths are unprovable.
+	LeftOtherPerson = "other_person"
+	// LeftUnknown: the engine kept no complete record of the turn that changed it, so it
+	// cannot tell whose the change is.
+	LeftUnknown = "unknown"
+)
+
+// nameHead fills head with the commit and tree HEAD holds.
+func (l LocalRepository) nameHead(ctx context.Context, head LocalHead) (LocalHead, error) {
 	// --verify --quiet exits 1, with no output, for a branch that has no commit.
-	_, err = l.run(ctx, []string{"rev-parse", "--verify", "--quiet", "HEAD"}, "", nil)
+	_, err := l.run(ctx, []string{"rev-parse", "--verify", "--quiet", "HEAD"}, "", nil)
 	var exit *LocalCommandExit
 	if errors.As(err, &exit) && exit.Code == 1 {
 		return LocalHead{}, ErrNoCommit

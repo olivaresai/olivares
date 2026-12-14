@@ -1626,7 +1626,7 @@ describe('WorkSurface — the row menu and the Archived section', () => {
 })
 
 // «A new folder for this session»: no registered folder, a folder of the session's own. Its
-// terminal is the session's (EDITIONS T1), and the same key opens it.
+// terminal is the session's, and the same key opens it.
 it('opens the terminal of a session that works in a folder of its own', async () => {
   stubViewportWidth(1440)
   const run = {

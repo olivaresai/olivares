@@ -161,6 +161,10 @@
     "reason": "an example value for the field: the same in every language",
     "files": ["features/console/edition-card.tsx"]
   },
+  "OAI-XXXXX-XXXXX-XXXXX-XXXXX-XXXXX": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/console/license-key-activation.tsx"]
+  },
   "npx": {
     "reason": "an example value for the field: the same in every language",
     "files": ["features/console/edition-mcp-form.tsx"]

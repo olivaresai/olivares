@@ -13,8 +13,10 @@
 //      URL history while keeping React / Testing Library's one-time document listeners intact.
 //   2. Resets shared library singletons (i18n feature/language state, TanStack Query
 //      onlineManager/focusManager), clears every `vi.mock` registration, and invalidates
-//      all non-immutable `src/` modules plus any mocked third-party modules in Vitest's
-//      module runner so module state and mocks never leak from one file to the next.
+//      all non-immutable `src/` modules, every other first-party module under the project
+//      root outside `node_modules/` (e2e-visual/, e2e/, scripts/, …), plus any mocked
+//      third-party modules in Vitest's module runner so module state and mocks never leak
+//      from one file to the next.
 const DOM_ISOLATION_KEY = Symbol.for('olivares.vitest.domIsolation')
 const DEFAULT_URL = 'http://localhost:3000/'
 
@@ -489,6 +491,19 @@ function isSetupPreservedSrc(normalized: string, srcPrefix: string): boolean {
   return SETUP_PRESERVED_SRC.has(clean)
 }
 
+// A module of the project beside src/ (e2e-visual/routes.ts, e2e/, eslint-rules/, scripts/,
+// openapi/openapi.json, index.html?raw) is as much the file's own as one under src/: it can
+// read a module the file mocks, so it is reset with it (e2e-visual/routes.ts once kept the
+// route lists of extensions.composition.test.ts's mock into registry.a11y-coverage.test.ts).
+// Third-party packages and Vite's pre-bundled deps live under node_modules/ and stay hot.
+function isFirstPartyOutsideSrc(
+  normalized: string,
+  rootPrefix: string | undefined,
+): boolean {
+  if (!rootPrefix || !normalized.includes(rootPrefix)) return false
+  return !normalized.includes('/node_modules/')
+}
+
 function collectRegistryMockedIds(
   registry: VitestMockerRegistryLike | undefined,
   out: Set<string>,
@@ -507,10 +522,10 @@ function collectRegistryMockedIds(
 
 /**
  * Resets shared library singletons (i18n, preferenceStorage), clears all `vi.mock`
- * registrations, and invalidates and detaches every mutable `src/` module (plus any
- * mocked third-party modules) while keeping unmocked `node_modules/`, Vite pre-bundled
- * deps, and immutable English foundation i18n modules hot in the worker thread's module
- * cache. Detaching reset nodes from Vite's module maps ensures a late-settling in-flight
+ * registrations, and invalidates and detaches every mutable `src/` module, every other
+ * first-party module under the project root (e2e-visual/, e2e/, scripts/, …) and any mocked
+ * third-party module, while keeping unmocked `node_modules/`, Vite pre-bundled deps, and
+ * immutable English foundation i18n modules hot in the worker thread's module cache. Detaching reset nodes from Vite's module maps ensures a late-settling in-flight
  * dynamic import from a finished file cannot write stale unmocked exports back into the
  * next file's module graph.
  */
@@ -544,6 +559,7 @@ export function resetFileModules(options?: { preserveSetup?: boolean }): void {
 
   const root = worker.config?.root?.replace(/\\/g, '/').replace(/\/$/, '')
   const srcPrefix = root ? `${root}/src/` : '/src/'
+  const rootPrefix = root ? `${root}/` : undefined
 
   const isMocked = (id: string, node: EvaluatedModuleNode) => {
     if (mockedIds.size === 0) return false
@@ -560,13 +576,14 @@ export function resetFileModules(options?: { preserveSetup?: boolean }): void {
     const normalized = id.replace(/\\/g, '/')
     const mocked = isMocked(id, node)
     const inSrc = normalized.includes(srcPrefix)
+    const inProject = inSrc || isFirstPartyOutsideSrc(normalized, rootPrefix)
     const preserved =
       !mocked &&
       inSrc &&
       (isHotImmutableSrc(normalized, srcPrefix) ||
         (preserveSetup && isSetupPreservedSrc(normalized, srcPrefix)))
     const shouldReset =
-      normalized.startsWith('mock:') || mocked || (inSrc && !preserved)
+      normalized.startsWith('mock:') || mocked || (inProject && !preserved)
     if (!shouldReset) continue
     node.meta = undefined
     node.map = undefined

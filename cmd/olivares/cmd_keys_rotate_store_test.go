@@ -33,6 +33,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // `olivares keys rotate-store`: IT changes the key the secret
@@ -502,6 +503,41 @@ func TestStoreKeyRotationKeepsEverySecret(t *testing.T) {
 	})
 }
 
+// TestStoreKeyRotationSealsAgainTheValuesASessionKeeps: the values a session's run keeps sealed
+// for the mask of its tool's files open with the new key after a rotation, and with the old key
+// no more, so the next start and a backup still mask them; none is ever in the clear.
+func TestStoreKeyRotationSealsAgainTheValuesASessionKeeps(t *testing.T) {
+	onRotateStores(t, func(t *testing.T, e *rotateEstate) {
+		const value = "fwd-Rt5Wq8Zn2Lk7Vb4Xc9Mp3Hs6"
+		ctx := context.Background()
+		run := model.NewID().String()
+		keptSealedAccount(t, e.dir, "tenant-a", run, filepath.Join(e.dir, "profile-homes", "p1"), value)
+		oldKey := e.keyFile(t, rotateStoreKeyFileName)
+
+		out, err := runRotateStore(t, e.rotateArgs(t)...)
+		if err != nil {
+			t.Fatalf("keys rotate-store: %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "The values that 1 session(s) keep sealed for the mask of their tools' files were sealed again with the new key.") {
+			t.Errorf("the output does not say the session's kept values were sealed again:\n%s", out)
+		}
+		if strings.Contains(out, value) {
+			t.Fatal("the rotation's output holds a session's value")
+		}
+		got, err := sessions.KeptRunValues(ctx, e.dir, rotateSealerFromKeyFile(t, e.keyFile(t, rotateStoreKeyFileName)))
+		if err != nil || len(got) != 1 || string(got[0]) != value {
+			t.Fatalf("the new key opens %d kept value(s) (%v), want the session's one", len(got), err)
+		}
+		if _, err := sessions.KeptRunValues(ctx, e.dir, rotateSealerFromKeyFile(t, oldKey)); !errors.Is(err, auth.ErrNoSecretSealer) {
+			t.Fatalf("the old key still opens the session's kept values (%v)", err)
+		}
+		raw, err := os.ReadFile(filepath.Join(e.dir, "run", run, "tool-files.json"))
+		if err != nil || bytes.Contains(raw, []byte(value)) {
+			t.Fatalf("the run's account after the rotation (%v) holds the value in the clear", err)
+		}
+	})
+}
+
 // TestOldStoreKeyOpensNothing: a sealer built from a copy of the old key opens no
 // stored secret after the rotation.
 func TestOldStoreKeyOpensNothing(t *testing.T) {
@@ -915,6 +951,75 @@ func TestRotationWithTheKeyInTheEnvironmentWaitsForIT(t *testing.T) {
 	t.Setenv(secretStoreKeyEnv, strings.TrimSpace(string(newKey)))
 	e.engineOpensEverySecret(t)
 	e.recordVerifies(t)
+}
+
+// In environment-key mode, when an interrupted rotation resumes with state.Current == 0 &&
+// state.Next > 0 (stored secrets already rekeyed, run accounts still sealed under the old key),
+// rerunning `keys rotate-store --next-key-file` reseals remaining run accounts.
+func TestStoreKeyRotationFromEnvironmentResumesResealingRunValues(t *testing.T) {
+	clearSealerKeyEnv(t)
+	oldRaw := make([]byte, 32)
+	for i := range oldRaw {
+		oldRaw[i] = byte(210 - i)
+	}
+	oldKey := []byte(base64.StdEncoding.EncodeToString(oldRaw) + "\n")
+	e := &rotateEstate{dir: t.TempDir()}
+	t.Setenv(secretStoreKeyEnv, strings.TrimSpace(string(oldKey)))
+	seedDataDir(t, e.dir)
+	e.seed(t)
+	pf := l3Passphrase(t)
+	nextFile := filepath.Join(t.TempDir(), "next-store-key")
+	base := []string{"keys", "rotate-store", "--data-dir", e.dir, "--actor", "marta@contabilidad.example", "--reason", "scheduled rotation"}
+	with := func(args ...string) []string { return append(append([]string{}, base...), args...) }
+
+	if out, err := runRotateStore(t, with("--next-key-file", nextFile)...); err != nil {
+		t.Fatalf("writing next key: %v\n%s", err, out)
+	}
+	newKey, err := os.ReadFile(nextFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := e.backup(t, pf, "before-env-resume")
+	if out, err := runRotateStore(t, with("--next-key-file", nextFile, rotateStoreConfirmNodes, "--backup", bundle, "--passphrase-file", pf)...); err != nil {
+		t.Fatalf("first rotation: %v\n%s", err, out)
+	}
+
+	// Simulate an interrupted rotation where stored secrets are already under newKey (Current==0,
+	// Next>0) while a run account is still sealed under oldKey.
+	const value = "fwd-EnvResume9Lm4Wq7Zx2Kp8"
+	run := model.NewID().String()
+	oldSealer := rotateSealerFromKeyFile(t, oldKey)
+	sealed, err := oldSealer.Seal(context.Background(), model.TenantID("\x00run-handed-values|tenant-a|"+run), []byte(`{"values":["`+value+`"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	runDir := filepath.Join(e.dir, "run", run)
+	if err := os.MkdirAll(runDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	acct := `{"tenant":"tenant-a","run":"` + run + `","roots":["` + filepath.Join(e.dir, "profile-homes", "p1") + `"],"since":"2026-12-10T00:00:00Z","sealed":"` + sealed + `"}`
+	if err := os.WriteFile(filepath.Join(runDir, "tool-files.json"), []byte(acct), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Re-run rotate-store in environment-key mode while OLIVARES_SECRET_STORE_KEY still holds oldKey.
+	out, err := runRotateStore(t, with("--next-key-file", nextFile)...)
+	if err != nil {
+		t.Fatalf("resumed env rotation: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "The values that 1 session(s) keep sealed for the mask of their tools' files were sealed again with the new key.") {
+		t.Fatalf("resumed env rotation output did not report resealing run values:\n%s", out)
+	}
+	if strings.Contains(out, value) {
+		t.Fatal("resumed env rotation output leaked session value")
+	}
+	got, err := sessions.KeptRunValues(context.Background(), e.dir, rotateSealerFromKeyFile(t, newKey))
+	if err != nil || len(got) != 1 || string(got[0]) != value {
+		t.Fatalf("new key opens %d kept value(s) (%v), want 1", len(got), err)
+	}
+	if _, err := sessions.KeptRunValues(context.Background(), e.dir, oldSealer); !errors.Is(err, auth.ErrNoSecretSealer) {
+		t.Fatalf("old key still opens kept values after resumed env rotation: %v", err)
+	}
 }
 
 // TestStoreKeyRotationIsACommandOnly: the rotation is a command IT runs on the

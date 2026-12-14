@@ -78,7 +78,7 @@ olivares_pick_exec_workdir() {
 	# mount /tmp noexec and leave /var/tmp normal, which is exactly the case that would leave without a candidate
 	# a runner whose RUNNER_TEMP hangs off a $HOME 0700. It goes AFTER /tmp because it is persistent
 	# across reboots and therefore a worse place for garbage, not because it is less useful.
-	for cand in "${OLIVARES_GATE_BINDIR:-}" "${RUNNER_TEMP:-}" "${TMPDIR:-}" /tmp /var/tmp "${HOME:-}" /workspace/.olivares-tmptest; do
+	for cand in "${OLIVARES_GATE_BINDIR:-}" "${RUNNER_TEMP:-}" "${TMPDIR:-}" /tmp /var/tmp "${HOME:-}"; do
 		[ -n "$cand" ] || continue
 		mkdir -p "$cand" 2>/dev/null || continue
 		d="$(mktemp -d -p "$cand" "${tag}.XXXXXX" 2>/dev/null)" || continue  # mktemp-keep: d a library: printed to the caller, which removes it; removed here on every refusal

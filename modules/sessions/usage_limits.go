@@ -22,7 +22,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The limits the server sets per person (EDITIONS.md U3, Olivares AI Engineer, key usage): a
+// The limits the server sets per person (Olivares AI Engineer, key usage): a
 // person's spend limit for a day, a week or a month, read, set and removed on the engine's
 // API under /v1/m/sessions/usage/limits. They are the spend limits of the apps gateway's admin
 // API (/v1/organizations/spend_limits on the inference proxy's listener), one store and one
@@ -32,7 +32,7 @@ import (
 //
 // Reading one's own limits needs only sessions:run:read; another person's, setting and
 // removing need sessions:run:admin, the administrator of other people's sessions and usage
-// (Usage › People). Setting a limit for another person is Business (EDITIONS.md U5, the
+// (Usage › People). Setting a limit for another person is Business (the
 // SpendLimitsForOthers seam); reading and removing one is Engineer's. So is the spend so far
 // of each period of one's own; another person's is their cost, Business (U4b, CostOfOthers).
 
@@ -144,7 +144,7 @@ func (m *Module) handlePersonLimits(w http.ResponseWriter, r *http.Request, mc a
 		writePersonLimitErr(w, r, err)
 		return
 	}
-	// The cost of other people is Business's (EDITIONS.md U4b); one's own spend is one's own.
+	// The cost of other people is Business's; one's own spend is one's own.
 	othersSpend := m.rt.CostOfOthers != nil && m.rt.CostOfOthers() == nil
 	items := []personLimitDTO{}
 	for _, row := range result.Data {
@@ -203,7 +203,7 @@ func (m *Module) handleSetPersonLimit(w http.ResponseWriter, r *http.Request, mc
 		}
 		spec.Amount = &amount
 	}
-	// A limit for another person is Business (EDITIONS.md U5); one's own is the usage row's.
+	// A limit for another person is Business; one's own is the usage row's.
 	if body.UserID != mc.Principal.UserID.String() {
 		if err := spendLimitsForOthers(m.rt.SpendLimitsForOthers); err != nil {
 			writeRunErr(w, r, err)

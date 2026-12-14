@@ -7,7 +7,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"log/slog"
 	"strings"
@@ -16,36 +15,28 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// A Community operator who sets OLIVARES_DECOY_CREDENTIALS_CONFIG gets a boot line that
-// names the key and the edition. Nothing is planted, and boot is not refused.
-func TestCommunityDecoyKeyNamesItselfAtBoot(t *testing.T) {
-	if thisEdition.sessionDecoys == nil {
-		t.Fatal("the community edition has no sessionDecoys port: a set OLIVARES_DECOY_CREDENTIALS_CONFIG is silent at boot")
-	}
-	var logs bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&logs, nil))
-	env := map[string]string{"OLIVARES_DECOY_CREDENTIALS_CONFIG": "/etc/olivares/decoys.json"}
-	if engine := thisEdition.sessionDecoys(getenvFrom(env), sessionDecoyDeps{}, log); engine != nil {
-		t.Fatalf("community binary planted decoys: %T", engine)
-	}
-	out := logs.String()
-	if !strings.Contains(out, "OLIVARES_DECOY_CREDENTIALS_CONFIG") || !strings.Contains(out, "community") {
-		t.Fatalf("boot log must name the key and the community edition, got %q", out)
+// Community links no decoy engine: the port is nil, which plants no decoy credentials and
+// watches for none (edition_ports.go). A set key is a stored control (stored_controls.go).
+func TestCommunityLinksNoDecoyEngine(t *testing.T) {
+	if thisEdition.sessionDecoys != nil {
+		t.Fatal("the community edition links a sessionDecoys port: olivares doctor and the start would read it as planting")
 	}
 }
 
-// An unset key keeps every Community boot quiet: no line and no engine.
+// An unset key keeps every Community boot quiet about decoys.
 func TestCommunityDecoyKeyUnsetIsSilent(t *testing.T) {
-	if thisEdition.sessionDecoys == nil {
-		t.Fatal("the community edition has no sessionDecoys port")
+	cfg := store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}
+	sink := &syncBuffer{}
+	eng, err := boot(context.Background(), bootConfigOn(t, cfg, slog.New(slog.NewTextHandler(sink, nil))))
+	if err != nil {
+		t.Fatalf("boot: %v", err)
 	}
-	var logs bytes.Buffer
-	log := slog.New(slog.NewTextHandler(&logs, nil))
-	if engine := thisEdition.sessionDecoys(getenvFrom(nil), sessionDecoyDeps{}, log); engine != nil {
-		t.Fatalf("community binary planted decoys with no key: %T", engine)
+	t.Cleanup(func() { _ = eng.Close() })
+	if eng.sessionDecoys != nil {
+		t.Fatalf("community binary built a decoy engine with no key: %T", eng.sessionDecoys)
 	}
-	if logs.Len() != 0 {
-		t.Fatalf("an unset key must not log, got %q", logs.String())
+	if out := sink.String(); strings.Contains(out, "OLIVARES_DECOY_CREDENTIALS_CONFIG") {
+		t.Fatalf("an unset key must not be named at boot, got:\n%s", out)
 	}
 }
 
@@ -60,7 +51,14 @@ func TestCommunityBootNamesASetDecoyKey(t *testing.T) {
 		t.Fatalf("a Community boot with the key set must still boot: %v", err)
 	}
 	t.Cleanup(func() { _ = eng.Close() })
-	if out := sink.String(); !strings.Contains(out, "OLIVARES_DECOY_CREDENTIALS_CONFIG") || !strings.Contains(out, "edition=community") {
+	if eng.sessionDecoys != nil {
+		t.Fatalf("community binary built a decoy engine: %T", eng.sessionDecoys)
+	}
+	out := sink.String()
+	if !strings.Contains(out, "OLIVARES_DECOY_CREDENTIALS_CONFIG") || !strings.Contains(out, "edition=community") {
 		t.Fatalf("boot log must name the key and edition=community, got:\n%s", out)
+	}
+	if !strings.Contains(out, "plants none and watches for none") {
+		t.Fatalf("boot log must say that nothing is planted, got:\n%s", out)
 	}
 }

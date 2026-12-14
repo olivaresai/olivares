@@ -79,6 +79,8 @@ type ProviderProbeRequest struct {
 	Kind    string
 	BaseURL string
 	APIKey  string
+	// Reach is which addresses the test may connect to: the record's calls' own.
+	Reach ProviderReach
 }
 
 // ProviderCapabilities is an observation of one model, not a catalog promise.

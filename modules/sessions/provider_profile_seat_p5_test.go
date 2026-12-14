@@ -18,8 +18,8 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// TestRefusesToShareVendorOwnLoginSubscription verifies EDITIONS.md 1.5 P5:
-// a vendor's own sign-in is never shared. Explicit shared own-login creation is
+// TestRefusesToShareVendorOwnLoginSubscription verifies that a vendor's own sign-in is
+// never shared. Explicit shared own-login creation is
 // refused, unowned own-login accounts remain one-person seats rather than shared
 // homes, and multi-assigned profiles cannot be switched to provider_account_home.
 func TestRefusesToShareVendorOwnLoginSubscription(t *testing.T) {

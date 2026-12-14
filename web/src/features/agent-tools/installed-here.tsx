@@ -57,7 +57,7 @@ export function InstalledHere({
   const { activeTenant, can } = useAuth()
   const { activeWorkspace, activeWorkspaceName } = useWorkspaceStore()
   const skillsModuleOff = useModulesStore((s) => s.off.has('skills'))
-  // The skills catalog's permission is the skills module's (EDITIONS R8, Engineer): it is
+  // The skills catalog's permission is the skills module's (Engineer): it is
   // asked only where that module runs.
   const on = useModuleEnabled()
   const may = (permission: string) => can(permission) && on(permission)

@@ -12,6 +12,7 @@ import { useSessionStore } from '@/stores/session'
 const auth = vi.hoisted(() => ({
   tenant: 't1',
   permissions: new Set<string>(),
+  confinedWorkspace: null as string | null,
 }))
 vi.mock('@tanstack/react-router', async () =>
   (await import('@/test/fake-router')).fakeRouterModule(),
@@ -21,6 +22,7 @@ vi.mock('@/lib/auth/context', () => ({
     activeTenant: auth.tenant,
     principal: { user_id: 'u1' },
     can: (p: string) => !auth.permissions.has(p),
+    confinedWorkspace: auth.confinedWorkspace,
   }),
 }))
 vi.mock('@/components/ui/toaster', () => ({
@@ -79,6 +81,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   auth.tenant = 't1'
   auth.permissions.clear()
+  auth.confinedWorkspace = null
   useTenantStore.getState().setActiveTenant('t1')
   files = {
     'index.md': '# Research\n\n[Earth](wiki/earth.md)',
@@ -231,7 +234,25 @@ describe('Workspace Wiki', () => {
     await user.click(screen.getByRole('button', { name: 'Lint' }))
     await waitFor(() => expect(launch).toHaveBeenCalledTimes(1))
     expect(launch.mock.calls[0]![0].quick.driver).toBe('codex')
+    expect(launch.mock.calls[0]![0].quick).not.toHaveProperty('reusesProfile')
     expect(screen.getByRole('option', { name: 'Grok Build' })).toBeDisabled()
+  })
+
+  it('starts a person confined to a department on what the engine names for them, never a set-up', async () => {
+    auth.confinedWorkspace = 'ws_finance'
+    const user = userEvent.setup()
+    show()
+    await screen.findByRole('link', { name: 'Earth' })
+    await waitFor(() =>
+      expect(screen.getByRole('option', { name: 'Codex' })).not.toBeDisabled(),
+    )
+    await user.selectOptions(screen.getByLabelText('AI tool'), 'codex')
+    await user.click(screen.getByRole('button', { name: 'Lint' }))
+    await waitFor(() => expect(launch).toHaveBeenCalledTimes(1))
+    expect(launch.mock.calls[0]![0].quick).toMatchObject({
+      driver: 'codex',
+      reusesProfile: true,
+    })
   })
 
   it.each(['sessions:profile:write', 'sessions:template:read'])(

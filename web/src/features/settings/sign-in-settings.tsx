@@ -50,7 +50,7 @@ export function SignInSettings() {
   // whom People showed it. An organization admin sets single sign-on up and keeps the keys;
   // anyone else reads its live state and sets up their own factors.
   const tenantAdmin = can('tenant:admin')
-  // Single sign-on is Business (an internal design note (not shipped) I4, I7): the identity folder fills the
+  // Single sign-on is Business: the identity folder fills the
   // edition seam with its set-up and its live state; a licensed build still shows its stored
   // provider under a lower licence. Elsewhere the section names the edition.
   const business = useLicensedCapability('business')

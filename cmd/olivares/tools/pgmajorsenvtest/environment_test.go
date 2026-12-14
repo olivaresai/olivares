@@ -929,7 +929,7 @@ func checkInvocation(i int, fields []string, major int) error {
 		"OLIVARES_TEST_VECTOR_DSN", "OLIVARES_TEST_POSTGRES_REQUIRED", "OLIVARES_TEST_PG_EXPECT_MAJOR", "OLIVARES_TEST_POSTGRES_MAJOR_DSNS",
 		"OLIVARES_TEST_POSTGRES_OTHER_DSN", "OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR"}
 	// 300m matches the measured worst case of this suite on this host and the
-	// ceiling main-suite.yml already budgets; 45m is what cut every pass.
+	// ceiling the development suite already budgets; 45m is what cut every pass.
 	args := []string{"test", "-json", "-skip", "^$", "-count=1", "-timeout", "300m",
 		"github.com/olivaresai/olivares/fixture/first", "github.com/olivaresai/olivares/fixture/second"}
 	if len(fields) < len(names) {

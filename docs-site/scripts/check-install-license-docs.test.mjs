@@ -72,10 +72,9 @@ test('fails when an inline command references an uncreated local file', () => {
   assert.ok(errs.some((e) => e.includes('mystery.key') && e.includes('not introduced')), `got: ${errs}`)
 })
 
-test('fails on alternate run-as, alternate reload, rehearsal link, Compose without -f, or COPY --chmod', () => {
+test('fails on alternate run-as, alternate reload, Compose without -f, or COPY --chmod', () => {
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE + '\nRun `sudo -u olivares olivares license status`.\n' })).some((e) => e.includes('sudo -u olivares')))
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE + '\nRun `sudo systemctl reload olivares`.\n' })).some((e) => e.includes('systemctl reload')))
-  assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE + '\nSee [rehearse](/how-to/rehearse-commercial-cycle/).\n' })).some((e) => e.includes('rehearse-commercial-cycle')))
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE + '\nRun `docker compose restart olivares`.\n' })).some((e) => e.includes('-f deploy/compose/docker-compose.yml')))
   assert.ok(checkInstallLicenseDocs(allLocales({ en: CLEAN_PAGE.replace('COPY olivares', 'COPY --chmod=0755 olivares') })).some((e) => e.includes('COPY --chmod')))
 })

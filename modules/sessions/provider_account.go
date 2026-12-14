@@ -531,6 +531,19 @@ func (m *Module) AdoptProviderAccount(ctx context.Context, actor auth.Principal,
 func (m *Module) adoptOnce(ctx context.Context, actor auth.Principal, tenant model.TenantID, ref, name string, lost map[string]bool) (ProviderAccount, adoptAttempt, error) {
 	var out ProviderAccount
 	var at adoptAttempt
+	others, oerr := m.storedProfilesOnEnv(tenant, "")
+	if oerr != nil {
+		m.warnf("sessions: cannot read provider profiles to check home overlap before adopting an account", "err", redactErr(oerr))
+		return ProviderAccount{}, adoptAttempt{}, errProfileIndexUnread
+	}
+	folders, ferr := m.registeredFolders(tenant, true)
+	if ferr != nil {
+		m.warnf("sessions: cannot read registered folders to check home overlap before adopting an account", "err", redactErr(ferr))
+		return ProviderAccount{}, adoptAttempt{}, errFolderIndexUnread
+	}
+	// Resolve server headcount before opening the write transaction: on single-connection
+	// SQLite, calling onePersonServer (which opens an AuthView) inside m.Data.Mutate deadlocks.
+	several := !onePersonServer(ctx)
 	err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
 		repo, _, err := accountHomeAdmission(ctx, sc, tenant)
 		if err != nil {
@@ -548,6 +561,22 @@ func (m *Module) adoptOnce(ctx context.Context, actor auth.Principal, tenant mod
 			return ErrAccountAlreadyNamed
 		}
 		if err := m.rejectManagedRegistration(rec.String(colPPConfigHome), rec.String(colPPUserHome)); err != nil {
+			return err
+		}
+		prof := profileFromRecord(rec)
+		if prof.Tenant.IsZero() {
+			prof.Tenant = tenant
+		}
+		if o := m.peoplesHomesOverlapWith(prof, others); o != nil {
+			return errHomeOverPeoplesHomes(o)
+		}
+		if o := m.nestedNamedHome(prof); o != nil {
+			return errHomeOverPeoplesHomes(o)
+		}
+		if o := m.profileHomeServerDataOverlap(prof); o != nil {
+			return errHomeOverPeoplesHomes(o)
+		}
+		if err := m.refuseHomeInFoldersWithHeadcount(prof, folders, several); err != nil {
 			return err
 		}
 		at.proposed = name

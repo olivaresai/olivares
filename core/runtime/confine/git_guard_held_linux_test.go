@@ -7,7 +7,6 @@
 package confine
 
 import (
-	"encoding/json"
 	"errors"
 	"math/rand/v2"
 	"os"
@@ -111,20 +110,14 @@ func soakSaid(t *testing.T, ranHeld, tries int) {
 // records of the layer stays as WrapMounts wrote it).
 func moveLayer(t *testing.T, cmd *exec.Cmd, move func(m *Mounts)) {
 	t.Helper()
-	layer := slices.Index(cmd.Args, mountsArg)
-	if layer < 0 {
+	m, ok := CommandMounts(cmd)
+	if !ok {
 		t.Fatalf("the launch carries no mount layer: %q", cmd.Args)
 	}
-	var m Mounts
-	if err := json.Unmarshal([]byte(cmd.Args[layer+1]), &m); err != nil {
-		t.Fatal(err)
-	}
 	move(&m)
-	payload, err := json.Marshal(m)
-	if err != nil {
+	if err := ReplaceCommandMounts(cmd, m); err != nil {
 		t.Fatal(err)
 	}
-	cmd.Args[layer+1] = string(payload)
 }
 
 // elsewhere names path, a path of from, in to.
@@ -180,11 +173,18 @@ func TestALaunchIsRefusedWhenAGuardedPathIsNotItsOwnReadOnlyMount(t *testing.T) 
 	}
 	// Stand in for the name having led to the other folder when the layer mounted: the
 	// layer's own paths name it, and nothing else of the launch changes.
-	layer := slices.Index(cmd.Args, mountsArg)
-	if layer < 0 || !strings.Contains(cmd.Args[layer+1], folder) {
-		t.Fatalf("the launch carries no mount layer for the folder: %q", cmd.Args)
-	}
-	cmd.Args[layer+1] = strings.ReplaceAll(cmd.Args[layer+1], folder, other)
+	moveLayer(t, cmd, func(m *Mounts) {
+		if !slices.ContainsFunc(m.ReadOnly, func(path string) bool { return strings.HasPrefix(path, folder+"/") }) {
+			t.Fatalf("the launch carries no mount layer for the folder: %+v", m)
+		}
+		for _, paths := range [][]string{m.ReadOnly, m.Pin} {
+			for i, path := range paths {
+				if path == folder || strings.HasPrefix(path, folder+"/") {
+					paths[i] = other + strings.TrimPrefix(path, folder)
+				}
+			}
+		}
+	})
 	out, err := cmd.CombinedOutput()
 	t.Logf("the launch said (%v):\n%s", err, out)
 	if err == nil || strings.Contains(string(out), "hook=") || strings.Contains(string(out), "config=") {

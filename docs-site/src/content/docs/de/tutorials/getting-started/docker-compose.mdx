@@ -25,8 +25,8 @@ Erststart-Ablauf, den sie steuern, ist derselbe, der im
 das Binary verifiziert wird.
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.1` vor dem Produktiveinsatz.
+<Aside type="note" title="Olivares AI 1.0.2">
+Prüfen Sie die veröffentlichten Container-Images und Digests von Olivares AI `1.0.2` vor dem Produktiveinsatz.
 </Aside>
 {/* /release */}
 
@@ -211,6 +211,20 @@ Produktiv-Postgres-Deployment verwendet TLS mit `sslmode=verify-full` und ein
 DSN-Secret — das ist der
 [Kubernetes/Helm-Pfad](/tutorials/getting-started/kubernetes/).
 </Aside>
+
+## 5. Olivares AI Engineer oder Olivares AI Business
+
+Der Stack führt das öffentliche Image Olivares AI Community aus. Für eine kostenpflichtige Edition
+aktivieren Sie Ihre Lizenz im laufenden Container, aus einem beliebigen Verzeichnis, und fügen den
+Aktivierungsschlüssel aus Ihrer Lizenz-E-Mail ein, wenn danach gefragt wird:
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+Der Container führt danach den lizenzierten Build derselben Version aus und behält ihn nach einem
+Neustart, einem Neuerstellen und einem neuen Image. [Lizenz installieren](/how-to/install-a-license/#docker-and-compose) beschreibt die
+Einzelheiten, die Form ohne Abfrage und die Bedeutung jeder Ablehnung.
 
 ## Health
 

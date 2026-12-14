@@ -240,6 +240,10 @@ func (c OllamaContainer) command(cfg OllamaConfig) []string {
 		"--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev",
 		"--cap-drop=ALL", "--security-opt", "no-new-privileges",
 	}
+	if strings.HasPrefix(daemonFamily(c.Runtime), "podman") {
+		// The service's output stays in the container's storage, never in the host's journal.
+		args = append(args, sessions.PodmanLogDriver)
+	}
 	uid, gid := os.Geteuid(), os.Getegid()
 	if strings.HasPrefix(daemonFamily(c.Runtime), "podman") && uid != 0 {
 		// Rootless podman (local or remote) maps the engine user to root inside by default;

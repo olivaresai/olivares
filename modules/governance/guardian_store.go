@@ -20,7 +20,7 @@ import (
 // product-wide finding rail. A rule matches high-risk findings and fires one containment
 // action, automatically or behind a single-human approval that the guardian sweep executes.
 //
-// Guardian loops are AI runtime security, Olivares AI Business (EDITIONS R27): the rules, their
+// Guardian loops are AI runtime security, Olivares AI Business: the rules, their
 // routes, the containment they fire and the sweep live with the R27 add-on (the licensed build's
 // module overlay, beside the circuit breaker that counts on the same rule model). This file is
 // what every build keeps of them:

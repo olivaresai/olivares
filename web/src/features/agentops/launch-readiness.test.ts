@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import i18n, { LANGUAGE_CODES } from '@/lib/i18n'
+import { withEveryLanguage } from '@/test/languages'
 import { ApiError } from '@/lib/api/errors'
 import { InvariantError } from '@/lib/api/invariant-error'
 import {
@@ -17,6 +19,8 @@ import {
   type LaunchReadinessObserverSnapshot,
   type SessionLaunchReadiness,
 } from '@/lib/api/sessions/launch-readiness'
+
+withEveryLanguage()
 
 function sample(
   over: Partial<SessionLaunchReadiness> = {},
@@ -263,5 +267,57 @@ describe('a launch that stopped as it started', () => {
         'fallback',
       ),
     ).toBe('fallback')
+  })
+})
+
+describe('launchFailureMessage: a source binding refuses the source', () => {
+  const refused = (type: string, ref: string) =>
+    new ApiError(
+      403,
+      'source_binding_refused',
+      `Your organization does not let you use the model ${ref} here. Choose another model, or ask an administrator to change its source binding.`,
+      undefined,
+      { source_type: type, source_ref: ref },
+    )
+
+  afterEach(async () => {
+    await i18n.changeLanguage('en')
+  })
+
+  it('names the refused source in the reader language, and nothing of the bindings', async () => {
+    await i18n.changeLanguage('en')
+    expect(launchFailureMessage(refused('mcp', 'lab-docs'), 'fallback')).toBe(
+      'Your organization does not let you use the MCP server lab-docs here. Choose another MCP server, or ask an administrator to change its source binding.',
+    )
+    await i18n.changeLanguage('de')
+    expect(launchFailureMessage(refused('model', 'lab-live'), 'fallback')).toBe(
+      'Ihre Organisation erlaubt Ihnen hier nicht, das Modell lab-live zu verwenden. Wählen Sie ein anderes Modell, oder bitten Sie einen Administrator, seine Quellbindung zu ändern.',
+    )
+  })
+
+  it('says every kind it may name in every language', async () => {
+    for (const lang of LANGUAGE_CODES) {
+      await i18n.changeLanguage(lang)
+      for (const kind of [
+        'model',
+        'provider',
+        'mcp',
+        'profile',
+        'tool',
+        'data',
+      ]) {
+        const text = launchFailureMessage(refused(kind, 'lab-src'), 'fallback')
+        expect(text, `${lang} ${kind}`).toContain('lab-src')
+        expect(text, `${lang} ${kind}`).not.toContain('sourceBindingRefused')
+        if (lang !== 'en') {
+          expect(text, `${lang} ${kind}`).not.toMatch(/^Your organization/)
+        }
+      }
+    }
+  })
+
+  it('reads the engine text when the answer names no source', () => {
+    const bare = new ApiError(403, 'source_binding_refused', 'engine words')
+    expect(launchFailureMessage(bare, 'fallback')).toBe('engine words')
   })
 })

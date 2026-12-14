@@ -303,7 +303,7 @@ var retirementSeeders = map[string]retirementSeeder{
 		}, s.id)
 	}},
 	"sourcescope.binding.scope_ref": {"sourcescope.binding", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
-		// A build without source scoping (EDITIONS P6) has no writer: the binding is stored as a
+		// A build without source scoping has no writer: the binding is stored as a
 		// downgraded engine finds it, and retirement holds it all the same.
 		if !carriesWithheldModules() {
 			return e.seedFenced(e.tT, "sourcescope.binding", model.Record{
@@ -317,7 +317,7 @@ var retirementSeeders = map[string]retirementSeeder{
 		}), "the user binding")
 	}},
 	"models.model_access.subject_ref": {"models.model_access", retireDeletes, func(e *consentEstate, s retirementSubject) model.ID {
-		// A build without the models module (EDITIONS P7) has no writer: the allow is stored as a
+		// A build without the models module has no writer: the allow is stored as a
 		// downgraded engine finds it.
 		if !carriesWithheldModules() {
 			return e.seedFenced(e.tT, "models.model_access", model.Record{

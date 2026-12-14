@@ -1274,7 +1274,7 @@ func gatePosture(wired bool, p availabilityPosture) string {
 }
 
 // personLimitsEdition answers whether this build and license hold the limits the server sets
-// per person (EDITIONS U3, Olivares AI Engineer), with the route gate this build binds, asked
+// per person (Olivares AI Engineer), with the route gate this build binds, asked
 // about their write PUT /v1/m/sessions/usage/limits: a Community build answers 403
 // edition_required naming Engineer, and the licensed build reads the live license at every
 // call. No gate (an engine that checks no edition) holds them.
@@ -1287,7 +1287,7 @@ func personLimitsEdition() error {
 
 // admissionInForce reports whether a launch or a proxied call asks FinOps admission: while
 // FinOps runs on this node (runs; nil means it runs), whose pooled budgets and group and
-// organization limits are Business's (EDITIONS U5), and wherever the edition holds the limits
+// organization limits are Business's, and wherever the edition holds the limits
 // per person (U3), which admission enforces whether FinOps runs or not. FinOps leaves what is
 // not in force as stored (finops.WithPooledBudgets).
 func admissionInForce(runs func(module string) bool) bool {
@@ -1295,7 +1295,7 @@ func admissionInForce(runs func(module string) bool) bool {
 }
 
 // secretAttachEdition answers a launch or a resume that attaches secrets of the tenant's
-// store at launch (EDITIONS X4, Olivares AI Engineer; sessions Dependencies.SecretAttach)
+// store at launch (Olivares AI Engineer; sessions Dependencies.SecretAttach)
 // with the route gate this build binds, asked about the capability's write PUT
 // /v1/m/governance/session-secrets: a Community build answers 403 edition_required naming
 // Engineer, and the licensed build reads the live license at every call. No gate (an engine
@@ -1309,7 +1309,7 @@ func secretAttachEdition() error {
 
 // organizationKeysEdition answers whether this build and license hold organization keys, the
 // keys nobody owns that an administrator adds for the organization and shares with everyone on
-// the server (EDITIONS P5, Olivares AI Engineer; sessions Dependencies.OrganizationKeys), with
+// the server (Olivares AI Engineer; sessions Dependencies.OrganizationKeys), with
 // the route gate this build binds, asked about the shared-providers write POST
 // /v1/m/sessions/provider-accounts: a Community build answers 403 edition_required naming
 // Engineer, and the licensed build reads the live license at every call. No gate (an engine
@@ -1321,8 +1321,22 @@ func organizationKeysEdition() error {
 	return nil
 }
 
+// providerInferenceEdition answers whether this build and license hold a model call the engine
+// makes on a provider record's key for a person: a routing policy run and an Ask Olivares turn
+// (Olivares AI Engineer; sessions Dependencies.ProviderInference). It asks the
+// route gate this build binds about the run's own route, POST
+// /v1/m/models/routing-policies/{id}/execute: a Community build answers 403 edition_required
+// naming Engineer, and the licensed build reads the live license at every call. No gate (an
+// engine that checks no edition) holds it.
+func providerInferenceEdition() error {
+	if gate := thisEdition.routeGate; gate != nil {
+		return gate(http.MethodPost, "/v1/m/models/routing-policies/{id}/execute")
+	}
+	return nil
+}
+
 // preparedAccountsEdition answers whether this build and license hold preparing a person's own
-// provider sign-in on their behalf (EDITIONS P11, Olivares AI Business; sessions
+// provider sign-in on their behalf (Olivares AI Business; sessions
 // Dependencies.PreparedAccounts). Below Business it answers 403 edition_required naming Business.
 func preparedAccountsEdition() error {
 	if grant := thisEdition.grantEdition; grant != nil {

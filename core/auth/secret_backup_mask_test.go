@@ -12,7 +12,7 @@ import (
 )
 
 // A backup masks out of what it carries of the tools' homes every value the store holds
-// (COURSE.md: «No secret that Olivares AI holds appears in plain text in ... a backup»), so it
+// (no secret that Olivares AI holds appears in plain text in a backup), so it
 // opens every one: the whole deployment's and every organization's, a person's own vault item
 // included. A backup is one audited act: the openings are not
 // recorded one by one, since no value leaves; the backup records itself once with their count,

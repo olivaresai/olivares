@@ -20,6 +20,52 @@ This deployment capability is distributed with Olivares AI Business. See [editio
 
 ## 5. Collectors DaemonSet (distributed ingest)
 
+## 6. Olivares AI Engineer and Business
+
+The edition is not chosen by the image: the chart's default image runs Olivares AI Community until
+it is activated. Put the activation key from your license email or the customer portal in a Secret
+and name it in `license.activationKeySecret`:
+
+```sh
+kubectl -n olivares create secret generic olivares-activation \
+  --from-file=activation-key=./activation-key.txt
+helm upgrade --install olivares ./olivares-chart_<version>.tgz -n olivares \
+  --reuse-values --set license.activationKeySecret=olivares-activation
+kubectl -n olivares exec statefulset/olivares-core -- \
+  olivares license status --data-dir /var/lib/olivares
+```
+
+On its first start the engine activates with the key, downloads the licensed build of the image's
+version into its data volume, verifies it against the key the image carries, and runs it. The key
+is never stored. The license, its renewal and the licensed build stay in the data volume: the
+license renews by itself while the engine runs, a pod restart keeps it, and `helm upgrade` to a new
+version downloads the licensed build of that version before the engine serves. Until the licensed
+build of a new version is available, the engine keeps running the licensed build it has, says so
+in its log and in **Settings › Edition**, and moves to the new version when it appears.
+
+Every replica presents the release's one instance identity, kept in the Secret
+`<release>-instance-id` that the chart creates on install and keeps across upgrades. A license is
+active on one server at a time: the replicas of a release are that server, and another release with
+the same key is refused. When the chart is rendered without access to the cluster (`helm template`
+or a GitOps controller), create the identity yourself and name it in `license.instanceIdSecret`:
+
+```sh
+kubectl -n olivares create secret generic olivares-instance-id \
+  --from-literal=instance-id="$(openssl rand -hex 32)"
+```
+
+The engine runs as a non-root user with a read-only root filesystem, and the data volume is the one
+place it writes and runs the licensed build from. Where policy allows only executables from images
+in your own registry, download the licensed image archive of the same version from the Downloads
+page of the customer portal, `docker load -i` it, push it to your registry, and set
+`image.repository` and `image.digest` to it. The activation Secret and the renewal are the same, and
+nothing is downloaded.
+
+With the operator, the `ControlPlane` field is `spec.activation.keySecret`; the operator creates the
+instance identity `<name>-instance-id`. A license file given through `core.licenseSecret` or, for a
+`ControlPlane`, `OLIVARES_LICENSE` in `spec.configRef` keeps working, and with an activation key it
+is renewed from the activation too.
+
 ## Monitoring
 
 ## Next steps

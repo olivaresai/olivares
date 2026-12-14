@@ -27,6 +27,13 @@
     "grantedByOwner": "이 조직의 소유자가 부여할 수 있습니다.",
     "grantedByAnotherOwner": "이 조직의 다른 소유자가 접근 권한을 확인할 수 있습니다."
   },
+  "selinuxFolder": {
+    "title": "SELinux가 이 폴더에 대한 접근을 차단하고 있습니다",
+    "descriptionAdd": "이 서버의 SELinux가 {{folder}}의 현재 레이블이 {{requiredType}}이 아니라 {{selinuxType}}이기 때문에 Olivares의 접근을 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "descriptionOpen": "이 서버의 SELinux가 {{folder}}의 현재 레이블이 {{requiredType}}이 아니라 {{selinuxType}}이기 때문에 Olivares에서 열 수 없도록 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "descriptionGeneric": "이 서버의 SELinux가 Olivares의 이 폴더 접근을 차단하고 있습니다. 서버에서 레이블을 지정한 뒤 다시 시도하십시오.",
+    "commandLabel": "서버에서 실행"
+  },
   "systemAdminOnly": "이 항목은 설치 전체에 적용됩니다. 보거나 변경하려면 시스템 관리자에게 요청하세요.",
   "serverError": {
     "title": "문제가 발생했습니다",
@@ -109,6 +116,10 @@
     "domain_claimed": "이 도메인으로 로그인할 때 사용할 ID 프로바이더 또는 디렉터리를 하나만 선택하십시오. 현재 이 도메인을 보유한 항목은 메시지에 표시됩니다.",
     "edition_required": "설정 > 에디션에서 라이선스를 추가하거나 https://olivares.ai/pricing 를 참조하십시오",
     "folder_target": "대신 폴더의 원격을 변경하십시오. 게시 대상은 원격을 따릅니다.",
+    "git_file_hard_linked": "서버에서 Olivares AI 밖에서 메시지에 나온 각 파일을 자체 사본으로 바꾸고(cp -p FILE FILE.copy && mv FILE.copy FILE) 세션을 다시 시작하세요.",
+    "git_repository_cannot_be_accepted": "포함된 파일의 내용을 저장소 자체 구성으로 복사하고 포함을 제거한 다음 저장소를 다시 읽으세요.",
+    "git_repository_changed": "저장소를 다시 읽고 지금 담긴 내용을 확인한 다음 그것을 승인하세요.",
+    "git_trust_person_only": "본인 계정으로 콘솔 또는 CLI에 로그인하여 그곳에서 저장소를 승인하세요.",
     "global_idp_must_be_default": "설치 전체의 ID 프로바이더에는 별칭 \"default\"를 사용하십시오.",
     "group_cycle": "이 그룹 안에 있지 않은 상위 그룹을 선택하십시오.",
     "host_account_name_invalid": "다른 계정 이름을 선택하십시오: 소문자, 숫자, _ 및 -만 사용하고 시스템 계정이 아니어야 합니다.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "녹화 안내를 확인한 다음 다시 시도하십시오.",
     "request_body_too_large": "더 작은 요청 본문을 보내십시오.",
     "role_ceiling": "부여하려는 역할 이상의 역할을 가진 사람에게 이 변경을 요청하십시오.",
+    "role_ceiling_person_above": "이 사람 이상의 역할을 가진 사람에게 이 변경을 요청하십시오.",
     "scope_active_idp_exists": "먼저 현재 ID 프로바이더를 비활성화하십시오.",
     "secret_store_key_mismatch": "저장소의 다른 서버가 사용하는 저장소 키(OLIVARES_SECRET_STORE_KEY 또는 데이터 디렉터리의 secret-store.key)로 이 서버를 시작하십시오. 이 서버가 읽는 키는 `olivares doctor`로 확인할 수 있습니다.",
     "setup_complete": "이 엔진은 이미 설정되어 있습니다. 엔진의 계정 중 하나로 로그인하십시오.",
     "setup_required": "먼저 설정을 마치십시오. 콘솔을 열고 엔진이 처음 시작할 때 출력한 일회용 설정 토큰을 입력하십시오.",
     "sso_account": "이 사람은 조직의 싱글 사인온으로 로그인하며 비밀번호는 그곳에서 관리됩니다. 비밀번호 없이 추가하고 재설정은 그곳에서 하십시오.",
     "sso_required": "콘솔 로그인 페이지에서 ID 프로바이더의 \"…(으)로 로그인\" 버튼을 사용하십시오.",
+    "stored_restriction": "관리자가 olivares governance restrictions show 로 저장된 내용을 확인한 다음 해제하거나 이를 적용하는 에디션을 설치하십시오.",
     "totp_code_refused": "인증 앱에 지금 표시된 코드나 사용하지 않은 복구 코드를 입력하십시오.",
     "totp_not_enrolled": "설정 › 로그인에서 인증 앱을 설정하십시오.",
     "totp_required": "다시 로그인하고 인증 단계를 마치십시오. 코드를 입력하거나, 요청이 있으면 인증 앱을 설정하십시오.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "이 부서 안에 있지 않은 상위 항목을 선택하십시오."
   },
   "tenantMoved": "이 작업은 {{asked}}용이었습니다. {{current}}(으)로 전환했으므로 아무것도 전송되지 않았습니다.",
-  "tenantMovedNone": "조직 없음"
+  "tenantMovedNone": "조직 없음",
+  "roleCeiling": {
+    "grant": "자신보다 높은 역할은 부여할 수 없습니다.",
+    "personAbove": "이 사람의 역할이 당신보다 높으므로 당신의 역할로는 이 변경을 할 수 없습니다."
+  },
+  "sourceBindingRefused": {
+    "model": "조직에서 이곳에서 모델 {{ref}}의 사용을 허용하지 않습니다. 다른 모델을 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요.",
+    "provider": "조직에서 이곳에서 프로바이더 {{ref}}의 사용을 허용하지 않습니다. 다른 프로바이더를 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요.",
+    "mcp": "조직에서 이곳에서 MCP 서버 {{ref}}의 사용을 허용하지 않습니다. 다른 MCP 서버를 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요.",
+    "profile": "조직에서 이곳에서 프로바이더 프로필 {{ref}}의 사용을 허용하지 않습니다. 다른 프로바이더 프로필을 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요.",
+    "tool": "조직에서 이곳에서 AI 도구 {{ref}}의 사용을 허용하지 않습니다. 다른 AI 도구를 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요.",
+    "other": "조직에서 이곳에서 {{ref}}의 사용을 허용하지 않습니다. 다른 소스를 선택하거나 관리자에게 소스 바인딩 변경을 요청하세요."
+  }
 }

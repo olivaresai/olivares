@@ -17,7 +17,7 @@ import (
 // client and the SDKs generated from them describe only what Olivares AI Community serves.
 // The two documents this package builds reflect every route the binary registers, and a
 // Community binary still registers routes whose capability is placed in a higher edition:
-// the route gate refuses them (403 edition_required, EDITIONS 3.15), or the Community build
+// the route gate refuses them (403 edition_required), or the Community build
 // has nothing behind them and answers 501 (communityUndescribed). CommunityOpenAPI is
 // the projection the Community build publishes; the licensed build publishes the documents
 // whole.

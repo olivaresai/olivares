@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/stepup"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/store"
@@ -72,14 +73,10 @@ func TestAnOlderLocalCAIsReplacedOnlyWhenAnAdministratorAsks(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		defer resp.Body.Close()
+		code, text := stepup.Send(t, client, req)
 		out := map[string]any{}
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out
+		_ = json.Unmarshal(text, &out)
+		return code, out
 	}
 	serve := func(during func()) error {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -308,14 +305,10 @@ func TestAnAddressOutsideTheLocalCAKeepsItUntilAnAdministratorRenewsIt(t *testin
 				if bearer != "" {
 					req.Header.Set("Authorization", "Bearer "+bearer)
 				}
-				resp, err := client.Do(req)
-				if err != nil {
-					t.Fatalf("%s %s: %v", method, path, err)
-				}
-				defer resp.Body.Close()
+				code, text := stepup.Send(t, client, req)
 				out := map[string]any{}
-				_ = json.NewDecoder(resp.Body).Decode(&out)
-				return resp.StatusCode, out
+				_ = json.Unmarshal(text, &out)
+				return code, out
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()

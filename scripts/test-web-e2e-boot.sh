@@ -113,9 +113,9 @@ fake_engine() {
 	cat >"${path}" <<EOF
 #!/usr/bin/env bash
 # a fake engine in mode: ${mode}
-port=""
+port="" data=""
 while [ \$# -gt 0 ]; do
-  case "\$1" in --listen) port="\${2##*:}"; shift 2 ;; *) shift ;; esac
+  case "\$1" in --listen) port="\${2##*:}"; shift 2 ;; --data-dir) data="\$2"; shift 2 ;; *) shift ;; esac
 done
 case "${mode}" in
 die)      echo "listen tcp 127.0.0.1:\${port}: bind: address already in use"; exit 1 ;;
@@ -158,6 +158,17 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'\${token}')
     def log_message(s,*a): pass
 http.server.HTTPServer(('127.0.0.1', int('\${port}')), H).serve_forever()" ;;
+chosen)   echo "one-time setup token: olst_TESTTOKEN42"
+          exec python3 -c "
+import http.server,json,os,sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(s): s.send_response(200); s.end_headers(); s.wfile.write(b'ok')
+    def log_message(s,*a): pass
+srv = http.server.HTTPServer(('127.0.0.1', int('\${port}')), H)
+tmp = os.path.join('\${data}', 'console.json.tmp')
+with open(tmp, 'w') as f: json.dump({'browse': 'http://127.0.0.1:%d' % srv.server_address[1], 'listen': '127.0.0.1:\${port}'}, f)
+os.rename(tmp, os.path.join('\${data}', 'console.json'))
+srv.serve_forever()" ;;
 verbose)  token="olst_TESTTOKEN123"
           echo "one-time setup token: \${token}"
           python3 -c '
@@ -281,7 +292,7 @@ else
 fi
 
 # --- 1b. a stranger on the gRPC port ONLY -----------------------------------------------
-# THE HALF THE OTHER LANE CONTRIBUTED, and the half a port-only pre-flight cannot see. The
+# THE SECOND HALF, and the half a port-only pre-flight cannot see. The
 # engine binds ${port} AND ${port}+1. With a squatter on the gRPC port alone, the old
 # pre-flight found the HTTP port free, spawned, and the engine died on its SECOND bind —
 # leaving a run that reports a token problem about the log of an engine that never started.
@@ -444,7 +455,7 @@ fi
 # THE IDENTITY IS ASSERTED, not merely recorded. A line carrying a pid and an EMPTY second
 # field passes a line count and is exactly the state web-e2e.sh's cleanup refuses to signal
 # — so a battery that only counted lines would call the leak fixed while the trap declined
-# to touch it. This is the case that covers what #625 contributed to the merged library.
+# to touch it. This is the case that covers what contributed to the merged library.
 #
 # IT RUNS BEFORE THE KILL BELOW, and that is not style: placed after it, /proc has nothing
 # left to compare against and the case fails reporting an empty start time for a child that
@@ -455,6 +466,36 @@ else
 	no "the recorded identity is missing or wrong" "got '${recorded_start}', /proc says '$(engine_proc_starttime "${recorded_pid}")'"
 fi
 while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
+
+# --- 6b. port 0: the engine binds what the kernel gives it, and says which -------------
+# No pre-flight can stop another process taking a free port before the engine binds it (the
+# gRPC port next to a checked one was taken that way on a shared CI host, 2026-12-10). With
+# port 0 nothing is chosen ahead: the stand-in binds port 0 and records its port in
+# console.json as the engine does, and the caller reads it back. A console.json left by an
+# earlier engine in the data directory must not be read as this one's.
+fake_engine "${WORK}/bin-chosen" chosen
+mkdir -p "${WORK}/d6b"
+printf '{"browse": "http://127.0.0.1:1"}\n' >"${WORK}/d6b/console.json"
+PF="${WORK}/pids.$RANDOM"; : >"$PF"
+out="$(boot_engine_at "${WORK}/bin-chosen" 0 "${WORK}/d6b" "$PF" 2>&1)"
+rc=$?
+if [ "${rc}" = "0" ] && [ "${out}" = "olst_TESTTOKEN42" ]; then
+	ok "port 0: a healthy engine of ours yields its token and nothing else on stdout"
+else
+	no "port 0: the boot did not return the token" "rc=${rc} out=[${out}]"
+fi
+chosen_port="$(engine_console_port "${WORK}/d6b")" || chosen_port=""
+if [ -n "${chosen_port}" ] && [ "${chosen_port}" != 1 ] && curl -sf "http://127.0.0.1:${chosen_port}/healthz" >/dev/null 2>&1; then
+	ok "port 0: engine_console_port names the port the engine holds, not an earlier engine's"
+else
+	no "port 0: engine_console_port did not name the held port" "got [${chosen_port}]"
+fi
+while read -r p _rest; do [ -n "$p" ] && kill "$p" 2>/dev/null || true; done <"$PF"
+if out="$(engine_console_port "${WORK}/d-none" 2>&1)"; then
+	no "engine_console_port answered for a data directory with no console.json" "[${out}]"
+else
+	ok "engine_console_port fails, printing nothing, while there is no console.json"
+fi
 
 # --- 7. two runs of console-first-use.sh on one runner never share a port ---------------
 # The CI job ran on one fixed port, so two runs on one runner met there: one run's

@@ -334,11 +334,11 @@ func TestGenAICompatDualEmitSpanOnly(t *testing.T) {
 }
 
 // TestGenAILatestExperimentalOptInSwitchesTokenMetrics pins the pending semconv
-// form behind the standard opt-in (issue #202): with GenAILatest on, the transport
-// emits the gen_ai.client.inference.usage COUNTERS (the #374 replacement for the
+// form behind the standard opt-in (issue): with GenAILatest on, the transport
+// emits the gen_ai.client.inference.usage COUNTERS (the open-telemetry/semantic-conventions-genai#374 replacement for the
 // gen_ai.client.token.usage histogram and its gen_ai.token.type attribute) with
 // the required gen_ai.token.modality, renames the span's cache-creation attribute
-// to cache_write, and does not emit the replaced names. Default emission
+// to cache_write (open-telemetry/semantic-conventions-genai#440), and does not emit the replaced names. Default emission
 // stays pinned by TestGenAISpanAndAccounting; the counters ride the SAME meter as
 // the duration histogram (one metrics pipeline).
 func TestGenAILatestExperimentalOptInSwitchesTokenMetrics(t *testing.T) {
@@ -352,7 +352,7 @@ func TestGenAILatestExperimentalOptInSwitchesTokenMetrics(t *testing.T) {
 	}
 	span := ended[0]
 
-	// #440: the span attribute is cache_write, and the old spelling is gone.
+	// open-telemetry/semantic-conventions-genai#440: the span attribute is cache_write, and the old spelling is gone.
 	if v, ok := attrOf(span, attrGenAICacheWrite); !ok || v.AsInt64() != 248 {
 		t.Fatalf("gen_ai.usage.cache_write.input_tokens = %v ok=%v, want 248", v.AsInt64(), ok)
 	}

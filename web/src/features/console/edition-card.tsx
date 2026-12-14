@@ -98,9 +98,18 @@ export function LicenseFacts({
   actions?: ReactNode
 }) {
   const { t } = useTranslation(['console'])
+  // When the license service ended the lease or it ran out unrenewed, the license no longer covers
+  // this server regardless of its own term; show that single state instead of "License valid".
+  const leaseEnded =
+    !historic &&
+    (license.status === 'valid' || license.status === 'grace') &&
+    (license.renewal === 'not_renewed' ||
+      (license.renewal === 'refused' && !license.instance_lease_until))
   const statusTone = historic
     ? historicStatusVariant(license.status)
-    : statusVariant(license.status)
+    : leaseEnded
+      ? 'warning'
+      : statusVariant(license.status)
   const term =
     license.status !== 'expired'
       ? (license.paid_through ?? license.expires_at)
@@ -131,14 +140,16 @@ export function LicenseFacts({
             {licenseEditionName(license, t)}
           </h3>
           <Badge variant={statusTone} data-trust-chrome="">
-            {!historic && license.status === 'valid' && (
+            {!historic && license.status === 'valid' && !leaseEnded && (
               <BadgeCheck className="size-3 shrink-0" aria-hidden />
             )}
-            {!historic && license.status === 'valid'
-              ? t('console:license.validLabel')
-              : t(`console:license.statuses.${license.status}`, {
-                  defaultValue: license.status,
-                })}
+            {leaseEnded
+              ? t('console:license.leaseEndedLabel')
+              : !historic && license.status === 'valid'
+                ? t('console:license.validLabel')
+                : t(`console:license.statuses.${license.status}`, {
+                    defaultValue: license.status,
+                  })}
           </Badge>
         </div>
         {actions}
@@ -158,27 +169,38 @@ export function LicenseFacts({
       )}
       <dl className="grid gap-x-6 sm:grid-cols-2 [&>div]:py-1">
         {/* A license is active on one server at a time, and nothing counts servers
-            (EDITIONS.md rule 6, F8): the card says only that it is active here. */}
+           : the card says only that it is active here. */}
         {!historic && license.active_on_this_server === true && (
           <Row label={t('console:license.activation.label')}>
             {t('console:license.activation.activeHere')}
           </Row>
         )}
         {term && <Row label={t('console:license.expires')}>{date(term)}</Row>}
+        {!leaseEnded && license.lease_until && license.status !== 'expired' && (
+          <Row label={t('console:license.leaseUntil')}>
+            {date(license.lease_until)}
+            <span className="ml-2 text-caption text-text-2">
+              {t('console:license.leaseNote')}
+            </span>
+          </Row>
+        )}
         {/* How the next term reaches this server: by itself, or by the next licence
             file before the installed one stops. Nothing when the engine says nothing. */}
-        {!historic && license.renewed_by === 'service' && (
+        {!historic && !leaseEnded && license.renewed_by === 'service' && (
           <Row label={t('console:license.renewal.label')}>
             {t('console:license.renewal.byService')}
           </Row>
         )}
-        {!historic && license.renewed_by === 'file' && license.expires_at && (
-          <Row label={t('console:license.renewal.label')}>
-            {t('console:license.renewal.byFile', {
-              date: date(license.expires_at),
-            })}
-          </Row>
-        )}
+        {!historic &&
+          !leaseEnded &&
+          license.renewed_by === 'file' &&
+          license.expires_at && (
+            <Row label={t('console:license.renewal.label')}>
+              {t('console:license.renewal.byFile', {
+                date: date(license.expires_at),
+              })}
+            </Row>
+          )}
       </dl>
       {included.length > 0 && (
         <section aria-labelledby={summaryId} className="flex flex-col gap-1">
@@ -204,7 +226,6 @@ export function LicenseFacts({
 function hasSourceFacts(license: LicenseStatusDTO, showSupport: boolean) {
   return (
     (showSupport && !!license.support_tier) ||
-    (!!license.lease_until && license.status !== 'expired') ||
     !!license.issued_at ||
     license.source !== 'none'
   )
@@ -230,14 +251,6 @@ function LicenseSourceDetails({
         {showSupport && license.support_tier && (
           <Row label={t('console:license.supportTier')}>
             {license.support_tier}
-          </Row>
-        )}
-        {license.lease_until && license.status !== 'expired' && (
-          <Row label={t('console:license.leaseUntil')}>
-            {date(license.lease_until)}
-            <span className="ml-2 text-caption text-text-2">
-              {t('console:license.leaseNote')}
-            </span>
           </Row>
         )}
         {license.issued_at && (
@@ -333,7 +346,7 @@ export function InstallationFacts({ license }: { license: LicenseStatusDTO }) {
             </div>
           </BoxedListRow>
         )}
-        {/* Business-hours email support is Olivares AI Business (EDITIONS V14): promised only
+        {/* Business-hours email support is Olivares AI Business: promised only
             where a Business license is in effect on a licensed build. */}
         {license.edition !== 'community' &&
         licenseInEffect(license.status) &&

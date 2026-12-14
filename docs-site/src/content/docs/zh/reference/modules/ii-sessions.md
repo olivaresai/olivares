@@ -13,7 +13,7 @@ description: >-
 estate，而模块 II 则在同一条观测流之上为每个会话维护一个**实时运行叠加层**——并且只展示
 该流如实承载的内容。
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> 还会在 [提供商配置文件](/how-to/operate-provider-sessions/) 下把官方提供商
+Olivares AI <!-- release -->1.0.2<!-- /release --> 还会在 [提供商配置文件](/how-to/operate-provider-sessions/) 下把官方提供商
 CLI **作为自有子进程启动**。该受管路径是同一模块。它不替代叠加层，也不合并两个
 宣布同一提供商会话 id 的主目录。
 
@@ -48,6 +48,14 @@ CLI **作为自有子进程启动**。该受管路径是同一模块。它不替
 重命名、停用/启用和退役位于 `/v1/m/sessions/provider-profiles`。路径只出现在
 管理员 `configuration` 读取上。启动会命名 `provider_profile_ref`；服务器解析
 homes，并在 spawn 前把非秘密快照持久化到该 run（`web/src/features/agentops/types.ts`）。
+
+在 SELinux 策略（`olivares-selinux`，enforcing）下，管理员指定的 `user_home` 需要一个类型，以 root 设置一次。
+组织共享的配置文件的 HOME 采用数据目录下文件夹的标签：
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`。
+个人自己的配置文件的 HOME 采用账户 home 的类型：
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`。
+用 `mkdir` 创建的文件夹保留其路径的类型，SELinux 会拒绝该配置文件的每个会话。在 `/var/lib/olivares` 下，
+组织共享的配置文件无需任何步骤。`olivares doctor` 会列出每个这样的 HOME 及其命令（检查 `selinux-named-homes`）。
 
 观测折叠进其 **channel** 的实时行，由服务器从主机盖章的源登记计算：
 

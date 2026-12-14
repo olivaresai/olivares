@@ -78,12 +78,25 @@ func newUpdateService(st *productSettings, edition, version, dataDir string, lic
 	}
 }
 
-// switchTo is the edition a Community build with a live commercial license moves to, or "".
+// switchTo is the edition a Community build with a live commercial license moves to, or "". A key activation
+// stored on this server counts as live: `sudo olivares activate` writes the license and nothing makes the running
+// engine load it before the switch restarts it, so while that switch is unfinished the engine holds no license and
+// the step is still `olivares activate`. Its step has no console action, so the update keeps its public channel.
 func (s updateService) switchTo() string {
-	if s.edition != "community" || s.licensed == nil {
+	if s.edition != "community" {
 		return ""
 	}
-	return s.licensed()
+	if s.licensed != nil {
+		if to := s.licensed(); to != "" {
+			return to
+		}
+	}
+	if s.dataDir != "" {
+		if _, to, ok := storedActivationToFinish(s.dataDir); ok {
+			return to
+		}
+	}
+	return ""
 }
 
 // endpointTokenReason is why the licensed download refuses an update endpoint: the variable names

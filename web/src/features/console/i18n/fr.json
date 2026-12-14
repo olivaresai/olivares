@@ -71,7 +71,7 @@
     "title": "Licence",
     "caption": "Édition actuelle, état de la licence et actions de cette installation.",
     "helpSummary": "Application de la licence par rapport à cette compilation",
-    "helpBody": "Le remplacement de la licence s'applique sur ce processus sans redémarrage. Ce n'est ni un remplacement de binaire ni une mise à niveau des données : ce sont des opérations distinctes, avec leurs propres procédures. En Community, appliquer une licence vérifiée en affiche les détails ici ; cela ne modifie pas cette compilation.",
+    "helpBody": "Le remplacement de la licence s'applique sur ce processus sans redémarrage. Ce n'est ni un remplacement de binaire ni une mise à niveau des données : ce sont des opérations distinctes, avec leurs propres procédures. En Community, un fichier de licence installé ici en affiche les détails et ne modifie pas cette compilation ; « Activer et basculer », avec votre clé d'activation, bascule ce serveur vers le binaire sous licence.",
     "install": "Installer la licence",
     "remove": "Supprimer la licence",
     "edition": "Édition",
@@ -105,7 +105,7 @@
       "env-inline": "OLIVARES_LICENSE",
       "data-dir": "répertoire de données"
     },
-    "communityNote": "Édition Community : appliquer une licence vérifiée en affiche les détails ici ; cela ne modifie pas cette compilation.",
+    "communityNote": "Édition Community : un fichier de licence installé ici en affiche les détails et ne modifie pas cette compilation. « Activer et basculer », avec votre clé d'activation, bascule ce serveur vers le binaire sous licence.",
     "licensedBuild": "le binaire sous licence",
     "buildMismatch": "Votre licence est pour {{edition}} ; cette installation utilise la compilation Community.",
     "switchDocs": "Comment fonctionne le changement",
@@ -149,6 +149,7 @@
     },
     "planIncludes": "Ce que comprend le plan",
     "validLabel": "Licence valide",
+    "leaseEndedLabel": "Ne couvre plus ce serveur",
     "signedRelease": "Les versions publiées sont signées.",
     "verifyRelease": "Comment vérifier une version",
     "refusalCommand": "Pour trouver la cause, exécutez `olivares license verify --file ./customer.license` sur le serveur.",
@@ -158,10 +159,75 @@
       "label": "Activation",
       "activeHere": "Active sur ce serveur"
     },
+    "channel": {
+      "states": {
+        "not_renewed": "Canal de paquets non renouvelé",
+        "unreadable": "Canal de paquets illisible"
+      },
+      "actions": {
+        "retry": "Aucune action n'est nécessaire : la prochaine exécution, toutes les six heures, réessaiera tandis que les mises à jour du système d'exploitation continuent ; la commande réessaie maintenant.",
+        "bind": "Le serveur n'est pas associé à son achat : exécutez la commande avec les identifiants affichés dans le portail client et approuvez-la ; le canal sera renouvelé à la prochaine exécution.",
+        "way_back": "Le service de licences ne renouvelle plus le canal de ce serveur : la licence a expiré ou a été révoquée. Renouvelez-la dans le portail client ou revenez à Olivares AI Community avec la commande : si /etc/olivares/olivares.env définit une licence, retirez-la d'abord ; sinon le dépôt public est vérifié avant tout arrêt, la licence est retirée, seuls les modules activés automatiquement par la licence sont désactivés (ceux activés par un opérateur restent), le paquet Community prend la relève et démarre, et les données sont conservées.",
+        "inspect": "Le fichier d'état enregistré du canal sous licence n'a pas pu être lu ; consultez les journaux des unités pour la dernière réponse du canal."
+      },
+      "since": "Depuis le {{date}}.",
+      "effect": "Les mises à jour d'Olivares AI depuis le canal de paquets sous licence s'arrêtent jusqu'à ce qu'il soit de nouveau lisible. Les mises à jour du système d'exploitation continuent.",
+      "run": "Exécutez sur le serveur :",
+      "reason": "Dernière réponse du serveur : {{reason}}"
+    },
     "modulesOff_one": "Votre offre inclut {{names}}, désactivé sur ce serveur.",
     "modulesOff_other": "Votre offre inclut {{names}}, désactivés sur ce serveur.",
     "modulesOff_many": "Votre offre inclut {{names}}, désactivés sur ce serveur.",
-    "modulesOffLink": "Activer dans Paramètres › Modules"
+    "modulesOffLink": "Activer dans Paramètres › Modules",
+    "key": {
+      "title": "Activer avec votre clé d'activation",
+      "description": "Collez la clé d'activation issue de votre e-mail de licence ou du portail client. Un clic vérifie la licence et bascule ce serveur vers l'édition souscrite.",
+      "label": "Clé d'activation",
+      "submit": "Activer",
+      "submitAndSwitch": "Activer et basculer",
+      "activated": "{{edition}} est active sur ce serveur.",
+      "startsLater": "Ce serveur est activé pour {{edition}} et conserve l'activation. La nouvelle licence prend effet lorsque l'horloge de ce serveur atteint son début.",
+      "clockAhead": "Ce serveur est activé pour {{edition}} et conserve l'activation, mais son horloge est en avance sur celle du service de licences : la nouvelle licence n'est pas encore utilisée.",
+      "inProgress": "Une autre activation ou un autre renouvellement de la licence de ce serveur est en cours. Rien n'a été envoyé ni modifié ; activez de nouveau une fois l'opération terminée.",
+      "notStored": "Le service de licences a activé ce serveur, mais ce serveur n'a pas pu enregistrer sa réponse. Activez de nouveau maintenant avec la même clé : le service de licences répond de nouveau.",
+      "commandLabel": "Exécuter sur le serveur",
+      "transferConfirm": "Transférer vers ce serveur",
+      "transferCancel": "Annuler",
+      "result": {
+        "invalid_key": "Cette clé d'activation est invalide ou n'est plus active. Vérifiez votre e-mail de licence ou le portail client.",
+        "in_use": "Cette clé est déjà active sur un autre serveur. Transférez-la sur ce serveur (3 transferts max. par 30 jours) ou désactivez d'abord l'autre serveur.",
+        "transfer_limit": "Cette clé a atteint la limite de 3 transferts en 30 jours. Libérez-la sur l'autre serveur avec sudo olivares deactivate.",
+        "unreachable": "Le service de licences est injoignable depuis ce serveur. Rien n'a été modifié ; vérifiez le trafic HTTPS sortant puis réessayez."
+      },
+      "state": {
+        "active": "{{edition}} est active sur ce serveur. Renouvellement automatique ; prochaine actualisation {{date}}.",
+        "unfinished": "{{edition}} est activée, mais le changement de paquet n'est pas encore terminé. Exécutez cette commande sur le serveur :",
+        "notInEffect": "{{edition}} a été activé sur ce serveur, mais sa licence n'est pas en vigueur actuellement (expirée, supprimée ou remplacée). Exécutez cette commande sur le serveur et saisissez la clé d'activation pour l'activer de nouveau :",
+        "stopped": "Le service de licences n'accepte plus la licence {{edition}} de ce serveur. Les fonctions payantes sont arrêtées ; les données stockées restent lisibles, exportables et supprimables.",
+        "failing": "La dernière actualisation n'a pas pu joindre le service de licences. Votre licence locale reste valide jusqu'à son expiration."
+      },
+      "switch": {
+        "inProgress": "Basculement de ce serveur vers {{edition}}...",
+        "reconnecting": "Redémarrage du service, reconnexion...",
+        "preparing": "Le serveur prépare son stockage avant de répondre à nouveau, ce qui peut prendre plusieurs minutes au premier démarrage après un changement. Cette page reprend d'elle-même dès que le serveur répond (attente {{elapsed}}).",
+        "done": "{{edition}} est active sur ce serveur.",
+        "waitingForRelease": "{{edition}} est activée, mais le dépôt privé ne contient pas encore {{edition}} pour la version qu'exécute ce serveur. Rien n'a été modifié : Olivares AI Community continue de fonctionner. Une fois cette version publiée, exécutez cette commande sur le serveur ; le serveur réessaie aussi à chaque renouvellement de sa licence.",
+        "stopped": {
+          "network": "{{edition}} est activé, mais le dernier passage à son paquet n'a pas pu joindre le dépôt de paquets privé, ou le dépôt n'a pas répondu. Vérifiez le réseau, le proxy et le pare-feu de ce serveur ; s'ils sont corrects, le dépôt est momentanément indisponible. Exécutez ensuite cette commande sur le serveur ; elle ne demande aucune clé :",
+          "signature": "{{edition}} est activé, mais le dernier passage à son paquet s'est arrêté : le gestionnaire de paquets n'a pas pu vérifier la signature du dépôt de paquets privé. Exécutez cette commande sur le serveur pour réessayer ; elle ne demande aucune clé et affiche la réponse du gestionnaire de paquets :",
+          "busy": "{{edition}} est activé, mais lors du dernier passage à son paquet, le gestionnaire de paquets était occupé par une autre opération. Une fois cette opération terminée, exécutez cette commande sur le serveur ; elle ne demande aucune clé :",
+          "other": "{{edition}} est activé, mais le dernier passage à son paquet n'a pas abouti. Exécutez cette commande sur le serveur pour réessayer ; elle ne demande aucune clé et indique la raison si elle s'arrête de nouveau :"
+        },
+        "phase": {
+          "checking": "Vérification de la licence et du canal de paquets...",
+          "configuring_channel": "Configuration du dépôt privé...",
+          "installing": "Installation du paquet sous licence...",
+          "restarting": "Redémarrage du service Olivares AI...",
+          "done": "Changement d'édition terminé.",
+          "failed": "Échec du changement d'édition."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Inviter",
@@ -200,6 +266,7 @@
     "lastActive": "Dernière activité",
     "neverActive": "Jamais connecté",
     "password": "Mot de passe",
+    "invited": "Invitation en attente",
     "externalManagedNotice": "Les comptes provisionnés par l'IdP peuvent être réconciliés à nouveau par le fournisseur d'identité après une activation ou désactivation locale.",
     "idpManagedConfirm": "Ce compte est provisionné par un IdP. L'IdP peut réconcilier l'état actif lors de sa prochaine synchronisation.",
     "noGroups": "Aucun groupe",
@@ -246,7 +313,8 @@
       "active": "Actif",
       "inactive": "Inactif",
       "error": "Erreur",
-      "suspended": "Suspendu"
+      "suspended": "Suspendu",
+      "invited": "Invité"
     },
     "roles": {
       "viewer": "Lecteur",
@@ -879,7 +947,7 @@
       "noneHint": "Aucun rôle n’est encore limité à un espace de travail ou à un type de ressource.",
       "revoke": "Révoquer",
       "revokeTitle": "Révoquer l'octroi",
-      "revokeBody": "Le sujet perd immédiatement ce rôle délimité. La révocation est elle-même soumise au plafond de délégation.",
+      "revokeBody": "Le sujet perd immédiatement ce rôle délimité. La révocation est elle-même soumise au plafond de délégation. Sans la licence qui accorde les autorisations, une autorisation révoquée ne peut pas être rendue avant que cette licence soit réinstallée.",
       "revoked": "Octroi révoqué.",
       "created": "Octroi créé.",
       "namesTooLong": "Cette organisation compte plus de personnes ou de dossiers que la console n'en lit en une fois ({{pages}} pages de chaque liste) : un octroi peut donc être listé par ses identifiants.",

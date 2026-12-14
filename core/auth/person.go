@@ -121,14 +121,13 @@ const (
 	// lands here. The honest phrasing is "same credential; account attribution is
 	// unavailable on at least one side" — NOT "no account stands behind it".
 	//
-	// It exists (from the external contrast on PR #615) because the alternatives
-	// were both wrong. Calling it PersonSame, as this file did, made two gates accuse an
-	// operator of SELF-APPROVAL for an act no human was attributed to: it swapped a
-	// verifiable truth ("I cannot attribute persons") for an unverifiable one ("the same
-	// person"). Folding it into PersonUndetermined instead would have been worse than
-	// cosmetic — separation of duty in modules/governance/approvals.go runs with
-	// AcceptWhenUndetermined, so ONE token on both sides would have gone from refused to
-	// ACCEPTED. Naming the case keeps the refusal and tells the truth about why.
+	// It exists because the alternatives were both wrong. Calling it PersonSame, as this file
+	// did, made two gates accuse an operator of SELF-APPROVAL for an act no human was
+	// attributed to: it swapped a verifiable truth ("I cannot attribute persons") for an
+	// unverifiable one ("the same person"). Folding it into PersonUndetermined instead would
+	// have been worse than cosmetic — separation of duty in modules/governance/approvals.go
+	// runs with AcceptWhenUndetermined, so ONE token on both sides would have gone from refused
+	// to ACCEPTED. Naming the case keeps the refusal and tells the truth about why.
 	//
 	// It is appended, not inserted, so PersonUndetermined stays the zero value and the
 	// numeric values of the other three do not move.
@@ -341,13 +340,12 @@ func DistinctPeople(refs []PersonRef) (distinct, undetermined int) {
 // only question it can answer. It is not "the same human" — see the file header.
 //
 // ⛔ IT IS NOT AN AUTHORIZATION PRIMITIVE, and `!SamePersonAs(...)` IS THE ORIGINAL
-// DEFECT. This was the P1 the external contrast on PR #615 found: a bool has two
-// states and the verdict has four, so PersonDistinct, PersonUndetermined and
-// PersonSameCredential all arrive as the same `false`. A gate that authorizes on the
-// negation therefore reads "I cannot attribute either party" as "two different people" —
-// exactly the silent pass this package was written to remove, reintroduced through the
-// package's own front door. (`PersonDistinct` here means two ACCOUNTS, so even the
-// correct reading of `false` is weaker than the name suggests.)
+// DEFECT: a bool has two states and the verdict has four, so PersonDistinct,
+// PersonUndetermined and PersonSameCredential all arrive as the same `false`. A gate that
+// authorizes on the negation therefore reads "I cannot attribute either party" as "two
+// different people" — exactly the silent pass this package was written to remove,
+// reintroduced through the package's own front door. (`PersonDistinct` here means two
+// ACCOUNTS, so even the correct reading of `false` is weaker than the name suggests.)
 //
 // Two things stop that now, and neither is deleting this function — deleting it would
 // only have moved the collapse to `Compare(o) != PersonSame`, which any caller can write.

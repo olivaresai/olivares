@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// A Community build does not carry the skills catalog (EDITIONS R8): the Community
+// A Community build does not carry the skills catalog: the Community
 // export withholds modules/skills and its composition-root glue. Its registry
 // placeholder registers the skills tables in modules/schema/skills and answers
 // requests under /v1/m/skills with 403 edition_required naming Engineer. The

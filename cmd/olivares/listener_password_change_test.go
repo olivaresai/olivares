@@ -142,7 +142,7 @@ func TestEveryListenerRefusesAPasswordSomeoneElseTyped(t *testing.T) {
 			}
 		},
 	}
-	// The inference proxy is Olivares AI Engineer's (EDITIONS.md P10): a Community build
+	// The inference proxy is Olivares AI Engineer's: a Community build
 	// mounts no proxy listener, and the licensed build's probe is appsgateway_test.go's.
 	probes["inference-proxy"] = nil
 	if probe := inferenceProxyPasswordProbe; probe != nil {

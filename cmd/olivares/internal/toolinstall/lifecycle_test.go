@@ -8,7 +8,11 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
+	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/toolinstall/toolinstalltest"
 )
 
 func TestRemoveReleaseRequiresAdmissionAndKeepsOtherVersions(t *testing.T) {
@@ -60,5 +64,170 @@ func TestRemoveReleaseRequiresAdmissionAndKeepsOtherVersions(t *testing.T) {
 		if _, err := f.engine.Remove(context.Background(), f.root, "claude", v, func(Installed) (func(), error) { return func() {}, nil }); err == nil {
 			t.Fatalf("unsafe or absent version %q admitted", v)
 		}
+	}
+}
+
+// Codex ships as a static musl binary on glibc Linux hosts (PlatformV2For),
+// so resolving and removing an installed Codex version must accept its static
+// musl receipt while still refusing an absent version with KindConflict.
+func TestRemoveCodexStaticMuslReleaseOnGlibcHost(t *testing.T) {
+	pinLoaders(t, true, false)
+	s := newTLSMap(t)
+	publishCodexPackage(t, s, codexFxVersion)
+	dir := toolinstalltest.ExecCapableDir(t)
+	root := filepath.Join(dir, "tools")
+	c := NewCodex(CodexOptions{
+		BaseURL:     s.url(),
+		Client:      s.client(),
+		Verifier:    HashMatchingVerifier{},
+		ProbeBudget: 5 * time.Second,
+		ProbeGrace:  500 * time.Millisecond,
+	})
+	cat, err := NewCapabilityCatalog(NewCatalog(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng := NewEngineWithCapabilities(cat, EngineOptions{InstallerVersion: "test"})
+	plat, _, err := PlatformV2For(DriverCodex, HostPlatform())
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := RequestV2{
+		Driver:   DriverCodex,
+		Version:  codexFxVersion,
+		Platform: plat,
+		DestRoot: root,
+		Source:   s.url(),
+	}
+	rec, _, err := eng.InstallV2(t.Context(), req, nil, nil)
+	if err != nil {
+		t.Fatalf("install codex: %v", err)
+	}
+	selected, err := eng.InstalledVersion(t.Context(), root, DriverCodex, codexFxVersion)
+	if err != nil {
+		t.Fatalf("InstalledVersion(codex %s) = %v, want verified release", codexFxVersion, err)
+	}
+	if selected.Executable != rec.Destination.Executable {
+		t.Fatalf("executable = %q, want %q", selected.Executable, rec.Destination.Executable)
+	}
+	released := false
+	removed, err := eng.Remove(t.Context(), root, DriverCodex, codexFxVersion, func(Installed) (func(), error) {
+		return func() { released = true }, nil
+	})
+	if err != nil || removed.Version != codexFxVersion || !released {
+		t.Fatalf("Remove(codex %s) = %+v %v (released=%v)", codexFxVersion, removed, err, released)
+	}
+	if _, err := os.Stat(rec.Destination.Executable); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("removed codex binary remains: %v", err)
+	}
+	// An absent version must still return the same KindConflict refusal.
+	if _, err := eng.Remove(t.Context(), root, DriverCodex, "9.9.9", func(Installed) (func(), error) {
+		return func() {}, nil
+	}); KindOf(err) != KindConflict {
+		t.Fatalf("Remove(absent codex) = %v (kind=%v), want KindConflict", err, KindOf(err))
+	}
+}
+
+// Dynamic builds (OpenCode, Claude Code) must refuse receipts built for a
+// different libc than the host: musl receipts on a glibc host and glibc
+// receipts on a musl host both fail InstalledVersion and Remove with
+// KindConflict, while matching hosts resolve cleanly.
+func TestInstalledVersionRefusesMismatchedHostLibc(t *testing.T) {
+	cases := []struct {
+		name             string
+		installGlibc     bool
+		installMusl      bool
+		receiptLibc      string
+		mismatchGlibc    bool
+		mismatchMusl     bool
+		mismatchHostDesc string
+	}{
+		{"musl receipt on glibc host", false, true, "musl", true, false, "glibc"},
+		{"glibc receipt on musl host", true, false, "glibc", false, true, "musl"},
+	}
+
+	for _, tc := range cases {
+		t.Run("opencode/"+tc.name, func(t *testing.T) {
+			pinLoaders(t, tc.installGlibc, tc.installMusl)
+			eng, req, _ := archiveEngine(t, DriverOpenCode, archiveFixture(t, DriverOpenCode, nil), false)
+			plat, _, err := PlatformV2For(DriverOpenCode, HostPlatform())
+			if err != nil {
+				t.Fatalf("PlatformV2For(opencode): %v", err)
+			}
+			if plat.Libc != tc.receiptLibc {
+				t.Fatalf("PlatformV2For libc = %q, want %q", plat.Libc, tc.receiptLibc)
+			}
+			req.Platform = plat
+			req.DestRoot = filepath.Join(toolinstalltest.ExecCapableDir(t), "tools")
+			rec, _, err := eng.InstallV2(t.Context(), req, nil, nil)
+			if err != nil {
+				t.Fatalf("InstallV2(opencode %s): %v", tc.receiptLibc, err)
+			}
+			if _, err := eng.InstalledVersion(t.Context(), req.DestRoot, DriverOpenCode, rec.Version); err != nil {
+				t.Fatalf("InstalledVersion on matching %s host = %v, want nil", tc.receiptLibc, err)
+			}
+
+			pinLoaders(t, tc.mismatchGlibc, tc.mismatchMusl)
+			if got, err := eng.InstalledVersion(t.Context(), req.DestRoot, DriverOpenCode, rec.Version); KindOf(err) != KindConflict {
+				t.Fatalf("InstalledVersion(opencode %s on %s host) = %+v, err=%v (kind=%v), want KindConflict",
+					tc.receiptLibc, tc.mismatchHostDesc, got, err, KindOf(err))
+			}
+			if got, err := eng.Remove(t.Context(), req.DestRoot, DriverOpenCode, rec.Version, func(Installed) (func(), error) {
+				t.Fatal("Remove admitted a mismatched-libc opencode receipt")
+				return func() {}, nil
+			}); KindOf(err) != KindConflict {
+				t.Fatalf("Remove(opencode %s on %s host) = %+v, err=%v (kind=%v), want KindConflict",
+					tc.receiptLibc, tc.mismatchHostDesc, got, err, KindOf(err))
+			}
+			if _, err := os.Stat(rec.Destination.Executable); err != nil {
+				t.Fatalf("refused Remove deleted opencode binary: %v", err)
+			}
+		})
+
+		t.Run("claude/"+tc.name, func(t *testing.T) {
+			pinLoaders(t, tc.installGlibc, tc.installMusl)
+			f := newFixture(t)
+			host := HostPlatform()
+			if host.Libc != tc.receiptLibc {
+				t.Fatalf("HostPlatform().Libc = %q, want %q", host.Libc, tc.receiptLibc)
+			}
+			vendorKey, err := claudePlatformKey(host)
+			if err != nil {
+				t.Fatalf("claudePlatformKey(%s): %v", host, err)
+			}
+			f.srv.Publish(t, f.key, fxVersion, map[string][]byte{
+				vendorKey: toolinstalltest.Executable(fxVersion, f.marker),
+			})
+			req := Request{
+				Driver:   "claude",
+				Version:  fxVersion,
+				Platform: host,
+				DestRoot: f.root,
+				Source:   f.srv.URL,
+			}
+			rec, _, err := f.engine.Install(t.Context(), req, nil, nil)
+			if err != nil {
+				t.Fatalf("Install(claude %s): %v", tc.receiptLibc, err)
+			}
+			if _, err := f.engine.InstalledVersion(t.Context(), f.root, "claude", fxVersion); err != nil {
+				t.Fatalf("InstalledVersion on matching %s host = %v, want nil", tc.receiptLibc, err)
+			}
+
+			pinLoaders(t, tc.mismatchGlibc, tc.mismatchMusl)
+			if got, err := f.engine.InstalledVersion(t.Context(), f.root, "claude", fxVersion); KindOf(err) != KindConflict {
+				t.Fatalf("InstalledVersion(claude %s on %s host) = %+v, err=%v (kind=%v), want KindConflict",
+					tc.receiptLibc, tc.mismatchHostDesc, got, err, KindOf(err))
+			}
+			if got, err := f.engine.Remove(t.Context(), f.root, "claude", fxVersion, func(Installed) (func(), error) {
+				t.Fatal("Remove admitted a mismatched-libc claude receipt")
+				return func() {}, nil
+			}); KindOf(err) != KindConflict {
+				t.Fatalf("Remove(claude %s on %s host) = %+v, err=%v (kind=%v), want KindConflict",
+					tc.receiptLibc, tc.mismatchHostDesc, got, err, KindOf(err))
+			}
+			if _, err := os.Stat(rec.Destination.Executable); err != nil {
+				t.Fatalf("refused Remove deleted claude binary: %v", err)
+			}
+		})
 	}
 }

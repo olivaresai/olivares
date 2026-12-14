@@ -244,10 +244,11 @@ func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, 
 		}
 		// E2: the report is a value, rendered through renderOut.
 		report := map[string]any{
+			"latest_attested_at":   latestAttestedAtText(cr),
 			"status":               status,
 			"from_seq":             fromSeq,
 			"chain":                rep,
-			"checkpoints":          cr,
+			"checkpoints":          formatAuditVerifyCheckpoints(cr),
 			"event_sigs":           er,
 			"recovery_markers":     rr,
 			"key_rotation_markers": kr,
@@ -285,6 +286,18 @@ func runAuditVerify(cmd *cobra.Command, dataDir, engine, dsn, ownerDSN, tenant, 
 }
 
 const auditVerificationAvailable = true
+
+// latestAttestedAtText is when the newest valid checkpoint was signed, as canonical text, or nil
+// (JSON null) while none attests the ledger. checkpoints.LatestAttestedAt is a model.Timestamp,
+// which has no JSON form and prints {}; it is kept as it was for the scripts that read it. The
+// Audit page names the same time.
+func latestAttestedAtText(cr audit.CheckpointReport) *string {
+	if cr.LatestAttestedSeq <= 0 || cr.LatestAttestedAt.IsZero() {
+		return nil
+	}
+	at := cr.LatestAttestedAt.String()
+	return &at
+}
 
 // auditVerifyOnlyTenant is the tenant `audit verify` checks when none is named: the
 // installation's only organization, said on stderr so the report on stdout is unchanged.
@@ -368,4 +381,30 @@ func parseEventPubKeySpec(spec string) (audit.FencedKey, error) {
 		return audit.FencedKey{}, fmt.Errorf("--event-pubkey: invalid base64 Ed25519 public key")
 	}
 	return audit.FencedKey{Key: ed25519.PublicKey(raw), FirstSeq: firstSeq, LastSeq: lastSeq}, nil
+}
+
+// auditVerifyCheckpointReport formats audit.CheckpointReport for `olivares audit verify`
+// output so LatestAttestedAt is emitted as a canonical RFC3339 string when attested and
+// omitted when zero, without altering global model.Timestamp JSON serialization.
+type auditVerifyCheckpointReport struct {
+	Checkpoints       int    `json:"Checkpoints"`
+	OK                bool   `json:"OK"`
+	FirstBadSeq       int64  `json:"FirstBadSeq"`
+	Reason            string `json:"Reason"`
+	LatestAttestedSeq int64  `json:"LatestAttestedSeq"`
+	LatestAttestedAt  string `json:"LatestAttestedAt,omitempty"`
+}
+
+func formatAuditVerifyCheckpoints(cr audit.CheckpointReport) auditVerifyCheckpointReport {
+	out := auditVerifyCheckpointReport{
+		Checkpoints:       cr.Checkpoints,
+		OK:                cr.OK,
+		FirstBadSeq:       cr.FirstBadSeq,
+		Reason:            cr.Reason,
+		LatestAttestedSeq: cr.LatestAttestedSeq,
+	}
+	if !cr.LatestAttestedAt.IsZero() {
+		out.LatestAttestedAt = cr.LatestAttestedAt.String()
+	}
+	return out
 }

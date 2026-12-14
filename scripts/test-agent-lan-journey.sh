@@ -6,7 +6,7 @@
 # Deployment is a Business capability: the engine must be the Business build.
 # The engine and CLI are real. The default Docker target is a loopback protocol
 # fixture. Catalog mode can use a real daemon via OLIVARES_JOURNEY_DOCKER_SOCKET;
-# only that mode qualifies actual containers. Run under the heavy-job wrapper.
+# only that mode qualifies actual containers. Run it on a build host.
 set -euo pipefail
 if [[ $# -lt 2 || $# -gt 3 || ! -x "$1" ]]; then
 	printf 'Usage: %s /absolute/engine /absolute/evidence-directory [deploy|catalog]\n' "$0" >&2

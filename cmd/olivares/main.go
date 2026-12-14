@@ -33,6 +33,7 @@ import (
 	"github.com/olivaresai/olivares/core/webui"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 )
 
 // Build metadata is stamped by scripts/build-ldflags.sh, shared by all engine builds.
@@ -43,6 +44,11 @@ var (
 )
 
 func main() {
+	// In a person's terminal this binary stands for git (an internal design note (not shipped)): it runs the real
+	// git only in a repository whose configuration runs nothing, or that the person accepted.
+	if gitguard.Invoked(os.Args) {
+		os.Exit(gitguard.Main(os.Args))
+	}
 	// On the Server, in the PEP hook's SELinux domain, only claude-hook runs.
 	if err := hookDomainArgs(os.Args[1:]); err != nil {
 		fmt.Fprintln(os.Stderr, "Error:", err)
@@ -61,6 +67,11 @@ func main() {
 	// with an environment the engine wrote whole; it never reaches the CLI.
 	if len(os.Args) == 2 && os.Args[1] == secure.DNS01HelperArg {
 		os.Exit(secure.RunDNS01Helper())
+	}
+	// Person-home retirement runs in this binary re-executed inside olivares_dr_t so the
+	// engine's own domain (olivares_t) never lists, reads, writes or unlinks in a person's home.
+	if len(os.Args) == 2 && os.Args[1] == sessions.PersonHomeRetireHelperArg {
+		os.Exit(sessions.RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
 	}
 	handOverIfApplied()
 	os.Exit(runMain())
@@ -189,12 +200,12 @@ func newRootCmd() *cobra.Command {
 	root.PersistentFlags().VarP(&outputFlagValue{value: "text"}, "output", "o",
 		"global output format: text or json (report commands keep json unless -o is given)")
 	_ = root.RegisterFlagCompletionFunc("output", completeOutput)
-	addCommands(root, newFilesCmd(), newUICmd(), newQuickstartCmd(), newFirstBootCmd(), newSetupCmd(), newConfigCmd(), newHostCmd(), newCertificateCmd(), newPortCmd(), newAuthCmd(), newDBCmd(), newMigrateCmd(), newVersionCmd(), newStatusCmd(), newReadyzCmd(), newDoctorCmd(), newWebUIFilesCmd(), newServeCmd(), withheldCommand("collector"), newLicenseCmd(), newUpgradeCmd(), newUninstallCmd(), newReleaseCmd(), newAuditCmd(), newDDILCmd(), newDRCmd(), newOpenAPICmd(), newClaudeHookCmd(), newCodexHookCmd(), newGrokHookCmd(), newHookPEPCmd(), newKeysCmd(), withheldCommand("evals"), newAgentCmd(), newSessionCmd(), withheldCommand("ask"), newToolCmd(), newAuthLoginCmd(), newAuthLogoutCmd(), newProviderCmd(), withheldCommand("work"), withheldCommand("message"), withheldCommand("codex"), withheldCommand("grok"), withheldCommand("mcp"), withheldCommand("threatintel"), newHooksCmd(), newSecretsCmd(), newVaultCmd(), newSourcesCmd(), newConnectorCmd(), newSuperadminCmd(), newAdminCmd(), withheldCommand("eventing"), newSecurityCmd(), withheldCommand("findings"), withheldCommand("compliance"), newSupportCmd(), newCompletionCmd(root), newManCmd(), newCommandsCmd(), newFirstPartyBinsCmd(), newExtractCmd(), newPlaceInstallManifestCmd(), newCPUFloorCmd(), newTokensCmd(), newUsersCmd(), newMembersCmd(), withheldCommand("groups"), newTenantsCmd(), newWorkspacesCmd(), withheldCommand("netfolder"), newGovernanceCmd(), newPolicyCmd(), withheldCommand("capabilities"))
+	addCommands(root, newFilesCmd(), newUICmd(), newQuickstartCmd(), newFirstBootCmd(), newSetupCmd(), newConfigCmd(), newHostCmd(), newCertificateCmd(), newPortCmd(), newAuthCmd(), newDBCmd(), newMigrateCmd(), newVersionCmd(), newStatusCmd(), newReadyzCmd(), newDoctorCmd(), newWebUIFilesCmd(), newServeCmd(), withheldCommand("collector"), newLicenseCmd(), newUpgradeCmd(), newUninstallCmd(), newReleaseCmd(), newAuditCmd(), newDDILCmd(), newDRCmd(), newOpenAPICmd(), newClaudeHookCmd(), newCodexHookCmd(), newGrokHookCmd(), newHookPEPCmd(), newKeysCmd(), withheldCommand("evals"), newAgentCmd(), newSessionCmd(), withheldCommand("ask"), newToolCmd(), newAuthLoginCmd(), newAuthLogoutCmd(), newProviderCmd(), withheldCommand("work"), withheldCommand("message"), withheldCommand("codex"), withheldCommand("grok"), withheldCommand("mcp"), withheldCommand("threatintel"), newHooksCmd(), newSecretsCmd(), newVaultCmd(), newSourcesCmd(), newConnectorCmd(), newSuperadminCmd(), newAdminCmd(), withheldCommand("eventing"), newSecurityCmd(), withheldCommand("findings"), withheldCommand("compliance"), newSupportCmd(), newCompletionCmd(root), newManCmd(), newCommandsCmd(), newFirstPartyBinsCmd(), newExtractCmd(), newPlaceInstallManifestCmd(), newRepairLicenseOwnerCmd(), newCPUFloorCmd(), newTokensCmd(), newUsersCmd(), newMembersCmd(), withheldCommand("groups"), newTenantsCmd(), newWorkspacesCmd(), withheldCommand("netfolder"), newGovernanceCmd(), newPolicyCmd(), withheldCommand("capabilities"))
 	for _, build := range optionalRootCommands {
 		root.AddCommand(build())
 	}
-	root.AddCommand(newAccountCmd(), newModulesCmd())
-	// The observe-and-report lane: one top-level command per module namespace it
+	root.AddCommand(newAccountCmd(), newModulesCmd(), newActivateCmd(), newDeactivateCmd(), newEditionSwitchCmd())
+	// The observe-and-report commands: one top-level command per module namespace it
 	// covers, named after the namespace so `olivares <ns>` and /v1/m/<ns>/ are the
 	// same word. Their shared transport is cmd_observeplane.go.
 	addCommands(root, withheldCommand("reporting"), withheldCommand("notify"), withheldCommand("health"), withheldCommand("accessmap"),
@@ -209,7 +220,7 @@ func newRootCmd() *cobra.Command {
 	// The git publication group: the /v1/m/gitpublish routes as
 	// scriptable verbs — targets, the three effects, and the intents that
 	// follow them.
-	root.AddCommand(newGitpublishCmd())
+	root.AddCommand(newGitpublishCmd(), newGitCmd())
 	// The agent-execution plane: everything that runs an agent or
 	// governs its execution — how it is orchestrated, where it is tried out, what
 	// is recorded of it, how it is deployed, how it is attacked on purpose, how it
@@ -261,8 +272,8 @@ var commandGroups = map[string]string{
 	"account": "manage",
 	"modules": "manage",
 	"ui":      "start", "quickstart": "start", "login": "start", "tool": "start", "session": "start", "status": "start", "doctor": "start",
-	"auth": "manage", "gitpublish": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "audit": "manage", "license": "manage", "agent": "manage",
-	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "host": "engine", "certificate": "engine", "port": "engine",
+	"auth": "manage", "git": "manage", "gitpublish": "manage", "logout": "manage", "users": "manage", "members": "manage", "tenants": "manage", "workspaces": "manage", "tokens": "manage", "provider": "manage", "audit": "manage", "license": "manage", "activate": "manage", "deactivate": "manage", "agent": "manage",
+	"serve": "engine", "setup": "engine", "config": "engine", "db": "engine", "migrate": "engine", "first-boot": "engine", "readyz": "engine", "keys": "engine", "dr": "engine", "support": "engine", "upgrade": "engine", "edition-switch": "engine", "uninstall": "engine", "version": "engine", "completion": "engine", "superadmin": "engine", "admin": "engine", "openapi": "engine", "host": "engine", "certificate": "engine", "port": "engine",
 	"connector": "beta", "sources": "beta", "secrets": "beta", "hookpep": "beta", "claude-hook": "beta", "codex-hook": "beta",
 	"grok-hook": "beta", "hooks": "beta", "ddil": "beta", "security": "beta", "orchestration": "beta", "claude-agents": "beta",
 	"observability": "beta", "consoleviews": "beta", "identity": "beta", "governance": "beta", "policy": "beta", "vault": "beta",
@@ -371,7 +382,9 @@ func newExitCodesTopic() *cobra.Command {
 			"  6  server or network failure\n" +
 			"  7  degraded (`status` on an engine reporting a FAULT — an install\n" +
 			"     that merely has optional capabilities unconfigured exits 0 and\n" +
-			"     names them; `security check` on an affected version)\n" +
+			"     names them; `security check` on an affected version; `activate`\n" +
+			"     when the activation is stored and its license waits for this\n" +
+			"     server's clock or has already ended at it)\n" +
 			"  8  indeterminate — the answer could not be established (`security\n" +
 			"     check` on a build that declares no version; `audit verify\n" +
 			"     --strict` on a ledger no signed checkpoint attests yet). NOT a\n" +
@@ -481,23 +494,71 @@ func init() {
 // the systemd and OpenRC units); tests point it elsewhere.
 var unitLicenseDataDir = defaultUnitDataDir
 
-// editionSummary is what both version lines print after the version: the edition and,
-// on a Business build, the state of the license on this host.
+// editionSummary is what both version lines print after the version: the edition (editionName)
+// and, on the licensed build, the state of the license on this host.
 func editionSummary() string {
-	if thisEdition.name == "community" {
-		return editionLabel(thisEdition.name)
+	label, state := editionName()
+	if state == "" {
+		return label
 	}
-	return editionLabel(thisEdition.name) + ", license " + localLicenseState()
+	return label + ", license " + state
 }
 
-// localLicenseState is the offline `license status` word for the license on this host:
-// valid, grace or expired; none; invalid; or unknown when its source, its data directory
-// or a verification key is missing or unreadable. `license status` says why.
+// editionName names the edition of this host's server, with the offline state of its license on
+// the licensed build ("" on the Community build). The licensed build names the edition the license
+// on this host names (license.Verified.NamedEdition, the reading `olivares license status` and the
+// console's license read give), so an Engineer license reads Engineer on the build Engineer and
+// Business share; with no license, or one that does not verify, it serves Community and says so.
+// When the license cannot be read here (the unit's directory refuses this account) the edition is
+// not known either, and it names both editions the build serves rather than guess one.
+func editionName() (label, state string) {
+	if thisEdition.name == license.EditionCommunity {
+		return editionLabel(thisEdition.name), ""
+	}
+	state, named := localLicense()
+	switch {
+	case named != "":
+		return licensedEditionLabel(named), state
+	case state == "unknown":
+		return "Olivares AI Engineer or Olivares AI Business (its license is not readable here)", state
+	default:
+		return licensedEditionLabel(license.EditionCommunity), state
+	}
+}
+
+// editionLabelHere is editionName without the license state: what the terminal interface names
+// the edition of this host's server.
+func editionLabelHere() string {
+	label, _ := editionName()
+	return label
+}
+
+// licensedEditionLabel is the product name of an edition a license names.
+func licensedEditionLabel(edition string) string {
+	switch edition {
+	case license.EditionCommunity:
+		return "Community"
+	case license.EditionEngineer:
+		return "Engineer"
+	case license.EditionBusiness:
+		return "Business"
+	case license.EditionEnterprise:
+		return "Enterprise"
+	default:
+		return edition
+	}
+}
+
+// localLicense is the offline `license status` word for the license on this host, and the edition
+// that license names (license.Verified.NamedEdition, "" when none verifies here). The word is valid,
+// grace or expired; none; invalid; or unknown when its source, its data directory or a verification
+// key is missing or unreadable (`license status` says why), or why a valid license covers nothing
+// here (a renewal the license service refused, a lease not renewed).
 //
 // With no OLIVARES_DATA_DIR and no license source in the account's data directory, it
 // reads the packaged unit's directory, where the documented install puts the license.
 // A shell the unit's 0750 directory refuses gets unknown, never none.
-func localLicenseState() string {
+func localLicense() (state, named string) {
 	dir, err := defaultDataDir()
 	src := licenseSource{Kind: licenseSourceNone}
 	if err == nil {
@@ -508,24 +569,38 @@ func localLicenseState() string {
 		src, err = resolveLicense("", dir, osGetenv)
 	}
 	if err != nil {
-		return "unknown"
+		return "unknown", ""
 	}
 	if src.Blob == "" {
-		return "none"
+		return "none", ""
 	}
 	kr, err := licenseKeyringForDataDir(dir)
 	if err != nil {
-		return "invalid"
+		return "invalid", ""
 	}
 	if kr.Len() == 0 {
-		return "unknown"
+		return "unknown", ""
 	}
 	now := time.Now().UTC()
 	lic, err := kr.Verify(src.Blob, now)
 	if err != nil {
-		return "invalid"
+		return "invalid", ""
 	}
-	return string(lic.Status(now))
+	named = lic.NamedEdition()
+	status := string(lic.Status(now))
+	// A valid or grace license whose lease the license service ended, or that ran out unrenewed, covers nothing here.
+	switch state, _, until, since := licenseRenewalDetail(lic, status, dir); {
+	case state == license.RenewalRefused && until == nil:
+		if !since.IsZero() {
+			return "no longer covering this server since " + since.UTC().Format(time.RFC3339) + " (renewal refused)", named
+		}
+		return "no longer covering this server (renewal refused)", named
+	case state == license.RenewalNotRenewed && until != nil:
+		return "not renewed on this server since " + until.UTC().Format(time.RFC3339), named
+	case state == license.RenewalNotRenewed:
+		return "not renewed on this server", named
+	}
+	return status, named
 }
 
 // keyDomainCollisionWarning reports, AT RUNTIME, that this binary was built with

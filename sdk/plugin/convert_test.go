@@ -117,8 +117,8 @@ func TestObservationRoundTrip(t *testing.T) {
 			got := out.(model.FindingReport)
 			// Field-exact for the same reason as CostSample: a missed mapping in
 			// findingToPB/findingFromPB silently drops a field on the wire — exactly
-			// the framework-ref defect S142 closed. (reflect.DeepEqual since
-			// S142: the taxonomy slices make the struct incomparable.)
+			// the framework-ref defect the external connector SDK closed. (reflect.DeepEqual
+			// because the taxonomy slices make the struct incomparable.)
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("finding round-trip mismatch:\n got  %+v\n want %+v", got, want)
 			}
@@ -183,7 +183,7 @@ func TestConfigFromPBNilSafety(t *testing.T) {
 }
 
 // TestFindingFrameworkRefsNormalization pins the nil-vs-empty posture of the
-// Taxonomy slices (S142): proto3 cannot distinguish "absent" from
+// Taxonomy slices: proto3 cannot distinguish "absent" from
 // "empty list", and the model's "none" representation is nil, so BOTH a nil
 // and an allocated-but-empty slice must decode back to nil — never to an
 // allocated empty slice that breaks Go-side equality with the pre-wire value.
@@ -222,7 +222,7 @@ func TestFindingFrameworkRefsNormalization(t *testing.T) {
 }
 
 // TestCostSpeedRoundTrip guards the wire mapping of the speed dimension
-// (S142: previously silently dropped). Empty stays empty — "not reported" is
+// (previously silently dropped). Empty stays empty — "not reported" is
 // the zero value on both sides, no normalization needed for a scalar.
 func TestCostSpeedRoundTrip(t *testing.T) {
 	if out := costFromPB(costToPB(model.CostSample{Speed: "fast"})); out.Speed != "fast" {
@@ -234,8 +234,8 @@ func TestCostSpeedRoundTrip(t *testing.T) {
 }
 
 // TestNotificationFieldsNormalization pins notificationFromPB to the same
-// empty-map-to-nil posture labelsFromPB gives observation labels (S142 made
-// this consistent): a fields-less notification round-trips to nil Fields, and
+// empty-map-to-nil posture labelsFromPB gives observation labels (the external
+// connector SDK made this consistent): a fields-less notification round-trips to nil Fields, and
 // a populated map survives intact.
 func TestNotificationFieldsNormalization(t *testing.T) {
 	when := time.Date(2026, 6, 11, 8, 0, 0, 0, time.UTC)

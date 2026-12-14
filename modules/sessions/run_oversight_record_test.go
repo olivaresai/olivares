@@ -16,7 +16,7 @@ import (
 
 // An administrator under Business oversight who reads, lists or acts on a session another
 // person started through the run routes leaves one entry of the record per request, with their
-// name, the run and its launcher (EDITIONS.md O1; journey 8 step 4: «Marta opens Ana's session
+// name, the run and its launcher (journey 8 step 4: «Marta opens Ana's session
 // under oversight; the act is in the record with her name»). The launcher's own reads leave none.
 func TestAnOverseersReadOfAnotherPersonsRunIsRecordedOnceWithTheirName(t *testing.T) {
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)

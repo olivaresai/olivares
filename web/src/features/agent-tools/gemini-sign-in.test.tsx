@@ -220,7 +220,7 @@ it('starts the first Gemini session through Antigravity, the driver that replace
   )
 })
 
-// Google's official tool is Antigravity (COURSE): the Install menu and the "Not installed"
+// Google's official tool is Antigravity: the Install menu and the "Not installed"
 // line offer it, never Gemini CLI.
 it('offers Antigravity, not Gemini CLI, in the Install menu', async () => {
   api.inventory.mockResolvedValue({

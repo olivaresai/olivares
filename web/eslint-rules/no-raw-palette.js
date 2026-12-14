@@ -18,7 +18,7 @@
 //     color function over a token (color-mix(in oklab, var(--text) 12%, …)) follows it.
 //   - a Tailwind arbitrary value that is a named color (text-[red], bg-[tomato]/50).
 //   - a string that is nothing but a color ('#141414', 'rgb(0 0 0 / .5)'), as in a style
-//     prop. Prose that mentions "#578" is not a color string, so it passes.
+//     prop. Prose that mentions "#141414" is not a color string, so it passes.
 //   - a color among the parts of a style shorthand (border: '1px solid #ccc', boxShadow:
 //     '0 0 0 1px #000', outline: '2px dotted tomato'), unless it is computed over a token.
 //   - Tailwind's white and black (bg-white, bg-black/20), and a CSS named color ('white',

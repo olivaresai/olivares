@@ -208,7 +208,15 @@ quote_unit() {
   case "$1" in *' '*) printf '"%s"' "$1" ;; *) printf '%s' "$1" ;; esac
 }
 
-target() { printf '%s%s\n' "$root_prefix" "$1"; }
+test_root="${OLIVARES_TEST_ROOT:-}" # tests only: redirects live filesystem paths without disabling --start
+if [ -n "$test_root" ]; then
+  [ "${OLIVARES_TEST_ROOT_ALLOW:-}" = 1 ] || err "OLIVARES_TEST_ROOT is for tests only; set OLIVARES_TEST_ROOT_ALLOW=1"
+  [ -z "$root_prefix" ] || err "OLIVARES_TEST_ROOT cannot be combined with --root"
+  case "$test_root" in /*) ;; *) err "OLIVARES_TEST_ROOT must be absolute: $test_root" ;; esac
+  case "$test_root" in *'/..'*|'..'*) err "OLIVARES_TEST_ROOT must not contain ..: $test_root" ;; esac
+  test_root="${test_root%/}"
+fi
+target() { printf '%s%s\n' "${root_prefix:-$test_root}" "$1"; }
 binary_target="$(target "$binary")"
 unit_target="$(target "$unit")"
 data_target="$(target "$data_dir")"
@@ -469,7 +477,7 @@ render() {
     legacy_match=""
     if [ "$init" = systemd ] && [ ! -L "$output" ]; then
       # Frozen copies of the units earlier releases rendered, newest first.
-      for legacy in 0.9 0.5 0.2 26.10; do
+      for legacy in 1.0 0.9 0.5 0.2 26.10; do
         [ -r "$templates/systemd-$legacy.service" ] || continue
         old_tmp="$(mktemp "${TMPDIR:-/tmp}/olivares-service-legacy.XXXXXX")"
         render_content "$templates/systemd-$legacy.service" "$old_tmp"
@@ -902,13 +910,13 @@ first_boot_log_hint() {
 first_boot_diagnosis() {
   if ! env -i PATH="$PATH" HOME="${HOME:-/}" "$binary_target" readyz --help >/dev/null 2>&1; then
     diag "local readiness diagnosis is unavailable: this build has no 'olivares readyz' subcommand"
-  elif [ ! -r "$data_dir/tls.crt" ]; then
+  elif [ ! -r "$data_target/tls.crt" ]; then
     diag "local readiness diagnosis is unavailable: $data_dir/tls.crt is not readable, so the"
     diag "engine has not written its own TLS material yet"
   else
     diag "local readiness diagnosis (one ${FIRST_BOOT_DIAGNOSIS_TIMEOUT}s probe, separate from the wait above):"
     env -i PATH="$PATH" HOME="${HOME:-/}" "$binary_target" readyz \
-      --server https://127.0.0.1:8443 --ca-cert "$data_dir/tls.crt" \
+      --server https://127.0.0.1:8443 --ca-cert "$data_target/tls.crt" \
       --timeout "${FIRST_BOOT_DIAGNOSIS_TIMEOUT}s" 2>&1 |
       sed -n '1,6s/^/  /p' >&2 || true
   fi
@@ -940,6 +948,7 @@ user_linger() {
 # user manager, matching the native packages: without it each session starts without
 # its systemd memory and task ceilings and `olivares doctor` fails session-ceilings.
 # A pre-existing operator account (account_user_created=0) is left unchanged.
+system_linger_changed=0
 system_linger() {
   [ "$account_user_created" -eq 1 ] || return 0
   have loginctl || return 0
@@ -950,10 +959,11 @@ system_linger() {
       diag "  enable it with: sudo loginctl enable-linger $account_name && sudo systemctl restart olivares"
       return 0
     fi
+    system_linger_changed=1
     say "the user manager of $account_name now starts at boot (loginctl enable-linger)"
   fi
   linger_wait=0
-  while [ "$linger_wait" -lt 10 ] && [ ! -S "/run/user/$account_uid/bus" ]; do
+  while [ "$linger_wait" -lt 10 ] && [ ! -S "${test_root}/run/user/$account_uid/bus" ]; do
     sleep 1
     linger_wait=$((linger_wait + 1))
   done
@@ -963,7 +973,17 @@ if [ "$start" -eq 1 ]; then
   # This validation is deliberately adjacent to and before every init mutation.
   validate_config_names
   case "$init:$mode" in
-    systemd:system) system_linger; systemctl daemon-reload; systemctl enable --now olivares ;;
+    systemd:system)
+      was_active=0
+      if systemctl is-active --quiet olivares 2>/dev/null; then was_active=1; fi
+      system_linger
+      systemctl daemon-reload
+      systemctl enable --now olivares
+      if [ "$system_linger_changed" -eq 1 ] && [ "$was_active" -eq 1 ]; then
+        say "restarting olivares so the engine picks up the new user manager for session ceilings"
+        systemctl try-restart olivares
+      fi
+      ;;
     systemd:user) systemctl --user daemon-reload; systemctl --user enable --now olivares; user_linger ;;
     openrc:system) rc-update add olivares default; rc-service olivares start ;;
     launchd:system) launchctl bootstrap system "$unit" ;;
@@ -984,12 +1004,12 @@ if [ "$start" -eq 1 ]; then
   while :; do
     attempts=$((attempts + 1))
     probe_ok=1
-    [ -r "$data_dir/tls.crt" ] || probe_ok=0
+    [ -r "$data_target/tls.crt" ] || probe_ok=0
     for probe_path in livez readyz; do
       [ "$probe_ok" -eq 1 ] || break
       first_boot_tick
       if [ "$probe_remaining" -lt 1 ]; then probe_ok=0; break; fi
-      curl -fsS --cacert "$data_dir/tls.crt" \
+      curl -fsS --cacert "$data_target/tls.crt" \
         --connect-timeout "$(first_boot_clip "$FIRST_BOOT_CONNECT_TIMEOUT")" \
         --max-time "$(first_boot_clip "$FIRST_BOOT_REQUEST_TIMEOUT")" \
         "https://127.0.0.1:8443/$probe_path" >/dev/null 2>&1 || probe_ok=0

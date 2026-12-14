@@ -45,11 +45,11 @@ import {
   engineTool,
   sessionTools,
   toolName,
+  toolOffered,
   toolSignsIn,
 } from '@/lib/api/sessions/engine-tools'
 import type { paths } from '@/lib/api/openapi.gen'
 import type { ProviderAccountDTO } from '@/lib/api/sessions/types'
-import { NOT_OFFERED_TOOLS } from '@/features/first-hour/api'
 import { useClientSettings } from '@/features/settings/preferences'
 import { http } from '@/lib/api'
 import { ApiError } from '@/lib/api/errors'
@@ -444,17 +444,17 @@ function ToolWithoutAccount({ driver }: { driver: string }) {
 export function YourAccounts() {
   const { t } = useTranslation(['home', 'errors'])
   const headingId = useId()
-  const { activeTenant, principal, confinedWorkspace } = useAuth()
+  const { activeTenant, principal } = useAuth()
   const { epoch } = useAuthBoundary()
   const qc = useQueryClient()
   const defaultTool = useClientSettings((s) => s.sessionDefaults.tool)
-  // A membership confined to one department has no account
-  // of its own; the engine refuses both doors (403 workspace confined), so nothing is asked.
-  const list = useProfileList(!confinedWorkspace)
+  // Drawn only for whoever holds sessions:own-account:write; whoami leaves it out of a
+  // membership confined to one department, whose accounts an administrator provides.
+  const list = useProfileList()
   // The notice offers an account of the default tool only when one can be made for it: not
   // a tool the console does not offer (Gemini CLI) nor one that runs on a key only.
   const accountTool = (d: string): boolean =>
-    !NOT_OFFERED_TOOLS.has(d) && !runsOnKeyOnly(d)
+    toolOffered(d) && !runsOnKeyOnly(d)
   const tool =
     sessionTools().find((d) => d === defaultTool && accountTool(d)) ??
     sessionTools().find(accountTool)
@@ -481,24 +481,6 @@ export function YourAccounts() {
         },
       },
     )
-  if (confinedWorkspace) {
-    const department =
-      principal?.grants?.find((g) => g.tenant === activeTenant)
-        ?.confined_workspace_name ?? t('accounts.yourDepartment')
-    return (
-      <section aria-labelledby={headingId}>
-        <h2
-          id={headingId}
-          className="mb-1.5 text-heading font-semibold text-text"
-        >
-          {t('accounts.title')}
-        </h2>
-        <p className="text-body text-text-2">
-          {t('accounts.confined', { department })}
-        </p>
-      </section>
-    )
-  }
   // An engine without the accounts read leaves the page as it was.
   if (list.error instanceof ApiError && list.error.status === 404) return null
   // An account of one's own belongs to a person: a sign-in with no person behind it (a
@@ -525,7 +507,7 @@ export function YourAccounts() {
   const missing = list.isSuccess
     ? sessionTools().filter(
         (d) =>
-          !NOT_OFFERED_TOOLS.has(d) &&
+          toolOffered(d) &&
           !own.some((a) => a.driver === d && a.state !== 'retired') &&
           !(none && d === tool),
       )

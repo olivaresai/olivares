@@ -276,8 +276,8 @@ def group_ground_truth(fx):
         "census head: %s" % census[:5],
     )
     # How deep `%(*objectname)` peels a tag on a tag depends on the git: ONE level on 2.39.5
-    # (Debian 12, our boxes) and ALL the way on 2.55.0 (the ubuntu-24.04 runner of CI run
-    # 34731376655, where this check used to demand "one level only" and went red while every
+    # (Debian 12, our boxes) and ALL the way on 2.55.0 (the ubuntu-24.04 runner of a CI run
+    # where this check used to demand "one level only" and went red while every
     # helper verdict stayed equal to the oracle). The census has a branch for each shape — the
     # inner tag is peeled again explicitly, the commit is taken as it is — so the check pins
     # exactly those two, object name included, and fails on anything else.
@@ -560,7 +560,7 @@ def main():
         group_fail_closed(fx, work)
     except RuntimeError as exc:
         # stdout is block-buffered into a file and stderr is not: without the flush the verdict
-        # lands ABOVE the checks it summarises, which is how CI run 34731376655 read it.
+        # lands ABOVE the checks it summarises, which is how a CI run read it.
         sys.stdout.flush()
         sys.stderr.write("test-secrets-report-attribution: could not run — %s\n" % exc)
         return 2

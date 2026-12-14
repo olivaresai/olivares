@@ -66,7 +66,7 @@ func useCountsOf(t *testing.T, eng *engine, tenant model.TenantID, name string) 
 }
 
 func everyKindOfUseSurvivesARestart(t *testing.T) {
-	// The record of use is Olivares AI Engineer and Business (EDITIONS.md X5).
+	// The record of use is Olivares AI Engineer and Business.
 	previous := thisEdition.grantEdition
 	thisEdition.grantEdition = func() string { return license.EditionEngineer }
 	t.Cleanup(func() { thisEdition.grantEdition = previous })

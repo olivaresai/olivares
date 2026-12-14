@@ -1108,7 +1108,7 @@ describe('Settings', () => {
     }
     expect(lines(engineer)).toEqual(__EDITION_SUMMARIES__.engineer)
     expect(lines(adds)).toEqual(__EDITION_SUMMARIES__.business)
-    // Commercial license is Engineer's line (EDITIONS.md V13), not Business's.
+    // Commercial license is Engineer's line, not Business's.
     expect(lines(engineer).join(' ')).toContain('Commercial license')
     expect(lines(adds).join(' ')).not.toContain('commercial license')
     expect(

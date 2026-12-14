@@ -12,7 +12,8 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Group reads every edition keeps (EDITIONS I9 reads below). A group's
+// Group reads every edition keeps (mapping a group to a role is Business; its reads stay
+// below it). A group's
 // MappedRole is NEVER writable through an inbound directory path: only a tenant
 // operator (ConfigureGroupRole, ceiling-checked, Business: scim_groups.go) decides what role a roster confers,
 // and a mapping only ELEVATES an existing direct membership (see loadGrants): group

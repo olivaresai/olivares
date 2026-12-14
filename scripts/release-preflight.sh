@@ -164,15 +164,17 @@ preprod)
 	want_repo="${OLIVARES_PREPROD_EXPECTED_REPO:-}"
 	want_oci="${OLIVARES_PREPROD_EXPECTED_OCI:-}"
 	want_source="${OLIVARES_PREPROD_EXPECTED_SOURCE:-}"
-	if [ -z "$want_repo" ] || [ -z "$want_oci" ] || [ -z "$want_source" ]; then
-		fail "preprod mode requires the repository that declares that profile to inject its expected destination tuple (OLIVARES_PREPROD_EXPECTED_REPO/_OCI/_SOURCE) — this public script embeds no preprod name, by design (§C.4.1)"
+	want_tap="${OLIVARES_PREPROD_EXPECTED_TAP:-}"
+	if [ -z "$want_repo" ] || [ -z "$want_oci" ] || [ -z "$want_source" ] || [ -z "$want_tap" ]; then
+		fail "preprod mode requires the repository that declares that profile to inject its expected destination tuple (OLIVARES_PREPROD_EXPECTED_REPO/_OCI/_SOURCE/_TAP) — this public script embeds no preprod name, by design (§C.4.1)"
 	fi
-	# The two side destinations are derived from the validated tuple instead of accepting
-	# arbitrary settings: the image mirror is a child package, and the tap is a dedicated
-	# repository under the same owner. A mutable variable can therefore only make the run
-	# refuse; it cannot redirect either publisher.
+	# The image mirror is derived from the validated tuple instead of accepting an arbitrary
+	# setting: it is a child package. The tap is a dedicated repository under the same owner,
+	# declared with the tuple (this public script embeds no preprod name) and refused when it
+	# names another owner. Both are pinned by digest in §C.4.6, so a mutable variable can only
+	# make the run refuse; it cannot redirect either publisher.
 	want_mirror="${want_oci}/mirror"
-	want_tap="${want_repo%%/*}/homebrew-preprod"
+	[ "${want_tap%%/*}" = "${want_repo%%/*}" ] || fail "preprod tap '$want_tap' is not under the owner of the validated repository '$want_repo' (§C.4.1)"
 	# A preprod act rehearses the real release grammar in its isolated destination.
 	tag_re="$PROD_TAG_RE"
 	# SIGN WITH THE PREPROD TEST KEY, AND WRITE NOTHING TO A PUBLIC LOG. Keyless signing is not private:
@@ -318,13 +320,10 @@ license_fp="per-run"
 ota_fp="per-run"
 if [ "$RELEASE_MODE" = "production" ]; then
 	sh "$ROOT/scripts/check-release-pubkey.sh" || fail "release public-anchor validation failed (§C.4.8)"
-	# ⛔ FORM IS NOT IDENTITY, and until 2026-08-28 this block only checked form and then PRINTED a
-	# fingerprint. Printing a fingerprint is not comparing it. Measured that day: the production
-	# anchors of olivaresai/olivares were the PRE-rotation pair for five days after commit
-	# 9354dd555 rotated them "after a traced command exposed the private halves" — and this
-	# preflight said `OK — production profile validated`, rc=0, with the exposed anchor injected.
-	# The mutant survived, so the check was decoration. It now compares against the reviewed
-	# anchor (the published table, and the ceremony record when the tree carries it).
+	# ⛔ FORM IS NOT IDENTITY. Printing a fingerprint is not comparing it: with only the form check,
+	# this preflight answers `OK — production profile validated`, rc=0, with a superseded anchor
+	# injected. It compares against the reviewed anchor (the published table, and the ceremony
+	# record when the tree carries it).
 	sh "$ROOT/scripts/check-release-anchor-identity.sh" ||
 		fail "release public-anchor IDENTITY check failed (§C.4.8): the anchors in effect are not the reviewed ones — a well-formed anchor is not a correct anchor"
 	license_fp="$(printf '%s' "${OLIVARES_LICENSE_PUBKEY}" | base64 -d | sha256sum | cut -c1-8)"

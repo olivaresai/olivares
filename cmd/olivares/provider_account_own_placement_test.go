@@ -21,11 +21,12 @@ import (
 // make and claim a person's own account.
 //
 // The second group is the account's own usage read, which every edition shows on that read
-// (EDITIONS U7: the limit windows of each account a person may use, with the percentage used, 2026-11-08 and 2026-11-16 17:49Z): the usage windows and plan the account's
+// (the limit windows of each account a person may use, with the percentage used): the usage
+// windows and plan the account's
 // tool reported (the contract types, the sources the engine wires to the agenttools probe, the
 // bound a single read waits, the window as its reader sees it and withUsage, which adds them),
 // and the plan-limit failover that reads the same usage (accountWithRoom). The Usage page,
-// usage across sessions (EDITIONS U2), is not among them.
+// usage across sessions, is not among them.
 var ownProviderAccountDecls = []string{
 	"providerAccountPermissions", "providerAccountRoutes", "providerAccountDTO", "toProviderAccountDTO",
 	"accountDTOFor", "accountDTOWithUsage", "createOwnProviderAccountRequest",
@@ -36,10 +37,10 @@ var ownProviderAccountDecls = []string{
 	"accountUsageDTO", "withUsage", "usedUpUntil", "accountWithRoom",
 }
 
-// EDITIONS P1 and P2: your own providers and their profiles, private to their owner, are in
+// Your own providers and their profiles, private to their owner, are in
 // every edition. Each file that declares a person's own provider accounts ships in the
 // Community export because Community places it: the exporter keeps it, and no row of
-// ci/edition-export-debt.txt is what keeps it. A shared provider (EDITIONS P5, an account
+// ci/edition-export-debt.txt is what keeps it. A shared provider (an account
 // nobody owns) stays Engineer's, refused at its route below Engineer
 // (TestCommunityServesAPersonTheirOwnProviderAccount).
 func TestAPersonsOwnProviderAccountsArePlacedInCommunity(t *testing.T) {
@@ -116,7 +117,7 @@ func TestAPersonsOwnProviderAccountsArePlacedInCommunity(t *testing.T) {
 	debtRows := strings.Split(string(debt), "\n")
 	for _, file := range files {
 		if withheld[file] {
-			t.Errorf("the Community export withholds %s: a person's own provider accounts are placed above Community (ci/edition-paths.tsv), EDITIONS P1 and P2 keep them in Community", file)
+			t.Errorf("the Community export withholds %s: a person's own provider accounts are placed above Community (ci/edition-paths.tsv), and they belong in Community", file)
 		}
 		if slices.Contains(debtRows, "path\t"+file) {
 			t.Errorf("ci/edition-export-debt.txt ships %s: a person's own provider accounts are Community by their placement, not by a debt row", file)

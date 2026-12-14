@@ -978,6 +978,11 @@ func (m *Module) startRuntimeCredentialHeartbeat(lr *liveRun) {
 				checked := true
 				if !m.rt.CommunicationCredentialsEnabled {
 					if err := m.assertRunAuthority(ctx, lr); err != nil {
+						if ctx.Err() != nil {
+							// Stopped while it read (the run is being torn down): nothing
+							// failed, and the claim is the teardown's to release.
+							return
+						}
 						if !m.renewalFailed(lr, "runtime Claim heartbeat failed", err) {
 							return
 						}

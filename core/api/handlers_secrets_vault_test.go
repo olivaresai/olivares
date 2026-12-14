@@ -162,11 +162,18 @@ func TestVaultRevealRefusesEveryOtherNamespace(t *testing.T) {
 		}
 	}
 
-	// The deployment-wide store: a name that looks like a vault item is still global.
-	svc := auth.NewSecretStore(f.h.st, fakeSealer{})
-	actor := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), Superadmin: true}
+	// The deployment-wide store: a pre-existing legacy row that looks like a vault item is still global.
 	globalName := f.item(f.aliceID, "lookalike")
-	if _, err := svc.Put(context.Background(), actor, auth.GlobalSecretScope, globalName, "global-"+vaultValue, ""); err != nil {
+	sealedGlobal, err := (fakeSealer{}).Seal(context.Background(), auth.GlobalSecretScope, []byte("global-"+vaultValue))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.h.st.AuthMutate(context.Background(), func(as store.AuthScope) error {
+		_, cerr := as.Secrets().Create(context.Background(), model.SecretEntry{
+			Scope: auth.GlobalSecretScope, Name: globalName, Hint: "legacy-lookalike", ValueSealed: sealedGlobal,
+		})
+		return cerr
+	}); err != nil {
 		t.Fatal(err)
 	}
 	f.h.elevate(f.root)

@@ -28,7 +28,7 @@ import (
 // Sigstore/DSSE attestation against the single ConnectorTrust root), dispensed
 // checksum-pinned (runtime.DispenseOutputPluginVerified) and confined by the
 // plugjail that every dispense already applies. There is NO second, divergent trust
-// path, NO observe mode and NO allow-unsigned escape hatch (the S142 posture).
+// path, NO observe mode and NO allow-unsigned escape hatch (the external-plugin posture).
 //
 // Honest scope: an external output is a NOTIFY DESTINATION (delivered by name via the
 // existing notify routes), not a bus output subscribing to event types — it extends

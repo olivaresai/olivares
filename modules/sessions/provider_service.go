@@ -6,10 +6,12 @@ package sessions
 
 import (
 	"context"
+	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
 
@@ -53,7 +55,7 @@ func providerServiceBaseURL(kind, service, base string) (string, error) {
 }
 
 func (m *Module) probeProviderService(ctx context.Context, rec ProviderRecord, key string, deep ...bool) (ProviderProbeResult, error) {
-	req := ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: key}
+	req := ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: key, Reach: ProviderReachOf(rec)}
 	localPreset := false
 	if rec.Service != "" {
 		if row, ok := modelprovider.LookupPreset(rec.Service); ok && row.Local {
@@ -95,35 +97,168 @@ func ParseProviderCredentialReference(value string) (string, int64, bool) {
 	return parts[1], version, true
 }
 
-// ResolveProviderCredential is an in-process port for an already authorized
-// governed inference attempt. It checks the exact tenant, active provider
-// revision, service and operation before opening the sealed value. The caller
-// must run its content/budget/intent gates first and must not log the result.
-func (m *Module) ResolveProviderCredential(ctx context.Context, tenant model.TenantID, ref string, version int64, service, endpoint string) ([]byte, error) {
-	rec, err := m.GetProviderRecord(ctx, tenant, ref)
+// ProviderKeyRequest asks for one provider record's key, for one engine-internal model call
+// made for one person: a routing policy run or an Ask Olivares turn.
+type ProviderKeyRequest struct {
+	Tenant model.TenantID
+	// Principal is the person the call is for. The key opens only for a person who may use
+	// the record, by the decision a session launch takes on it.
+	Principal auth.Principal
+	// Ref is the provider record reference (prv_…).
+	Ref string
+	// Version, when set, pins the key and endpoint the record held at that version: a record
+	// whose key or endpoint changed since refuses (ErrProviderRecordChanged).
+	Version int64
+}
+
+// ProviderKeyUse is an opened key and the one place it may be sent: the record's own
+// endpoint, under the record's kind and credential header. It carries the key for the length
+// of one call; the caller clears it (Clear) and never logs, traces, returns or quotes it.
+type ProviderKeyUse struct {
+	Ref      string
+	Kind     string
+	Service  string
+	BaseURL  string
+	Endpoint string
+	Auth     modelprovider.AuthScheme
+	// Reach is which addresses the call may connect to (ProviderReachOf).
+	Reach ProviderReach
+	key   []byte
+}
+
+// Key returns the opened key as a string, for the one request header that carries it. A Go
+// string cannot be overwritten: that copy, and the request's header map holding it, live
+// until the garbage collector reclaims them, so a caller builds the header inside the call
+// and drops the request when the call returns.
+func (u ProviderKeyUse) Key() string { return string(u.key) }
+
+// Clear overwrites the key's bytes this use holds and drops them. It does not reach a string
+// Key already returned (see Key).
+func (u *ProviderKeyUse) Clear() { clear(u.key); u.key = nil }
+
+// ProviderReach is which addresses the calls of a record may connect to. It is decided again
+// on the concrete address of every connection, when it is dialed, so a name that resolves
+// elsewhere later is refused then.
+type ProviderReach struct {
+	// Owned is a record a person owns (their own key, or an account's adopted key): it may
+	// reach public addresses only.
+	Owned bool
+	// Internal allows loopback, link-local, private and reserved addresses and this server's
+	// own addresses: an administrator's record of a model server on the organization's own
+	// network (Ollama, a local preset, or an endpoint that is not a vendor's documented one).
+	Internal bool
+}
+
+// ProviderReachOf is the reach of a record's calls and connection tests.
+func ProviderReachOf(rec ProviderRecord) ProviderReach {
+	owned := rec.OwnerRef != "" || rec.OwnerAccountRef != ""
+	return ProviderReach{Owned: owned, Internal: !owned && localModelServer(rec)}
+}
+
+// localModelServer reports whether a record describes a model server the organization runs
+// itself rather than a vendor's service: the Ollama kind, a local preset (vLLM, llama.cpp,
+// LM Studio), or a record with no preset whose address is not its kind's vendor endpoint.
+func localModelServer(rec ProviderRecord) bool {
+	if rec.Kind == ProviderKindOllama {
+		return true
+	}
+	if rec.Service != "" {
+		row, ok := modelprovider.LookupPreset(rec.Service)
+		return ok && row.Local
+	}
+	base := strings.TrimRight(strings.TrimSpace(rec.BaseURL), "/")
+	return base != "" && base != ProviderVendorEndpoint(rec.Kind)
+}
+
+// ErrProviderInferenceNotInEdition refuses a model call on a provider record's key in a build
+// or under a license that does not hold the capability.
+var ErrProviderInferenceNotInEdition = &runErr{http.StatusForbidden, "a model call on a provider's key needs Olivares AI Engineer"}
+
+// OpenProviderKey opens a provider record's sealed key for one engine-internal model call made
+// for req.Principal. It opens it only when every one of these holds, in this order:
+//
+//  1. the capability is in the edition (Dependencies.ProviderInference answers nil);
+//  2. the record exists in the tenant and is active;
+//  3. the person may use it, by the one decision a session launch and the record's own routes
+//     take (MayUseProviderRecord: owners, assignments, departments and the stored restriction);
+//  4. when req.Version is set, the key and endpoint are still the ones that version held;
+//  5. the vault opens it, and the record has not changed while it did.
+//
+// A person who may not use the record is answered exactly as for a record that does not exist
+// (ErrProviderRecordNotFound): they learn nothing of it. The caller sends the key only to
+// Endpoint, over the provider egress rules, and clears it when the call returns.
+//
+// This is the one way a provider record's key leaves the vault for inference. The census test
+// lists its callers, and every other opener of a record's key (a launch, a connection test).
+func (m *Module) OpenProviderKey(ctx context.Context, req ProviderKeyRequest) (ProviderKeyUse, error) {
+	if m.rt.ProviderInference == nil {
+		return ProviderKeyUse{}, ErrProviderInferenceNotInEdition
+	}
+	if err := m.rt.ProviderInference(); err != nil {
+		return ProviderKeyUse{}, err
+	}
+	rec, err := m.GetProviderRecord(ctx, req.Tenant, req.Ref)
 	if err != nil {
-		return nil, err
+		return ProviderKeyUse{}, err
+	}
+	allowed, err := m.MayUseProviderRecord(ctx, req.Tenant, req.Principal, req.Ref)
+	if err != nil {
+		return ProviderKeyUse{}, err
+	}
+	if !allowed {
+		return ProviderKeyUse{}, ErrProviderRecordNotFound
 	}
 	if rec.State != ProviderRecordActive {
-		return nil, providerRecordUnusable(rec.State)
+		return ProviderKeyUse{}, providerRecordUnusable(rec.State)
 	}
-	if !rec.pinHolds(version) || service != modelprovider.ServiceDeepSeek || rec.Service != service ||
-		rec.Kind != ProviderKindOpenAICompatible || rec.BaseURL != modelprovider.DeepSeekBaseURL || endpoint != modelprovider.DeepSeekChatURL {
-		return nil, ErrProviderRecordChanged
+	if req.Version != 0 && !rec.pinHolds(req.Version) {
+		return ProviderKeyUse{}, ErrProviderRecordChanged
+	}
+	endpoint, ok := recordEndpoint(rec)
+	if !ok {
+		return ProviderKeyUse{}, ErrProviderRecordChanged
+	}
+	use := ProviderKeyUse{
+		Ref: rec.Ref, Kind: rec.Kind, Service: rec.Service, BaseURL: rec.BaseURL,
+		Endpoint: endpoint, Auth: recordAuthScheme(rec), Reach: ProviderReachOf(rec),
+	}
+	if rec.SecretRef == "" {
+		// A local model server registered without a key: the call carries none.
+		return use, nil
 	}
 	if m.rt.ProviderVault == nil {
-		return nil, ErrNoProviderVault
+		return ProviderKeyUse{}, ErrNoProviderVault
 	}
-	key, err := m.rt.ProviderVault.Open(ctx, tenant, rec.SecretRef)
+	// The use is the engine's (no session holds the key) and is recorded for the person the
+	// call is for, through the record it was opened from.
+	opened := auth.SecretUse{Kind: auth.SecretUseEngine, Person: req.Principal.UserID, Via: rec.Ref}
+	key, err := m.rt.ProviderVault.Open(auth.WithSecretUse(ctx, opened), req.Tenant, rec.SecretRef)
 	if err != nil {
-		return nil, openFailure(err)
+		return ProviderKeyUse{}, openFailure(err)
 	}
-	current, err := m.GetProviderRecord(ctx, tenant, ref)
-	if err != nil || !current.pinHolds(version) || current.State != ProviderRecordActive || current.SecretRef != rec.SecretRef {
+	current, err := m.GetProviderRecord(ctx, req.Tenant, req.Ref)
+	if err != nil || current.State != ProviderRecordActive || current.SecretRef != rec.SecretRef ||
+		current.CredentialVersion != rec.CredentialVersion || current.BaseURL != rec.BaseURL ||
+		(req.Version != 0 && !current.pinHolds(req.Version)) {
 		clear(key)
-		return nil, ErrProviderRecordChanged
+		return ProviderKeyUse{}, ErrProviderRecordChanged
 	}
-	return key, nil
+	use.key = key
+	return use, nil
+}
+
+// recordAuthScheme is the credential header a record's calls carry: its preset's when it was
+// made from one, else its kind's (Anthropic's x-api-key; a bearer token for every other kind).
+func recordAuthScheme(rec ProviderRecord) modelprovider.AuthScheme {
+	if rec.Service != "" {
+		if row, ok := modelprovider.LookupPreset(rec.Service); ok && row.Auth != "" {
+			return row.Auth
+		}
+	}
+	if rec.Kind == ProviderKindAnthropic {
+		return modelprovider.AuthAnthropicKey
+	}
+	return modelprovider.AuthBearer
 }
 
 // pinHolds reports whether the key and endpoint in place at record version v are

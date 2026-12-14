@@ -116,7 +116,7 @@ func newHookSecretLaunchTestRun(t *testing.T, value string, launch hookSecretLau
 		t.Fatal(err)
 	}
 	// The administrator runs the session on their own login (a subscription seat is one
-	// person's, EDITIONS P5).
+	// person's).
 	ownProfile(t, h, profile.Ref)
 	runBody["provider_profile_ref"] = profile.Ref
 	var run struct {

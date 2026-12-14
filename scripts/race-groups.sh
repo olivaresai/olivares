@@ -54,7 +54,7 @@ command -v go >/dev/null 2>&1 || cannot "no Go toolchain: cannot enumerate packa
 export GOFLAGS="${GOFLAGS:+$GOFLAGS }-race"
 
 # ── Enumeration: ONE single function, the same for `check` and for `run` ──────────
-# A `go test ./...` in a workspace covers only the CURRENT module (golang/go),
+# A `go test ./...` in a workspace covers only the CURRENT module (golang/go#50745),
 # so modules are enumerated one by one. Only the packages WITH tests are listed: a
 # package without tests adds no race coverage and lengthens the command line.
 enumerate() {

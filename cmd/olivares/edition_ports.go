@@ -70,7 +70,7 @@ type editionPorts struct {
 	name string
 	// The binary links commercial add-ons; Community help hides the add-on-only commands.
 	addOnsLinked bool
-	// false refuses startup on a deployment whose store records the login-enforcement component and carries a configured global/default demand.
+	// false opens sign-in only to administrators on a deployment whose store records the login-enforcement component and carries a configured global/default demand.
 	loginEnforcementLinked bool
 
 	// nil adds no route: next is served unchanged.
@@ -110,16 +110,26 @@ type editionPorts struct {
 	// dataDir holds no activation for it (the license card and `license status` say so).
 	licenseNotActivated func(lic license.Verified, dataDir string) bool
 	// nil: no license has a lease to renew. Otherwise it reports the renewal state of the instance
-	// lease of the valid license lic activated on the server whose data directory is dataDir:
-	// license.RenewalFailing, license.RenewalRefused (the license service answered and refused) or
-	// license.RenewalNotRenewed, when the lease ends (zero when none runs), and for a refusal the
-	// license service's refusal code; or "" for no state (the license card and `license status`
-	// warn with it).
+	// lease of the valid or grace license lic activated on the server whose data directory is
+	// dataDir: license.RenewalFailing, license.RenewalRefused (the license service answered and
+	// refused) or license.RenewalNotRenewed, when the lease ends (zero when none runs) and, for a
+	// refusal, the license service's refusal code; or "" for no state. It is the three-value form of
+	// licenseLeaseRenewal, which wins when a build fills both: it stays only while a commercial
+	// overlay still fills this form, so the two repositories can land the fourth value in turn.
 	licenseRenewal func(lic license.Verified, dataDir string) (state string, leaseUntil time.Time, reason string)
+	// nil: the lease is reported through licenseRenewal, or not at all. Otherwise it reports what
+	// licenseRenewal reports and, fourth, when a refusal ended coverage (when the refusal ended the
+	// lease or a 409 lease ran out; zero otherwise).
+	licenseLeaseRenewal func(lic license.Verified, dataDir string) (state string, leaseUntil time.Time, reason string, endedAt time.Time)
+	// nil: no lease to end. Otherwise it ends the instance lease saved in the connect store cs after
+	// the license service definitively refused (403, code refusal) a renewal `license connect refresh`
+	// asked for at at, as the engine does when its own lease renewal is refused; the running engine
+	// ends its lease when it next reads the record. It reports whether a lease was saved.
+	endInstanceLease func(cs *connectStore, refusal string, at time.Time) (bool, error)
 	// nil: no lease holder, so the license card never says a license is active here. Otherwise it
 	// reports whether an instance lease of the valid license lic runs on the server whose data
 	// directory is dataDir (the license card then says «Active on this server»). It counts nothing:
-	// a license is active on one server at a time and nothing counts servers (EDITIONS.md rule 6, F8).
+	// a license is active on one server at a time and nothing counts servers.
 	licenseActiveHere func(lic license.Verified, dataDir string) bool
 	// nil is what makes auth.FederationService enforce the single-IdP cap.
 	federationMultiIDP editionPort[auth.MultiIDP]
@@ -194,7 +204,7 @@ type editionPorts struct {
 	// usageOfOthers: usage totals over other people's runs (modules/sessions runtime_usage_read.go).
 	// Engineer and Business.
 	usageOfOthers func() error
-	// costOfOthers: the cost in those totals (EDITIONS.md O2). Business.
+	// costOfOthers: the cost in those totals. Business.
 	costOfOthers func() error
 	// spendLimitsForOthers: a spend limit for another person, a group or the organization
 	// (appsgateway.go handleSpendLimitUpsert).
@@ -225,7 +235,7 @@ type editionPorts struct {
 	// templates (modules/sourcescope profile_assignment.go).
 	profileAssignment func() error //nolint:unused // used by cmd/olivares/wire_sourcescope_enterprise.go (//go:build enterprise)
 	// providersGranted: whether the organization's providers are granted or do not exist
-	// (modules/sessions Dependencies.ProvidersGranted; EDITIONS P11, P12), asked at each
+	// (modules/sessions Dependencies.ProvidersGranted), asked at each
 	// decision: true under a license that covers Business, and under a license that is no
 	// longer live (a lapse keeps them closed); false under a live Engineer license, whose
 	// shared providers are open to everyone on the server, and with no license. nil is

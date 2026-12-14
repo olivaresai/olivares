@@ -149,7 +149,7 @@ func TestFirstBootNewTokenAsRootWritesTheEngineAccount(t *testing.T) {
 
 // A ROOT ENGINE READS A TOKEN OF ANY OWNER. `sudo olivares serve` leaves console.json
 // root-owned; a later --new-token by a non-root account that can write the data
-// directory worked before #514 and must still work: the replacement is minted as that
+// directory worked before and must still work: the replacement is minted as that
 // account, the run exits 0, and the printed token verifies. The engine's group is one
 // this process is not in, so a run that gave the file to the engine is caught: the
 // kernel refuses it without root, and with root the file would carry that group.
@@ -231,7 +231,7 @@ func TestFirstBootNewTokenAsRootRefusesASymlinkedConsoleRecord(t *testing.T) {
 
 // ONLY ROOT NEEDS TO TRUST THE RECORD, because only root gives the file away. A run
 // without root over a symlinked console.json mints as itself and exits 0, as it did
-// before #514; refusing it would break a run that works and protect nothing.
+// before; refusing it would break a run that works and protect nothing.
 func TestFirstBootNewTokenWithoutRootMintsAsItselfOverASymlinkedConsoleRecord(t *testing.T) {
 	dir := seedConsoleState(t, true)
 	record := filepath.Join(dir, consoleStateFile)

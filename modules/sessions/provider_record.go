@@ -92,11 +92,11 @@ const (
 	// engine_key_offer.go); empty for every record an operator registers.
 	colPROwnerAccount = "owner_account_ref"
 	// colPROwnerPerson names the person a record belongs to: a key a person adds on a server
-	// that does not share providers (EDITIONS P1, S6) is theirs alone. Empty for a record
+	// that does not share providers is theirs alone. Empty for a record
 	// nobody owns, which is its administrators' (requireRecordAccess).
 	colPROwnerPerson = "owner_ref"
 	// colPRShared marks an organization key (one nobody owns) that an administrator shared
-	// with everyone on the server (EDITIONS P5, Olivares AI Engineer). A person's own key is
+	// with everyone on the server (Olivares AI Engineer). A person's own key is
 	// never shared.
 	colPRShared = "shared"
 )
@@ -231,7 +231,7 @@ type ProviderRecord struct {
 	// bind, resolve and launch on it, an administrator included. Empty for a record nobody
 	// owns.
 	OwnerRef string
-	// Shared is an organization key shared with everyone on the server (EDITIONS P5).
+	// Shared is an organization key shared with everyone on the server.
 	Shared bool
 }
 
@@ -272,8 +272,8 @@ type ProviderRecordPatch struct {
 	DefaultModel *string
 	// State moves a record between active and disabled. A revoked record stays revoked.
 	State *string
-	// Shared shares an organization key with everyone on the server, or stops sharing it
-	// (EDITIONS P5). A person's own key is never shared.
+	// Shared shares an organization key with everyone on the server, or stops sharing it. A
+	// person's own key is never shared.
 	Shared *bool
 	// Actor is the authenticated caller, for the same reason it is on the create
 	// input: a rotation is a sealed write and a sealed write is attributed.
@@ -320,6 +320,12 @@ func (m *Module) registerProviderRecordSchema(reg store.ExtensionRegistry) error
 			// same name converge on one row because the losing insert fails HERE.
 			{Name: "sessions_provider_record_name_uniq", Columns: []string{model.ColTenantID, colPRNameSlot}, Unique: true},
 		},
+		// A provider key belongs to its tenant, never to a workspace, so it declares no
+		// workspace lineage. A key a person added as their own (owner_person, a bare
+		// account id) is theirs wherever they are placed: a person in a department reads
+		// and manages their own keys and no other key. An organization key, whose
+		// owner_person is unset, stays out of a confined read or write.
+		OwnerLineage: model.OwnerLineageSpec{Column: colPROwnerPerson, Encoding: model.OwnerLineageUserID},
 	})
 }
 
@@ -626,6 +632,10 @@ var providerVendorEndpoints = map[string]string{
 	ProviderKindXAI:       "https://api.x.ai/v1",
 	ProviderKindGemini:    "https://generativelanguage.googleapis.com",
 }
+
+// ProviderVendorEndpoint is the vendor's own API address for a vendor kind (anthropic,
+// openai, xai, gemini), and "" for a kind that has none.
+func ProviderVendorEndpoint(kind string) string { return providerVendorEndpoints[kind] }
 
 // recordEndpoint is the one endpoint a session bound to rec may reach: its base_url,
 // else its vendor's own API. A local model is reached at <base_url>/v1, the address its

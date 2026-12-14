@@ -10,10 +10,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 const adoptionPassword = "adoption-fixture-1234"
@@ -128,5 +130,60 @@ func TestAccessAdoptionRunsOnceAtBoot(t *testing.T) {
 	h.tenantA = tenant
 	if again := grants(h); len(again) != 1 {
 		t.Fatalf("grants after the next boot = %v; want Elena's alone", again)
+	}
+}
+
+// A license removed, an administrator's lift and the license installed again, all between two
+// passes (or on another node): the next pass under the edition adopts the tenant again, so its
+// folders are not left open by role under a valid license until the next restart.
+func TestAPassAdoptsAgainATenantLiftedBetweenTwoPasses(t *testing.T) {
+	var edition atomic.Value
+	edition.Store(license.EditionEngineer)
+	saved := thisEdition.grantEdition
+	thisEdition.grantEdition = func() string { return edition.Load().(string) }
+	t.Cleanup(func() { thisEdition.grantEdition = saved })
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	eng, err := boot(ctx, bootConfig{Engine: "sqlite", DSN: filepath.Join(dataDir, "olivares.db"), DataDir: dataDir,
+		Version: "adoption-test", Logger: slog.New(slog.DiscardHandler), ServeMode: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.Close() })
+	a := eng.accessAdoption
+	if a == nil {
+		t.Fatal("an Engineer serve runs no adoption pass")
+	}
+	tenant, err := model.ParseTenantID(createOrganizationFixture(t, eng.store, "Relift", "relift").TenantID.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.pass(ctx)
+	if !a.adopted[tenant] {
+		t.Fatal("the pass under Engineer did not adopt the tenant")
+	}
+	if _, err := eng.authr.BootstrapSuperadmin(ctx, "relift@example.invalid", adoptionPassword); err != nil {
+		t.Fatal(err)
+	}
+	token, _, err := eng.authr.Login(ctx, "relift@example.invalid", adoptionPassword, "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	admin, err := eng.authr.Authenticate(ctx, token)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	edition.Store(license.EditionCommunity)
+	if lifted, err := a.gov.LiftFolderAccess(ctx, tenant, admin, nil); err != nil || !lifted {
+		t.Fatalf("lift below the edition = %t, %v; want lifted", lifted, err)
+	}
+	edition.Store(license.EditionEngineer)
+	a.pass(ctx)
+	if lifted, err := a.gov.FolderAccessLifted(ctx, tenant); err != nil || lifted {
+		t.Fatalf("after the next pass under Engineer the tenant is lifted = %t (%v); want adopted again", lifted, err)
+	}
+	if !a.adopted[tenant] {
+		t.Fatal("the pass did not record the tenant adopted again")
 	}
 }

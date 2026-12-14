@@ -96,7 +96,7 @@ export function RestoreDialog({
         return
       }
       if (reportEditionRefusal(err)) return
-      if (err instanceof ApiError && err.isForbidden) {
+      if (err instanceof ApiError && err.isRoleRefusal) {
         toast.warning(t('restore.notAuthorized'))
         return
       }

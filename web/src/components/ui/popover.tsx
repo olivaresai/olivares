@@ -22,8 +22,12 @@ export function PopoverContent({
   className,
   align = 'center',
   sideOffset = 6,
+  flush = false,
   ...props
-}: ComponentProps<typeof PopoverPrimitive.Content>) {
+}: ComponentProps<typeof PopoverPrimitive.Content> & {
+  /** Content brings its own padding (for example a Command list or sectioned panel). */
+  flush?: boolean
+}) {
   const container = usePortalContainer()
   return (
     <PopoverPrimitive.Portal container={container}>
@@ -31,7 +35,8 @@ export function PopoverContent({
         align={align}
         sideOffset={sideOffset}
         className={cn(
-          'z-50 w-72 rounded-card border-0 bg-raised p-3 shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
+          'z-50 w-72 rounded-card border-0 bg-raised shadow-[var(--shadow-pop),inset_0_0_0_1px_var(--line)]',
+          !flush && 'p-3',
           'text-body text-foreground outline-none',
           'transition-opacity duration-[var(--duration-panel)] ease-out',
           'data-[state=open]:opacity-100 data-[state=closed]:opacity-0',

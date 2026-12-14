@@ -29,8 +29,8 @@
     "cliHint": "Per un controllo completo offline, incluse le firme degli eventi, esegui:"
   },
   "notice": {
-    "signedAt": "Catena verificata · ultima voce firmata il {{time}}",
-    "pending": "Catena verificata · nessuna voce ancora firmata",
+    "signedAt": "Catena verificata · attestata fino alla voce {{seq}} dal checkpoint del {{time}}",
+    "pending": "Catena verificata · ancora nessun checkpoint firmato",
     "attested": "Catena verificata · attestata fino alla voce {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Codice monouso generato dal vault condiviso",
     "sessions_egress_grant": "Accesso di rete concesso a una sessione",
     "sessions_connection_used": "Connessione usata da una sessione",
+    "sessions_source_refused": "Sorgente negata a una sessione da un'associazione della sorgente",
     "sessions_git_attribution_changed": "Attribuzione dell’autore Git modificata",
+    "sessions_git_trust_accept": "Repository Git accettato",
+    "sessions_git_trust_undo": "Accettazione del repository Git ritirata",
     "sessions_limit_resume_settings_changed": "Impostazioni di ripresa dopo un limite modificate",
     "sessions_personal_folders_changed": "Cartelle personali modificate",
     "sessions_provider_account_adopt": "Account del provider adottato",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminale chiuso",
     "sessions_terminal_command": "Comando del terminale eseguito",
     "sessions_terminal_start": "Terminale aperto",
+    "sessions_tool_file_mask_given_up": "Mascheramento dei file del tool di una sessione abbandonato",
     "sessions_tool_version_pinned": "Versione del tool bloccata",
     "sessions_tool_version_unpinned": "Versione del tool sbloccata",
     "sessions_workspace_agent": "File di una cartella letto",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Sessione risvegliata da un pull request monitorato",
     "gitpublish_pr_watch_cleaned_deleted_run": "Monitoraggio del pull request rimosso dopo l’eliminazione della sessione",
     "session_request_secret": "Secret richiesto da una sessione",
-    "sessions_skills_degraded": "Skill non supportate ignorate per una sessione"
+    "sessions_skills_degraded": "Skill non supportate ignorate per una sessione",
+    "auth_login_policy_lifted": "Politica di accesso memorizzata rimossa",
+    "governance_access_lifted": "Limitazione delle cartelle rimossa",
+    "sessions_providers_assigned": "Regola di assegnazione dei provider registrata",
+    "sessions_providers_lifted": "Regola di assegnazione dei provider rimossa",
+    "sessions_restrictions_lifted": "Controllo memorizzato rimosso"
   },
   "targets": {
     "core_policy": "Regola"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Mostra i record interni",
     "hide": "Nascondi i record interni",
-    "allHidden": "Tutto ciò che è stato caricato finora è un record interno."
+    "noneShown": "Nulla da mostrare finché i record interni sono nascosti."
   },
   "ledger": {
     "query": "Query del registro",

@@ -58,18 +58,18 @@ description: "在一台 Linux 主机上联合部署 Olivares AI 与 Claude Code 
 
 先按 digest 固定引擎并校验它：
 
-<!-- release -->
 ```sh
-# verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:1.0.1 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-
-export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
-export OLIVARES_BIND=127.0.0.1
+# resolve the latest release, verify its image by digest, and start Compose with that digest
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+cosign verify "$img" \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
+export OLIVARES_IMAGE="$img" &&
+export OLIVARES_BIND=127.0.0.1 &&
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
-<!-- /release -->
 
 ### 安装并登录 Claude Code
 
@@ -95,29 +95,27 @@ olivares tool login claude
 再从该检出目录运行安装脚本。这样 `install.sh` 及其打包文件都来自该检出，而不是某个分支。
 该代码块在带 `set -eu` 的子 shell 中运行：任一步骤失败即停止，校验失败后绝不会运行安装脚本。
 
-<!-- release -->
 ```sh
 (
 set -eu
 cd "$(mktemp -d)"
-ver=1.0.1
-base=https://github.com/olivaresai/olivares/releases/download/$ver
-curl -fsSLO $base/checksums.txt
-curl -fsSLO $base/checksums.txt.sig
-curl -fsSLO $base/checksums.txt.pem
-curl -fsSLO $base/release-commit.txt
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}"
+base="https://github.com/olivaresai/olivares/releases/download/$tag"
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.sig"
+curl -fsSLO "$base/checksums.txt.pem"
+curl -fsSLO "$base/release-commit.txt"
 cosign verify-blob \
   --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$ver" \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 grep ' release-commit.txt$' checksums.txt | sha256sum --check
 git clone https://github.com/olivaresai/olivares.git
 cd olivares && git checkout --detach "$(cat ../release-commit.txt)"
-OLIVARES_TOPOLOGY=native OLIVARES_VERSION=$ver sh scripts/install-agentops.sh
+OLIVARES_TOPOLOGY=native OLIVARES_VERSION="$tag" sh scripts/install-agentops.sh
 )
 ```
-<!-- /release -->
 
 它会自动检测原生拓扑，安装**经过验证的**引擎二进制文件（受 cosign 关卡控制的 `install.sh`），
 从签名的 apt/dnf/apk 仓库安装 `claude`（带密钥指纹验证——或用 `OLIVARES_CLAUDE_INSTALL=byo` 跳过），

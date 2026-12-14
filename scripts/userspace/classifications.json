@@ -1663,7 +1663,7 @@
       "runs_without_tokens",
       "runs_without_cost"
     ],
-    "reason": "Deliberate (#5211, ruling 33): what sessions cost is a money read; cost_micro_usd is sent only to a caller holding finops:spend:read and omitted for anyone else, so a viewer no longer learns spend. A caller with the permission receives the field exactly as before.",
+    "reason": "Deliberate: what sessions cost is a money read; cost_micro_usd is sent only to a caller holding finops:spend:read and omitted for anyone else, so a viewer no longer learns spend. A caller with the permission receives the field exactly as before.",
     "evidence": "modules/sessions/run_money.go withoutMoneyUnlessAdmitted; modules/sessions/runtime_usage_read_test.go (administrator gets cost 50, a viewer gets no cost field); published 0.9 web/openapi/openapi.beta.json lists cost_micro_usd as required."
   },
   {
@@ -1795,7 +1795,7 @@
       },
       "type": "object"
     },
-    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users and EDITIONS.md rule 6 (No count) forbids counting people, so the key left the licence answer (5c000fc9, #4999) and its property left the schema (3266cb32, #5561). A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
+    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users or counts people, so the key left the licence answer and its property left the schema. A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
     "evidence": "core/api/license.go: LicenseStatus has no MaxUsers (published 0.9 core/api/license.go:97 declared `MaxUsers int json:\"max_users\"`, not omitempty); cmd/olivares/license_service.go statusFor sets no max_users; git grep finds no read of max_users in web/src, clients/ or sdk/. The two exact schemas are pinned at components.schemas.LicenseStatus: published is web/openapi/openapi.json at the public 0.9 tag, candidate is web/openapi/openapi.json at this tree."
   },
   {
@@ -1927,7 +1927,7 @@
       },
       "type": "object"
     },
-    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users and EDITIONS.md rule 6 (No count) forbids counting people, so the key left the licence answer (5c000fc9, #4999) and its property left the schema (3266cb32, #5561). A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
+    "reason": "max_users was an attested seat figure that no build enforced or read (published 0.9: «IGNORED by every build since B10»; the --max-users flag is display-only and 0 means unlimited). No edition limits the number of users or counts people, so the key left the licence answer and its property left the schema. A client that read it now finds the key absent, which reads as no limit, the same as the 0 that every self-hosted build sent; nothing in the console, the CLI or the generated clients reads it.",
     "evidence": "core/api/license.go: LicenseStatus has no MaxUsers (published 0.9 core/api/license.go:97 declared `MaxUsers int json:\"max_users\"`, not omitempty); cmd/olivares/license_service.go statusFor sets no max_users; git grep finds no read of max_users in web/src, clients/ or sdk/. The two exact schemas are pinned at components.schemas.LicenseStatus: published is web/openapi/openapi.json at the public 0.9 tag, candidate is web/openapi/openapi.json at this tree."
   }
 ]

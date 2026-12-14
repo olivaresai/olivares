@@ -71,7 +71,7 @@
     "title": "Licença",
     "caption": "Edição atual, estado da licença e ações para esta instalação.",
     "helpSummary": "Aplicar licença versus esta compilação",
-    "helpBody": "Substituir a licença aplica-se neste processo sem reinício. Isso não é uma troca de binário nem uma atualização de dados: são operações distintas, com os seus próprios procedimentos. Na edição Community, aplicar uma licença verificada mostra aqui os respetivos detalhes; não altera esta compilação.",
+    "helpBody": "Substituir a licença aplica-se neste processo sem reinício. Isso não é uma troca de binário nem uma atualização de dados: são operações distintas, com os seus próprios procedimentos. Na edição Community, um ficheiro de licença instalado aqui mostra os respetivos detalhes e não altera esta compilação; «Ativar e alternar», com a sua chave de ativação, muda este servidor para o binário licenciado.",
     "install": "Instalar licença",
     "remove": "Remover licença",
     "edition": "Edição",
@@ -105,7 +105,7 @@
       "env-inline": "OLIVARES_LICENSE",
       "data-dir": "diretório de dados"
     },
-    "communityNote": "Edição Community: aplicar uma licença verificada mostra aqui os respetivos detalhes; não altera esta compilação.",
+    "communityNote": "Edição Community: um ficheiro de licença instalado aqui mostra os respetivos detalhes e não altera esta compilação. «Ativar e alternar», com a sua chave de ativação, muda este servidor para o binário licenciado.",
     "licensedBuild": "o binário licenciado",
     "buildMismatch": "A sua licença é para {{edition}}; esta instalação executa a compilação Community.",
     "switchDocs": "Como funciona a mudança",
@@ -149,6 +149,7 @@
     },
     "planIncludes": "O que o plano inclui",
     "validLabel": "Licença válida",
+    "leaseEndedLabel": "Já não cobre este servidor",
     "signedRelease": "As versões publicadas são assinadas.",
     "verifyRelease": "Como verificar uma versão",
     "refusalCommand": "Para encontrar a causa, execute `olivares license verify --file ./customer.license` no servidor.",
@@ -158,10 +159,75 @@
       "label": "Ativação",
       "activeHere": "Ativa neste servidor"
     },
+    "channel": {
+      "states": {
+        "not_renewed": "Canal de pacotes não renovado",
+        "unreadable": "Não é possível ler o canal de pacotes"
+      },
+      "actions": {
+        "retry": "Nada precisa ser feito: a próxima execução, a cada seis horas, tentará novamente enquanto as atualizações do sistema operacional continuam; o comando tenta agora.",
+        "bind": "O servidor não está vinculado à compra: execute o comando com os identificadores mostrados no portal do cliente e aprove lá; o canal será renovado na próxima execução.",
+        "way_back": "O serviço de licenças não renova mais o canal deste servidor: a licença terminou ou foi revogada. Renove no portal do cliente ou retorne o servidor ao Olivares AI Community com o comando: se /etc/olivares/olivares.env definir uma licença, remova-a lá primeiro; caso contrário, o repositório público é verificado antes de parar o serviço, a licença é removida, apenas os complementos ativados automaticamente pela licença são desativados (os ativados por um operador permanecem), o pacote Community assume e inicia, e os dados são mantidos.",
+        "inspect": "Não foi possível ler o arquivo de estado registrado do canal licenciado; verifique os registros das unidades para ver a última resposta do canal."
+      },
+      "since": "Desde {{date}}.",
+      "effect": "As atualizações do Olivares AI vindas do canal de pacotes licenciado param até que ele volte a ser lido. As atualizações do sistema operacional continuam.",
+      "run": "Execute no servidor:",
+      "reason": "Última resposta do servidor: {{reason}}"
+    },
     "modulesOff_one": "O seu plano inclui {{names}}, desligado neste servidor.",
     "modulesOff_other": "O seu plano inclui {{names}}, desligados neste servidor.",
     "modulesOff_many": "O seu plano inclui {{names}}, desligados neste servidor.",
-    "modulesOffLink": "Ligar em Definições › Módulos"
+    "modulesOffLink": "Ligar em Definições › Módulos",
+    "key": {
+      "title": "Ativar com a sua chave de ativação",
+      "description": "Cole a chave de ativação do e-mail da licença ou do portal do cliente. Um clique verifica a licença e altera este servidor para a edição contratada.",
+      "label": "Chave de ativação",
+      "submit": "Ativar",
+      "submitAndSwitch": "Ativar e alternar",
+      "activated": "{{edition}} está ativa neste servidor.",
+      "startsLater": "Este servidor está ativado para {{edition}} e mantém a ativação. A nova licença entra em vigor quando o relógio deste servidor atingir o seu início.",
+      "clockAhead": "Este servidor está ativado para {{edition}} e mantém a ativação, mas o seu relógio está adiantado em relação ao do serviço de licenças, por isso a nova licença ainda não é usada.",
+      "inProgress": "Está em curso outra ativação ou renovação da licença deste servidor. Nada foi enviado nem alterado; ative novamente quando terminar.",
+      "notStored": "O serviço de licenças ativou este servidor, mas este servidor não conseguiu guardar a resposta. Ative novamente agora com a mesma chave: o serviço de licenças responde de novo.",
+      "commandLabel": "Executar no servidor",
+      "transferConfirm": "Transferir para este servidor",
+      "transferCancel": "Cancelar",
+      "result": {
+        "invalid_key": "Esta chave de ativação não é válida ou não está mais ativa. Verifique o e-mail da licença ou o portal do cliente.",
+        "in_use": "Esta chave já está ativa em outro servidor. Transfira-a para este servidor (máx. 3 transferências a cada 30 dias) ou desative o outro servidor primeiro.",
+        "transfer_limit": "Esta chave atingiu o limite de 3 transferências em 30 dias. Libere-a no servidor anterior com sudo olivares deactivate.",
+        "unreachable": "Não foi possível conectar ao serviço de licenças a partir deste servidor. Nada foi alterado; verifique o acesso HTTPS de saída e tente novamente."
+      },
+      "state": {
+        "active": "{{edition}} está ativa neste servidor. Renovação automática; próxima atualização {{date}}.",
+        "unfinished": "{{edition}} está ativada, mas a troca de pacote ainda não foi concluída. Execute este comando no servidor:",
+        "notInEffect": "{{edition}} foi ativado neste servidor, mas a licença não está em vigor agora (expirada, removida ou substituída). Execute este comando no servidor e introduza a chave de ativação para o ativar de novo:",
+        "stopped": "O serviço de licenças não aceita mais a licença {{edition}} neste servidor. Os recursos pagos foram interrompidos; os dados armazenados continuam legíveis, exportáveis e removíveis.",
+        "failing": "A última atualização não conseguiu alcançar o serviço de licenças. A licença local continua funcionando até expirar."
+      },
+      "switch": {
+        "inProgress": "Alternando este servidor para {{edition}}...",
+        "reconnecting": "Reiniciando serviço, reconectando...",
+        "preparing": "O servidor prepara o seu armazenamento antes de voltar a responder, o que pode levar vários minutos no primeiro arranque após uma mudança. Esta página continua sozinha quando o servidor responder (aguardando {{elapsed}}).",
+        "done": "{{edition}} está ativa neste servidor.",
+        "waitingForRelease": "{{edition}} está ativada, mas o repositório privado de pacotes ainda não contém {{edition}} para a versão que este servidor executa. Nada foi alterado: o Olivares AI Community continua em execução. Quando essa versão for publicada, execute este comando no servidor; o servidor também tenta novamente sempre que a licença é renovada.",
+        "stopped": {
+          "network": "{{edition}} está ativado, mas a última mudança para o seu pacote não conseguiu chegar ao repositório privado de pacotes, ou o repositório não respondeu. Verifique a rede, o proxy e a firewall deste servidor; se estiverem bem, o repositório está indisponível de momento. Depois execute este comando no servidor; não precisa de chave:",
+          "signature": "{{edition}} está ativado, mas a última mudança para o seu pacote parou: o gestor de pacotes não conseguiu verificar a assinatura do repositório privado de pacotes. Execute este comando no servidor para tentar de novo; não precisa de chave e mostra a resposta do gestor de pacotes:",
+          "busy": "{{edition}} está ativado, mas na última mudança para o seu pacote o gestor de pacotes estava ocupado com outra operação. Quando essa operação terminar, execute este comando no servidor; não precisa de chave:",
+          "other": "{{edition}} está ativado, mas a última mudança para o seu pacote não terminou. Execute este comando no servidor para tentar de novo; não precisa de chave e mostra o motivo se parar outra vez:"
+        },
+        "phase": {
+          "checking": "Verificando licença e canal de pacotes...",
+          "configuring_channel": "Configurando repositório privado de pacotes...",
+          "installing": "Instalando pacote licenciado...",
+          "restarting": "Reiniciando o serviço Olivares AI...",
+          "done": "Troca de edição concluída.",
+          "failed": "Falha na troca de edição."
+        }
+      }
+    }
   },
   "people": {
     "onboard": "Convidar",
@@ -200,6 +266,7 @@
     "lastActive": "Última atividade",
     "neverActive": "Nunca entrou",
     "password": "Palavra-passe",
+    "invited": "Convite pendente",
     "externalManagedNotice": "As contas aprovisionadas por um IdP podem ser repostas pelo fornecedor de identidade após uma ativação ou desativação local.",
     "idpManagedConfirm": "Esta conta é aprovisionada por um IdP. O IdP pode repor o estado ativo na próxima sincronização.",
     "noGroups": "Sem grupos",
@@ -246,7 +313,8 @@
       "active": "Ativo",
       "inactive": "Inativo",
       "error": "Erro",
-      "suspended": "Suspenso"
+      "suspended": "Suspenso",
+      "invited": "Convidado"
     },
     "roles": {
       "viewer": "Leitor",
@@ -879,7 +947,7 @@
       "noneHint": "Nenhuma função está ainda limitada a um espaço de trabalho ou a um tipo de recurso.",
       "revoke": "Revogar",
       "revokeTitle": "Revogar concessão",
-      "revokeBody": "O sujeito perde esta função com âmbito de imediato. A própria revogação é verificada face ao limite máximo.",
+      "revokeBody": "O sujeito perde esta função com âmbito de imediato. A própria revogação é verificada face ao limite máximo. Sem a licença que concede as permissões, uma permissão revogada não pode ser dada de novo até que essa licença seja instalada outra vez.",
       "revoked": "Concessão revogada.",
       "created": "Concessão criada.",
       "namesTooLong": "Esta organização tem mais pessoas ou pastas do que a consola lê de uma vez ({{pages}} páginas de cada lista), por isso uma concessão pode ser listada pelos seus identificadores.",

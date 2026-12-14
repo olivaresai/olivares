@@ -107,7 +107,8 @@ func TestCredentials_ASessionHoldingACredentialRequiresConfinement(t *testing.T)
 
 	fr.initSID = "sess-without-credential" // separate runs under one profile need distinct provider session IDs
 	without := credentialParams(true)
-	without.Credentials = nil
+	// It runs beside the session that holds the credential, so on a profile of its own.
+	without.Credentials, without.ProviderProfileRef = nil, ownRuntimeTestProfileRef(t, m, tenant)
 	if _, err := createProfiledTestRun(t, m, ctx, tenant, without); err != nil {
 		t.Fatal(err)
 	}

@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -731,7 +732,7 @@ func TestAPeerSendWakesOnlyWhereThePeerToolIsOffered(t *testing.T) {
 
 func TestTheSessionToolsEditionsAreOneConstantEach(t *testing.T) {
 	if OwnSessionMCPMinEdition != license.EditionCommunity || TeamSessionMCPMinEdition != license.EditionEngineer || CrossUserSessionMCPMinEdition != license.EditionBusiness {
-		t.Fatal("the session tools' editions moved without EDITIONS.md")
+		t.Fatal("the session tools' editions moved: own sessions are Community, a team's Engineer, another person's Business")
 	}
 	// The tools offer the server's one list of modes, in its order.
 	if !reflect.DeepEqual(agentPermissionModes, sessions.PermissionModes()) || !reflect.DeepEqual(agentStartEnums["permission_mode"], sessions.PermissionModes()) {
@@ -905,6 +906,144 @@ func TestBootstrapSuperadminSessionCanDelegateLaunchAndAutoResume(t *testing.T) 
 	if status < 200 || status >= 300 {
 		t.Fatalf("olivares_session_send (auto-resume) as bootstrap superadmin = %d %v (must not be 401)", status, sendBody)
 	}
+
+	// 4. olivares_session_interrupt records the calling agent session as actor (not user)
+	// and emits a turn_interrupted olivares_notice frame so the console does not say
+	// "Interrupted by you".
+	t.Run("interrupt_records_agent_actor_and_notice", func(t *testing.T) {
+		sessions.WithRunner(interruptAckRunner{})(eng.sessionsMod)
+		targetStatus, targetBody := callTool("olivares_session_launch", map[string]any{
+			"prompt": "Work to interrupt", "account": profileRef, "workspace": folderRef,
+		})
+		if targetStatus < 200 || targetStatus >= 300 {
+			t.Fatalf("launch interrupt target = %d %v", targetStatus, targetBody)
+		}
+		targetRef, _ := targetBody["run_ref"].(string)
+		if targetRef == "" {
+			if runObj, ok := targetBody["run"].(map[string]any); ok {
+				targetRef, _ = runObj["run_ref"].(string)
+			}
+		}
+		if targetRef == "" {
+			t.Fatalf("target run_ref empty: %v", targetBody)
+		}
+		t.Cleanup(func() { console(ownerToken, tenantID, "POST", "/v1/m/sessions/runs/"+targetRef+"/stop", nil) })
+
+		intStatus, intBody := callTool("olivares_session_interrupt", map[string]any{
+			"run_ref": targetRef,
+		})
+		if intStatus != http.StatusOK {
+			t.Fatalf("olivares_session_interrupt = %d %v, want 200", intStatus, intBody)
+		}
+
+		evCode, evBody, evRaw := console(ownerToken, tenantID, "GET", "/v1/m/sessions/runs/"+targetRef+"/events", nil)
+		if evCode != http.StatusOK {
+			t.Fatalf("GET events = %d %s", evCode, evRaw)
+		}
+		items, _ := evBody["items"].([]any)
+		foundInterrupted := false
+		for _, raw := range items {
+			ev, _ := raw.(map[string]any)
+			if ev["event"] == "interrupted" {
+				foundInterrupted = true
+				if ev["actor_kind"] != model.ActorAgent {
+					t.Errorf("interrupted event actor_kind = %v, want %q (actor=%v)", ev["actor_kind"], model.ActorAgent, ev["actor"])
+				}
+				if actor, _ := ev["actor"].(string); !strings.HasPrefix(actor, "session:") {
+					t.Errorf("interrupted event actor = %q, want session:<id>", actor)
+				}
+			}
+		}
+		if !foundInterrupted {
+			t.Fatalf("no interrupted event found in %s", evRaw)
+		}
+
+		// Attach stream carries the turn_interrupted olivares_notice with actor_kind=agent.
+		attCtx, attCancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+		defer attCancel()
+		req := httptest.NewRequest(http.MethodGet, "/v1/m/sessions/runs/"+targetRef+"/attach", nil).WithContext(attCtx)
+		req.Header.Set("Authorization", "Bearer "+ownerToken)
+		req.Header.Set("X-Olivares-Tenant", tenantID)
+		rec := httptest.NewRecorder()
+		eng.api.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET attach = %d %s", rec.Code, rec.Body.String())
+		}
+		attachBody := rec.Body.String()
+		foundNotice := false
+		for _, rawLine := range strings.Split(attachBody, "\n") {
+			if !strings.HasPrefix(rawLine, "data: ") {
+				continue
+			}
+			var frame struct {
+				Line string `json:"line"`
+			}
+			if json.Unmarshal([]byte(strings.TrimPrefix(rawLine, "data: ")), &frame) != nil {
+				continue
+			}
+			var notice struct {
+				Type      string `json:"type"`
+				Code      string `json:"code"`
+				ActorKind string `json:"actor_kind"`
+				Actor     string `json:"actor"`
+				Message   string `json:"message"`
+			}
+			if json.Unmarshal([]byte(frame.Line), &notice) == nil &&
+				notice.Type == "olivares_notice" &&
+				notice.Code == "turn_interrupted" &&
+				notice.ActorKind == model.ActorAgent &&
+				strings.HasPrefix(notice.Actor, "session:") &&
+				notice.Message == "Turn interrupted by another session." {
+				foundNotice = true
+				break
+			}
+		}
+		if !foundNotice {
+			t.Errorf("attach stream missing turn_interrupted agent notice: %s", attachBody)
+		}
+	})
+}
+
+type interruptAckProcess struct {
+	output chan sessions.OutputFrame
+	done   chan struct{}
+	once   sync.Once
+}
+
+func (p *interruptAckProcess) Send(_ context.Context, data []byte) error {
+	var req struct {
+		Type      string `json:"type"`
+		RequestID string `json:"request_id"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(data), &req) == nil && req.Type == "control_request" && req.RequestID != "" {
+		resp, _ := json.Marshal(map[string]any{
+			"type": "control_response",
+			"response": map[string]any{
+				"subtype":    "success",
+				"request_id": req.RequestID,
+			},
+		})
+		select {
+		case p.output <- sessions.OutputFrame{Stream: "stdout", Data: resp}:
+		case <-p.done:
+		}
+	}
+	return nil
+}
+func (p *interruptAckProcess) Output() <-chan sessions.OutputFrame { return p.output }
+func (p *interruptAckProcess) Wait() (int, error)                  { <-p.done; return 0, nil }
+func (p *interruptAckProcess) Stop(context.Context) error {
+	p.once.Do(func() { close(p.done); close(p.output) })
+	return nil
+}
+func (p *interruptAckProcess) PID() int { return 0 }
+
+type interruptAckRunner struct{}
+
+func (interruptAckRunner) Launch(context.Context, sessions.LaunchSpec) (sessions.Process, error) {
+	p := &interruptAckProcess{output: make(chan sessions.OutputFrame, 8), done: make(chan struct{})}
+	p.output <- sessions.OutputFrame{Stream: "stdout", Data: []byte(`{"type":"system","subtype":"init","session_id":"interrupt-ack-sid"}`)}
+	return p, nil
 }
 
 func TestSessionReadMessagesFallsBackToACPOnlyOn422(t *testing.T) {

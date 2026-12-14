@@ -296,6 +296,10 @@ tamper evidence. Then classify by the `reason` field:
 | `seq-gap` | deletion **or** a restore inconsistency | compare against the off-box checkpoint before crying tamper |
 | `event-sig-missing` | possibly legacy records from before signing was enabled | bound it with `--from` at the enablement boundary; pre-boundary absence is expected |
 
+A cut at the end of the ledger reads `tail-truncated` until the next entry is
+written; from then on it reads `seq-gap` at the first missing entry, and a
+restart does not clear it.
+
 A restored backup that passes a naive walk but disagrees with your pinned
 off-box checkpoint is the restore-anomaly case, and that comparison is why the
 pin exists.

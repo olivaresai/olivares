@@ -59,6 +59,8 @@ func FolderAllocationProjection() model.EntityDescriptor {
 	return model.EntityDescriptor{Kind: workspaceKind, Table: workspaceTable, Fields: []model.FieldSpec{
 		{Name: colWsRef, Kind: model.KindText}, {Name: colWsRootPath, Kind: model.KindText},
 		{Name: colWsPersonalRoot, Kind: model.KindText, Nullable: true},
+		{Name: colWsReadOnlyFolders, Kind: model.KindJSON, Nullable: true},
+		{Name: colWsState, Kind: model.KindText},
 	}}
 }
 

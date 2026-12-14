@@ -514,6 +514,7 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 	// refuses the first call AND every identical retry (which resolves the persisted
 	// tombstone) — never gated from inside the callback (that would roll the gap back).
 	var claimRow model.PDPDecisionClaim
+	var refusedUser model.ID
 	mutErr := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
 		now := a.clock.Now()
 
@@ -535,6 +536,13 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 		}
 		// 3. Handle live: not revoked, not expired (exact boundary = expired).
 		if handle.RevokedAt != nil || !handle.ExpiresAt.Time().After(now.Time()) {
+			if handle.RevokedAt != nil && !handle.SubjectUserID.IsZero() {
+				if st, serr := loadStanding(ctx, as, handle.SubjectUserID, ""); serr == nil {
+					if _, off := st.offboarded[handle.TargetTenantID]; off {
+						refusedUser = handle.SubjectUserID
+					}
+				}
+			}
 			return ErrDelegationInvalid
 		}
 		// 4. Confused-deputy: bound service, tenant and audience must match the
@@ -576,6 +584,13 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 		// 8. Subject revalidation (effective = current ∩ mint ceiling), deny-closed.
 		effRole, effGroups, floor, err := a.revalidateSubject(ctx, as, handle, pep.Tenant())
 		if err != nil {
+			if errors.Is(err, ErrDelegationInvalid) && !handle.SubjectUserID.IsZero() {
+				if st, serr := loadStanding(ctx, as, handle.SubjectUserID, ""); serr == nil {
+					if _, off := st.offboarded[pep.Tenant()]; off {
+						refusedUser = handle.SubjectUserID
+					}
+				}
+			}
 			return err
 		}
 
@@ -657,6 +672,9 @@ func (a *Authenticator) VerifyAndClaimDelegation(ctx context.Context, pep PEPIde
 		return nil
 	})
 	if mutErr != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), "")
+		}
 		return VerifiedDelegation{}, mutErr
 	}
 	// The claim row + any overclaim record + the durable gap accounting all COMMITTED.

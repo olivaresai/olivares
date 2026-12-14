@@ -77,7 +77,7 @@ async function loginDemo(page: Page): Promise<BrowserSession> {
 
 /**
  * The demo estate's identities, as this build has them. The access map materializes the three
- * from the seeded observations, and it is Engineer's (EDITIONS M1). The identity inventory is
+ * from the seeded observations, and it is Engineer's. The identity inventory is
  * read in every edition (M4), but nothing in Community fills it: its fill is a directory's
  * (Business) and no route writes an identity by hand. So a build that serves the map has the
  * three, and a Community build without that license answers the read with an empty roster.
@@ -218,7 +218,7 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     const demoIdentities = await waitForDemoRoster(page, session)
 
     // Single sign-on is a section of Settings › Sign-in (People is one page), and it is
-    // Olivares AI Business's (EDITIONS I4): a build that serves it reads the provider and
+    // Olivares AI Business's: a build that serves it reads the provider and
     // checks a redirect URI; any other names the edition there and reads nothing.
     const business =
       (await businessPlacement(page.request, authHeaders(session))) ===
@@ -726,7 +726,7 @@ test.describe('CONSOLE-FUNC-01 lot 4 over a disposable live engine', () => {
     })
     expect(info.status()).toBe(200)
     const { edition } = (await info.json()) as { edition: string }
-    // Verifying the record is every edition's (EDITIONS A2): the tenant ledger offers it.
+    // Verifying the record is every edition's: the tenant ledger offers it.
     await expect(
       page.getByRole('button', { name: 'Verify chain' }),
     ).toHaveCount(1)

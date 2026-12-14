@@ -1792,6 +1792,26 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/console/license/activate': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Activate a paid edition with a license key and optionally switch the server in place
+     * @description Activates a paid edition with an activation key and initiates an in-place edition switch when available.
+     */
+    post: operations['activateLicenseKey']
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/console/logs/buffer': {
     parameters: {
       query?: never
@@ -3923,6 +3943,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -4554,6 +4582,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -5652,6 +5688,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -6184,6 +6228,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -6860,6 +6912,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -7394,6 +7454,14 @@ export interface paths {
                   branch?: string
                   commit?: string
                   committed: boolean
+                  committed_paths: string[]
+                  left_out: {
+                    path: string
+                    reason: string
+                    session_name?: string
+                    session_run?: string
+                  }[]
+                  left_out_truncated?: boolean
                   pull_request?: {
                     acknowledged: {
                       acknowledged: boolean
@@ -7830,6 +7898,14 @@ export interface paths {
               branch?: string
               commit?: string
               committed: boolean
+              committed_paths: string[]
+              left_out: {
+                path: string
+                reason: string
+                session_name?: string
+                session_run?: string
+              }[]
+              left_out_truncated?: boolean
               pull_request?: {
                 acknowledged: {
                   acknowledged: boolean
@@ -7971,6 +8047,14 @@ export interface paths {
               branch?: string
               commit?: string
               committed: boolean
+              committed_paths: string[]
+              left_out: {
+                path: string
+                reason: string
+                session_name?: string
+                session_run?: string
+              }[]
+              left_out_truncated?: boolean
               pull_request?: {
                 acknowledged: {
                   acknowledged: boolean
@@ -12025,7 +12109,7 @@ export interface paths {
     get: {
       parameters: {
         query: {
-          /** @description The coding tool a new session would run. Answered with the reason (own_login or api_key) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives. */
+          /** @description The coding tool a new session would run. Answered by the decision the resolve and the launch make, without making anything: the reason (own_login, api_key, or account for the caller's own account) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives. A caller who may not set accounts up (no sessions:profile:write) is answered only with a key of their own or a profile they can start on now; otherwise 409 sign_in_required to one who may sign in an account of their own (sessions:own-account:write), and 403 to anyone else, each the same whatever anyone else holds. */
           driver:
             | 'claude'
             | 'codex'
@@ -13485,7 +13569,7 @@ export interface paths {
             'application/json': Record<string, never>
           }
         }
-        /** @description Required runtime wiring is unavailable */
+        /** @description Required runtime wiring is unavailable, or a session's start keeps the tool's home busy past the read's ten-second wait (try again after Retry-After) */
         503: {
           headers: {
             [name: string]: unknown
@@ -14862,6 +14946,13 @@ export interface paths {
                 service_tier?: string
                 snoozed_until?: string
                 source_url?: string
+                start_queue?: {
+                  /** Format: int64 */
+                  position: number
+                  since: string
+                  /** @enum {string} */
+                  waiting_for: 'server' | 'tool_home'
+                }
                 started_at?: string
                 /** @description The run's derived lifecycle state. */
                 state: string
@@ -14995,6 +15086,7 @@ export interface paths {
           'application/json': {
             cost_cap_micro_usd?: number | null
             credentials?: string[] | null
+            driver?: string | null
             effort?: string | null
             env_allow?: string[] | null
             fast_mode?: boolean | null
@@ -15254,6 +15346,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -15513,6 +15612,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -15869,6 +15975,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -16008,6 +16121,10 @@ export interface paths {
           content: {
             'application/json': {
               deleted: boolean
+              home_left?: {
+                path?: string
+                reason: string
+              }
             }
           }
         }
@@ -16932,6 +17049,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -17275,6 +17399,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -18614,6 +18745,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -19493,6 +19631,10 @@ export interface paths {
         query?: {
           /** @description A file of the folder whose hunks the answer also lists. Reading them changes nothing. */
           path?: string
+          /** @description 1: the answer also says what a ship would commit (this session's changes), what it would leave out and why, and what commits already on the branch would be pushed. Reading it changes nothing in the folder. */
+          ship?: '1'
+          /** @description Optional merge base branch name for ship=1 push preview when the current branch has no upstream. */
+          base?: string
         }
         header?: {
           /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -19579,6 +19721,47 @@ export interface paths {
               }
               /** @description False when the session folder is not a Git repository; the status read still succeeds. */
               repository?: boolean
+              /** @description With ship=1: what a ship of this session would commit now (this session's changes, and only them) and the folder's other changes it would leave in the work tree, uncommitted, with why. */
+              ship?: {
+                /** @description The paths a ship commits: changes this session's turns made, and nothing else. */
+                commit: string[]
+                left_out: {
+                  path: string
+                  /**
+                   * @description outside_session: changed while none of this session's turns ran, staged outside the session, or written by the shipper outside the session; other_session: changed while another session worked in an overlapping folder or written by another person through the product; other_person: another person was working in the folder (terminal, SFTP, or Git action) during the turn; unknown: no complete record of the turn or remote-control session start.
+                   * @enum {string}
+                   */
+                  reason:
+                    | 'outside_session'
+                    | 'other_session'
+                    | 'other_person'
+                    | 'unknown'
+                  /** @description That session's name, only when it is the reader's own. */
+                  session_name?: string
+                  /** @description The other session, only when it is the reader's own. */
+                  session_run?: string
+                }[]
+                /** @description Commits already on the branch ahead of its upstream or base that will be pushed with this ship. */
+                push?: {
+                  /** @description Total commits already on the branch ahead of its upstream or base. */
+                  ahead: number
+                  commits?: {
+                    /** @description Author name, included only when yours is true; another person is never named. */
+                    author?: string
+                    by_this_session: boolean
+                    sha: string
+                    subject: string
+                    /** @description True when the commit was authored by the reader. */
+                    yours?: boolean
+                  }[]
+                  /** @description How many of those commits were not made by this session's ships. */
+                  other_commits: number
+                  /** @description True when more than 20 commits are ahead. */
+                  truncated?: boolean
+                }
+                /** @description True when the folder holds more changes than the 200 its status lists. */
+                truncated: boolean
+              }
               truncated: boolean
               writable: boolean
             }
@@ -19679,6 +19862,340 @@ export interface paths {
     put?: never
     post?: never
     delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/runs/{ref}/git-trust': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.
+     * @description Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.
+     * @description Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The digest the caller read (GET); a repository that changed since answers 409 git_repository_changed. */
+            digest: string
+            /** @description The repository: a directory inside the folder, relative to it or from the server's root. */
+            path: string
+          }
+        }
+      }
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    /**
+     * Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.
+     * @description Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.
+     */
+    delete: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
     options?: never
     head?: never
     patch?: never
@@ -21464,6 +21981,12 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                waiting_for: string
+              }
               started_at?: string
               state: string
               stopped_at?: string
@@ -21664,6 +22187,12 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                waiting_for: string
+              }
               started_at?: string
               state: string
               stopped_at?: string
@@ -22198,6 +22727,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -22734,6 +23270,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -23098,6 +23641,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -23695,6 +24245,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -25306,6 +25863,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -25906,6 +26470,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -26293,6 +26864,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -27357,6 +27935,13 @@ export interface paths {
               service_tier?: string
               snoozed_until?: string
               source_url?: string
+              start_queue?: {
+                /** Format: int64 */
+                position: number
+                since: string
+                /** @enum {string} */
+                waiting_for: 'server' | 'tool_home'
+              }
               started_at?: string
               /** @description The run's derived lifecycle state. */
               state: string
@@ -27754,6 +28339,7 @@ export interface paths {
                 max_read_bytes: number
                 mount_mode: string
                 name?: string
+                owner_left?: boolean
                 /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
                 owner_name?: string
                 personal: boolean
@@ -27918,6 +28504,7 @@ export interface paths {
               max_read_bytes: number
               mount_mode: string
               name?: string
+              owner_left?: boolean
               /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
               owner_name?: string
               personal: boolean
@@ -28027,8 +28614,8 @@ export interface paths {
       cookie?: never
     }
     /**
-     * sessions module route (requires sessions:workspace:read)
-     * @description Returns one session workspace by reference.
+     * Reads one folder the caller may read.
+     * @description Reads one folder the caller may read. A folder the folder list shows the caller only to manage (the «My files» of a person who left, a folder registered as another person's own) is read as that list shows it, with its access manage: what is listed opens, and its files stay its owner's.
      */
     get: {
       parameters: {
@@ -28068,6 +28655,7 @@ export interface paths {
               max_read_bytes: number
               mount_mode: string
               name?: string
+              owner_left?: boolean
               /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
               owner_name?: string
               personal: boolean
@@ -28192,6 +28780,10 @@ export interface paths {
           content: {
             'application/json': {
               deleted: boolean
+              home_left?: {
+                path?: string
+                reason: string
+              }
             }
           }
         }
@@ -28346,6 +28938,7 @@ export interface paths {
               max_read_bytes: number
               mount_mode: string
               name?: string
+              owner_left?: boolean
               /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
               owner_name?: string
               personal: boolean
@@ -28586,6 +29179,10 @@ export interface paths {
           content: {
             'application/json': {
               deleted: boolean
+              home_left?: {
+                path?: string
+                reason: string
+              }
             }
           }
         }
@@ -29507,6 +30104,340 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/workspaces/{ref}/git-trust': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Shows the Git repository at the query parameter path (relative to the folder, "." by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.
+     * @description Shows the Git repository at the query parameter path (relative to the folder, "." by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    /**
+     * Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.
+     * @description Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The digest the caller read (GET); a repository that changed since answers 409 git_repository_changed. */
+            digest: string
+            /** @description The repository: a directory inside the folder, relative to it or from the server's root. */
+            path: string
+          }
+        }
+      }
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    /**
+     * Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).
+     * @description Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).
+     */
+    delete: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path: {
+          /** @description Path parameter ref. */
+          ref: string
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** @description The caller accepted it as it is now. */
+              accepted: boolean
+              /** @description Its configuration includes another file, which cannot be accepted. */
+              blocked: boolean
+              /** @description Identifies its configuration and hooks as they are now; accepting names it. */
+              digest: string
+              /** @description What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched. */
+              reasons: string[]
+              /** @description The repository's common Git directory on the server. */
+              repository: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/workspaces/{ref}/project-config': {
     parameters: {
       query?: never
@@ -30158,6 +31089,7 @@ export interface paths {
               max_read_bytes: number
               mount_mode: string
               name?: string
+              owner_left?: boolean
               /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
               owner_name?: string
               personal: boolean
@@ -30318,6 +31250,7 @@ export interface paths {
               max_read_bytes: number
               mount_mode: string
               name?: string
+              owner_left?: boolean
               /** @description Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people. */
               owner_name?: string
               personal: boolean
@@ -42289,6 +43222,127 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/forwarded-variables/mask': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.
+     * @description Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Say which files the mask would touch and change nothing. */
+            dry_run?: boolean
+            /** @description Variables of this server's environment that were forwarded to sessions (env_allow); the mask covers their present values. A name not in the environment, a value shorter than 8 characters or a value that is an absolute path is refused with 400. */
+            names: string[]
+          }
+        }
+      }
+      responses: {
+        /** @description How many places the mask masked in how many files, the files a dry run would touch, and what it could not mask */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /** Format: int64 */
+              files: number
+              /** Format: int64 */
+              masked: number
+              touched?: string[]
+              unproven?: string[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/git-attribution-settings': {
     parameters: {
       query?: never
@@ -44665,6 +45719,2894 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/restrictions': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.
+     * @description Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls; a control the deployment stored is listed to a superadmin only */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              restrictions: {
+                /**
+                 * @description The edition whose rule the restriction is.
+                 * @enum {string}
+                 */
+                edition: 'engineer' | 'business'
+                /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+                edition_in_force: boolean
+                /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+                in_force: boolean
+                /** @description True once an administrator lifted it below the edition. */
+                lifted: boolean
+                /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+                opens: {
+                  /** @enum {string} */
+                  kind: 'folder' | 'provider_profile' | 'provider_key'
+                  name?: string
+                  /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                  people: {
+                    /**
+                     * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                     * @enum {string}
+                     */
+                    access: 'work' | 'read' | 'use'
+                    /** @description The person's address, when the account has one. */
+                    email?: string
+                    /** @description The person's display name, when the account has one. */
+                    name?: string
+                    /** @description The person's user id. */
+                    user_id: string
+                  }[]
+                  /** @description The folder's or the provider's reference. */
+                  ref: string
+                }[]
+                /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+                refusal?: string
+                /** @enum {string} */
+                restriction:
+                  | 'folders'
+                  | 'providers'
+                  | 'login-posture'
+                  | 'managed-scim'
+                  | 'tool-pins'
+                  | 'department-policies'
+                  | 'recording'
+                  | 'decoys'
+                /**
+                 * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+                 * @enum {string}
+                 */
+                scope?: 'organization' | 'deployment'
+                /** @description What a stored control stored; empty when nothing is. */
+                stored?: {
+                  /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                  kind: string
+                  /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                  name?: string
+                  /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                  ref: string
+                }[]
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The store, or the organization's people, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/decoys': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says whether the server is configured with decoy credentials, whether this build plants and watches them, and the warning it gives while it does not; a superadmin reads it.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored decoys: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'decoys'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not a superadmin: the deployment stored this control */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/decoys/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the configured decoy credentials this build plants and watches for none, on an explicit confirmation, and records it in the audit log; a superadmin lifts it, and a changed configuration is in force again.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored decoys is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'decoys'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not a superadmin: the deployment stored this control */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/department-policies': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says which approval policies and DLP rulesets the organization assigned to a department, group, role or person, whether this build selects them, and the refusal the people they reach answer while it does not.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored department-policies: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'department-policies'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/department-policies/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the organization's assigned approval policies and DLP rulesets this build cannot select, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored department-policies is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'department-policies'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/folders': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.
+     * @description Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored restriction of folders reached only through their grants: whether it is in force below Olivares AI Engineer and exactly what a lift would open, and to whom */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'folders' | 'providers'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The store, or the organization's people, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/folders/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+     * @description Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift opens what GET lists, for the whole organization, and only installing Olivares AI Engineer restores the restriction. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The restriction of folders reached only through their grants is lifted below Olivares AI Engineer; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'folders' | 'providers'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Olivares AI Engineer is in force (edition_in_force: change the restriction grant by grant), or nothing is restricted or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The store, or the organization's people, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/login-posture': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says what login posture (single sign-on or a network allow-list) the server stores, whether this build enforces it, and the refusal sign-in answers while it does not; a superadmin reads it.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored login-posture: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'login-posture'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not a superadmin: the deployment stored this control */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/login-posture/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the stored login posture this build cannot enforce, on an explicit confirmation: the posture is cleared, sign-in opens to everyone again, and the audit log records what was stored; a superadmin lifts it.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored login-posture is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'login-posture'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not a superadmin: the deployment stored this control */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/managed-scim': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says what managed SCIM target the organization stores, whether this build pushes to it, and the refusal removing or disabling a member answers while it does not.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored managed-scim: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'managed-scim'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/managed-scim/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the organization's stored managed SCIM target this build cannot push to, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored managed-scim is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'managed-scim'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/providers': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.
+     * @description Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored restriction of the organization's providers reached only by the people they were assigned to: whether it is in force below Olivares AI Business and exactly what a lift would open, and to whom */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'folders' | 'providers'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:profile:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The store, or the organization's people, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/providers/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+     * @description Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift opens what GET lists, for the whole organization, and only installing Olivares AI Business restores the restriction. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The restriction of the organization's providers reached only by the people they were assigned to is lifted below Olivares AI Business; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'folders' | 'providers'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:profile:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Olivares AI Business is in force (edition_in_force: change the restriction grant by grant), or nothing is restricted or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The store, or the organization's people, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/recording': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says on which surfaces the organization requires recording, whether this build records, and the refusal those surfaces answer while it does not.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored recording: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'recording'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/recording/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the organization's required recording this build cannot honor, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored recording is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'recording'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/tool-pins': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Says which tool pins the organization stores, whether this build verifies them, and the refusal a tool whose definition changed answers while it does not.
+     */
+    get: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The stored tool-pins: what is stored, whether this build enforces it, and whether it refuses now, with the refusal it answers */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'tool-pins'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/v1/m/sessions/restrictions/tool-pins/lift': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * sessions module route (requires sessions:workspace:admin)
+     * @description Lifts the organization's stored tool pins this build cannot review or re-pin, on an explicit confirmation, and records it in the audit log under the administrator; nothing stored is deleted.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Must be true: the lift ends the refusal of what GET lists as stored; a change to what is stored, or installing Olivares AI Business, restores it. */
+            confirm: boolean
+          }
+        }
+      }
+      responses: {
+        /** @description The stored tool-pins is lifted on this build; the audit log records it under the administrator */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              /**
+               * @description The edition whose rule the restriction is.
+               * @enum {string}
+               */
+              edition: 'engineer' | 'business'
+              /** @description True while that edition is in force, or this build enforces the stored control: it is then changed where it is configured, and a lift is refused. */
+              edition_in_force: boolean
+              /** @description True while a restriction the organization stored applies, or a stored control refuses, below the edition. */
+              in_force: boolean
+              /** @description True once an administrator lifted it below the edition. */
+              lifted: boolean
+              /** @description Exactly what a lift opens, and to whom; empty when nothing is in force, and for a stored control. */
+              opens: {
+                /** @enum {string} */
+                kind: 'folder' | 'provider_profile' | 'provider_key'
+                name?: string
+                /** @description The people the lift opens it to, administrators excepted: they reach it already. */
+                people: {
+                  /**
+                   * @description What the lift gives the person: work (read and change) or read in a folder, use on a provider.
+                   * @enum {string}
+                   */
+                  access: 'work' | 'read' | 'use'
+                  /** @description The person's address, when the account has one. */
+                  email?: string
+                  /** @description The person's display name, when the account has one. */
+                  name?: string
+                  /** @description The person's user id. */
+                  user_id: string
+                }[]
+                /** @description The folder's or the provider's reference. */
+                ref: string
+              }[]
+              /** @description What this build answers while the stored control is in force: what is stored, why this build cannot honor it, and the two ways out. */
+              refusal?: string
+              /** @enum {string} */
+              restriction: 'tool-pins'
+              /**
+               * @description A stored control's scope: organization, or deployment for a control only a superadmin reads and lifts.
+               * @enum {string}
+               */
+              scope?: 'organization' | 'deployment'
+              /** @description What a stored control stored; empty when nothing is. */
+              stored?: {
+                /** @description What is stored: require_sso, network_allow_cidr, managed_scim_target, tool_pin, approval_policy, dlp_ruleset, recorded_namespace or decoy_config. */
+                kind: string
+                /** @description What else names it: the pinned fingerprint, the scope an assignment reaches, the file's digest. */
+                name?: string
+                /** @description Which one: the address range, the target, the tool, the policy, the namespace or the file. */
+                ref: string
+              }[]
+            }
+          }
+        }
+        /** @description The body does not confirm the lift: confirmation_required */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description The caller is not an administrator of the organization (sessions:workspace:admin and the role admin or owner) */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description This build enforces the control (edition_in_force: change it where it is configured), or nothing is stored or it is already lifted (nothing_to_lift) */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description What is stored, or its lift, cannot be read here */
+        503: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/source-items': {
     parameters: {
       query?: never
@@ -44882,6 +48824,127 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/v1/m/sessions/tool-file-masks/give-up': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.
+     * @description Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: {
+          /** @description Target tenant id; required when the principal can act in more than one tenant. */
+          'X-Olivares-Tenant'?: string
+        }
+        path?: never
+        cookie?: never
+      }
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Say what it would mask and what is listed now, and change nothing. */
+            dry_run?: boolean
+            /** @description Session reference whose mask is waiting, or variables-forwarded-by-hand or sessions-before-this-version for a non-session mask. */
+            run: string
+          }
+        }
+      }
+      responses: {
+        /** @description What giving up the mask of the run's tool files did, or with dry_run would do */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              complete: boolean
+              dry_run?: boolean
+              listed?: string[]
+              paths?: string[]
+              removed: boolean
+              run: string
+            }
+          }
+        }
+        /** @description bad request */
+        400: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description unauthenticated */
+        401: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description forbidden */
+        403: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description not found */
+        404: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description Request abandoned: the caller went away before the engine answered */
+        408: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description conflict / setup required */
+        409: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+        /** @description rate limited */
+        429: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': Record<string, never>
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/v1/m/sessions/tools': {
     parameters: {
       query?: never
@@ -44926,6 +48989,7 @@ export interface paths {
                 monogram: string
                 name: string
                 name_stem: string
+                not_offered?: string
                 refused_services?: string[]
                 session: boolean
                 sign_in?: string
@@ -45930,6 +49994,23 @@ export interface components {
         edition: 'engineer' | 'business' | 'enterprise'
       }[]
     }
+    /** @description Live progress of an in-flight or recently completed package or OTA edition switch. */
+    EditionSwitchStatus: {
+      edition?: string
+      error_code?: string
+      message?: string
+      /** @enum {string} */
+      phase:
+        | 'idle'
+        | 'checking'
+        | 'configuring_channel'
+        | 'installing'
+        | 'restarting'
+        | 'done'
+        | 'failed'
+      /** Format: date-time */
+      updated_at?: string
+    }
     EffectiveConfigEntry: {
       key: string
       redacted: boolean
@@ -46015,10 +50096,22 @@ export interface components {
         /** @description The apply operation takes the step itself, so the console offers a button. */
         console_action: boolean
         /**
-         * @description How this engine was installed.
+         * @description How this engine was installed; unknown when this process could not ask the package manager who owns its binary.
          * @enum {string}
          */
-        install: 'binary' | 'container' | 'package' | 'kubernetes'
+        install:
+          | 'binary'
+          | 'container'
+          | 'package'
+          | 'appliance'
+          | 'wsl'
+          | 'kubernetes'
+          | 'unknown'
+        /**
+         * @description activate on a server activated with a key: command is then `olivares activate`, which finishes the switch from the activation the server stores, with no key, connection or download token. Absent otherwise.
+         * @enum {string}
+         */
+        route?: 'activate'
         /** @description What follows the command. */
         then: string
         /**
@@ -46046,6 +50139,35 @@ export interface components {
       version: string
       /** @description What the pre-upgrade check of the last check found (a registered folder the update will refuse, a license CRL it could not record), in the upgrade command's words; absent when it found nothing or no check ran. */
       warnings?: string[]
+    }
+    /** @description An Olivares AI Server entitled package channel that cannot be read or renewed: the package manager skips it, so no Olivares AI update arrives from it while the operating system's updates go on. Display only. */
+    EntitledChannelStatus: {
+      /**
+       * @description Remediation class derived from the channel state: retry, bind, way_back, or inspect.
+       * @enum {string}
+       */
+      action?: 'retry' | 'bind' | 'way_back' | 'inspect'
+      /**
+       * Format: date-time
+       * @description The last check that found it so.
+       */
+      checked_at?: string
+      /** @description The one command to run on the server. */
+      command: string
+      /** @description What the licensing service or the package manager answered, on one line, without a credential. */
+      reason?: string
+      /**
+       * Format: date-time
+       * @description When the channel was first found in this state. Absent when its recorded state could not be read.
+       */
+      since?: string
+      /**
+       * @description not_renewed: the licensing service gave no new download credential. unreadable: the package manager could not read the channel with the credential it holds.
+       * @enum {string}
+       */
+      state: 'not_renewed' | 'unreadable'
+      /** @description What the command does, or what happens without it. */
+      then?: string
     }
     Error: {
       error: {
@@ -46351,6 +50473,50 @@ export interface components {
       /** @enum {string} */
       source?: 'env' | 'file'
     }
+    /** @description This server's activation with a license key. Display only. */
+    LicenseKeyActivation: {
+      /** @description The one next step while state is unfinished, to run on the server: the same command `olivares license status` prints under edition_switch.command (on a package install, `sudo olivares activate`, which finishes the switch from the stored activation). Absent in the other states. */
+      command?: string
+      /** @enum {string} */
+      edition: 'engineer' | 'business' | 'enterprise'
+      /** Format: date-time */
+      last_refresh?: string
+      /** Format: date-time */
+      next_refresh?: string
+      /** @description The license service's reason when state is stopped; license_not_in_effect when state is unfinished and the license is expired, removed or replaced, so activating again needs the key. */
+      reason?: string
+      /** @description True when the last renewal could not reach the license service; local lease keeps running. */
+      refresh_failing?: boolean
+      /**
+       * @description active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable.
+       * @enum {string}
+       */
+      state: 'active' | 'unfinished' | 'stopped'
+    }
+    LicenseKeyActivationResult: {
+      /** @description Fallback command when 1-click switch is unavailable. */
+      command?: string
+      /** @enum {string} */
+      edition?: 'engineer' | 'business' | 'enterprise'
+      /** @description True when 1-click edition switching is available on this server. */
+      edition_switch_available?: boolean
+      /** @description Structured error code such as ota_volume_noexec. */
+      error_code?: string
+      /** @description True when this build already runs the activated edition. */
+      finished: boolean
+      license?: components['schemas']['LicenseStatus']
+      /** @description Human-readable result summary. */
+      message: string
+      /** @enum {string} */
+      result:
+        | 'activated'
+        | 'invalid_key'
+        | 'in_use'
+        | 'transfer_limit'
+        | 'unreachable'
+      /** @description True when a 1-click edition switch has started in the background. */
+      switching?: boolean
+    }
     /** @description The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer. */
     LicenseStatus: {
       /**
@@ -46371,6 +50537,10 @@ export interface components {
       )[]
       /** @description The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change. */
       edition: string
+      /** @description True when 1-click edition switching is active on this server. */
+      edition_switch_available?: boolean
+      edition_switch_status?: components['schemas']['EditionSwitchStatus']
+      entitled_channel?: components['schemas']['EntitledChannelStatus']
       /** Format: date-time */
       expires_at?: string
       /** @description The capabilities the license attests. */
@@ -46391,8 +50561,14 @@ export interface components {
       instance_lease_until?: string
       /** Format: date-time */
       issued_at?: string
+      key_activation?: components['schemas']['LicenseKeyActivation']
       /** Format: date-time */
       lease_until?: string
+      /**
+       * @description The edition the installed license names, whatever its status: business for an Olivares AI Business license that expired, while licensed_edition, what it entitles now, is community. Absent without a license that verifies and for a product this build does not know.
+       * @enum {string}
+       */
+      license_edition?: 'engineer' | 'business' | 'enterprise'
       /** @description SHA256 of the verified signed licence source after Go strings.TrimSpace removes leading and trailing whitespace. Interior bytes are unchanged; no payload decoding or reserialization. Omitted for absent or unverified material. Not an issuer-key fingerprint. */
       license_fingerprint?: string
       /**
@@ -49816,6 +53992,8 @@ export interface operations {
         target_id?: string
         /** @description Only events whose action, actor, target kind or target id contains this text, case ignored. */
         q?: string
+        /** @description `true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter. */
+        exclude_internal?: boolean
       }
       header?: {
         /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -50039,6 +54217,8 @@ export interface operations {
         target_id?: string
         /** @description Only events whose action, actor, target kind or target id contains this text, case ignored. */
         q?: string
+        /** @description `true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter. */
+        exclude_internal?: boolean
       }
       header?: {
         /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -50219,6 +54399,8 @@ export interface operations {
       query?: {
         /** @description How many events, 1 to 50 (default 10). */
         limit?: number
+        /** @description `true` also leaves out the engine's supporting records (actions ending in `.record`, `.read` or `.stream.open`, and `sessions.run.attach`), looking as far back as it takes to find `limit` other events. `false` or an empty value is no filter; any other value is a 400. */
+        exclude_internal?: boolean
       }
       header?: {
         /** @description Target tenant id; required when the principal can act in more than one tenant. */
@@ -50332,6 +54514,8 @@ export interface operations {
         target_id?: string
         /** @description Only events whose action, actor, target kind or target id contains this text, case ignored. */
         q?: string
+        /** @description `true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter. */
+        exclude_internal?: boolean
       }
       header?: never
       path?: never
@@ -56928,6 +61112,101 @@ export interface operations {
           [name: string]: unknown
         }
         content?: never
+      }
+      /** @description Bad request */
+      400: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Unauthenticated */
+      401: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Not found */
+      404: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Request abandoned: the caller went away before the engine answered */
+      408: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Conflict / setup required */
+      409: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+      /** @description Rate limited */
+      429: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['Error']
+        }
+      }
+    }
+  }
+  activateLicenseKey: {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    requestBody: {
+      content: {
+        'application/json': {
+          /**
+           * Format: password
+           * @description The OAI-... activation key from the purchase email or customer portal
+           */
+          key: string
+          /** @description Move the license here from another server (at most 3 times in 30 days) */
+          transfer?: boolean
+        }
+      }
+    }
+    responses: {
+      /** @description OK */
+      200: {
+        headers: {
+          [name: string]: unknown
+        }
+        content: {
+          'application/json': components['schemas']['LicenseKeyActivationResult']
+        }
       }
       /** @description Bad request */
       400: {

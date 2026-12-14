@@ -597,7 +597,7 @@ func (e *Engine) Detect(ctx context.Context, opts DetectOptions) ([]Candidate, e
 		add(c)
 	}
 	failures := 0
-	probeCtx := e.probeContext(ctx)
+	probeCtx := e.probeContext(ctx, opts.Root)
 	for i := range out {
 		c := &out[i]
 		if c.Match == MatchUnregisteredObserved && vm != nil {

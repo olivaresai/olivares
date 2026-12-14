@@ -12,8 +12,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -37,10 +35,6 @@ import (
 // answer, and this client reports it as one (exit 4) rather than inventing a
 // friendlier verdict it cannot support.
 const (
-	knowledgeAPIBase   = "/v1/m/knowledge"
-	sourcescopeAPIBase = "/v1/m/sourcescope"
-	catalogAPIBase     = "/v1/m/catalog"
-
 	// maxDatalaneResponseSize bounds a response body, exactly as the MCP client
 	// bounds its own (cmd_mcp.go). A module list page is capped at 1000 rows by
 	// the store, so 1 MiB is a real ceiling, not a guess.
@@ -66,122 +60,6 @@ type datalaneClient struct {
 	flags *authClientFlags
 	base  string // "/v1/m/knowledge"
 	what  string // "knowledge", for error text
-}
-
-// do issues one request. path must already be a rooted, escaped path relative to
-// the client's base (build it with datalanePath). query may be nil.
-func (c datalaneClient) do(cmd *cobra.Command, method, path string, query url.Values, body any) ([]byte, int, error) {
-	opts, err := c.flags.resolutionOptions(cmd)
-	if err != nil {
-		return nil, 0, err
-	}
-	resolved, err := resolveCLIConfig(opts)
-	if err != nil {
-		return nil, 0, redactCoded(err, c.flags.token)
-	}
-	client, headers, err := cliTransport(cliTransportOptions{
-		Resolved:       resolved,
-		Insecure:       c.flags.insecure,
-		AllowCleartext: c.flags.allowCleartext,
-		Timeout:        c.flags.timeout,
-		Stderr:         cmd.ErrOrStderr(),
-	})
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	var requestBody io.Reader
-	if body != nil {
-		encoded, err := json.Marshal(body)
-		if err != nil {
-			return nil, 0, err
-		}
-		requestBody = bytes.NewReader(encoded)
-	}
-	target := resolved.Server + c.base + path
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(cmd.Context(), method, target, requestBody)
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	req.Header = headers.Clone()
-	req.Header.Set("Accept", "application/json")
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	resp, err := cliDo(client, req)
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := readCLIHTTPResponse(resp, req, maxDatalaneResponseSize+1, datalaneOK(resp.StatusCode), func(status int, body []byte) error {
-		return datalaneHTTPError(c.what, status, body)
-	})
-	if err != nil {
-		return raw, resp.StatusCode, wrapCLIResponseReadError(err, fmt.Sprintf("read %s response", c.what))
-	}
-	if len(raw) > maxDatalaneResponseSize {
-		return nil, resp.StatusCode, exitcode.New(exitcode.Server,
-			fmt.Errorf("%s response exceeds %d bytes", c.what, maxDatalaneResponseSize))
-	}
-	return raw, resp.StatusCode, nil
-}
-
-// doRawBody posts a body this CLI must not re-encode. `knowledge memory import`
-// takes the newline-delimited bundle `memory export` produced, whose manifest
-// line SIGNS the bytes that follow: decoding and re-marshaling it would break
-// the signature verification the import performs before writing anything. So the
-// bytes go up exactly as they came off disk.
-func (c datalaneClient) doRawBody(cmd *cobra.Command, method, path string, body []byte) ([]byte, int, error) {
-	opts, err := c.flags.resolutionOptions(cmd)
-	if err != nil {
-		return nil, 0, err
-	}
-	resolved, err := resolveCLIConfig(opts)
-	if err != nil {
-		return nil, 0, redactCoded(err, c.flags.token)
-	}
-	client, headers, err := cliTransport(cliTransportOptions{
-		Resolved:       resolved,
-		Insecure:       c.flags.insecure,
-		AllowCleartext: c.flags.allowCleartext,
-		Timeout:        c.flags.timeout,
-		Stderr:         cmd.ErrOrStderr(),
-	})
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	req, err := http.NewRequestWithContext(cmd.Context(), method, resolved.Server+c.base+path,
-		bytes.NewReader(body))
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	req.Header = headers.Clone()
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/x-ndjson")
-	resp, err := cliDo(client, req)
-	if err != nil {
-		return nil, 0, exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := readCLIHTTPResponse(resp, req, maxDatalaneResponseSize+1, datalaneOK(resp.StatusCode), func(status int, body []byte) error {
-		return datalaneHTTPError(c.what, status, body)
-	})
-	if err != nil {
-		return raw, resp.StatusCode, wrapCLIResponseReadError(err, fmt.Sprintf("read %s response", c.what))
-	}
-	// The +1 on the LimitReader is what makes an overflow DETECTABLE, and the
-	// comparison is what makes it REPORTED. Without it the sentinel byte is read
-	// and thrown away and this path hands back a body it has silently clipped —
-	// the same defect datalaneTextArg carried on the request side. `do` has always
-	// refused it by name; the two paths must not disagree about whether a response
-	// that does not fit is an error, because the caller cannot tell them apart.
-	if len(raw) > maxDatalaneResponseSize {
-		return nil, resp.StatusCode, exitcode.New(exitcode.Server,
-			fmt.Errorf("%s response exceeds %d bytes", c.what, maxDatalaneResponseSize))
-	}
-	return raw, resp.StatusCode, nil
 }
 
 // datalanePath joins segments under the client's base, percent-escaping EACH ONE
@@ -234,7 +112,7 @@ func datalaneHTTPError(what string, status int, body []byte) error {
 		var env apiErrorEnvelope
 		if json.Unmarshal(body, &env) == nil && strings.TrimSpace(env.Error.Message) != "" &&
 			((status == http.StatusNotImplemented && (env.Error.Code == "connector_unavailable" || what == "sourcescope" && env.Error.Code == "business_required")) ||
-				(status == http.StatusForbidden && what == "sourcescope" && env.Error.Code == "edition_required")) {
+				(status == http.StatusForbidden && env.Error.Code == "edition_required")) {
 			return exitcode.New(exitcode.Edition, httpErr(status, body))
 		}
 	}
@@ -261,54 +139,6 @@ func datalaneHTTPError(what string, status int, body []byte) error {
 // and the body carries the pending request.
 func datalaneOK(status int) bool {
 	return status >= 200 && status < 300
-}
-
-// ---------------------------------------------------------------------------
-// Pagination
-// ---------------------------------------------------------------------------
-
-// datalanePageFlags is the cursor+limit pair every list route in the three
-// families declares (listQuery in each module's dto.go/helpers.go).
-type datalanePageFlags struct {
-	limit  int
-	cursor string
-}
-
-func (p *datalanePageFlags) add(cmd *cobra.Command) {
-	cmd.Flags().IntVar(&p.limit, "limit", 0, "maximum rows per page (server default when unset)")
-	cmd.Flags().StringVar(&p.cursor, "cursor", "", "opaque cursor from a previous page's has_more result")
-}
-
-// values validates before it encodes: a negative or zero --limit is a usage
-// error the caller learns about WITHOUT a request being sent.
-func (p *datalanePageFlags) values(cmd *cobra.Command, q url.Values) (url.Values, error) {
-	if q == nil {
-		q = url.Values{}
-	}
-	if cmd.Flags().Changed("limit") {
-		if p.limit <= 0 {
-			return nil, exitcode.New(exitcode.Usage,
-				fmt.Errorf("--limit must be a positive number of rows, got %d", p.limit))
-		}
-		q.Set("limit", strconv.Itoa(p.limit))
-	}
-	if cursor := strings.TrimSpace(p.cursor); cursor != "" {
-		q.Set("cursor", cursor)
-	}
-	return q, nil
-}
-
-// datalaneFilter adds one optional query filter, and only when the caller asked
-// for it. Setting a filter to its empty value is not the same request as not
-// setting it, and the module handlers ignore an empty value anyway.
-func datalaneFilter(q url.Values, key, value string) url.Values {
-	if q == nil {
-		q = url.Values{}
-	}
-	if v := strings.TrimSpace(value); v != "" {
-		q.Set(key, v)
-	}
-	return q
 }
 
 // ---------------------------------------------------------------------------
@@ -446,24 +276,6 @@ func datalaneResult(cmd *cobra.Command, raw []byte, status int, emptyNote string
 	return nil
 }
 
-// datalaneRaw writes a non-JSON body through verbatim. `knowledge memory export`
-// answers application/x-ndjson (modules/knowledge/portability.go:219) and its
-// manifest line carries a SIGNATURE over the bytes: re-encoding it as one JSON
-// document would break the verification the export exists for. So the bundle is
-// forwarded unchanged in both output modes, and every verb that uses this says
-// so in its own help.
-func datalaneRaw(cmd *cobra.Command, raw []byte, outFile string) error {
-	if outFile != "" {
-		if err := os.WriteFile(outFile, raw, 0o600); err != nil {
-			return exitcode.New(exitcode.Err, fmt.Errorf("write %s: %w", outFile, err))
-		}
-		_, err := fmt.Fprintf(cmd.ErrOrStderr(), "wrote %d bytes to %s\n", len(raw), outFile)
-		return err
-	}
-	_, err := cmd.OutOrStdout().Write(raw)
-	return err
-}
-
 // datalaneCell formats one response value for a text table.
 func datalaneCell(item map[string]any, key string) string {
 	value, ok := item[key]
@@ -506,246 +318,4 @@ func datalaneTruncate(s string) string {
 		return s
 	}
 	return s[:datalaneCellWidth] + "…"
-}
-
-// ---------------------------------------------------------------------------
-// Bodies
-// ---------------------------------------------------------------------------
-
-// datalaneJSONArg resolves a JSON-valued flag from a literal or a file (- is
-// stdin), and REFUSES anything that is not valid JSON before a connection is
-// opened.
-//
-// The module decoders run with DisallowUnknownFields (each module's dto.go), so
-// a body this CLI cannot vouch for is answered 400 by the engine. Validating the
-// syntax locally turns the most common mistake — a shell that mangled the quotes
-// — into a usage error (exit 2) with the file named, instead of a round trip
-// that reports a generic bad request.
-func datalaneJSONArg(cmd *cobra.Command, name, literal, file string) (json.RawMessage, error) {
-	literalSet := cmd.Flags().Changed(name)
-	fileSet := cmd.Flags().Changed(name + "-file")
-	switch {
-	case literalSet && fileSet:
-		return nil, exitcode.New(exitcode.Usage,
-			fmt.Errorf("--%s and --%s-file are two spellings of the same value: pass one", name, name))
-	case !literalSet && !fileSet:
-		return nil, nil
-	}
-	body := []byte(literal)
-	if fileSet {
-		var (
-			read []byte
-			err  error
-		)
-		if file == "-" {
-			read, err = io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxDatalaneResponseSize+1))
-		} else {
-			read, err = os.ReadFile(file) // #nosec G304 -- an operator-named input file is the point of the flag
-		}
-		if err != nil {
-			return nil, exitcode.New(exitcode.Usage, fmt.Errorf("read --%s-file: %w", name, err))
-		}
-		if len(read) > maxDatalaneResponseSize {
-			return nil, exitcode.New(exitcode.Usage,
-				fmt.Errorf("--%s-file exceeds %d bytes", name, maxDatalaneResponseSize))
-		}
-		body = read
-	}
-	if !json.Valid(body) {
-		source := "--" + name
-		if fileSet {
-			source = "--" + name + "-file " + file
-		}
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("%s is not valid JSON", source))
-	}
-	return json.RawMessage(body), nil
-}
-
-// datalaneKeyValues parses repeated `key=value` flags into a map, refusing a
-// pair with no `=` rather than guessing what the operator meant.
-func datalaneKeyValues(flag string, pairs []string) (map[string]string, error) {
-	if len(pairs) == 0 {
-		return nil, nil
-	}
-	out := make(map[string]string, len(pairs))
-	for _, pair := range pairs {
-		key, value, ok := strings.Cut(pair, "=")
-		key = strings.TrimSpace(key)
-		if !ok || key == "" {
-			return nil, exitcode.New(exitcode.Usage,
-				fmt.Errorf("--%s %q must be key=value", flag, pair))
-		}
-		out[key] = value
-	}
-	return out, nil
-}
-
-// datalaneTextArg resolves a value from a literal or a file (- is stdin), the
-// readSecretValue shape (cmd_secrets.go:253) for content that does not belong on
-// a command line — a prompt template, a memory entry, a retrieval query.
-//
-// A STDIN PAYLOAD OVER THE BOUND IS REFUSED, NEVER TRUNCATED. The LimitReader
-// takes maxDatalaneResponseSize+1 bytes precisely so the overflow is DETECTABLE:
-// without the comparison the sentinel byte is read and thrown away, and the
-// command sends the first mebibyte of a longer memory entry, prompt template or
-// retrieval query and exits 0 — the operator is told the whole value was stored
-// when a prefix of it was. Measured on this lane: `knowledge memory put
-// --content-file -`, `knowledge prompts create --template-file -`, `knowledge
-// prompts revisions add --template-file -`, `knowledge kbs query --query-file -`
-// and `knowledge memory import --bundle-file -` each shipped 1048577 of 1052672
-// supplied bytes and reported success. datalaneJSONArg has always refused the
-// same overflow by name; this is the same refusal, not a new policy.
-//
-// The bound applies to STDIN ONLY, because that is the only path that was
-// silently losing bytes. A named file is read whole, as it always has been: the
-// import route alone accepts 64 MiB (modules/knowledge/portability.go:59), and
-// capping the file form at 1 MiB would withdraw a capability the control plane
-// grants instead of fixing the one that lies.
-func datalaneTextArg(cmd *cobra.Command, name, literal, file string) (string, bool, error) {
-	literalSet := cmd.Flags().Changed(name)
-	fileSet := cmd.Flags().Changed(name + "-file")
-	switch {
-	case literalSet && fileSet:
-		return "", false, exitcode.New(exitcode.Usage,
-			fmt.Errorf("--%s and --%s-file are two spellings of the same value: pass one", name, name))
-	case !literalSet && !fileSet:
-		return "", false, nil
-	case literalSet:
-		return literal, true, nil
-	}
-	var (
-		read []byte
-		err  error
-	)
-	if file == "-" {
-		read, err = io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxDatalaneResponseSize+1))
-		if err == nil && len(read) > maxDatalaneResponseSize {
-			return "", false, exitcode.New(exitcode.Usage, fmt.Errorf(
-				"--%s-file - exceeds %d bytes read from stdin: pass the value as a named file "+
-					"(--%s-file <path>) so none of it is dropped", name, maxDatalaneResponseSize, name))
-		}
-	} else {
-		read, err = os.ReadFile(file) // #nosec G304 -- an operator-named input file is the point of the flag
-	}
-	if err != nil {
-		return "", false, exitcode.New(exitcode.Usage, fmt.Errorf("read --%s-file: %w", name, err))
-	}
-	return strings.TrimRight(string(read), "\r\n"), true, nil
-}
-
-// datalaneRawArg reads a SIGNED artifact from a file (- is stdin) and hands back
-// the bytes UNCHANGED.
-//
-// It exists because `knowledge memory import` was reading its bundle with
-// datalaneTextArg, whose documented contract is to strip the trailing newline —
-// correct for a prompt template or a memory entry an operator typed, and wrong
-// for a bundle whose manifest line SIGNS the payload. The bytes were then posted
-// through doRawBody, which says in its own doc that they "go up exactly as they
-// came off disk". They did not: every export ends in a newline, so every import
-// silently edited the artifact it was told not to re-encode.
-//
-// Today's control plane happens not to notice — handleImportMemory streams the
-// body through a json.Decoder and recomputes the digest over a CANONICAL
-// re-marshal of each decoded row (modules/knowledge/portability.go:269-340), so
-// trailing whitespace is outside what it verifies. That is a property of the
-// current verifier, not a promise: a body digest, a detached signature over the
-// file, or any middlebox that hashes what it forwards would all break on bytes
-// the client quietly removed, and the break would be a signature failure with no
-// hint that the CLI was the editor.
-//
-// Every control datalaneTextArg applies to stdin is kept, including the bound
-// whose absence used to truncate silently, and so is its deliberate asymmetry: a
-// NAMED file is read whole, because the import route accepts 64 MiB
-// (modules/knowledge/portability.go:59) and capping it here would withdraw a
-// capability the control plane grants.
-func datalaneRawArg(cmd *cobra.Command, name, file string) ([]byte, error) {
-	if file == "-" {
-		read, err := io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxDatalaneResponseSize+1))
-		if err != nil {
-			return nil, exitcode.New(exitcode.Usage, fmt.Errorf("read --%s-file: %w", name, err))
-		}
-		if len(read) > maxDatalaneResponseSize {
-			return nil, exitcode.New(exitcode.Usage, fmt.Errorf(
-				"--%s-file - exceeds %d bytes read from stdin: pass the value as a named file "+
-					"(--%s-file <path>) so none of it is dropped", name, maxDatalaneResponseSize, name))
-		}
-		return read, nil
-	}
-	read, err := os.ReadFile(file) // #nosec G304 -- an operator-named input file is the point of the flag
-	if err != nil {
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("read --%s-file: %w", name, err))
-	}
-	return read, nil
-}
-
-// ---------------------------------------------------------------------------
-// The replace guard
-// ---------------------------------------------------------------------------
-
-// datalaneRequireCompleteReplace refuses a PARTIALLY specified body for an
-// endpoint whose PUT replaces the stored row rather than patching it.
-//
-// This is not a style preference, it is a measured hazard. `PUT
-// /v1/m/knowledge/kbs/{id}` reads the whole request into a fresh kbRequest and
-// writes every column from it (modules/knowledge/kb.go:265-313): an omitted
-// classification is normalized to "internal", an omitted residency_region to
-// "global", an omitted default_acl to the empty list, an omitted status to
-// "active". So `kbs set <id> --status archived` — which reads like a patch —
-// would ALSO rewrite the classification, the residency and the ACL of a governed
-// corpus, silently, and the CLI would report success. The same shape holds for
-// sourcescope bindings/assignments/workspace-connectors, catalog entries and the
-// two admission policies.
-//
-// The rule this installs: either name every field the endpoint replaces, or pass
-// --replace to say the defaults are what you meant. It only ever refuses; with
-// the flags supplied it does nothing at all.
-//
-// fields lists ONLY what the endpoint actually rewrites, measured handler by
-// handler — not every flag the command carries. Several of these PUTs force an
-// immutable natural key back from the stored row (sourcescope bindings'
-// source_type/source_ref, assignments' connector_name/workspace_ref,
-// workspace-connectors' name/kind/workspace_ref), and demanding those would
-// teach an operator that passing them matters when the control plane discards
-// them. An entry may name two spellings of one value as "spec|spec-file";
-// either satisfies it.
-func datalaneRequireCompleteReplace(cmd *cobra.Command, accepted bool, fields []string) error {
-	if accepted {
-		return nil
-	}
-	missing := make([]string, 0, len(fields))
-	for _, f := range fields {
-		satisfied := false
-		for _, spelling := range strings.Split(f, "|") {
-			if cmd.Flags().Changed(spelling) {
-				satisfied = true
-				break
-			}
-		}
-		if !satisfied {
-			missing = append(missing, "--"+strings.Split(f, "|")[0])
-		}
-	}
-	if len(missing) == 0 {
-		return nil
-	}
-	sort.Strings(missing)
-	return exitcode.New(exitcode.Usage, fmt.Errorf(
-		"this endpoint REPLACES the stored row, it does not patch it: %s would be reset to "+
-			"their server defaults. Pass them explicitly, or pass --replace to accept the reset",
-		strings.Join(missing, ", ")))
-}
-
-// addDatalaneReplaceFlag declares --replace with one wording across the lane.
-func addDatalaneReplaceFlag(cmd *cobra.Command, replace *bool) {
-	cmd.Flags().BoolVar(replace, "replace", false,
-		"accept that every field not passed is RESET to its server default (this endpoint replaces, it does not patch)")
-}
-
-// datalaneListLong appends the paging contract to a list command's help, once,
-// so the sentence an operator learns is the same on all 40-odd of them.
-func datalaneListLong(body string) string {
-	return body + "\n\n" +
-		"Paging: --limit and --cursor. Text output is a projection of a few columns;\n" +
-		"-o json is the untouched API response, including cursor and has_more. A\n" +
-		"truncated page is announced on stderr, naming the cursor to continue from."
 }

@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -292,6 +294,35 @@ func TestContainerRunner_HomeThatNoMountCoversGetsItsOwnTmpfs(t *testing.T) {
 	}
 }
 
+// TestContainerRunner_TmpAndVarTmpAreTheContainersOwn: the container's root is read-only, and a
+// program writes scratch files in /tmp and /var/tmp by name: each is a writable tmpfs of its own,
+// held to the size a native session's are (OLIVARES_SESSION_TMP_MAX, 1G unset). No nr_inodes:
+// podman refuses it among --tmpfs options.
+func TestContainerRunner_TmpAndVarTmpAreTheContainersOwn(t *testing.T) {
+	for _, cli := range []string{"podman", "docker"} {
+		for setting, limit := range map[string]string{"": "size=1073741824", "256M": "size=268435456"} {
+			t.Run(cli+" "+setting, func(t *testing.T) {
+				t.Setenv(SessionTmpMaxEnv, setting)
+				f := newFakeRuntime(t, cli)
+				p := launchContainer(t, f, containerSpec(t))
+				_ = containerFrame(t, p)
+				var tmpfs []string
+				argv := f.argv(t)
+				for i, a := range argv {
+					if a == "--tmpfs" && i+1 < len(argv) {
+						tmpfs = append(tmpfs, argv[i+1])
+					}
+				}
+				for _, want := range []string{"/tmp:rw,exec,nosuid,nodev," + limit, "/var/tmp:rw,exec,nosuid,nodev," + limit} {
+					if !slices.Contains(tmpfs, want) {
+						t.Errorf("tmpfs = %q, want %q", tmpfs, want)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestContainerRunner_SessionWithoutHomeGetsOneInTmp(t *testing.T) {
 	f := newFakeRuntime(t, "podman")
 	p := launchContainer(t, f, containerSpec(t))
@@ -515,10 +546,11 @@ func TestContainerRunner_RunsTheSessionInTheToolsDomainOnTheServer(t *testing.T)
 		label   string
 		want    bool
 	}{
-		"Server: the program is olivares_tool_exec_t": {true, "olivares_tool_exec_t", true},
-		"Server: Claude has its own executable type":  {true, "olivares_tool_claude_exec_t", true},
-		"another SELinux host":                        {true, "bin_t", false},
-		"no SELinux":                                  {false, "olivares_tool_exec_t", false},
+		"Server: the program is olivares_tool_exec_t":  {true, "olivares_tool_exec_t", true},
+		"Server: Claude has its own executable type":   {true, "olivares_tool_claude_exec_t", true},
+		"Server: OpenCode has its own executable type": {true, "olivares_tool_opencode_exec_t", true},
+		"another SELinux host":                         {true, "bin_t", false},
+		"no SELinux":                                   {false, "olivares_tool_exec_t", false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFakeRuntime(t, "docker")
@@ -667,7 +699,7 @@ func TestContainerRunner_NamesTheCLIOwnsTakeTheSessionsValueInArgvAndOthersTrave
 }
 
 func TestContainerRunner_SkipsDockerInitOnlyForTheOlivaresToolDomain(t *testing.T) {
-	for _, label := range []string{"olivares_tool_exec_t", "olivares_tool_claude_exec_t"} {
+	for _, label := range containerToolSELinuxTypes {
 		t.Run(label, func(t *testing.T) {
 			f := newFakeRuntime(t, "docker")
 			f.rt.SELinux = true
@@ -685,7 +717,7 @@ func TestContainerRunner_SkipsDockerInitOnlyForTheOlivaresToolDomain(t *testing.
 }
 
 func TestContainerRunner_EgressStartsInTheRelayDomain(t *testing.T) {
-	for _, label := range []string{"olivares_tool_exec_t", "olivares_tool_claude_exec_t"} {
+	for _, label := range containerToolSELinuxTypes {
 		t.Run(label, func(t *testing.T) {
 			f := newFakeRuntime(t, "docker")
 			f.rt.SELinux = true
@@ -997,6 +1029,29 @@ func TestContainerRunner_BoundNetworkNeverSharesHost(t *testing.T) {
 	}
 }
 
+// A podman session names its log driver, so its output never lands in the host's journal
+// where podman could list /var/log/journal and would default to journald; Docker's driver
+// is its daemon's and the run names none.
+func TestContainerRunner_PodmanKeepsSessionOutputOutOfTheJournal(t *testing.T) {
+	for runtime, want := range map[string]bool{"podman": true, "/usr/bin/podman-remote": true, "docker": false} {
+		t.Run(runtime, func(t *testing.T) {
+			args, err := newContainerRunner(ContainerRuntime{Path: runtime, Image: "test"}).runArgs(containerSpec(t), "olivares-session-log", nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			image := indexOf(args, "test")
+			if got := indexOf(args, PodmanLogDriver); (got >= 0) != want || (want && got > image) {
+				t.Fatalf("%s at %d (image at %d), want named before the image = %v: %v", PodmanLogDriver, got, image, want, args)
+			}
+			for _, a := range args {
+				if strings.HasPrefix(a, "--log-driver") && a != PodmanLogDriver {
+					t.Fatalf("run names another log driver %q: %v", a, args)
+				}
+			}
+		})
+	}
+}
+
 func TestContainerBindsKeepsNoRelabelOnDuplicateProgram(t *testing.T) {
 	spec := containerSpec(t)
 	spec.Binds = []ContainerBind{{HostPath: spec.Program, Target: spec.Program, ReadOnly: true, NoRelabel: true}}
@@ -1048,4 +1103,110 @@ func refusesWhenRelayDoesNotBecomeReady(t *testing.T) {
 	if indexOf(argv, "--network=host") >= 0 {
 		t.Fatalf("unconfined launch: %v", argv)
 	}
+}
+
+func TestContainerToolSELinuxTypesMatchPolicy(t *testing.T) {
+	re := regexp.MustCompile(`(?m)^type_transition\s+olivares_container_relay_t\s+([a-z0-9_]+):process\s+olivares_tool_t;`)
+	_, devTreeErr := os.Stat(filepath.Join("..", "..", ".github", "ci", "edition-paths.tsv"))
+	exportedCommunityTree := os.IsNotExist(devTreeErr)
+	appliancePolicy := filepath.Join("..", "..", "appliance", "selinux", "olivares.te")
+	for _, rel := range []string{
+		filepath.Join("..", "..", "packaging", "selinux", "olivares.te"),
+		appliancePolicy,
+	} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			if exportedCommunityTree && rel == appliancePolicy && os.IsNotExist(err) {
+				continue
+			}
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		matches := re.FindAllSubmatch(raw, -1)
+		if len(matches) == 0 {
+			t.Fatalf("no olivares_container_relay_t -> olivares_tool_t transitions found in %s", rel)
+		}
+		var fromPolicy []string
+		for _, m := range matches {
+			fromPolicy = append(fromPolicy, string(m[1]))
+		}
+		slices.Sort(fromPolicy)
+		fromPolicy = slices.Compact(fromPolicy)
+		want := slices.Clone(containerToolSELinuxTypes)
+		slices.Sort(want)
+		if !slices.Equal(fromPolicy, want) {
+			t.Fatalf("%s relay->tool entrypoint types = %v, containerToolSELinuxTypes = %v", rel, fromPolicy, want)
+		}
+	}
+}
+
+func TestContainerBindsIncludesProgramReadDirs(t *testing.T) {
+	toolsRoot := t.TempDir()
+	nodeDir := filepath.Join(toolsRoot, confine.NodeFolder, "24.23.0-linux-x64")
+	nodeBin := filepath.Join(nodeDir, "node")
+	relDir := filepath.Join(toolsRoot, "github-copilot", "1.0.115-linux-x64")
+	binPath := filepath.Join(relDir, "bin", "copilot")
+	libDir := filepath.Join(relDir, "lib", "copilot")
+	for _, d := range []string{nodeDir, filepath.Dir(binPath), libDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(nodeBin, []byte("\x7fELFnode"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	launcher := "#!" + nodeBin + "\n'use strict';\n"
+	if err := os.WriteFile(binPath, []byte(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spec := LaunchSpec{
+		Program:          binPath,
+		ManagedToolsRoot: toolsRoot,
+		Isolation:        IsolationContainer,
+	}
+	binds, err := containerBinds(spec)
+	if err != nil {
+		t.Fatalf("containerBinds: %v", err)
+	}
+	wantRO := map[string]bool{
+		binPath: false,
+		libDir:  false,
+		nodeDir: false,
+	}
+	for _, b := range binds {
+		if _, ok := wantRO[b.Target]; ok {
+			if b.HostPath != b.Target || !b.ReadOnly {
+				t.Errorf("bind %+v want HostPath==Target and ReadOnly=true", b)
+			}
+			wantRO[b.Target] = true
+		}
+	}
+	for target, found := range wantRO {
+		if !found {
+			t.Errorf("missing read-only container bind for %s in %+v", target, binds)
+		}
+	}
+	// Verify container runArgs preserves host SELinux labels (no :z) for olivares_* tool dirs.
+	f := newFakeRuntime(t, "podman")
+	f.rt.SELinux = true
+	restore := hostSELinuxType
+	hostSELinuxType = func(path string) (string, error) {
+		if strings.HasPrefix(path, toolsRoot) {
+			return "olivares_tool_exec_t", nil
+		}
+		return "container_file_t", nil
+	}
+	t.Cleanup(func() { hostSELinuxType = restore })
+	p := launchContainer(t, f, spec)
+	_ = containerFrame(t, p)
+	argv := f.argv(t)
+	for _, mount := range []string{
+		binPath + ":" + binPath + ":ro",
+		libDir + ":" + libDir + ":ro",
+		nodeDir + ":" + nodeDir + ":ro",
+	} {
+		if i := indexOf(argv, mount); i < 1 || argv[i-1] != "-v" {
+			t.Errorf("missing -v %s in argv %q", mount, argv)
+		}
+	}
+	_ = runtime.GOOS
 }

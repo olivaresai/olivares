@@ -44,7 +44,7 @@ func TestE2E_S161_MonitorSamplesRealSessions(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	h.h.ServeHTTP(rec, r)
-	// A Community binary does not carry the evals module (EDITIONS R16): the
+	// A Community binary does not carry the evals module: the
 	// monitor door samples no session there.
 	if !carriesWithheldModules() {
 		if rec.Code < http.StatusBadRequest || bytes.Contains(rec.Body.Bytes(), []byte(seed.SessionLive)) {

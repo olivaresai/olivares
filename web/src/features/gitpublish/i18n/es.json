@@ -2,10 +2,13 @@
   "title": "Publicación en Git",
   "subtitle": "Haz push de commits, abre pull requests y fusiona a través de destinos de publicación aprobados.",
   "notice": "Cada solicitud se comprueba contra las vinculaciones aprobadas del destino y tu autoridad en el momento en que la envías. Un resultado incierto en el host nunca se vuelve a enviar: reconcílialo para leer el host.",
+  "sources": {
+    "folderRemote": "El Remoto de una carpeta crea su destino: en Archivos, abre la carpeta, elige Remoto e indica la dirección del repositorio, el tipo de servidor, la rama a la que van las pull requests y un token. Puede configurarlo quien añadió la carpeta o un administrador de carpetas.",
+    "openFiles": "Abrir Archivos"
+  },
   "actions": {
     "refresh": "Actualizar",
     "newTarget": "Nuevo destino",
-    "newTargetNeedsWorkspace": "Elige un espacio de trabajo en el menú de la organización para añadirle un destino.",
     "open": "Abrir",
     "edit": "Editar",
     "delete": "Eliminar",
@@ -30,8 +33,8 @@
     "title": "Destinos de publicación",
     "description": "Cada destino vincula una credencial y un repositorio aprobados a un prefijo de push y a las ramas en las que puede fusionar.",
     "empty": "No hay destinos de publicación",
-    "emptyAdmin": "Selecciona un espacio de trabajo y crea un destino a partir de una vinculación de credencial y una vinculación de repositorio aprobadas.",
-    "emptyReader": "Los destinos los crea un administrador de destinos. Aquí aparecen los destinos que puedes leer.",
+    "emptyAdmin": "Ninguna carpeta tiene aún un Remoto. Configura uno en Archivos, o crea un destino a partir de un vínculo de credencial y un vínculo de repositorio aprobados con Nuevo destino.",
+    "emptyReader": "Un destino aparece aquí cuando se configura el Remoto de una carpeta en Archivos, lo que hace quien añadió la carpeta o un administrador de carpetas. Aquí se listan los destinos que puedes leer.",
     "open": "Abrir destino {{id}}"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Añade / al final, por ejemplo task/.",
     "basesHint": "Las ramas a las que pueden apuntar las pull requests y las fusiones, una por línea. Como máximo 16.",
     "create": "Crear destino",
-    "save": "Guardar cambios"
+    "save": "Guardar cambios",
+    "chooseWorkspace": "Elige un espacio de trabajo"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "La carpeta de la sesión no está en ninguna rama. Cámbiala a una rama y entrega de nuevo.",
     "no_commit": "La rama de la sesión aún no tiene ningún commit.",
     "nothing_to_ship": "El commit de la sesión no añade nada a la rama en la que se fusionaría.",
-    "commit_refused": "La carpeta de la sesión rechazó el commit: es de solo lectura, sigue trabajando o tu perfil no tiene nombre ni correo.",
+    "commit_refused": "La carpeta de la sesión rechazó el commit.",
     "approval_denied": "Una persona no aprobó este push, o su aprobación terminó. Entrega de nuevo para pedir otra revisión.",
     "approval_unavailable": "El servicio de aprobaciones no pudo responder. Entrega de nuevo en un momento.",
     "folder_target": "Este destino es el remoto propio de una carpeta: quien registró la carpeta lo configura en ella (Archivos › Remoto) y ningún administrador de destinos lo escribe, edita ni borra.",
     "session_required": "Una publicación al remoto propio de una carpeta viene de una sesión: indica la ejecución de la sesión que publica.",
     "invalid_pull_request_url": "El enlace no es la dirección de una pull request de un repositorio aprobado.",
     "pull_request_not_found": "El host no tiene esa pull request, o la credencial aprobada no puede verla."
+  },
+  "commitRefused": {
+    "read_only": "La carpeta de la sesión es de solo lectura, o tu acceso a ella está restringido, así que el commit no puede escribirse ahí.",
+    "still_working": "Un trabajo enviado a esta sesión aún ocupa su carpeta. Espera a que termine o detenlo y vuelve a hacer Ship.",
+    "no_identity": "Tu perfil no tiene nombre ni correo, que un commit necesita. Añádelos a tu perfil y vuelve a hacer Ship.",
+    "message": "Se rechazó el mensaje del commit: está vacío, supera 8192 bytes o lleva un Signed-off-by, que se reserva para quien envía.",
+    "nested_repository": "La carpeta de la sesión contiene un repositorio Git propio, que no se publica. Sácalo de la carpeta, elimínalo o haz commit dentro de él.",
+    "git": "Git rechazó el commit. Lo que dijo Git:",
+    "session": "El Git de la sesión no puede usarse ahora. Lo que dijo el motor:"
   },
   "intents": {
     "title": "Intenciones",
@@ -334,10 +347,10 @@
     "button": "Entregar",
     "shipTo": "Entregar a {{prefix}}",
     "title": "Entregar esta sesión",
-    "description": "Confirma los cambios de la sesión a tu nombre, los sube a una rama bajo {{prefix}} y abre una pull request, todo en una sola acción.",
+    "description": "Confirma los cambios de esta sesión en tu nombre, los envía a una rama bajo {{prefix}} y abre una solicitud de extracción en una sola acción. Los cambios de la carpeta que esta sesión no hizo permanecen donde están, sin confirmar. Una edición hecha fuera de Olivares (por ejemplo, en un editor externo o en tu propia terminal) mientras corre un turno, o justo antes de que termine la instantánea de cierre de turno, cuenta como cambio de ese turno.",
     "submit": "Entregar",
     "message": "Mensaje del commit",
-    "messageHint": "Solo se usa si la carpeta de la sesión tiene cambios. Por defecto, el título.",
+    "messageHint": "Solo se usa cuando esta sesión tiene cambios para hacer commit. Por defecto, el título.",
     "shipped": "Entregado: <branch /> está subida.",
     "shippedToast": "Entregado.",
     "pullRequest": "Pull request n.º {{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "La entrega no terminó",
     "incompletePush": "El push de <branch /> no se aplicó ({{state}}). Revisa las intenciones de este destino y entrega de nuevo.",
     "incompletePullRequest": "<branch /> está subida, pero no se abrió la pull request ({{code}}). Entrega de nuevo para reintentarlo.",
-    "pullRequests": "Pull requests"
+    "pullRequests": "Pull requests",
+    "commitsTitle": "Cambios de esta sesión que se incluyen en el commit",
+    "commitsNone": "Esta sesión no tiene cambios pendientes de commit.",
+    "leftTitle": "Se quedan en la carpeta, sin commit",
+    "leftYourSession": "tu sesión {{name}}",
+    "leftTruncated": "Se dejan fuera más cambios de los que muestra esta lista.",
+    "changesLoading": "Leyendo los cambios de esta sesión…",
+    "changesUnread": "No se pudieron leer aquí los cambios de esta sesión. La entrega sigue haciendo commit solo de los cambios de esta sesión.",
+    "leftReason": {
+      "outside_session": "cambiado fuera de esta sesión",
+      "other_session": "cambiado fuera de esta sesión, mientras otra sesión de esta carpeta trabajaba",
+      "unknown": "cambiado fuera de esta sesión, o el motor no puede saberlo",
+      "other_person": "otra persona estaba trabajando en esta carpeta en ese momento"
+    },
+    "commitsNoneAhead": "No hay nada de esta sesión por confirmar; la rama va por delante y se enviarán sus confirmaciones.",
+    "pushTitle": "Qué se enviará",
+    "pushCommitOnly": "La confirmación de este envío.",
+    "pushCommitAndOwn": "La confirmación de este envío más {{ahead}} confirmación(es) anterior(es) de esta sesión.",
+    "pushCommitAndOther": "La confirmación de este envío más {{ahead}} confirmación(es) ya en la rama ({{other}} no hecha(s) por esta sesión).",
+    "pushAheadOnly": "{{ahead}} confirmación(es) ya en la rama ({{other}} no hecha(s) por esta sesión).",
+    "pushCommitThisSession": "esta sesión",
+    "pushCommitYours": "tuya: {{author}}",
+    "pushTruncated": "Hay más confirmaciones en la rama de las que muestra esta lista."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "No queda nada que esta sesión haya cambiado para hacer commit. Los otros cambios de la carpeta no los hizo esta sesión y siguen sin commit."
   }
 }

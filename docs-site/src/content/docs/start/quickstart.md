@@ -15,6 +15,10 @@ The page is a learning path on one server. For the full install choices, see
 [self-hosting](/how-to/self-hosting/). For the Docker Compose path in detail, see
 [your first hour](/how-to/first-hour/).
 
+:::note[Linux host or Docker Desktop required for sessions]
+Sessions (steps 5 and 6) need a Linux host for OS-level confinement. A native macOS server refuses to start a session: it answers HTTP 502 with `this server cannot confine sessions`. On a Mac (or Windows), skip the native install below and run the server in Docker Desktop instead — see [Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
+:::
+
 ## 1. Install
 
 On a Linux server, install from the signed package repository (`https://packages.olivares.ai`,
@@ -24,30 +28,24 @@ OpenPGP fingerprint `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`).
 
 <!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
 ```sh
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 ```
 
 **Debian 12 and 13, Ubuntu 24.04 and 26.04 (apt):**
 
 <!-- olv-check: skip: installs from the published package repository, not the binary built from this tree -->
 ```sh
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+Run in a POSIX shell (`bash`, `sh`, or `zsh`; not `fish`).
 
 On a package install, mint the one-time setup token on the server terminal as root:
 `sudo olivares first-boot --data-dir=/var/lib/olivares --new-token` (see
 [Install from a package](/how-to/install-from-packages/)). The package has already started
 the server (`systemctl status olivares`): go on to step 2 with this server's name or address.
 
-To try Olivares AI in a single terminal without root (or on macOS), download the installer,
+To try Olivares AI on Linux in a single terminal without root (on macOS, use Docker Desktop above instead), download the installer,
 read it, then run it. On Alpine, run `apk add curl` as root first.
 
 <!-- olv-check: skip: installs the latest published release, not the build of this tree; the check runs the binary built from this tree as `olivares` -->
@@ -79,11 +77,6 @@ To keep the console on this machine only, add the loopback addresses:
 ```bash
 olivares quickstart --listen 127.0.0.1:8443 --grpc-listen 127.0.0.1:8444
 ```
-
-Sessions (steps 5 and 6) need a Linux host. A native macOS server refuses to start
-a session: it answers HTTP 502 with `this server cannot confine sessions`. On a Mac,
-run the server in Docker Desktop. See
-[Docker Desktop on macOS](https://github.com/olivaresai/olivares/blob/main/deploy/compose/README.md#session-confinement-on-docker-desktop).
 
 Other install methods are in [INSTALL.md](https://github.com/olivaresai/olivares/blob/main/INSTALL.md).
 The first-hour check of a release runs on the Docker Compose path.
@@ -149,6 +142,8 @@ The **Changes** tab shows what the session changed in the folder, as a diff. The
 **Git** section stages, commits and switches branches. A push or a pull request
 asks for one approval of the whole publication.
 
+Git in the terminal runs only in a repository whose configuration cannot run a program or send credentials elsewhere, or one you accepted as it is now; any other repository is refused with the command that accepts it, `olivares git trust <path>`, or **Accept a Git repository…** in the terminal menu. A change to the configuration after you accept it ends the acceptance, and an agent can never accept. See [Git in a person's terminal](/reference/session-runtime-api/#git-in-a-persons-terminal-olivares-ai-community).
+
 ## 7. Check the signed record
 
 Olivares AI writes a signed record of what ran. Open **Audit ledger** in the
@@ -185,10 +180,13 @@ which only the `olivares` user can read: run them as that user and add
 `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant "$TENANT"`.
 
 The report is JSON. `chain` and `event_sigs` cover every event. `status` is `ok`
-when a signed checkpoint covers the chain. A new server has no checkpoint yet and
-says `unattested`. That is not tampering. The server writes checkpoints on a
-schedule. Write one now and verify again. With `--strict` the command exits with
-status 0 only when the status is `ok`:
+when a signed checkpoint covers the chain, and `latest_attested_at` says when that
+checkpoint was signed. The server signs one when setup completes, each time it starts
+and on a schedule, so a new server already says `ok`. `unattested` means that no
+signed checkpoint exists yet. That is not tampering. Entries written after the newest
+checkpoint are covered by the next one. To cover them now, write a checkpoint and
+verify again. With `--strict` the command exits with status 0 only when the status is
+`ok`:
 
 ```bash
 olivares audit checkpoint --tenant "$TENANT"

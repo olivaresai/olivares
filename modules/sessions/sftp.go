@@ -89,8 +89,11 @@ type sftpCredential struct {
 	who       terminalWho
 	folderRef string
 	folderID  model.ID
-	readOnly  bool
-	expires   time.Time
+	// folder is the folder's root as it was judged, where its activity is kept.
+	folder   string
+	readOnly bool
+	expires  time.Time
+	revoked  bool
 }
 
 func (c *sftpCredential) mode() string {
@@ -248,7 +251,7 @@ func (s *sftpService) issue(ctx context.Context, mc api.ModuleContext, ws *resol
 	now := time.Now()
 	cred := &sftpCredential{
 		mc:  api.ModuleContext{Principal: mc.Principal, Tenant: mc.Tenant, Resource: mc.Resource, Admission: mc.Admission},
-		who: who, folderRef: ws.ref, folderID: ws.id, readOnly: readOnly, expires: now.Add(sftpCredentialTTL),
+		who: who, folderRef: ws.ref, folderID: ws.id, folder: ws.rootReal, readOnly: readOnly, expires: now.Add(sftpCredentialTTL),
 	}
 	if err := s.m.sealSFTP(ctx, cred, "issue", nil); err != nil {
 		return nil, "", &runErr{http.StatusServiceUnavailable, "no credential was issued because the audit ledger could not record it"}
@@ -263,7 +266,7 @@ func (s *sftpService) issue(ctx context.Context, mc api.ModuleContext, ws *resol
 		switch {
 		case now.After(c.expires):
 			delete(s.creds, k)
-		case c.mc.Tenant == cred.mc.Tenant && c.who == who:
+		case !c.revoked && c.mc.Tenant == cred.mc.Tenant && c.who == who:
 			live++
 		}
 	}
@@ -274,15 +277,24 @@ func (s *sftpService) issue(ctx context.Context, mc api.ModuleContext, ws *resol
 	return cred, string(pem.EncodeToMemory(block)), nil
 }
 
-// credential is the live credential the key opens, or nil.
+// credential is the live, non-revoked credential the key opens, or nil.
 func (s *sftpService) credential(key ssh.PublicKey) *sftpCredential {
+	c, revoked := s.lookupCredential(key)
+	if c == nil || revoked {
+		return nil
+	}
+	return c
+}
+
+// lookupCredential returns the non-expired credential the key matches, plus whether it was revoked.
+func (s *sftpService) lookupCredential(key ssh.PublicKey) (*sftpCredential, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	c := s.creds[string(key.Marshal())]
 	if c == nil || time.Now().After(c.expires) {
-		return nil
+		return nil, false
 	}
-	return c
+	return c, c.revoked
 }
 
 // sftpKeyExtension names the Permissions entry that carries the key a connection signed in with.
@@ -299,8 +311,19 @@ func (s *sftpService) config() *ssh.ServerConfig {
 			if c.User() != sftpUser {
 				return nil, errSFTPRefused
 			}
-			found := s.credential(key)
-			if found == nil || s.m.sftpRights(found) != nil {
+			found, revoked := s.lookupCredential(key)
+			if found == nil {
+				return nil, errSFTPRefused
+			}
+			if revoked || s.m.sftpRights(found) != nil {
+				s.mu.Lock()
+				if cur := s.creds[string(key.Marshal())]; cur != nil {
+					cur.revoked = true
+				}
+				s.mu.Unlock()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				_ = s.m.sealSFTP(ctx, found, "refused", map[string]any{"reason": "access_revoked"})
+				cancel()
 				return nil, errSFTPRefused
 			}
 			return &ssh.Permissions{Extensions: map[string]string{sftpKeyExtension: string(key.Marshal())}}, nil
@@ -311,14 +334,18 @@ func (s *sftpService) config() *ssh.ServerConfig {
 }
 
 // credentialOf is the live credential of the key a connection signed in with, or nil when it
-// is gone since (the folder was removed or the engine is stopping).
+// is gone since (the folder was removed, the person lost access, or the engine is stopping).
 func (s *sftpService) credentialOf(perms *ssh.Permissions) *sftpCredential {
 	if perms == nil {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.creds[perms.Extensions[sftpKeyExtension]]
+	c := s.creds[perms.Extensions[sftpKeyExtension]]
+	if c == nil || c.revoked || time.Now().After(c.expires) {
+		return nil
+	}
+	return c
 }
 
 func (s *sftpService) accept() {
@@ -473,6 +500,30 @@ func (s *sftpService) closeFolder(tenant model.TenantID, ref, reason string) {
 	}
 }
 
+// closePerson ends the SFTP sessions of actor in tenant and forgets their unused
+// SSH credentials immediately when the person is removed from the organization.
+func (s *sftpService) closePerson(tenant model.TenantID, actor, reason string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	var open []*sftpSession
+	for ss := range s.open {
+		if ss.cred.mc.Tenant == tenant && ss.cred.who.Actor == actor {
+			open = append(open, ss)
+		}
+	}
+	for _, c := range s.creds {
+		if c.mc.Tenant == tenant && c.who.Actor == actor {
+			c.revoked = true
+		}
+	}
+	s.mu.Unlock()
+	for _, ss := range open {
+		ss.close(reason)
+	}
+}
+
 // sftpRights asks, for a credential, what Connect asked of the same person: the folder is still
 // there and the person can still read its files and hold the rights a terminal needs in it, whether or not
 // the folder is mounted read-only. The person is read again from the credential they signed in with,
@@ -492,6 +543,9 @@ type sftpSession struct {
 	ch    ssh.Channel
 	child *sftpChild
 	begun time.Time
+	// activity is the source of the session's row in the folder's activity; "" for a
+	// session that only reads.
+	activity string
 
 	last           atomic.Int64 // unix nanoseconds of the last byte either way
 	in, out        atomic.Int64
@@ -538,9 +592,21 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 		s.open[ss] = struct{}{}
 	}
 	s.mu.Unlock()
+	if err == nil && !cred.readOnly {
+		// A session that may write is the folder's activity from its start (folder_activity.go):
+		// what it writes is not seen, so a ship leaves what changed meanwhile out.
+		ss.activity = "sftp:" + newEngineBoot()
+		if aerr := s.m.recordFolderActivity(ctx, cred.mc.Tenant, folderActivity{Folder: cred.folder, Actor: cred.who.Actor, User: cred.mc.Principal.UserID, Source: ss.activity, Started: s.m.now()}); aerr != nil {
+			s.forget(ss)
+			err = &runErr{503, "the session was not started because its activity in the folder could not be recorded"}
+		}
+	}
 	if err == nil {
 		// The ledger records the start before the first byte moves.
 		if aerr := s.m.sealSFTP(ctx, cred, "start", map[string]any{"confinement": string(child.confinement.Mode), "confinement_reason": child.confinement.Reason}); aerr != nil {
+			if ss.activity != "" {
+				_ = s.m.endFolderActivity(context.WithoutCancel(ctx), cred.mc.Tenant, ss.activity)
+			}
 			s.forget(ss)
 			err = &runErr{503, "the session was not started because the audit ledger could not record it"}
 		}
@@ -656,6 +722,11 @@ func (ss *sftpSession) finish() {
 	reason := ss.reason
 	ss.reasonMu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	if ss.activity != "" {
+		if err := ss.s.m.endFolderActivity(ctx, ss.cred.mc.Tenant, ss.activity); err != nil {
+			ss.s.m.warnf("sessions: the end of an SFTP session's activity in its folder was not recorded", "err", redactErr(err))
+		}
+	}
 	if err := ss.s.m.sealSFTP(ctx, ss.cred, "end", map[string]any{
 		"reason": reason, "seconds": int(time.Since(ss.begun).Seconds()),
 		"bytes_in": ss.in.Load(), "bytes_out": ss.out.Load(),

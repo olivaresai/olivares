@@ -36,12 +36,21 @@ import (
 // processes (the durable state of record is the sessions_run table; this map is
 // the live handles keyed by tenant|run_ref).
 type runtimeState struct {
+	// forwardedMaskDone closes when the one-time mask of forwarded values started by Start ends
+	// (tool_files_forwarded.go); nil when none was started.
+	forwardedMaskDone chan struct{}
 	DocumentConverter func(context.Context, string, []byte) ([]byte, error)
 	DocumentOCR       func() bool
 	limitResumeCancel context.CancelFunc
 	limitResumeWG     sync.WaitGroup
 	// toolMu holds launch selection through live registration against release removal.
 	toolMu sync.RWMutex
+	// starts admits session starts: one initialization per tool home, a host width at
+	// once (start_admission.go).
+	starts *startAdmission
+	// homes is the sessions running in each tool home that is not one session's own
+	// (shared_profile_home_session.go).
+	homes homeUses
 	*Dependencies
 	// secretHostLookup resolves the address of a secret that agents use; nil is the
 	// server's own resolver (session_secret_door.go).
@@ -71,6 +80,9 @@ type runtimeState struct {
 	// checkpointRoot is where each session's turn checkpoints are kept (run_checkpoints.go).
 	// Empty takes none.
 	checkpointRoot string
+	// updateFrom and updateTo are the update window (WithUpdateWindow): the launches that failed
+	// in it are asked again at the start.
+	updateFrom, updateTo time.Time
 	// checkpointDiffs keeps what differs between two snapshots of a session for the
 	// checkpoint list (run_checkpoints.go).
 	checkpointDiffs checkpointDiffMemo
@@ -180,6 +192,10 @@ type runtimeState struct {
 	// folderIndex is the last reading of every registered folder, which a folder may not
 	// overlap when another organization or person registered it (workspace_folder_overlap.go).
 	folderIndex folderIndexCache
+	// shipPreview caches remote-control preview snapshots per folder state (run_ship_own.go).
+	shipPreview shipPreviewCache
+	// shipStep, when set by a test, runs between steps of CommitRun (B4 race probes).
+	shipStep func(step string)
 	// editionEntries are the names the edition keeps in the data directory, lowercased
 	// (WithServerDataEntries): server data entries beside serverDataEntries.
 	editionEntries []string
@@ -219,6 +235,14 @@ type runtimeState struct {
 	// finalize cannot deadlock it).
 	opMu    sync.Mutex
 	opLocks map[string]*opLock
+
+	// retireMu serializes retired-home moves (retirePersonsHomes) and retirement cancellations
+	// (cancelDeferredRetirementAndNameRoot) against live runs finishing tool-file masking
+	// (maskLaunchToolFiles): any home held by a live run whose tool files have not yet been
+	// masked stays in place until that run finishes masking, then deferredRetirements retries
+	// retirement. Lock order: retireMu -> (DB view, rt.mu, lr.mu, persons.mu), never reversed.
+	retireMu            sync.Mutex
+	deferredRetirements map[string]ProviderProfile
 }
 
 // opLock is a per-run operation permit with a reference count so it can be
@@ -262,7 +286,9 @@ func newRuntimeState(d *Dependencies) *runtimeState {
 		live:                        map[string]*liveRun{},
 		traceTokens:                 map[[32]byte]*liveRun{},
 		opLocks:                     map[string]*opLock{},
+		deferredRetirements:         map[string]ProviderProfile{},
 		afterFunc:                   realAfterFunc,
+		starts:                      newStartAdmission(hostStartWidth()),
 	}
 	return rt
 }
@@ -387,6 +413,12 @@ const defaultRuntimeIdleWindow = 5 * time.Minute
 
 // liveRun is a process Olivares currently supervises.
 type liveRun struct {
+	// firstOutput fires at the process's first output frame: a start without a
+	// handshake has initialized its tool home by then (start_admission.go).
+	firstOutput outputSignal
+	// startTicket is the start's admission, released once its tool initialized.
+	startTicket *startTicket
+
 	durableTurns    []model.ID
 	unsettledTurns  map[model.ID]string // outcome whose store write failed, written again at process end
 	admittedTurn    model.ID            // a checked input's row, committed with its admission (admitRunTurn)
@@ -413,9 +445,30 @@ type liveRun struct {
 	// redact withholds this session's vault secret values from everything the
 	// plane stores or streams of its output (nil: the session has none).
 	redact *secretRedactor
+	// sentMessage is the person's message this launch last sent its tool ("" before any):
+	// a refused start's log line masks where the tool's error repeats it (redactedCause).
+	sentMessage string
+	// personWords are the other texts of the person this launch carries, which its tool may
+	// repeat in a refusal: the session's title and the instructions appended to its system
+	// prompt (a template's, a department's). The same line masks them.
+	personWords           []string
+	hasStoredConversation bool
 	// toolFiles is where the tool keeps its own state, masked of every value redact holds
 	// once the process has ended (tool_files_mask.go).
 	toolFiles toolFiles
+	// homeHold is the session's place in a tool home it shares with other sessions, given
+	// back once its tool's files are masked at its end (shared_profile_home_session.go).
+	homeHold *homeHold
+	// inheritedNeedles, inheritedRuns and inheritedManifests are the values, runs and
+	// tool-files.json manifests of sessions that ended in a home this one still runs in: their
+	// mask runs with this one's, and their manifests stay on disk until this one finishes
+	// masking (liveRun.inheritMask).
+	inheritedNeedles   [][]byte
+	inheritedRuns      []string
+	inheritedManifests []string
+	// toolFilesDone is set once maskLaunchToolFiles finishes for this run (either masked or
+	// handed off), so deferred retired-home moves know this run no longer reads its tool files.
+	toolFilesDone bool
 	// secretHold is the bindings this launch keeps for a grant on its launcher, and the
 	// question that says whether each is still granted (session_secret_grants.go).
 	secretHold secretHold
@@ -521,6 +574,9 @@ type liveRun struct {
 	claudeTurnDone     chan struct{}
 	turnSettledCh      chan struct{}
 	claudePendingTurns int
+	claudeTurnReplays  int  // inputs Claude replayed since its last result: one result can end several (a steer joins the running turn)
+	claudeResultOwed   bool // a confirmed interrupt ended the running turn; the tool's own result for it ends nothing more (endClaudeTurns)
+	claudeOwedTurnKey  string
 	driverInputStarted bool // this process generation attempted input; handshake/replay output is not input
 	driverTurnEnded    bool // a driver's last turn ended and no input has started the next (waitingForInput)
 	claudeOutputOpen   bool // Claude produced turn output since its last result (waitingForInput)
@@ -687,17 +743,27 @@ func (e *requestNotOffered) Unwrap() error { return e.runErr }
 
 // endHandshake marks a launch or resume whose handshake failed for teardown. A refused
 // request (requestNotOffered) is a stop with the refusal as its reason; anything else
-// failed, with failedReason.
-func (lr *liveRun) endHandshake(herr error, failedReason string) {
+// failed, with failedReason. It writes the one log line of that refusal, with the session,
+// the code and the handshake's own error, and returns the answer for the person
+// (handshakeRefusal).
+func (m *Module) endHandshake(lr *liveRun, herr error, failedReason string) error {
+	var stored []string
+	if strings.HasPrefix(failedReason, "driver_resume_") || lr.hasStoredConversation {
+		// A resume or imported start hands the tool the stored conversation: its refusal may quote it.
+		stored = m.storedPersonWords(lr)
+	}
+	m.warnf("sessions: the tool refused the session's start",
+		"run_ref", lr.runRef, "code", failedReason, "tool", toolDisplayName(lr.driverKey()), "cause", lr.redactedCause(herr, stored...))
 	lr.mu.Lock()
 	defer lr.mu.Unlock()
 	lr.stopRequested, lr.stopReason = true, failedReason
 	var notOffered *requestNotOffered
 	if errors.As(herr, &notOffered) {
 		lr.stopReason = herr.Error()
-		return
+		return herr
 	}
 	lr.launchFailed = true
+	return handshakeRefusal(lr.driverKey(), herr)
 }
 
 // HTTPStatusCode lets composed interfaces preserve a sessions refusal's status.
@@ -992,6 +1058,14 @@ type CreateRunParams struct {
 	ProviderProfileRef string                `json:"ProviderProfileRef,omitempty"`
 	ProviderHome       *ProviderHomeSnapshot `json:"ProviderHome,omitempty"`
 	orchestrationGrant string
+
+	// launchLease is the claim this launch holds, renewed while its start waits for its
+	// turn; startTicket is the admission it got (start_admission.go).
+	launchLease Lease
+	startTicket *startTicket
+	// startOwner is the session's launcher a resume starts for (colRunLauncherUserID): whose
+	// turn and place the start takes in the queue (startPerson).
+	startOwner string
 }
 
 // launchIntentFor builds the references-only launch intent the governance gates
@@ -1352,6 +1426,14 @@ func (m *Module) createRunInternal(
 			return m.toRunDTO(existing), nil
 		}
 	}
+	// What the launch hands its session is known: a value of its own stays in that session
+	// (shared_profile_home_session.go). After the work replay, whose digest is of the launch
+	// as it was asked, and before anything durable names the session's home.
+	homePlace, err := m.settleSessionHome(ctx, tenant, runRef, &p)
+	if err != nil {
+		return runDTO{}, err
+	}
+	defer homePlace.releaseUnkept()
 	// A name a session holds is refused before anything is claimed, approved or
 	// made; persistNewRun repeats the check under the run-name lock, where a
 	// racing launch is caught. A launch an agent workflow makes for a work item is
@@ -1393,6 +1475,11 @@ func (m *Module) createRunInternal(
 	}
 	defer ws.close()
 	if err := p.checkTemplateWorkspace(ws); err != nil {
+		return runDTO{}, err
+	}
+	// The organization's source bindings on the model and the provider, for the person the
+	// session acts for, in its folder: before anything is claimed or written.
+	if err := m.refuseLaunchSources(ctx, tenant, &p, ws, nil); err != nil {
 		return runDTO{}, err
 	}
 	if ws != nil {
@@ -1675,6 +1762,11 @@ func (m *Module) createRunInternal(
 	// The tool's own files written from here on may hold what this launch hands the session
 	// (tool_files_mask.go).
 	launchStart := time.Now()
+	// The live run takes the lease as the queue renewed it while the start waited (claim:
+	// p.launchLease below), not as it was before the wait.
+	p.launchLease = lease
+	// A stop that canceled this start while it waited reads the run once it has ended here.
+	defer m.rt.starts.ended(liveKey(tenant, runRef))
 	if decision.setupInBackground() {
 		background = newBackgroundLaunch(ctx, runCtx)
 		spec, proc, stage, lerr = m.prepareChild(ctx, runCtx, tenant, runRef, &p, decision)
@@ -1685,6 +1777,7 @@ func (m *Module) createRunInternal(
 		// Runner saw both raw bearers in LaunchSpec. Its error is therefore treated
 		// as secret-bearing even if the built-in runner currently returns safe text.
 		m.warnf("session launch failed", "run_ref", runRef, "reason", launchLogReason(stage, lerr))
+		p.startTicket.release()
 		var compensationErr error
 		if proc != nil {
 			// A Runner may legally return a process together with an error. Register
@@ -1697,6 +1790,7 @@ func (m *Module) createRunInternal(
 				redact: p.outputRedactor(), secretHold: p.secretHold(), redactsEveryEarlierValue: true,
 				cancel: cancel, context: runCtx, companion: companionSpec(spec), finalizedCh: make(chan struct{}),
 				toolFiles: m.launchToolFiles(tenant, runRef, p, spec, launchStart),
+				homeHold:  homePlace.keep(),
 				recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: lease, profile: p.ProviderHome,
 				workspaceRef:                    p.WorkspaceRef,
 				idleCompactAfter:                time.Duration(p.profileIdleCompactMinutes) * time.Minute,
@@ -1707,6 +1801,7 @@ func (m *Module) createRunInternal(
 				communicationCredentialID:       runtimeCreds.communication.ID,
 				communicationCredentialNotAfter: runtimeCreds.communication.NotAfter,
 				stopRequested:                   true, stopReason: "launch_error", launchFailed: true,
+				launchErr: lerr, failureDetail: launchFailedErr(stage, lerr).msg,
 			}
 			lr.setupProcess = stage == worktreeSetupStage
 			m.rt.putLive(lr)
@@ -1721,10 +1816,14 @@ func (m *Module) createRunInternal(
 					compensationErr,
 				)
 			}
-		} else {
-			cancel()
-			compensationErr = m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
+			m.awaitFinalize(lr)
+			return runDTO{}, errors.Join(
+				launchRefusal(stage, lerr),
+				compensationErr,
+			)
 		}
+		cancel()
+		compensationErr = m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
 		// No process, so no bridge and no finalize to give the claim back: release it
 		// here or the session stays held for the rest of its TTL by a launch that
 		// never happened.
@@ -1735,9 +1834,10 @@ func (m *Module) createRunInternal(
 				wctx, tenant, lease.SID, runRef, "runtime_launch_failed",
 			)
 		}
+		event, toState, detail := launchEndOf(stage, lerr)
 		_, transitionErr := m.transition(wctx, tenant, runRef, transitionInput{
-			event: "failed", toState: stateFailed,
-			detail: launchFailedErr(stage, lerr).msg, actor: p.Actor, actorKind: p.ActorKind,
+			event: event, toState: toState,
+			detail: detail, actor: p.Actor, actorKind: p.ActorKind,
 			guard: guardRuntimeLaunch(runtimeCreds.launchID),
 			mutate: func(rec model.Record) {
 				rec[colExitCode] = int64(-1)
@@ -1753,14 +1853,17 @@ func (m *Module) createRunInternal(
 	}
 
 	lr := &liveRun{
-		tenant: tenant, runRef: runRef, runID: runID, transport: p.Transport,
+		tenant: tenant, runRef: runRef, runID: runID, transport: p.Transport, startTicket: p.startTicket,
 		costCapMicroUSD: p.CostCapMicroUSD, costSpent: p.costSpent, runTimeout: false,
 		proc: proc, program: spec.Program, programIdentity: p.resolvedIdentity, ring: newOutputRing(m.rt.ringFrames, m.rt.ringBytes),
 		redact: p.outputRedactor(), secretHold: p.secretHold(), redactsEveryEarlierValue: true,
 		cancel: cancel, context: runCtx, companion: companionSpec(spec), finalizedCh: make(chan struct{}),
 		toolFiles: m.launchToolFiles(tenant, runRef, p, spec, launchStart),
-		recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: lease, profile: p.ProviderHome,
+		homeHold:  homePlace.keep(),
+		recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: p.launchLease, profile: p.ProviderHome,
 		workspaceRef:                    p.WorkspaceRef,
+		personWords:                     launchPersonWords(p.Name, p.Instructions),
+		hasStoredConversation:           p.ImportConversationID != "",
 		idleCompactAfter:                time.Duration(p.profileIdleCompactMinutes) * time.Minute,
 		launchID:                        runtimeCreds.launchID,
 		workCredentialID:                runtimeCreds.work.ID,
@@ -1788,6 +1891,7 @@ func (m *Module) createRunInternal(
 	lr.abreVentanaDeReserva()
 	go m.bridge(lr)
 	m.warmCheckpoint(lr) // the session is live: its folder is read off the message path
+	m.openShipWindow(lr) // a session that keeps no turns: its window opens (run_ship_remote.go)
 	m.armPipelineDeadline(lr, p)
 
 	// complete is the launch from the moment the tool's process exists: the handshake, the
@@ -1798,8 +1902,10 @@ func (m *Module) createRunInternal(
 		// provider's root response is allowed to arrive before the launch transition
 		// commits, and the alias it nominates is queued rather than written — so a
 		// launch that then loses its row binds nothing, and the retry converges.
-		if herr := m.finishDriverLaunch(wctx, lr); herr != nil {
-			lr.endHandshake(herr, "driver_handshake_failed")
+		herr := m.finishDriverLaunch(wctx, lr)
+		m.releaseStartWhenInitialized(lr, lr.startTicket)
+		if herr != nil {
+			herr = m.endHandshake(lr, herr, "driver_handshake_failed")
 			stopped, teardownErr := m.teardownLiveWithContext(wctx, lr)
 			if !stopped {
 				// Keep the claim and the pending generation: an unstopped child is still
@@ -1909,6 +2015,12 @@ func (m *Module) resumeRunInternal(ctx context.Context, tenant model.TenantID, r
 
 // resumeRunLocked holds the run operation lock through process replacement.
 func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, runRef, actor, actorKind, agentIdentity string, queued bool, asks callerAsks, mode string) (runDTO, error) {
+	// A stop that comes while this resume is still in setup, before it joins the start queue,
+	// cancels it here rather than waiting behind the run's lock for its turn (start_admission.go).
+	defer m.rt.starts.reserve(liveKey(tenant, runRef))()
+	// A read the resume makes for its own start before it joins the queue ends with that
+	// reservation (startsOwnRead).
+	ctx = context.WithValue(ctx, reservedStartKey{}, liveKey(tenant, runRef))
 	rec, err := m.loadRun(ctx, tenant, runRef)
 	if err != nil {
 		return runDTO{}, err
@@ -1931,6 +2043,11 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		if attempt, scheduled := ctx.Value(limitResumeKey{}).(limitResumeAttempt); scheduled {
 			if rec.String(colRunResumeAt) != attempt.at || rec.String(colRunArchivedAt) != "" {
 				return runDTO{}, conflictErr("scheduled resume canceled")
+			}
+		} else if reask, _ := ctx.Value(updateReaskKey{}).(bool); reask {
+			// A launch the update made fail: still the same failure, in the update's window.
+			if !m.failedByTheUpdate(rec) {
+				return runDTO{}, conflictErr("run no longer waits for the engine's resume")
 			}
 		} else if rec.String(colState) != stateStopped || !endedByTheEngine(rec.String(colReason)) {
 			return runDTO{}, conflictErr("run no longer waits for the engine's resume")
@@ -2160,6 +2277,11 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	if err != nil {
 		return runDTO{}, err
 	}
+	// A resume is decided on its launcher's bindings as they are now, in the session's own
+	// department and folder, so a model or provider forbidden since the launch stops here.
+	if err := m.refuseLaunchSources(ctx, tenant, &p, ws, rec); err != nil {
+		return runDTO{}, err
+	}
 	if mode != "" && p.PermissionMode != mode {
 		if permissionRank(mode) > permissionRank(p.PermissionMode) {
 			return runDTO{}, forbiddenErr("the session template forbids this access")
@@ -2225,6 +2347,13 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	if err := m.refuseCredentialsFor(p); err != nil {
 		return runDTO{}, err
 	}
+	// The session continues in the home it ran in: its own, or one it shares only with
+	// sessions handed the same values (shared_profile_home_session.go).
+	homePlace, err := m.enterStoredHome(tenant, rec, p)
+	if err != nil {
+		return runDTO{}, err
+	}
+	defer homePlace.releaseUnkept()
 	// A tool without an automatic mode asks instead, as it did when the run began.
 	p.PermissionMode = launchPermissionMode(launchDriverKey(p), p.PermissionMode)
 	// The folder was asked for Read only above; the session's terms (its template as it is
@@ -2337,8 +2466,8 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		_, transitionErr := m.transition(context.WithoutCancel(ctx), tenant, runRef, transitionInput{
 			event: "resume_aborted", toState: previousState,
 			detail: "resume refused before process launch", actor: actor, actorKind: actorKind,
-			// The engine's own stop reason is what the next start looks for to try this run again.
-			keepReason: endedByTheEngine(previousReason),
+			// The engine's own stop reason (or an upgrade launch failure) is what the next start looks for to try this run again.
+			keepReason: endedByTheEngine(previousReason) || launchFailedByUpdateReason(previousReason),
 			guard:      guardRuntimeLaunch(launchID),
 			mutate: func(record model.Record) {
 				record[colRuntimeLaunchID] = nil
@@ -2445,6 +2574,12 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	m.rt.toolMu.RLock()
 	defer m.rt.toolMu.RUnlock()
 	launchStart := time.Now()
+	// The live run takes the lease as the queue renewed it while the start waited (claim:
+	// p.launchLease below), not as it was before the wait.
+	p.launchLease = lease
+	p.startOwner = rec.String(colRunLauncherUserID)
+	// A stop that canceled this start while it waited reads the run once it has ended here.
+	defer m.rt.starts.ended(liveKey(tenant, runRef))
 	spec, proc, stage, lerr := m.launchChild(ctx, runCtx, tenant, runRef, &p, childDecision{
 		cred: cred, work: runtimeCreds.work, communication: runtimeCreds.communication,
 		resumeID: claudeID, ws: ws, gateEnv: pr.injectEnv, providerEnv: providerEnv,
@@ -2453,6 +2588,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	})
 	if lerr != nil || proc == nil {
 		m.warnf("session resume launch failed", "run_ref", runRef, "reason", launchLogReason(stage, lerr))
+		p.startTicket.release()
 		var compensationErr error
 		if proc != nil {
 			lr := &liveRun{
@@ -2462,6 +2598,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 				redact: p.outputRedactor(), secretHold: p.secretHold(), redactsEveryEarlierValue: !earlierValuesUnheld,
 				cancel: cancel, context: runCtx, companion: companionSpec(spec), finalizedCh: make(chan struct{}),
 				toolFiles: m.launchToolFiles(tenant, runRef, p, spec, launchStart),
+				homeHold:  homePlace.keep(),
 				recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: lease, profile: p.ProviderHome,
 				workspaceRef:                    p.WorkspaceRef,
 				idleCompactAfter:                time.Duration(p.profileIdleCompactMinutes) * time.Minute,
@@ -2472,6 +2609,7 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 				communicationCredentialID:       runtimeCreds.communication.ID,
 				communicationCredentialNotAfter: runtimeCreds.communication.NotAfter,
 				stopRequested:                   true, stopReason: "launch_error", launchFailed: true,
+				launchErr: lerr, failureDetail: launchFailedErr(stage, lerr).msg,
 			}
 			lr.setupProcess = stage == worktreeSetupStage
 			m.rt.putLive(lr)
@@ -2484,16 +2622,22 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 					compensationErr,
 				)
 			}
-		} else {
-			cancel()
-			compensationErr = m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
+			m.awaitFinalize(lr)
+			return runDTO{}, errors.Join(
+				launchRefusal(stage, lerr),
+				compensationErr,
+			)
 		}
+		cancel()
+		compensationErr = m.revokeRuntimeCredentialSet(wctx, runtimeCreds, true).err
 		m.releaseLaunchClaim(wctx, tenant, lease) // same reason as the create path
+		event, toState, detail := launchEndOf(stage, lerr)
 		_, transitionErr := m.transition(wctx, tenant, runRef, transitionInput{
-			event: "failed", toState: stateFailed,
-			detail: launchFailedErr(stage, lerr).msg, actor: actor, actorKind: actorKind,
+			event: event, toState: toState,
+			detail: detail, actor: actor, actorKind: actorKind,
 			guard: guardRuntimeLaunch(launchID),
 			mutate: func(record model.Record) {
+				record[colExitCode] = int64(-1)
 				record[colRuntimeLaunchID] = nil
 				markWorktreeSetupCleanupFailure(record, lerr)
 				markWorktreeSetupCleanupOutcome(record, stage, proc)
@@ -2505,14 +2649,17 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 		)
 	}
 	lr := &liveRun{
-		tenant: tenant, runRef: runRef, runID: model.ID(rec.String(model.ColID)), transport: transport,
+		tenant: tenant, runRef: runRef, runID: model.ID(rec.String(model.ColID)), transport: transport, startTicket: p.startTicket,
 		costCapMicroUSD: p.CostCapMicroUSD, costSpent: p.costSpent, runTimeout: false,
 		proc: proc, program: spec.Program, programIdentity: p.resolvedIdentity, ring: ring,
 		redact: p.outputRedactor(), secretHold: p.secretHold(), redactsEveryEarlierValue: !earlierValuesUnheld,
 		cancel: cancel, context: runCtx, companion: companionSpec(spec), finalizedCh: make(chan struct{}),
 		toolFiles: m.launchToolFiles(tenant, runRef, p, spec, launchStart),
-		recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: lease, profile: p.ProviderHome,
+		homeHold:  homePlace.keep(),
+		recordIO:  pr.recordIO, agentRef: intent.AgentRef, stopDims: launchDims, claim: p.launchLease, profile: p.ProviderHome,
 		workspaceRef:                    p.WorkspaceRef,
+		personWords:                     launchPersonWords(rec.String(colRunName), p.Instructions),
+		hasStoredConversation:           true,
 		idleCompactAfter:                time.Duration(p.profileIdleCompactMinutes) * time.Minute,
 		launchID:                        launchID,
 		workCredentialID:                runtimeCreds.work.ID,
@@ -2541,12 +2688,15 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 	defer lr.cierraVentanaYVuelca()
 	go m.bridge(lr)
 	m.warmCheckpoint(lr) // the session is live: its folder is read off the message path
+	m.openShipWindow(lr) // a session that keeps no turns: its window opens (run_ship_remote.go)
 	m.armPipelineDeadline(lr, p)
 
 	// A resume that the provider refuses is a REFUSAL, not an invitation to start a
 	// different conversation under the same run.
-	if herr := m.finishDriverLaunch(wctx, lr); herr != nil {
-		lr.endHandshake(herr, "driver_resume_refused")
+	herr := m.finishDriverLaunch(wctx, lr)
+	m.releaseStartWhenInitialized(lr, lr.startTicket)
+	if herr != nil {
+		herr = m.endHandshake(lr, herr, "driver_resume_refused")
 		stopped, teardownErr := m.teardownLiveWithContext(wctx, lr)
 		if !stopped {
 			return runDTO{}, errors.Join(herr, teardownErr)
@@ -2660,6 +2810,16 @@ func (m *Module) resumeRunLocked(ctx context.Context, tenant model.TenantID, run
 
 // stopRun signals a graceful stop and waits for the bridge to finalize the row.
 func (m *Module) stopRun(ctx context.Context, tenant model.TenantID, runRef, actor, actorKind string) (runDTO, error) {
+	// A start that waits for its turn holds the run's lock while it waits (resume) or has
+	// not registered a process (create): the stop cancels the wait first, and the start ends
+	// the run stopped before the stop reads it.
+	if done, waiting := m.rt.starts.cancel(liveKey(tenant, runRef)); waiting {
+		select {
+		case <-done:
+		case <-ctx.Done():
+			return runDTO{}, ctx.Err()
+		}
+	}
 	// serialize with resume/cleanup/delete on this run; a caller that is gone does not wait for it
 	release, err := m.lockRunControl(ctx, tenant, runRef)
 	if err != nil {
@@ -3056,6 +3216,23 @@ func (m *Module) interruptRunLoadedWithReason(ctx context.Context, tenant model.
 	}); err != nil {
 		return runDTO{}, true, err
 	}
+	if actorKind != "" && actorKind != model.ActorUser {
+		msg := "Turn interrupted."
+		switch actorKind {
+		case model.ActorAgent:
+			msg = "Turn interrupted by another session."
+		case model.ActorSystem:
+			msg = "Turn interrupted by the system."
+		}
+		notice, _ := json.Marshal(struct {
+			Type      string `json:"type"`
+			Code      string `json:"code"`
+			ActorKind string `json:"actor_kind"`
+			Actor     string `json:"actor,omitempty"`
+			Message   string `json:"message"`
+		}{"olivares_notice", "turn_interrupted", actorKind, actor, msg})
+		m.publishRuntimeOutput(lr, streamStdout, lr.redact.apply(notice), m.now())
+	}
 	markInterruptStage(ctx, "read_state")
 	dto, err := m.getRun(ctx, tenant, runRef)
 	return dto, true, err
@@ -3424,92 +3601,123 @@ func (m *Module) cleanupRunWith(ctx context.Context, tenant model.TenantID, runR
 // deleteRun removes a cleaned session's row. The append-only run_event ledger is
 // immutable and is intentionally NOT deleted — it remains as permanent evidence.
 func (m *Module) deleteRun(ctx context.Context, tenant model.TenantID, runRef, actor, actorKind string) error {
+	_, err := m.deleteRunLeaving(ctx, tenant, runRef, actor, actorKind)
+	return err
+}
+
+// deleteRunLeaving is deleteRun, answering the home of its own the session's tool kept its files
+// in when the deletion left it on disk (retireSessionHome), or nil.
+func (m *Module) deleteRunLeaving(ctx context.Context, tenant model.TenantID, runRef, actor, actorKind string) (*SessionHomeLeft, error) {
 	// serialize with resume/stop/cleanup on this run; a caller that is gone does not wait for it
 	release, err := m.lockRunControl(ctx, tenant, runRef)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer release()
 	// A legal hold over the session, the person who launched it or the agent it ran for
-	// keeps its record. Asked before anything is written, as a folder edit asks.
-	if err := m.guardRunRecordHold(ctx, tenant, runRef); err != nil {
-		return err
-	}
-	// Whose its conversation is stays recorded after the row is gone: the aliases bound for
-	// this run that name nobody yet take its launcher first (provider_alias.go). They carry
-	// no workspace lineage, which a workspace-confined caller's scope refuses, so the engine
-	// writes them in a transaction of its own, as it removes the live rows below; the route
-	// already proved the caller may remove this run, and a stamp without the removal that
-	// follows changes nothing anyone reads differently.
-	keep := api.DetachRequestContext(context.WithoutCancel(ctx))
-	if err := m.Data.Mutate(keep, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(runKind)
-		if err != nil {
-			return err
-		}
-		rec, err := findRunRec(keep, repo, runRef)
-		if err != nil {
-			return err
-		}
-		return keepAliasLaunchers(keep, sc, rec)
-	}); err != nil {
-		return err
-	}
+	// keeps its record. It is asked under the store's disposition barrier, before
+	// anything is written: a hold answered active before the record's delete commits keeps it.
 	var claimSID string
-	err = m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		repo, err := sc.Ext(runKind)
-		if err != nil {
+	var left *SessionHomeLeft
+	err = m.underLegalHolds(ctx, tenant, "session-rm", func(ctx context.Context) error {
+		if err := m.guardRunRecordHold(ctx, tenant, runRef); err != nil {
 			return err
 		}
-		// Re-read and re-validate the precondition INSIDE the mutation (no TOCTOU).
-		rec, err := findRunRec(ctx, repo, runRef)
-		if err != nil {
-			return err
-		}
-		if rec.String(colState) != stateCleaned {
-			return conflictErr("session must be cleaned before delete (state=" + rec.String(colState) + ")")
-		}
-		if err := m.refuseUncollectedProcess(tenant, runRef, stateCleaned, "delete"); err != nil {
-			return err
-		}
-		if rec.String(colWorkCredentialID) != "" ||
-			rec.String(colCommunicationCredentialID) != "" {
-			return conflictErr("session still has runtime credential handles; cleanup/revocation required")
-		}
-		id, perr := model.ParseID(rec.String(model.ColID))
-		if perr != nil {
-			return badRequest("malformed run id")
-		}
-		if err := repo.Delete(ctx, id); err != nil {
-			return err
-		}
-		claimSID = rec.String(colRunClaimSID)
-		// The delete is in the ledger, in the same transaction: the record
-		// goes, the act of removing it stays.
-		if _, err := sc.Audit().Append(ctx, model.AuditDraft{
-			Actor: actor, ActorKind: actorKind,
-			Action: "sessions.run.deleted", TargetKind: runKind, TargetID: id,
-			Meta: map[string]any{"run_ref": runRef},
+		holdWindow("session-rm", "destroy")
+		// Whose its conversation is stays recorded after the row is gone: the aliases bound for
+		// this run that name nobody yet take its launcher first (provider_alias.go). They carry
+		// no workspace lineage, which a workspace-confined caller's scope refuses, so the engine
+		// writes them in a transaction of its own, as it removes the live rows below; the route
+		// already proved the caller may remove this run, and a stamp without the removal that
+		// follows changes nothing anyone reads differently.
+		// Detached from the caller, and bounded: the tenant's holds wait for this destruction.
+		keep, cancelKeep := context.WithTimeout(api.DetachRequestContext(context.WithoutCancel(ctx)), detachedStoreWriteBound)
+		defer cancelKeep()
+		var found model.Record
+		if err := m.Data.Mutate(keep, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			rec, err := findRunRec(keep, repo, runRef)
+			if err != nil {
+				return err
+			}
+			found = rec
+			return keepAliasLaunchers(keep, sc, rec)
 		}); err != nil {
 			return err
 		}
-		// A deleted session leaves no pin or mark rows behind — same transaction as
-		// the delete itself.
-		if err := dropRunRows(ctx, sc, runTurnKind, runRef); err != nil {
+		// The home of its own its tool kept its files in goes before the row, when it had one
+		// (shared_profile_home_session.go). A home that cannot be proven or removed is left: the
+		// session is removed all the same, the answer says what was left and why, and the record of
+		// the removal names it for the administrator, since nothing else finds it once the row is
+		// gone. The sealed tool-files account is removed only when no unmasked files remain on disk
+		// (its own home was retired cleanly and no live session holds it); when files remain on disk
+		// (a shared home, or a left-behind session home), the account stays intact for backups,
+		// finishPendingRuns, and crash recovery, and only an explicit tenant-admin give-up-mask can
+		// give it up (tool_files_giveup.go). Asked only of a session the removal below accepts; the
+		// run's control is held meanwhile.
+		if m.refuseRunDelete(tenant, runRef, found) == nil {
+			left = m.retireSessionHome(context.WithoutCancel(ctx), tenant, found)
+			m.cleanDeletedRunMask(context.WithoutCancel(ctx), tenant, runRef, found, left)
+		}
+		err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(runKind)
+			if err != nil {
+				return err
+			}
+			// Re-read and re-validate the precondition INSIDE the mutation (no TOCTOU).
+			rec, err := findRunRec(ctx, repo, runRef)
+			if err != nil {
+				return err
+			}
+			if err := m.refuseRunDelete(tenant, runRef, rec); err != nil {
+				return err
+			}
+			id, perr := model.ParseID(rec.String(model.ColID))
+			if perr != nil {
+				return badRequest("malformed run id")
+			}
+			if err := repo.Delete(ctx, id); err != nil {
+				return err
+			}
+			claimSID = rec.String(colRunClaimSID)
+			// The delete is in the ledger, in the same transaction: the record
+			// goes, the act of removing it stays.
+			meta := map[string]any{"run_ref": runRef}
+			if left != nil {
+				meta["home_left"], meta["home_left_reason"] = left.Path, left.Reason
+			}
+			if _, err := sc.Audit().Append(ctx, model.AuditDraft{
+				Actor: actor, ActorKind: actorKind,
+				Action: "sessions.run.deleted", TargetKind: runKind, TargetID: id,
+				Meta: meta,
+			}); err != nil {
+				return err
+			}
+			// A deleted session leaves no pin or mark rows behind — same transaction as
+			// the delete itself.
+			if err := dropRunRows(ctx, sc, runTurnKind, runRef); err != nil {
+				return err
+			}
+			// Which session started it goes with it (session_delegation.go).
+			if err := dropRunRows(ctx, sc, runDelegationKind, runRef); err != nil {
+				return err
+			}
+			return dropPersonalRunState(ctx, sc, runRef)
+		})
+		if err != nil {
 			return err
 		}
-		// Which session started it goes with it (session_delegation.go).
-		if err := dropRunRows(ctx, sc, runDelegationKind, runRef); err != nil {
-			return err
-		}
-		return dropPersonalRunState(ctx, sc, runRef)
+		// The images attached to its messages go with the session.
+		m.removeRunAttachments(tenant, runRef)
+		m.removeCheckpoints(tenant, runRef)
+		return nil
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	// The images attached to its messages go with the session.
-	m.removeRunAttachments(tenant, runRef)
-	m.removeCheckpoints(tenant, runRef)
 	// So do the live rows the plane kept for it. Its timelines and legacy rows
 	// carry no workspace lineage, which a workspace-confined caller's scope refuses, so the engine removes
 	// them in a transaction of its own; the confined lookup above already proved the
@@ -3519,8 +3727,30 @@ func (m *Module) deleteRun(ctx context.Context, tenant model.TenantID, runRef, a
 	if err := m.Data.Mutate(engine, tenant, func(sc store.Scope) error {
 		return dropRunLive(engine, sc, runRef, claimSID)
 	}); err != nil {
+		if _, held := store.HeldDisposition(err); held {
+			// A hold placed after the record's delete committed covers its live rows: the
+			// store kept them, as it must.
+			m.warnf("sessions: a deleted session's live rows are kept under a legal hold", "run_ref", runRef)
+			return left, nil
+		}
 		m.warnf("sessions: a deleted session's live rows were not removed", "run_ref", runRef, "error", err)
-		return &runErr{http.StatusInternalServerError, "the session was removed, but its live rows could not be; they remain in the live list"}
+		return left, &runErr{http.StatusInternalServerError, "the session was removed, but its live rows could not be; they remain in the live list"}
+	}
+	return left, nil
+}
+
+// refuseRunDelete answers the removal of the stored run rec, of runRef, that may not be removed:
+// one not cleaned, one whose process is not collected, one still holding runtime credentials.
+func (m *Module) refuseRunDelete(tenant model.TenantID, runRef string, rec model.Record) error {
+	if rec.String(colState) != stateCleaned {
+		return conflictErr("session must be cleaned before delete (state=" + rec.String(colState) + ")")
+	}
+	if err := m.refuseUncollectedProcess(tenant, runRef, stateCleaned, "delete"); err != nil {
+		return err
+	}
+	if rec.String(colWorkCredentialID) != "" ||
+		rec.String(colCommunicationCredentialID) != "" {
+		return conflictErr("session still has runtime credential handles; cleanup/revocation required")
 	}
 	return nil
 }
@@ -4103,6 +4333,10 @@ func (m *Module) persistNewRun(ctx context.Context, tenant model.TenantID, runRe
 			row[colRunQueuedCredentialSeal] = p.queuedCredential.Seal
 			row[colRunQueuedActor] = p.Actor
 			row[colRunQueuedActorKind] = p.ActorKind
+		}
+		// Every launch that forwards a variable keeps its names (never values), so the records say
+		// what a session was forwarded (tool_files_forwarded.go); the approval path reads them back.
+		if len(p.EnvAllow) > 0 {
 			names, _ := json.Marshal(p.EnvAllow)
 			row[colRunEnvAllow] = string(names)
 		}

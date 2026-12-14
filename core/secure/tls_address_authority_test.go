@@ -119,6 +119,67 @@ func TestSavingAnUncoveredAddressMakesANewAuthorityForItAndTheLAN(t *testing.T) 
 	}
 }
 
+func TestLocalLANAddressesExcludesContainerAndVirtualBridges(t *testing.T) {
+	cidr := func(raw string) net.Addr {
+		t.Helper()
+		_, ipnet, err := net.ParseCIDR(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ip, _, err := net.ParseCIDR(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ipnet.IP = ip
+		return ipnet
+	}
+	got := localLANAddressesFromInterfaces([]localNetInterface{
+		{name: "lo", up: true, addrs: []net.Addr{cidr("127.0.0.1/8")}},
+		{name: "docker0", up: true, addrs: []net.Addr{cidr("172.17.0.1/16")}},
+		{name: "br-0123456789ab", up: true, addrs: []net.Addr{cidr("172.18.0.1/16")}},
+		{name: "veth1a2b3c", up: true, addrs: []net.Addr{cidr("172.19.0.2/16")}},
+		{name: "podman0", up: true, addrs: []net.Addr{cidr("10.88.0.1/16")}},
+		{name: "cni-podman0", up: true, addrs: []net.Addr{cidr("10.89.0.1/24")}},
+		{name: "virbr0", up: true, addrs: []net.Addr{cidr("192.0.2.1/24")}},
+		{name: "flannel.1", up: true, addrs: []net.Addr{cidr("10.244.0.1/32")}},
+		{name: "cali1234abcd", up: true, addrs: []net.Addr{cidr("10.244.1.1/32")}},
+		{name: "cilium_host", up: true, addrs: []net.Addr{cidr("10.244.2.1/32")}},
+		{name: "lxcbr0", up: true, addrs: []net.Addr{cidr("10.0.3.1/24")}},
+		{name: "enp0s3", up: false, addrs: []net.Addr{cidr("198.51.100.99/24")}},
+		{name: "enp0s2", up: true, addrs: []net.Addr{cidr("198.51.100.10/24"), cidr("fe80::1/64")}},
+		{name: "br0", up: true, addrs: []net.Addr{cidr("198.51.100.20/24")}},
+		{name: "eth0", up: true, addrs: []net.Addr{cidr("2001:db8::10/64")}},
+	})
+	want := []netip.Addr{
+		netip.MustParseAddr("198.51.100.10"),
+		netip.MustParseAddr("198.51.100.20"),
+		netip.MustParseAddr("2001:db8::10"),
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("localLANAddressesFromInterfaces = %v, want %v", got, want)
+	}
+	fqdnMachine(t, "ai3", "127.0.0.1 localhost\n", noDNS)
+	old := lanAddresses
+	lanAddresses = func() []netip.Addr { return got }
+	t.Cleanup(func() { lanAddresses = old })
+	cert, key := tlsPair(t)
+	if _, _, err := EnsureTLSCertForHost(cert, key, "", false); err != nil {
+		t.Fatal(err)
+	}
+	dockerIP := net.ParseIP("172.17.0.1")
+	ca, leaf := caOf(t, cert), servedLeaf(t, cert, key)
+	for _, r := range ca.PermittedIPRanges {
+		if r.Contains(dockerIP) {
+			t.Errorf("local CA PermittedIPRanges includes Docker bridge %s", dockerIP)
+		}
+	}
+	for _, ip := range leaf.IPAddresses {
+		if ip.Equal(dockerIP) {
+			t.Errorf("local TLS leaf SAN includes Docker bridge %s", dockerIP)
+		}
+	}
+}
+
 // Nothing is replaced when nothing needs it: an authority that covers the saved name (a name or an
 // address it was made for), one from before the limit, or a company certificate.
 func TestSavingAnAddressReplacesNothingThatCoversItOrIsNotTheServersOwn(t *testing.T) {

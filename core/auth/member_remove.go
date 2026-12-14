@@ -26,8 +26,9 @@ var (
 
 // RemoveMember takes a member out of tenant: the scoped offboard of its membership,
 // recorded as an administrator's removal (memberRemoveCause), never as a directory
-// event. The account itself, its other organizations and its account-scope sessions
-// are untouched, as in every scoped offboard.
+// event. The account's global status and its other organizations stay untouched;
+// account-scope sessions stay untouched while another active organization
+// remains, and are revoked when removal leaves no active organization.
 //
 // The checks (checkMemberRemovable) run in the offboard's own transaction, under the
 // directory writer lock, so two removals cannot each see the other owner still there:
@@ -59,6 +60,13 @@ func (a *Authenticator) RemoveMember(ctx context.Context, actor Principal, tenan
 		return err
 	}
 	// What the person could read is asked while they still are a member (to_replace.go).
+	// A control the organization stored that this build cannot honor (a managed SCIM target
+	// the removal would not reach) refuses before anything is written.
+	if a.memberRemoval != nil {
+		if err := a.memberRemoval(ctx, tenant); err != nil {
+			return err
+		}
+	}
 	toReplace := a.toReplaceBefore(ctx, tenant, id)
 	var left bool
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
@@ -114,7 +122,7 @@ func checkMemberRemovable(ctx context.Context, as store.AuthScope, actor Princip
 	if target.IsSuperadmin {
 		ceiling = RoleOwner
 	}
-	if err := checkRoleCeiling(actor, tenant, ceiling); err != nil {
+	if err := checkPersonCeiling(actor, tenant, ceiling, actRemove); err != nil {
 		return err
 	}
 	if role != RoleOwner {
@@ -186,4 +194,11 @@ func liftSuspension(ctx context.Context, as store.AuthScope, user model.ID, tena
 		}
 	}
 	return nil
+}
+
+// SetMemberRemovalGuard installs guard, asked before a member leaves tenant through
+// RemoveMember: an error refuses the removal before anything is written. The composition
+// root installs it at boot, before the API serves.
+func (a *Authenticator) SetMemberRemovalGuard(guard func(ctx context.Context, tenant model.TenantID) error) {
+	a.memberRemoval = guard
 }

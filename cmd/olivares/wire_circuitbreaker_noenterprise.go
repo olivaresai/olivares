@@ -35,7 +35,7 @@ const (
 )
 
 // registerCircuitBreakerSchema registers the breaker's two ext entities in Community
-// so both editions describe identical schema parity tables (EDITIONS.md rule 2.5).
+// so both editions describe identical schema parity tables.
 func registerCircuitBreakerSchema(reg store.ExtensionRegistry) error {
 	rule := thisEdition.circuitBreakerDeclarations()
 	if err := reg.Register(model.EntityDescriptor{

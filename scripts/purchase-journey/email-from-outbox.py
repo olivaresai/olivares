@@ -7,6 +7,7 @@
     JOURNEY_BUYER_EMAIL=<buyer address> JOURNEY_SINCE=<ISO time> \\
     JOURNEY_EMAIL_OUT=<file> JOURNEY_KEY_OUT=<file> \\
     CLOUDFLARE_API_TOKEN_FILE=<file> CLOUDFLARE_ACCOUNT_ID_FILE=<file> \\
+    CLOUDFLARE_D1_DATABASE_ID_FILE=<file> \\
       python3 -I scripts/purchase-journey/email-from-outbox.py
 
 It takes the newest outbox row for that recipient created at or after JOURNEY_SINCE, and writes
@@ -16,8 +17,8 @@ It takes the newest outbox row for that recipient created at or after JOURNEY_SI
                      (default ./olivares-license.key: journey-lab.sh reads it as JOURNEY_KEY)
 It prints only the masked address, the first 8 characters of the payment id, the relay state and sent_at.
 
-Credentials are read in-process from the two files whose paths the environment names: a Cloudflare API token with
-D1 read, and the account id. Nothing secret is read from, or printed to, argv; the script takes no arguments.
+Credentials are read in-process from the three files whose paths the environment names: a Cloudflare API token with
+D1 read, the account id, and the sandbox license database id. Nothing secret is read from, or printed to, argv; the script takes no arguments.
 JOURNEY_D1_BASE_URL exists for tests only and is refused unless it is a loopback address.
 
 Exit 0 the files are written; 1 the outbox row failed terminally, lacks the key, or D1 did not answer;
@@ -33,7 +34,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-D1 = "ddd450ba-1d43-48c1-9557-0ac6b0f298dc"  # olivares-licenses-sandbox (commercial/license-worker/wrangler.jsonc, env sandbox)
 API = "https://api.cloudflare.com"
 SQL = ("SELECT payment_id, recipient, relay_state, created_at, sent_at, request_body FROM dodo_delivery_outbox "
        "WHERE channel = 'license_email' AND lower(recipient) = ?1 AND created_at >= ?2 ORDER BY created_at DESC LIMIT 1")
@@ -118,7 +118,10 @@ def main():
     account = read_secret("CLOUDFLARE_ACCOUNT_ID_FILE", "Cloudflare account id")
     if not re.fullmatch(r"[0-9a-f]{32}", account):
         bad("CLOUDFLARE_ACCOUNT_ID_FILE does not hold a 32-character account id")
-    url = f"{base_url()}/client/v4/accounts/{account}/d1/database/{D1}/query"
+    database = read_secret("CLOUDFLARE_D1_DATABASE_ID_FILE", "id of the sandbox license database")
+    if not re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", database):
+        bad("CLOUDFLARE_D1_DATABASE_ID_FILE does not hold a database id (a lower-case UUID)")
+    url = f"{base_url()}/client/v4/accounts/{account}/d1/database/{database}/query"
 
     req = urllib.request.Request(url, method="POST", data=json.dumps({"sql": SQL, "params": [buyer, since]}).encode(),
                                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})

@@ -152,6 +152,27 @@ func isACPEffortOption(o acpConfigOption) bool {
 	return o.Category == "thought_level" || o.ID == "thought_level" || o.ID == "thinking_level" || o.ID == "effort"
 }
 
+// resolveACPModelOptionValue maps a launch model onto an offered configOption
+// value: exact value match first, or a unique runtime-wrapped option (such as
+// Qwen Code's "$runtime|openai|<model>(openai)") whose display name equals want.
+func resolveACPModelOptionValue(want string, opt acpConfigOption) (string, bool) {
+	var runtimeMatch string
+	runtimeMatches := 0
+	for _, c := range opt.choices() {
+		if c.Value == want {
+			return c.Value, true
+		}
+		if strings.HasPrefix(c.Value, "$runtime|") && c.Name == want {
+			runtimeMatch = c.Value
+			runtimeMatches++
+		}
+	}
+	if runtimeMatches == 1 {
+		return runtimeMatch, true
+	}
+	return "", false
+}
+
 // resolveACPEffortValue maps Olivares' effort term (including "max" <-> "xhigh")
 // onto the offered ACP thought_level values, clamping xhigh/max down to high when
 // the selected model caps reasoning effort at high.
@@ -210,10 +231,11 @@ func (s *acpSession) applyACPSettings(ctx context.Context, tool, mode string, ca
 
 	if model := strings.TrimSpace(s.cfg.Model); carryModel && model != "" {
 		if modelOpt, hasModelOpt := findACPConfigOption(opts, isACPModelOption); hasModelOpt {
-			if err := acpRequireOffered(tool, "model", model, modelOpt.values()); err != nil {
-				return err
+			resolved, ok := resolveACPModelOptionValue(model, modelOpt)
+			if !ok {
+				return acpRequireOffered(tool, "model", model, modelOpt.values())
 			}
-			updated, err := s.setConfigOption(ctx, modelOpt.ID, model, "model")
+			updated, err := s.setConfigOption(ctx, modelOpt.ID, resolved, "model")
 			if err != nil {
 				return err
 			}

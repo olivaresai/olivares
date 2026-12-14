@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Package attestation is the proof of origin of the running binary (an internal design note (not shipped) V9),
+// Package attestation is the proof of origin of the running binary, in every edition,
 // read at GET /v1/m/observability/attestation: measured facts about the running binary
 // (ldflags build metadata, debug.ReadBuildInfo, FIPS 140-3 mode, a self-SHA256 of the
 // executable), the measured release state and the DECLARED-only release pipeline.
@@ -25,7 +25,7 @@ import (
 )
 
 // Permission is the read's permission in every edition. It is an administrator's read
-// (core/auth adminReadPerms, ruling 33).
+// (core/auth adminReadPerms).
 const Permission auth.Permission = "observability:attestation:read"
 
 // BuildInfo is the ldflags build metadata the composition root plumbs in

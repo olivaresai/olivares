@@ -7,10 +7,12 @@ package governance_test
 import (
 	"context"
 	"errors"
+	"go/build"
 	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -117,6 +119,30 @@ func TestRegistrationRefusesAnAddressTheServerNeverSendsTo(t *testing.T) {
 // test fails if one is unlisted, and fails if a listed one writes no Resource row now.
 var editionResourceWriters = map[string]string{}
 
+// thisBuild is the build context of this test binary: its -tags and cgo setting, read from
+// its build information. A source file this build does not compile is not part of what runs
+// here, whatever tree it sits in: an edition's file (`//go:build enterprise`) in an assembled
+// tree that is tested without the edition's tag, and so without the edition's own list of
+// writers, is judged when the edition's tag is given, and not otherwise.
+func thisBuild(t *testing.T) build.Context {
+	t.Helper()
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("could not look: this test binary carries no build information, so which files it compiles is unknown")
+	}
+	ctx := build.Default
+	ctx.BuildTags = nil
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "-tags":
+			ctx.BuildTags = strings.Split(s.Value, ",")
+		case "CGO_ENABLED":
+			ctx.CgoEnabled = s.Value == "1"
+		}
+	}
+	return ctx
+}
+
 // Nothing but the registration of a secret writes its anchor's address. Every writer of a
 // Resource row in the repository is named here, or by an edition in editionResourceWriters,
 // with what it writes. A new one fails this test until it is read and listed, and the
@@ -146,10 +172,16 @@ func TestOnlyTheRegistrationWritesAnAnchorsHost(t *testing.T) {
 		}
 		writers[rel] = what
 	}
+	ctx := thisBuild(t)
 	var found []string
 	for _, tree := range []string{"cmd", "core", "modules", "connectors", "sdk"} {
 		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			// Judged as the build that runs here compiles it: a file its tags leave out
+			// writes nothing in this build.
+			if compiled, err := ctx.MatchFile(filepath.Dir(path), d.Name()); err != nil || !compiled {
 				return err
 			}
 			src, err := os.ReadFile(path)

@@ -278,7 +278,7 @@ func (p *prober) output(timeout time.Duration, args ...string) (string, error) {
 		return "", &probeError{command, err}
 	}
 	defer release()
-	cmd.Dir, cmd.WaitDelay = envValue(p.env, "HOME"), 200*time.Millisecond
+	cmd.WaitDelay = 200 * time.Millisecond
 	// A version or model listing past the bound is cut and used as far as it goes: the
 	// first models of a long list are still models.
 	bounded := &boundedStatusOutput{remaining: maxSignInOutput, truncate: true}
@@ -674,7 +674,7 @@ func (p *prober) converse(timeout time.Duration, args []string, command string, 
 		return got, &probeError{command, err}
 	}
 	defer release()
-	cmd.Dir, cmd.WaitDelay = envValue(p.env, "HOME"), 200*time.Millisecond
+	cmd.WaitDelay = 200 * time.Millisecond
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return got, &probeError{command, err}

@@ -15,7 +15,7 @@ import (
 )
 
 // The compliance module (retention, legal holds, erasure with key shred, the frameworks and
-// their evidence) is part of Olivares AI Business (EDITIONS.md A6, A7, A8), and the
+// their evidence) is part of Olivares AI Business, and the
 // Community export withholds it: the registry placeholder holds the compliance namespace
 // and its tables, and this build adds no compliance port and holds no module. What every
 // edition does with the records it stores stays (storedrecords.go): a stored legal hold

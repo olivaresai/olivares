@@ -64,9 +64,12 @@ class Workflow(unittest.TestCase):
     """The workflow is on demand and nightly only, is no gate, and names no host of ours."""
 
     def test_triggers_runner_and_names(self):
-        workflow = HERE.parent.parent / ".github" / "workflows" / "speed-rows.yml"
-        if not workflow.exists():
-            self.skipTest("speed-rows.yml is not in this tree")
+        # The workflow and the file that names it are withheld from the Community export.
+        # export-closure: absent-by-design .github/ci/workflow-names-private.json — development-only workflow names; the export withholds it and the read below is guarded by file existence
+        names = HERE.parent.parent / ".github" / "ci" / "workflow-names-private.json"
+        if not names.is_file():
+            self.skipTest("the speed workflow is not in this tree")
+        workflow = HERE.parent.parent / ".github" / "workflows" / json.loads(names.read_text(encoding="utf-8"))["speed_rows"]
         text = workflow.read_text(encoding="utf-8")
         on = text.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertEqual(re.findall(r"^  ([a-z_]+):", on, re.M), ["schedule", "workflow_dispatch"])

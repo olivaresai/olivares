@@ -600,7 +600,8 @@ func TestReleaseSignManifestRefusesToSignBlind(t *testing.T) {
 		cmd.SetOut(&buf)
 		cmd.SetErr(&buf)
 		cmd.SetArgs(args)
-		return buf.String(), cmd.Execute()
+		err := cmd.Execute()
+		return buf.String(), err
 	}
 	if out, err := run("manifest", "--channel", "stable", "--version", "1.8.0",
 		"--dir", dir, "--expires-in", "2160h", "--out", manifestPath); err != nil {
@@ -765,5 +766,97 @@ func TestReleaseVerifyManifestExpectedVersionHelp(t *testing.T) {
 	usage := newReleaseVerifyManifestCmd().Flags().Lookup("expect-version").Usage
 	if !strings.Contains(usage, "MAJOR.MINOR.PATCH") || strings.Contains(usage, "leading v is ignored") {
 		t.Fatalf("--expect-version must describe the bare release grammar: %q", usage)
+	}
+}
+
+func TestReleaseVerifyManifestNightlyVersionAndSigning(t *testing.T) {
+	dir := t.TempDir()
+	nightlyVer := "1.0.1-nightly.20261207.1"
+	archiveName := "olivares_" + nightlyVer + "_linux_amd64.tar.gz"
+	archiveBytes := []byte("fake-nightly-archive")
+	if err := os.WriteFile(filepath.Join(dir, archiveName), archiveBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(archiveBytes)
+	checksums := filepath.Join(dir, "checksums.txt")
+	if err := os.WriteFile(checksums, []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), archiveName)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	nightlyPub, nightlyPriv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stablePub, _, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFile := filepath.Join(dir, "nightly.key")
+	if err := os.WriteFile(keyFile, []byte(base64.StdEncoding.EncodeToString(nightlyPriv.Seed())), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	manifestPath := filepath.Join(dir, "nightly-manifest.json")
+	sigPath := manifestPath + ".sig"
+
+	run := func(args ...string) (string, error) {
+		cmd := newReleaseCmd()
+		var buf bytes.Buffer
+		cmd.SetOut(&buf)
+		cmd.SetErr(&buf)
+		cmd.SetArgs(args)
+		err := cmd.Execute()
+		return buf.String(), err
+	}
+
+	// Generate + sign a nightly manifest bound to checksums.txt.
+	if out, err := run("manifest", "--channel", "nightly", "--version", nightlyVer,
+		"--dir", dir, "--expires-in", "336h", "--out", manifestPath); err != nil {
+		t.Fatalf("release manifest nightly: %v\n%s", err, out)
+	}
+	if out, err := run("sign-manifest", "--manifest", manifestPath, "--checksums", checksums,
+		"--sign-key", "@"+keyFile, "--out", sigPath); err != nil {
+		t.Fatalf("release sign-manifest nightly: %v\n%s", err, out)
+	}
+
+	// verify-manifest --expect-channel nightly --expect-version <nightly> succeeds with the nightly pubkey.
+	if out, err := run("verify-manifest", "--manifest", manifestPath, "--sig", sigPath,
+		"--pubkey", base64.StdEncoding.EncodeToString(nightlyPub),
+		"--checksums", checksums, "--dir", dir,
+		"--expect-channel", "nightly", "--expect-version", nightlyVer); err != nil {
+		t.Fatalf("verify-manifest nightly failed: %v\n%s", err, out)
+	} else if !strings.Contains(out, "OK: nightly manifest for "+nightlyVer) {
+		t.Fatalf("unexpected verify-manifest output:\n%s", out)
+	}
+
+	// Mismatched nightly --expect-version is refused.
+	if _, err := run("verify-manifest", "--manifest", manifestPath, "--checksums", checksums,
+		"--expect-channel", "nightly", "--expect-version", "1.0.1-nightly.20261207.2"); err == nil {
+		t.Fatal("verify-manifest accepted mismatched nightly --expect-version")
+	}
+
+	// Wrong key (stable pubkey verifying nightly signature) is refused.
+	if _, err := run("verify-manifest", "--manifest", manifestPath, "--sig", sigPath,
+		"--pubkey", base64.StdEncoding.EncodeToString(stablePub),
+		"--checksums", checksums, "--expect-channel", "nightly"); err == nil {
+		t.Fatal("verify-manifest accepted nightly signature under stable pubkey")
+	}
+
+	// Stable manifest must still refuse a nightly --expect-version.
+	stableArchive := "olivares_1.0.0_linux_amd64.tar.gz"
+	if err := os.WriteFile(filepath.Join(dir, stableArchive), archiveBytes, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stableChecksums := filepath.Join(dir, "stable-checksums.txt")
+	if err := os.WriteFile(stableChecksums, []byte(fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), stableArchive)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stableManifest := filepath.Join(dir, "stable-manifest.json")
+	if out, err := run("manifest", "--channel", "stable", "--version", "1.0.0",
+		"--dir", dir, "--out", stableManifest); err != nil {
+		t.Fatalf("release manifest stable: %v\n%s", err, out)
+	}
+	if _, err := run("verify-manifest", "--manifest", stableManifest, "--checksums", stableChecksums,
+		"--expect-channel", "stable", "--expect-version", nightlyVer); err == nil {
+		t.Fatal("verify-manifest on stable accepted a nightly --expect-version")
 	}
 }

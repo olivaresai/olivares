@@ -186,4 +186,21 @@ describe('People with panels — the Invite people verb', () => {
     ).toBeInTheDocument()
     expect(useCommandStore.getState().pendingAction).toBeNull()
   })
+
+  it('opens People with the invite dialog requested when linked with ?action=invite', async () => {
+    auth.admin = true
+    renderAt('?action=invite')
+    expect(
+      await screen.findByText('PeopleTab mounted · invite'),
+    ).toBeInTheDocument()
+    expect(navigate).toHaveBeenCalledWith(
+      expect.objectContaining({ replace: true, resetScroll: false }),
+    )
+  })
+
+  it('does not request the invite dialog from ?action=invite for a non-administrator', () => {
+    auth.admin = false
+    renderAt('?action=invite')
+    expect(screen.queryByText(/PeopleTab mounted/)).toBeNull()
+  })
 })

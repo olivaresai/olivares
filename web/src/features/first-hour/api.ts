@@ -19,6 +19,7 @@ import type {
 
 import {
   sessionTools,
+  toolOffered,
   toolName,
   type SessionTool,
 } from '@/lib/api/sessions/engine-tools'
@@ -86,15 +87,12 @@ export function launchRank(driver: string): number {
         (ACP_REGISTRY_SESSION_TOOLS.has(driver) ? 1 : 0))
   )
 }
-/** The tools the console offers nothing new of: Google's official tool is Antigravity, so
- * Gemini CLI is not offered to install, to sign in to or to start a session on. An install
- * of it a server already has stays listed with its own box, and so does an account of it. */
-export const NOT_OFFERED_TOOLS: ReadonlySet<string> = new Set(['gemini-cli'])
 /** Session tools ordered by the unified 1.0 launch order (`LAUNCH_TOOL_ORDER` first, then
- * remaining primary and ACP Registry tools), excluding the tools not offered (NOT_OFFERED_TOOLS). */
+ * remaining primary and ACP Registry tools), excluding the tools this release offers no more
+ * (the engine's `not_offered`, toolOffered). */
 export function orderedSessionTools(): SessionTool[] {
   return sessionTools()
-    .filter((k) => !NOT_OFFERED_TOOLS.has(k))
+    .filter(toolOffered)
     .slice()
     .sort((a, b) => launchRank(a) - launchRank(b))
 }
@@ -206,6 +204,17 @@ export type SignInTransport = typeof signInApi
  * are different answers and never share an entry. */
 export const statusSegment = (own: boolean) =>
   own ? 'own-account-sign-in' : 'account-sign-in'
+
+/** Matches both cache segments used for an account's sign-in status so invalidation and
+ * loading checks never leave the owner's own-account segment behind. */
+export function isAccountSignInStatusKey(
+  queryKey: readonly unknown[],
+): boolean {
+  return (
+    queryKey.includes(statusSegment(true)) ||
+    queryKey.includes(statusSegment(false))
+  )
+}
 
 /** A person's own account is signed in by its owner on the account's own routes
  * (/v1/m/sessions/provider-accounts/{ref}/sign-in), never on the operator's system routes:

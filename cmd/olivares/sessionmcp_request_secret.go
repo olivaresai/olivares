@@ -292,7 +292,7 @@ func (s *sessionSecretRequests) Capture(ctx context.Context, tenant model.Tenant
 }
 
 // CleanupRun wipes every ephemeral file and deletes every remaining unconsumed secret
-// handed to (tenant, runRef) via olivares_request_secret when the session ends (EDITIONS.md X1).
+// handed to (tenant, runRef) via olivares_request_secret when the session ends.
 func (s *sessionSecretRequests) CleanupRun(ctx context.Context, tenant model.TenantID, runRef string) {
 	if s == nil || tenant.IsZero() || runRef == "" {
 		return

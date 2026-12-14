@@ -415,3 +415,20 @@ func TestLicenseTrustReloadAppliesCurrentTrustWhenTheSourceCannotBeRead(t *testi
 		}
 	})
 }
+
+// `olivares license trust show --data-dir <dir>` aliases `olivares license trust status` and
+// prints the same keyring JSON without failing on `--data-dir`.
+func TestLicenseTrustShowAliasAcceptsDataDir(t *testing.T) {
+	dir := t.TempDir()
+	codeStatus, repStatus, outStatus := trustCLI(t, "license", "trust", "status", "--data-dir", dir)
+	if codeStatus != exitcode.OK {
+		t.Fatalf("license trust status failed (%d): %s", codeStatus, outStatus)
+	}
+	codeShow, repShow, outShow := trustCLI(t, "license", "trust", "show", "--data-dir", dir)
+	if codeShow != exitcode.OK {
+		t.Fatalf("license trust show failed (%d): %s", codeShow, outShow)
+	}
+	if repShow["path"] != repStatus["path"] || repShow["document"] != repStatus["document"] {
+		t.Fatalf("trust show report %v differs from trust status %v", repShow, repStatus)
+	}
+}

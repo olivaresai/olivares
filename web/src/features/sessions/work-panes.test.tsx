@@ -672,6 +672,31 @@ describe('SessionContextPane — the scope this session ran under', () => {
     )
     expect(await screen.findByText('No session selected')).toBeInTheDocument()
   })
+
+  // Another person's session URL answers 404: the details beside the thread say so too,
+  // never the state of a session nobody may read («State Idle» beside «Session not found»).
+  it('says the session was not found, and no state, when its read answered 404', async () => {
+    renderIntel(
+      <SessionContextPane
+        resolution={resolution({
+          target: { runRef: 'run-other-user' },
+          session: {
+            key: 'run:run-other-user',
+            runs: [],
+            provenance: 'discovered',
+            control: 'observe',
+            lastActivityMs: 0,
+          },
+          live: undefined,
+          runs: [],
+          notFound: true,
+        })}
+      />,
+    )
+    expect(await screen.findByText('Session not found')).toBeVisible()
+    expect(screen.queryByText('Idle')).toBeNull()
+    expect(screen.queryByText(/^State$/)).toBeNull()
+  })
 })
 
 /**
@@ -1152,4 +1177,38 @@ describe('phone recovery before a narrative is ready', () => {
       expect(back).toHaveBeenCalledOnce()
     },
   )
+
+  it('renders a Not Found state instead of an empty Idle shell when resolution.notFound is true', () => {
+    const r = resolution({
+      target: { runRef: 'run-other-user' },
+      session: {
+        key: 'run:run-other-user',
+        runs: [],
+        provenance: 'discovered',
+        control: 'observe',
+        lastActivityMs: 0,
+      },
+      live: undefined,
+      runs: [],
+      notFound: true,
+    })
+    renderIntel(
+      <SessionNarrative
+        resolution={r}
+        pinned={false}
+        onTogglePin={null}
+        onOpenDetail={() => {}}
+        evidence="checks"
+        onExpandEvidence={() => {}}
+      />,
+    )
+    expect(screen.getByText('Session not found')).toBeVisible()
+    expect(
+      screen.getByText(
+        'This session does not exist or you do not have access to it.',
+      ),
+    ).toBeVisible()
+    expect(screen.queryByTestId('session-narrative')).toBeNull()
+    expect(screen.queryByText(/No session activity yet/i)).toBeNull()
+  })
 })

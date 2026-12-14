@@ -298,6 +298,9 @@ func (s *Server) runDueVerification(ctx context.Context, now time.Time) (bool, e
 			return false, fmt.Errorf("stored verification instant is invalid: %w", err)
 		}
 	}
+	if last.IsZero() {
+		last = sched.firstDueAfter(now)
+	}
 	if !spec.DueSince(last, now) {
 		return false, nil
 	}

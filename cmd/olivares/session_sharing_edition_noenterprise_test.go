@@ -13,8 +13,8 @@ import (
 	"testing"
 )
 
-// Sharing a session with named guests, and a folder by link, is Olivares AI Business (EDITIONS
-// K4, key `ent:session-sharing`). In the Community build every route the Business build serves
+// Sharing a session with named guests, and a folder by link, is Olivares AI Business (key
+// `ent:session-sharing`). In the Community build every route the Business build serves
 // for it answers 403 edition_required naming Business with that key, never the router's 404, and
 // nothing is read or shared.
 func TestCommunityRefusesSessionSharing(t *testing.T) {

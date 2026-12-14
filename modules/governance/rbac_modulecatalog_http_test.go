@@ -135,7 +135,7 @@ func TestRBACCatalogBuiltinRolePermissions(t *testing.T) {
 		role, perm string
 		want       bool
 	}{
-		{auth.RoleViewer, "audit:read", false}, // an administrator's read (ruling 33)
+		{auth.RoleViewer, "audit:read", false}, // an administrator's read
 		{auth.RoleEditor, "audit:read", false},
 		{auth.RoleAdmin, "audit:read", true},
 		{auth.RoleViewer, "authz:read", false}, // privileged read: editor and up

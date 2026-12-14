@@ -19,7 +19,7 @@ import (
 // registered in every edition (schema.go), a run records the template it was launched under,
 // and a session started before «Edit files and run commands» had its own reference names the
 // catalog's built-in copy of those rules by its id. The catalog itself, its routes and what a
-// template imposes on a launch are Olivares AI Engineer (EDITIONS templates.go and
+// template imposes on a launch are Olivares AI Engineer (templates.go and
 // templateapply.go); a build without them answers through edition_templates_noenterprise.go.
 
 // Template permissions.

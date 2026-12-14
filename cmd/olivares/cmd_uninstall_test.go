@@ -258,7 +258,7 @@ func TestUninstallPlanIsMutationFreeAndComplete(t *testing.T) {
 	}
 }
 
-// TestUninstallWithoutManifestExplainsLocalRemoval is the #490 regression.
+// TestUninstallWithoutManifestExplainsLocalRemoval is the regression.
 // A quickstart, serve or source-build installation writes no
 // install-manifest.json, and `uninstall --plan` answered with the raw open
 // error ("read local install manifest: open …: no such file or directory")

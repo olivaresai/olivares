@@ -171,7 +171,7 @@ Process environment values take precedence over activation defaults. Unknown
 
 ### Complete variable reference
 
-The table below is generated from the product's own sources: 321 variables and 19 runtime-constructed families, covering the engine, the CLI and the connectors. It is regenerated and checked against those sources on every change, so it does not fall behind the binary.
+The table below is generated from the product's own sources: 338 variables and 19 runtime-constructed families, covering the engine, the CLI and the connectors. It is regenerated and checked against those sources on every change, so it does not fall behind the binary.
 
 **Required** means the feature that reads the variable does not start without it; most variables are optional and the engine runs with none of them set.
 
@@ -179,6 +179,8 @@ The table below is generated from the product's own sources: 321 variables and 1
 | --- | --- | --- | --- |
 | `OLIVARES_ACME_DNS01_FILES` | No | none | Set by the engine on its DNS-01 helper, never by an operator: the engine's own program re-executed with `--acme-dns01-helper-v1` to build a DNS provider that reads its credentials only from files. It is the number of anonymous memory files the helper fills with that provider's credentials, never a credential itself. Only the helper reads it; the helper's environment is written whole by the engine, so a value an operator sets is never seen. |
 | `OLIVARES_ACME_DNS01_PROVIDER` | No | none | Set by the engine on its DNS-01 helper, never by an operator: the engine's own program re-executed with `--acme-dns01-helper-v1` to build a DNS provider that reads its credentials only from files. It names that provider (for example `designate`), never a credential. Only the helper reads it; the helper's environment is written whole by the engine, so a value an operator sets is never seen. |
+| `OLIVARES_ACTIVATE_AT_START` | No | none | Set by the engine, never by an operator: marks the `olivares activate` a server runs at its start for `OLIVARES_ACTIVATION_KEY_FILE`, so that run activates and does not restart the server it is part of. |
+| `OLIVARES_ACTIVATION_KEY_FILE` | No | none | Path to a file holding the activation key from the license email, for a container (a Compose secret) or a Kubernetes pod (a Secret). A server with no activation activates with it at its start, with no prompt; an activated server renews its license with it. The key is never copied into the data directory. |
 | `OLIVARES_ACTOR` | No | none | Default `--actor` for the decision-bearing eventing verbs, so a scripted change still records who made it. |
 | `OLIVARES_ADMIN_DSN` | No | none | Privileged connection string the Kubernetes operator uses for schema migration, separate from the least-privilege runtime role. |
 | `OLIVARES_AGENTCORE_EXPORT_CONFIG` | No | none | Path to the JSON configuration of the AgentCore usage export. |
@@ -215,7 +217,7 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_CLAUDE_ADMIN_KEY` | No | none | Administrative API key used to read identity posture from the model provider. |
 | `OLIVARES_CLAUDE_ERASER_CONFIG` | No | none | Path to the JSON configuration of the erasure actuator that carries out deletion requests. |
 | `OLIVARES_CLAUDE_FILES_CONFIG` | No | none | Path to the JSON configuration of the provider file inventory scan. |
-| `OLIVARES_CLAUDE_INFERENCE_KEY` | No | none | API key the engine uses for its own inference calls. Unset leaves the inference-backed features off. |
+| `OLIVARES_CLAUDE_INFERENCE_KEY` | No | none | API key the engine uses for its own inference calls; `ANTHROPIC_API_KEY` is read when it is unset. Unset (both) leaves the inference-backed features that need it off. For a routing policy run through `POST /v1/m/models/routing-policies/{id}/execute` or Ask Olivares, the organization's provider records win: when an active record the asking person may use serves the policy, the call runs on that record's key, with its spend held and recorded for the person; this key serves the policy (Anthropic targets only) only when no such record does, so a provider added in the console is never bypassed by a key set by hand. |
 | `OLIVARES_CLAUDE_WORKSPACE_ID` | No | none | Workspace whose identity posture is read, when the administrative key spans several. |
 | `OLIVARES_CLI_CONFIG` | No | none | Path to the CLI configuration file, replacing the default per-user location. Used by hermetic automation. |
 | `OLIVARES_CLI_TRAMPOLINE` | No | none | Set to `1` inside a re-executed child process so the binary runs the requested subcommand instead of the outer test harness. |
@@ -294,6 +296,14 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_EXTRA_ARGS` | No | none | Extra `serve` arguments appended by the packaged service unit, for operators who configure the daemon through an environment file. |
 | `OLIVARES_FINOPS_ADMISSION_LEGACY_WRITERS_STOPPED_AT` | No | none | Instant every writer of the earlier FinOps admission build stopped, as an RFC 3339 time in UTC ending in `Z`. Read once at startup. Recovery retires a claim those writers left, but only once five minutes have passed since this instant and only while no row they left is dated later; empty, the default, or text that is not such an instant retires none. |
 | `OLIVARES_GITPUBLISH_SWEEP_INTERVAL` | No | `1m` | How often the Git publication sweep settles stale dispatches and re-observes uncertain publications, as a Go duration. `0` disables it. |
+| `OLIVARES_GIT_ACCEPTED` | No | none | Set by the engine on its Git guard subprocess, never by an operator: path to the person's Git acceptance file written by the engine alone. |
+| `OLIVARES_GIT_CACHE` | No | none | Set by the engine on its Git guard subprocess, never by an operator: directory holding the guard's copies of accepted repository hooks. |
+| `OLIVARES_GIT_EXEC_PATH` | No | none | Set by the engine on its Git guard subprocess, never by an operator: Git's own exec path (`git --exec-path`), where the real `git` binary and its helpers live. |
+| `OLIVARES_GIT_FOLDER` | No | none | Set by the engine on its Git guard subprocess, never by an operator: registered workspace or run folder the process runs in, which `core.worktree` must remain inside. |
+| `OLIVARES_GIT_FOLDERS` | No | none | Set by the engine on its Git guard subprocess, never by an operator: newline-separated list of every registered folder visible to the guard. |
+| `OLIVARES_GIT_GUARD` | No | none | Set by the engine on its Git guard subprocess, never by an operator: non-empty makes the engine binary run as the Git guard regardless of its argv[0] name. |
+| `OLIVARES_GIT_HOOKS` | No | none | Set by the engine on its Git guard subprocess, never by an operator: set to `none` in shared folders so Git runs no repository hooks. |
+| `OLIVARES_GIT_REAL` | No | none | Set by the engine on its Git guard subprocess, never by an operator: path to the real `git` binary bound inside the guard's mount namespace when one is active. |
 | `OLIVARES_GROK_HOOK_ACCOUNT` | No | none | Account the Grok Build hook client reports. |
 | `OLIVARES_GROK_HOOK_AGENT` | No | none | Agent identity the Grok Build hook client reports. |
 | `OLIVARES_GROK_HOOK_ORG` | No | none | Organization the Grok Build hook client reports. |
@@ -302,6 +312,7 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_GROK_HOOK_TOKEN` | No | none | Bearer credential the Grok Build hook client presents to the enforcement point. |
 | `OLIVARES_GROK_HOOK_URL` | No | none | Endpoint of the enforcement point the Grok Build hook client calls; unset denies, deny-closed. |
 | `OLIVARES_GUARDIAN_SWEEP_INTERVAL` | No | none | How often the guardian sweep runs, as a Go duration. `0` disables it. |
+| `OLIVARES_HANDED_OVER_FROM` | No | none | Set by the engine, never by an operator: the image's own program, recorded when a container or pod start hands over to the licensed build in the data volume, so a restart in place runs the image's program again and picks up a newer licensed build. |
 | `OLIVARES_HA_LEADER_GATE` | No | none | Set to `1` to make background loops run only on the elected leader, so a multi-replica deployment does not run them twice. Olivares AI Business edition only: a Community binary with this set refuses to start and names Olivares AI Business. |
 | `OLIVARES_HA_LEADER_LABEL` | No | none | Label this replica publishes when it holds leadership, so an operator can route to the leader. Olivares AI Business edition only: a Community binary with this set refuses to start and names Olivares AI Business. |
 | `OLIVARES_HITL_CONFIG` | No | none | Path to the JSON configuration of the human-in-the-loop review path. |
@@ -314,10 +325,12 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_HOOK_PEP_TOKEN` | No | none | Token the Claude Code hook client presents to the enforcement point. |
 | `OLIVARES_HOOK_PEP_URL` | No | none | Base URL of the enforcement point the Claude Code hook client calls. |
 | `OLIVARES_IMAGE_PORT_HANDOFF` | No | none | Server image only, set to `1` by the product unit's drop-in: the engine takes its console port from the root console-port step's approval instead of binding the saved port itself. Ignored in a container and outside the image. |
+| `OLIVARES_IMAGE_VERSION` | No | none | Set by the engine, never by an operator: the version of the image a container or pod started from, passed to the licensed build it handed over to, which fetches the licensed build of that version when it differs. |
 | `OLIVARES_INCIDENTLOOP_CONFIG` | No | none | Path to the JSON configuration of the incident close-the-loop subscriber. Read by the Olivares AI Business edition. |
 | `OLIVARES_INFERENCE_PROXY_CONFIG` | No | none | Path to the JSON configuration of the governed inference proxy. |
 | `OLIVARES_INGEST_TOKEN` | No | none | Bearer token the collector ingest endpoint requires from telemetry senders. |
 | `OLIVARES_INSECURE` | No | none | Set to `1` to let the CLI talk to a plaintext or untrusted-TLS endpoint. Local development only. |
+| `OLIVARES_INSTANCE_ID_FILE` | No | none | Path to a file holding this deployment's instance identity, 64 hex characters (the Helm chart and the operator create it in a Secret). Every replica that reads it presents the same server to the license service; without it the identity is kept in the data directory. |
 | `OLIVARES_INVITE_MAIL_DESTINATION` | No | none | Name of the email destination in the notification file, scoped to no tenant, that invitations are mailed through. Without it, and without a declared console address, invite mode is unavailable. |
 | `OLIVARES_KEY_CUSTODY` | No | none | Olivares AI Business edition only. Custody posture required of the audit signing key: whether a raw on-disk key is accepted or a wrapped one is demanded. Community refuses to run with `byok` or `cmek`; unset is valid in every edition. |
 | `OLIVARES_KEY_WRAP_AWS_KEY_ID` | No | none | Key identifier in AWS KMS. Used by the backend that wraps the signing keys. |
@@ -343,8 +356,10 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_LEDGER_KMS_GCP_TOKEN_FILE` | No | none | Olivares AI Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that signs audit checkpoints. |
 | `OLIVARES_LEDGER_SIGNER` | No | none | Olivares AI Business edition only. Off-box checkpoint signer to use: which key management backend signs audit checkpoints instead of a local key. Community refuses to run with any value except unset, `on-box` or `ed25519`. |
 | `OLIVARES_LICENSE` | No | none | License document itself, inline, for deployments that cannot mount a file. |
+| `OLIVARES_LICENSED_BUILD_RECHECK` | No | `1h` | In a container or pod whose licensed build is not yet offered for the image's version, how often the engine asks the license service again, as a Go duration. |
 | `OLIVARES_LICENSE_PATH` | No | none | Path to the license document on disk. Takes effect before the inline form. |
 | `OLIVARES_LICENSE_PUBKEY` | No | none | Public key the engine verifies the license signature against. |
+| `OLIVARES_LICENSE_SERVICE` | No | `https://licenses.olivares.ai` | Base URL of the license activation service. Must be an HTTPS address (HTTP is accepted only for loopback addresses in tests). Licenses still verify against the public key embedded in the build. |
 | `OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS` | No | none | Set to `1` to make live ingest inspect observed references, which costs more per event. |
 | `OLIVARES_LOGIN_ENFORCEMENT` | No | none | Break-glass switch, not a file path, for login enforcement (require-SSO and the login IP allow-list). Read by every build when the engine starts; a change takes effect after a restart. `off`, `0`, `false`, `no` or `disabled`, in any letter case and ignoring surrounding whitespace, selects the operator break-glass; unset or any other value leaves enforcement to the posture stored through the console. A build that links the enforcement component then stops enforcing that posture regardless of what is stored, and logs a warning. A build that does not link it records the same deliberate selection: the engine skips the startup refusal it would otherwise make when this deployment has enforcement history and a posture configured, and appends a durable operator-recovery event when the node is promoted. |
 | `OLIVARES_LOGIN_TRUSTED_PROXIES` | No | none | Comma-separated IPv4/IPv6 proxy CIDRs trusted to supply X-Forwarded-For for the password-login throttle address, and X-Forwarded-Host and X-Forwarded-Proto for the address a request came to (passkey relying party, step-up default, same-origin check, links). Empty trusts none: those headers from any other peer are ignored. The --login-trusted-proxies flag takes precedence, including an explicit empty value. Invalid CIDRs or empty list entries refuse startup. Read once at startup; policy, session and audit keep the transport peer. See docs/SECURITY-HARDENING.md for the 8192-byte and 64-entry request bounds. |
@@ -461,7 +476,9 @@ The table below is generated from the product's own sources: 321 variables and 1
 | `OLIVARES_SESSION_RUNTIME_TOKEN_TTL` | No | `15m` | Lifetime of a minted session runtime credential, as a Go duration. |
 | `OLIVARES_SESSION_RUNTIME_WIF` | No | none | Whether the session runtime takes its credential from workload identity federation instead of a token file. |
 | `OLIVARES_SESSION_RUNTIME_WIF_RULE` | No | none | Which federation rule the session runtime exchanges its workload identity under. |
+| `OLIVARES_SESSION_STARTS_AT_ONCE` | No | `0` | How many session tools may start at the same moment on this server. Starts beyond it wait in a queue, and a waiting session shows its place among the waiting sessions of the same person, in the console and in `olivares session show`; a tool never starts twice at once in one tool home whatever this says. `0` or unset lets the host decide: one per processor, at most one per GiB of memory, at least one. Read at engine start. |
 | `OLIVARES_SESSION_TASKS_MAX` | No | `16384` | Most processes and threads one session may have, as systemd's `TasksMax=` takes it. Past it the session cannot fork. Applied through the same scope as `OLIVARES_SESSION_MEMORY_MAX`, on the same conditions; too small a value shows as "Failed to fork". |
+| `OLIVARES_SESSION_TMP_MAX` | No | `1G` | Most that each of a session's and a terminal's own `/tmp` and `/var/tmp` may hold: a size with `K`, `M`, `G` or `T` (powers of 1024), from `1M`; each may also hold one file or directory per 4 KiB of it. Every confined session, terminal and tool command has a `/tmp` and a `/var/tmp` of its own, in memory, that no other session or terminal sees, its person's included, and that goes with it: a session's AI tool and its terminal each have their own, and share the session's folder and the person's `$TMPDIR`. A write past the limit fails in that session alone with "No space left on device", and what it holds counts toward `OLIVARES_SESSION_MEMORY_MAX`. A session in a container gets the same size limit (its number of files is the container runtime's default). On a host that cannot give a session a view of only its own processes, `/tmp` and `/var/tmp` stay the server's and are not writable, and the session's confinement says so. Any other value refuses every session launch, naming the setting. Read at each launch. |
 | `OLIVARES_SESSION_WORKTREE_BRANCH_PREFIX` | No | `olivares/` | Prefix of the branch a session gets when it is started with a new git worktree; git checks the resulting branch name. |
 | `OLIVARES_SESSION_WORKTREE_DIR` | No | none | Directory that holds the git worktrees of sessions started with a new worktree; the default is session-worktrees in the data directory. |
 | `OLIVARES_SIEM_FORWARD_INTERVAL` | No | none | How often signed ledger records are forwarded to the configured SIEM, as a Go duration. Read only by the Olivares AI Business edition; a Community binary refuses to serve while it is set. |
@@ -527,6 +544,126 @@ These prefixes name families whose member variables are built at runtime: the pe
 
 <!-- END GENERATED olivares-env-reference -->
 
+## Olivares AI Engineer and Business configuration files
+
+Three capabilities of the paid editions read a JSON file that the platform operator writes on the server and names
+with an environment variable: the event destination policy (Olivares AI Engineer and Olivares AI Business), and
+smart-card sign-in and outgoing CAEP events (Olivares AI Business). On a deb or rpm install, set the variable in
+`/etc/olivares/olivares.env`, keep the file readable by the `olivares` account (for example under `/etc/olivares/`,
+owned by `root`, group `olivares`, mode `0640`), and restart the service. The engine reads each file when it starts. A
+file that is named but cannot be read, or is not valid JSON, stops the start with a message that names the variable
+and the path. A key the engine does not know is ignored, so check the spelling against the examples below.
+
+### Event destinations: `OLIVARES_EVENTING_EGRESS_POLICY`
+
+Webhooks (Olivares AI Engineer and Olivares AI Business) and SIEM subscriptions (Olivares AI Business) push events to
+destinations a tenant chooses. On a server installed fresh, every such subscription is refused until the operator
+writes this policy: the refusal says that a platform operator must authorize event destinations first. The file allows
+destinations:
+
+```json
+{
+  "default": {
+    "allow": [
+      { "host": "siem.example.com", "ports": [{ "low": 443, "high": 443 }] },
+      { "host": "*.hooks.example.com" },
+      { "cidr": "10.20.0.0/16" }
+    ]
+  },
+  "tenants": {
+    "<tenant id>": { "allow": [{ "host": "soc.example.net" }] }
+  }
+}
+```
+
+- `default` applies to every tenant without an entry under `tenants`. An entry under `tenants`, keyed by tenant ID,
+  replaces the default for that tenant: it does not add to it. A file with neither `default` nor `tenants` is refused.
+  A key under `tenants` that is not a tenant ID is refused too. An empty `allow` list allows nothing.
+- Each rule sets exactly one of `host` or `cidr`. `host` is a host name: `example.com` allows that host only, and
+  `*.example.com` allows its subdomains but not `example.com` itself. `cidr` allows the destinations whose addresses
+  lie in that network. `ports`, a list of `low`–`high` ranges, limits the rule to those ports; without it every port
+  is allowed.
+- A destination whose name resolves to a private, loopback or other reserved address is refused even when a `host`
+  rule allows the name. To deliver to a SIEM on your own network, add a `cidr` rule that covers its address, such as
+  `10.20.0.15/32`.
+
+On a server installed from a release, the policy is enforced from the first start, and
+`sudo olivares eventing egress status --data-dir /var/lib/olivares` prints
+`mode: enforced (as classified; not yet decided)` and, per tenant, how many recorded destinations enforcing would
+block. To record that decision for good, so that the mode can no longer become `policy_optional` (in which an absent
+policy permits every destination), run these two commands with the path set in `/etc/olivares/olivares.env`. They read
+that file only for the data directory, so `sudo env` gives them the policy path the service has:
+
+```sh
+sudo env OLIVARES_EVENTING_EGRESS_POLICY=/etc/olivares/eventing-egress.json olivares eventing egress actuate --data-dir /var/lib/olivares --mode enforced --reason "<change reference>" --assert-writers-upgraded
+sudo env OLIVARES_EVENTING_EGRESS_POLICY=/etc/olivares/eventing-egress.json olivares eventing egress status --data-dir /var/lib/olivares
+```
+
+`--assert-writers-upgraded` records your statement that every server that writes subscriptions runs this version.
+`actuate` answers `egress destination control is now enforced`, and `status` then prints
+`mode: enforced (committed to enforcement — one-way)` and the policy file. The decision cannot be undone; running
+`actuate` again answers `nothing to do`. Without the policy path in the command's environment, `actuate` refuses
+because no destination policy is configured. `actuate` opens the store as the engine does and took two to six minutes on
+a server with 4 GiB of memory; `status` reads the store directly without starting an engine and answers in seconds. The
+service keeps running and needs no restart.
+
+### Smart-card sign-in: `OLIVARES_PIV_CONFIG`
+
+A PIV or CAC smart card raises a signed-in person's session to the privileged assurance level, as a security key
+does, with the card's client certificate. The file names the certificate authorities that issue the cards and labels
+certificate subjects:
+
+```json
+{
+  "client_ca_file": "/etc/olivares/piv-ca.pem",
+  "cert_role_map": [
+    { "subject_regexp": "^CN=[^,]+,OU=Platform Operators,O=Example$", "role": "platform-operator" }
+  ],
+  "allow_ocsp_unknown": false
+}
+```
+
+- `client_ca_file` is required: a PEM file with at least one CA certificate, readable by the `olivares` account.
+  Without it the start stops with `is missing client_ca_file`; a file that cannot be read or holds no certificate
+  stops it too, and the message names that file.
+- Each `cert_role_map` entry needs a `subject_regexp`, a Go regular expression matched against the certificate subject
+  as `CN=…,OU=…,O=…`, and a `role`; the first entry that matches gives the label that the card's status reports. The
+  label grants nothing: what the person may do stays with their role in the organization. An entry with an invalid
+  expression or no role stops the start.
+- `allow_ocsp_unknown: true` lets a card through when its OCSP responder cannot be reached. Keep it `false` outside a
+  lab.
+
+With the file in place, the HTTPS listener asks browsers for an optional client certificate; it needs TLS, so a
+server started with `--insecure` offers no smart-card route. When the service fails to start several times in a row,
+systemd stops trying (`Start request repeated too quickly`): run `sudo systemctl reset-failed olivares` before the
+next `sudo systemctl restart olivares`.
+
+### Outgoing CAEP events: `OLIVARES_CAEP_TRANSMITTER_CONFIG`
+
+The CAEP transmitter signs agent-risk Security Event Tokens (a circuit breaker fired, an agent session revoked) and
+pushes them to Shared Signals receivers (RFC 8935). The variable holds a path to the file, or the JSON itself:
+
+```json
+{
+  "issuer": "https://olivares.example.com",
+  "private_key_b64": "<base64 of a 32-byte Ed25519 seed>",
+  "receivers": [
+    { "url": "https://ssf.example.com/events", "auth_header": "Bearer <token>" }
+  ]
+}
+```
+
+- With no `receivers`, the transmitter stays off and the engine logs `caep-tx: no receivers configured`; an empty
+  object `{}` is valid and does the same.
+- `issuer` defaults to `urn:olivares:caep-transmitter`.
+- Without `private_key_b64` the engine signs with a key it makes at each start and logs its public key; receivers then
+  have to learn a new key after every restart, so set a fixed seed. A seed that is not 32 bytes of standard base64
+  leaves the transmitter off, with a warning in the log.
+- The file holds a secret: keep it `0640`, `root:olivares`.
+
+When a preset includes them, `olivares enterprise enable` stages templates of the smart-card and CAEP files with these
+keys, for you to fill in before they take effect.
+
 ## Store selection
 
 The engine selects its store engine from `--engine`.
@@ -544,7 +681,7 @@ SQLite is not a toy default here. It is the air-gap-ready, zero-dependency store
 
 ## Audit checkpoint interval
 
-The audit ledger is append-only, hash-chained, and anchored by Ed25519-signed checkpoints. `--checkpoint-interval` controls how often a signed checkpoint is written over every tenant chain (default `1h`; `0` disables checkpointing). A final shutdown checkpoint is written before the store closes, so the chain is anchored at clean shutdown as well as on the interval. The signed export and forwarding path is covered in forward audit to Splunk (Olivares AI Business).
+The audit ledger is append-only, hash-chained, and anchored by Ed25519-signed checkpoints. `--checkpoint-interval` controls how often a signed checkpoint is written over every tenant chain (default `1h`; `0` disables checkpointing). A final shutdown checkpoint is written before the store closes, so the chain is anchored at clean shutdown as well as on the interval. The engine also writes one when first-start setup completes and each time it starts, so a new server is attested from its first entries. The signed export and forwarding path is covered in forward audit to Splunk (Olivares AI Business).
 
 ## Secure defaults
 

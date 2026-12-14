@@ -114,8 +114,8 @@ func (s *Server) handleSetGroupRole(w http.ResponseWriter, r *http.Request, mc M
 }
 
 // groupRoleMappingRequired is the refusal of PUT /v1/groups/{id}/role with a
-// non-empty role where no GroupRoleMapper is wired: the group-to-role mapping of
-// EDITIONS I9 is Business. Clearing a stored mapping stays open.
+// non-empty role where no GroupRoleMapper is wired: mapping a group to a role is Business.
+// Clearing a stored mapping stays open.
 var groupRoleMappingRequired = NewEditionRequired(license.EditionBusiness, "group-role-mapping", "Mapping a group to a role")
 
 // handleSetGroupParent nests (or, with parent_id "", un-nests) a group under

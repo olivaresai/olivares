@@ -31,7 +31,7 @@ func TestOpenCodeLaunchPutsTheInstalledRipgrepFirstOnPATH(t *testing.T) {
 	m := New(WithOpenCodeSearchDir(dir, hex.EncodeToString(sum[:])))
 	launch := func(driver string) LaunchSpec {
 		spec := LaunchSpec{Confinement: &confine.Policy{}, Env: []EnvVar{{Name: "PATH", Value: "/profile/bin:/usr/bin"}}}
-		_ = m.prepareOpenCodeSearch(CreateRunParams{ProviderHome: &ProviderHomeSnapshot{Driver: driver}}, &spec)
+		_ = m.prepareToolSearch(CreateRunParams{ProviderHome: &ProviderHomeSnapshot{Driver: driver}}, &spec)
 		return spec
 	}
 	spec := launch(providerDriverOpenCode)
@@ -70,7 +70,7 @@ func TestOpenCodeLaunchRefusesADamagedRipgrep(t *testing.T) {
 	sum := sha256.Sum256([]byte("#!/bin/sh\n"))
 	m := New(WithOpenCodeSearchDir(dir, hex.EncodeToString(sum[:])))
 	spec := LaunchSpec{Confinement: &confine.Policy{}}
-	err := m.prepareOpenCodeSearch(CreateRunParams{ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverOpenCode}}, &spec)
+	err := m.prepareToolSearch(CreateRunParams{ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverOpenCode}}, &spec)
 	if err == nil || !strings.Contains(err.Error(), "olivares tool install opencode") || strings.Contains(err.Error(), dir) || len(spec.Confinement.ReadOnly) != 0 {
 		t.Fatalf("damaged ripgrep launch = %v, grants %v; want a refusal naming `olivares tool install opencode`, not the server's path, and no grant", err, spec.Confinement.ReadOnly)
 	}

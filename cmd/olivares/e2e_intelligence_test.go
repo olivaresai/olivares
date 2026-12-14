@@ -17,7 +17,7 @@ import (
 
 func TestE2E_Evals_DeterministicScorerCompletes(t *testing.T) {
 	h := newHarness(t)
-	// A Community binary does not carry the evals module (EDITIONS R16): its
+	// A Community binary does not carry the evals module: its
 	// namespace serves no suite and runs nothing.
 	if !carriesWithheldModules() {
 		for _, path := range []string{"/v1/m/evals/suites", "/v1/m/evals/runs"} {

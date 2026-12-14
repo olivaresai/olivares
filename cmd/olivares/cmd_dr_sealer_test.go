@@ -68,7 +68,7 @@ func clearSealerKeyEnv(t *testing.T) {
 	}
 }
 
-// TestDRRestoreOpensWhatTheSourceSealed is the #493 reproducer. A provider key
+// TestDRRestoreOpensWhatTheSourceSealed is the reproducer. A provider key
 // (secret store), a TOTP seed, an SSO secret and an eventing secret sealed on the
 // source must open on an estate restored from its bundle into an empty data dir.
 // Before the fix the bundle carried none of the four sealer keys, the restore boot
@@ -116,7 +116,7 @@ func TestDRRestoreOpensWhatTheSourceSealed(t *testing.T) {
 // TestDRRestoreNamesSealerKeysTheBundleDoesNotCarry keeps an older bundle
 // restorable on a new host, and makes the restore name the sealer keys it cannot
 // vouch for instead of saying "key custody intact". The bundle has neither the
-// sealer files nor their probes, which is what every bundle written before #493
+// sealer files nor their probes, which is what every bundle written before
 // holds, so nothing in it confirms a key a variable supplies either.
 func TestDRRestoreNamesSealerKeysTheBundleDoesNotCarry(t *testing.T) {
 	clearSealerKeyEnv(t)
@@ -216,7 +216,7 @@ func drLegacyBundle(t *testing.T, bundle, passFile string) string {
 	return out
 }
 
-// TestDRRestoreNamesASealerVariableThatIsNotTheSourceKey is the #550 reproducer,
+// TestDRRestoreNamesASealerVariableThatIsNotTheSourceKey is the reproducer,
 // the dangerous direction: a valid variable that is not the key the source sealed
 // with still made restore say "key custody intact", while nothing sealed opened.
 func TestDRRestoreNamesASealerVariableThatIsNotTheSourceKey(t *testing.T) {
@@ -316,7 +316,7 @@ func TestDRRestoreNamesASealerVariableThatIsNotTheSourceKey(t *testing.T) {
 	})
 }
 
-// TestDRRestoreNamesASealerTheBackupHadNoKeyFor is the review finding on #550: a
+// TestDRRestoreNamesASealerTheBackupHadNoKeyFor is the review finding on: a
 // source serve whose secret-store key comes from its variable has no key file, and
 // a dr backup run without that variable (cron, a shell) sees no key. Nothing
 // vouches for that key then, so restore must name it whatever key it finds, and
@@ -482,7 +482,7 @@ func TestRestoreCustodyNoteJudgesEachSealerByItsProbe(t *testing.T) {
 	}
 }
 
-// TestDRSameHostRestoreOfAnOlderBundleKeepsCustody is the safe side of #550: an
+// TestDRSameHostRestoreOfAnOlderBundleKeepsCustody is the safe side of: an
 // older bundle restored over the source's own data dir keeps that dir's sealer
 // keys, which open what the bundle sealed, so custody is intact. The same bundle
 // over another installation's data dir is not.

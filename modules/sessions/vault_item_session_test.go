@@ -144,7 +144,7 @@ func TestVaultItemNeverReachesASession(t *testing.T) {
 			_, err := createProfiledTestRun(t, m, ctx, tenant, secretEnvParams(vaultItemRef(item.name), true))
 			checkVaultItemRefusal(t, "a new session", item, err)
 
-			// A template is the licensed build's (EDITIONS): a build without templates refuses
+			// A template is the licensed build's: a build without templates refuses
 			// any launch under one before it reads a secret.
 			if templatesHeld {
 				fromTemplate := secretEnvParams(nil, true)

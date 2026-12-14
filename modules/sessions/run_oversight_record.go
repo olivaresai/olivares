@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Oversight of another person's session is recorded (EDITIONS.md O1, Business). The run routes'
+// Oversight of another person's session is recorded (Business). The run routes'
 // owner rule lets an administrator reach a session another person started only under Business
 // oversight (Dependencies.SteerOthers); each read, each act and each list page that reaches one
 // writes one entry of the record with the overseer as actor, the run and its launcher, before it is
@@ -34,12 +34,11 @@ func reachedByOversight(rec model.Record, caller auth.Principal) bool {
 }
 
 // readsContent is the content rule of a session: its words and output are the person's who
-// started it (COURSE: «person A cannot read or use B's … session, transcript …»; EDITIONS S6,
-// «the administrator's included»). Business oversight reaches another person's session for who
+// started it: one person cannot read or use another's session or transcript, an
+// administrator included. Business oversight reaches another person's session for who
 // used what, when, with which tools, folders and connections and at what cost (journey 8),
 // never for its title cut from the first message, its last message, its transcript or its
-// output. EDITIONS O1's «see» is withdrawn under COURSE's refusal row, pending an
-// amendment of EDITIONS.md; the acts of oversight (stop, input) are unchanged.
+// output. Oversight does not see a session's content; its acts (stop, input) are unchanged.
 func readsContent(rec model.Record, caller auth.Principal) bool {
 	return !reachedByOversight(rec, caller)
 }

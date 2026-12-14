@@ -98,6 +98,9 @@ func VerifyBundleIntegrity(work string, m *Manifest, _ KDFParams, cipher *KeyCip
 		if len(m.Trees) > 0 || len(m.NotIncluded) > 0 {
 			return fmt.Errorf("DR manifest is unsigned but lists folder files; they travel only in an authenticated bundle")
 		}
+		if m.License != nil {
+			return fmt.Errorf("DR manifest is unsigned but lists license files; they travel only in an authenticated bundle")
+		}
 		return nil
 	}
 	if m.Authentication.Algorithm != manifestAuthAlgorithm {
@@ -131,6 +134,14 @@ func VerifyBundleIntegrity(work string, m *Manifest, _ KDFParams, cipher *KeyCip
 	}
 	for _, ref := range m.Keys {
 		expected[ref.File] = true
+	}
+	if err := validLicenseCustody(m.License); err != nil {
+		return err
+	}
+	if m.License != nil {
+		for _, ref := range m.License.Files {
+			expected[ref.File] = true
+		}
 	}
 	if err := validateTrees(m.Trees); err != nil {
 		return err
@@ -208,6 +219,20 @@ func bundleFileDigests(in BundleInput) ([]FileDigest, error) {
 		expectedKeys[ref.File] = true
 		if _, ok := in.SealedKeys[ref.File]; !ok {
 			return nil, fmt.Errorf("dr: manifest key %s has no sealed payload", ref.File)
+		}
+	}
+	if err := validLicenseCustody(in.Manifest.License); err != nil {
+		return nil, err
+	}
+	if in.Manifest.License != nil {
+		for _, ref := range in.Manifest.License.Files {
+			if expectedKeys[ref.File] {
+				return nil, fmt.Errorf("dr: duplicate license payload path %q", ref.File)
+			}
+			expectedKeys[ref.File] = true
+			if _, ok := in.SealedKeys[ref.File]; !ok {
+				return nil, fmt.Errorf("dr: manifest license file %s has no sealed payload", ref.File)
+			}
 		}
 	}
 	if len(expectedKeys) != len(in.SealedKeys) {

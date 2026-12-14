@@ -7,7 +7,7 @@
 //
 // It is the one artefact of the five-hub change meant to outlive it. That change moved
 // zero paths, but the NEXT navigation change will not know it unless something enforces
-// it, and "I counted my own diff" — how #680 established its 0-routes-deleted claim — is
+// it, and "I counted my own diff" — how established its 0-routes-deleted claim — is
 // not something the next session inherits.
 //
 // WHAT IT MEASURES AGAINST, and this is the whole design. The live set is walked off the

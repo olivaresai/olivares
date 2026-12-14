@@ -157,15 +157,15 @@ func mainMenuFrame(report rootStatusReport) tui.Frame {
 	items = append(items, tui.MenuItem{Label: "All commands", Detail: "the full reference", Command: "olivares --help"})
 	return tui.Frame{
 		Heading:    heading,
-		Right:      editionLabel(thisEdition.name),
+		Right:      editionLabelHere(),
 		Items:      items,
 		Footer:     footer + " · version " + version,
 		FooterRole: role,
 	}
 }
 
-// wireAskScreenHook opens the Ask Olivares row. Ask Olivares is Engineer's (an internal design note (not shipped)
-// ) and the Community export withholds cmd_ui_ask.go, which sets this hook in its init;
+// wireAskScreenHook opens the Ask Olivares row. Ask Olivares is Engineer's and the Community
+// export withholds cmd_ui_ask.go, which sets this hook in its init;
 // without it the row stays as it is without an engine.
 var wireAskScreenHook = func(*tui.Frame, *uiTools) {}
 

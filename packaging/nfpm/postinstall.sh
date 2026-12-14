@@ -7,7 +7,10 @@
 # .post-install and .post-upgrade. Creates a hardened, no-login system user and
 # the data directory. A new DEB/RPM install on a running systemd host enables and
 # starts the service, so it answers at once; everywhere else (a container build, a
-# chroot, Anaconda, a masked unit, APK) it does not. DEB/RPM upgrades request a
+# chroot, Anaconda, a masked unit, APK) it does not. An RPM install that replaces another
+# package of the family starts nothing: its %pre (preinstall.sh) and this script record the
+# service's state, and the %posttrans (rpm-posttrans.sh) restores it once the replaced package
+# is erased. DEB/RPM upgrades request a
 # pre-migration snapshot and restart an active, unmasked service. Package type comes from the packaged stamp (or, for
 # packages that predate the stamp, from which unit this package installed) —
 # never from whether systemctl happens to be on PATH — and a closed table of the
@@ -59,7 +62,7 @@ pkg_init() {
 }
 
 olv_script=postinstall
-# --- v1 package records: the agreed m-5 schema (pkg-l1-m5-schema/RESPONSE-D-M5-CONTRAST.md).
+# --- v1 package records (fixed-order maintainer script record format).
 # The same block is in every maintainer script, because nFPM ships each file alone.
 # pkg-phases gets one line per record in a fixed key order (at most 512 bytes); the
 # key=value records begin with schema= and the common fields (at most 1024 bytes).
@@ -280,6 +283,16 @@ fi
 state_dir_safe "$package_state_dir" ||
   refuse marker-directory-unsafe "$package_state_dir must be a real directory owned by uid $olivares_me with no group or other write"
 
+# Detect whether this install replaces another Olivares AI package (edition swap
+# olivares <-> olivares-business) or reinstalls over an existing installation/store, BEFORE
+# this script writes the new manifest, install-state, or contract marker.
+olv_prior_install=no
+if [ -f "$contract_marker" ] || [ -f "$package_state_dir/install-state" ] ||
+  [ -e "$olivares_manifest" ] || [ -f /var/lib/olivares/olivares.db ] ||
+  [ -d /var/lib/olivares/postgres ]; then
+  olv_prior_install=yes
+fi
+
 # The contract marker: every postinstall of this contract writes it after it
 # renames the manifest into place. Its first line is the contract, then the inode
 # and mtime of the manifest it placed (read from the root-owned staging name; a
@@ -347,10 +360,13 @@ fi
 rm -f "$olv_accounts_record"
 
 # BEGIN subordinate IDs
-# System users get no subordinate IDs from useradd. RPM's rootless session runtime
-# needs a range in each file; retain administrator assignments on upgrade. Allocate
-# beyond all existing ranges, never a fixed range that might belong to another user.
-if [ "$format" = rpm ]; then
+# System users get no subordinate IDs from useradd, on Debian as on RPM systems. The
+# account's rootless Podman (sandboxes, container sessions) needs a range in each file
+# to unpack an image's files owned by other users; retain administrator assignments on
+# upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
+# another user. On RPM, preinstall.sh (%pre) allocates them before the unpack, where a
+# failure refuses the install; this finds them there and changes nothing.
+if [ "$format" = rpm ] || [ "$format" = deb ]; then
   for olv_id_kind in uids gids; do
     case "$olv_id_kind" in uids) olv_id_file=/etc/subuid ;; gids) olv_id_file=/etc/subgid ;; esac
     if [ ! -e "$olv_id_file" ]; then install -m 0644 /dev/null "$olv_id_file"; fi
@@ -393,9 +409,38 @@ if [ "$dir_uid" != "$olivares_uid" ]; then
   echo "error: data dir is not owned by olivares (dir=$dir_uid want=$olivares_uid)" >&2
   exit 1
 fi
-# APK ships only the example; deb and rpm ship the file itself (0640 root:root).
-if [ ! -e /etc/olivares/olivares.env ] && [ -f /usr/share/olivares/olivares.env.example ]; then
+# APK ships only the example; deb and rpm ship the file itself (0640 root:olivares).
+if [ "$format" = apk ] && [ ! -e /etc/olivares/olivares.env ] && [ -f /usr/share/olivares/olivares.env.example ]; then
   cp /usr/share/olivares/olivares.env.example /etc/olivares/olivares.env
+fi
+# On openSUSE (zypper without single_rpmtrans), replacing olivares with olivares-business
+# (or back) erases the old package before installing the new one: RPM renames a modified
+# /etc/olivares/olivares.env to /etc/olivares/olivares.env.rpmsave and unpacks the stock
+# example at /etc/olivares/olivares.env. Restore the saved operator file only on an RPM
+# install ($1 = 1), only when the saved file is a single-link regular file owned by this
+# (root) user, and only when /etc/olivares/olivares.env is absent or still byte-for-byte
+# the shipped example (never clobber an already-customized file with a stale .rpmsave).
+olv_env_restored=no
+if [ "$format" = rpm ] && [ "$action" = install ] &&
+  [ -f /etc/olivares/olivares.env.rpmsave ] && [ ! -L /etc/olivares/olivares.env.rpmsave ] &&
+  [ "$(stat -c %u /etc/olivares/olivares.env.rpmsave 2>/dev/null || echo -1)" = "$olivares_me" ] &&
+  [ "$(stat -c %h /etc/olivares/olivares.env.rpmsave 2>/dev/null || echo 0)" = 1 ]; then
+  olv_env_is_stock=no
+  if [ ! -e /etc/olivares/olivares.env ] && [ ! -L /etc/olivares/olivares.env ]; then
+    olv_env_is_stock=yes
+  elif [ -f /etc/olivares/olivares.env ] && [ ! -L /etc/olivares/olivares.env ] &&
+    [ -f /usr/share/olivares/olivares.env.example ] && [ ! -L /usr/share/olivares/olivares.env.example ]; then
+    olv_cur_sum=$(sha256sum < /etc/olivares/olivares.env 2>/dev/null | awk '{print $1}') || olv_cur_sum=
+    olv_ex_sum=$(sha256sum < /usr/share/olivares/olivares.env.example 2>/dev/null | awk '{print $1}') || olv_ex_sum=
+    if [ -n "$olv_cur_sum" ] && [ "$olv_cur_sum" = "$olv_ex_sum" ]; then
+      olv_env_is_stock=yes
+    fi
+  fi
+  if [ "$olv_env_is_stock" = yes ]; then
+    mv -f /etc/olivares/olivares.env.rpmsave /etc/olivares/olivares.env ||
+      refuse env-file-restore-failed "cannot move /etc/olivares/olivares.env.rpmsave back to /etc/olivares/olivares.env"
+    olv_env_restored=yes
+  fi
 fi
 # The env file carries the listen, TLS and DSN flags: root:olivares, closed to other
 # users, as install-service.sh sets it and doctor requires. The package manager keeps an
@@ -410,6 +455,9 @@ if [ -f /etc/olivares/olivares.env ] && [ ! -L /etc/olivares/olivares.env ]; the
   esac
   chown "root:$olivares_gid" /etc/olivares/olivares.env ||
     refuse env-file-owner-failed "cannot give /etc/olivares/olivares.env to root:olivares"
+  if [ "$olv_env_restored" = yes ] && command -v restorecon >/dev/null 2>&1; then
+    restorecon /etc/olivares/olivares.env >/dev/null 2>&1 || true
+  fi
 fi
 
 if [ "$OLIVARES_PKG_INIT" = openrc ]; then
@@ -535,12 +583,50 @@ upgrade_stamp=/run/olivares.pkg-upgrade-was-active
 upgrade_state=/run/olivares.pkg-upgrade-state
 deconfigured=/run/olivares.pkg-deconfigured
 pending=/run/olivares.pkg-pending
+replaced=/run/olivares.pkg-replaced
+upgraded=/run/olivares.pkg-upgraded
 package_phase=/usr/libexec/olivares/olivares-product-package-phase
 # The first release whose prerm honors the upgrade contract; "~" sorts before
 # any of its pre-releases.
 first_contract_version='1.0.0~'
-unit_enabled=
-unit_active=
+
+# RPM installs this package before it erases the package it replaces ("dnf swap olivares
+# olivares-business", or back): that package's %preun then runs with $1 = 0, after this step, and
+# stops and disables olivares as for a removal, and its %postun removes the package state. This
+# package's %pre (preinstall.sh) saw the replacement before the files were unpacked and recorded the
+# state olivares had then. Its record, of this boot and of this transaction (written under the same
+# package manager process), is read here and written again with what this step adds: the accounts
+# the product created and the manifest it placed. This package's %posttrans (rpm-posttrans.sh)
+# restores that state once the erase is done. Nothing is started, given a user manager or claimed
+# here, on the appliance too. A record of another transaction is dropped.
+rpm_replacing=no
+prior_enabled=unknown
+prior_active=unknown
+prior_linger=unknown
+if [ "$format" = rpm ]; then
+  if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] &&
+    olv_record_ok replaced "$replaced" && grep -qx 'stage=preinstall' "$replaced" &&
+    [ "$olv_ppid_start" != unknown ] &&
+    [ "$(sed -n 's/^ppid=//p' "$replaced")" = "$olv_ppid" ] &&
+    [ "$(sed -n 's/^ppid_start=//p' "$replaced")" = "$olv_ppid_start" ]; then
+    rpm_replacing=yes
+    prior_enabled=$(sed -n 's/^enabled=//p' "$replaced")
+    prior_active=$(sed -n 's/^active=//p' "$replaced")
+    prior_linger=$(sed -n 's/^linger=//p' "$replaced")
+    case "$prior_enabled" in ''|*[!a-z-]*) prior_enabled=unknown ;; esac
+    case "$prior_active" in ''|*[!a-z-]*) prior_active=unknown ;; esac
+    case "$prior_linger" in yes|no) ;; *) prior_linger=unknown ;; esac
+  fi
+  rm -f "$replaced"
+  if [ "$rpm_replacing" = yes ]; then
+    olv_record replaced "$replaced" rpm stage=postinstall "enabled=$prior_enabled" "active=$prior_active" \
+      "linger=$prior_linger" "group_created=$group_created" "user_created=$user_created" \
+      "manifest_ino=$olv_placed_ino" "manifest_mtime=$olv_placed_mtime" || rpm_replacing=unrecorded
+  fi
+fi
+
+unit_enabled=unknown
+unit_active=unknown
 if [ "$OLIVARES_PKG_INIT" = systemd ] && command -v systemctl >/dev/null 2>&1; then
   systemctl daemon-reload >/dev/null 2>&1 || true
   # A user manager for the service account lets the engine give each session its own
@@ -548,8 +634,8 @@ if [ "$OLIVARES_PKG_INIT" = systemd ] && command -v systemctl >/dev/null 2>&1; t
   # completes, sessions start without the ceilings and the engine says why; this says it
   # here too, with the step that gives them. Only for the account this package created:
   # uninstall releases that manager again, and an account that was here before is not
-  # ours to change.
-  if [ "$user_created" = true ]; then
+  # ours to change. A replacement keeps the linger it had: the %posttrans gives it back.
+  if [ "$user_created" = true ] && [ "$rpm_replacing" = no ]; then
     olv_linger='loginctl is not installed'
     if command -v loginctl >/dev/null 2>&1; then
       if olv_linger=$(loginctl enable-linger olivares 2>&1); then
@@ -595,14 +681,102 @@ write_pending() {
     "condition=$1" "reason=$2" "prior=$3" "instruction=$4" || true
 }
 
+# Check whether this host stores its data in PostgreSQL and is missing the prerequisites for
+# a pre-migration snapshot (--admin-dsn without --allow-privileged-db-role, or pg_dump).
+# Mirrors preinstall.sh's olv_pg_guard. Returns 1 and sets olv_pg_missing_why when missing.
+olv_pg_missing_why=
+olv_pg_snapshot_missing() {
+  olv_g_args=
+  if [ -r /etc/olivares/olivares.env ]; then
+    while IFS= read -r olv_g_line || [ -n "$olv_g_line" ]; do
+      olv_g_line=${olv_g_line#"${olv_g_line%%[![:blank:]]*}"}
+      case "$olv_g_line" in
+        OLIVARES_EXTRA_ARGS=*)
+          olv_g_args=${olv_g_line#OLIVARES_EXTRA_ARGS=}
+          case "$olv_g_args" in
+            \"*\") olv_g_args=${olv_g_args#\"}; olv_g_args=${olv_g_args%\"} ;;
+            \'*\') olv_g_args=${olv_g_args#\'}; olv_g_args=${olv_g_args%\'} ;;
+          esac ;;
+      esac
+    done </etc/olivares/olivares.env
+  fi
+  olv_g_data=/var/lib/olivares
+  olv_g_engine=
+  olv_g_dsn=
+  olv_g_admin=
+  olv_g_priv=no
+  olv_g_want=
+  set -f
+  # shellcheck disable=SC2086
+  set -- $olv_g_args
+  set +f
+  for olv_g_a in "$@"; do
+    if [ -n "$olv_g_want" ]; then
+      case "$olv_g_want" in
+        engine) olv_g_engine=$olv_g_a ;;
+        dsn) olv_g_dsn=$olv_g_a ;;
+        admin) olv_g_admin=$olv_g_a ;;
+        data) olv_g_data=$olv_g_a ;;
+      esac
+      olv_g_want=
+      continue
+    fi
+    case "$olv_g_a" in
+      --engine=*) olv_g_engine=${olv_g_a#--engine=} ;;
+      --engine) olv_g_want='engine' ;;
+      --dsn=*) olv_g_dsn=${olv_g_a#--dsn=} ;;
+      --dsn) olv_g_want='dsn' ;;
+      --admin-dsn=*) olv_g_admin=${olv_g_a#--admin-dsn=} ;;
+      --admin-dsn) olv_g_want='admin' ;;
+      --data-dir=*) olv_g_data=${olv_g_a#--data-dir=} ;;
+      --data-dir) olv_g_want='data' ;;
+      --allow-privileged-db-role | --allow-privileged-db-role=1 | --allow-privileged-db-role=t | --allow-privileged-db-role=T | \
+        --allow-privileged-db-role=true | --allow-privileged-db-role=TRUE | --allow-privileged-db-role=True) olv_g_priv=yes ;;
+      --allow-privileged-db-role=*) olv_g_priv=no ;;
+    esac
+  done
+  olv_g_pg=no
+  if [ "$olv_g_engine" = postgres ]; then olv_g_pg=yes; fi
+  if [ -z "$olv_g_dsn" ] && [ -d "$olv_g_data/postgres" ]; then
+    olv_g_pg=yes
+    if [ -z "$olv_g_admin" ] && [ -f "$olv_g_data/postgres/admin.dsn" ]; then olv_g_admin=saved; fi
+  fi
+  if [ "$olv_g_pg" != yes ]; then return 0; fi
+  if [ -z "$olv_g_admin" ] && [ "$olv_g_priv" = no ]; then
+    olv_pg_missing_why=pg-admin-dsn-missing
+    return 1
+  fi
+  if ! ( PATH="$PATH:/usr/local/sbin:/usr/local/bin"; command -v pg_dump >/dev/null 2>&1 ); then
+    olv_pg_missing_why=pg-dump-missing
+    return 1
+  fi
+  return 0
+}
+
 # On the appliance, the product transaction owner publishes this request before the package
 # transaction, with the digest of the read-only data snapshot it took then, and holds the lock on
 # the root-only snapshot directory until the transaction ends (the package state directory is
 # world-readable, so any local user could hold a lock on it). Keep that identity while the lock is
 # held and the completed snapshot exists. Any other request, such as one left by an earlier owner
 # transaction under a later plain rpm or dnf upgrade, is minted below.
+# Request a conditional pre-migration snapshot on every systemd upgrade AND on every
+# install over prior package/data state (edition swap or reinstall of a removed package).
+# Maintainer postinst cannot reliably tell from arguments alone whether the target schema
+# needs a migration (for example, dpkg passes `configure <old-version>` without exporting
+# a new-version env var, and an edition swap or removed-package reinstall enters as an
+# install), so the engine decides strictly read-only at start (StoreNeedsMigration) and
+# takes the snapshot only when a migration or guard transition is actually pending.
+need_snapshot=no
+snapshot_prefix=upgrade-snapshot.if-needed.
+if [ "$OLIVARES_PKG_INIT" = systemd ]; then
+  if [ "$action" = upgrade ]; then
+    need_snapshot=yes
+  elif [ "$action" = install ] && { [ "$rpm_replacing" != no ] || [ "$olv_prior_install" = yes ]; }; then
+    need_snapshot=yes
+  fi
+fi
 pretransaction_request=no
-if [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$action" = upgrade ] &&
+if [ "$need_snapshot" = yes ] &&
   [ -f "$package_state_dir/upgrade-snapshot" ] && [ ! -L "$package_state_dir/upgrade-snapshot" ] &&
   [ -d /var/lib/olivares-snapshots ] && [ ! -L /var/lib/olivares-snapshots ] &&
   command -v flock >/dev/null 2>&1 && ! flock -n /var/lib/olivares-snapshots true; then
@@ -621,11 +795,11 @@ fi
 # The installed binary consumes this request with its resolved store configuration,
 # before opening/migrating the store. Keep it outside the service-owned data tree;
 # the completed snapshot lives under that installation's backups/pre-upgrade.
-if [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$action" = install ]; then
+if [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$action" = install ] && [ "$need_snapshot" = no ]; then
   rm -f "$package_state_dir/upgrade-snapshot"
 fi
-if [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$action" = upgrade ] && [ "$pretransaction_request" = no ]; then
-  snapshot_request=$(mktemp "$package_state_dir/upgrade-snapshot.XXXXXXXX") ||
+if [ "$need_snapshot" = yes ] && [ "$pretransaction_request" = no ]; then
+  snapshot_request=$(mktemp "$package_state_dir/${snapshot_prefix}XXXXXXXX") ||
     refuse snapshot-request-failed "cannot stage a pre-migration snapshot request"
   if ! { printf '%s\n' "${snapshot_request##*/}" >"$snapshot_request" &&
     chmod 0644 "$snapshot_request" &&
@@ -712,10 +886,14 @@ EOF
       esac
     fi
   elif [ "$format" = rpm ] && [ "$action" = upgrade ] && [ "$replaced_honors_contract" = no ]; then
-    # RPM runs this %post before the replaced package's %preun. When the installed
-    # package's scripts predate the contract (no fresh contract marker), that %preun
-    # stops and disables olivares after this point. Record the state it would lose;
-    # a current %preun withdraws the record.
+    # RPM runs this %post before the replaced package's %preun. When no fresh contract
+    # marker vouches for the installed package's scripts (an image whose manifest was
+    # rewritten after its install, or a package state an edition swap removed), that
+    # %preun may stop and disable olivares after this point, or leave the previous
+    # binary running. Record the state before it; this package's %posttrans, which runs
+    # once every %preun and %postun is done, puts the enablement back and restarts a
+    # service that ran, whatever the replaced scripts did. A current %preun withdraws
+    # the pending record; the %posttrans record stays, because the restart is still owed.
     olivares_instruction=
     case "$unit_enabled/$unit_active" in
       enabled/active) olivares_instruction='systemctl enable --now olivares' ;;
@@ -730,11 +908,14 @@ EOF
     if [ -n "$olivares_instruction" ]; then
       write_pending replaced-package-may-disable replaced-preun-may-stop-and-disable \
         "$unit_enabled/$unit_active" "$olivares_instruction"
+      olv_record upgraded "$upgraded" rpm stage=postinstall "enabled=$unit_enabled" "active=$unit_active" || true
       cat <<EOF
-Olivares AI: olivares was $unit_enabled/$unit_active before this upgrade, and the installed
-  package's %preun predates the upgrade contract: it stops and disables it after this step.
+Olivares AI: olivares was $unit_enabled/$unit_active before this upgrade, and nothing shows that the
+  installed package's scripts postdate the upgrade contract (its contract marker does not match the install
+  manifest): if its %preun predates the upgrade contract, it may stop or disable olivares.
   Pending: replaced-package-may-disable ($pending, withdrawn by a current %preun)
-  If systemctl then reports it stopped or disabled: $olivares_instruction
+  The end of this transaction puts that state back and restarts olivares on this package's binary.
+  If systemctl then still reports it stopped or disabled: $olivares_instruction
 EOF
     fi
   fi
@@ -748,22 +929,65 @@ EOF
           systemctl try-restart olivares ||
             refuse restart-failed "snapshot requested; inspect journalctl -u olivares and repair the cause, then retry the package configuration and run: systemctl start olivares"
           olivares_started=yes
-          echo "Olivares AI: restart requested; boot must snapshot the store before migrations. Check readiness and journalctl -u olivares."
+          if [ "$need_snapshot" = yes ]; then
+            echo "Olivares AI: restart requested; boot must snapshot the store before migrations. Check readiness and journalctl -u olivares."
+          else
+            echo "Olivares AI: restart requested. Check readiness and journalctl -u olivares."
+          fi
         fi ;;
     esac
   fi
-  # A new install on a running systemd host starts the service. is-system-running answers
-  # "offline" in a chroot or a container build; /run/install is Anaconda's installroot.
+  # A new install on a running systemd host starts the service; a replacement (above) does not.
+  # is-system-running answers "offline" in a chroot or a container build; /run/install is
+  # Anaconda's installroot. On a manual Debian edition swap over PostgreSQL without --admin-dsn
+  # or pg_dump, keep the new package installed and enabled, leave olivares stopped so data stays
+  # untouched and unmigrated, and print one recovery message below.
+  olivares_pg_deferred=
   if [ "$action" = install ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
-    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
+    [ "$rpm_replacing" = no ] && [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1; then
     case "$(systemctl is-system-running 2>/dev/null || true)/$unit_enabled" in
       offline/*|unknown/*|/*|*/masked|*/masked-runtime) ;;
       *)
+        if [ "$format" = deb ] && [ "$olv_prior_install" = yes ] &&
+          [ -n "${DPKG_MAINTSCRIPT_PACKAGE-}" ] && [ "$DPKG_MAINTSCRIPT_PACKAGE" != olivares ] &&
+          ! olv_pg_snapshot_missing; then
+          systemctl enable olivares >/dev/null 2>&1 || true
+          olivares_pg_deferred=$olv_pg_missing_why
         # A start that fails must not fail the install: dpkg would leave the package half-configured.
-        if systemctl enable --now olivares; then
+        elif systemctl enable --now olivares; then
           olivares_started=yes
         else
           echo "Olivares AI: the service did not start; see: journalctl -u olivares" >&2
+        fi
+        # Enable the non-appliance edition switcher path unit (never on Olivares AI Server).
+        if [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+          [ -f /usr/lib/systemd/system/olivares-edition-switch.path ]; then
+          case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
+            masked|masked-runtime) ;;
+            *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+          esac
+          if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
+            : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
+          fi
+        fi ;;
+    esac
+  fi
+  # On upgrades from releases prior to olivares-edition-switch.path,
+  # enable the path unit once while honoring any later sysadmin disable/mask decision.
+  if [ "$action" = upgrade ] && [ "$OLIVARES_PKG_INIT" = systemd ] && [ "$format" != unspecified ] &&
+    [ ! -d /run/install ] && command -v systemctl >/dev/null 2>&1 &&
+    [ ! -x /usr/libexec/olivares/olivares-entitled-repo ] &&
+    [ -f /usr/lib/systemd/system/olivares-edition-switch.path ] &&
+    [ ! -e "$package_state_dir/edition-switch-path-configured" ]; then
+    case "$(systemctl is-system-running 2>/dev/null || true)" in
+      offline|unknown|'') ;;
+      *)
+        case "$(systemctl is-enabled olivares-edition-switch.path 2>/dev/null || true)" in
+          masked|masked-runtime) ;;
+          *) systemctl enable --now olivares-edition-switch.path >/dev/null 2>&1 || true ;;
+        esac
+        if [ -d "$package_state_dir" ] && [ ! -L "$package_state_dir" ]; then
+          : >"$package_state_dir/edition-switch-path-configured" 2>/dev/null || true
         fi ;;
     esac
   fi
@@ -772,12 +996,17 @@ receipt "$format" "$action" ok
 
 # The last lines of every install message: where a package user reads on, and the check of the installed files
 # their package manager has. Verifying a release (its signature and provenance) is done on the downloaded files, as
-# the docs page says; the source tree's scripts/verify-release.sh is not in the package.
+# the docs page says; the source tree's scripts/verify-release.sh is not in the package. The check names the package
+# that is installed, which is olivares or another edition's package that replaces it: dpkg gives the script its
+# package's name, and rpm gives none, so the rpm check finds the package by the binary it owns.
 docs_line() {
   echo "Docs: https://docs.olivares.ai  ·  verify a release: https://docs.olivares.ai/how-to/verify-a-release/"
   case "$format" in
-    deb) echo "  Check the installed files: sudo dpkg --verify olivares" ;;
-    rpm) echo "  Check the installed files: sudo rpm -V olivares" ;;
+    deb)
+      olv_package=${DPKG_MAINTSCRIPT_PACKAGE:-olivares}
+      case "$olv_package" in ''|*[!a-z0-9.+-]*) olv_package=olivares ;; esac
+      echo "  Check the installed files: sudo dpkg --verify $olv_package" ;;
+    rpm) echo "  Check the installed files: sudo rpm -Vf /usr/bin/olivares" ;;
   esac
 }
 
@@ -833,16 +1062,33 @@ elif [ "$action" = upgrade ]; then
   olivares_from=
   [ "$olv_old" = unknown ] || olivares_from=" from $olv_old"
   echo "Olivares AI upgraded$olivares_from."
-  if [ "$olivares_started" = no ] && [ ! -e "$pending" ]; then
+  if [ "$olivares_started" = no ] && [ -e "$pending" ] && [ "$format" = deb ]; then
+    # The last line names what this package could not do and the command that does it.
+    olivares_instruction=$(sed -n 's/^instruction=//p' "$pending" 2>/dev/null)
+    [ -z "$olivares_instruction" ] ||
+      echo "  olivares was not started again by this upgrade: $olivares_instruction"
+  elif [ "$olivares_started" = no ] && [ -e "$pending" ] && [ "$format" = rpm ]; then
+    echo "  The end of this transaction restarts olivares on this package's binary, or says what to run."
+  elif [ "$olivares_started" = no ] && [ ! -e "$pending" ]; then
     if [ "$OLIVARES_PKG_INIT" = openrc ]; then
       echo "  olivares was not started by this upgrade; start it with: sudo rc-service olivares start"
     else
       case "$unit_enabled/$unit_active" in
+        masked*/active) echo "  olivares is masked and still runs the previous version; unmask it, then restart it: sudo systemctl unmask olivares && sudo systemctl restart olivares" ;;
         masked*/*) echo "  olivares is masked and was not started; unmask it, then start it: sudo systemctl unmask olivares && sudo systemctl start olivares" ;;
         */inactive|*/failed)
-          echo "  olivares is not running and stays stopped; start it with: sudo systemctl start olivares (the pre-migration snapshot is taken at that start)."
+          if [ "$need_snapshot" = yes ]; then
+            echo "  olivares is not running and stays stopped; start it with: sudo systemctl start olivares (the pre-migration snapshot is taken at that start)."
+          else
+            echo "  olivares is not running and stays stopped; start it with: sudo systemctl start olivares."
+          fi
           echo "  If setup was never completed, the first start prints the one-time setup token: see INSTALL.md." ;;
-        */active) echo "  olivares is still running the previous version; restart it: sudo systemctl restart olivares" ;;
+        */active)
+          if [ "$format" = rpm ]; then
+            echo "  olivares still runs the previous version; the end of this transaction restarts it on this package's binary, or says what to run."
+          else
+            echo "  olivares is still running the previous version; restart it: sudo systemctl restart olivares"
+          fi ;;
         *) echo "  The state of olivares could not be read (${unit_active:-unreadable}); check it with: systemctl status olivares" ;;
       esac
     fi
@@ -860,6 +1106,22 @@ Olivares AI installed.
        sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 The package does not enable or start the service.
 EOF
+  docs_line
+elif [ "$rpm_replacing" != no ]; then
+  # The replaced package's removal runs after this message; the %posttrans says what it restored.
+  echo "Olivares AI installed, in place of the Olivares AI package it replaces (olivares was $prior_enabled/$prior_active)."
+  if [ "$rpm_replacing" = yes ]; then
+    echo "  That package's removal runs next; the end of this transaction restores the state olivares had."
+  else
+    case "$prior_enabled/$prior_active" in
+      enabled/active) olivares_instruction='sudo systemctl enable --now olivares' ;;
+      enabled/*) olivares_instruction='sudo systemctl enable olivares' ;;
+      */active) olivares_instruction='sudo systemctl start olivares' ;;
+      *) olivares_instruction= ;;
+    esac
+    [ -z "$olivares_instruction" ] ||
+      echo "  That package's removal runs next and stops and disables olivares; then restore it: $olivares_instruction"
+  fi
   docs_line
 elif [ "$olivares_started" = yes ]; then
   # This output reaches apt's term.log, so no token here: the engine prints it once, to the journal.
@@ -903,6 +1165,15 @@ EOF
   cat <<'EOF'
   One-time setup token (the journal never shows it):  sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 EOF
+  docs_line
+elif [ -n "${olivares_pg_deferred:-}" ]; then
+  olv_pkg_name=${DPKG_MAINTSCRIPT_PACKAGE:-olivares}
+  echo "Olivares AI ($olv_pkg_name) installed; olivares was left stopped."
+  if [ "$olivares_pg_deferred" = pg-admin-dsn-missing ]; then
+    echo "  Your PostgreSQL data is untouched and unmigrated: this host stores its data in PostgreSQL without --admin-dsn, so no migration may run until a pre-migration snapshot can be captured. Add --admin-dsn=file:<path> to OLIVARES_EXTRA_ARGS in /etc/olivares/olivares.env, then run: sudo systemctl start olivares (docs/UPGRADE-AND-ROLLBACK.md)" >&2
+  else
+    echo "  Your PostgreSQL data is untouched and unmigrated: this host stores its data in PostgreSQL and pg_dump is not installed, so no migration may run until a pre-migration snapshot can be captured. Install the PostgreSQL client package, then run: sudo systemctl start olivares (docs/UPGRADE-AND-ROLLBACK.md)" >&2
+  fi
   docs_line
 else
   cat <<'EOF'

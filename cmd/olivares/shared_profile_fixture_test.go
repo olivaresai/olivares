@@ -38,7 +38,7 @@ func forgetTestSessions(st store.Store) {
 }
 
 // ownProfile makes the profile ref the administrator's own login: their subscription seat,
-// on which only they run sessions (EDITIONS P1, P5). Fixtures whose administrator launches on
+// on which only they run sessions. Fixtures whose administrator launches on
 // a tool's own login nobody owns would otherwise launch on a seat nobody was given, which
 // the launch refuses on a server of more than one person (provider_profile_seat.go). The row
 // names the administrator's account, so it is written under that account's directory
@@ -77,7 +77,7 @@ func ownProfile(t testing.TB, h *harness, ref string) {
 	}
 }
 
-// A vendor's own sign-in is never shared (EDITIONS P5). Fixtures that test MCP reach,
+// A vendor's own sign-in is never shared. Fixtures that test MCP reach,
 // skills targeting, department assignments or session hooks on a Claude profile open to
 // every launcher bind the fixture profile to a shared organization provider key, so they
 // exercise their own subject under per-launcher private homes without sharing a vendor login.

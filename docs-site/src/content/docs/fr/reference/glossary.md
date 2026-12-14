@@ -84,8 +84,9 @@ ou finaliser le cycle de vie d'une identité ne peut jamais se faire via break-g
 
 ### Checkpoint
 
-Une ancre signée sur la chaîne de ledger d'un tenant, écrite à intervalle régulier
-(par défaut 1h). Une copie **off-box** du checkpoint et de la clé publique est ce qui
+Une ancre signée sur la chaîne de ledger d'un tenant, écrite à la fin de la
+configuration initiale, à chaque démarrage du moteur, à intervalle régulier (par défaut
+1h) et à un arrêt propre. Une copie **off-box** du checkpoint et de la clé publique est ce qui
 rend la vérification résistante à un attaquant après une compromission de l'hôte.
 
 ### Collector
@@ -184,7 +185,7 @@ processus à un agent. Voir [eBPF/Tetragon](/fr/how-to/connectors/ebpf-tetragon/
 
 ### live_ref
 
-Identité attribuée par le serveur d’**une** ligne de session live. Olivares AI <!-- release -->1.0.1<!-- /release -->
+Identité attribuée par le serveur d’**une** ligne de session live. Olivares AI <!-- release -->1.0.2<!-- /release -->
 classe l’observation par `(périmètre d’observation, id externe)` afin que deux
 homes fournisseur qui annoncent le même id de session restent deux lignes. Les
 lectures console et API qui signifient « cette ligne » utilisent `live_ref`,

@@ -105,6 +105,32 @@ func TestSessionShipNamesWhyTheEngineRefused(t *testing.T) {
 	}
 }
 
+// A refused commit says its one cause (the engine's reason), never every cause at once,
+// and Git's own words where Git refused.
+func TestSessionShipSaysTheOneCauseOfARefusedCommit(t *testing.T) {
+	for reason, want := range map[string]string{
+		"read_only":     "is read-only",
+		"still_working": "still holds its folder",
+		"no_identity":   "has no name and email",
+		"git":           "Git refused the commit. Git refused the operation: fatal: unable to write new index file",
+	} {
+		message := "commit_refused"
+		if reason == "git" {
+			message = "Git refused the operation: fatal: unable to write new index file"
+		}
+		f := shipEngine(t, 422, map[string]any{"error": map[string]any{"code": "commit_refused", "message": message}, "reason": reason}, shipTarget1)
+		_, _, err := execSessionCLI(t, nil, append([]string{"session", "ship", "feature"}, sessionCreds(f.URL)...)...)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Fatalf("%s: err = %v, want %q", reason, err, want)
+		}
+		for _, other := range []string{"read-only, still working", "or your profile has no name"} {
+			if strings.Contains(err.Error(), other) {
+				t.Fatalf("%s: err = %v names every cause", reason, err)
+			}
+		}
+	}
+}
+
 func TestSessionShipWaitsForTheSecondPersonAndSaysHowToGoOn(t *testing.T) {
 	f := shipEngine(t, 202, map[string]any{"state": "awaiting_approval", "branch": "olivares/feature", "commit": "0123456789abcdef0123456789abcdef01234567", "committed": true, "approval_id": "appr-1"}, shipTarget1)
 	out, _, err := execSessionCLI(t, nil, append([]string{"session", "ship", "feature"}, sessionCreds(f.URL)...)...)

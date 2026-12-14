@@ -66,5 +66,31 @@
   },
   "folders": {
     "distinct": "{{folder}} · {{detail}}"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "Person",
+      "department": "Department",
+      "group": "Directory group",
+      "role": "Role"
+    },
+    "sections": {
+      "user": "People",
+      "department": "Departments",
+      "group": "Directory groups"
+    },
+    "placeholder": "Choose a person, department or directory group",
+    "placeholderUser": "Choose a person",
+    "search": "Search by name, email or department",
+    "searchUser": "Search by name or email",
+    "empty": "No people, departments or directory groups available.",
+    "emptyUser": "No people available.",
+    "noMatch": "No matching people, departments or directory groups.",
+    "noMatchUser": "No matching people.",
+    "load": {
+      "user": "people",
+      "department": "departments",
+      "group": "directory groups"
+    }
   }
 }

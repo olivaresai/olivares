@@ -27,8 +27,10 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # A spec that walks /setup needs an engine nobody has set up: it runs on one of its own (boot_engine_at).
 # shellcheck source=lib/engine-boot.sh
 . "$ROOT/scripts/lib/engine-boot.sh"
+# E2E_PORT=0 lets the engine take a port the kernel gives it and reads it back from its console.json
+# (engine_console_port), so no other process can take the port between a check and the bind. The
+# gRPC listener, which nothing here uses, always takes one that way.
 PORT="${E2E_PORT:-8466}"
-GRPC_PORT="$((PORT + 1))"
 # ⛔ THE TRAP IS ARMED BEFORE THE FIRST TEMPORARY. It used to come AFTER in all four, and
 #    a failure between the `mktemp` and the `trap` —measured with rc 7— left all four temporaries
 #    alive, ownerless and with nobody to delete them. The cleanup function tolerates its
@@ -89,7 +91,7 @@ port_is_open() {
   (exec 3<>"/dev/tcp/127.0.0.1/$1") >/dev/null 2>&1
 }
 
-if curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
+if [ "$PORT" != 0 ] && curl -sf "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
   echo "ERROR: port $PORT already serves an Olivares health endpoint" >&2
   exit 1
 fi
@@ -104,10 +106,10 @@ else
   build_olivares_bin "$BIN"
 fi
 
-# Recheck both listeners after the long build. The early health probe fails fast
-# for a stale engine; this TCP check also catches a non-HTTP or gRPC occupant.
-if port_is_open "$PORT" || port_is_open "$GRPC_PORT"; then
-  echo "ERROR: port $PORT or $GRPC_PORT is already occupied" >&2
+# Recheck the listener after the long build. The early health probe fails fast
+# for a stale engine; this TCP check also catches a non-HTTP occupant.
+if [ "$PORT" != 0 ] && port_is_open "$PORT"; then
+  echo "ERROR: port $PORT is already occupied" >&2
   exit 1
 fi
 
@@ -119,7 +121,8 @@ prepare_conversation_fixture
 # exist to drive the console screens over live data, so the script states what the engine
 # runs: this node's own module profile, in the file the engine reads at boot, selecting every
 # module the catalog offers. A module this build does not have is ignored by the engine.
-python3 -I - "$ROOT/core/modulespec/modules.json" "$DATA/module-profile.json" <<'PY'
+mkdir -p "$DATA/estate"
+python3 -I - "$ROOT/core/modulespec/modules.json" "$DATA/estate/module-profile.json" <<'PY'
 import datetime
 import json
 import os
@@ -144,8 +147,20 @@ PY
 echo "==> Booting engine (insecure, demo-seeded) on 127.0.0.1:$PORT"
 TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" \
 "$BIN" serve --insecure --seed-demo --listen "127.0.0.1:$PORT" \
-  --grpc-listen "127.0.0.1:$GRPC_PORT" --data-dir "$DATA" >"$DATA/engine.log" 2>&1 &
+  --grpc-listen "127.0.0.1:0" --data-dir "$DATA/estate" >"$DATA/engine.log" 2>&1 &
 PID=$!
+if [ "$PORT" = 0 ]; then
+  start=$SECONDS
+  until PORT="$(engine_console_port "$DATA/estate")"; do
+    if ! kill -0 "$PID" 2>/dev/null || ((SECONDS - start >= ENGINE_READY_BOUND_S)); then
+      echo "ERROR: the engine (pid $PID) recorded no port in $DATA/estate/console.json within $((SECONDS - start)) s; its log:" >&2
+      cat "$DATA/engine.log" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+  echo "==> The engine holds 127.0.0.1:$PORT"
+fi
 
 echo "==> Waiting for the engine to answer (at most ${ENGINE_READY_BOUND_S} s; scripts/lib/engine-ready.sh)"
 wait_engine_ready "$PID" "http://127.0.0.1:$PORT/healthz" "$DATA/engine.log" || exit 1
@@ -266,7 +281,7 @@ SPECS=(e2e/demo-graph.spec.ts e2e/console-func-l4.spec.ts e2e/console-keyboard-r
   e2e/pane-resize.spec.ts e2e/session-row-menu.spec.ts e2e/theme-black.spec.ts
   e2e/settings-sections.spec.ts e2e/console-keyboard-actions.spec.ts
   e2e/console-every-route-phone.spec.ts)
-# The access map is Engineer's (EDITIONS.md 3.8), which demo-graph.spec.ts above covers; what only Business holds of it
+# The access map is Engineer's, which demo-graph.spec.ts above covers; what only Business holds of it
 # is M6, a group's or a department's reach, proved end to end by grants-reach.spec.ts (it skips itself, saying why, on a
 # build without departments). The identity inventory is Community's; a Business build adds console-func-l4-business.
 # A non-Community build that serves either must carry that proof, or this script refuses; an installed one always runs.
@@ -281,8 +296,10 @@ fi
 for private in e2e/grants-reach.spec.ts e2e/console-func-l4-business.spec.ts; do
   [ -f "$private" ] && SPECS+=("$private")
 done
-# A reload returns to a usable composer within our own budget (area 4949 row 3).
-SPECS+=(e2e/session-reload-speed.spec.ts)
+# The timed proofs are not in this list: a reload to a usable composer and a cold load's
+# first paint are timings, taken only on CPUs the proof has to itself, and on a shared runner they
+# can only answer «could not measure». The workflows name them, with their self-test e2e/quiet-cpu.spec.ts,
+# on the speed runner (console-first-use's console-proofs).
 # The shell: the bar's controls at 390 px do not overlap, and Ctrl+B and Ctrl+Alt+B survive a reload
 # (R2 and row 3 of the shell area). It skips without DEMO_TENANT, which this script sets.
 SPECS+=(e2e/navigation-places.spec.ts)
@@ -313,20 +330,14 @@ if [ "${#DEMO[@]}" -gt 0 ]; then
     pnpm exec playwright test "${DEMO[@]}" "$@" || rc=$?
 fi
 if [ "${#FIRSTBOOT[@]}" -gt 0 ]; then
-  probe_rc=0
-  engine_probe_usable || probe_rc=$?
-  [ "$probe_rc" = 0 ] || { echo "ERROR: cannot check ports here (engine_probe_usable answered $probe_rc); refusing to boot a first-boot engine" >&2; exit 1; }
   : >"$DATA/first-boot.pids"
   for spec in "${FIRSTBOOT[@]}"; do
-    port=""
-    for _ in 1 2 3 4 5; do
-      port="$(python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')"
-      port_is_open "$port" || port_is_open "$((port + 1))" || break
-      port=""
-    done
-    [ -n "$port" ] || { echo "ERROR: no free pair of ports for the first-boot engine of $spec" >&2; exit 1; }
-    echo "==> [$spec] booting a virgin engine on 127.0.0.1:$port"
-    setup_token="$(TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" boot_engine_at "$BIN" "$port" "$DATA/first-boot-$(basename "$spec" .spec.ts)" "$DATA/first-boot.pids")" || exit 1
+    # Port 0: the engine binds what the kernel gives it, and its console.json says which.
+    echo "==> [$spec] booting a virgin engine on a port of its own"
+    first="$DATA/first-boot-$(basename "$spec" .spec.ts)"
+    setup_token="$(TMPDIR="${EXEC_TMP:-${TMPDIR:-/tmp}}" boot_engine_at "$BIN" 0 "$first" "$DATA/first-boot.pids")" || exit 1
+    port="$(engine_console_port "$first")" || { echo "ERROR: the first-boot engine of $spec recorded no port in $first/console.json" >&2; exit 1; }
+    echo "==> [$spec] the virgin engine holds 127.0.0.1:$port"
     # Playwright empties its output directory when it starts, so a caller's --output gets a
     # subdirectory per first-boot spec here: the demo run's traces and screenshots stay.
     sub="first-boot-$(basename "$spec" .spec.ts)" args=() next_is_output="" output=""

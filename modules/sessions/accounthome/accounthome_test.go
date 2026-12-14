@@ -288,3 +288,45 @@ func TestAccountHome_LaunchersAreBesideThePersonsHome(t *testing.T) {
 		t.Fatalf("a person that is not one name: %v; want ErrComponent", err)
 	}
 }
+
+// A person's accepted Git repositories sit under their own sibling root beside the persons
+// folder, at the same <tenant>/<user> depth, never inside or under the person's home or
+// session home, and invalid components are refused.
+func TestAccountHome_GitTrustIsUnderItsOwnRoot(t *testing.T) {
+	t.Parallel()
+	if !strings.HasPrefix(GitTrustRootDir, ".") || GitTrustRootDir == PersonsDir {
+		t.Fatalf("GitTrustRootDir = %q; want a dot-prefixed root distinct from %q", GitTrustRootDir, PersonsDir)
+	}
+	ana := Person{Tenant: "t1", User: "ana"}
+	own, err := ana.HomeRelative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess, err := ana.SessionHomeRelative("run-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ana.GitTrustRelative()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := GitTrustRootDir + "/t1/ana/" + GitTrustDir; got != want {
+		t.Fatalf("GitTrustRelative = %q; want %q", got, want)
+	}
+	for _, other := range []string{own, sess, PersonsDir} {
+		if got == other || strings.HasPrefix(got, other+"/") || strings.HasPrefix(other, got+"/") {
+			t.Fatalf("GitTrustRelative %q overlaps %q", got, other)
+		}
+	}
+	if luis, _ := (Person{Tenant: "t1", User: "luis"}).GitTrustRelative(); luis == got {
+		t.Fatalf("two people share git-trust %q", got)
+	}
+	if otherTenant, _ := (Person{Tenant: "t2", User: "ana"}).GitTrustRelative(); otherTenant == got {
+		t.Fatalf("two tenants share git-trust %q", got)
+	}
+	for _, bad := range []Person{{Tenant: "", User: "ana"}, {Tenant: ".x", User: "ana"}, {Tenant: "t1", User: ""}, {Tenant: "t1", User: ".x"}, {Tenant: "t1", User: "a/b"}} {
+		if _, err := bad.GitTrustRelative(); !errors.Is(err, ErrComponent) {
+			t.Fatalf("GitTrustRelative(%+v) = %v; want ErrComponent", bad, err)
+		}
+	}
+}

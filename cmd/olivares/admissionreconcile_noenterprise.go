@@ -20,7 +20,7 @@ type admissionJobScheduler interface {
 }
 
 // admissionReconciler is the FinOps admission recovery (admissionreconcile_enterprise.go). A
-// Community build composes no FinOps module (EDITIONS.md U5), so there is no admission
+// Community build composes no FinOps module, so there is no admission
 // ledger to recover and no loop to schedule.
 type admissionReconciler struct{}
 

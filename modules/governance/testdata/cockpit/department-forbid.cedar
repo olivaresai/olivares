@@ -1,24 +1,23 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// v3 §7.3 — confinamiento por departamento.
+// §7.3 of the cockpit architecture: confinement by department.
 //
-// Es un FORBID-UNLESS y no un permit, y ésa es toda la lección del hallazgo 07: bajo
-// Allow = (RBAC ∨ Grant) ∧ ¬Forbid un permit es POSITIVO — puede autorizar, nunca
-// estrecha a un editor al que RBAC ya autorizó. Todo confinamiento tiene que ser un
-// forbid, o retirar el término RBAC (RequireScopedGrant).
+// It is a FORBID-UNLESS and not a permit, and that is the whole lesson of this fixture: under
+// Allow = (RBAC ∨ Grant) ∧ ¬Forbid a permit is POSITIVE. It can authorize; it never narrows an
+// editor that RBAC already authorized. Every confinement has to be a forbid, or drop the RBAC
+// term (RequireScopedGrant).
 //
-// LADO DEL PRINCIPAL: `Group::` (grupo de DIRECTORIO). El principal recibe un
-// parent Group:: por cada grupo del que es miembro; NUNCA recibe un AgentGroup, así que
-// `principal in AgentGroup::…` —como escribe la v3— no casaría con nadie.
+// PRINCIPAL SIDE: `Group::` (a DIRECTORY group). The principal gets one parent Group:: for each
+// group it is a member of; it NEVER gets an AgentGroup, so `principal in AgentGroup::…`, as the
+// design's example writes it, would match nobody.
 //
-// LADO DEL RECURSO: `AgentGroup::`, que agrupa AGENTES. Alcanza una sesión porque el
-// resolver le da a una Session los grupos de su agente como padres. Sin ese paso
-// transitivo la regla no casa con NINGUNA sesión, el unless nunca se cumple y el forbid
-// deniega a todo el mundo.
+// RESOURCE SIDE: `AgentGroup::`, which groups AGENTS. It reaches a session because the resolver
+// gives a Session the groups of its agent as parents. Without that transitive step the rule
+// matches NO session, the unless is never met, and the forbid denies everyone.
 //
-// <<DEPARTMENT_MEMBERS_GROUP_ID>> lo sustituye la batería por el id real del grupo: este
-// motor referencia los grupos de directorio por ID, no por slug.
+// The test suite replaces <<DEPARTMENT_MEMBERS_GROUP_ID>> with the group's real id: this engine
+// refers to directory groups by ID, not by slug.
 forbid(
   principal in Group::"<<DEPARTMENT_MEMBERS_GROUP_ID>>",
   action,

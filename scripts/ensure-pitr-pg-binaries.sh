@@ -8,8 +8,8 @@
 #
 # WHY. The drills-nightly `pitr` job installed postgresql-15..18 with apt only on GitHub-hosted
 # runners. The self-hosted runners (build-host, build-host) have no /usr/lib/postgresql, so every
-# PITR test failed in 0.00 s with "no PostgreSQL 15 server binaries" (issue, runs 40670247352
-# and 40776002136). Installing on the hosts would make the drill depend on one host's package state;
+# PITR test failed in 0.00 s with "no PostgreSQL 15 server binaries" (two measured runs).
+# Installing on the hosts would make the drill depend on one host's package state;
 # this helper follows the mainline-ci bsdtar pattern instead: fixed packages, digest-checked, unpacked
 # with dpkg-deb -x into the job's own scratch. No apt, no sudo, no dpkg database, no maintainer script.
 #
@@ -30,7 +30,7 @@
 # Its pin is from https://archive.ubuntu.com/ubuntu/dists/noble/main/binary-amd64/Packages.gz
 # (2026-10-31); the downloaded deb matches that index's size, SHA-256 and control fields.
 #
-# USAGE:  ensure-pitr-pg-binaries.sh --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR]
+# USAGE:  ensure-pitr-pg-binaries.sh --dest ABSOLUTE_DIR [--artifact-dir ABSOLUTE_DIR | --cache-dir ABSOLUTE_DIR]
 #   On success prints exactly two lines, for the workflow to append to $GITHUB_ENV:
 #     OLIVARES_TEST_PITR_BINDIRS=15=<dir>,16=<dir>,17=<dir>,18=<dir>
 #     LD_LIBRARY_PATH=<dir>            (libpq.so.5 and liburing.so.2, needed by the pinned binaries)
@@ -39,6 +39,8 @@
 #           error, unexpected control field, a binary that does not run, or an unresolved library.
 #           Nothing is published on exit 2.
 #   --artifact-dir reads the SAME pinned debs by file name, offline. It substitutes no digest.
+#   --cache-dir keeps each downloaded deb, once verified, for the next run (scripts/fetch-pinned.sh): a file it
+#           holds is not downloaded again. Every check below still runs on what it gives.
 set -euo pipefail
 LC_ALL=C
 export LC_ALL
@@ -70,10 +72,12 @@ LIBDIR=usr/lib/x86_64-linux-gnu
 
 dest=
 artifact_dir=
+cache_dir=
 while (($#)); do
 	case "$1" in
 	--dest) dest=${2-}; shift 2 ;;
 	--artifact-dir) artifact_dir=${2-}; shift 2 ;;
+	--cache-dir) cache_dir=${2-}; shift 2 ;;
 	*) refuse "unknown argument: $1" ;;
 	esac
 done
@@ -81,6 +85,15 @@ done
 if [[ -n "$artifact_dir" && "$artifact_dir" != /* ]]; then
 	refuse "--artifact-dir must be an absolute directory"
 fi
+if [[ -n "$cache_dir" ]]; then
+	[[ -z "$artifact_dir" ]] || refuse "--cache-dir and --artifact-dir exclude each other: the offline mode reaches no network to cache"
+	[[ "$cache_dir" == /* ]] || refuse "--cache-dir must be an absolute directory"
+	[[ "$cache_dir" != */ ]] || refuse "--cache-dir must not end in a slash"
+	[[ ! -L "$cache_dir" ]] || refuse "--cache-dir must not be a symbolic link"
+fi
+fetch_pinned="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/fetch-pinned.sh"
+cache_args=()
+[[ -z "$cache_dir" ]] || cache_args=(--cache-dir "$cache_dir")
 
 for tool in sha256sum stat mktemp mkdir mv cp cut ldd; do
 	command -v "$tool" >/dev/null 2>&1 || refuse "missing $tool"
@@ -92,6 +105,7 @@ command -v dpkg-deb >/dev/null 2>&1 ||
 	refuse "missing dpkg-deb: the pinned packages are Ubuntu 24.04 builds, unpacked on Ubuntu or Debian runners only; elsewhere set OLIVARES_TEST_PITR_BINDIRS to PostgreSQL 15-18 server binaries the runner provides"
 if [[ -z "$artifact_dir" ]]; then
 	command -v curl >/dev/null 2>&1 || refuse "missing curl, needed to fetch the pinned packages"
+	[[ -f "$fetch_pinned" ]] || refuse "missing $fetch_pinned, needed to fetch the pinned packages"
 fi
 
 # print_env ROOT: the two lines the workflow appends to $GITHUB_ENV.
@@ -151,9 +165,7 @@ while IFS='|' read -r p_pkg p_ver p_url p_size p_sha; do
 		[[ -f "$src" ]] || refuse "$base is absent from --artifact-dir $artifact_dir"
 		command cp -- "$src" "$deb" || refuse "could not read $src"
 	else
-		command curl -sS --proto '=https' --proto-redir '=https' --tlsv1.2 \
-			--location --max-redirs 3 --connect-timeout 20 --max-time 600 --retry 2 --retry-delay 2 \
-			--max-filesize "$p_size" -o "$deb" "$p_url" ||
+		bash "$fetch_pinned" --url "$p_url" --size "$p_size" --sha256 "$p_sha" --out "$deb" "${cache_args[@]}" ||
 			refuse "could not download $base"
 	fi
 	got_size="$(command stat -c '%s' -- "$deb" 2>/dev/null || printf 'unknown')"

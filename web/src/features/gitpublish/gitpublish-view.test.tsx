@@ -269,6 +269,54 @@ describe('publication targets', () => {
   })
 })
 
+describe('where publication targets come from', () => {
+  it('says a folder’s Remote in Files makes a target, and links there', async () => {
+    renderIntel(<GitPublicationView />)
+    expect(
+      await screen.findByText(/A folder's Remote makes its target/),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open Files' })).toHaveAttribute(
+      'href',
+      expect.stringContaining('/workspace'),
+    )
+  })
+
+  it('says what to do when there is no target, for each reader', async () => {
+    vi.spyOn(gitpublishApi, 'targets').mockResolvedValue({ items: [] })
+    const view = renderIntel(<GitPublicationView />)
+    expect(
+      await screen.findByText(/No folder has a Remote yet. Set one in Files/),
+    ).toBeInTheDocument()
+    view.unmount()
+    auth.can = (p) => p === 'gitpublish:target:read'
+    renderIntel(<GitPublicationView />)
+    expect(
+      await screen.findByText(
+        /A target appears here when a folder's Remote is set in Files/,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('offers New target with no workspace chosen, and the form asks for one', async () => {
+    useWorkspaceStore.getState().clear()
+    const consoleModule = await import('@/features/console/api')
+    vi.spyOn(consoleModule.consoleApi, 'listWorkspaces').mockResolvedValue({
+      items: [{ id: 'ws-1', name: 'Default' }],
+    } as never)
+    vi.spyOn(gitpublishApi, 'bindings').mockResolvedValue({ items: [] })
+    renderIntel(<GitPublicationView />)
+    const button = await screen.findByRole('button', { name: 'New target' })
+    expect(button).toBeEnabled()
+    await userEvent.click(button)
+    const dialog = await screen.findByRole('dialog', {
+      name: 'New publication target',
+    })
+    expect(
+      await within(dialog).findByRole('combobox', { name: 'Workspace' }),
+    ).toHaveTextContent('Default')
+  })
+})
+
 describe('a governed publication request', () => {
   it('sends one operation and answers an uncertain outcome with reconcile, never a retry', async () => {
     const push = vi

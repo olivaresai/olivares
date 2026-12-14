@@ -267,6 +267,12 @@ func egressSeedDescriptor() model.EntityDescriptor {
 	}
 }
 
+// EgressCompatProjections are the entities the egress compatibility report reads, for a reader
+// of an existing installation that registers them in memory only (an offline extension reader).
+func EgressCompatProjections() []model.EntityDescriptor {
+	return []model.EntityDescriptor{egressSeedDescriptor(), egressExceptionDescriptor()}
+}
+
 func egressRolloutControl() store.RolloutControl {
 	return store.RolloutControl{
 		Key:          EgressRolloutControlKey,

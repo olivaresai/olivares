@@ -11,8 +11,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
@@ -35,6 +38,13 @@ var installedPackageBinary = "/usr/bin/olivares"
 // bare package-manager command would skip. One copy, for every refusal that names the route.
 const packageManagerRoute = "upgrade it with the host's package manager (on Olivares AI Server: systemctl start olivares-appliance-update.service)"
 
+// maxPreUpgradeSnapshots bounds the completed pre-migration snapshots retained
+// under <data-dir>/backups/pre-upgrade so repeated upgrades, reinstalls, or swaps
+// do not fill the data volume. The snapshot published by the current boot is
+// always kept; older completed snapshots beyond this count are pruned only after
+// the new snapshot is durably published and synced.
+const maxPreUpgradeSnapshots = 3
+
 // packageSnapshotSQLite is the indirection the snapshot-deadline test replaces.
 var packageSnapshotSQLite = dr.SnapshotSQLite
 
@@ -52,10 +62,18 @@ func installedPackageSnapshotRequest() string {
 // store opens. Only the installed package's serve path requests it. No engine
 // boot is used to capture or inspect the snapshot: that could migrate the source.
 func snapshotPackageUpgrade(ctx context.Context, request, dataDir string, cfg store.Config) (string, error) {
-	return snapshotPackageUpgradeWithSync(ctx, request, dataDir, cfg, syncDir)
+	return snapshotPackageUpgradeWithOptions(ctx, request, dataDir, cfg, nil, syncDir)
+}
+
+func snapshotPackageUpgradeWithSchema(ctx context.Context, request, dataDir string, cfg store.Config, register func(store.ExtensionRegistry) error) (string, error) {
+	return snapshotPackageUpgradeWithOptions(ctx, request, dataDir, cfg, register, syncDir)
 }
 
 func snapshotPackageUpgradeWithSync(ctx context.Context, request, dataDir string, cfg store.Config, syncDirectory func(string) error) (string, error) {
+	return snapshotPackageUpgradeWithOptions(ctx, request, dataDir, cfg, nil, syncDirectory)
+}
+
+func snapshotPackageUpgradeWithOptions(ctx context.Context, request, dataDir string, cfg store.Config, register func(store.ExtensionRegistry) error, syncDirectory func(string) error) (string, error) {
 	info, err := os.Lstat(request)
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil // Fresh package installation: there is no upgrade request.
@@ -124,6 +142,21 @@ func snapshotPackageUpgradeWithSync(ctx context.Context, request, dataDir string
 		slog.Info("package upgrade: no existing SQLite store to snapshot")
 		return key, nil
 	}
+	if strings.HasPrefix(string(token), "upgrade-snapshot.if-needed.") && register != nil {
+		// Package reinstalls of a removed package cannot always tell in maintainer
+		// scripts whether the replaced package was the same version and edition or a
+		// different one. Ask the store strictly read-only whether any migration or
+		// guard transition is pending; skip the snapshot (and never ask for
+		// --admin-dsn or pg_dump) only when the store already matches this binary.
+		needs, nerr := coreengine.StoreNeedsMigration(ctx, cfg, register)
+		if nerr == nil && !needs {
+			slog.Info("package upgrade: store already matches this binary; skipping pre-migration snapshot")
+			return key, nil
+		}
+		if nerr != nil {
+			slog.Warn("package upgrade: could not verify whether migrations are pending; requiring pre-migration snapshot", "err", nerr)
+		}
+	}
 	parent := filepath.Join(dataDir, "backups", "pre-upgrade")
 	dest := filepath.Join(parent, key)
 	complete := func() bool {
@@ -142,35 +175,43 @@ func snapshotPackageUpgradeWithSync(ctx context.Context, request, dataDir string
 		return nil
 	}
 	if complete() {
-		return key, syncParents()
+		if err := syncParents(); err != nil {
+			return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
+		}
+		prunePreUpgradeSnapshots(parent, key, syncDirectory)
+		return key, nil
 	}
 	if err := os.MkdirAll(parent, 0o700); err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	stage, err := os.MkdirTemp(parent, ".snapshot-")
 	if err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 	snapshot := filepath.Join(stage, name)
 	started := time.Now()
 	slog.Info("package upgrade: taking the pre-migration snapshot; migrations wait for it, with no time limit", "path", snapshot)
+	serviceStatus("Taking the pre-migration snapshot of the store since " + started.UTC().Format("15:04:05 UTC") + " (" + snapshot + "); the upgrade's migrations wait for it.")
 	if cfg.Engine == store.EngineSQLite {
 		err = packageSnapshotSQLite(ctx, cfg.DSN, snapshot)
 	} else {
 		if cfg.AdminDSN == "" {
 			// Configuration only an operator can add: starting again fails the same way.
-			return "", exitcode.New(exitcode.Refused, fmt.Errorf("PostgreSQL upgrade snapshot requires --admin-dsn and pg_dump; see docs/UPGRADE-AND-ROLLBACK.md"))
+			return "", exitcode.New(exitcode.Refused, fmt.Errorf("PostgreSQL upgrade snapshot requires --admin-dsn and pg_dump; add --admin-dsn=file:<path> to OLIVARES_EXTRA_ARGS in /etc/olivares/olivares.env and run sudo systemctl start olivares (see docs/UPGRADE-AND-ROLLBACK.md)"))
 		}
 		// The DR preflight verifies role authority AND that all pools reach the
 		// same live database; a dump of a different admin database is no backup.
 		if err = preflightPostgresDRWithPrivilege(ctx, drFlags{engineKind: "postgres", dsn: cfg.DSN,
 			ownerDSN: cfg.OwnerDSN, adminDSN: cfg.AdminDSN}, "backup", cfg.AllowPrivilegedRole); err == nil {
 			err = pgDumpRunner(ctx, "pg_dump", cfg.AdminDSN, snapshot)
+			if errors.Is(err, exec.ErrNotFound) {
+				return "", exitcode.New(exitcode.Refused, fmt.Errorf("PostgreSQL upgrade snapshot requires pg_dump; install the PostgreSQL client package and run sudo systemctl start olivares (see docs/UPGRADE-AND-ROLLBACK.md): %w", err))
+			}
 		}
 	}
 	if err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	st, err := os.Stat(snapshot)
 	if err != nil {
@@ -180,26 +221,100 @@ func snapshotPackageUpgradeWithSync(ctx context.Context, request, dataDir string
 		return "", fmt.Errorf("snapshot tool did not produce a nonempty file")
 	}
 	if err := os.Chmod(snapshot, 0o600); err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	if err := syncSnapshotPath(snapshot); err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	if err := syncDirectory(stage); err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
 	// A nonempty destination directory cannot be replaced. Competing boots
 	// may capture concurrently, but only the first complete snapshot wins;
 	// neither may migrate until that snapshot has been published.
 	if err := os.Rename(stage, dest); err != nil && !complete() {
-		return "", fmt.Errorf("publish upgrade snapshot: %w", err)
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, fmt.Errorf("publish upgrade snapshot: %w", err))
 	}
 	if err := syncParents(); err != nil {
-		return "", err
+		return "", wrapPreUpgradeSnapshotSpaceErr(parent, err)
 	}
+	prunePreUpgradeSnapshots(parent, key, syncDirectory)
 	slog.Info("package upgrade: pre-migration snapshot ready", "path", filepath.Join(dest, name),
 		"bytes", st.Size(), "took", time.Since(started).Round(time.Second))
 	return key, nil
+}
+
+func wrapPreUpgradeSnapshotSpaceErr(parent string, err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, syscall.ENOSPC) || strings.Contains(strings.ToLower(err.Error()), "no space left on device") {
+		return fmt.Errorf("no space left on disk while capturing the pre-migration snapshot under %s (no migrations were applied); free space on the data volume (older snapshots under %s may be removed) and restart olivares: %w", parent, parent, err)
+	}
+	return err
+}
+
+func isPreUpgradeSnapshotDir(name string) bool {
+	if len(name) != 64 {
+		return false
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
+}
+
+// prunePreUpgradeSnapshots keeps keepKey plus the newest completed snapshots up to
+// maxPreUpgradeSnapshots under parent. Staging directories (.snapshot-*) and any
+// unrecognized entries are left untouched.
+func prunePreUpgradeSnapshots(parent, keepKey string, syncDirectory func(string) error) {
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		return
+	}
+	type candidate struct {
+		name    string
+		modTime time.Time
+	}
+	var others []candidate
+	for _, e := range entries {
+		name := e.Name()
+		if !e.IsDir() || name == keepKey || !isPreUpgradeSnapshotDir(name) {
+			continue
+		}
+		var mod time.Time
+		if info, ierr := e.Info(); ierr == nil {
+			mod = info.ModTime()
+		}
+		others = append(others, candidate{name: name, modTime: mod})
+	}
+	keepOthers := maxPreUpgradeSnapshots - 1
+	if len(others) <= keepOthers {
+		return
+	}
+	sort.Slice(others, func(i, j int) bool {
+		if !others[i].modTime.Equal(others[j].modTime) {
+			return others[i].modTime.After(others[j].modTime)
+		}
+		return others[i].name > others[j].name
+	})
+	removed := 0
+	for _, old := range others[keepOthers:] {
+		if err := os.RemoveAll(filepath.Join(parent, old.name)); err != nil {
+			slog.Warn("package upgrade: could not prune old pre-migration snapshot", "path", filepath.Join(parent, old.name), "err", err)
+			continue
+		}
+		removed++
+	}
+	if removed > 0 {
+		if syncDirectory != nil {
+			_ = syncDirectory(parent)
+		}
+		slog.Info("package upgrade: pruned old pre-migration snapshots", "dir", parent, "removed", removed, "kept", maxPreUpgradeSnapshots)
+	}
 }
 
 // upgradeSnapshotConsumedPath records the digest of the last request whose migration ran.

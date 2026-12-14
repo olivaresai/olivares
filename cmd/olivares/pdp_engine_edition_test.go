@@ -73,8 +73,8 @@ func TestCommunityServeRefusesExternalPDPEngine(t *testing.T) {
 				t.Fatalf("exit code = %d, want %d (Edition): %v", code, exitcode.Edition, err)
 			}
 			msg := err.Error()
-			// The key may come from the environment or from the activation manifest: the remedy names both.
-			for _, want := range []string{"OLIVARES_PDP_ENGINE", "Business", pricingURL, "from the environment", "activation manifest"} {
+			// The key is set in the environment here, so the remedy names the environment.
+			for _, want := range []string{"OLIVARES_PDP_ENGINE", "Business", pricingURL, "from the environment"} {
 				if !strings.Contains(msg, want) {
 					t.Errorf("refusal %q does not name %q", msg, want)
 				}
@@ -151,7 +151,7 @@ func TestBusinessServeStartsWithExternalPDPEngine(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := bootPDP(t, "enterprise", true, t.TempDir(), tc.env)
-			// A build without the Open Policy Agent adapter (the Community export, EDITIONS R21)
+			// A build without the Open Policy Agent adapter (the Community export)
 			// refuses the opa engine naming Business, and never serves native-only.
 			if tc.name == "opa" && !governance.OPAAdapterInBuild() {
 				if err == nil || !strings.Contains(err.Error(), errPDPOPANotInBuild.Error()) {

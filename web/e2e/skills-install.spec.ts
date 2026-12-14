@@ -10,6 +10,13 @@ import { expect, test } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { sessionToken } from './live-session'
 
+// The «From Git» leg fetches from a Git source the run serves over HTTPS inside its own network
+// namespace, through the product's real importer and its real egress check. That source is on an
+// ordinary public address, not a reserved one, because the importer refuses reserved addresses
+// (loopback, private, the documentation ranges) by design; the namespace has no route out.
+const gitSource = process.env.E2E_SKILLS_GIT_URL ?? ''
+const gitCommit = process.env.E2E_SKILLS_GIT_COMMIT ?? ''
+
 process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1'
 test.describe.configure({ retries: 0 })
 test.use({ screenshot: 'off', trace: 'off', video: 'off' })
@@ -20,6 +27,10 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
   test.setTimeout(180_000)
   const setupToken = process.env.PLAYWRIGHT_SETUP_TOKEN ?? ''
   test.skip(!setupToken, 'Requires a fresh engine via scripts/web-e2e.sh')
+  test.skip(
+    !gitSource || !gitCommit,
+    'Requires a local Git source: E2E_SKILLS_GIT_URL and E2E_SKILLS_GIT_COMMIT',
+  )
   await page.goto('/setup')
   await page.locator('#token').fill(setupToken)
   await page.locator('#setup-email').fill('skills@example.test')
@@ -70,11 +81,10 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
   await expect(
     page.getByRole('gridcell', { name: 'ecc-security', exact: true }).first(),
   ).toBeVisible()
-  // Public, already-reviewed source pinned by the embedded catalog. No code runs.
-  const gitCommit = 'c05b2d6614f62f6db0047669aa4eefb223d478f9'
+  // The run's own source, pinned by its commit. No code runs.
   await page.getByText('From Git', { exact: true }).focus()
   await page.keyboard.press('Enter')
-  await page.getByLabel(/^Git URL/).fill('https://github.com/affaan-m/ECC')
+  await page.getByLabel(/^Git URL/).fill(gitSource)
   await page.getByLabel('Git ref', { exact: true }).fill(gitCommit)
   await page
     .getByLabel('Subdirectory', { exact: true })
@@ -256,7 +266,7 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
       const cliGit = await run([
         'install',
         '--git',
-        'https://github.com/affaan-m/ECC',
+        gitSource,
         '--ref',
         gitCommit,
         '--subdir',
@@ -276,7 +286,7 @@ test('fresh skills catalog installs a builtin and assigns its immutable revision
         run([
           'install',
           '--git',
-          'https://github.com/affaan-m/ECC',
+          gitSource,
           '--ref',
           gitCommit,
           '--subdir',

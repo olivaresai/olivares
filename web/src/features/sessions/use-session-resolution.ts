@@ -63,6 +63,8 @@ export interface SessionResolution {
   observeUnknown: boolean
   /** Why the observed half was not read when the read failed (not a 404 answer). */
   observeError?: unknown
+  /** True when the target session URL was answered 404 (absent or belonging to another user). */
+  notFound?: boolean
   loading: boolean
   grants: SessionGrants
 }
@@ -92,7 +94,10 @@ export function useSessionResolution(
     queryKey: agentOpsKeys.run(activeTenant, target?.runRef ?? ''),
     queryFn: () => agentOpsApi.getRun(target?.runRef as string),
     enabled: !!target?.runRef && canRunRead,
-    refetchInterval: 5_000,
+    refetchInterval: (query) =>
+      query.state.error instanceof ApiError && query.state.error.status === 404
+        ? false
+        : 5_000,
   })
   const seed = seedRunQuery.data
   const seedProfiled = !!seed?.provider_profile_ref
@@ -282,6 +287,13 @@ export function useSessionResolution(
     !(liveQuery.error instanceof ApiError && liveQuery.error.status === 404)
   const observeUnknown = (!canLiveRead || observeFailed) && !!observedKey
 
+  const seedNotFound =
+    !!target?.runRef &&
+    seedRunQuery.isError &&
+    seedRunQuery.error instanceof ApiError &&
+    seedRunQuery.error.status === 404
+  const notFound = seedNotFound && !live && runs.length === 0
+
   const loading =
     (!!target?.runRef && seedRunQuery.isLoading) ||
     (!!observedKey && canRunRead && runsQuery.isLoading)
@@ -295,6 +307,7 @@ export function useSessionResolution(
     operateUnknown,
     observeUnknown,
     observeError: observeFailed ? liveQuery.error : undefined,
+    notFound,
     loading,
     grants,
   }

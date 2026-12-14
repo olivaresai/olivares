@@ -48,8 +48,8 @@ func TestChangedPathsNamesEveryPathBothSidesOfARename(t *testing.T) {
 			}
 		}, []string{".github/workflows/ci.yml"}},
 		{"rename into workflows", func(w string) {
-			run(t, w, "mv", "docs/ci.md", ".github/workflows/ci2.yml")
-		}, []string{".github/workflows/ci2.yml", "docs/ci.md"}},
+			run(t, w, "mv", "docs/ci.md", ".github/workflows/build.yml")
+		}, []string{".github/workflows/build.yml", "docs/ci.md"}},
 		{"rename out of workflows", func(w string) {
 			run(t, w, "mv", ".github/workflows/ci.yml", "docs/ci-old.yml")
 		}, []string{".github/workflows/ci.yml", "docs/ci-old.yml"}},

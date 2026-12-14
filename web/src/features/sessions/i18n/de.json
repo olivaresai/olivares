@@ -297,6 +297,7 @@
     "noTargets": "Kein anderes Konto ist dafür bereit",
     "summary": "Zusammenfassung, mit der die neue Sitzung beginnt",
     "loading": "Zusammenfassung wird erstellt…",
+    "waiting": "Der Server startet gerade Sitzungen: Es wird gewartet, dann wird die Zusammenfassung erstellt…",
     "transcript": "Transkript angehängt: {{turns}} Anfragen, {{bytes}} Bytes.",
     "confirmMove": "Verschieben",
     "confirmHandoff": "Neue Sitzung starten",
@@ -388,6 +389,7 @@
     "noObservationYet": "Noch keine Aktivität in dieser Sitzung.",
     "failureReasonMissing": "Diese Sitzung ist fehlgeschlagen. Der Server hat keinen Grund angegeben.",
     "hostIsolationRemedy": "Bitten Sie den Serveradministrator, unprivilegierte Benutzer- und Netzwerk-Namensräume sowie Landlock zu erlauben. Starten Sie die Sitzung danach erneut.",
+    "hostSELinuxRemedy": "Bitten Sie den Serveradministrator, das SELinux-Auditprotokoll zu prüfen und das Richtlinienpaket olivares-selinux zu überprüfen. Starten Sie die Sitzung danach erneut.",
     "actionFailed": "Die Aktion konnte nicht abgeschlossen werden.",
     "activeRun": "in Verwendung",
     "pickRun": "Mehrere Läufe steuern diese Sitzung. Wählen Sie einen aus, um sich aufzuschalten, ihn zu regeln oder zu stoppen.",
@@ -485,6 +487,8 @@
   "narrative": {
     "noneTitle": "Sitzung auswählen",
     "noneDescription": "Wählen Sie eine Sitzung in der Leiste, um zu lesen, was sie getan hat — mit ihren Belegen daneben.",
+    "notFoundTitle": "Sitzung nicht gefunden",
+    "notFoundDescription": "Diese Sitzung existiert nicht oder Sie haben keinen Zugriff darauf.",
     "openDetail": "Sitzungsdetails",
     "notReadTitle": "Diese Sitzung konnte nicht gelesen werden",
     "menu": "Aktionen für {{name}}",
@@ -638,6 +642,7 @@
     "showLess": "Weniger anzeigen",
     "log": "Unterhaltung",
     "waiting": "Warten auf die Sitzung…",
+    "historyWaiting": "Der Server startet gerade Sitzungen: Es wird gewartet, dann wird die gespeicherte Unterhaltung gelesen…",
     "empty": "Noch keine Nachrichten.",
     "earlier": "Frühere Ausgabe anzeigen",
     "earlierFailed": "Die frühere Ausgabe konnte nicht geladen werden.",
@@ -679,6 +684,8 @@
     "sentPending": "Gesendet. Wartet darauf, dass das Werkzeug sie übernimmt.",
     "sentNotTaken": "Die Sitzung endete, bevor das Werkzeug sie übernahm.",
     "interrupted": "Von Ihnen unterbrochen",
+    "interruptedByAgent": "Von einem anderen Agenten unterbrochen",
+    "interruptedBySystem": "Von Olivares unterbrochen",
     "escToInterrupt": "Zweimal Esc zum Unterbrechen",
     "background": "Im Hintergrund",
     "agentWorking": "Arbeitet",
@@ -1287,6 +1294,7 @@
     "problem": {
       "step_up": "Ein Terminal zu öffnen erfordert die zusätzliche Prüfung, die dieser Server verlangt. Schließen Sie sie im Dialog ab; danach öffnet sich das Terminal.",
       "refused": "Sie haben kein Recht, in diesem Ordner ein Terminal zu öffnen.",
+      "revoked": "Sie haben kein Recht mehr, in diesem Ordner ein Terminal zu verwenden; dieses Terminal wurde daher beendet.",
       "busy": "Sie haben zu viele Terminals geöffnet. Schließen Sie zuerst eines.",
       "failed": "Das Terminal konnte nicht geöffnet werden. Versuchen Sie es gleich noch einmal.",
       "unsafe": "Dieser Befehl wurde nicht ausgeführt: Er enthält Steuer- oder versteckte Zeichen, die wie Tastenanschläge wirken könnten.",
@@ -1326,7 +1334,21 @@
     "runInTerminal": "Im Terminal ausführen",
     "links": "Link auf dem Bildschirm öffnen",
     "linksHint": "Webadressen und Dateien in den sichtbaren Zeilen.",
-    "noLinks": "Keine Links auf dem Bildschirm"
+    "noLinks": "Keine Links auf dem Bildschirm",
+    "gitTrust": {
+      "open": "Git-Repository akzeptieren…",
+      "title": "Git-Repository akzeptieren",
+      "hint": "Git in Ihren Terminals verweigert ein Repository, dessen Konfiguration oder Hooks ein Programm ausführen oder Zugangsdaten anderswohin senden können, bis Sie es so akzeptieren, wie es jetzt ist. Ein Agent oder eine andere Person kann es geschrieben haben: Lesen Sie zuerst, was es enthält.",
+      "path": "Repository-Ordner",
+      "pathHint": "Ein Ordner in diesem, wie ihn die Ablehnung nennt.",
+      "show": "Anzeigen",
+      "untouched": "Git läuft in diesem Repository unverändert: Es gibt nichts zu akzeptieren.",
+      "blocked": "Seine Konfiguration bindet eine andere Datei ein, die nicht akzeptiert werden kann. Übernehmen Sie deren Inhalt in die eigene Konfiguration des Repositorys.",
+      "accepted": "Sie haben dieses Repository so akzeptiert, wie es jetzt ist. Jede Änderung an seiner Konfiguration oder seinen Hooks beendet die Akzeptanz.",
+      "reasons": "Was es ausführen kann",
+      "accept": "So akzeptieren, wie es ist",
+      "undo": "Meine Akzeptanz beenden"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} braucht Sie",

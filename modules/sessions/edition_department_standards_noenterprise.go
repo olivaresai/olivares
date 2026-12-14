@@ -15,7 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// What a department carries (EDITIONS I8: its instruction templates, its default and required
+// What a department carries (its instruction templates, its default and required
 // template, the folder of its decision records) is part of Olivares AI Business. A build without
 // it binds no assignments (rt.Standards stays nil): a launch belongs to no department, nothing is
 // imposed on it, and a department carries no instructions. A run that was given its department's

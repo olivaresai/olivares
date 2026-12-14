@@ -204,7 +204,7 @@ describe('RunCreateDialog — a first message and Start', () => {
     ).toHaveAttribute('aria-expanded', 'false')
   })
 
-  // #500: a launch that waits for an approval answered 202; the dialog sat on Starting…
+  //: a launch that waits for an approval answered 202; the dialog sat on Starting…
   // for 15 s posting the message into the waiting run, which refused it every time. The
   // message now goes to the session's queue on the server, which sends it once it runs.
   it('opens a launch that waits for an approval at once, its first message queued on the server', async () => {

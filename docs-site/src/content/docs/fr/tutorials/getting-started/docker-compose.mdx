@@ -23,8 +23,8 @@ est le même que celui vérifié de bout en bout contre le binaire dans le
 [tutoriel nœud unique](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1.0.1` avant tout déploiement en production.
+<Aside type="note" title="Olivares AI 1.0.2">
+Vérifiez les images de conteneur publiées et les condensats d’Olivares AI `1.0.2` avant tout déploiement en production.
 </Aside>
 {/* /release */}
 
@@ -205,6 +205,20 @@ pour l'évaluation, **pas** pour la production. Un déploiement Postgres de prod
 TLS avec `sslmode=verify-full` et un secret DSN — c'est la
 [voie Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
 </Aside>
+
+## 5. Olivares AI Engineer ou Olivares AI Business
+
+La pile exécute l'image publique Olivares AI Community. Pour exécuter une édition payante, activez votre
+licence dans le conteneur en cours d'exécution, depuis n'importe quel dossier, et collez la clé
+d'activation de votre e-mail de licence quand elle est demandée :
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+Le conteneur exécute ensuite le build sous licence de la même version et le garde après un redémarrage,
+une recréation et une nouvelle image. [Installer une licence](/how-to/install-a-license/#docker-and-compose) donne les détails, la forme sans invite
+et le sens de chaque refus.
 
 ## Santé
 

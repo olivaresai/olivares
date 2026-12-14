@@ -58,7 +58,7 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `GET` | `/runs` | 管理対象の実行のページ。任意で `state`、`live_ref`、`claude_session_id`（レガシー） |
 | `GET` | `/runs/{ref}` | 一件。`state` は導出される。`exit_code` は観測値。成功を示す捏造されたフィールドはない。セッションがアーカイブされている間は `archived_at`（RFC 3339、UTC）が含まれる |
 | `GET` | `/runs/{ref}/events` | ライフサイクルの証拠行 |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` フレーム、リングがカーソルより下を追い出したときの `lag`、`end`、またはライブでないときの `notice`。vault シークレット、リポジトリ認証情報、管理された認証情報、またはパッケージレジストリトークンを与えられた実行の起動の後に resume された Grok、OpenCode、または Gemini CLI のセッションは、resume 時にそのツールが再生する会話をストリームせず、1 つの `olivares_notice` フレーム（`history_withheld`）でそのことを示す |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` フレーム、リングがカーソルより下を追い出したときの `lag`、`end`、またはライブでないときの `notice`。vault シークレット、リポジトリ認証情報、管理された認証情報、またはパッケージレジストリトークンを与えられた実行の起動の後に resume された Grok、OpenCode、または Gemini CLI のセッションは、resume 時にそのツールが再生する会話をストリームせず、1 つの `olivares_notice` フレーム（`history_withheld`）でそのことを示す。`history=1` のとき、セッションの起動がツールのホームを使用中にしているためにエンジンが読めない保存済みの会話は、最大 6 回まで読み直され、各待機は履歴の前に `history_wait` イベント（秒単位の `retry_after` と `try`）で知らされる |
 | `POST` | `/runs/{ref}/input` | stdin。stream-json は `line`/`message` を使い、Codex/Grok は `text` を使う。202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | プロセスグループへ SIGTERM、続いて SIGKILL。観測した終了ステータスを行に記録する |
 | `POST` | `/runs/{ref}/resume` | 新しいプロセス世代。保存された正確な会話。黙って新しい会話にフォールバックすることはない |
@@ -83,7 +83,9 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `GET` | `/runs/{ref}/activity` | Claude Code または Codex セッションのツールが何をしているか。リクエストのたびにそのツール自身のネイティブな記録から読み取る：`agents`、`tasks`（コマンドとバックグラウンド作業）、`files`（path、`added`、`removed`、`created`）、`todos`、`skills`、`mcp_servers`、`model`、`context_tokens`、ツールが報告したときの null 許容の `context_window`、`context_percent`（Claude Code ではパーセンテージ、不明なときは null）、`compactions`、`transcript`（`read`、ツールがまだ書き込む前の `pending`、あるはずなのにない場合の `missing`）。agents と tasks の状態は `running`、`completed`、`failed`、`stopped`、`scheduled` のいずれか。Codex は、別の app-server を起動せずに rollout ファイルを使う。context tokens は累積使用量ではなく、最新のリクエストを表す。読み取り専用で、読み手とセッションごとに 15 分に 1 回、監査台帳に記録される。未対応のツールは 422 で応答する。vault シークレット、リポジトリ認証情報、または管理された認証情報を与えられたセッションは 409 で応答し、パッケージレジストリトークンを使ったセッションも、停止しているとき、またはそのトークンを使った起動の後の resume を経て実行されているときは 409 で応答する |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | Claude Code のサブエージェント 1 つのトランスクリプトを、平文のターン（`role`、`text`）で返す。読み取り専用で、監査台帳に記録される。未知のエージェントは 404。Codex は子の状態をルートの Activity の応答で報告し、子のトランスクリプトの読み取りは提供しない |
 | `GET` | `/runs/{ref}/messages` | Claude Code または Codex セッションのメッセージを、リクエストのたびにツール自身のトランスクリプトから読み取り、ページ単位で返す：`items`（`id`、`role` は `user` または `assistant`、`at`、`first_line`）、`total`、`next`、`transcript`（`read`、`pending`、`missing`）。既定では人が送信したものだけで、`role=all` でツールの回答も加わる。`q` は、そのフレーズをどこかに含むメッセージに絞り込む（大文字小文字を区別しない、最大 256 バイト）。`at`（RFC 3339）は、その時刻以降のメッセージに絞り込むため、最初の項目が基点になる。`order` は `asc`（既定）または `desc`、`limit` は最大 200、`cursor` はページの続きの起点となる id（`next`）。項目は常に古い順。`id` は 1 件のメッセージ全体を読む（`text`、および `later_same`：同じ送信者の後続メッセージのうち、その最初の行を繰り返すものの数。フィルターは適用されず、`total` はセッションのメッセージ数）。`text=1` はページの各項目に `text` を加え（`id` での読み取りと同じくメッセージごとに 64 KiB まで）、`later_same` は付けない。その上限で切られたテキストは ` [...]` で終わり、その項目は `clipped: true` を持つ（`id` での読み取りでも同じ）。このようなページは最大 50 件のメッセージを含む。会話全体をコピーするには `next` をたどる。メッセージの `id` はセッションのメッセージ内での位置で、トランスクリプトが伸びても変わらない。読み取り専用で、読み手、セッション、15 分の窓ごとに 1 回、監査台帳に `sessions.run.messages` として記録され、`text=1` での読み取りは `sessions.run.messages.text` として記録される。未対応のツールは 422、vault シークレット、リポジトリ認証情報、または管理された認証情報を与えられたセッションは 409、未知の `id` は 404、無効なパラメーターは 400 で応答する |
-| `DELETE` | `/runs/{ref}` | `sessions:run:admin` が必要。解放されたセッションの記録を削除する。解放されていないセッションは 409 `session must be cleaned before delete (state=…)` を返す。削除と同じトランザクションで、監査台帳に `sessions.run.deleted` として記録される |
+| `DELETE` | `/runs/{ref}` | `sessions:run:admin` が必要。解放されたセッションの記録を削除する。解放されていないセッションは 409 `session must be cleaned before delete (state=…)` を返す。削除と同じトランザクションで、監査台帳に `sessions.run.deleted` として記録される。セッションのツールがファイルを置いた専用のホームを削除できないとき、またはサーバーがそれを含むと証明できるどのフォルダーの下にもないときでも、セッションは削除される。ホームはそのまま残され、応答は `home_left` `{path, reason}` を含み、監査記録がそれを示す（`home_left`、`home_left_reason`） |
+| `POST` | `/forwarded-variables/mask` | 本文 `{names, dry_run}`。テナント管理権限が必要。指定したサーバー環境変数の現在の値を、他の人のセッションが実行されうるホームのツールファイルでマスクする。200 `{masked, files, touched, unproven}`。環境にない名前、8 文字未満の値、絶対パスは 400 を返す |
+| `POST` | `/tool-file-masks/give-up` | 本文 `{run, dry_run}`。テナント管理権限が必要。完了できないセッションのツールファイルのマスクを断念する（`run` はセッションの参照、または `variables-forwarded-by-hand` か `sessions-before-this-version`）。セッションが封印して保持した値でマスクできるものをもう一度マスクし、証明できないものは恒久的に一覧に残し、それらの値とともにセッションの記録を削除する。200 `{run, paths, listed, complete, removed}`。`dry_run` では何も変わらない。そのセッションのマスクが待機していなければ 404、セッションの実行中は 409 |
 | `GET` | `/runs/{ref}/diff` | ワークツリーセッションのブランチを、開始時点と比較したもの：`branch`、`base`、`head`、変更された `files`（`path`、`status`）。ワークツリーがなければ 404 |
 | `GET` | `/runs/{ref}/diff/file?path=` | `base` と `head` における 1 パスのテキスト（`original`、`modified`。各々、ワークスペースの `max_read_bytes` と 64 KiB の小さい方が上限） |
 | `GET` | `/runs/{ref}/checkpoints` | セッションの各ターンが何を変更したかを、古いターンから順に返す。`available`、`reason`（利用できない場合）、`turns` で、各ターンは `{seq, prompt, clipped, at, open, files, truncated}` であり、そのターンが変更したファイル（`path`、`status`：added、modified、deleted）を含む。ターンは、ターンが開いていないときにツールが受け取る各メッセージから始まる。最新のもの（`open`）は、これまでのフォルダの変更を列挙する。エンジンはターンごとにフォルダのスナップショットを 1 つ、自身のデータディレクトリに保持し、フォルダ内には決して置かない。また、フォルダからはそのファイルと `.gitignore` しか読まない。`.gitignore` が名指ししているファイル、空のフォルダ、入れ子のリポジトリはスナップショットに含まれない。ノードがチェックポイントを保持しない場合、またはセッションに読み取り可能なフォルダがない場合は、`available` が false になり、`reason` が付く。各ターンは `checkpoint` も持ち、`complete`、`delayed`（スナップショットがメッセージの待機時間 400 ms を超え、まだ取得中である。ターンは番号を保つ）、`failed` のいずれかで、`failed` の場合は `checkpoint_reason` が付く。遅延したスナップショットは、ファイルまたはフォルダの一覧を、メッセージの 2 秒より前に最後に変更されたときにだけ保持するため、後の変更がメッセージ時点の版と取り違えられることはない。その 2 秒の間に変更されたパス、またはメッセージの後で削除、置換、リポジトリ化されたパスがあると、そのターンは `failed` になる。遅延または失敗したターンのフォーク（`from_checkpoint`）とターンのファイル読み取り（`side=start` または `end`）は、巻き戻しと同じく 409 `checkpoint_delayed` または `checkpoint_failed` を返す。制限：ファイルの変更時刻が、メッセージの時刻と同じ基準の、このサーバーの時計に由来すると信頼している。そのため、サーバーの時計が 2 秒を超えて遅れているネットワークファイルシステムや、メッセージの後でサーバーの壁時計が 2 秒を超えて戻された場合、後の変更が古いものとして通ることがある |
@@ -408,6 +410,28 @@ Claude Code の起動（リモートコントロール、またはフックの�
 
 CLI では、`olivares agent workspace project-config <ref>` で読み取り、
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` で承認する。
+
+## 人のターミナルでの Git（Olivares AI Community）
+
+人のターミナルが実行するすべての git はガードです。エンジン自身のプログラムで、ターミナルの `PATH` で `git` の代わりとなり、ターミナルのマウント名前空間では本物の git と、Git の exec パスにある git（サブモジュール、フック、サーバー上のリポジトリへの push のために Git 自身が起動するもの）の上にマウントされます。ガードが本物の git を実行するのは、プログラムを実行したり認証情報を別の場所へ送ったりできるキーを設定に持たずフックもないリポジトリか、その設定とフックを本人が現在の状態のまま承認したリポジトリだけです。それ以外のリポジトリは丸ごと拒否し、リポジトリ、各キーとそのファイル、各フック、承認するコマンドを示します。
+
+```text
+fatal: the repository at '/srv/projects/app/.git' is not accepted on this server: its git configuration or hooks can run a program or send credentials elsewhere (filter.lfs-x.clean in /srv/projects/app/.git/config)
+Nobody has accepted them as they are now (an agent or another person may have written them):
+	filter.lfs-x.clean in /srv/projects/app/.git/config
+Read them, and if you trust them, accept the repository from your own computer or the console:
+	olivares git trust '/srv/projects/app/.git'
+```
+
+それ自体でプログラムを指定するキー（`core.pager`、`core.editor`、`core.sshCommand`、`core.fsmonitor`、`credential.helper` など）には、コマンドスコープで本人の値が設定されます。承認したリポジトリのフックはガードが確認したコピーから実行されます。他の人が書き込めるフォルダーでは、これまでどおりフックは実行されません。ターミナルにマウント名前空間がないホストでは、ガードは `PATH` の先頭にあるだけで、ターミナルの制限理由にそのことが示されます。フォルダー内のエンジン自身の git は同じガードを通り、フックは無効です。セッションの git はネットワークを閉じたセッションの制限内で実行されます。これは Olivares AI を通じて実行される Git を対象としており、同じファイルに対して Olivares AI の外から手動で実行される Git は対象外です。
+
+承認は本人だけのもので、エンジンだけが書き込むホームの隣に保存されます。設定やフックが後で変わると承認は終わります。承認できるのはサインインした人だけです。API トークン、セッションの資格情報、委任された資格情報、エージェントは `403 git_trust_person_only` で拒否され、ターミナルのステップアップが適用されます。セッション自身のフォルダーについては `/runs/{ref}/git-trust` でも応答します。
+
+- `GET /workspaces/{ref}/git-trust?path=<directory>`
+- `POST /workspaces/{ref}/git-trust` `{"path":"<directory>","digest":"<digest>"}`
+- `DELETE /workspaces/{ref}/git-trust?path=<directory>`
+
+`GET` は何も変更しません。`POST` は、読み取り後にリポジトリが変わっていれば `409 git_repository_changed`、設定が別のファイルを読み込んでいれば `409 git_repository_cannot_be_accepted` を返します。CLI では `olivares git trust <path>`（と `--undo`）、コンソールではターミナルのメニューの **Git リポジトリを承認…** を使います。
 
 ## トランスポート（Olivares AI Community）
 

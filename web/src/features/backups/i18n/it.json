@@ -218,6 +218,9 @@
     "notIncluded": "Non incluso in questo backup",
     "notIncludedHint": "Questi percorsi non sono in questo backup. Il motivo sotto ciascuno indica cosa fare, se serve.",
     "notIncludedReason": "Motivo: {{reason}}",
+    "license": "Licenza",
+    "licenseCarried": "Sigillato in questo backup: {{files}}. Ripristinata sul server dove è stata creata, la licenza continua a funzionare (una licenza che quel server ha nel frattempo viene mantenuta). Ripristinata su un altro server, quel server riparte senza una licenza attiva finché non la attivi lì: {{command}}",
+    "licenseTrustOnly": "In questo backup è sigillato solo il documento di fiducia della licenza; nessuna licenza.",
     "loadFailed": "Impossibile caricare il dettaglio del backup."
   },
   "empty": {

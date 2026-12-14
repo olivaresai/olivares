@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "Folders stay restricted as they were under Olivares AI Engineer: each one is reached only through its grants, and no grant can be added or changed without that license.",
+    "lifted": "An administrator lifted the folder restriction: every folder is reached by role. Installing the Olivares AI Engineer license restores it."
+  },
+  "providers": {
+    "inForce": "Providers stay assigned as they were under Olivares AI Business: each person reaches only the providers given to them, and no assignment can be added or changed without that license.",
+    "lifted": "An administrator lifted the provider assignment: the organization's providers are reached as without Olivares AI Business. Installing its license restores it."
+  },
+  "waysOut": "Two ways out: install the license, or lift the restriction for the organization.",
+  "liftAction": "Lift…",
+  "dialogTitle": {
+    "folders": "Lift the folder restriction",
+    "providers": "Lift the provider assignment"
+  },
+  "dialogDescription": {
+    "folders": "Every folder will be reached by role again: editors work in it and viewers read it. The grants stay stored and listed.",
+    "providers": "The organization's providers will be reached as without Olivares AI Business: a key an administrator shared is everyone's."
+  },
+  "oneWay": "This cannot be undone without the license: only installing it restores the restriction.",
+  "opensTitle": "What opens, and to whom",
+  "opensNothing": "Nobody gains access now, but folders or providers added later will not be restricted.",
+  "access": {
+    "work": "work",
+    "read": "read",
+    "use": "use"
+  },
+  "kind": {
+    "folder": "Folder",
+    "provider_profile": "Provider",
+    "provider_key": "Provider key"
+  },
+  "confirm": "Lift for the organization",
+  "lifted_toast": "The restriction is lifted. The audit log records it.",
+  "controls": {
+    "waysOut": "Two ways out: install Olivares AI Business, or lift it on this server.",
+    "liftAction": "Lift…",
+    "confirm": "Lift",
+    "storedTitle": "What is stored",
+    "loginPostureOneWay": "The audit log records the lift and what the posture held. The stored posture is cleared, so installing Olivares AI Business does not bring it back: set it again there if you need it.",
+    "oneWay": "The audit log records the lift. It ends the refusal of what is stored now: if that changes, or Olivares AI Business is installed, it applies again. Nothing stored is deleted.",
+    "liftedToast": "Lifted. The audit log records it.",
+    "login-posture": {
+      "inForce": "Sign-in is open only to administrators: this server stores a login posture (single sign-on or a network allow-list) that this build cannot enforce.",
+      "title": "Lift the stored login posture",
+      "lift": "Single sign-on stops being required and the network allow-list is emptied: everyone signs in with a password again, from any address."
+    },
+    "managed-scim": {
+      "inForce": "Removing a member is refused: this organization stores a managed SCIM target and this build cannot push to it, so the person's access there would stay alive.",
+      "title": "Lift the managed SCIM target",
+      "lift": "Members can be removed again. The target is not told: remove each person there yourself."
+    },
+    "tool-pins": {
+      "inForce": "A tool whose definition no longer matches the one this organization pinned is refused: this build cannot review or re-pin it.",
+      "title": "Lift the stored tool pins",
+      "lift": "Tools are called whatever their definition, without the pin check."
+    },
+    "department-policies": {
+      "inForce": "The people an approval policy or DLP ruleset was assigned to (by department, group, role or person) are refused what it governs: this build cannot select it.",
+      "title": "Lift the assigned policies",
+      "lift": "Those people get the organization-wide policies, like everyone else."
+    },
+    "recording": {
+      "inForce": "Everyone but administrators is refused on the surfaces this organization requires recorded: this build cannot record.",
+      "title": "Lift the required recording",
+      "lift": "Those surfaces open to everyone, and nothing is recorded."
+    },
+    "decoys": {
+      "inForce": "This server is configured with decoy credentials (OLIVARES_DECOY_CREDENTIALS_CONFIG), and this build plants none and watches for none.",
+      "title": "Lift the decoy credentials",
+      "lift": "The server stops warning that it runs without its decoys. None is planted or watched."
+    }
+  },
+  "storedKind": {
+    "require_sso": "Single sign-on required",
+    "network_allow_cidr": "Allowed network",
+    "managed_scim_target": "SCIM target",
+    "tool_pin": "Pinned tool",
+    "approval-policy": "Approval policy",
+    "dlp-ruleset": "DLP ruleset",
+    "recorded_namespace": "Recorded surface",
+    "decoy_config": "Decoy file"
+  }
+}

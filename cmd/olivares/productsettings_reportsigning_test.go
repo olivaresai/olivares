@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The stored report-signing switch is Business's (EDITIONS.md A9) and only the licensed
+// The stored report-signing switch is Business's and only the licensed
 // build reads it. Every build rewrites the whole settings document on each save, so a
 // build that does not read it still carries it across activation and module changes
 // unchanged: a binary swap back finds the switch as it was.

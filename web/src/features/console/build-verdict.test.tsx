@@ -147,7 +147,7 @@ describe('the signed-build line of the Edition page', () => {
     expect(line).not.toHaveTextContent('Verified')
   })
 
-  it('says an installation without its release identity cannot be verified', async () => {
+  it('says an installation without a local trust pin cannot verify locally and gives the next step', async () => {
     vi.spyOn(attestationApi, 'components').mockResolvedValue(
       answer(engine({ status: 'not_verifiable', reason: 'trust_unavailable' })),
     )
@@ -155,8 +155,12 @@ describe('the signed-build line of the Edition page', () => {
     const line = await verdict()
     expect(line).toHaveTextContent('Not verifiable')
     expect(line).toHaveTextContent(
-      'This installation has no provisioned release identity',
+      'No local release trust pin is installed on this host',
     )
+    expect(line).toHaveTextContent(
+      'Check the installed binary against the signed release checksums in Supply chain, or install a local trust pin.',
+    )
+    expect(line).not.toHaveTextContent('provisioned release identity')
   })
 
   it('says a build without installed evidence was not read', async () => {
@@ -216,6 +220,36 @@ describe('the signed-build line of the Edition page', () => {
         )
         expect(line).toHaveTextContent(
           i18n.t('attestation:supply.reason.signature_mismatch'),
+        )
+        expect(line.textContent).not.toMatch(/supply\.|attestation:/)
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage(previous)
+        })
+      }
+    },
+  )
+
+  it.each(LANGUAGE_CODES)(
+    'says the unpinned reason and next step in words of %s, never a key',
+    async (language) => {
+      const previous = i18n.language
+      vi.spyOn(attestationApi, 'components').mockResolvedValue(
+        answer(
+          engine({ status: 'not_verifiable', reason: 'trust_unavailable' }),
+        ),
+      )
+      try {
+        await act(async () => {
+          await i18n.changeLanguage(language)
+        })
+        renderVerdict()
+        const line = await verdict()
+        expect(line).toHaveTextContent(
+          i18n.t('attestation:supply.reason.trust_unavailable'),
+        )
+        expect(line).toHaveTextContent(
+          i18n.t('attestation:supply.nextStep.trust_unavailable'),
         )
         expect(line.textContent).not.toMatch(/supply\.|attestation:/)
       } finally {

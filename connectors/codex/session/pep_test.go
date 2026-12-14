@@ -14,13 +14,14 @@ import (
 	"time"
 )
 
-// realPreToolUsePayload is a VERBATIM capture from a live `codex exec` run against
-// codex-cli 0.145.0 — not a hand-written fixture. Every test that asserts something about
-// the inbound shape asserts it against what Codex actually sent.
-const realPreToolUsePayload = `{"session_id":"019fc4c3-40c5-7371-9c92-7b269d23897b","turn_id":"019fc4c3-4157-7380-867c-474a842a75e5","transcript_path":"/workspace/.s528-probe/sessions/2026/08/03/rollout-2026-08-03T01-15-58-019fc4c3-40c5-7371-9c92-7b269d23897b.jsonl","cwd":"/workspace/.s528-probe","hook_event_name":"PreToolUse","model":"gpt-5.6-terra","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"echo HELLO_S528"},"tool_use_id":"exec-5e34277c-9063-4eb0-95dd-79e6fe3e8960"}`
+// realPreToolUsePayload is a capture from a live `codex exec` run against codex-cli 0.145.0,
+// not a hand-written fixture: only the probe directory and the echoed word were replaced by
+// neutral ones. Every test that asserts something about the inbound shape asserts it against
+// what Codex actually sent.
+const realPreToolUsePayload = `{"session_id":"019fc4c3-40c5-7371-9c92-7b269d23897b","turn_id":"019fc4c3-4157-7380-867c-474a842a75e5","transcript_path":"/home/dev/codex-probe/sessions/2026/08/03/rollout-2026-08-03T01-15-58-019fc4c3-40c5-7371-9c92-7b269d23897b.jsonl","cwd":"/home/dev/codex-probe","hook_event_name":"PreToolUse","model":"gpt-5.6-terra","permission_mode":"bypassPermissions","tool_name":"Bash","tool_input":{"command":"echo HELLO_PROBE"},"tool_use_id":"exec-5e34277c-9063-4eb0-95dd-79e6fe3e8960"}`
 
-// realSessionStartPayload is likewise a verbatim capture.
-const realSessionStartPayload = `{"session_id":"019fc4c3-40c5-7371-9c92-7b269d23897b","transcript_path":"/workspace/.s528-probe/sessions/2026/08/03/rollout.jsonl","cwd":"/workspace/.s528-probe","hook_event_name":"SessionStart","model":"gpt-5.6-terra","permission_mode":"bypassPermissions","source":"startup"}`
+// realSessionStartPayload is likewise a capture, with the same replacements.
+const realSessionStartPayload = `{"session_id":"019fc4c3-40c5-7371-9c92-7b269d23897b","transcript_path":"/home/dev/codex-probe/sessions/2026/08/03/rollout.jsonl","cwd":"/home/dev/codex-probe","hook_event_name":"SessionStart","model":"gpt-5.6-terra","permission_mode":"bypassPermissions","source":"startup"}`
 
 type fakeDecider struct {
 	calls    int
@@ -152,7 +153,7 @@ func TestRedactionOfTheRequest(t *testing.T) {
 	if req.ResourceKind != kindShell {
 		t.Errorf("a Bash call must be classified as shell, got %q", req.ResourceKind)
 	}
-	if req.ResourceRef != "echo HELLO_S528" && req.ResourceRef != "echo" {
+	if req.ResourceRef != "echo HELLO_PROBE" && req.ResourceRef != "echo" {
 		t.Errorf("resource ref should be the command head, got %q", req.ResourceRef)
 	}
 	if req.ToolUseID == "" {

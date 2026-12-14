@@ -2,10 +2,13 @@
   "title": "Git-Veröffentlichung",
   "subtitle": "Commits pushen, Pull-Requests öffnen und mergen – über genehmigte Veröffentlichungsziele.",
   "notice": "Jede Anfrage wird im Moment des Sendens gegen die genehmigten Bindungen des Ziels und Ihre Berechtigung geprüft. Ein ungewisses Ergebnis auf dem Host wird nie erneut gesendet: Gleichen Sie es ab, um den Host zu lesen.",
+  "sources": {
+    "folderRemote": "Das Remote-Repository eines Ordners erzeugt sein Ziel: Öffnen Sie in Dateien den Ordner, wählen Sie Remote-Repository und geben Sie die Adresse des Repositorys, die Serverart, den Branch, in den Pull-Requests gehen, und ein Token ein. Festlegen kann es die Person, die den Ordner hinzugefügt hat, oder eine Administratorin bzw. ein Administrator für Ordner.",
+    "openFiles": "Dateien öffnen"
+  },
   "actions": {
     "refresh": "Aktualisieren",
     "newTarget": "Neues Ziel",
-    "newTargetNeedsWorkspace": "Wählen Sie im Organisationsmenü einen Arbeitsbereich, um ihm ein Ziel hinzuzufügen.",
     "open": "Öffnen",
     "edit": "Bearbeiten",
     "delete": "Löschen",
@@ -30,8 +33,8 @@
     "title": "Veröffentlichungsziele",
     "description": "Jedes Ziel bindet genehmigte Anmeldedaten und ein genehmigtes Repository an ein Push-Präfix und an die Branches, in die es mergen darf.",
     "empty": "Keine Veröffentlichungsziele",
-    "emptyAdmin": "Wählen Sie einen Arbeitsbereich und erstellen Sie ein Ziel aus einer genehmigten Anmeldedaten-Bindung und einer genehmigten Repository-Bindung.",
-    "emptyReader": "Ziele werden von einem Zieladministrator erstellt. Ziele, die Sie lesen dürfen, werden hier aufgeführt.",
+    "emptyAdmin": "Noch hat kein Ordner ein Remote-Repository. Legen Sie eines in Dateien fest oder erstellen Sie mit Neues Ziel ein Ziel aus einer genehmigten Anmeldedaten-Bindung und Repository-Bindung.",
+    "emptyReader": "Ein Ziel erscheint hier, sobald in Dateien das Remote-Repository eines Ordners festgelegt wird, durch die Person, die den Ordner hinzugefügt hat, oder eine Administratorin bzw. einen Administrator für Ordner. Ziele, die Sie lesen dürfen, stehen hier.",
     "open": "Ziel {{id}} öffnen"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Fügen Sie am Ende / hinzu, zum Beispiel task/.",
     "basesHint": "Die Branches, auf die Pull-Requests und Merges zielen dürfen, einer pro Zeile. Höchstens 16.",
     "create": "Ziel erstellen",
-    "save": "Änderungen speichern"
+    "save": "Änderungen speichern",
+    "chooseWorkspace": "Arbeitsbereich wählen"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "Der Ordner der Sitzung ist auf keinem Branch. Wechseln Sie auf einen Branch und liefern Sie dann erneut aus.",
     "no_commit": "Der Branch der Sitzung hat noch keinen Commit.",
     "nothing_to_ship": "Der Commit der Sitzung fügt dem Branch, in den er gemergt würde, nichts hinzu.",
-    "commit_refused": "Der Ordner der Sitzung hat den Commit abgelehnt: Er ist schreibgeschützt, arbeitet noch oder Ihr Profil hat keinen Namen und keine E-Mail.",
+    "commit_refused": "Der Ordner der Sitzung hat den Commit abgelehnt.",
     "approval_denied": "Eine Person hat diesen Push nicht genehmigt, oder die Genehmigung ist abgelaufen. Liefern Sie erneut aus, um eine neue Prüfung anzufordern.",
     "approval_unavailable": "Der Genehmigungsdienst konnte nicht antworten. Liefern Sie in einem Moment erneut aus.",
     "folder_target": "Dieses Ziel ist das eigene Remote eines Ordners: Wer den Ordner registriert hat, legt es am Ordner fest (Dateien › Remote), und kein Zieladministrator schreibt, ändert oder löscht es.",
     "session_required": "Eine Veröffentlichung auf das eigene Remote eines Ordners kommt aus einer Sitzung: Nennen Sie den Sitzungslauf, den sie veröffentlicht.",
     "invalid_pull_request_url": "Der Link ist nicht die Adresse eines Pull Requests eines freigegebenen Repositorys.",
     "pull_request_not_found": "Diesen Pull Request gibt es beim Host nicht, oder die freigegebene Anmeldung kann ihn nicht sehen."
+  },
+  "commitRefused": {
+    "read_only": "Der Ordner der Sitzung ist schreibgeschützt oder Ihr Zugriff darauf ist eingeschränkt, daher kann der Commit dort nicht geschrieben werden.",
+    "still_working": "Eine an diese Sitzung übergebene Arbeit belegt noch ihren Ordner. Warten Sie, bis sie fertig ist, oder stoppen Sie sie, und führen Sie Ship dann erneut aus.",
+    "no_identity": "Ihr Profil hat keinen Namen und keine E-Mail-Adresse, die ein Commit braucht. Ergänzen Sie sie in Ihrem Profil und führen Sie Ship dann erneut aus.",
+    "message": "Die Commit-Nachricht wurde abgelehnt: Sie ist leer, länger als 8192 Bytes oder enthält ein Signed-off-by, das der einreichenden Person vorbehalten ist.",
+    "nested_repository": "Der Ordner der Sitzung enthält ein eigenes Git-Repository, das nicht veröffentlicht wird. Verschieben Sie es aus dem Ordner, entfernen Sie es oder committen Sie darin.",
+    "git": "Git hat den Commit abgelehnt. Was Git gemeldet hat:",
+    "session": "Das Git der Sitzung kann gerade nicht verwendet werden. Was die Engine gemeldet hat:"
   },
   "intents": {
     "title": "Absichten",
@@ -334,10 +347,10 @@
     "button": "Ausliefern",
     "shipTo": "An {{prefix}} ausliefern",
     "title": "Diese Sitzung ausliefern",
-    "description": "Committet die Änderungen der Sitzung in Ihrem Namen, pusht sie auf einen Branch unter {{prefix}} und öffnet einen Pull-Request, alles in einer Aktion.",
+    "description": "Committet die Änderungen dieser Sitzung in Ihrem Namen, pusht sie auf einen Branch unter {{prefix}} und öffnet in einem Schritt einen Pull Request. Änderungen im Ordner, die nicht von dieser Sitzung stammen, bleiben uncommittet an Ort und Stelle. Eine Bearbeitung außerhalb von Olivares (z. B. in einem externen Editor oder Ihrem eigenen Terminal) während eines Zuges oder kurz bevor der Snapshot am Zugende fertig gelesen wurde, zählt als Änderung dieses Zuges.",
     "submit": "Ausliefern",
     "message": "Commit-Nachricht",
-    "messageHint": "Wird nur verwendet, wenn der Ordner der Sitzung Änderungen hat. Standard ist der Titel.",
+    "messageHint": "Wird nur verwendet, wenn diese Sitzung Änderungen zum Committen hat. Standardmäßig der Titel.",
     "shipped": "Ausgeliefert: <branch /> ist gepusht.",
     "shippedToast": "Ausgeliefert.",
     "pullRequest": "Pull-Request #{{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "Die Auslieferung wurde nicht abgeschlossen",
     "incompletePush": "Der Push von <branch /> wurde nicht angewendet ({{state}}). Prüfen Sie die Absichten dieses Ziels und liefern Sie dann erneut aus.",
     "incompletePullRequest": "<branch /> ist gepusht, aber der Pull-Request wurde nicht geöffnet ({{code}}). Liefern Sie erneut aus, um es zu wiederholen.",
-    "pullRequests": "Pull-Requests"
+    "pullRequests": "Pull-Requests",
+    "commitsTitle": "Änderungen dieser Sitzung, die committet werden",
+    "commitsNone": "Diese Sitzung hat keine Änderungen mehr zum Committen.",
+    "leftTitle": "Im Ordner belassen, nicht committet",
+    "leftYourSession": "Ihre Sitzung {{name}}",
+    "leftTruncated": "Es werden mehr Änderungen ausgelassen, als diese Liste zeigt.",
+    "changesLoading": "Die Änderungen dieser Sitzung werden gelesen…",
+    "changesUnread": "Die Änderungen dieser Sitzung konnten hier nicht gelesen werden. Das Ausliefern committet trotzdem nur die Änderungen dieser Sitzung.",
+    "leftReason": {
+      "outside_session": "außerhalb dieser Sitzung geändert",
+      "other_session": "außerhalb dieser Sitzung geändert, während eine andere Sitzung dieses Ordners arbeitete",
+      "unknown": "außerhalb dieser Sitzung geändert, oder die Engine kann es nicht feststellen",
+      "other_person": "eine andere Person arbeitete zu diesem Zeitpunkt in diesem Ordner"
+    },
+    "commitsNoneAhead": "Keine Änderungen dieser Sitzung zu committen; der Branch ist voraus und seine Commits werden gepusht.",
+    "pushTitle": "Was gepusht wird",
+    "pushCommitOnly": "Der Commit dieses Ship-Vorgangs.",
+    "pushCommitAndOwn": "Der Commit dieses Ship-Vorgangs plus frühere Commits dieser Sitzung: {{ahead}}.",
+    "pushCommitAndOther": "Der Commit dieses Ship-Vorgangs plus Commits bereits auf dem Branch: {{ahead}} (davon {{other}} nicht von dieser Sitzung).",
+    "pushAheadOnly": "Commits bereits auf dem Branch: {{ahead}} (davon {{other}} nicht von dieser Sitzung).",
+    "pushCommitThisSession": "diese Sitzung",
+    "pushCommitYours": "von Ihnen: {{author}}",
+    "pushTruncated": "Auf dem Branch befinden sich mehr Commits, als diese Liste zeigt."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "Diese Sitzung hat keine Änderungen mehr zum Committen. Die anderen Änderungen im Ordner stammen nicht von dieser Sitzung und bleiben uncommittet."
   }
 }

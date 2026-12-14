@@ -322,7 +322,7 @@ func TestAuditFilteredRoutesKeepRBACGuards(t *testing.T) {
 	}
 	viewer := issue(auth.RoleViewer)
 
-	// Ruling 33: the audit record is an administrator's read; a viewer or editor is refused.
+	// The audit record is an administrator's read; a viewer or editor is refused.
 	for _, tok := range []string{viewer, issue(auth.RoleEditor)} {
 		if r := h.do("GET", "/v1/audit?action=agent.", tok, nil, nil); r.code != http.StatusForbidden {
 			t.Fatalf("viewer/editor filtered tenant audit = %d %s, want 403", r.code, r.raw)

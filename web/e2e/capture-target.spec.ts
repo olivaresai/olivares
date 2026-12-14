@@ -247,12 +247,76 @@ test.describe('capture target — the instant of the photo', () => {
     await exigirInstanteLimpio(page, 'workspace', { version: VERSION })
   })
 
+  test("accepts the product's own backup mountpoint", async ({ page }) => {
+    for (const texto of [
+      'Mount it at /mnt/olivares-backups/&lt;filesystem UUID&gt;.',
+      'Mounted at /mnt/olivares-backups/0b6f6d2e-7c1a-4f3e-9d55-2f1c8e0a9b13',
+      'The mountpoint is /mnt/olivares-backups',
+    ]) {
+      await monta(page, `<main><h1>Backups</h1><p>${texto}</p></main>`)
+      await exigirInstanteLimpio(page, 'backups', { version: VERSION })
+    }
+  })
+
+  test('refuses a mount that only resembles the backup mountpoint or leaves it', async ({
+    page,
+  }) => {
+    for (const ruta of [
+      '/media/olivares-backups',
+      '/media/olivares-backups/x',
+      '/mnt/olivares-backups.old/x',
+      '/mnt/olivares-backups-2/x',
+      '/mnt/olivares-backupsx',
+      '/mnt/olivares-backups/../data/x',
+      '/mnt/olivares-backups/..',
+    ]) {
+      await monta(
+        page,
+        `<main><h1>Backups</h1><p>Mounted at ${ruta}</p></main>`,
+      )
+      await expect(
+        exigirInstanteLimpio(page, 'backups', { version: VERSION }),
+      ).rejects.toThrow(/path of the capture host/)
+    }
+  })
+
+  test('refuses the name of a disk of the capture host however it is spelled', async ({
+    page,
+  }) => {
+    // Built at run time, so this exported file does not spell the name either.
+    const disk = ['external', 'disk'].join('')
+    for (const ruta of [
+      `/srv/${disk}/x`,
+      `/var/lib/${disk}/x`,
+      `${disk}/x`,
+      `~/${disk}/x`,
+      `%2Fmnt%2F${disk}%2Fx`,
+      `C:\\${disk}\\x`,
+      `/mnt/olivares-backups/../${disk}/x`,
+      `/srv/${disk.toUpperCase()}/x`,
+    ]) {
+      await monta(page, `<main><h1>Workspace</h1><p>Folder: ${ruta}</p></main>`)
+      await expect(
+        exigirInstanteLimpio(page, 'workspace', { version: VERSION }),
+      ).rejects.toThrow(
+        /path of the capture host|names a disk of the capture host/,
+      )
+    }
+    // Its parts apart, or in another order, are not the name.
+    await monta(
+      page,
+      '<main><h1>Workspace</h1><p>/srv/external/disk and /srv/disk-external</p></main>',
+    )
+    await exigirInstanteLimpio(page, 'workspace', { version: VERSION })
+  })
+
   test('rejects a path of the capture host, in the page or in a dialog', async ({
     page,
   }) => {
     for (const ruta of [
-      '/mnt/externaldisk/tmp.QOzg4FEZQY',
-      '/workspace/scratch/tmp.QOzg4FEZQY',
+      '/mnt/data/tmp.X',
+      '/media/usb/tmp.X',
+      '/workspace/scratch/tmp.X',
       '/home/someone/.config',
       '/Users/someone/Library',
       '/root/.config',
@@ -286,7 +350,7 @@ test.describe('capture target — the instant of the photo', () => {
     ).rejects.toThrow(/path of the capture host/)
   })
 
-  test('rechaza un indicador de carga visible', async ({ page }) => {
+  test('rejects a visible loading indicator', async ({ page }) => {
     await monta(
       page,
       '<main><h1>Identity &amp; NHI</h1>' +
@@ -294,7 +358,7 @@ test.describe('capture target — the instant of the photo', () => {
     )
     await expect(
       exigirInstanteLimpio(page, 'identity', { version: VERSION }),
-    ).rejects.toThrow(/indicador de carga/)
+    ).rejects.toThrow(/loading indicator/)
   })
 })
 

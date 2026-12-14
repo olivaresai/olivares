@@ -37,25 +37,25 @@ func TestCommunityAvailabilityDescriptions(t *testing.T) {
 		route string
 		count int
 	}{
-		// deploy is withheld whole (, EDITIONS FL3): the Community build links no deploy
+		// deploy is withheld whole: the Community build links no deploy
 		// module, and its registry placeholder refuses the namespace, so no row checks it here.
-		// finops is withheld whole (EDITIONS U5): the Community build links no finops module, so
+		// finops is withheld whole: the Community build links no finops module, so
 		// no row checks its stand-in here; the licensed table reads scripts/openapi-op-catalog-licensed.tsv.
 		{"governance", "emergency_noenterprise.go", "Returns HTTP 403 with edition_required because break-glass access requires Olivares AI Business; no break-glass action is performed.", "/breakglass", 7},
 		{"governance", "emergency_noenterprise.go", "Returns HTTP 403 with edition_required because approval review quality requires Olivares AI Business; no report is produced.", "/approvals/review-quality", 1},
 		// Shared vaults answer with the same businessRequired (shared_vaults_noenterprise.go):
 		// the list, the create, the shares and their candidates.
 		{"governance", "emergency_noenterprise.go", "Returns HTTP 403 with edition_required because shared vaults require Olivares AI Business; no vault or share is read or changed.", "/vaults", 6},
-		// redteam is withheld whole (EDITIONS R28): the Community build links no red team module,
+		// redteam is withheld whole: the Community build links no red team module,
 		// and its registry placeholder keeps the module's refusal, so no row checks its stand-in here.
-		// security is withheld whole (EDITIONS R4, R5): the Community build links no security
+		// security is withheld whole: the Community build links no security
 		// module, so no row checks its forensic export stand-in here.
 		// A build without the licensed code composes the observability stand-in
 		// (cmd/olivares/observability_standin_noenterprise.go), not this module: the export
 		// route answers the edition refusal of local tracing (V12, Engineer), and this file's
 		// 501 is never served.
 		{"observability", "export_community.go", "Answers a route of local tracing, which this build does not carry, with the edition refusal of the module's placement.", "", 1},
-		// posture-export is withheld whole (EDITIONS A8): its registry placeholder keeps the
+		// posture-export is withheld whole: its registry placeholder keeps the
 		// module's refusal; the licensed table reads scripts/openapi-op-catalog-licensed.tsv.
 		{"sessions", "channels_noenterprise.go", "Returns HTTP 403 with edition_required because channels, the inbox, handoffs, decision requests and protocol bindings are part of Olivares AI Engineer; nothing is read or changed.", "", 28},
 		// The list of work items and the read of one are refused too: a Community build does not

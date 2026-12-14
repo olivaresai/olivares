@@ -415,6 +415,9 @@ func (p *ReleaseArchive) PlaceV2(ctx context.Context, plan *PlanV2, root *os.Roo
 	if digest != plan.Selection.FetchedObject.SHA256 || size != plan.Selection.FetchedObject.Size {
 		return nil, refuse(KindDigestMismatch, "archive does not match the approved official release checksum")
 	}
+	if p.driver == DriverGemini {
+		return extractGeminiBundleForPlatform(ctx, root, staging, fetched, plan.Selection.Layout, plan.Selection.Platform)
+	}
 	return extractReleaseArchive(ctx, p.driver, root, staging, fetched, plan.Selection.Layout)
 }
 func (p *ReleaseArchive) VerifyPayload(ctx context.Context, access PayloadAccess, inv *ObservedPayloadInventory, policy PackagePolicyV2) error {

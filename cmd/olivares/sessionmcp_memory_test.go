@@ -22,7 +22,7 @@ import (
 // session MCP offers no tool on them: here knowledge, skills and sourcescope.
 // Fresh defaults include skills, so test the disabled profile explicitly and
 // keep a positive check that the standard profile offers its assignment tool in a build
-// that composes the skills catalog (skillsHeld; EDITIONS R8, Engineer).
+// that composes the skills catalog (skillsHeld, Engineer).
 func TestSessionToolsSkipModulesTheNodeDoesNotRun(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

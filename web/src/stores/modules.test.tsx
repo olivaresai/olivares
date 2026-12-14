@@ -189,7 +189,7 @@ describe('modules not enabled on this installation (ARCH C1)', () => {
   })
 
   // The views no spec title places, whose entry carries the placement itself: Retention is
-  // Business and reads below (EDITIONS A6), but its module, compliance, keeps its
+  // Business and reads below, but its module, compliance, keeps its
   // own refusal and has no title, so PLACED_MODULES does not name it.
   const OWN_PLACEMENT: Readonly<
     Record<string, { edition: 'business'; readsBelow: boolean }>

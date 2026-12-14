@@ -13,7 +13,9 @@ import (
 
 // Same shape as the GitHub receiver and the same defect: gather.go serves the
 // webhook mux over PLAINTEXT HTTP and the default address was the WILDCARD
-// ":9801" (finding H-03 of the the model contrast of PR #565).
+// ":9801". A bind that is not loopback (a wildcard, an address without a host,
+// which binds every interface, or one of the host's own addresses) is refused
+// unless the operator declares it with allow_public_bind.
 
 func validGitLabSettings(addr string) map[string]string {
 	return map[string]string{

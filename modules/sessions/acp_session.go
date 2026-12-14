@@ -148,6 +148,9 @@ type acpSession struct {
 	// toolFacts are the native facts of this conversation's live tool calls, by
 	// toolCallId (observeToolCall), for a permission request that names none.
 	toolFacts map[string]acpToolCall
+	// kimiCalls are the calls Kimi Code is streaming, by toolCallId: the tool's name and
+	// kind its first frame gave (kimiStreamedCall).
+	kimiCalls map[string]kimiCall
 	pending   map[string]*acpServerRequest
 	closed    bool
 	// usage is what this launch's turns used, summed from each prompt result.
@@ -441,6 +444,7 @@ func (s *acpSession) beginTurn(id string) {
 	}
 	s.promptID = id
 	s.toolFacts = nil // a call's facts belong to the turn that made it
+	s.kimiCalls = nil
 }
 
 // clearTurn ends the turn with THIS id and never any other. The guard is what
@@ -689,6 +693,9 @@ const maxACPToolFacts = 256
 // and 1.19.4;). Notifications are handled in order on the pump, before the
 // request that follows them. Called with s.mu held.
 func (s *acpSession) observeToolCall(raw json.RawMessage) {
+	if s.driver == providerDriverKimi {
+		raw = s.kimiStreamedCall(raw)
+	}
 	var update struct {
 		Kind string `json:"sessionUpdate"`
 	}
@@ -699,7 +706,15 @@ func (s *acpSession) observeToolCall(raw json.RawMessage) {
 	if json.Unmarshal(raw, &call) != nil || call.ToolCallID == "" {
 		return
 	}
-	if !call.facts.Complete {
+	// Mistral Vibe's call to an MCP tool carries no command or path: what names it is the
+	// tool its effect runs (vibeSessionMCPCall), kept for the request that names only the
+	// call. Whether that name stands is decided with the request (acpRefusesWithoutFacts).
+	vibeMCP := false
+	if s.driver == providerDriverVibe && !call.keysRepeat && !call.commandsDisagree &&
+		call.facts.CommandLine == "" && len(call.facts.FilePaths) == 0 {
+		_, vibeMCP = vibeSessionMCPCall(call)
+	}
+	if !call.facts.Complete && !vibeMCP {
 		// A later update the facts reader cannot vouch for withdraws the earlier facts.
 		delete(s.toolFacts, call.ToolCallID)
 		return
@@ -897,9 +912,9 @@ func acpHandshakeErr(step string, err error) error {
 		return re
 	}
 	if errors.Is(err, errRPCClosed) {
-		return &runErr{http.StatusBadGateway, "the owned provider process ended during " + step}
+		return refusalWithCause(&runErr{http.StatusBadGateway, "the owned provider process ended during " + step}, err)
 	}
-	return &runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}
+	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}, err)
 }
 
 // acpProtocolVersionMatches reports whether the agent answered the ONE major

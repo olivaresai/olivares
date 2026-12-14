@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 // Command olivares-connector-new scaffolds a complete, compiling,
-// boundary-clean out-of-tree connector repository (S142) — the starting point
+// boundary-clean out-of-tree connector repository — the starting point
 // of "build your first connector". It is a thin stdlib-flag front end over
 // scaffold.Generate; all validation (deny-closed, precise refusals) lives
 // there so library and CLI behave identically.

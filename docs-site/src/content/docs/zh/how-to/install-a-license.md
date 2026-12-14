@@ -1,16 +1,17 @@
 ---
 title: 安装许可证并迁移到 Olivares AI Engineer 或 Olivares AI Business
 description: >-
-  已购许可证应放在哪里、如何在不重启引擎的情况下安装、如何检查实际安装内容，
-  以及如何原地从 Olivares AI Community 切换到 Olivares AI Engineer 或 Olivares AI Business。签名在本地使用 Ed25519 验证；自助许可证每次在一台服务器上激活并续期在线租约。
+  如何用激活密钥激活已购买的 Olivares AI Engineer 或 Olivares AI Business 许可证、由什么续期许可证、如何更新、
+  迁移或释放许可证并返回 Olivares AI Community，以及适用于 Olivares AI Enterprise 合同和没有 olivares activate 的旧版本服务器的
+  许可证文件方式。签名在本地使用 Ed25519 验证；自助许可证每次在一台服务器上激活并续期在线租约。
 ---
 
-你购买了一个套餐并收到了许可证。本页说明如何处理它：文件应放在哪里、如何将其应用到
-正在运行的引擎、如何查看实际安装内容，以及购买 Olivares AI Engineer 或 Olivares AI Business 套餐后，如何在不重新安装任何内容
-的情况下将 Olivares AI Community 二进制文件切换为 Olivares AI Business 二进制文件。
+你购买了一个套餐并收到了激活密钥。本页说明如何使用它：如何激活服务器、激活后服务器运行哪个构建、由什么续期
+许可证以及你永远不必为此做什么、如何获取更高版本、如何将许可证迁移到另一台服务器或释放它，以及如何返回 Olivares
+AI Community。随后介绍许可证文件方式，适用于 Olivares AI Enterprise 合同或 以 1.0.1<!-- release-fixed --> 或更早版本部署的服务器。
 
 :::note[开启商业功能的是许可证，而不是二进制文件]
-**已授权构建（Olivares AI Engineer 和 Olivares AI Business 是同一个构建）只有在安装了权益包含该功能的有效许可证时，才会运行该商业功能。** 它在本机校验许可证签名；自助购买的 Olivares AI Engineer 和 Olivares AI Business 服务器还会每 12 小时以及每次启动时向 `licenses.olivares.ai` 续期 72 小时在线激活租约（见下文）。没有许可证，或许可证已过期或被吊销时，该功能的新工作会返回
+**已授权构建（Olivares AI Engineer 和 Olivares AI Business 是同一个构建）只有在安装了权益包含该功能的有效许可证时，才会运行该商业功能。** 它在本机校验许可证签名；自助购买的 Olivares AI Engineer 和 Olivares AI Business 服务器还会大约每 12 小时以及在引擎启动时向 `licenses.olivares.ai` 续期 72 小时在线激活租约（[由什么续期许可证](#由什么续期许可证)），运行 `olivares activate`、`olivares deactivate`、`olivares upgrade`、`apt-refresh` 和 `dnf-refresh` 时也会联系该服务。如需在不向 Olivares AI 发起出站调用的情况下运行付费功能，请使用离线 Olivares AI Enterprise 合同许可证。没有许可证，或许可证已过期或被吊销时，该功能的新工作会返回
 `403 edition_required`；读取、校验和导出你的数据仍然可用，任何许可证也都不会限制用户账户——
 所有层级的自托管用户数量均不受限。Olivares AI Community 二进制文件从不读取许可证来开启或关闭任何功能。
 
@@ -22,11 +23,181 @@ description: >-
 | 你购买的套餐 | 收到的内容 | 如何处理 |
 |---|---|---|
 | Olivares AI Community | 无需安装任何内容 | 已在运行——本页内容均不适用 |
-| Olivares AI Engineer，自托管 | 邮件附件中的**许可证文件**（`olivares-license.key`）和门户访问权限 | 安装许可证、连接服务器，然后切换到已授权构建 |
-| Olivares AI Business（包括按 Olivares AI Enterprise 合同部署的实例），自托管 | 邮件附件中的**许可证文件**（`olivares-license.key`）和门户访问权限 | 安装许可证、连接服务器，然后切换到商业构建 |
+| Olivares AI Engineer 或 Olivares AI Business，自托管 | 单独一封邮件中的**激活密钥**（`OAI-…`），以及第二封包含许可证文件 `olivares-license.key` 和客户门户链接的邮件 | [用激活密钥激活](#用激活密钥激活)；许可证文件用于[许可证文件方式](#许可证文件方式) |
+| 按 Olivares AI Enterprise 合同使用的 Olivares AI Business | 按合同条款提供的**许可证文件**（`olivares-license.key`） | [许可证文件方式](#许可证文件方式) |
 
-许可证是以 `olivares-license.key` 附件发送的单个签名 blob。请将其保存到服务器上运行下列命令的目录中，文件名为 `olivares-license.key`；用于二进制文件
-或 Docker 切换的下载令牌显示在客户门户的 **Downloads** 页面（不在邮件中），且只需安装许可证文件。
+激活密钥只显示一次。如果丢失，请在客户门户中打开 **Licenses** 并选择 **Rotate activation key**：门户会显示一次新
+密钥，旧密钥随即失效。除非你同时选择 **Also release active server**，否则许可证所在的服务器会继续持有它。切勿在
+命令行中传递密钥，也不要把它保存在不需要的文件里：下面的命令会以不回显的方式询问密钥。
+
+## 用激活密钥激活
+
+`olivares activate` 随 Olivares AI Community 1.0.2<!-- release-fixed --> 提供。在更旧的服务器上，请先更新 Olivares AI Community
+（[从软件包安装](/zh/how-to/install-from-packages/#6-升级)），或使用[许可证文件方式](#许可证文件方式)。服务器需要能够
+通过出站 HTTPS 访问 `licenses.olivares.ai`，已授权软件包渠道也由它提供。
+
+在服务器上：
+
+```sh
+sudo olivares activate
+```
+
+它以不回显的方式询问激活密钥（`--key-file <path>` 从文件读取，`-` 从标准输入读取），向许可服务发送这台机器的
+主机名、版本和机器指纹，在写入任何内容之前校验收到的已签名许可证和软件包渠道凭据，然后将本安装切换到已授权构建：
+
+- **deb 和 rpm 软件包**（Debian、Ubuntu、AlmaLinux、Rocky Linux、RHEL、Fedora，以及使用 `zypper` 的 openSUSE
+  Leap）：写入已授权软件包渠道，安装与正在运行的引擎版本相同或更新的 `olivares-business`（绝不安装更旧的版本），
+  并用它启动服务。最后输出 `Olivares AI Business is active on this server.`（或 Engineer）。切换后的首次启动可能
+  需要几分钟，服务器会在此期间准备数据存储：请等待，不要重启服务。如果渠道中还没有你所用版本的
+  `olivares-business`，则不会有任何更改，Olivares AI Community 继续运行；该版本发布后，运行
+  `sudo olivares edition-switch`（无需密钥），或等待服务器在许可证续期时重试。
+- **Alpine (apk) 和 Arch Linux 软件包**：安装许可证后以
+  `No supported package manager (apt, dnf, zypper) detected.` 停止；请使用[软件包安装](#3--community--business原地切换)中带
+  `--target` 的命令切换二进制文件。
+- **你自行安装的二进制文件**（`install.sh`）：下载已授权构建、校验签名并原地替换；之后重启服务
+  （`sudo systemctl restart olivares`）。
+- **Docker 和 Compose**：在容器中运行
+  （`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate`，或
+  `docker exec -it olivares olivares activate`），然后重启容器。该版本保存在数据卷中，详见 [Docker 与
+  Compose](#docker-与-compose)。
+
+也可以在控制台中操作：以系统管理员身份登录，打开 **设置 › 版本**，在 **使用许可证密钥激活** 下粘贴密钥并选择
+**激活并切换**（如果你的组织要求，还需进行二次验证）。在 deb 或 rpm 安装上，由 `olivares-edition-switch` 服务切换
+软件包，页面会跟踪切换直到服务器恢复；如果该服务未启用，页面会显示需要运行的命令 `sudo olivares edition-switch`。
+
+然后检查：
+
+```sh
+sudo olivares license status --data-dir /var/lib/olivares
+```
+
+输出会列出许可证及其版本、`renewed_by: service`，并在 `key_activation` 下列出当前租约的结束时间和下一次续期时间。
+**设置 › 版本** 显示相同信息，并标明 **已在此服务器上激活**。持有 Olivares AI Business 许可证时，请开启模块
+（`starter`、`regulated` 或 `full`；参见[开启 Business 模块](#开启-business-模块)）。
+
+如果许可证已在另一台服务器上激活，`activate` 不做任何更改并给出说明：请在那台服务器上释放它，或使用 `--transfer`
+将它迁移到这里（[将许可证迁移到另一台服务器](#将许可证迁移到另一台服务器)）。
+
+## 由什么续期许可证
+
+用激活密钥激活的服务器持有一份 72 小时租约，绑定到这台机器和这次部署。服务器会自行向许可服务续期租约，大约每
+12 小时一次，并在引擎启动时续期（启动时最多每 15 分钟询问一次许可服务）。每次续期还会更新软件包渠道凭据，并重写
+`/etc/apt`、`/etc/yum.repos.d` 或 `/etc/zypp` 下的渠道文件。续订的订阅就是这样送达服务器的。
+
+你无需做任何事。你永远不需要安装新的许可证文件、重新安装、为许可证重启引擎、运行 `license connect apt-refresh` 或
+`dnf-refresh`，也不需要删除 `olivares activate` 写入的渠道文件：这些文件中写明由 `olivares deactivate` 删除它们，
+而软件包管理器需要它们来获取付费更新。
+
+在无法连接许可服务期间，服务器会保持当前版本直到所持租约结束，并持续重试。当许可服务因为此服务器不能再持有该
+许可证而拒绝续期时，版本会在该次续期时终止，剩余小时数不再计入；已存储的数据仍然可读。此时 `status` 和
+**设置 › 版本** 显示的内容见[检查实际安装内容](#2--检查实际安装内容)。
+
+## 更新到更高版本
+
+deb 或 rpm 安装像获取操作系统自身的更新一样，使用其软件包管理器，从 `olivares activate` 配置、并由服务器保持续期的
+已授权渠道获取付费更新：
+
+```sh
+sudo apt-get update && sudo apt-get install --only-upgrade olivares-business
+```
+
+```sh
+sudo dnf upgrade 'olivares*'
+```
+
+```sh
+sudo zypper --non-interactive update olivares-business
+```
+
+第一行适用于 Debian 和 Ubuntu，第二行适用于 AlmaLinux、Rocky Linux、RHEL 和 Fedora，第三行适用于 openSUSE Leap。
+第二行的模式涵盖 `olivares-business`，在装有 SELinux targeted 策略的服务器上还涵盖 `olivares-selinux`。
+升级会在迁移前快照之后，用新版本重启原本正在运行的服务，原本已停止的服务则保持停止；`systemctl status olivares`
+会显示这次重启。`olivares upgrade` 在软件包安装上会被拒绝（退出码 2）：`/usr/bin/olivares` 归软件包管理器管理。
+在二进制文件或容器安装上，`olivares upgrade --edition business` 使用激活自身的凭据获取更新，无需下载令牌。
+
+## 将许可证迁移到另一台服务器
+
+同一时间许可证只在一台服务器上有效。
+
+1. 在持有许可证的服务器上释放它。该命令会询问激活密钥：
+
+   ```sh
+   sudo olivares deactivate
+   ```
+
+   它在许可服务上释放许可证，这不计为一次迁移；只有在许可服务确认释放后，它才会删除这台服务器的许可证、软件包
+   渠道凭据、激活状态和渠道文件。`olivares-business` 软件包仍保持安装，服务器继续以 Olivares AI Community 的
+   功能运行；所有已存储的记录仍可读取、导出和删除。
+2. 在新服务器上[用激活密钥激活](#用激活密钥激活)。
+
+如果旧服务器已不存在，或无法连接许可服务，请在新服务器上迁移许可证：
+
+```sh
+sudo olivares activate --transfer
+```
+
+通过这种方式，许可证在 30 天内最多迁移 3 次。旧服务器会在下一次能连接到许可服务的启动或续期时停止使用付费版本，
+最迟在其租约结束时（最后一次续期后 72 小时）停止。在控制台中，同样的拒绝会提供 **转移到此服务器**。达到上限时，
+请在持有许可证的服务器上运行 `sudo olivares deactivate` 释放它，或联系支持团队。
+
+通过许可证文件方式（`license connect start`）连接、且已不存在的服务器，请在客户门户中释放：**Licenses** 会列出
+许可证绑定的每台服务器，并提供释放操作。
+
+## 返回 Olivares AI Community
+
+上文的 `sudo olivares deactivate`（许可证文件方式下为 `sudo olivares license uninstall --data-dir /var/lib/olivares --yes`）
+就是返回的方式：服务器继续以 Olivares AI Community 的功能运行，付费页面和路由返回 `403 edition_required`，你的数据保持
+原位。这两条命令都会自动关闭由许可证开启的附加模块（`licensed-defaults`），并在下次启动时将释放记录写入审计账本。如果
+`/etc/olivares/olivares.env` 中设置了 `OLIVARES_LICENSE` 或 `OLIVARES_LICENSE_PATH`，`olivares license uninstall`
+会拒绝执行，直到你删除该行。
+
+你手动启用、提升或配置的任何附加模块都会保持开启；只要其中任何一个仍有配置，Olivares AI Community 软件包就拒绝启动，以
+免有人误以为某项并未生效的保护正在生效。拒绝信息会列出每个附加模块、其配置位置（环境变量、`/etc/olivares/olivares.env`
+或激活清单），以及关闭它所需的准确命令 `sudo olivares enterprise disable <add-on> --data-dir /var/lib/olivares --yes`
+（或使用 `sudo olivares enterprise disable full --data-dir /var/lib/olivares --yes` 关闭全部五个自助包，包含手动启用的
+自助附加模块，但不含 Enterprise 包附加模块）。该命令不需要许可证，保留已准备的配置，无需停止服务或启动引擎即可在数秒内完
+成；即使在写入中途被打断，清单仍可被服务正常读取。
+
+在 Olivares AI Server 上，移除许可证后运行 `sudo systemctl start olivares-edition.service` 即可完成切换；如果
+`/etc/olivares/olivares.env` 中仍有许可证变量、仍有手动启用的附加模块处于开启状态，或公共仓库只提供更旧的 Community
+版本，该服务会在替换 `olivares-business` 之前拒绝执行。
+
+在软件包安装上，从安装服务器时使用的公共软件包仓库换回相同版本的 Olivares AI Community 软件包：
+
+```sh
+sudo apt-get install olivares="$(dpkg-query -W -f='${Version}' olivares-business)" && sudo systemctl enable --now olivares
+sudo dnf swap olivares-business "olivares = $(rpm -q --qf '%{VERSION}' olivares-business)" && sudo systemctl enable --now olivares
+```
+
+第一行适用于 Debian 和 Ubuntu，第二行适用于 AlmaLinux、Rocky Linux、RHEL 和 Fedora。在 openSUSE Leap 上，Olivares AI
+Community 是从经过验证的发布 `.rpm` 文件而非公共 `zypper` 仓库安装的，请先运行 `sudo zypper remove olivares-business`
+删除付费软件包，再安装相同版本经过验证的 `olivares` 发布 `.rpm`（[从软件包安装](/zh/how-to/install-from-packages/)）。数
+据目录和配置保持不变（在 openSUSE Leap 上，修改过的 `/etc/olivares/olivares.env` 会保存为
+`/etc/olivares/olivares.env.rpmsave`）；以后如需再次激活，运行 `sudo olivares activate`，许可证的默认附加模块也会重新
+开启。
+
+## 卸载
+
+先释放许可证（`sudo olivares deactivate`，许可证文件方式下为 `sudo olivares license uninstall --data-dir /var/lib/olivares --yes`，
+如 `/etc/olivares/olivares.env` 中设置了 `OLIVARES_LICENSE` 或 `OLIVARES_LICENSE_PATH` 请先删除），以便另一台服务器无需
+迁移即可使用它，并自动关闭由许可证开启的附加模块。如果你手动启用过附加模块，请运行
+`sudo olivares enterprise disable <add-on> --data-dir /var/lib/olivares --yes`（数秒内完成）将其关闭，以便以后安装
+Olivares AI Community 软件包时，它能基于保留的数据启动。然后删除软件包：Debian 和 Ubuntu 上运行
+`sudo apt-get remove olivares-business`，AlmaLinux、Rocky Linux、RHEL 和 Fedora 上运行
+`sudo dnf remove olivares-business`，openSUSE Leap 上运行 `sudo zypper remove olivares-business`。与 Olivares AI Community
+一样，删除软件包会保留 `/var/lib/olivares`、其配置、审计账本和密钥，并停止和禁用服务；如果确实要删除它们，请参阅[卸载
+或迁移，不要猜测路径](/zh/how-to/install-from-packages/#7-卸载或迁移不要猜测路径)。在 rpm 系统（包括 openSUSE Leap）上，
+你修改过的配置文件会保留为 `/etc/olivares/olivares.env.rpmsave`，请从中把设置复制回去。以后在 Debian 和 Ubuntu 上重新安
+装软件包时，服务保持停止状态，`sudo systemctl enable --now olivares` 会基于保留的数据启动它；在 rpm 系统（包括 openSUSE
+Leap）上，软件包会像首次安装一样，基于这些数据启用并启动服务。
+
+## 许可证文件方式
+
+此方式适用于 Olivares AI Enterprise 合同许可证，以及没有 `olivares activate` 的、以 1.0.1<!-- release-fixed --> 或更早版本部署的服务器。它会安装
+许可证文件，使用客户门户中的三个标识符并经购买所有者批准，将服务器连接到购买记录，然后切换构建。许可证是作为
+`olivares-license.key` 附在许可证邮件中的单个签名 blob。请将其保存到服务器上运行下列命令的目录中，文件名为
+`olivares-license.key`；用于二进制文件或 Docker 切换的下载令牌显示在客户门户的 **Downloads** 页面（不在邮件中），
+且只需安装许可证文件。
 
 ## 在不安装的情况下验证
 
@@ -111,7 +282,7 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 每次安装后以及移除 override 后都应运行它。
 
-在服务器上激活的 Olivares AI Business 或 Olivares AI Engineer 许可证会赋予它 72 小时租约。该租约绑定到这台机器和这次部署。只要服务器能够连接许可服务，它就会每 12 小时以及每次启动时续期一次（如需立即续期，请重启引擎），并在所持租约结束前保持当前版本。许可服务可以立即终止租约：当它因为此服务器不能再持有该租约而拒绝续期时，版本会在该次续期时终止，剩余小时数不再计入。同一时间仅限一台服务器持有许可证：从仍可访问的旧服务器主动释放会立即释放租约，而通过丢失密钥恢复（`connect recover`）或在门户中释放则会等待旧服务器剩余的 72 小时租约到期后，新服务器才自动开始续期。
+在服务器上激活的 Olivares AI Business 或 Olivares AI Engineer 许可证会赋予它 72 小时租约。该租约绑定到这台机器和这次部署。只要服务器能够连接许可服务，它就会大约每 12 小时以及在引擎启动时续期（[由什么续期许可证](#由什么续期许可证)），并在所持租约结束前保持当前版本。许可服务可以立即终止租约：当它因为此服务器不能再持有该租约而拒绝续期时，版本会在该次续期时终止，剩余小时数不再计入。同一时间仅限一台服务器持有许可证：从仍可访问的旧服务器主动释放会立即释放租约，而通过丢失密钥恢复（`connect recover`）或在门户中释放则会等待旧服务器剩余的 72 小时租约到期后，新服务器才自动开始续期。
 
 租约出现异常时，`status` 和 **设置 › 版本** 会显示以下句子之一。`status` 还会在 `renewal` 字段中标明状态。
 
@@ -128,6 +299,9 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 ## 3 · Community → Business，原地切换
 
+持有激活密钥时，请[用激活密钥激活](#用激活密钥激活)：`olivares activate` 和 **设置 › 版本** 会替你完成本节的每个步骤。
+下文是许可证文件方式。
+
 在 Olivares AI Community 构建上安装有效的 Olivares AI Engineer、Olivares AI Business 或 Olivares AI Enterprise 许可证，该构建会继续运行。
 会话驾驶舱（session cockpit）和其他商业页面只有在你把这个安装切换到已授权构建之后才会出现：驾驶舱需要 Olivares AI Engineer，Olivares AI Business 页面需要 Olivares AI Business。
 控制台的 **设置 › 版本** 视图会把已安装的许可证与构建分开显示。**Expires** 是付费期限；
@@ -142,7 +316,7 @@ AI Runtime Security、Compliance Packs 和 Identity & Scale。
 各系列均可启用或停用；它们不单独销售，Olivares AI Engineer 许可证也不会启用它们。
 :::
 
-许可证文件只在已授权构建中启用商业功能，并不会把安装切换到该构建。每台 Engineer 或 Business 服务器都需要先连接到购买记录（见下文）。二进制或容器安装随后使用客户门户 **Downloads** 页面的下载令牌（或通过已建立的连接无需令牌）完成切换。deb 或 rpm 软件包安装通过该连接从付费软件包渠道获取已授权软件包。
+许可证文件只在已授权构建中启用商业功能，并不会把安装切换到该构建。每台 Engineer 或 Business 服务器都需要先连接到购买记录（见下文）。在容器中，`olivares activate` 会同时完成这两件事：参见 [Docker 与 Compose](#docker-与-compose)。二进制安装随后使用客户门户 **Downloads** 页面的下载令牌（或通过已建立的连接无需令牌）完成切换。deb 或 rpm 软件包安装通过该连接从付费软件包渠道获取已授权软件包。
 
 ### 将此服务器连接到购买记录
 
@@ -151,7 +325,7 @@ sudo olivares license connect start --data-dir /var/lib/olivares \
   --business-id <id> --holder-id <id> --license-id <id>
 ```
 
-这三个标识符由客户门户为该购买显示。该命令会创建服务器自己的密钥，请求许可服务绑定它，并打印批准链接和密钥指纹。购买所有者在任意已登录客户门户的浏览器中打开该链接，核对显示的指纹相同，然后批准。之后再运行同一条命令：它会完成绑定。`olivares license connect status` 显示绑定情况。服务器需要能够访问许可服务（`https://licenses.olivares.ai`；`--endpoint` 可在首次运行时指定其他来源）。只有这些命令会建立连接，启动时从不连接。离线或隔离网络中的版本变更，按合同属于 Olivares AI Enterprise 的范围。
+这三个标识符由客户门户为该购买显示。该命令会创建服务器自己的密钥，请求许可服务绑定它，并打印批准链接和密钥指纹。购买所有者在任意已登录客户门户的浏览器中打开该链接，核对显示的指纹相同，然后批准。之后再运行同一条命令：它会完成绑定。`olivares license connect status` 显示绑定情况。激活时服务器需要能够访问许可服务（`https://licenses.olivares.ai`；`--endpoint` 可在首次运行时指定其他来源，数据目录会保留该设置）。激活后，自助购买的 Engineer 或 Business 服务器会在网络可达时大约每 12 小时以及在引擎启动时续期其 72 小时租约，运行 `olivares upgrade`、`apt-refresh` 和 `dnf-refresh` 时也会调用该服务。不向 Olivares AI 发起出站调用的运行方式适用于 Olivares AI Community 或离线 Olivares AI Enterprise 合同许可证。
 
 安装许可证后，下载 Olivares AI Business 二进制文件即可。无需重新安装任何内容，也不会移动任何数据：
 
@@ -160,7 +334,7 @@ export OLIVARES_UPGRADE_TOKEN=<TOKEN>
 olivares upgrade --edition engineer
 ```
 
-如果引擎安装在 `/usr/bin/olivares`（单节点指南将其安装在此处），请指定目标文件、保留令牌并重启服务：
+如果引擎是从归档文件安装在 `/usr/bin/olivares`（单节点指南将其安装在此处），且没有软件包拥有该文件，请指定目标文件、保留令牌并重启服务：
 
 ```sh
 export OLIVARES_UPGRADE_TOKEN=<TOKEN>
@@ -173,7 +347,9 @@ sudo systemctl restart olivares
 `olivares license install` 和 `olivares license status` 会按这套安装的安装方式打印确切的命令。在二进制文件或 Docker 安装上，控制台的 **设置 › 版本** 视图以一个按您的许可证命名的按钮（**切换到 Olivares AI Engineer** 或 **切换到 Olivares AI Business**；两个版本使用同一个已授权构建）显示同一步骤：引擎下载构建、验证、原地替换并在其上重启。在 deb 或 rpm 软件包安装上，请使用下方命令通过软件包渠道切换。下载令牌位于客户门户的 **Downloads** 页面（[https://licenses.olivares.ai/portal/downloads](https://licenses.olivares.ai/portal/downloads)），不在许可邮件中；如上按名称传递，以免它出现在进程列表中。已连接的安装（`olivares license connect start`）不需要令牌。`--enterprise` 是同一路由的旧写法。控制台按钮需要二者之一：引擎自身环境中的令牌，或这次连接；两者都没有时，视图会改为显示命令。后续版本可通过 `olivares upgrade` 或控制台的 **运维 → 更新**（`/updates`）以同样方式获取。
 
 :::caution[软件包安装]
-在 deb、rpm、Alpine (apk) 或 Arch Linux 软件包安装上，以及任何引擎位于 `/usr/bin/olivares` 的安装上，该命令会被拒绝：它在下载任何内容之前以退出码 2 结束。deb 或 rpm 安装在上述连接完成后，从有授权的软件包渠道获取已授权的软件包：
+在 deb、rpm、openSUSE、Alpine (apk) 或 Arch Linux 软件包安装上，无论是否带 `--target`，该命令都会被拒绝：它在下载任何内容之前以退出码 2 结束，因为下一次软件包更新会把 Community 构建放回被替换的文件上。在软件包安装上，切换版本就是切换软件包。在 Debian、Ubuntu、AlmaLinux 10 和 openSUSE Leap 16 上，推荐的方式是一条命令 `sudo olivares activate`：它会询问你的激活密钥，绑定这台服务器，并安装与正在运行的引擎版本相同或更新的 `olivares-business`，绝不安装更旧的版本。如果渠道中还没有该版本，它不做任何更改并给出说明；该版本发布后，再次运行 `sudo olivares activate`（它会根据已保存的激活完成切换，无需密钥），或等待服务器在许可证续期时自动重试。因其他原因（例如仓库无法访问或软件包管理器正忙）而停止的切换，也由同一命令完成。
+
+若要使用许可证文件手动切换，deb 或 rpm 安装在上述连接完成后，从有授权的软件包渠道获取已授权的软件包：
 
 1. 把软件包仓库的公钥放到渠道仓库文件指定的位置。它是 packages.olivares.ai 的密钥，指纹为 `AE27 B5B8 18C9 BCFE 485B 4D8B 155E 5EC6 550A 6EF8`（对该文件运行 `gpg --show-keys` 可显示）。在 Debian 和 Ubuntu 上：
 
@@ -181,44 +357,81 @@ sudo systemctl restart olivares
    (t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT; curl --proto '=https' --tlsv1.2 -fsSL -o "$t" https://packages.olivares.ai/olivares-packages.asc && { ! command -v gpg >/dev/null 2>&1 || gpg --show-keys --with-colons "$t" | grep -q '^fpr:.*:AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8:'; } && printf '%s  %s\n' 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3' "$t" | sha256sum -c - && sudo install -D -m 0644 "$t" /etc/apt/keyrings/olivares-package-repository.asc)
    ```
 
-   在 AlmaLinux 10 上，按 packages.olivares.ai 仓库配置的主机已经有该文件；否则：
+   在 AlmaLinux、Rocky Linux、RHEL 和 Fedora 上，按 packages.olivares.ai 仓库配置的主机已经有该文件；否则：
 
    ```sh
    (t=$(mktemp) || exit 1; trap 'rm -f "$t"' EXIT; curl --proto '=https' --tlsv1.2 -fsSL -o "$t" https://packages.olivares.ai/olivares-packages.asc && { ! command -v gpg >/dev/null 2>&1 || gpg --show-keys --with-colons "$t" | grep -q '^fpr:.*:AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8:'; } && printf '%s  %s\n' 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3' "$t" | sha256sum -c - && sudo install -D -m 0644 "$t" /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository)
    ```
 
-2. 以 root 身份向许可服务申请该渠道的下载凭据并写入仓库：Debian 和 Ubuntu 用 `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares`，AlmaLinux 10 用 `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares`。该凭据有效期为 24 小时：之后更新软件包前请再次运行该命令。未连接时，它以 `not_bound` 结束。
-3. 安装已授权的软件包：`sudo apt-get update && sudo apt-get install olivares-business`（它会替换 `olivares`）或 `sudo dnf swap olivares olivares-business && sudo systemctl enable --now olivares`（在替换后启动服务，并在重启后保持启用）。同一个构建同时适用于 Engineer 和 Business 许可证。数据目录和配置保持不变。切换软件包后的首次启动可能需要几分钟以迁移数据存储；请等待启动完成，不要重启服务。
-4. 切换后保持常规系统更新正常：`apt-refresh` 或 `dnf-refresh` 写入的凭据会在 24 小时后过期，若保留渠道文件，次日运行 `apt-get update`、`unattended-upgrades` 或 `dnf upgrade` 会收到 HTTP `401`。安装完 `olivares-business` 后请移除该文件：
+2. 以 root 身份向许可服务申请该渠道的下载凭据并写入仓库：Debian 和 Ubuntu 用 `sudo olivares license connect apt-refresh --data-dir /var/lib/olivares`，AlmaLinux、Rocky Linux、RHEL 和 Fedora 用 `sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares`。该凭据有效期为 24 小时：之后更新软件包前请再次运行该命令。未连接时，它以 `not_bound` 结束。
+3. **如果该主机将数据存储在 PostgreSQL 中**，请在切换前确认已安装 `pg_dump`，并且 `/etc/olivares/olivares.env` 的 `OLIVARES_EXTRA_ARGS` 中设置了 `--admin-dsn=file:<path>`，以便 `olivares-business` 首次启动时能够创建迁移前快照（参见[升级与回滚](/zh/how-to/upgrade-and-rollback/)）。通过控制台或 `sudo olivares edition-switch` 切换时，会在调用包管理器之前检查这一点，缺少任一项时会明确拒绝：`olivares`（Community）保持安装、配置并继续运行。如果在缺少它们的情况下手动运行包管理器，`olivares-business` 会被安装，PostgreSQL 保持原样且不迁移，`olivares` 保持停止，并显示一条消息，说明在 `sudo systemctl start olivares` 之前需要添加什么。
+4. 安装与正在运行的引擎版本相同或更新的已授权软件包，绝不安装更旧的版本（它会替换 `olivares`）。在 Debian 和 Ubuntu 上：
+
+   ```sh
+   sudo apt-get update &&
+   v=$(dpkg-query -W -f='${Version}' olivares) &&
+   c=$(LC_ALL=C apt-cache policy olivares-business | sed -n '/Candidate: [0-9]/s/^ *Candidate: //p') &&
+   if dpkg --compare-versions "$c" ge "$v"; then sudo apt-get install olivares-business="$c"; else echo "No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed." >&2; fi
+   ```
+
+   在 AlmaLinux、Rocky Linux、RHEL 和 Fedora 上（第二条命令在替换后启动服务，并在重启后保持启用）：
+
+   ```sh
+   sudo dnf swap olivares "olivares-business >= $(rpm -q --qf '%{VERSION}' olivares)" && sudo systemctl enable --now olivares
+   ```
+
+   如果渠道中还没有与正在运行的 `olivares` 版本相同的 `olivares-business`，则不会有任何更改：apt 会打印上面那一行，dnf 会以 `No match for argument: olivares-business >=` 加该版本号停止。该版本发布后再重新执行此步骤。同一个构建同时适用于 Engineer 和 Business 许可证。数据目录和配置保持不变。切换软件包后的首次启动可能需要几分钟以迁移数据存储；请等待启动完成，不要重启服务。
+5. 切换后保持常规系统更新正常：`apt-refresh` 或 `dnf-refresh` 写入的凭据会在 24 小时后过期，若保留渠道文件，次日运行 `apt-get update`、`unattended-upgrades` 或 `dnf upgrade` 会收到 HTTP `401`。安装完 `olivares-business` 后请移除该文件。此步骤仅适用于此方式：使用 `olivares activate` 或 **设置 › 版本** 之后，请保留渠道文件，服务器会随许可证一起续期它们。
 
    ```sh
    sudo rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
    ```
 
-   在 AlmaLinux 10 上：
+   在 AlmaLinux、Rocky Linux、RHEL 和 Fedora 上：
 
    ```sh
    sudo rm -f /etc/yum.repos.d/olivares-entitled.repo
    ```
 
-   以后需要付费软件包更新时，再次运行 `apt-refresh` 或 `dnf-refresh`，安装更新后再次移除渠道文件即可。
+   在此方式下，以后需要付费软件包更新时，请重新写入渠道，安装更新，然后再次移除渠道文件。在 Debian 和 Ubuntu 上：
 
-在 Windows WSL 2 上，请先在 Windows PowerShell 中激活（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`，然后执行 `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`），再在同一个 PowerShell 中切换软件包。第一条命令用 Windows 自带的 `curl.exe` 获取密钥，因此不依赖 Linux 环境中的任何工具，随后在 Linux 环境中校验其 SHA-256 并放置到位；第二条运行 `apt-refresh` 并安装 `olivares-business`；第三条删除 24 小时渠道文件。`--exec` 会把每条命令原样交给 Linux 环境，因此任一步骤失败都会留下非零的 `$LASTEXITCODE`。
+   ```sh
+   sudo olivares license connect apt-refresh --data-dir /var/lib/olivares && sudo apt-get update && sudo apt-get install --only-upgrade olivares-business; sudo rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
+   ```
+
+   在 AlmaLinux、Rocky Linux、RHEL 和 Fedora 上：
+
+   ```sh
+   sudo olivares license connect dnf-refresh --data-dir /var/lib/olivares && sudo dnf upgrade --refresh olivares-business olivares-selinux; sudo rm -f /etc/yum.repos.d/olivares-entitled.repo
+   ```
+
+   升级会在迁移前快照之后，用新版本重启原本正在运行的服务。
+
+在 Windows WSL 2 上，请先在 Windows PowerShell 中激活（`Get-Content -Raw olivares-license.key | wsl.exe -d Olivares -u root -- olivares license install --data-dir /var/lib/olivares -`、`wsl.exe -d Olivares -u root -- olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`，然后执行 `wsl.exe -d Olivares -u root -- systemctl kill --signal=HUP olivares`），再在同一个 PowerShell 中切换软件包。第一条命令用 Windows 自带的 `curl.exe` 获取密钥，因此不依赖 Linux 环境中的任何工具，随后在 Linux 环境中校验其 SHA-256 并放置到位；第二条运行 `apt-refresh` 并安装与引擎版本相同或更新的 `olivares-business`，若渠道中只有更旧的版本则不做任何更改并给出说明；第三条删除 24 小时渠道文件。`--exec` 会把每条命令原样交给 Linux 环境，因此任一步骤失败都会留下非零的 `$LASTEXITCODE`。
 
 ```powershell
 curl.exe --proto =https --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | wsl.exe -d Olivares -u root --exec sh -c 'set -f; t=$(mktemp) || exit 1; tr -d \\r >$t && printf %s\\040\\040%s\\n d78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3 $t | sha256sum -c - && install -D -m 0644 $t /etc/apt/keyrings/olivares-package-repository.asc.new && mv -f /etc/apt/keyrings/olivares-package-repository.asc.new /etc/apt/keyrings/olivares-package-repository.asc; rc=$?; rm -f $t /etc/apt/keyrings/olivares-package-repository.asc.new; exit $rc'
-wsl.exe -d Olivares -u root --exec sh -c 'olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && apt-get install -y olivares-business'
+wsl.exe -d Olivares -u root --exec sh -c 'set -f; olivares license connect apt-refresh --data-dir /var/lib/olivares && apt-get update && v=$(dpkg-query -W -f=\${Version} olivares) && c=$(LC_ALL=C apt-cache policy olivares-business | sed -n /Candidate:.[0-9]/s/.*Candidate:.//p) && if dpkg --compare-versions ${c:-0} ge $v; then apt-get install -y olivares-business=$c; else echo No olivares-business at version $v or newer in the channel, candidate ${c:-none}: nothing was changed. >&2; exit 1; fi'
 wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitled.sources /etc/apt/auth.conf.d/olivares-entitled.conf
 ```
 
-1.0.0<!-- release-fixed --> 暂不支持通过 `zypper` 切换付费软件包；请使用下方带有 `--target /usr/bin/olivares` 的命令。
+在 openSUSE Leap 16 上，`sudo olivares activate` 就是切换方式：它通过 zypper 安装 `olivares-business`。
 
-在 Alpine (apk)、Arch Linux 或 `zypper` 上（Engineer 许可证请将 `business` 改为 `engineer`）：
-`sudo --preserve-env=OLIVARES_UPGRADE_TOKEN olivares upgrade --edition business --target /usr/bin/olivares --data-dir /var/lib/olivares`，
-然后重启服务（`sudo systemctl restart olivares`，Alpine OpenRC 请用 `sudo rc-service olivares restart`）。
-此后软件包数据库将不再与该文件一致，后续软件包更新会恢复 Community 构建，更新后请重新运行该命令。`--check` 仍会显示计划。
+Alpine (apk) 和 Arch Linux 没有许可版软件包。在这些系统上，许可版构建从二进制归档文件运行，放在不属于任何软件包的路径：卸载 `olivares` 软件包，然后按上文二进制安装的说明安装归档文件。
 
 在 Olivares AI Server 1.0.0<!-- release-fixed --> 上，版本切换由我们协助完成：完成上方服务器连接后，请附订单号发邮件至 `enterprise@olivares.ai`。
+:::
+
+:::caution[1.0.2<!-- release-fixed --> 之前用 `--target` 切换的软件包安装]
+在 1.0.2<!-- release-fixed --> 之前，本指南用 `olivares upgrade --edition … --target /usr/bin/olivares` 切换软件包安装。这样许可版构建会位于 Community 软件包 `olivares` 的文件上，下一次软件包更新（`unattended-upgrades`、`apt-get upgrade`、`dnf upgrade`、`zypper update`）会把 Community 构建放回去。以 root 运行一条命令即可让这样的服务器脱离该状态：
+
+```sh
+sudo olivares activate
+```
+
+它通过软件包管理器安装 `olivares-business`，取代 `olivares`；此后软件包更新会保留许可版构建。如果这台服务器尚未用密钥激活，它会询问你的激活密钥。如果你按本页早先版本的说明保留或锁定了 `olivares` 软件包，请先解除：Debian 和 Ubuntu 上运行 `sudo apt-mark unhold olivares`，AlmaLinux 10 上运行 `sudo dnf versionlock delete olivares`。
+
+`olivares activate` 从 1.0.2<!-- release-fixed --> 起提供。如果这台服务器回答 `unknown command "activate"`，说明它仍在运行旧的许可版构建：请先用系统的常规更新升级 `olivares` 软件包（Debian 和 Ubuntu 上运行 `sudo apt-get update && sudo apt-get install olivares`，AlmaLinux 10 和 Fedora 上运行 `sudo dnf upgrade olivares`，openSUSE 上运行 `sudo zypper update olivares`），然后运行 `sudo olivares activate`。
 :::
 
 该命令会获取适用于你所在平台的已签名 Olivares AI Business 构建，并**离线验证签名**——遭篡改的制品会
@@ -230,7 +443,13 @@ wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitl
 olivares upgrade --edition business --check
 ```
 
-重启服务。持有 Olivares AI Business 许可证时，再启用模块（`starter`、`regulated` 或 `full`）：
+重启服务。
+
+### 开启 Business 模块
+
+首次以 Olivares AI Business 许可证启动时，引擎会开启许可证所含、无需你提供信息即可安全运行的所有模块：
+`olivares enterprise status` 将它们列为 `active`，预设为 `licensed-defaults`。如需开启更多模块（`starter`、
+`regulated` 或 `full`），请先让 CLI 登录到服务器（`olivares login`）；之后该命令会询问引擎：
 
 ```sh
 olivares enterprise enable <preset>
@@ -238,7 +457,7 @@ olivares enterprise enable <preset>
 
 该命令和预设名称是 Olivares AI Business 二进制文件所接受的写法。预设不是版本，也不与 Olivares AI Business 的四个能力系列一一对应。
 启用过程受到治理并会被审计：它会先显示 diff；任何需要机密或审查的模块都会进入
-暂存状态，而不是只启用一部分。`olivares enterprise status` 会报告哪些内容处于活动状态。
+暂存状态，而不是只启用一部分。`olivares enterprise status` 会报告哪些内容处于活动状态；在引擎所在主机上未登录时，请像许可证命令一样指定服务的数据目录：deb 或 rpm 安装上运行 `sudo olivares enterprise status --data-dir /var/lib/olivares`。
 这些命令**仅存在于 Olivares AI Business 二进制文件中**——如果 `olivares enterprise` 不是一个命令，
 说明你仍在运行 Olivares AI Community 构建，上述切换尚未发生。
 
@@ -254,87 +473,35 @@ olivares enterprise enable <preset>
 
 ### Docker 与 Compose
 
-公开的 `docker.io/olivaresai/olivares` 镜像是 Olivares AI Community 版。
-
-切换前请先在容器内安装许可证并连接容器。使用 Docker Compose 时，在按 `olivares.ai/download` 说明克隆的 `olivaresai/olivares` 仓库根目录运行：
+公开镜像 `docker.io/olivaresai/olivares` 是 Olivares AI Community。您继续使用这个镜像：在运行中的容器里执行一条命令即可激活许可证，之后容器运行相同版本的已授权构建。
 
 ```sh
-cat olivares-license.key | docker compose -f deploy/compose/docker-compose.yml exec -T olivares olivares license install --data-dir /var/lib/olivares -
-docker compose -f deploy/compose/docker-compose.yml exec olivares olivares license connect start --data-dir /var/lib/olivares \
-  --business-id <id> --holder-id <id> --license-id <id>
-docker compose -f deploy/compose/docker-compose.yml kill -s HUP olivares
+docker exec -it olivares olivares activate
 ```
 
-使用独立的 `docker run --name olivares` 时（如果容器名称不同，请使用该名称或 `docker ps` 显示的 ID）：
+`olivares` 是安装指南中的 `docker run` 代码块和仓库的 Compose 文件为容器设置的名称。如果您的容器使用其他名称，请使用该名称或 `docker ps` 显示的 ID。在容器中运行 `olivares license status` 会输出带有该容器自身 ID 的这条命令。Compose 和 `docker run` 使用同一条命令，并且可以在任意目录中运行。命令提示时，粘贴许可证邮件中的激活密钥。密钥不会显示，也不会被保存。
 
-```sh
-cat olivares-license.key | docker exec -i olivares olivares license install --data-dir /var/lib/olivares -
-docker exec olivares olivares license connect start --data-dir /var/lib/olivares \
-  --business-id <id> --holder-id <id> --license-id <id>
-docker kill -s HUP olivares
-```
+该命令执行以下步骤：
 
-在客户门户批准指纹后，再次运行 `connect start` 完成绑定，并再次发送 `HUP`（与第 1 节及上方相同）。
+1. 在许可证服务中激活密钥，并把许可证写入数据卷。
+2. 下载与镜像版本相同的已授权构建，用镜像自带的密钥验证其签名，并保存到数据卷的 `ota/` 中。
+3. 用已授权构建重启容器中的服务器。容器保留其 ID、数据和配置。
 
-在容器中，`olivares upgrade`
-会把该版本安装到数据卷而不是镜像中，因此重新创建容器会再次启动它。当已授权版本比镜像新或与镜像版本相同时（`--check` 会将此变更显示为 `edition: community -> enterprise`），
-这会应用该版本；也可以按下文自行构建镜像。
-安装好许可证（第 1 节）并连接容器后，在运行中的容器内执行升级并重启它（Engineer 许可证请用 `--edition engineer`，Business 许可证请用 `--edition business`）。令牌位于客户门户的 **Downloads** 页面；
-请按名称传递它，使其不会出现在进程列表中：
+随后 **Settings › Edition** 会显示您的版本和 **Active on this server**。服务器运行期间，每 12 小时向许可证服务续订一次许可证（租约有效期为 72 小时）。
 
-Docker Compose（在按 `olivares.ai/download` 说明克隆的 `olivaresai/olivares` 仓库根目录运行）：
+重启、重新创建容器或更换新镜像（Compose 的 `pull` 加 `up -d`，或在同一数据卷上新的 `docker run`）之后，已授权构建都会保留。每次启动时，镜像都会重新验证数据卷中的已授权构建并启动它。如果镜像更新，服务器会先下载新版本的已授权构建。如果无法下载（没有网络，或该已授权构建尚未发布），服务器会启动已有的旧版本已授权构建，日志和 **Settings › Edition** 会说明这一点。新版本可用后，服务器会自动切换到新版本。许可证有效的容器不会以 Olivares AI Community 启动。
 
-```sh
-export OLIVARES_UPGRADE_TOKEN=<TOKEN>
-docker compose -f deploy/compose/docker-compose.yml exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes
-docker compose -f deploy/compose/docker-compose.yml restart olivares
-```
+如需在无提示的情况下激活（例如新部署的首次启动），请把 `OLIVARES_ACTIVATION_KEY_FILE` 设置为容器内一个包含激活密钥的文件，例如 Compose secret。在数据卷中尚无激活时启动，服务器会先用该密钥激活，再开始提供服务。之后的启动不再使用该文件。
 
-独立 Docker（`docker run --name olivares`）：
+如果激活被拒绝，不会有任何改变：数据卷和运行中的服务器保持原样，命令会说明原因：
 
-```sh
-export OLIVARES_UPGRADE_TOKEN=<TOKEN>
-docker exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes
-docker restart olivares
-```
+- **密钥未被识别。** 请在许可证邮件或客户门户中核对密钥。
+- **许可证已在另一台服务器上激活。** 请在另一台服务器上运行 `olivares deactivate`，或在此处运行 `olivares activate --transfer`（30 天内最多转移 3 次）。
+- **无法连接许可证服务。** 容器需要能够访问 `https://licenses.olivares.ai`。网络可用后请重新运行命令。
+- **此版本的已授权构建不可用。** 许可证服务还没有与镜像版本对应的已授权构建。请稍后重新运行命令，或使用最新版本的镜像。
+- **数据卷不允许执行文件。** 数据卷以 `noexec` 挂载。命名卷允许执行；请不带 `noexec` 重新挂载数据卷。
 
-该版本保存在数据目录下的 `ota/`（随附镜像中为 `/var/lib/olivares/ota`），与用于验证它的
-已签名清单和制品放在一起。当该版本比镜像新，或版本相同但构建不同（例如你作为 Olivares AI Business 应用的
-版本所对应的 Olivares AI Community 镜像）时，镜像中的二进制文件会启动它。数据卷中的内容本身不被信任：
-每次启动都会用镜像中内嵌的 OTA 密钥验证清单签名，并用清单所签名的摘要校验制品。验证证明保存在
-容器的临时目录中（随附的 Compose 文件会在那里挂载 `tmpfs`），而不是数据卷中；重新创建容器会将其
-清空。如果镜像比已应用的版本新，则运行镜像，启动日志会说明；请再次运行升级。无法通过验证的内容
-会被忽略并给出提示，随后运行镜像。`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares ...` 与 `docker exec olivares olivares ...` 也会运行已应用的版本。数据卷不保留旧二进制文件的备份：要回到镜像中的二进制文件，
-请删除 `ota/`。这需要允许执行文件的数据卷（命名卷允许；在 `noexec` 挂载上，`olivares serve`
-会停止并说明原因，而不是悄悄运行镜像中的二进制文件）。
-
-你也可以自行构建镜像。请通过
-[授权下载门户](https://licenses.olivares.ai/portal)下载已授权二进制文件的**相同版本和相同 Linux 架构**，
-并按下载页面的说明验证其签名和校验和。然后你可以在自己的主机上，把这个已验证的二进制文件叠加到匹配的
-Olivares AI Community 运行时镜像上。在包含名为 `olivares` 的已验证二进制文件的目录中，使用这个 `Dockerfile`：
-
-```dockerfile
-ARG COMMUNITY_IMAGE
-FROM ${COMMUNITY_IMAGE}
-COPY olivares /usr/local/bin/olivares
-```
-
-使用该版本 Olivares AI Community 镜像的摘要（digest）来构建，并按[验证你下载的内容](/zh/how-to/verify-a-release/)中的方法验证它。
-结果会保留该镜像的非 root 用户、入口点（entrypoint）和端口，因此 `Dockerfile` 不需要 `USER` 行：
-
-```sh
-chmod 0755 olivares
-docker build --build-arg COMMUNITY_IMAGE=docker.io/olivaresai/olivares@sha256:<digest> \
-  --tag olivares-business-local:X.Y .
-```
-
-请将此镜像保持私有，并保留下载内容随附的商业许可证和声明。不要把你的许可证文件或下载令牌放进构建上下文。
-把你的 Compose 服务的 `image` 设为 `olivares-business-local:X.Y`，然后用
-`docker compose -f deploy/compose/docker-compose.yml up -d --no-deps --force-recreate olivares` 重新创建该服务。对于独立的 Docker，
-请用这个镜像以及相同的数据卷和参数重新创建容器。保留数据卷：不要使用 `down --volumes`。
-
-重启后请检查 **设置 › 版本**：会显示你的已授权版本（**Olivares AI Engineer** 或 **Olivares AI Business**）和 **Active on this server**，已安装的许可证仍保存在数据卷中。
-Olivares AI Enterprise 合同也使用这个商业构建；合同特定的制品按其下载说明处理。
+如需在此服务器上释放许可证，请运行 `docker exec -it olivares olivares deactivate`。之后服务器提供 Olivares AI Community 的功能，您的数据仍可读取。如需再次运行镜像自带的构建，请从数据卷中删除 `ota/` 并重启容器。
 
 ## 移除许可证
 
@@ -349,6 +516,27 @@ sudo olivares license uninstall --data-dir /var/lib/olivares --yes
 
 移除许可证**不会禁用**你正在运行的任何内容。它只是撤回存证；在切换回原版本之前，
 Olivares AI Business 二进制文件仍会按 Olivares AI Business 二进制文件的方式运行。
+
+### 组织保存的限制继续有效
+
+组织在许可证下保存的限制，在该许可证被移除、过期，或在没有该许可证的服务器上恢复备份后，仍然有效：
+
+- **在 Olivares AI Engineer 下授权的文件夹**只能通过其授权访问：没有授权的人无法列出、阅读或写入。
+- **在 Olivares AI Business 下分配的提供方**只有被分配的人可以访问：其他人无法在其上启动会话或读取它。
+
+管理员仍可删除已保存的授权，但这是不可逆的：在重新安装许可证之前无法再次授予。
+没有许可证就无法添加或更改授权或分配，因此组织管理员有两种解决方式：重新安装许可证，或解除限制。
+控制台会在列出文件夹和提供方的位置提示这一点。在命令行中：
+
+```sh
+olivares governance restrictions show
+olivares governance restrictions lift folders --yes
+```
+
+`show` 准确列出解除会开放什么以及向谁开放；不带 `--yes` 的 `lift` 会显示同一列表且不做任何更改。
+只有组织的管理员或所有者可以解除，审计日志会记录是谁。解除后，每个文件夹重新按角色访问，组织的提供方
+按没有 Olivares AI Business 时的方式访问。安装该版本的许可证会恢复限制；在该许可证有效期间，解除会被拒绝，
+限制需逐个授权更改。
 
 ## 本页*不*包含的内容
 

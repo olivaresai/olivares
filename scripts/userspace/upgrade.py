@@ -146,17 +146,37 @@ def planted_in(path: Path, planted: dict) -> list:
 
 
 def refusal(body) -> str:
-    """The sentence an error answer carries, bounded (the scrubbed failure names why, not only the status)."""
+    """The sentence an error answer carries, whole: the scrubbed failure names why, not only the status, and a
+    refusal cut short hides what was refused."""
     error = body.get('error') if isinstance(body, dict) else None
     if isinstance(error, dict):
         error = error.get('message') or error.get('code')
-    return str(error or '')[:300]
+    return str(error or '')
 
 
 def last_line(text: str) -> str:
-    """The last non-empty line of a command's output: the sentence a refusal ends with."""
+    """The last non-empty line of a command's output, whole: the sentence a refusal ends with."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
-    return lines[-1][:300] if lines else ''
+    return lines[-1] if lines else ''
+
+
+class NotMeasured(RuntimeError):
+    """A check that cannot run because an earlier one did not give it what it needs (the session of the initial
+    server): recorded once under not_measured, never as a failure of its own; the earlier one is the failure."""
+
+
+class CouldNotLook(RuntimeError):
+    """The host refused the published server what a session needs, and the engine's own check of this host says
+    so: the session across the upgrade cannot be measured here. Recorded under could_not_look; the run still fails."""
+
+
+# The engine's own record of whether a confined child gets a private view of processes on this host, in its data
+# directory (ProcessViewCheckFile of the sessions module): written when it starts and at every refusal.
+PROCESS_VIEW_CHECK = 'process-view.json'
+
+# The directories whose data directory a server of the run used: the initial estate (and its offline copy) and the
+# clean servers the backups are restored on. Each is removed at the end; its host record is kept first.
+SERVER_HOMES = ('fixture', 'fixture-offline', 'second-server', 'third-server')
 
 
 def passkey_stage(path):
@@ -424,6 +444,7 @@ class Upgrade:
         self.process = None
         self.first_release = bool(getattr(args, 'first_release', False))
         self.result = {'database': args.database, 'steps': [], 'complete': False, 'failures': [],
+                       'not_measured': [], 'could_not_look': [],
                        'published_sha256': None if args.published is None else hashlib.sha256(args.published.read_bytes()).hexdigest(),
                        'candidate_sha256': hashlib.sha256(args.candidate.read_bytes()).hexdigest()}
 
@@ -462,8 +483,7 @@ class Upgrade:
             (status == 501 and (
                 (path in REDTEAM_EDITION_ROUTES and isinstance(error, str) and 'Business' in error) or
                 (path in RECORDING_EDITION_ROUTES and isinstance(error, dict) and error.get('code') == 'business_required'))) or
-            (path in RECORDING_EDITION_ROUTES and is_edition_required(status, data)) or
-            (path in WORK_ITEMS_EDITION_ROUTES | SESSION_TEMPLATES_EDITION_ROUTES
+            (path in REDTEAM_EDITION_ROUTES | RECORDING_EDITION_ROUTES | WORK_ITEMS_EDITION_ROUTES | SESSION_TEMPLATES_EDITION_ROUTES
              and is_edition_required(status, data)))
         if status != 200 and not edition_refusal and not (
                 status == 404 and path.startswith('/v1/m/') and
@@ -551,10 +571,13 @@ class Upgrade:
         env = dict(self.env, PGHOST=url.hostname, PGPORT=str(url.port or 5432),
                    PGUSER=urllib.parse.unquote(url.username or ''),
                    PGPASSWORD=urllib.parse.unquote(url.password or ''), PGDATABASE=self.database)
-        run = subprocess.run(['psql', '-XAt', '-v', 'ON_ERROR_STOP=1', '-c', sql],
+        bindir = os.environ.get('USERSPACE_PG_BINDIR')
+        psql = str(Path(bindir) / 'psql') if bindir else 'psql'
+        run = subprocess.run([psql, '-XAt', '-v', 'ON_ERROR_STOP=1', '-c', sql],
                              env=env, capture_output=True, text=True, timeout=60)
         if run.returncode:
-            raise RuntimeError('fixture PostgreSQL snapshot failed')
+            detail = last_line(self.scrub(run.stderr))
+            raise RuntimeError('fixture PostgreSQL snapshot failed' + (': ' + detail if detail else ''))
         return run.stdout.splitlines()
 
     def provision(self, binary=None):
@@ -605,7 +628,12 @@ class Upgrade:
                                      "ORDER BY array_position(i.indkey,a.attnum)")
                 rows = [json.loads(line) for line in self.pg_query('SELECT row_to_json(r) FROM (SELECT * FROM public.' + quoted + ') r')]
                 tables.append((name, keys, rows))
-        return snapshot_rows(tables)
+        if not tables:
+            raise RuntimeError('store snapshot found no tables')
+        snapshot = snapshot_rows(tables)
+        if sum(entry['count'] for rows in snapshot.values() for entry in rows.values()) == 0:
+            raise RuntimeError('store snapshot found no stored rows')
+        return snapshot
 
     def step_up(self, label):
         """The passkey ceremony in a headless browser. The first run registers the person's passkey and keeps it;
@@ -642,8 +670,42 @@ class Upgrade:
         run goes on, so one measurement does not hide the others."""
         try:
             check(*args)
+        except CouldNotLook as error:
+            self.result['could_not_look'].append(name + ': ' + self.scrub(str(error)))
+        except NotMeasured as error:
+            self.result['not_measured'].append(name + ': ' + self.scrub(str(error)))
         except (OSError, ValueError, KeyError, TypeError, RuntimeError, subprocess.SubprocessError) as error:
             self.result['failures'].append(name + ': ' + self.scrub(str(error)))
+
+    def process_view(self, label):
+        """The engine's own check of this host, as it recorded it in its data directory, or None when it wrote none."""
+        try:
+            check = json.loads((self.home / 'data' / PROCESS_VIEW_CHECK).read_text())
+        except (OSError, ValueError):
+            check = None
+        if not isinstance(check, dict):
+            check = None
+        self.result.setdefault('process_view', {})[label] = check
+        return check
+
+    def keep_host_records(self):
+        """Each server's own check of this host (process-view.json: whether a session gets a private view of
+        processes, the kernel's refusal and its remedy; no credential), kept scrubbed as process-view.<server>.json
+        beside the results before the servers' directories are removed, so a refused session can be read after the
+        job (the workflow keeps the results of a red run)."""
+        # Never in the way of the removal that follows: a record that cannot be read or kept is not kept.
+        for name in SERVER_HOMES:
+            try:
+                text = (self.out / name / 'data' / PROCESS_VIEW_CHECK).read_text(errors='replace')
+                (self.out / ('process-view.' + name + '.json')).write_text(self.scrub(text))
+            except OSError:
+                continue
+
+    def passed(self):
+        """Green only when every check ran and none failed: a check not measured or a host that could not look is not
+        a pass."""
+        return (self.result['complete'] and not self.result['failures'] and not self.result['not_measured']
+                and not self.result['could_not_look'])
 
     def open_upgraded(self):
         """The upgraded server in use, once its stored rows were compared: the second person signs in, the first steps
@@ -751,10 +813,20 @@ class Upgrade:
                                     'workspace_ref': self.folder_ref, 'transport': 'stream-json',
                                     'permission_mode': 'default', 'name': 'upgrade-session'})
             if status not in (200, 201) or not isinstance(run, dict):
-                raise RuntimeError('POST /v1/m/sessions/runs: HTTP ' + str(status) + ': ' + refusal(run))
+                reason = 'POST /v1/m/sessions/runs: HTTP ' + str(status) + ': ' + refusal(run)
+                check = self.process_view(label)
+                # The published binary is the one users run: when its own check says this host refuses the view of
+                # processes a session of a server of several people needs, the host is what was measured. Only when
+                # this refusal is that check's: the engine says the record's refusal in its 502, and a record written
+                # earlier does not explain a refusal of another cause.
+                said = check.get('refusal') if check is not None else None
+                if (label == 'published' and status == 502 and check is not None and check.get('available') is False
+                        and isinstance(said, str) and said and said in reason):
+                    raise CouldNotLook(reason)
+                raise RuntimeError(reason)
             self.run_ref = run['run_ref']
         elif self.run_ref is None:
-            raise RuntimeError('no session was started on the initial server')
+            raise NotMeasured('the initial server started no session to carry across')
         else:
             status, listed = self.call('GET', '/v1/m/sessions/runs')
             names = {item.get('run_ref'): item.get('name') for item in (listed or {}).get('items', [])}
@@ -767,8 +839,11 @@ class Upgrade:
                 raise RuntimeError('resume: HTTP ' + str(status) + ': ' + refusal(body))
         self.turn(self.run_ref, 'answer on the ' + label + ' server')
         self.call('POST', '/v1/m/sessions/runs/' + self.run_ref + '/stop', {})
+        events = len(self.run_events())
+        if label == seed_label and events < 1:
+            raise RuntimeError('the initial session recorded no durable events')
         self.result.setdefault('session', {})[label] = 'answered a turn'
-        self.result.setdefault('session_events', {})[label] = len(self.run_events())
+        self.result.setdefault('session_events', {})[label] = events
 
     def run_events(self):
         """The run's stored events (its durable record, kept after it stopped), in sequence order."""
@@ -930,7 +1005,7 @@ class Upgrade:
         return argv
 
     @without_source
-    def restore_published(self):
+    def restore_published(self, before):
         """A backup the published release took before the upgrade, restored by the candidate on a third clean server.
         A 1.0+ bundle carries the execution-environment identity so the restored accounts and sessions work directly;
         a pre-1.0 (0.9) bundle carries none, so the restore must say so and a re-added account claims a fresh seat."""
@@ -960,17 +1035,26 @@ class Upgrade:
             self.result['failures'].append(
                 'the restore of a published backup did not match the bundle identity '
                 f'(expected_identity={expected}, carries_identity={carries_identity}, no_identity={no_identity})')
+        self.result['failures'] += ['older-restored ' + failure for failure in row_diff(before, self.rows())]
         self.start(self.args.candidate, 'older-restored')
         who = self.login()
         self.probe('the viewer signs in on the server restored from published', self.sign_in, 'older-restored')
         self.step_up('older-restored')
-        status, body = self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
-        older['resume'] = {'status': status, 'refusal': refusal(body)}
+        if self.run_ref is None:
+            # Nothing to resume: the initial server's session is its own failure, not one more here; the rest of the
+            # restored server is still measured.
+            older['resume'] = {'measured': False, 'why': 'the initial server started no session to carry across'}
+            self.result['not_measured'].append('resume after published restore: the initial server started no '
+                                               'session to carry across')
+        else:
+            status, body = self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/resume', {})
+            older['resume'] = {'status': status, 'refusal': refusal(body)}
         if expected:
-            if status not in (200, 201, 202):
-                raise RuntimeError('resume after published restore: HTTP ' + str(status) + ': ' + refusal(body))
-            self.turn(self.run_ref, 'answer after published restore')
-            self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/stop', {})
+            if self.run_ref is not None:
+                if status not in (200, 201, 202):
+                    raise RuntimeError('resume after published restore: HTTP ' + str(status) + ': ' + refusal(body))
+                self.turn(self.run_ref, 'answer after published restore')
+                self.call('POST', '/v1/m/sessions/runs/' + str(self.run_ref) + '/stop', {})
             status, run = self.call('POST', '/v1/m/sessions/runs', {'provider_profile_ref': self.profile_ref,
                                     'workspace_ref': self.folder_ref, 'transport': 'stream-json',
                                     'permission_mode': 'default', 'name': 'with-the-restored-account'})
@@ -1002,6 +1086,7 @@ class Upgrade:
             self.profile_ref = ref
         self.probe('the stored secrets on the server restored from published', self.open_secrets, 'older-restored')
         self.stop()
+        self.audit_verify(self.args.candidate, 'older-restored')
 
     @without_source
     def restore(self, opened, reads):
@@ -1133,8 +1218,8 @@ class Upgrade:
                 old_cli = self.command(self.args.published, argv)
                 self.stop()
                 self.probe('audit verify on published', self.audit_verify, self.args.published, 'published')
-                self.probe('a backup taken by published', self.backup, self.args.published)
                 before = self.rows()
+                self.probe('a backup taken by published', self.backup, self.args.published)
                 published_version = self.core_version()
                 self.start(self.args.candidate, 'candidate')
                 self.login()
@@ -1142,9 +1227,17 @@ class Upgrade:
                 for path, (old_status, old) in before_reads.items():
                     status, new = self.read(path)
                     candidate_reads[path] = (status, new)
+                    old_error = old.get('error') if isinstance(old, dict) else None
+                    old_module_disabled = (
+                        old_status == 404 and isinstance(old_error, dict)
+                        and old_error.get('code') == 'module_not_enabled'
+                    )
                     if (
                         (path in REDTEAM_EDITION_ROUTES | RECORDING_EDITION_ROUTES and old_status in (200, 501) and status == 501)
                         or (path in RECORDING_EDITION_ROUTES and old_status in (200, 403, 501) and is_edition_required(status, new))
+                        # The one decided move for a module the binary does not carry: 404 module_not_enabled -> 403 edition_required.
+                        or (path in REDTEAM_EDITION_ROUTES | RECORDING_EDITION_ROUTES
+                            and old_module_disabled and is_edition_required(status, new))
                     ):
                         continue
                     if status != old_status:
@@ -1185,7 +1278,7 @@ class Upgrade:
                 self.result['failures'] += row_diff(opened, self.rows())
                 self.probe('restore on a clean second server', self.restore, opened, self.backup_reads or candidate_reads)
                 self.stop()
-                self.probe('a published backup restored on this release', self.restore_published)
+                self.probe('a published backup restored on this release', self.restore_published, before)
                 self.stop()
                 self.result['preserved_rows'] = sum(entry['count'] for rows in before.values() for entry in rows.values())
                 self.result['complete'] = True
@@ -1197,6 +1290,7 @@ class Upgrade:
                 if self.echo is not None:
                     self.echo.close()
             finally:
+                self.keep_host_records()
                 # Retain only diagnostics, never the temporary servers' credentials,
                 # their custody keys, or the backup's passphrase and key material.
                 for name in ('keys', 'fixture', 'fixture-offline', 'second-server', 'third-server',
@@ -1206,8 +1300,10 @@ class Upgrade:
                         shutil.rmtree(path)
                 (self.out / 'result.json').write_text(self.scrub(json.dumps(self.result, indent=2)) + '\n')
         print(json.dumps({'database': self.args.database, 'complete': self.result['complete'],
-                          'failures': self.result['failures'], 'preserved_rows': self.result.get('preserved_rows')}))
-        return 0 if self.result['complete'] and not self.result['failures'] else 1
+                          'failures': self.result['failures'], 'not_measured': self.result['not_measured'],
+                          'could_not_look': self.result['could_not_look'],
+                          'preserved_rows': self.result.get('preserved_rows')}))
+        return 0 if self.passed() else 1
 
 
 def interrupted(signum, frame):

@@ -31,7 +31,7 @@ func sessionsModelCatalogSchema() map[string]any {
 }
 
 func sessionsModelCatalogResponses() map[string]any {
-	out := oas.Obj("400", oas.JSONResp("Invalid profile reference or refresh query"), "401", oas.JSONResp("Unauthenticated"), "403", oas.JSONResp("Profile read permission required"), "404", oas.JSONResp("Profile absent in this tenant"), "408", api.RequestAbandonedResponse(), "409", oas.JSONResp("Profile unavailable or changed during discovery"), "422", oas.JSONResp("Profile driver or authentication source is unavailable"), "429", oas.JSONResp("Rate limited"), "500", oas.JSONResp("Store or audit failure"), "503", oas.JSONResp("Required runtime wiring is unavailable"))
+	out := oas.Obj("400", oas.JSONResp("Invalid profile reference or refresh query"), "401", oas.JSONResp("Unauthenticated"), "403", oas.JSONResp("Profile read permission required"), "404", oas.JSONResp("Profile absent in this tenant"), "408", api.RequestAbandonedResponse(), "409", oas.JSONResp("Profile unavailable or changed during discovery"), "422", oas.JSONResp("Profile driver or authentication source is unavailable"), "429", oas.JSONResp("Rate limited"), "500", oas.JSONResp("Store or audit failure"), "503", oas.JSONResp("Required runtime wiring is unavailable, or a session's start keeps the tool's home busy past the read's ten-second wait (try again after Retry-After)"))
 	out["200"] = oas.JSONRespSchema("Live catalog from the profile's installed tool or bound provider. Cached per profile for two minutes; refresh=true bypasses the cache. Free text remains available. Vendor errors, paths and credentials are never returned.", oas.Overlay(oas.SchemaFor[ProfileModelCatalog](), sessionsModelCatalogSchema()))
 	return out
 }

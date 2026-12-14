@@ -34,3 +34,6 @@ func FindInFolder(*os.File, string) (string, fs.FileInfo, error) {
 
 // systemReadOnly is empty: this build grants nothing by default.
 var systemReadOnly []string
+
+// immutableSystemReadOnly is empty: this build grants nothing by default.
+var immutableSystemReadOnly []string

@@ -217,7 +217,7 @@ func TestMainMenuHeadingNamesTheContext(t *testing.T) {
 	if !strings.Contains(frame.Heading, "Olivares AI") || !strings.Contains(frame.Heading, "lab") {
 		t.Fatalf("heading = %q, want the product and the context", frame.Heading)
 	}
-	if frame.Right != editionLabel(thisEdition.name) {
+	if frame.Right != editionLabelHere() {
 		t.Fatalf("right label = %q, want the edition", frame.Right)
 	}
 }

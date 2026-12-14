@@ -5,6 +5,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -137,23 +138,26 @@ func TestUpgradeEditionOnAPackageNamesTheEditionAskedAndThePackageRoute(t *testi
 		t.Fatal(err)
 	}
 	ownedPaths(t, exe)
-	previousIn, previousPM := inContainer, detectPackageManager
-	t.Cleanup(func() { inContainer, detectPackageManager = previousIn, previousPM })
+	previousIn, previousPM, previousZypper := inContainer, detectPackageManager, zypperPresent
+	t.Cleanup(func() { inContainer, detectPackageManager, zypperPresent = previousIn, previousPM, previousZypper })
 	inContainer = func() bool { return false }
 
 	dataDir := t.TempDir()
 	installDevLicense(t, dataDir)
 	for _, tc := range []struct {
 		edition, pm string
+		zypper      bool
 		want        []string
 		never       string
 	}{
-		{edition: "engineer", pm: pkgManagerApt, want: []string{"the dpkg package olivares owns it", "For Olivares AI Engineer run:", "connect apt-refresh", "apt-get install -y olivares-business"}, never: "Olivares AI Business"},
-		{edition: "business", pm: pkgManagerDnf, want: []string{"For Olivares AI Business run:", "connect dnf-refresh", "dnf swap -y olivares olivares-business"}},
-		{edition: "engineer", pm: "", want: []string{"For Olivares AI Engineer run:", "--edition engineer --target /usr/bin/olivares"}, never: "Olivares AI Business"},
+		{edition: "engineer", pm: pkgManagerApt, want: []string{"the dpkg package olivares owns it", "For Olivares AI Engineer run:", "connect apt-refresh", "dpkg --compare-versions \"$c\" ge \"$v\"", "apt-get install -y olivares-business=\"$c\""}, never: "Olivares AI Business"},
+		{edition: "business", pm: pkgManagerDnf, want: []string{"For Olivares AI Business run:", "connect dnf-refresh", "dnf swap -y olivares \"olivares-business >= $(rpm -q --qf '%{VERSION}' olivares)\""}},
+		{edition: "engineer", pm: "", zypper: true, want: []string{"For Olivares AI Engineer run: sudo olivares activate", "zypper"}, never: "Olivares AI Business"},
+		{edition: "engineer", pm: "", want: []string{"For Olivares AI Engineer:", "packaged for deb, rpm and zypper systems only"}, never: "--target"},
 	} {
-		t.Run(tc.edition+"/"+tc.pm, func(t *testing.T) {
+		t.Run(fmt.Sprintf("%s/%s/zypper=%v", tc.edition, tc.pm, tc.zypper), func(t *testing.T) {
 			detectPackageManager = func() string { return tc.pm }
+			zypperPresent = func() bool { return tc.zypper }
 			_, err := runUpgradeCmd(t, "--edition="+tc.edition, "--data-dir", dataDir, "--pubkey", ephemeralPubkey(t), "--yes")
 			if err == nil || exitcode.From(err) != exitcode.Usage {
 				t.Fatalf("err = %v, want a usage refusal before any download", err)
