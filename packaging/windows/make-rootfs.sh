@@ -49,9 +49,10 @@ apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/debconf/*-old /var/log/* /tmp/* /var/tmp/* /root/.cache
 : >/etc/machine-id
 rm -f /var/lib/dbus/machine-id /etc/ssh/ssh_host_* /var/lib/systemd/random-seed
-# The package's own install manifest is the only file the server's data folder may hold: the
-# certificate authority, keys, database and setup token are made on the PC at the first start.
-extra="$(find /var/lib/olivares -mindepth 1 ! -name install-manifest.json -print 2>/dev/null | head -5)"
+# The package's own install manifest and its empty public/ directory (0755, owned by olivares) are
+# the only entries the server's data folder may hold: the certificate authority, keys, database,
+# TLS certificate and setup token are made on the PC at the first start.
+extra="$(find /var/lib/olivares -mindepth 1 ! -path /var/lib/olivares/install-manifest.json ! \( -type d -path /var/lib/olivares/public \) -print 2>/dev/null | head -5)"
 [ -z "$extra" ] || err "/var/lib/olivares holds server data the image must not carry: $extra"
 
 # The tree, sorted, with fixed times and numeric owners, so the same inputs make the same bytes.
