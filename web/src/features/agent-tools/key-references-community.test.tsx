@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE COMMUNITY CONSOLE KEEPS THE KEY REFERENCES (EDITIONS P7, version 1.4): a person's own
+// THE COMMUNITY CONSOLE KEEPS THE KEY REFERENCES (version 1.4): a person's own
 // provider key is every edition's (P1) and stays in the server (P3), so its masked reference
 // is shown where the provider is: Providers (P1) carries them, and AI tools keeps them for a
 // reader of models:keys:read who cannot open Providers. A console that holds no edition

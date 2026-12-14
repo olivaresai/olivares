@@ -254,7 +254,7 @@ describe('SetupPage', () => {
     await user.click(await screen.findByRole('button', { name: /continue/i }))
     expect(
       await screen.findByRole('link', { name: /add a person/i }),
-    ).toHaveAttribute('href', '/identity')
+    ).toHaveAttribute('href', '/identity?action=invite')
     // A person who uses the server alone is not stopped here: one link into the product.
     expect(
       screen.getByRole('link', { name: "Skip — I'll add people later" }),
@@ -305,6 +305,7 @@ describe('SetupPage', () => {
     expect(
       screen.getByText(/cockpit at https:\/\/.*:9090.*ssh/i),
     ).toBeInTheDocument()
+    expect(screen.getByText(/olivares-management/i)).toBeInTheDocument()
     // The token is the one typed above: the step does not ask for it again.
     expect(screen.queryByLabelText(/setup token/i)).not.toBeInTheDocument()
     await user.type(screen.getByLabelText(/account name/i), 'ana')
@@ -407,7 +408,7 @@ describe('SetupPage', () => {
     await user.click(await screen.findByRole('button', { name: /continue/i }))
     expect(
       await screen.findByRole('link', { name: /add a person/i }),
-    ).toHaveAttribute('href', '/identity')
+    ).toHaveAttribute('href', '/identity?action=invite')
     // Let the server-info refresh that follows the navigation settle.
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.queryByTestId('navigate')).toBeNull()
@@ -535,7 +536,7 @@ describe('SetupPage', () => {
     await user.click(await screen.findByRole('button', { name: /continue/i }))
     expect(
       await screen.findByRole('link', { name: /add a person/i }),
-    ).toHaveAttribute('href', '/identity')
+    ).toHaveAttribute('href', '/identity?action=invite')
     expect(mockNavigate).not.toHaveBeenCalledWith({
       to: '/login',
       search: { returnTo: '/sessions' },
@@ -657,7 +658,7 @@ describe('SetupPage', () => {
     expect(screen.queryByText(/Something went wrong/i)).toBeNull()
   })
 
-  // #469: the engine prints the token on its STARTUP OUTPUT (cmd/olivares/cmd_serve.go
+  //: the engine prints the token on its STARTUP OUTPUT (cmd/olivares/cmd_serve.go
   // announceSetup), not in its structured log. A terminal shows it, but a container
   // keeps it in `docker logs` and the packaged service in the journal, and the README
   // Compose path takes a replacement from `first-boot --new-token`. The screen used
@@ -775,7 +776,7 @@ describe('SetupPage', () => {
     }
   })
 
-  // #530: a token file the engine cannot read is not a wrong token. The engine answers
+  //: a token file the engine cannot read is not a wrong token. The engine answers
   // 503 setup_token_unreadable; without a catalog entry the screen would fall back to
   // "Something went wrong.", and the token advice would send the operator to retype it.
   it('names the remedy when the engine cannot read its setup token', async () => {

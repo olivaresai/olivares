@@ -3,7 +3,12 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderIntel, screen, userEvent, within } from '@/test/intel'
-import type { RunDTO } from '@/lib/api/sessions/types'
+import { agentOpsApi } from '@/lib/api/sessions/api'
+import type {
+  RunDTO,
+  RunGitStatusDTO,
+  RunShipPreviewDTO,
+} from '@/lib/api/sessions/types'
 import { ApiError } from '@/lib/api/errors'
 import { useModulesStore } from '@/stores/modules'
 import { gitpublishApi } from './api'
@@ -62,7 +67,15 @@ beforeEach(() => {
   useModulesStore.getState().setOff([])
   vi.spyOn(gitpublishApi, 'targets').mockResolvedValue({ items: [target] })
   vi.spyOn(gitpublishApi, 'intents').mockResolvedValue({ items: [] })
+  preview({ commit: ['README.md'], left_out: [], truncated: false })
 })
+
+/** What the engine says the ship would commit and leave out, read with the dialog. */
+function preview(ship: RunShipPreviewDTO) {
+  return vi
+    .spyOn(agentOpsApi, 'gitShipPreview')
+    .mockResolvedValue({ repository: true, ship } as RunGitStatusDTO)
+}
 
 async function paste(field: HTMLElement, value: string) {
   await userEvent.click(field)
@@ -426,6 +439,138 @@ describe('shipping a session', () => {
       `The push of ${BRANCH} did not apply (Rejected by the host).`,
     )
     expect(within(outcome).getByTitle(BRANCH)).toBeInTheDocument()
+  })
+
+  it('lists what it commits and, apart, what it leaves in the folder and why', async () => {
+    const read = preview({
+      commit: ['a.txt'],
+      left_out: [
+        { path: 'b.txt', reason: 'other_session' },
+        {
+          path: 'c.txt',
+          reason: 'other_session',
+          session_run: 'run-2',
+          session_name: 'docs pass',
+        },
+        { path: 'notes.md', reason: 'outside_session' },
+      ],
+      truncated: true,
+    })
+    renderIntel(<SessionPublish run={run} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ship' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Ship this session',
+    })
+    const commits = await within(dialog).findByRole('region', {
+      name: 'This session’s changes, committed by the ship',
+    })
+    expect(within(commits).getAllByRole('listitem')).toHaveLength(1)
+    expect(commits).toHaveTextContent('a.txt')
+    const left = within(dialog).getByRole('region', {
+      name: 'Left in the folder, uncommitted',
+    })
+    const rows = within(left).getAllByRole('listitem')
+    expect(rows).toHaveLength(3)
+    expect(rows[0]).toHaveTextContent(
+      'b.txtchanged outside this session, while another session of this folder was working',
+    )
+    expect(rows[0]).not.toHaveTextContent('your session')
+    expect(rows[1]).toHaveTextContent('(your session docs pass)')
+    expect(rows[2]).toHaveTextContent('notes.mdchanged outside this session')
+    expect(left).toHaveTextContent(
+      'More changes are left out than this list shows.',
+    )
+    expect(read).toHaveBeenCalledWith(RUN, expect.anything())
+  })
+
+  it('says when nothing of the session’s is left to commit', async () => {
+    preview({
+      commit: [],
+      left_out: [{ path: 'b.txt', reason: 'unknown' }],
+      truncated: false,
+    })
+    vi.spyOn(gitpublishApi, 'ship').mockRejectedValue(
+      new ApiError(
+        409,
+        'nothing_to_ship',
+        'm',
+        undefined,
+        {},
+        {
+          error: { code: 'nothing_to_ship', message: 'm' },
+          reason: 'nothing_of_this_session',
+        },
+      ),
+    )
+    const dialog = await ship()
+    expect(
+      within(dialog).getByText('This session has no changes left to commit.'),
+    ).toBeInTheDocument()
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert).toHaveTextContent(
+      'Nothing this session changed is left to commit.',
+    )
+  })
+
+  it('shows the truncation note even when left_out is empty (N2)', async () => {
+    preview({ commit: ['a.txt'], left_out: [], truncated: true })
+    renderIntel(<SessionPublish run={run} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ship' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Ship this session',
+    })
+    expect(
+      await within(dialog).findByText(
+        'More changes are left out than this list shows.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('shows what commits already on the branch will be pushed without naming unseen people', async () => {
+    preview({
+      commit: [],
+      left_out: [{ path: 'other.txt', reason: 'other_person' }],
+      truncated: false,
+      push: {
+        ahead: 2,
+        other_commits: 1,
+        commits: [
+          {
+            sha: '1111111111112222',
+            subject: 'My session commit',
+            by_this_session: true,
+            yours: true,
+            author: 'Ana Lima',
+          },
+          {
+            sha: '3333333333334444',
+            subject: 'Other branch commit',
+            by_this_session: false,
+          },
+        ],
+      },
+    })
+    renderIntel(<SessionPublish run={run} />)
+    await userEvent.click(await screen.findByRole('button', { name: 'Ship' }))
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Ship this session',
+    })
+    expect(
+      await within(dialog).findByText(
+        'Nothing of this session to commit; the branch is ahead and its commits will be pushed.',
+      ),
+    ).toBeInTheDocument()
+    const pushRegion = within(dialog).getByRole('region', {
+      name: 'What will be pushed',
+    })
+    expect(pushRegion).toHaveTextContent(
+      '2 commit(s) already on the branch (1 not made by this session).',
+    )
+    expect(pushRegion).toHaveTextContent('My session commit')
+    expect(pushRegion).toHaveTextContent('Other branch commit')
+    expect(dialog).toHaveTextContent(
+      'another person was working in this folder at that time',
+    )
   })
 
   it('names the engine’s refusal, such as a folder on no branch', async () => {

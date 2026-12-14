@@ -336,7 +336,7 @@ func testIdentityProviderGroup(t *testing.T, h *harness) {
 	if r := do(http.MethodPut, "/v1/groups/"+group+"/members/"+member.String(), nil); r.code != http.StatusForbidden || errorCodeOf(r) != "group_origin_read_only" {
 		t.Errorf("a hand edit of its roster = %d %s, want 403 group_origin_read_only", r.code, r.raw)
 	}
-	// Mapping a role on it is Business (EDITIONS I9): this service offers no GroupRoleMapper,
+	// Mapping a role on it is Business: this service offers no GroupRoleMapper,
 	// so the step is refused naming Business and the group keeps no role. The licensed
 	// continuation is TestIdentityProviderGroupTakesTheRoleAnAdministratorMaps.
 	r = do(http.MethodPut, "/v1/groups/"+group+"/role", map[string]any{"role": auth.RoleEditor})

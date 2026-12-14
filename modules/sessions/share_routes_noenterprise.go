@@ -14,7 +14,7 @@ import (
 )
 
 // shareRoutes registers, in the Community build, every route the Business build serves for
-// sharing a session with named guests and a folder by link (EDITIONS K4), so each one answers
+// sharing a session with named guests and a folder by link, so each one answers
 // the edition refusal and none answers the router's 404. The build does not carry sharing:
 // the shares a licensed build stored stay in the store, and the same server reads them again
 // with a Business license.

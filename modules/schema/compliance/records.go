@@ -63,6 +63,16 @@ func (m *Records) CheckHold(ctx context.Context, tenant model.TenantID, sub Hold
 	return dec, nil
 }
 
+// CheckHoldsInScope evaluates every subject in subs against one read of the
+// tenant's active holds inside the caller-supplied scope (for example, inside
+// store.DispositionBarrier).
+func (m *Records) CheckHoldsInScope(ctx context.Context, sc store.Scope, subs []HoldSubject) ([]HoldDecision, error) {
+	if m == nil || m.data == nil || sc == nil {
+		return nil, errors.New("compliance: legal hold check unavailable (no data handle)")
+	}
+	return EvalHoldsBatch(ctx, sc, subs)
+}
+
 // DispositionPurge is the disposition of a purge schedule (modules/compliance retention.go).
 const DispositionPurge = "purge"
 

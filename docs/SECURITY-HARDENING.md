@@ -273,7 +273,7 @@ Boot the product with no flags and you get: **no credentials** (setup token prin
 | **Dependency CVE gate** | `govulncheck` per module, blocking | CI `govulncheck` job |
 | **Secret scanning gate** | gitleaks (pinned v8.30.1) over the selected history (full HEAD by default; CI pushes scan since the last successful main push, with full history weekly and when scanner rules change), blocking; whole-repository audit is explicit `OLIVARES_SECRETS_SCOPE=all` | CI `secrets` job; `task lint:secrets`; config `.gitleaks.toml` |
 | **No `curl\|bash` without checksum** | dev tools installed via `go install @version` (go.sum-checksummed) | `Taskfile.yml` `tools`; CI lint/secrets jobs |
-| **Minimal pinned deps** | go.work `toolchain go1.26.4`; small direct dep set (chi, pgx, cobra, grpc, modernc/sqlite, go-plugin) | `core/go.mod` |
+| **Minimal pinned deps** | the Go release `go.work` pins (`toolchain`), every other Go pin held to it by `scripts/check-go-toolchain.sh`; small direct dep set (chi, pgx, cobra, grpc, modernc/sqlite, go-plugin) | `core/go.mod` |
 
 **Image tag pinning:** the privileged eBPF path no longer references `:latest`; deploy manifests carry a pin-a-digest note (`connectors/ebpf/deploy/*`).
 

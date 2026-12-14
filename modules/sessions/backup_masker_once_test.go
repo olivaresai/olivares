@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"bytes"
+	"compress/gzip"
 	"database/sql"
 	"io"
 	"os"
@@ -198,4 +199,114 @@ func TestABackupLeavesOutALoneJournalWhoseValueIsSplitAcrossPages(t *testing.T) 
 	if !sub.Omit || sub.Reason == "" {
 		t.Fatalf("a lone journal holding a value split across pages is packed (%+v), want it left out and named", sub)
 	}
+}
+
+// BackupMasker masks or omits arbitrary JSON \uXXXX escapes (ASCII escapes like \u0046ormTok_...,
+// nested \\uXXXX, and non-ASCII surrogate pairs) across plain files, compressed files, and SQLite
+// databases so live or unproven tool files never leak escaped secrets into backup bundles.
+func TestRV4BackupMaskerJSONUnicodeEscape(t *testing.T) {
+	const (
+		value     = "FormTok_7Hq2Zx9LmA4wR0"
+		escaped   = `\u0046ormTok_7Hq2Zx9LmA4wR0`
+		nestedEsc = `\\u0046ormTok_7Hq2Zx9LmA4wR0`
+		emojiVal  = "EmojiTok_\U0001F680_9x2ZqA"
+		emojiEsc  = `EmojiTok_\uD83D\uDE80_9x2ZqA`
+	)
+	masker := NewBackupMasker([][]byte{[]byte(value), []byte(emojiVal)})
+
+	t.Run("plain file", func(t *testing.T) {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "transcript.jsonl")
+		body := `{"a":"` + escaped + `","b":"` + nestedEsc + `","c":"` + emojiEsc + `"}` + "\n"
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		held, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		info, err := held.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := masker.Copy(path, folderRoot(t, path), filepath.Base(path), held, t.TempDir())
+		if err != nil || sub.Omit {
+			t.Fatalf("plain Copy = %+v, %v; want streamed masked copy", sub, err)
+		}
+		got := packed(t, held, info.Size(), sub)
+		for _, leak := range []string{value, escaped, nestedEsc, emojiVal, emojiEsc} {
+			if bytes.Contains(got, []byte(leak)) {
+				t.Fatalf("backup plain stream leaked %q: %s", leak, got)
+			}
+		}
+	})
+
+	t.Run("sqlite database", func(t *testing.T) {
+		dir := t.TempDir()
+		dbPath := filepath.Join(dir, "opencode.db")
+		db, err := sql.Open("sqlite", "file:"+dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		db.SetMaxOpenConns(1)
+		for _, stmt := range []string{
+			`CREATE TABLE part(id INTEGER PRIMARY KEY, body TEXT, raw BLOB)`,
+			`INSERT INTO part(body, raw) VALUES ('{"tok":"` + escaped + `"}', CAST('{"e":"` + emojiEsc + `"}' AS BLOB))`,
+		} {
+			if _, err := db.Exec(stmt); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		held, err := os.Open(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		info, err := held.Stat()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sub, err := masker.Copy(dbPath, folderRoot(t, dbPath), filepath.Base(dbPath), held, t.TempDir())
+		if err != nil || sub.Omit || sub.File == "" {
+			t.Fatalf("sqlite Copy = %+v, %v; want masked db copy", sub, err)
+		}
+		got := packed(t, held, info.Size(), sub)
+		for _, leak := range []string{value, escaped, emojiVal, emojiEsc} {
+			if bytes.Contains(got, []byte(leak)) {
+				t.Fatalf("backup SQLite copy leaked %q", leak)
+			}
+		}
+	})
+
+	t.Run("gzip compressed file", func(t *testing.T) {
+		dir := t.TempDir()
+		gzPath := filepath.Join(dir, "log.jsonl.gz")
+		var buf bytes.Buffer
+		gw := gzip.NewWriter(&buf)
+		if _, err := gw.Write([]byte(`{"tok":"` + escaped + `"}` + "\n")); err != nil {
+			t.Fatal(err)
+		}
+		if err := gw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(gzPath, buf.Bytes(), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		held, err := os.Open(gzPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer held.Close()
+		sub, err := masker.Copy(gzPath, folderRoot(t, gzPath), filepath.Base(gzPath), held, t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sub.Omit || sub.Reason == "" {
+			t.Fatalf("gzip Copy holding JSON \\uXXXX escape = %+v, want omitted with reason", sub)
+		}
+	})
 }

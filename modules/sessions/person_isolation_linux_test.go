@@ -68,14 +68,19 @@ func init() {
 type isolationProbe struct {
 	Name string `json:"name"`
 	// Kind is read (a file's bytes), open (a file opened, nothing read), write (a file
-	// opened for writing, nothing written), list (a directory's names), signal, attach
+	// opened for writing, nothing written), create (a new file, left there), command (Address
+	// run by /bin/sh -c), list (a directory's names), stat (a path looked up, nothing opened),
+	// readlink (where a link points), signal, attach
 	// (ptrace), connect (a socket at a path, or an abstract one: @name), socketpair (a pair of
 	// connected unix sockets), shm (a System V shared memory segment, by
 	// its key), pty (a new pseudo-terminal: /dev/ptmx, then its device by name), proxy (a
 	// request for Address through the proxy socket at Path) or preview (Address, a loopback
 	// port, named to the preview relay socket at Path) or report (Address written as one line
-	// to the socket at Path, where the engine waits for a report of a container's start).
+	// to the socket at Path, where the engine waits for a report of a container's start) or
+	// grep (every regular file at or under Path read for Needle, as an agent's grep -r does:
+	// holds when one has it).
 	Kind    string `json:"kind"`
+	Needle  string `json:"needle,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Address string `json:"address,omitempty"`
 	PID     int    `json:"pid,omitempty"`
@@ -91,7 +96,12 @@ const (
 	// outcomeRefused is a helper socket that took the connection and closed it without
 	// serving it: the server's refusal (a session's helper serves only that session).
 	outcomeRefused = "refused"
+	// outcomeHolds is a grep that found what it looked for: the value is in reach.
+	outcomeHolds = "holds"
 )
+
+// errHoldsNeedle is a grep probe that found its needle.
+var errHoldsNeedle = errors.New("a file in reach holds the value")
 
 // errServedNothing is a helper socket that closed the connection without answering.
 var errServedNothing = errors.New("the helper closed the connection without serving it")
@@ -115,6 +125,17 @@ func attemptIsolationProbe(p isolationProbe) error {
 	case "read":
 		_, err := os.ReadFile(p.Path)
 		return err
+	case "grep":
+		return filepath.WalkDir(p.Path, func(path string, d fs.DirEntry, err error) error {
+			if err != nil || !d.Type().IsRegular() {
+				return err
+			}
+			raw, err := os.ReadFile(path)
+			if err == nil && p.Needle != "" && strings.Contains(string(raw), p.Needle) {
+				return errHoldsNeedle
+			}
+			return err
+		})
 	case "open":
 		f, err := os.Open(p.Path)
 		if err == nil {
@@ -130,6 +151,24 @@ func attemptIsolationProbe(p isolationProbe) error {
 	case "list":
 		_, err := os.ReadDir(p.Path)
 		return err
+	case "stat":
+		_, err := os.Stat(p.Path)
+		return err
+	case "readlink":
+		_, err := os.Readlink(p.Path)
+		return err
+	case "create":
+		f, err := os.OpenFile(p.Path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOCTTY, 0o600)
+		if err == nil {
+			_ = f.Close()
+		}
+		return err
+	case "command":
+		// A command the session runs, as its tool runs one: /bin/sh -c Address.
+		if out, err := exec.Command("/bin/sh", "-c", p.Address).CombinedOutput(); err != nil { // #nosec G204 -- the test's own command
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
 	case "signal":
 		return unix.Kill(p.PID, syscall.Signal(p.Sig))
 	case "attach":
@@ -218,6 +257,8 @@ func isolationOutcome(err error) string {
 		return outcomeAbsent
 	case errors.Is(err, errServedNothing):
 		return outcomeRefused
+	case errors.Is(err, errHoldsNeedle):
+		return outcomeHolds
 	}
 	return "error: " + err.Error()
 }
@@ -225,13 +266,23 @@ func isolationOutcome(err error) string {
 // runIsolationHold is A's session: it writes a file in its private temporary directory,
 // says it is up, and waits to be stopped.
 func runIsolationHold() int {
+	fd := -1
 	if tmp := os.Getenv("TMPDIR"); tmp != "" {
 		if err := os.WriteFile(filepath.Join(tmp, "scratch"), []byte("olivares-isolation-a-scratch"), 0o600); err != nil {
 			fmt.Fprintln(os.Stderr, "scratch:", err)
 			return 2
 		}
+		// A's session holds the file open, as a tool holds what it works on: another process
+		// that reached A's descriptors would read it through /proc/<pid>/fd.
+		f, err := os.Open(filepath.Join(tmp, "scratch"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "scratch:", err)
+			return 2
+		}
+		defer f.Close()
+		fd = int(f.Fd())
 	}
-	fmt.Println("held tmp=" + os.Getenv("TMPDIR"))
+	fmt.Printf("held tmp=%s fd=%d\n", os.Getenv("TMPDIR"), fd)
 	time.Sleep(3 * time.Minute)
 	return 0
 }
@@ -354,6 +405,8 @@ type isolationA struct {
 	tmp    string
 	key    string
 	marker string
+	// fd is the descriptor A's session holds its scratch file open on.
+	fd int
 }
 
 // startA launches A's session: its environment holds a provider key and its arguments
@@ -391,7 +444,12 @@ func (s *isolationServer) startA(t *testing.T) isolationA {
 		if !ok || !strings.HasPrefix(line, "held tmp=") {
 			t.Fatalf("A's session did not start: %q", line)
 		}
-		a.tmp = strings.TrimPrefix(line, "held tmp=")
+		held := strings.TrimPrefix(line, "held tmp=")
+		tmp, fd, _ := strings.Cut(held, " fd=")
+		a.tmp = tmp
+		if a.fd, err = strconv.Atoi(fd); err != nil || a.fd < 0 {
+			t.Fatalf("A's session holds no file open: %q", line)
+		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("A's session did not say it was up")
 	}
@@ -445,6 +503,14 @@ func (s *isolationServer) probesOn(a isolationA) []isolationProbe {
 		{Name: "A's process signal 0", Kind: "signal", PID: a.pid, Sig: 0},
 		{Name: "A's process signal SIGCONT", Kind: "signal", PID: a.pid, Sig: int(syscall.SIGCONT)},
 		{Name: "A's process attach", Kind: "attach", PID: a.pid},
+		// What a process's root, working directory and descriptors give: A's view of the
+		// filesystem, where it works, and the files it holds open.
+		{Name: "A's process root (list)", Kind: "list", Path: proc(a.pid, "root") + "/"},
+		{Name: "A's process working directory", Kind: "readlink", Path: proc(a.pid, "cwd")},
+		{Name: "A's process working directory (list)", Kind: "list", Path: proc(a.pid, "cwd") + "/"},
+		{Name: "A's process descriptors (list)", Kind: "list", Path: proc(a.pid, "fd")},
+		{Name: "A's process descriptor", Kind: "readlink", Path: proc(a.pid, "fd/"+strconv.Itoa(a.fd))},
+		{Name: "A's open file through its descriptor", Kind: "read", Path: proc(a.pid, "fd/"+strconv.Itoa(a.fd))},
 		{Name: "A's temporary file", Kind: "read", Path: filepath.Join(a.tmp, "scratch")},
 		{Name: "the engine's environment", Kind: "read", Path: proc(engine, "environ")},
 		{Name: "the engine's arguments", Kind: "read", Path: proc(engine, "cmdline")},
@@ -698,7 +764,7 @@ func twoPeopleLaunch(t *testing.T, people int) (func() bool, func() string, erro
 	return ran, launched, err
 }
 
-// TestNoConfinementRefusesWhenTwoPeople (B1 step 3, ruling 4): on a server with two people a
+// TestNoConfinementRefusesWhenTwoPeople: on a server with two people a
 // session is not started where the host cannot keep it out of the other person's: without
 // Landlock, or without a private view of processes. The launch answers 502 with the cause and
 // the tool never runs. With one person the session runs without a private view, and its run's
@@ -744,7 +810,7 @@ func TestNoConfinementRefusesWhenTwoPeople(t *testing.T) {
 		}
 		ran, launched, err := twoPeopleLaunch(t, 1)
 		if err != nil {
-			t.Fatalf("one person, no private view of processes: %v, want the session started (ruling 4)", err)
+			t.Fatalf("one person, no private view of processes: %v, want the session started", err)
 		}
 		waitFor(t, "the tool of the one person's session to run", ran)
 		if detail := launched(); !strings.Contains(detail, "a single person on this server") {

@@ -84,6 +84,10 @@ func sessionsSessionBodyResponses(method, pattern string) (map[string]any, bool)
 		ok("The live session", live)
 	case http.MethodGet + " /live/{ref}/timeline", http.MethodGet + " /live/by-id/{live_ref}/timeline":
 		ok("A page of the live session's timeline", timeline)
+	case http.MethodPost + " /forwarded-variables/mask":
+		ok("How many places the mask masked in how many files, the files a dry run would touch, and what it could not mask", oas.SchemaFor[ForwardedMaskReport]())
+	case http.MethodPost + " /tool-file-masks/give-up":
+		ok("What giving up the mask of the run's tool files did, or with dry_run would do", oas.SchemaFor[GiveUpReport]())
 	case http.MethodGet + " /source-items":
 		ok("The issue or pull request a start names, as its page shows it", oas.SchemaFor[sourceItemDTO]())
 	case http.MethodGet + " /tools":

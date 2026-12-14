@@ -172,7 +172,7 @@
     "howto": "Comment l'installer",
     "passwordShort": "Utilisez au moins 8 caractères.",
     "hostTitle": "Créez votre compte hôte",
-    "hostBody": "Ce compte se connecte à Cockpit sur {{url}}, où vous administrez la machine, et en SSH. Il peut devenir root avec sudo. Il est créé une seule fois, maintenant ; le jeton de configuration est alors consommé.",
+    "hostBody": "Ce compte se connecte en SSH et à Cockpit sur {{url}} (via un tunnel SSH ou depuis un réseau lié à la zone pare-feu olivares-management), où vous administrez la machine. Il peut devenir root avec sudo. Il est créé une seule fois, maintenant ; le jeton de configuration est alors consommé.",
     "hostAccount": "Nom du compte",
     "hostAccountHelp": "Minuscules, chiffres, _ et - ; pas un compte système comme root.",
     "hostAccountInvalid": "Utilisez des minuscules, chiffres, _ et -, en commençant par une lettre, et pas le nom d'un compte système.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Répétez le mot de passe",
     "hostMismatch": "Les mots de passe diffèrent.",
     "hostCreate": "Créer le compte hôte",
-    "hostDone": "Compte hôte {{account}} créé. Connectez-vous à Cockpit sur {{url}} ou en SSH.",
+    "hostDone": "Compte hôte {{account}} créé. Connectez-vous en SSH ou accédez à Cockpit sur {{url}} via un tunnel SSH ou depuis la zone pare-feu olivares-management.",
     "hostAlready": "Cette machine a déjà un administrateur hôte : connectez-vous avec lui à Cockpit ou en SSH.",
     "hostFailed": "Le compte hôte n'a pas été créé. Sur la console de la machine, journalctl -u olivares-host-admin indique pourquoi."
   },

@@ -47,6 +47,8 @@ type keyPair struct {
 
 func keyPairs() []keyPair {
 	key := testProviderKey
+	// Kimi Code runs on a key only for a model it is told by name.
+	kimiModel := "kimi-k2-test"
 	return []keyPair{
 		{"claude/anthropic", providerDriverClaude, CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "Anthropic", APIKey: key},
 			"ANTHROPIC_API_KEY", "https://api.anthropic.com", false, true},
@@ -74,9 +76,9 @@ func keyPairs() []keyPair {
 			"OPENAI_API_KEY", "https://llm.example.com/v1", false, true},
 		{"mistral-vibe/openai_compatible", "mistral-vibe", CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "Mistral", BaseURL: "https://api.mistral.ai/v1", APIKey: key},
 			"MISTRAL_API_KEY", "https://api.mistral.ai/v1", false, true},
-		{"kimi-code/anthropic", "kimi-code", CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "Anthropic", APIKey: key},
+		{"kimi-code/anthropic", "kimi-code", CreateProviderRecordInput{Kind: ProviderKindAnthropic, DisplayName: "Anthropic", APIKey: key, DefaultModel: &kimiModel},
 			"KIMI_API_KEY", "https://api.anthropic.com", false, true},
-		{"kimi-code/openai_compatible", "kimi-code", CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "Moonshot", BaseURL: "https://api.moonshot.ai/v1", APIKey: key},
+		{"kimi-code/openai_compatible", "kimi-code", CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "Moonshot", BaseURL: "https://api.moonshot.ai/v1", APIKey: key, DefaultModel: &kimiModel},
 			"KIMI_API_KEY", "https://api.moonshot.ai/v1", false, true},
 		{"glm-agent/openai_compatible", "glm-agent", CreateProviderRecordInput{Kind: ProviderKindOpenAICompatible, DisplayName: "Z.ai", BaseURL: "https://api.z.ai/api/paas/v4", APIKey: key},
 			"Z_AI_API_KEY", "https://api.z.ai/api/paas/v4", false, true},

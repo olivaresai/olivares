@@ -13,7 +13,7 @@ import (
 )
 
 // TestTheFinalizeWaitIsABackstopAndNotABudget distinguishes the two explanations
-// for "did not finalize" left open by the planner on 2026-08-24 after one race-enabled
+// for "did not finalize" left open on 2026-08-24 after one race-enabled
 // occurrence. Force the symptom first: one occurrence does not establish a rate.
 //
 // A run that never finalizes indicates a code hang; one that finalizes after the

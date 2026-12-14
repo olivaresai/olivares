@@ -106,6 +106,16 @@ func auditGoFilter(ev model.AuditEvent, f store.AuditFilter) bool {
 			return false
 		}
 	}
+	for _, excluded := range f.ExcludeActionSuffixes {
+		if excluded != "" && strings.HasSuffix(ev.Action, excluded) {
+			return false
+		}
+	}
+	for _, excluded := range f.ExcludeActions {
+		if ev.Action == excluded {
+			return false
+		}
+	}
 	if f.TargetKind != "" && string(ev.TargetKind) != f.TargetKind {
 		return false
 	}
@@ -228,6 +238,59 @@ func auditFilteredEqualitySuite(t *testing.T, st store.Store, clk *tickClock) {
 		"until only":               {Until: &until},
 		"window":                   {Since: &since, Until: &until},
 		"combined":                 {Actor: "user:alice", ActionPrefix: "session.", Q: "session", Since: &since},
+		// The exclusions exclude_internal renders: suffixes and exact actions, alone,
+		// together, beside a suffix kept, and with characters LIKE would read as wildcards.
+		"exclude a suffix":               {ExcludeActionSuffixes: []string{".started"}},
+		"exclude suffixes":               {ExcludeActionSuffixes: []string{".started", ".updated"}},
+		"exclude a multibyte suffix":     {ExcludeActionSuffixes: []string{multibyteSuffix}},
+		"exclude a suffix longer":        {ExcludeActionSuffixes: []string{strings.Repeat("x", 80) + ".started"}},
+		"exclude a wildcard-like suffix": {ExcludeActionSuffixes: []string{"%.started", "_.updated"}},
+		"exclude an exact action":        {ExcludeActions: []string{"policy.updated"}},
+		"exclude an exact prefix only":   {ExcludeActions: []string{"policy."}},
+		"exclude suffix and exact":       {ExcludeActionSuffixes: []string{".started"}, ExcludeActions: []string{"policy.updated"}},
+		"keep a suffix, exclude another": {ActionSuffixes: blockSuffixes, ExcludeActionSuffixes: []string{".tool.deny"}},
+	}
+	// Limit is the store's bound: a walk whose callback never stops yields at most Limit
+	// rows, oldest-first and newest-first, the first Limit the unbounded walk yields; with
+	// Q (filtered in Go) the bound holds the same way.
+	for name, f := range map[string]store.AuditFilter{
+		"limit, no predicate":     {},
+		"limit with an exclusion": {ExcludeActionSuffixes: []string{".started"}},
+		"limit with q":            {Q: "session"},
+		"limit beyond the rows":   {ActionPrefix: "nothing."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, desc := range []bool{false, true} {
+				walk := func(f store.AuditFilter) []int64 {
+					var got []int64
+					if err := st.View(context.Background(), tenant, func(sc store.Scope) error {
+						collect := func(ev model.AuditEvent) error { got = append(got, ev.Seq); return nil }
+						if desc {
+							head, _, err := sc.Audit().Head(context.Background())
+							if err != nil {
+								return err
+							}
+							return sc.Audit().(store.FilteredReverseWalker).WalkFilteredDesc(context.Background(), head.Seq, f, collect)
+						}
+						return sc.Audit().(store.FilteredWalker).WalkFiltered(context.Background(), 0, f, collect)
+					}); err != nil {
+						t.Fatal(err)
+					}
+					return got
+				}
+				all := walk(f)
+				bounded := f
+				bounded.Limit = 7
+				got := walk(bounded)
+				want := all
+				if len(want) > 7 {
+					want = want[:7]
+				}
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("desc=%v: walk with Limit 7 = %v, want the first 7 of the unbounded walk %v", desc, got, want)
+				}
+			}
+		})
 	}
 	for name, f := range filters {
 		t.Run(name, func(t *testing.T) {

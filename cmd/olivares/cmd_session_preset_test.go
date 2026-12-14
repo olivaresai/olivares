@@ -6,6 +6,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -221,5 +222,71 @@ func TestSessionStartCutsALongFolderNameToWhatTheEngineAccepts(t *testing.T) {
 	runs := f.postsTo(sessionRunsPath)
 	if len(runs) != 1 || utf8.RuneCountInString(str(runs[0], "name")) != 190 {
 		t.Fatalf("name sent = %v, want 190 characters", runs)
+	}
+}
+
+// A member lists only their own sessions, yet the engine keeps a name unique among
+// every session of the folder: a start under a name another person's session holds
+// was refused with "Another session is already named …" and exit 5, although --name
+// promises -2, -3 … when taken. The engine's refusal of a held name now counts as
+// taken, and the next name is offered; any other refusal is printed as it is.
+func TestSessionStartTakesTheNextNameWhenAnotherPersonsSessionHoldsIt(t *testing.T) {
+	folder := filepath.Join(t.TempDir(), "demo")
+	if err := os.Mkdir(folder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	names := func(f *fakeSessionEngine) []string {
+		var got []string
+		for _, run := range f.postsTo(sessionRunsPath) {
+			got = append(got, str(run, "name"))
+		}
+		return got
+	}
+
+	f := newFakeSessionEngine(t)
+	f.runs = []map[string]any{{"run_ref": "r1", "name": "demo", "state": "running"}}
+	f.heldNames = map[string]bool{"demo-2": true, "demo-3": true}
+	if _, errb, err := execSessionCLI(t, nil, append([]string{"session", "start", folder}, sessionCreds(f.URL)...)...); err != nil {
+		t.Fatalf("start: %v\n%s", err, errb)
+	}
+	if got := strings.Join(names(f), " "); got != "demo-2 demo-3 demo-4" {
+		t.Fatalf("names sent = %q, want demo-2 demo-3 demo-4: the listed demo skipped, each held one tried once", got)
+	}
+
+	// --name follows the same rule: a held name is taken, as the flag says.
+	f = newFakeSessionEngine(t)
+	f.heldNames = map[string]bool{"notes": true}
+	if _, errb, err := execSessionCLI(t, nil, append([]string{"session", "start", folder, "--name", "notes"}, sessionCreds(f.URL)...)...); err != nil {
+		t.Fatalf("start --name: %v\n%s", err, errb)
+	}
+	if got := strings.Join(names(f), " "); got != "notes notes-2" {
+		t.Fatalf("names sent = %q, want notes notes-2", got)
+	}
+
+	// The tries are bounded: past them the engine's refusal is printed, exit 5.
+	f = newFakeSessionEngine(t)
+	f.heldNames = map[string]bool{"demo": true}
+	for i := 2; i <= 2*maxSessionNameTries; i++ {
+		f.heldNames[fmt.Sprintf("demo-%d", i)] = true
+	}
+	_, _, err := execSessionCLI(t, nil, append([]string{"session", "start", folder}, sessionCreds(f.URL)...)...)
+	last := fmt.Sprintf("demo-%d", maxSessionNameTries)
+	if code := exitcode.From(err); code != exitcode.Conflict || err == nil || err.Error() != heldSessionName(last) {
+		t.Fatalf("every name held: code=%d err=%v, want the refusal of %s, exit %d", code, err, last, exitcode.Conflict)
+	}
+	if got := len(names(f)); got != maxSessionNameTries {
+		t.Fatalf("tries = %d, want %d", got, maxSessionNameTries)
+	}
+
+	// Another conflict is not a held name: one try, its sentence as it is.
+	f = newFakeSessionEngine(t)
+	f.launchRefusal = "Another session is already named \"elsewhere\". Choose another name, or rename that session first."
+	f.launchRefusalStatus = http.StatusConflict
+	_, _, err = execSessionCLI(t, nil, append([]string{"session", "start", folder}, sessionCreds(f.URL)...)...)
+	if code := exitcode.From(err); code != exitcode.Conflict || err == nil || err.Error() != f.launchRefusal {
+		t.Fatalf("another conflict: code=%d err=%v", code, err)
+	}
+	if got := len(names(f)); got != 1 {
+		t.Fatalf("tries = %d, want 1", got)
 	}
 }

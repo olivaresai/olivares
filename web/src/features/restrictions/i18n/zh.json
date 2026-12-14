@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "文件夹仍按 Olivares AI Engineer 下的方式受限：每个文件夹只能通过其授权访问，没有该许可证则无法添加或更改任何授权。",
+    "lifted": "管理员已解除文件夹限制：每个文件夹按角色访问。安装 Olivares AI Engineer 许可证即可恢复限制。"
+  },
+  "providers": {
+    "inForce": "提供商仍按 Olivares AI Business 下的方式分配：每个人只能使用分配给自己的提供商，没有该许可证则无法添加或更改任何分配。",
+    "lifted": "管理员已解除提供商分配：组织的提供商按没有 Olivares AI Business 时的方式访问。安装其许可证即可恢复。"
+  },
+  "waysOut": "两种解决方式：安装许可证，或为组织解除限制。",
+  "liftAction": "解除…",
+  "dialogTitle": {
+    "folders": "解除文件夹限制",
+    "providers": "解除提供商分配"
+  },
+  "dialogDescription": {
+    "folders": "每个文件夹将再次按角色访问：编辑者可在其中工作，查看者可阅读。授权仍会保存并列出。",
+    "providers": "组织的提供商将按没有 Olivares AI Business 时的方式访问：管理员共享的密钥对所有人可用。"
+  },
+  "oneWay": "没有许可证则无法撤销：只有安装许可证才能恢复限制。",
+  "opensTitle": "将开放的内容及对象",
+  "opensNothing": "现在没有人获得访问权限，但之后添加的文件夹或提供商将不受限制。",
+  "access": {
+    "work": "工作",
+    "read": "阅读",
+    "use": "使用"
+  },
+  "kind": {
+    "folder": "文件夹",
+    "provider_profile": "提供商",
+    "provider_key": "提供商密钥"
+  },
+  "confirm": "为组织解除",
+  "lifted_toast": "限制已解除。审计日志已记录。",
+  "controls": {
+    "waysOut": "两种解决方式：安装 Olivares AI Business，或在此服务器上解除。",
+    "liftAction": "解除…",
+    "confirm": "解除",
+    "storedTitle": "已存储的内容",
+    "loginPostureOneWay": "审计日志会记录此次解除以及该策略的内容。已存储的登录策略会被清除，因此安装 Olivares AI Business 不会恢复它：如有需要，请在那里重新设置。",
+    "oneWay": "审计日志会记录此次解除。它结束的是对当前已存储内容的拒绝：如果该内容发生变化，或安装了 Olivares AI Business，限制会重新生效。已存储的内容不会被删除。",
+    "liftedToast": "已解除。审计日志已记录。",
+    "login-posture": {
+      "inForce": "登录仅对管理员开放：此服务器存储了此版本无法执行的登录策略（单点登录或允许的网络列表）。",
+      "title": "解除已存储的登录策略",
+      "lift": "单点登录不再是必需的，允许的网络列表将被清空：所有人重新使用密码登录，且可从任意地址登录。"
+    },
+    "managed-scim": {
+      "inForce": "移除成员被拒绝：此组织存储了一个托管 SCIM 目标，而此版本无法向其推送，因此该成员在目标处的访问权限将仍然有效。",
+      "title": "解除托管 SCIM 目标",
+      "lift": "可以再次移除成员。目标不会收到通知：请自行在目标处移除每个人。"
+    },
+    "tool-pins": {
+      "inForce": "定义与此组织固定的定义不再一致的工具会被拒绝：此版本无法审查或重新固定它。",
+      "title": "解除已存储的工具固定",
+      "lift": "无论定义如何，工具都会被调用，不再进行固定检查。"
+    },
+    "department-policies": {
+      "inForce": "被分配了审批策略或 DLP 规则集（按部门、群组、角色或个人）的人员，会被拒绝其管辖的内容：此版本无法选择它。",
+      "title": "解除已分配的策略",
+      "lift": "这些人员和其他所有人一样，适用整个组织的策略。"
+    },
+    "recording": {
+      "inForce": "在此组织要求录制的界面上，除管理员外所有人都会被拒绝：此版本无法录制。",
+      "title": "解除必需的录制",
+      "lift": "这些界面向所有人开放，且不会录制任何内容。"
+    },
+    "decoys": {
+      "inForce": "此服务器配置了诱饵凭据（OLIVARES_DECOY_CREDENTIALS_CONFIG），而此版本既不放置也不监视任何诱饵。",
+      "title": "解除诱饵凭据",
+      "lift": "服务器不再警告其在没有诱饵的情况下运行。不会放置或监视任何诱饵。"
+    }
+  },
+  "storedKind": {
+    "require_sso": "需要单点登录",
+    "network_allow_cidr": "允许的网络",
+    "managed_scim_target": "SCIM 目标",
+    "tool_pin": "已固定的工具",
+    "approval-policy": "审批策略",
+    "dlp-ruleset": "DLP 规则集",
+    "recorded_namespace": "录制的界面",
+    "decoy_config": "诱饵文件"
+  }
+}

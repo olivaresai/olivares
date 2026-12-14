@@ -68,10 +68,19 @@ func runWorktreeSession(t *testing.T, folder, data, preset, script string, args 
 // real launch adds (gitMounts).
 func launchWorktreeSession(t *testing.T, folder, data, preset string, guarded bool, script string, args ...string) (string, confine.State) {
 	t.Helper()
+	return launchWorktreeSessionWith(t, "", folder, data, preset, guarded, script, args...)
+}
+
+// launchWorktreeSessionWith is launchWorktreeSession with the shell the session runs (empty: /bin/sh).
+func launchWorktreeSessionWith(t *testing.T, shell, folder, data, preset string, guarded bool, script string, args ...string) (string, confine.State) {
+	t.Helper()
 	confine.RequireLandlock(t, 0)
+	if shell == "" {
+		shell = "/bin/sh"
+	}
 	m := New(WithConfinement([]string{data}, true))
 	spec := LaunchSpec{
-		Program: "/bin/sh", Args: append([]string{"-c", script, "sh"}, args...), Dir: folder,
+		Program: shell, Args: append([]string{"-c", script, "sh"}, args...), Dir: folder,
 		Env:         []EnvVar{{Name: "GIT_CONFIG_NOSYSTEM", Value: "1"}, {Name: "GIT_CONFIG_GLOBAL", Value: "/dev/null"}},
 		Confinement: m.sessionConfinement(folder, nil, preset), ConfinementRequired: true, WaitDelay: time.Second,
 	}

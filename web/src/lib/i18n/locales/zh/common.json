@@ -42,7 +42,16 @@
       "identity-binding": "将智能体绑定到身份",
       "guardian-rules": "Guardian 规则自动遏制",
       "identity-inventory": "重新同步名册",
-      "agentcore-export": "AgentCore 导出"
+      "agentcore-export": "AgentCore 导出",
+      "provider-assignment": "为人员、组和部门分配提供商",
+      "tool-assignment": "为人员、组和部门分配 AI 工具",
+      "instructions-assignment": "为部门和组分配指令",
+      "template-assignment": "为部门和组分配会话模板",
+      "approval-policy-assignment": "为部门和组分配审批策略",
+      "dlp-ruleset-assignment": "为部门和组分配 DLP 规则集",
+      "binding-end-dates": "来源绑定的结束日期",
+      "access-requests": "访问请求",
+      "siem-push": "SIEM 推送"
     }
   },
   "errors": {

@@ -21,7 +21,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// #491: a refused request said only "forbidden", so an invited teammate could not
+// : a refused request said only "forbidden", so an invited teammate could not
 // tell what to ask for, nor whom: an organization admin or the server's superadmin.
 // The refusal keeps its status and code and its message names the missing
 // permission and where it applies.

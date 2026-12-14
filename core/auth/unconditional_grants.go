@@ -17,7 +17,7 @@ import (
 // why this seam exists, and why it is deliberately narrow.
 //
 // EffectivePermissions answers from the ROLE alone, so any authority a principal holds by
-// grant is missing from the set /v1/auth/whoami hands the console. Since #578 can()
+// grant is missing from the set /v1/auth/whoami hands the console. Since can()
 // is set membership, so the console HIDES those actions and no 403 is ever produced to
 // reveal them. Measured on the live surface: for a viewer that is 81 of the 161
 // permissions the console gates on, across 32 feature areas.
@@ -28,7 +28,7 @@ import (
 //   - a grant scoped to a workspace/agent-group/folder projects `when { resource in … }`.
 //     Its authority exists only for particular resources, so putting its permission into a
 //     FLAT set would offer the action everywhere and 403 on everything outside the scope —
-//     re-creating, by the back door, the over-offer #578 removed. A flat set is the wrong
+//     re-creating, by the back door, the over-offer removed. A flat set is the wrong
 //     TYPE for it, and no amount of care makes it the right one. That half is bounded and
 //     pinned instead (cmd/olivares/scoped_grant_console_reach_test.go).
 //   - a grant scoped to the tenant projects `permit(principal in <subj>, action in […],
@@ -95,8 +95,9 @@ func SubtractDeniedPerms(set, denied []Permission) []Permission {
 //     refuses it (IsGrantablePermission rejects a non-tree core kind), so this is the
 //     second lock on a door that is already shut — which is the right number of locks for
 //     the one permission that crosses tenants.
-//   - when the membership is workspace-CONFINED, the tenant-wide access-MATRIX recon reads
-//     come out again. Confinement forbids them whatever the action targets (F2), so a
+//   - when the membership is workspace-CONFINED, what confinement removes comes out again
+//     (ConfinementRemoves: the tenant-wide access-MATRIX recon reads, the own provider
+//     account and the profile set-up). Confinement refuses them whatever the action targets (F2), so a
 //     grant cannot restore them; leaving them in because they arrived by grant would offer
 //     an action the engine refuses every time.
 //
@@ -109,7 +110,7 @@ func MergeUnconditionalGrants(role, granted []Permission, confined bool) []Permi
 		if p == "" || p == PermSystemAdmin {
 			return
 		}
-		if confined && IsAccessGraphReconPerm(p) {
+		if confined && ConfinementRemoves(p) {
 			return
 		}
 		if _, dup := seen[p]; dup {

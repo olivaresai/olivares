@@ -14,7 +14,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// A Community build does not carry module IV, orchestration (EDITIONS R31): the
+// A Community build does not carry module IV, orchestration: the
 // Community export withholds the orchestration module and its composition-root glue. Its
 // registry placeholder registers the orchestration tables, keeps the refusal the module
 // answered under /v1/m/orchestration (modules.json refusal) and carries its retirement

@@ -15,7 +15,7 @@ import (
 )
 
 // workIdentityResolver is the work participant port the boot binds (sessions requires it).
-// Work items (EDITIONS K2) are part of Olivares AI Engineer: below it nothing takes
+// Work items are part of Olivares AI Engineer: below it nothing takes
 // a work item, so the resolver has the licensed build's fields and answers every question
 // with the edition refusal instead of resolving a user, agent or session for work.
 type workIdentityResolver struct {

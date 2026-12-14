@@ -11,16 +11,15 @@ import (
 
 // The walk of the published 1.0.0 ran the printed `docker compose exec …` on a `docker run`
 // container and at the root of the repository clone: both exited 1 («no configuration file
-// provided»). Whatever this host reads of its container, the step is a docker exec, its restart a
-// docker restart, and the Compose form is the last line, saying where it runs.
+// provided»). Whatever this host reads of its container, the step is one docker exec that runs from
+// any folder, for docker run and Compose alike, and no restart follows it: the server restarts itself.
 func TestTheContainerNextStepIsNotACompose(t *testing.T) {
-	lines := strings.Split(editionSwitchNote(withEdition(editionSwitchStep(installContainer, false), "business")), "\n")
-	if len(lines) != 4 ||
-		!strings.HasPrefix(lines[1], "Next step: docker exec -i -e OLIVARES_UPGRADE_TOKEN ") ||
-		!strings.HasSuffix(lines[1], " olivares upgrade --edition business --yes") ||
-		!strings.HasPrefix(lines[2], "Then restart the container: docker restart ") ||
-		strings.Contains(lines[2], "docker compose") ||
-		!strings.HasPrefix(lines[3], "With Docker Compose, the same from the clone of the repository you started it from: ") {
-		t.Fatalf("the step after license install in a container:\n%s", strings.Join(lines, "\n"))
+	note := editionSwitchNote(withEdition(editionSwitchStep(installContainer, false), "business"))
+	lines := strings.Split(note, "\n")
+	if len(lines) != 3 ||
+		!strings.HasPrefix(lines[1], "Next step: docker exec -it ") ||
+		!strings.HasSuffix(lines[1], " olivares activate") ||
+		strings.Contains(note, "docker compose") || strings.Contains(note, "docker restart") || strings.Contains(note, "OLIVARES_UPGRADE_TOKEN") {
+		t.Fatalf("the step after license install in a container:\n%s", note)
 	}
 }

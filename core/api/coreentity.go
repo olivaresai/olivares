@@ -123,6 +123,12 @@ func validateCoreEntityRef(ref EntityRef, resolver CoreEntityAuthorizationResolv
 	if ref.DeniedReadReaches != nil && (ref.DeniedReadPermission == "" || ref.Kind == "" || ref.BodyKindField != "" || len(ref.BodyKinds) != 0) {
 		return fmt.Errorf("api: a module read rule for denial disclosure requires a read permission and a module Kind")
 	}
+	if ref.DeniedRoleDisclosed && !ref.ConcealDeniedAsNotFound {
+		return fmt.Errorf("api: role disclosure of a denial requires concealment")
+	}
+	if ref.HiddenFrom != nil && (!ref.ConcealDeniedAsNotFound || ref.Kind == "" || ref.CoreKind != CoreKindNone || ref.IDParam == "" || ref.BodyIDField != "" || ref.BodyKindField != "" || len(ref.BodyKinds) != 0) {
+		return fmt.Errorf("api: a module rule hiding a row requires concealment, a module Kind and a path locator")
+	}
 	if ref.BodyKindField != "" || len(ref.BodyKinds) != 0 {
 		if ref.BodyKindField == "" || len(ref.BodyKinds) == 0 || ref.Kind != "" || ref.CoreKind != CoreKindNone || ref.IDParam != "" || ref.BodyIDField != "" || ref.LookupColumn != "" || ref.WorkspaceColumn != "" || ref.ResourceKind != "" || ref.DeniedReadPermission != "" {
 			return fmt.Errorf("api: a body kind selector requires only a closed entity reference map")

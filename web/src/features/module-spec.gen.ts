@@ -114,7 +114,7 @@ export const PLACED_MODULES: Readonly<Record<string, ModulePlacement>> = {
 }
 
 /** Every built-in module above Community and the edition that holds it (module spec
- * `edition`, which follows EDITIONS.md), with or without a title. */
+ * `edition`, which follows the editions' placement), with or without a title. */
 export const MODULE_EDITIONS: Readonly<Record<string, PaidEdition>> = {
   accessmap: 'engineer',
   capabilities: 'engineer',

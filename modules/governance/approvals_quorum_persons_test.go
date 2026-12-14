@@ -17,7 +17,7 @@ import (
 // approvals_quorum_persons_test.go is the regression the root approval counter never had.
 //
 // This counter is the one every other quorum in the estate is downstream of, and the
-// external contrast on PR #615 measured exactly how invisible its defect was: reverting it
+// external contrast on PR measured exactly how invisible its defect was: reverting it
 // to a row count leaves the ENTIRE governance suite green — 327 `=== RUN`, rc 0. The
 // original defect therefore had no test either, which is why it survived so long.
 //

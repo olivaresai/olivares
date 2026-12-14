@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/driverfacts"
 )
 
@@ -130,6 +131,12 @@ func passThroughError(w http.ResponseWriter, err error) {
 		http.Error(w, destinationDeniedMessage, http.StatusForbidden)
 		return
 	}
+	// Only a dial or a transport fails here today. A store or license refusal, were
+	// one to reach this writer, is answered as the product answers it on every route.
+	if status, message, ok := api.StoreErrorStatus(err); ok {
+		http.Error(w, message, status)
+		return
+	}
 	http.Error(w, "session destination unreachable", http.StatusBadGateway)
 }
 
@@ -191,7 +198,11 @@ func (p *proxy) servePassThrough(w http.ResponseWriter, r *http.Request) {
 		p.onResponseHeaders(r.URL.Hostname(), answer.Header.Clone())
 	}
 	w.WriteHeader(answer.StatusCode)
-	_, _ = io.Copy(streamingWriter{w}, answer.Body)
+	if _, err := io.Copy(streamingWriter{w}, answer.Body); err != nil {
+		// The answer broke off (or the session left): the session's answer is aborted, never
+		// ended as if it were whole (serveUpstream).
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // splice copies both ways until either side ends, then closes both.

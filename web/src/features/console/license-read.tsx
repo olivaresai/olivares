@@ -45,15 +45,23 @@ export function catalogueErrorDetail(error: unknown): CatalogueErrorDetail {
 }
 
 /**
- * The edition a license read names: the one its live license entitles on the licensed build
- * (Engineer, Business or Enterprise), else the build (lib/edition.ts editionKey); an unknown
- * build string is shown as the engine wrote it.
+ * The edition a license read names: on the licensed build, the edition the installed license
+ * names whatever its status (`license_edition`: Business for a Business license that expired, the
+ * badge beside it says expired), else the one the live license entitles (lib/edition.ts
+ * editionKey, Community without one); on the Community build, Community. An unknown build string
+ * is shown as the engine wrote it.
  */
 export function licenseEditionName(
-  license: Pick<LicenseStatusDTO, 'edition' | 'licensed_edition'>,
+  license: Pick<
+    LicenseStatusDTO,
+    'edition' | 'licensed_edition' | 'license_edition'
+  >,
   t: TFunction,
 ): string {
-  const key = editionKey(license.edition, license.licensed_edition)
+  const key = editionKey(
+    license.edition,
+    license.license_edition ?? license.licensed_edition,
+  )
   return key ? t(`console:license.editions.${key}`) : license.edition
 }
 

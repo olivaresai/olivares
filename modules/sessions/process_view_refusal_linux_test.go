@@ -47,7 +47,7 @@ func TestARefusedStartNamesTheSettingOfTheEnginesDeployment(t *testing.T) {
 		unit             bool // a systemd unit; otherwise a container
 		refused, setting string
 	}{
-		{"a unit that restricts the namespaces", true, clone, "RestrictNamespaces=user net mnt pid ipc"},
+		{"a unit that restricts the namespaces", true, clone, "RestrictNamespaces=user net mnt pid ipc uts"},
 		{"a unit that covers entries of /proc", true, procfs, "ProtectKernelTunables"},
 		{"a container with another seccomp profile", false, clone, "olivares-sessions.json"},
 		{"a container whose /proc Docker covers", false, procfs, "--security-opt systempaths=unconfined"},

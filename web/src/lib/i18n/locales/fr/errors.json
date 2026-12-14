@@ -27,6 +27,13 @@
     "grantedByOwner": "Un propriétaire de cette organisation peut l’accorder.",
     "grantedByAnotherOwner": "Un autre propriétaire de cette organisation peut vérifier vos droits d’accès."
   },
+  "selinuxFolder": {
+    "title": "SELinux bloque l’accès à ce dossier",
+    "descriptionAdd": "SELinux sur ce serveur empêche Olivares d’accéder à {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
+    "descriptionOpen": "SELinux sur ce serveur empêche Olivares d’ouvrir {{folder}}, car son étiquette actuelle est {{selinuxType}} au lieu de {{requiredType}}. Étiquetez-le sur le serveur, puis réessayez.",
+    "descriptionGeneric": "SELinux sur ce serveur empêche Olivares d’accéder à ce dossier. Étiquetez-le sur le serveur, puis réessayez.",
+    "commandLabel": "Exécuter sur le serveur"
+  },
   "systemAdminOnly": "Ce réglage concerne toute l'installation. Demandez à un administrateur système de le consulter ou de le modifier.",
   "serverError": {
     "title": "Une erreur est survenue",
@@ -109,6 +116,10 @@
     "domain_claimed": "Choisissez l’unique fournisseur d’identité ou annuaire qui connecte les personnes avec ce domaine ; le message indique celui qui le détient actuellement.",
     "edition_required": "Ajoutez une licence dans Paramètres > Édition, ou consultez https://olivares.ai/pricing",
     "folder_target": "Modifiez plutôt le dépôt distant du dossier : sa cible de publication le suit.",
+    "git_file_hard_linked": "Sur le serveur, hors d’Olivares AI, donnez à chaque fichier que le message nomme une copie propre (cp -p FILE FILE.copy && mv FILE.copy FILE), puis relancez la session.",
+    "git_repository_cannot_be_accepted": "Copiez le contenu du fichier inclus dans la configuration propre du dépôt, retirez l’inclusion et relisez le dépôt.",
+    "git_repository_changed": "Relisez le dépôt, vérifiez ce qu’il contient maintenant et acceptez-le.",
+    "git_trust_person_only": "Connectez-vous vous-même à la console ou à la CLI et acceptez-y le dépôt.",
     "global_idp_must_be_default": "Utilisez l’alias \"default\" pour le fournisseur d’identité de toute l’installation.",
     "group_cycle": "Choisissez un groupe parent qui ne se trouve pas dans ce groupe.",
     "host_account_name_invalid": "Choisissez un autre nom de compte : lettres minuscules, chiffres, _ et -, et pas un compte système.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "Acceptez l’avis d’enregistrement, puis réessayez.",
     "request_body_too_large": "Envoyez un corps de requête plus petit.",
     "role_ceiling": "Demandez à une personne dont le rôle est au moins celui que vous attribuez d’effectuer ce changement.",
+    "role_ceiling_person_above": "Demandez à une personne dont le rôle est au moins celui de cette personne d’effectuer ce changement.",
     "scope_active_idp_exists": "Désactivez d’abord le fournisseur d’identité actuel.",
     "secret_store_key_mismatch": "Démarrez ce serveur avec la clé de stockage qu’utilisent les autres serveurs du stockage (OLIVARES_SECRET_STORE_KEY ou secret-store.key du répertoire de données) ; `olivares doctor` indique quelle clé ce serveur lit.",
     "setup_complete": "Ce moteur est déjà configuré : connectez-vous avec l’un de ses comptes.",
     "setup_required": "Terminez d’abord la configuration : ouvrez la console et saisissez le jeton de configuration à usage unique que le moteur a affiché au premier démarrage.",
     "sso_account": "Cette personne se connecte avec l’authentification unique de l’organisation, qui conserve son mot de passe : ajoutez-la sans mot de passe et réinitialisez-le là-bas.",
     "sso_required": "Utilisez le bouton « Se connecter avec » de votre fournisseur d’identité sur la page de connexion de la console.",
+    "stored_restriction": "Un administrateur consulte ce qui est enregistré avec olivares governance restrictions show, puis le lève ou installe l'édition qui l'applique.",
     "totp_code_refused": "Saisissez le code que votre application d’authentification affiche maintenant, ou un code de récupération inutilisé.",
     "totp_not_enrolled": "Configurez une application d’authentification dans Paramètres › Connexion.",
     "totp_required": "Reconnectez-vous et terminez l’étape d’authentification : saisissez son code, ou configurez-la lorsque cela vous est demandé.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "Choisissez un parent qui ne se trouve pas dans ce département."
   },
   "tenantMoved": "Cette action concernait {{asked}} ; vous êtes passé à {{current}} ; rien n’a été envoyé.",
-  "tenantMovedNone": "aucune organisation"
+  "tenantMovedNone": "aucune organisation",
+  "roleCeiling": {
+    "grant": "Vous ne pouvez pas attribuer un rôle supérieur au vôtre.",
+    "personAbove": "Le rôle de cette personne est supérieur au vôtre : votre rôle ne permet pas ce changement."
+  },
+  "sourceBindingRefused": {
+    "model": "Votre organisation ne vous permet pas d’utiliser ici le modèle {{ref}}. Choisissez un autre modèle, ou demandez à un administrateur de modifier sa liaison de source.",
+    "provider": "Votre organisation ne vous permet pas d’utiliser ici le fournisseur {{ref}}. Choisissez un autre fournisseur, ou demandez à un administrateur de modifier sa liaison de source.",
+    "mcp": "Votre organisation ne vous permet pas d’utiliser ici le serveur MCP {{ref}}. Choisissez un autre serveur MCP, ou demandez à un administrateur de modifier sa liaison de source.",
+    "profile": "Votre organisation ne vous permet pas d’utiliser ici le profil de fournisseur {{ref}}. Choisissez un autre profil de fournisseur, ou demandez à un administrateur de modifier sa liaison de source.",
+    "tool": "Votre organisation ne vous permet pas d’utiliser ici l’outil d’IA {{ref}}. Choisissez un autre outil d’IA, ou demandez à un administrateur de modifier sa liaison de source.",
+    "other": "Votre organisation ne vous permet pas d’utiliser ici {{ref}}. Choisissez une autre source, ou demandez à un administrateur de modifier sa liaison de source."
+  }
 }

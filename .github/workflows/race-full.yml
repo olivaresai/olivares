@@ -24,7 +24,7 @@ permissions:
 
 # race-full queues behind itself only: a running sweep is never cancelled, because a sweep holds the
 # self-hosted hosts for hours and a cancel would throw that work away; a sweep that arrives meanwhile waits, and a
-# newer one replaces the one that is waiting. It does not share a group with merge-gate-check: main takes a batch every
+# newer one replaces the one that is waiting. It does not share a group with the development merge gate: main takes a batch every
 # 30 to 60 minutes and a battery runs about an hour, so a shared queue would hold every battery behind a sweep.
 concurrency:
   group: race-full
@@ -112,7 +112,7 @@ jobs:
           plan=$(python3 -I scripts/race-key.py)
           RACE_PLAN="$plan" python3 -I scripts/race-evidence.py select
 
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.spec.outputs.groups != '[]' || steps.spec.outputs.root_shards != '[]'
         with:
           node-version-file: .node-version
@@ -169,7 +169,7 @@ jobs:
     # and the host's other jobs admitted around them. Unset, the jobs run where they always did.
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_RACE || vars.CI_RUNNER }}
     timeout-minutes: 100  # > the 80-min step ceiling plus the unguarded steps (lint:ci-timeout-arithmetic); re-measured 2026-09-16
-    # Disposable fixture data stays on tmpfs, as in main-suite and pg-majors.
+    # Disposable fixture data stays on tmpfs, as in the development suite and pg-majors.
     # A cold DROP forces a checkpoint; runner disk syncs can exceed its 60s deadline.
     # The 2 GiB container cap includes the bounded 1 GiB data mount.
     services:
@@ -185,8 +185,8 @@ jobs:
           # EPHEMERAL HOST PORT (2026-07-30). `5432:5432` reserved the HOST's 5432;
           # a second job on the SAME host died in "Initialize containers" with
           #   Bind for :::5432 failed: port is already allocated
-          # (measured: run 30541550811, job 90901999419, dead in 10 s). This host
-          # runs THREE runner installations, so the repo trips over itself. A bare
+          # (measured: the job died in 10 s). A shared runner host can run
+          # concurrent jobs, so fixed ports collide across jobs. A bare
           # container port lets Docker pick a free host port; it is read below with
           # job.services.postgres.ports['5432'] from a STEP — the `job` context
           # does NOT exist in jobs.<id>.env (actionlint availability.go, case
@@ -209,7 +209,7 @@ jobs:
       # databases on ONE server share a system_identifier, so a second database would NOT
       # satisfy it -- and the test says so by failing, which is the guard, not a formality.
       # Until this service existed the test could only ever t.Fatal with "a second owned real
-      # cluster is required": race-full run 35147072374 did exactly that, at line 187.
+      # cluster is required": a race-full run did exactly that, at line 187.
       #
       # Same pinned image and the same BARE container port as the primary, so Docker picks a
       # free ephemeral host port here too; the resolver refuses if it is empty, out of range,
@@ -541,8 +541,8 @@ jobs:
           # EPHEMERAL HOST PORT (2026-07-30). `5432:5432` reserved the HOST's 5432;
           # a second job on the SAME host died in "Initialize containers" with
           #   Bind for :::5432 failed: port is already allocated
-          # (measured: run 30541550811, job 90901999419, dead in 10 s). This host
-          # runs THREE runner installations, so the repo trips over itself. A bare
+          # (measured: the job died in 10 s). A shared runner host can run
+          # concurrent jobs, so fixed ports collide across jobs. A bare
           # container port lets Docker pick a free host port; it is read below with
           # job.services.postgres.ports['5432'] from a STEP — the `job` context
           # does NOT exist in jobs.<id>.env (actionlint availability.go, case

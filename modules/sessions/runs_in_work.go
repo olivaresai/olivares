@@ -14,9 +14,8 @@ import (
 
 // THE COCKPIT READ (GET /v1/m/sessions/cockpit): a person's own sessions in work, at once,
 // each with what it needs from them, and how many are working, idle and waiting for them.
-// It is Olivares AI Engineer (COURSE.md, Editions 2026-11-12: «el cockpit va a partir
-// de engineer»): the route gate places it (core/api placedRoutes), so the Community build
-// answers 403 edition_required and a license for Engineer or above opens it.
+// It is Olivares AI Engineer: the route gate places it (core/api placedRoutes), so the
+// Community build answers 403 edition_required and a license for Engineer or above opens it.
 //
 // It is the person's OWN sessions and nobody else's, whatever their role: the filter is the
 // launcher, never readableRuns. An administrator reads another person's session only under

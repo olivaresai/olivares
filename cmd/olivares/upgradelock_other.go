@@ -27,7 +27,16 @@ import (
 // offered — and anyone who needs it can implement the primitive here and delete the
 // refusal.
 func lockUpgradeTarget(target string) (func(), error) {
-	return nil, exitcode.New(exitcode.Conflict, fmt.Errorf(
+	unlock, _, err := lockUpgradeTargetNoting(target)
+	return unlock, err
+}
+
+func lockUpgradeTargetNoting(target string) (func(), string, error) {
+	return nil, "", lockUnavailable(target)
+}
+
+func lockUnavailable(target string) error {
+	return exitcode.New(exitcode.Conflict, fmt.Errorf(
 		"in-place upgrade of %s is not available on this platform: it has no upgrade lock implementation, and two concurrent installs would overwrite each other's rollback backup\nthe published builds are linux and darwin; on any other platform upgrade by replacing the binary through your package manager or image",
 		target))
 }

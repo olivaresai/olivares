@@ -306,8 +306,8 @@ func TestReadSkipsADriverIdThatWouldDrawOnATerminal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if len(d.rows) != 5 {
-		t.Fatalf("read %d tools, want the five real ones: %+v", len(d.rows), d.rows)
+	if len(d.rows) != 4 {
+		t.Fatalf("read %d tools, want the four offered ones: %+v", len(d.rows), d.rows)
 	}
 	for _, row := range d.rows {
 		if strings.ContainsAny(row.Driver, "\x1b\x07") {
@@ -437,8 +437,8 @@ func TestReadSkipsADriverIdThatIsNotAPlainName(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read: %v", err)
 	}
-	if len(d.rows) != 5 {
-		t.Fatalf("read %d tools, want the five real ones: %+v", len(d.rows), d.rows)
+	if len(d.rows) != 4 {
+		t.Fatalf("read %d tools, want the four offered ones: %+v", len(d.rows), d.rows)
 	}
 	if !strings.Contains(d.warn, "a tool with an unusual name") {
 		t.Errorf("warn = %q, want it to say a tool was left out", d.warn)

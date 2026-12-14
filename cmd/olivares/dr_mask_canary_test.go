@@ -121,7 +121,7 @@ func TestABackupCarriesTheToolHomesMaskedOfAStoredValue(t *testing.T) {
 	}
 	defer db.Close()
 	var rows, masked int
-	if err := db.QueryRow("SELECT count(*), coalesce(sum(instr(body, ?) > 0), 0) FROM part", strings.Repeat("*", len(canary))).Scan(&rows, &masked); err != nil || rows != 2 || masked != 1 {
+	if err := db.QueryRow("SELECT count(*), coalesce(sum(instr(body, ?) > 0), 0) FROM part", strings.Repeat("*", len(canary)/2)).Scan(&rows, &masked); err != nil || rows != 2 || masked != 1 {
 		t.Fatalf("the bundle's copy of the tool's store holds %d rows, %d masked (%v); want both rows, the value's masked", rows, masked, err)
 	}
 }

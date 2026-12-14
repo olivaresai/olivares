@@ -619,9 +619,13 @@ ledger is intact, and you can tell *«intact»* from *«nobody has attested it y
 olivares audit verify --tenant $TENANT --data-dir $DATA
 ```
 
-**Read `status`, not the absence of an error.** A fresh install answers
-`"status": "unattested"` with `checkpoints.Reason = "no-checkpoints"`. That is the third
-answer, *not looked at*, and it is not the same as clean. Anchor it:
+**Read `status`, not the absence of an error.** A ledger that no signed checkpoint attests
+yet answers `"status": "unattested"` with `checkpoints.Reason = "no-checkpoints"`. That is
+the third answer, *not looked at*, and it is not the same as clean. The engine signs a
+checkpoint when first-start setup completes, each time it starts and on its schedule, so a
+server set up through the console is attested from the start; a data directory that no
+engine has served yet is not. `latest_attested_at` says when the newest checkpoint was
+signed, and `checkpoints.LatestAttestedSeq` the last entry it covers. Anchor it:
 
 ```sh
 olivares audit checkpoint --tenant $TENANT --data-dir $DATA

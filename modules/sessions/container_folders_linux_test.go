@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -263,7 +265,7 @@ func TestAReadOnlyFolderIsCheckedAgainstTheDirectoryJudged(t *testing.T) {
 	if err := os.Mkdir(sealed, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	binds := (&Module{}).containerFolderBinds(CreateRunParams{Isolation: IsolationContainer}, childDecision{ws: ws}, PresetReadOnly)
+	binds, _ := (&Module{}).containerFolderBinds(CreateRunParams{Isolation: IsolationContainer}, childDecision{ws: ws}, PresetReadOnly)
 	for _, b := range binds {
 		if b.Target == "/workspace/sealed" {
 			if b.Held == nil || b.Held.Dev != judged.Dev || b.Held.Ino != judged.Ino {
@@ -388,4 +390,140 @@ func TestOnlyTestsReplaceTheContainerFolderCheck(t *testing.T) {
 			t.Errorf("%s sets the folder check's stand-in (%q): a product launch must run the check", file, source[loc[0]:loc[1]])
 		}
 	}
+}
+
+func copyHostBinary(t *testing.T, src, dst string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func buildContainerEnvPrinter(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module envprinter\n\ngo 1.24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfor _, e := range os.Environ() {\n\t\tfmt.Println(e)\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "envprinter")
+	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build envprinter fixture: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func makeContainerCopilotFixture(t *testing.T, nativeSrc, loaderContent string) (toolsRoot, binPath string) {
+	t.Helper()
+	var nodeArch string
+	switch runtime.GOARCH {
+	case "amd64":
+		nodeArch = "x64"
+	case "arm64":
+		nodeArch = "arm64"
+	default:
+		t.Skipf("unsupported GOARCH %s", runtime.GOARCH)
+	}
+	toolsRoot = t.TempDir()
+	relDir := filepath.Join(toolsRoot, "github-copilot", "1.0.115-linux-"+nodeArch)
+	binPath = filepath.Join(relDir, "bin", "copilot")
+	loaderPath := filepath.Join(relDir, "lib", "copilot", "node_modules", "@github", "copilot", "npm-loader.js")
+	nativePath := filepath.Join(relDir, "lib", "copilot", "node_modules", "@github", "copilot-linux-"+nodeArch, "copilot")
+	for _, d := range []string{filepath.Dir(binPath), filepath.Dir(loaderPath)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Use a nonexistent #! interpreter so running without managed-launcher unwrapping fails with ENOENT.
+	launcher := "#!/olivares-nonexistent-node/bin/node\n" +
+		"'use strict';\n" +
+		"// copilot on the Node.js installed with it (Olivares AI).\n" +
+		"process.env.PATH = '/usr/local/bin:/usr/bin:/bin';\n" +
+		"process.argv[1] = require('node:path').join(__dirname, '..', \"lib/copilot/node_modules/@github/copilot/npm-loader.js\");\n" +
+		"require('node:module').runMain();\n"
+	if err := os.WriteFile(binPath, []byte(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loaderPath, []byte(loaderContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	copyHostBinary(t, nativeSrc, nativePath)
+	return toolsRoot, binPath
+}
+
+func TestContainerFoldersUnwrapsManagedLauncherAndRefusesDrift(t *testing.T) {
+	// Build a standalone native ELF binary rather than copying /usr/bin/env: on hosts using
+	// multicall coreutils (e.g., rust-coreutils on Ubuntu), execveat(AT_EMPTY_PATH) sets
+	// AT_EXECFN=/dev/fd/<n> and multicall coreutils rejects the utility-name mismatch.
+	nativeSrc := buildContainerEnvPrinter(t)
+	t.Run("unwraps managed launcher without interpreter", func(t *testing.T) {
+		toolsRoot, binPath := makeContainerCopilotFixture(t, nativeSrc, "import.meta.resolve(`@github/copilot-${r}-${process.arch}`)\n")
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		args, _, wait, release, err := prepareContainerFoldersWithLauncher(ctx, "", nil, toolsRoot, true, []string{binPath})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		cmd := exec.CommandContext(ctx, os.Args[0], args...)
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		if err := wait(); err != nil {
+			_ = cmd.Wait()
+			t.Fatalf("folder check wait failed: %v (out=%q)", err, out.String())
+		}
+		if err := cmd.Wait(); err != nil {
+			t.Fatalf("unwrapped container tool failed: %v (out=%q)", err, out.String())
+		}
+		if !strings.Contains(out.String(), "COPILOT_AUTO_UPDATE=false") || !strings.Contains(out.String(), "PATH=/usr/local/bin:/usr/bin:/bin") {
+			t.Fatalf("expected unwrapped copilot env, got:\n%s", out.String())
+		}
+	})
+
+	t.Run("refuses drifted vendor script before folderReportOK", func(t *testing.T) {
+		toolsRoot, binPath := makeContainerCopilotFixture(t, nativeSrc, "console.log('drifted loader')\n")
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		args, _, wait, release, err := prepareContainerFoldersWithLauncher(ctx, "", nil, toolsRoot, true, []string{binPath})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		cmd := exec.CommandContext(ctx, os.Args[0], args...)
+		var out strings.Builder
+		cmd.Stdout, cmd.Stderr = &out, &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		verdict := wait()
+		_ = cmd.Wait()
+		if verdict == nil || !strings.Contains(verdict.Error(), "GitHub Copilot") || !strings.Contains(verdict.Error(), "npm-loader.js") {
+			t.Fatalf("verdict = %v, want actionable GitHub Copilot / npm-loader.js refusal (out=%q)", verdict, out.String())
+		}
+	})
 }

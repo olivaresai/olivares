@@ -15,7 +15,7 @@ and a reconstructable timeline. Where module I (inventory) materializes the dura
 estate, module II keeps a **live operational overlay** per session over the same
 observation stream, and shows only what that stream carries.
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> also **launches** official provider CLIs as owned children under a
+Olivares AI <!-- release -->1.0.2<!-- /release --> also **launches** official provider CLIs as owned children under a
 [provider profile](/how-to/operate-provider-sessions/). That managed path is
 the same module. It does not replace the overlay, and it does not merge two
 homes that announce the same provider session id.
@@ -61,6 +61,15 @@ Register, rename, disable/enable and retire live under
 `configuration` read. A launch names `provider_profile_ref`; the server
 resolves the homes and persists a non-secret snapshot on the run before spawn
 (`web/src/features/agentops/types.ts`).
+
+Under the SELinux policy (`olivares-selinux`, enforcing), a `user_home` an administrator names needs a type, set
+once as root. The HOME of a profile the organization shares takes the labels of a folder under the data directory:
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+The HOME of a person's own profile takes an account home's type:
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+A folder made with `mkdir` keeps its path's type, and SELinux refuses every session on the profile. Under
+`/var/lib/olivares` a profile the organization shares needs no step. `olivares doctor` names each such HOME with
+its command (check `selinux-named-homes`).
 
 An observation folds into the live row of its **channel**, computed by the
 server from the host-stamped source registration:

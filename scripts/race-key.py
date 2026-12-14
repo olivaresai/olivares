@@ -83,6 +83,25 @@ CONSOLE_TREES = ("web",)
 CONSOLE_TASKS = ("build:web",)
 # The marker race-groups.sh reads: only the exported snapshot carries it, and only there may the root seconds be absent.
 EXPORT_MARKER = ".olivares-public-export"
+# export-closure: absent-by-design .github/ci/race-groups-private.json — development-only cloud runtime inputs; withheld from the Community export
+PRIVATE_SPEC = ".github/ci/race-groups-private.json"
+
+
+def load_spec(root=ROOT):
+    spec = json.loads((root / "scripts/race-groups.json").read_text())
+    private_path = root / PRIVATE_SPEC
+    if private_path.is_file():
+        extra = json.loads(private_path.read_text())
+        cloud_inputs = list(spec.get("cloud_runtime_inputs", []))
+        for item in extra.get("cloud_runtime_inputs", []):
+            if item not in cloud_inputs:
+                cloud_inputs.append(item)
+        spec["cloud_runtime_inputs"] = cloud_inputs
+    elif not (root / EXPORT_MARKER).is_file():
+        cloud_dir = spec.get("cloud_module_dir")
+        if cloud_dir and (root / cloud_dir / "go.mod").is_file():
+            raise CouldNotLook(f"private race spec {PRIVATE_SPEC} is missing in the development tree")
+    return spec
 
 
 class CouldNotLook(ValueError):
@@ -315,7 +334,10 @@ def group_inputs(spec, packages, tree, *, console=None, cloud_packages=(), tasks
             raise CouldNotLook(f"race input {path} is not committed")
         return None
 
-    common = {"workspace": [committed(p) for p in WORKSPACE], "harness": [committed(p) for p in HARNESS]}
+    harness = [committed(p) for p in HARNESS]
+    if PRIVATE_SPEC in tree:
+        harness.append(committed(PRIVATE_SPEC))
+    common = {"workspace": [committed(p) for p in WORKSPACE], "harness": harness}
     root_seconds = spec.get("root_seconds")
     out = {}
     for name, imports in reached.items():
@@ -443,7 +465,7 @@ def current():
         # Named, so a red setup says which step left which file behind.
         raise ValueError("race input checkout contains changes outside the captured console:\n"
                          + changed.decode(errors="replace").rstrip())
-    spec = json.loads((ROOT / "scripts/race-groups.json").read_text())
+    spec = load_spec(ROOT)
     # A group the Community export withholds whole has no job there: the same rule as race-groups.sh `groups`.
     # Loaded without writing its bytecode: this checkout is the input the key hashes, and a tree without a
     # .gitignore for __pycache__ would read as changed on the next call.

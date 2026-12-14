@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// A Community build does not carry module XII, evaluation (EDITIONS R16): the
+// A Community build does not carry module XII, evaluation: the
 // Community export withholds the evals module and its composition-root glue. Its registry
 // placeholder registers the evals tables and holds the namespace, so a signed-in request
 // under /v1/m/evals answers 403 edition_required naming Engineer, as the route gate

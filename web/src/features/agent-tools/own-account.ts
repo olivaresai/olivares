@@ -19,7 +19,7 @@ import { useAuth } from '@/lib/auth/context'
 type OwnProfileMade =
   paths['/v1/m/sessions/provider-accounts/mine']['post']['responses'][201]['content']['application/json']
 
-/** A person's own profiles (EDITIONS P2, every edition). */
+/** A person's own profiles (every edition). */
 export const ownProfileApi = {
   /** Another profile of the caller's own of one tool, with a home of its own. The same
    * body and key answer the same profile. */

@@ -203,8 +203,14 @@ var geminiPreApprovingKeys = []string{"allowed", "core", "trust", "policyPaths",
 // that changes these files between the spawn and the check is not caught, as for
 // geminiHomeRefusal. It does not read the administrator's system settings, which no
 // folder controls.
+//
+// Qwen Code 0.28.4 reads its servers from the same places under its own directory
+// name (QWEN_HOME, the profile's .qwen, and the workspace's .qwen: settings.json,
+// extensions, agents) and from the workspace's .mcp.json (loadProjectMcpServers), so
+// the same proof covers it with that file added.
 func launchOwnMCPOnly(driver string, home *ProviderHomeSnapshot, workDir string) bool {
-	if (driver != providerDriverGemini && driver != providerDriverAntigravity) || home == nil || home.ConfigHome == "" {
+	if (driver != providerDriverGemini && driver != providerDriverAntigravity && driver != providerDriverQwen &&
+		driver != providerDriverKimi && driver != providerDriverVibe) || home == nil || home.ConfigHome == "" {
 		return false
 	}
 	// The ACP cwd the CLI reads the workspace from is trimmed the same way (acpSession.workDir).
@@ -213,6 +219,20 @@ func launchOwnMCPOnly(driver string, home *ProviderHomeSnapshot, workDir string)
 		if workDir, err = os.Getwd(); err != nil {
 			return false
 		}
+	}
+	if driver == providerDriverKimi {
+		return kimiDefinesNoMCP(home.ConfigHome, workDir)
+	}
+	if driver == providerDriverVibe {
+		return vibeDefinesNoMCP(home.ConfigHome, workDir)
+	}
+	if driver == providerDriverQwen {
+		for _, dir := range []string{home.ConfigHome, filepath.Join(workDir, qwenConfigDirName)} {
+			if !configDirDefinesNoMCP(dir, true) {
+				return false
+			}
+		}
+		return qwenProjectDefinesNoMCP(workDir)
 	}
 	for _, dir := range []string{home.ConfigHome, filepath.Join(workDir, geminiConfigDirName)} {
 		if !geminiDirDefinesNoMCP(dir) {
@@ -223,6 +243,96 @@ func launchOwnMCPOnly(driver string, home *ProviderHomeSnapshot, workDir string)
 		}
 	}
 	return true
+}
+
+// kimiDefinesNoMCP proves Kimi Code 2.7.3 can start no MCP server besides the session's
+// own. It reads its servers (loadMcpServersDetailed) from KIMI_CODE_HOME/mcp.json, from
+// the .mcp.json of the project root, the nearest folder above the workspace that holds
+// .git, or the workspace itself (findGitWorkTree), and from the workspace's
+// .kimi-code/mcp.json, and watches them during the session. Every folder from the
+// workspace up is read here, so no .git is followed. A plugin's server runs under
+// plugin-<id>:<name> (pluginMcpRuntimeName), which never registers as mcp__olivares__.
+func kimiDefinesNoMCP(configHome, workDir string) bool {
+	if !mcpJSONDefinesNoServers(filepath.Join(configHome, "mcp.json")) ||
+		!mcpJSONDefinesNoServers(filepath.Join(workDir, ".kimi-code", "mcp.json")) {
+		return false
+	}
+	for dir := filepath.Clean(workDir); ; dir = filepath.Dir(dir) {
+		if !mcpJSONDefinesNoServers(filepath.Join(dir, ".mcp.json")) {
+			return false
+		}
+		if dir == filepath.Dir(dir) {
+			return true
+		}
+	}
+}
+
+// vibeHomeEntries are what Mistral Vibe 3.1.1 keeps in VIBE_HOME across its sessions on a
+// provider the engine binds (measured on Debian 13): its logs, its prompt history and its
+// folder trust decisions. None of them defines an MCP server.
+var vibeHomeEntries = map[string]fs.FileMode{"logs": fs.ModeDir, "vibehistory": 0, "trusted_folders.toml": 0}
+
+// vibeDefinesNoMCP proves Mistral Vibe 3.1.1 can start no MCP server besides the session's
+// own, which the engine gives it in VIBE_MCP_SERVERS. Its other sources are in VIBE_HOME
+// (config.toml, .env, agents/, plugins/, the cached managed configuration and connectors)
+// and in the .vibe/ of the workspace or any folder above it (config.toml, agents/,
+// plugins/, tools/), searched up to the folder that holds VIBE_HOME, which is not read
+// (project_config_candidates): VIBE_HOME may hold only what Vibe itself keeps there
+// (vibeHomeEntries), and no folder from the workspace up to that one may hold a .vibe.
+// Anything else, a link included, is not proved.
+func vibeDefinesNoMCP(configHome, workDir string) bool {
+	configHome = filepath.Clean(configHome)
+	stop := filepath.Dir(configHome)
+	entries, err := os.ReadDir(configHome)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	for _, entry := range entries {
+		if mode, ok := vibeHomeEntries[entry.Name()]; !ok || entry.Type() != mode {
+			return false
+		}
+	}
+	for dir := filepath.Clean(workDir); dir != stop; dir = filepath.Dir(dir) {
+		if _, err := os.Lstat(filepath.Join(dir, ".vibe")); !errors.Is(err, fs.ErrNotExist) {
+			return false
+		}
+		if dir == filepath.Dir(dir) {
+			break
+		}
+	}
+	return true
+}
+
+// qwenConfigDirName is Qwen Code's directory in a workspace, like .gemini for Gemini CLI.
+const qwenConfigDirName = ".qwen"
+
+// qwenProjectDefinesNoMCP reports whether the workspace's .mcp.json, which Qwen Code
+// reads beside its settings, is absent or names no server. A file it cannot read,
+// parse or classify (comments included, which Qwen Code strips) is not proved.
+func qwenProjectDefinesNoMCP(workDir string) bool {
+	return mcpJSONDefinesNoServers(filepath.Join(workDir, ".mcp.json"))
+}
+
+// mcpJSONDefinesNoServers reports whether the .mcp.json-shaped file at path is absent or
+// names no server under mcpServers. A file it cannot read, parse or classify is not proved.
+func mcpJSONDefinesNoServers(path string) bool {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > geminiSettingsMaxBytes {
+		return false
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	top, err := geminiJSONObject(raw)
+	if err != nil || top == nil {
+		return false
+	}
+	servers, err := geminiJSONLookup(top, "mcpServers")
+	return err == nil && !geminiDefinesServers(servers)
 }
 
 func antigravityDirDefinesNoMCP(geminiDir string) bool {
@@ -343,10 +453,24 @@ func antigravityRegionalHosts(driver string, bound BoundProvider, home *Provider
 // with neither mcpServers nor mcp.serverCommand. An absent file or directory defines
 // none; an empty file or a top-level null is not proved.
 func geminiDirDefinesNoMCP(dir string) bool {
+	return configDirDefinesNoMCP(dir, false)
+}
+
+// configDirDefinesNoMCP is geminiDirDefinesNoMCP for Gemini CLI's directory or Qwen
+// Code's. With extensionFiles, regular files in extensions are allowed: Qwen Code
+// 0.28.4 keeps its extension-enablement.json and extension-preferences.json there, and
+// loads as an extension only an entry that stat, following links, finds to be a
+// directory (loadExtension). A link is not allowed, whatever it points to now.
+func configDirDefinesNoMCP(dir string, extensionFiles bool) bool {
 	for _, sub := range []string{"extensions", "agents"} {
 		entries, err := os.ReadDir(filepath.Join(dir, sub))
-		if (err != nil && !errors.Is(err, fs.ErrNotExist)) || len(entries) > 0 {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return false
+		}
+		for _, entry := range entries {
+			if sub != "extensions" || !extensionFiles || !entry.Type().IsRegular() {
+				return false
+			}
 		}
 	}
 	path := filepath.Join(dir, "settings.json")

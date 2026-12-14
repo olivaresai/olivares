@@ -855,7 +855,7 @@ func withheldReaderCitation(lineCounts map[string][]int, standIns map[string]str
 // withheldChannelCitation reports a citation of a paid sessions service file this
 // tree does not carry: the kind is a sessions kind, the citation is bare or names
 // modules/sessions/, and its file is one of the channel services
-// (modules/sessions/communication*.go and workflow_communication*.go, EDITIONS K3)
+// (modules/sessions/communication*.go and workflow_communication*.go)
 // in a tree with no modules/sessions/communication_state.go, one of the work-item
 // services (modules/sessions/work_*.go or runtime_work_launch.go, K2) in a tree
 // with no modules/sessions/work_state.go, the session template applicator
@@ -893,7 +893,7 @@ func withheldChannelCitation(lineCounts map[string][]int, kind model.Kind, cited
 }
 
 // withheldRequestReaderCitation reports a citation of the Business access-request reader
-// (modules/sourcescope/access_request_business.go, EDITIONS R23) in a tree that does not carry
+// (modules/sourcescope/access_request_business.go) in a tree that does not carry
 // it: the kind is a sourcescope kind and the citation is that file, bare or named by its path.
 // The Community export withholds the file; the tables it reads stay declared in
 // modules/sourcescope/schema.go, which the export carries. Where the file is present, as in the

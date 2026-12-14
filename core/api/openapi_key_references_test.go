@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-// EDITIONS P7: the governed references to provider keys (a masked hint, never a secret) are
+// The governed references to provider keys (a masked hint, never a secret) are
 // every edition's. The committed Community document describes their list, and each row it
 // describes is the reference alone: the masked hint, never the secret or its length.
 func TestTheCommunityDocumentDescribesTheMaskedKeyReferences(t *testing.T) {

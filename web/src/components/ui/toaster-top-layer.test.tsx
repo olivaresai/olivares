@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Area 4949 row V6, the rest: a dialog is the platform's modal, in the top layer, and the top layer paints
+// The rest of the dialog's contract: a dialog is the platform's modal, in the top layer, and the top layer paints
 // over the page, so a toast that stays in the body would sit under the dialog's backdrop. The toaster's
 // host is ONE element for the life of the app, so a toast is never remounted or lost; it moves into the
 // innermost open dialog's layer while there is one, and back to the body when the last one closes. Inside

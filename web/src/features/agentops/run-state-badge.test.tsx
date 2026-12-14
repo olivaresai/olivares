@@ -119,4 +119,53 @@ describe('RunStateBadge', () => {
       runStateWord({ state: 'failed', exit_code: 1, reason: 'exit 1' }),
     ).toBe('failed')
   })
+
+  // A start that waits for its turn reads Queued; its place among its person's own waiting
+  // starts and why are in its title, and as text a screen reader reads and a keyboard reaches.
+  it('says a queued start is queued, with its own place, to pointer, keyboard and screen reader', () => {
+    const run = {
+      state: 'pending',
+      start_queue: {
+        position: 3,
+        waiting_for: 'tool_home',
+        since: '2026-12-11T00:00:00Z',
+      },
+    } as const
+    expect(runStateWord(run)).toBe('queued')
+    render(<RunStateBadge run={run} />)
+    const sentence =
+      /number 3 among the waiting sessions of the same person: another of them is starting in the same tool home/
+    const said = screen.getByText(sentence)
+    const badge = said.parentElement as HTMLElement
+    expect(badge).toHaveTextContent(/queued/i)
+    expect(badge).toHaveAttribute('title', expect.stringMatching(sentence))
+    // Reachable by keyboard: the badge takes focus, and the sentence shows while it has it.
+    expect(badge).toHaveAttribute('tabindex', '0')
+    expect(said).toHaveClass('sr-only', 'group-focus-visible:not-sr-only')
+  })
+
+  it('says the server is busy without counting anyone else', () => {
+    render(
+      <RunStateBadge
+        run={{
+          state: 'pending',
+          start_queue: {
+            position: 1,
+            waiting_for: 'server',
+            since: '2026-12-11T00:00:00Z',
+          },
+        }}
+      />,
+    )
+    expect(
+      screen.getByText(
+        /number 1 among the waiting sessions of the same person: the server is busy starting sessions/,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('takes no focus when the session is not queued', () => {
+    const { container } = render(<RunStateBadge run={{ state: 'running' }} />)
+    expect(container.querySelector('[tabindex]')).toBeNull()
+  })
 })

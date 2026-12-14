@@ -263,7 +263,7 @@ var nonRoutePermissions = map[auth.Permission]string{
 	"session-cockpit:availability:read": "control positivo de check-community-cockpit-strings.sh y literal del contrato COCKPIT-07",
 	// The administration of the provider keys nobody owns. Its routes are mounted with
 	// sessions:provider:write, because a person changes, disables and revokes the key they
-	// added as their own (EDITIONS P1); for any other key the handler asks this permission
+	// added as their own; for any other key the handler asks this permission
 	// through the request's admission seam before it acts: revoke and the state change
 	// (mayAdministerRecord, modules/sessions/provider_record_owner.go), an organization key's
 	// add and share (errOrganizationKeyAdministrators), and the profile and model rules
@@ -290,13 +290,13 @@ var nonRoutePermissions = map[auth.Permission]string{
 	"governance:routine:read":  "routine policy routes under -tags enterprise or licensedspec (modules/governance/routines.go); Community refuses them through core/api/edition_routes.go placedRoutes and api.RefuseReadsBelow (cmd/olivares/wire_noenterprise.go)",
 	"governance:routine:admin": "routine policy routes under -tags enterprise or licensedspec (modules/governance/routines.go); Community refuses them through core/api/edition_routes.go placedRoutes and api.RefuseReadsBelow (cmd/olivares/wire_noenterprise.go)",
 	// The claude-policy console's routes are modules/governance/claudepolicy.go's, which the
-	// Community export withholds (EDITIONS R7, Engineer): there policy_console.go mounts no
+	// Community export withholds (Engineer): there policy_console.go mounts no
 	// route and core/api refuses /v1/m/claude-policy naming Engineer. The declarations stay
 	// because the console names the three permissions, and lint:console-perms requires every
 	// permission the console names to be declared. The development tree mounts the routes.
-	"governance:claude-policy:read":  "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
-	"governance:claude-policy:write": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
-	"governance:claude-policy:admin": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export (EDITIONS R7); there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
+	"governance:claude-policy:read":  "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export; there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
+	"governance:claude-policy:write": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export; there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
+	"governance:claude-policy:admin": "claude-policy routes are modules/governance/claudepolicy.go's, withheld from the Community export; there policy_console.go mounts no route and core/api refuses /v1/m/claude-policy naming Engineer; the console names it (lint:console-perms)",
 }
 
 // pendingK3CommunicationRoutePermissions is deliberately NOT part of

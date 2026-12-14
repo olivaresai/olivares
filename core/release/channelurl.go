@@ -73,6 +73,33 @@ import (
 //     host. Falling through would GET `<path>/stable/manifest.json`, receive an HTML 404
 //     page, and report a mistyped endpoint as an unreachable channel.
 
+// NightlyFeedTag is the rolling GitHub prerelease tag that carries nightly-manifest.json(.sig)
+// on the release-assets layout. GitHub's `/releases/latest/download/...` resolves only to
+// non-prerelease releases, so nightly manifests live under `/releases/download/nightly/` while
+// each versioned nightly archive stays pinned under its immutable `v<version>` prerelease tag.
+const NightlyFeedTag = "nightly"
+
+// NightlyTagPrefix is the leading prefix on nightly prerelease git tags (`v<version>`),
+// matching scripts/nightly_release.py and keeping nightly tags disjoint from release.yml's
+// bare MAJOR.MINOR.PATCH stable tag filter.
+const NightlyTagPrefix = "v"
+
+// TagForVersion returns the GitHub release tag that holds the archives for version:
+// `v<version>` for a nightly prerelease, or the bare MAJOR.MINOR.PATCH (or historical 0.x)
+// version for a stable/security/lts release.
+func TagForVersion(version string) (string, error) {
+	if strings.Contains(version, "-nightly.") {
+		if _, err := ParseNightlyVersion(version); err != nil {
+			return "", err
+		}
+		return NightlyTagPrefix + version, nil
+	}
+	if _, err := ParseVersion(version); err != nil || IsUnstamped(version) {
+		return "", fmt.Errorf("release: artifact version %q must be MAJOR.MINOR.PATCH", version)
+	}
+	return version, nil
+}
+
 // ChannelLayout is a resolved endpoint: which layout it is, and where each object sits.
 // The zero value is not usable — build one with ResolveChannel.
 type ChannelLayout struct {
@@ -83,8 +110,9 @@ type ChannelLayout struct {
 	// releasesRoot is, for the release-asset layout, the URL up to and including
 	// `/releases`. Empty for the directory layout.
 	releasesRoot string
-	// tag pins one release in the release-asset layout. Empty means "the latest
-	// published release", resolved through the host's /releases/latest/download redirect.
+	// tag pins one release in the release-asset layout. Empty means "the channel's rolling
+	// head": `/releases/latest/download/` for stable/security/lts, and
+	// `/releases/download/nightly/` (NightlyFeedTag) for ChannelNightly.
 	tag string
 }
 
@@ -115,11 +143,15 @@ func (l ChannelLayout) SignatureURL() string { return l.ManifestURL() + ".sig" }
 // manifest's version because the release-asset layout needs it, and taking it explicitly
 // is what keeps that derivation on signed data:
 //
-//   - `latest` is a MUTABLE pointer. A release published between the manifest read and
-//     the artifact read would move it, and the second read would serve a different
-//     release's asset. Deriving the tag from the manifest pins both to ONE release — the
-//     one whose signature the caller has already checked.
-//   - The release tag is the manifest's bare MAJOR.MINOR.PATCH version (or historical 0.x).
+//   - `latest` (and the rolling `nightly` feed tag) is a MUTABLE pointer. A release
+//     published between the manifest read and the artifact read would move it, and the
+//     second read would serve a different release's asset. Deriving the tag from the
+//     manifest pins both to ONE release — the one whose signature the caller has already
+//     checked.
+//   - The release tag is the manifest's bare MAJOR.MINOR.PATCH version (or historical 0.x)
+//     for stable/security/lts releases, and `v<version>` (NightlyTagPrefix) for nightly
+//     prereleases (matching scripts/nightly_release.py so nightly tags stay outside
+//     release.yml's bare-version tag filter).
 //
 // filename must be a bare leaf name. A signed manifest carries one, and refusing a
 // separator here names the reason instead of letting a percent-encoded slash come back as
@@ -134,7 +166,13 @@ func (l ChannelLayout) ArtifactURL(version, filename string) (string, error) {
 		strings.ContainsAny(filename, "/\\") {
 		return "", fmt.Errorf("release: artifact name %q must be a bare filename", filename)
 	}
-	if _, err := ParseVersion(version); err != nil || (IsUnstamped(version) && l.tag == "") {
+	isNightlyVersion := false
+	if l.channel == ChannelNightly && strings.Contains(version, "-nightly.") {
+		if _, err := ParseNightlyVersion(version); err != nil {
+			return "", fmt.Errorf("release: artifact version %q must be MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-nightly.YYYYMMDD.N", version)
+		}
+		isNightlyVersion = true
+	} else if _, err := ParseVersion(version); err != nil || (IsUnstamped(version) && l.tag == "") {
 		return "", fmt.Errorf("release: artifact version %q must be MAJOR.MINOR.PATCH", version)
 	}
 	if !l.ReleaseAssets() {
@@ -142,7 +180,11 @@ func (l ChannelLayout) ArtifactURL(version, filename string) (string, error) {
 	}
 	tag := l.tag
 	if tag == "" {
-		tag = version
+		if isNightlyVersion {
+			tag = NightlyTagPrefix + version
+		} else {
+			tag = version
+		}
 	}
 
 	return l.releasesRoot + "/download/" + url.PathEscape(tag) + "/" + url.PathEscape(name), nil
@@ -157,12 +199,17 @@ func (l ChannelLayout) Describe() string {
 	where := "latest release"
 	if l.tag != "" {
 		where = "release " + l.tag
+	} else if l.channel == ChannelNightly {
+		where = "rolling release " + NightlyFeedTag
 	}
 	return "public channel " + l.channel + " (release assets of " + l.releasesRoot + ", " + where + ")"
 }
 
 func (l ChannelLayout) assetURL(name string) string {
 	if l.tag == "" {
+		if l.channel == ChannelNightly {
+			return l.releasesRoot + "/download/" + NightlyFeedTag + "/" + url.PathEscape(name)
+		}
 		return l.releasesRoot + "/latest/download/" + url.PathEscape(name)
 	}
 	return l.releasesRoot + "/download/" + url.PathEscape(l.tag) + "/" + url.PathEscape(name)

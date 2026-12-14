@@ -78,6 +78,10 @@ func runConsoleRestoreJob(t *testing.T, hold, failKey bool, afterStage ...func(s
 	return runConsoleRestoreBundle(t, bundle, hold, failKey, afterStage...)
 }
 
+// consoleRestoreAtBoundary, when a test sets it, runs at each step boundary of the restores
+// runConsoleRestoreBundle runs, with the data directory.
+var consoleRestoreAtBoundary func(stage, dataDir string)
+
 func runConsoleRestoreBundle(t *testing.T, bundle string, hold, failKey bool, afterStage ...func(string)) (drJob, string, *sql.DB, *Server) {
 	t.Helper()
 	dataDir := t.TempDir()
@@ -118,6 +122,9 @@ func runConsoleRestoreBundle(t *testing.T, bundle string, hold, failKey bool, af
 		}
 		return managed.(interface{ QuiesceForSQLiteRestore(context.Context) error }).QuiesceForSQLiteRestore(ctx)
 	}})
+	if consoleRestoreAtBoundary != nil {
+		svc.restoreBoundary = func(stage string) { consoleRestoreAtBoundary(stage, dataDir) }
+	}
 	s := &Server{st: managed, log: slog.New(slog.NewTextHandler(io.Discard, nil)), drSvc: svc, version: "1.10.1"}
 	job := svc.jobs.create(drJobRestore, "test")
 	s.runRestore(context.Background(), job.ID, bundle, "correct horse battery staple", "test")

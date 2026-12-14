@@ -205,7 +205,7 @@ func Register(reg store.ExtensionRegistry) error {
 		return err
 	}
 
-	// S142: signed CONNECTOR-entry admission (policy + verdicts; connectoradmission.go).
+	// Signed CONNECTOR-entry admission (policy + verdicts; connectoradmission.go).
 	// Own kinds/tables, same shape as the MCP pair — evidence is counted by kind.
 	if err := registerConnectorAdmissionSchemas(reg); err != nil {
 		return err

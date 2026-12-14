@@ -28,6 +28,9 @@ files=(
 	scripts/dnf-repository-client.sh
 	scripts/render-rpm-repodata.py
 	scripts/rpm-payload-sign.py
+	scripts/probe-server-release.py
+	scripts/inspect-package-channel.py
+	scripts/test-server-release-channel-state.py
 	packaging/repositories/dnf-repo.template
 )
 for path in "${files[@]}"; do
@@ -67,7 +70,11 @@ dnf_template = read("packaging/repositories/dnf-repo.template")
 s3_driver = read("scripts/test-rpm-repository.sh")
 fedora_44 = "registry.fedoraproject.org/fedora@sha256:539cadb5d8a43564d8abefd6eafdfcbcd4809070efbb900ec248229903db5911"
 taskfile = read("Taskfile.yml")
-pr_check = read(".github/workflows/pr-check.yml")
+# The development tree's per-pull-request workflow is named in a file the export withholds; the public tree has neither,
+# and its own pull-request workflow does not run these legs.
+# export-closure: absent-by-design .github/ci/workflow-names-private.json — development-only workflow names; the export withholds it and the read below is guarded by file existence
+names = root / ".github/ci/workflow-names-private.json"
+pr_check = read(".github/workflows/" + json.loads(names.read_text(encoding="utf-8"))["per_pull_request"]) if names.is_file() else None
 
 descriptor = json.loads(read("packaging/repositories/production-key-descriptor.json"))
 assert descriptor == {
@@ -104,6 +111,12 @@ for token in (
     '--pattern "olivares-appliance-selinux_${RELEASE_VERSION}_linux_noarch.rpm"',
     'https://github.com/olivaresai/olivares-server/.github/workflows/appliance-image.yml@refs/tags/${tag}',
     'bash scripts/test-server-dnf-upgrade.sh',
+    'python3 -I scripts/probe-server-release.py',
+    'python3 -I scripts/inspect-package-channel.py',
+    'python3 -I scripts/test-server-release-channel-state.py',
+    '--inventory community-release',
+    '--existing-rpm-dir "$EXISTING_RPM_DIR"',
+    '--shape "${{ steps.release.outputs.dnf_shape }}"',
 ):
     assert token in workflow, token
 private_ent = "-".join(("olivares", "enterprise"))
@@ -145,9 +158,20 @@ for token in (
 ):
     assert token in workflow, token
 assert workflow.count("bash scripts/dnf-repository-client.sh") == 2
-for absent in ("--family rpm", "gpgcheck=0", "fedora:latest", "OLIVARES_PACKAGE_REPO_TEST_ONLY"):
+for absent in (
+    "--family rpm",
+    "gpgcheck=0",
+    "fedora:latest",
+    "OLIVARES_PACKAGE_REPO_TEST_ONLY",
+    "--test-install-pins-script",
+    "--test-install-script",
+):
     assert absent not in workflow, absent
 assert workflow.index("--publish-rpm") < workflow.index("scripts/render-package-repositories.py")
+assert workflow.index("scripts/inspect-package-channel.py") < workflow.index("scripts/materialize-package-repository-key.sh")
+assert re.search(r"id:\s*key\n\s*if:\s*steps\.channel\.outputs\.action == 'publish'", workflow), (
+    "signing key decryption must run only when steps.channel.outputs.action == 'publish'"
+)
 assert workflow.index("--mode stage --apply") < workflow.index("clean rpm client verifies staged HTTPS repository")
 assert workflow.index("clean rpm client verifies staged HTTPS repository") < workflow.index("bash scripts/test-server-dnf-upgrade.sh")
 assert workflow.index("bash scripts/test-server-dnf-upgrade.sh") < workflow.index("--mode promote --apply")
@@ -190,7 +214,10 @@ assert publisher.index('for rel in "${content_files[@]}"') < publisher.index('fo
 # The two files a host adds the repository with: one canonical origin in the assembler, and the
 # publisher refuses a tree whose files differ from what the assembler writes before any R2 access.
 assert 'CANONICAL_ORIGIN = "https://packages.olivares.ai"' in assembler
+assert "--check-pins" in assembler
+assert 'args.inventory in ("release", "community-release")' in assembler
 assert publisher.index("--check-user-files") < publisher.index("DRY-RUN")
+assert publisher.index("--check-pins") < publisher.index("DRY-RUN")
 for name in ("olivares.sources", "olivares.repo"):
     assert name in publisher, name
 # The pacman checks run before the dry-run exit, so an unsigned database never stages.
@@ -251,7 +278,7 @@ for token in ("require_s3_rpm", "unsigned rpm render, not S3's signed tree", "ol
 
 for target in ("lint:package-publish", "lint:package-publish:selftest"):
     assert f"  {target}:" in taskfile
-    assert f"run: task {target}" in pr_check
+    assert pr_check is None or f"run: task {target}" in pr_check
 
 # INSTALL.md shows only the install methods the release install gate qualifies (`supported-systems.py table
 # --check` refuses the package repositories' marker anywhere on it); every other method is kept word for word in

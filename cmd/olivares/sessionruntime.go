@@ -159,7 +159,7 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 	// administrator's Detect runs (toolBinaries.probe).
 	if obs.rootErr == nil {
 		installer := toolInstallEngine(context.Background())
-		installer.SetChildCommand(confinedToolCommand(dataDir))
+		installer.SetTrackedChildCommand(confinedToolCommand(dataDir))
 		home, _ := os.UserHomeDir()
 		b := toolBinaries{detect: installer.Detect, root: obs.root, home: home, path: getenv("PATH")}
 		opts = append(opts, sessions.WithToolBinaries(b.list, b.probe))
@@ -239,6 +239,7 @@ func buildSessionRuntimeOptions(getenv func(string) string, broker *wifCredentia
 		opts = append(opts, opt)
 	}
 	opts = append(opts, sessionLimitsOption(getenv, log))
+	opts = append(opts, sessionStartsOption(getenv, log))
 	return opts
 }
 

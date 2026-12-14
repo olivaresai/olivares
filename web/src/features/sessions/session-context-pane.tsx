@@ -558,6 +558,16 @@ export function SessionContextPane({
         <Skeleton className="h-28 w-full rounded-card" />
       </div>
     )
+  // A session whose read answered 404 (another person's, or none) has no facts to show:
+  // the pane says what the thread says, never a state («Idle») of a session nobody read.
+  if (resolution.notFound)
+    return (
+      <EmptyState
+        icon={<Compass />}
+        title={t('narrative.notFoundTitle')}
+        description={t('narrative.notFoundDescription')}
+      />
+    )
 
   const none = t('context.none')
   const notDeclared = t('context.notDeclared')

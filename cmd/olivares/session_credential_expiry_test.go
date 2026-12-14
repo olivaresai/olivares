@@ -63,7 +63,7 @@ func TestExpiredManagedCredentialStopsNativeProcessAndExplainsSuccessor(t *testi
 			h := newHarness(t)
 			enableOversightForTest(h)
 			m := h.set.sessions
-			dir := t.TempDir()
+			dir, profileHome := t.TempDir(), t.TempDir()
 			script := filepath.Join(dir, "claude-stand-in")
 			if err := os.WriteFile(script, []byte("#!/bin/sh\nsleep 4\nexec cat >/dev/null\n"), 0700); err != nil {
 				t.Fatal(err)
@@ -116,7 +116,7 @@ func TestExpiredManagedCredentialStopsNativeProcessAndExplainsSuccessor(t *testi
 			var profile struct {
 				Ref string `json:"profile_ref"`
 			}
-			if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": dir, "user_home": dir}, &profile); code != 201 {
+			if code := h.reqInto(http.MethodPost, "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "provider_account_home", "config_home": profileHome, "user_home": profileHome}, &profile); code != 201 {
 				t.Fatalf("profile=%d", code)
 			}
 			shareProfile(t, h.st, model.TenantID(h.tenantA), profile.Ref)

@@ -9,7 +9,8 @@
 // It runs on the engine of scripts/e2e-session-conversation.sh (the conversation fixture is the
 // tool; its `.fixture-results` hook writes informe.xlsx), on a build that gives the member
 // role, with a member already given the folder: E2E_MEMBER_EMAIL / E2E_MEMBER_PASSWORD and
-// E2E_SESSION_FOLDER. Without them it is skipped and says why. The component checks CI runs
+// E2E_SESSION_FOLDER (that script provisions them when E2E_MEMBER_FIXTURE=1). Without them it is
+// skipped and says why. The component checks CI runs
 // for the same rows: features/sessions/work-surface.test.tsx («draws no terminal for a
 // member»), session-results.test.tsx and components/layout/work-composer-attach.test.tsx.
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -46,14 +47,20 @@ test('a member works in their folder: a document in, a result file out, and no t
     const info = await (await page.request.get('/v1/server-info')).json()
     expect(info.roles as string[]).toContain('member')
 
-    // The member's places: no Terminal anywhere in the folder's own page either.
+    // The member's places: their folder's row opens New session on it (home/your-folders.tsx).
     await page.goto('/now')
     const folders = page.getByRole('region', { name: 'Your folders' })
-    const startIn = folders.getByRole('button', { name: /^Start in / }).first()
+    const startIn = folders.getByRole('button', {
+      name: 'Start in Conversation fixture',
+      exact: true,
+    })
     await expect(startIn).toBeVisible()
     await startIn.click()
 
-    const start = page.getByTestId('work-start')
+    const start = page.getByRole('dialog', { name: 'New session' })
+    await expect(start.getByRole('combobox', { name: 'Folder' })).toContainText(
+      'Conversation fixture',
+    )
     await start
       .getByRole('textbox', { name: 'First message (optional)' })
       .fill('Write informe.xlsx from the attached contract')

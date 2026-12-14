@@ -36,7 +36,7 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| Latest published release (<!-- release -->`1.0.1`<!-- /release -->) | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.2`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
 
 This table grows into a real support matrix as releases accumulate.
@@ -74,25 +74,27 @@ What the boundary enforces on every non-offline native session and folder termin
   `setns`, `unshare`, namespace `clone`/`clone3`, `ptrace`, `process_vm_readv/writev`,
   `pidfd_getfd` and `io_uring`. Connected anonymous `AF_UNIX` `SOCK_STREAM` and
   `SOCK_SEQPACKET` `socketpair` calls remain permitted for subprocess IPC.
-- **Organization network reach (HTTP/HTTPS vs non-HTTP protocols in <!-- release -->`1.0.1`<!-- /release -->).**
+- **Organization network reach (HTTP/HTTPS and non-HTTP protocols).**
   Destinations not declared in the session policy are forwarded to the organization's
   network and the internet through the proxy (plain `http://` forwarded; `https://` and
   `wss://` carried as opaque `CONNECT` tunnels without TLS decryption; plaintext HTTP
   WebSocket upgrades are refused). When `/dev/net/tun` and `pasta` (`passt`) or
-  `slirp4netns` are available to the engine (as in a foreground binary, Alpine OpenRC
-  install, or Docker/Compose run with `--device /dev/net/tun`), the engine also attaches
+  `slirp4netns` are available to the engine (as in the packages' systemd unit, a foreground
+  binary, an Alpine OpenRC install, or a Docker/Compose run with `--device /dev/net/tun`), the engine also attaches
   a user-mode network stack (`169.254.1.0/24`, `--no-map-gw` / `--disable-host-loopback`,
   with dynamic kernel `prohibit` routes blocking server interfaces, container bridges,
   link-local and metadata ranges) so non-HTTP TCP and UDP traffic (such as Git over SSH
   or direct database connections) routes to the organization's network.
-  - **Known <!-- release -->`1.0.1`<!-- /release --> limit on packaged systemd installs and Olivares AI Server:** the
-    shipped systemd unit (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`,
-    Arch, `install-service.sh --system` and Olivares AI Server) sets
-    `PrivateDevices=true`, which hides `/dev/net/tun` from the engine. On those installs
-    in <!-- release -->`1.0.1`<!-- /release -->, neither `pasta` nor `slirp4netns` attaches: native sessions and folder
-    terminals reach HTTP and HTTPS through the session proxy only, and non-HTTP protocols
-    such as Git over SSH do not route out. Scoped TUN access for packaged units is
-    tracked for a later patch release.
+  - **TUN in the packaged unit.** The shipped systemd unit
+    (`packaging/systemd/olivares.service`, used by `.deb`, `.rpm`, Arch,
+    `install-service.sh --system` and Olivares AI Server) keeps `PrivateDevices=true` and
+    puts back one device, `BindPaths=-/dev/net/tun` with `DeviceAllow=/dev/net/tun rw`.
+    Opening it creates no interface without `CAP_NET_ADMIN`, which the engine does not hold
+    on the host; `pasta` and `slirp4netns` use it inside the session's own user and network
+    namespaces. A session's tool cannot reach the namespace calls pasta needs for itself:
+    its seccomp filter denies `unshare` and `setns`, and Landlock denies it `mount`,
+    `umount2` and `pivot_root`. Without the device (a host without TUN, a container run
+    without `--device /dev/net/tun`), sessions keep the HTTP and HTTPS route only.
 - **Offline sessions.** Stopped-session Git commands and terminals of stopped sessions
   run with `Offline` policy inside the same namespace boundary and reach no external host.
 - **Server-held provider keys and granted secrets.** For sessions bound to a stored
@@ -148,23 +150,43 @@ services; this boundary does not constrain upstream providers.
 Requirements: Linux amd64 or arm64 with Landlock and unprivileged user and network
 namespaces.
 
-- The systemd units shipped in the packages allow exactly five namespace types
-  (`RestrictNamespaces=user net mnt pid ipc`), with the `mount` system call: those two, a
-  mount namespace, and a PID and an IPC namespace. The last two are for the private view
+- The systemd units shipped in the packages allow exactly six namespace types
+  (`RestrictNamespaces=user net mnt pid ipc uts`), with the `mount` system call: those two, a
+  mount namespace, a PID and an IPC namespace, and a UTS namespace that only `pasta`, a
+  session's route to the organization's network, puts its own daemon in, with `pivot_root`
+  and `umount2` to jail that daemon in an empty filesystem (`chroot` stays refused). The last two are for the private view
   of processes: on a server of two or more people every session, terminal, SFTP session,
   Git command and MCP server runs in its own PID and IPC namespace, where it sees only its
   own processes, and a child that cannot be given that view is not started. In those
   namespaces its first process mounts a `/proc` of its PID namespace, an empty `tmpfs` on
   `/dev/shm` and a `devpts` instance on `/dev/pts`, so another person's processes, shared
   memory files and terminal devices are not in its view. Each person has one temporary
-  directory there, shared by that person's sessions and terminals and never given to another
-  person (the engine keeps it by person, in memory; 0700; removed when the person's last session
-  and terminal end). A child with no network boundary of its own, which may make unix sockets,
-  also gets an empty `tmpfs` over the root of the confined children's temporary directories,
-  with its person's directory and what its launch hands it (its folder, what its confinement
-  grants, its program) bound back at its own path, and its person's directory at `/tmp`:
+  directory there, its `$TMPDIR`, shared by that person's sessions and terminals and never given
+  to another person (the engine keeps it by person, in memory; 0700; removed when the person's
+  last session and terminal end). Every such child also gets an empty `tmpfs` over the root of
+  the confined children's temporary directories, with its person's directory and what its launch
+  hands it (its folder, what its confinement grants, its program) bound back at its own path:
   Landlock does not govern a connection to a socket at a path, so the sockets another person's
-  tools made in that person's temporary directory are kept out of view. From Landlock ABI 6 an
+  tools made in that person's temporary directory are kept out of view. Its `/tmp` and
+  `/var/tmp` are its own: a `tmpfs` of that launch alone (mode 1777, no set-user-ID files and no
+  devices) that no other session or terminal sees, its person's included, and that goes with it.
+  A session's AI tool and its terminal are two launches, each with its own `/tmp` and
+  `/var/tmp`; they share the session's folder and the person's `$TMPDIR`, where ssh-agent keeps
+  its socket and tmux its server's (the engine sets `TMUX_TMPDIR` to it). Each holds at most
+  `OLIVARES_SESSION_TMP_MAX` (1 GiB by default) and one file or directory per 4 KiB of it: a
+  write past either fails in that session alone with «No space left on device», and nothing of
+  it reaches the server's disk; what it holds counts toward the session's memory
+  (`OLIVARES_SESSION_MEMORY_MAX`). Where SELinux labels the person's `$TMPDIR`, the own `tmpfs`
+  takes that label at its root (`rootcontext=`), so the session's domains write it as they write
+  `$TMPDIR`; a policy that does not let the engine give a `tmpfs` that label leaves it with the
+  default `tmpfs` label, which those domains may not write, and a program then writes its
+  temporary files in `$TMPDIR`. The confinement helper grants the child its `/tmp` and
+  `/var/tmp` only where its mount table shows that launch's own `tmpfs` there, so a child that
+  keeps the host's view of processes never writes the server's `/tmp`. Where the launch hands
+  the child a path inside `/tmp` or `/var/tmp` (its folder there, say), that directory is an
+  empty one with the path bound back, not writable, and its confinement reason says so. A
+  session in a container gets the same size limit on its `/tmp` and `/var/tmp` (the number of
+  files there is the container runtime's default). From Landlock ABI 6 an
   abstract unix socket is kept to the child that bound it; below, the child's confinement
   reason says it is not. An SFTP session is refused every unix socket (`socket` and `socketpair` for
   `AF_UNIX`, `io_uring` and `pidfd_getfd`, by a seccomp filter): it needs none. seccomp
@@ -219,7 +241,9 @@ namespaces.
   refuses these sessions until the engine is allowed to create one.
 - Under systemd (`RuntimeDirectory=olivares`), the proxy socket lives under
   `$RUNTIME_DIRECTORY` (`/run/olivares`), outside `/tmp` age cleaners; elsewhere (such
-  as containers and foreground runs), it lives under the engine's `TMPDIR`. When its
+  as the container image and foreground runs), it lives under `<data directory>/tmp/egress`.
+  A session's own view keeps that directory at its own path, where its network helper
+  reaches the socket, and never under its own `/tmp`. When its
   path is over the 107-byte Unix limit, the engine and the relay reach it through
   `/proc/self/fd`; a host with no `/proc` needs a runtime directory of up to 82 bytes.
 
@@ -368,11 +392,11 @@ Out of scope: third-party dependencies (report upstream; tell us so we can pin/p
 Olivares AI runs on your hosts, so build integrity is part of the trust model, not an afterthought:
 
 - **Signed releases** with cosign / Sigstore, published **SBOMs** (syft), and checksums.
-  Verify every Olivares AI <!-- release -->1.0.1<!-- /release --> artifact with `scripts/verify-release.sh` before use.
+  Verify every Olivares AI <!-- release -->1.0.2<!-- /release --> artifact with `scripts/verify-release.sh` before use.
 - **Minimal, non-root** container images on a digest-pinned AlmaLinux 10 base (the STIG image on UBI 9 minimal), and a single static, memory-safe Go binary, which removes whole classes of C memory-corruption CVEs.
 - **Minimal, pinned dependencies**; no `curl | bash` without checksums.
 - **CI gates:** dependency scanning with `govulncheck` and secret scanning on every change.
-- **Code review:** the review policy for Olivares AI <!-- release -->1.0.1<!-- /release --> is one maintainer and an
+- **Code review:** the review policy for Olivares AI <!-- release -->1.0.2<!-- /release --> is one maintainer and an
   independent automated review, recorded as `ACCEPT <commit>` at a pull request's exact head before it merges.
   On the public repository, which receives release exports, OpenSSF Scorecard's Code-Review check counts only
   human approvals and its Branch-Protection check reads that repository's settings, so both score low there.
@@ -457,7 +481,7 @@ out-of-band security release, advisory-feed publishing, and rule-pack rollout) i
 
 For EU Cyber Resilience Act readiness, Article 14 reporting for actively
 exploited vulnerabilities and severe incidents applies from 2026-09-11, and
-from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.1<!-- /release -->,
+from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.2<!-- /release -->,
 Article 14 reporting follows the active EU market-placement schedule documented in
 [`docs/CRA-READINESS.md`](docs/CRA-READINESS.md), with the operational
 authority-reporting procedure (clocks, channel, records, drill) in

@@ -40,6 +40,7 @@ evidence_dir=""
 pacman_packages=""
 release_version=""
 source_date_epoch=""
+test_install_pins_script=""
 apply=0
 while [[ "$#" -gt 0 ]]; do
 	case "$1" in
@@ -51,6 +52,7 @@ while [[ "$#" -gt 0 ]]; do
 	--pacman-packages) pacman_packages="${2:-}"; shift 2 ;;
 	--version) release_version="${2:-}"; shift 2 ;;
 	--source-date-epoch) source_date_epoch="${2:-}"; shift 2 ;;
+	--test-install-pins-script) test_install_pins_script="${2:-}"; shift 2 ;;
 	--apply) apply=1; shift ;;
 	*) printf 'publish-package-repositories: unknown argument: %s\n' "$1" >&2; exit 2 ;;
 	esac
@@ -331,6 +333,16 @@ done
 command -v python3 >/dev/null 2>&1 || blind 'missing required tool: python3'
 python3 "$(dirname -- "${BASH_SOURCE[0]}")/assemble-package-repository-publish-tree.py" --check-user-files "$tree" >/dev/null ||
 	fail 'olivares.sources or olivares.repo is not what the assembler writes for the canonical origin'
+pin_args=()
+if [[ -n "$test_install_pins_script" ]]; then
+	[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] ||
+		fail '--test-install-pins-script requires OLIVARES_PACKAGE_REPO_TEST_ONLY=1'
+	[[ "$test_install_pins_script" == /* && -f "$test_install_pins_script" && ! -L "$test_install_pins_script" ]] ||
+		fail '--test-install-pins-script must be an existing absolute regular file'
+	pin_args=(--test-install-script "$test_install_pins_script")
+fi
+python3 "$(dirname -- "${BASH_SOURCE[0]}")/assemble-package-repository-publish-tree.py" --check-pins "$tree" "${pin_args[@]}" >/dev/null ||
+	fail 'olivares-packages.asc, olivares.sources or apk public key differs from the digests pinned in scripts/install.sh'
 
 families=(apt rpm apk)
 pacman_present=0

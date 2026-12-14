@@ -21,7 +21,7 @@ const wire = vi.hoisted(() => ({
   navigate: vi.fn(),
   noWork: false,
 }))
-// A Community console holds no Work fill (EDITIONS K2, Engineer): the slot is read as absent.
+// A Community console holds no Work fill (Engineer): the slot is read as absent.
 vi.mock('@/features/edition-slots', async (original) => {
   const slots = await original<typeof import('@/features/edition-slots')>()
   return {

@@ -85,6 +85,47 @@ describe('outcomeOf', () => {
     ).toEqual({ kind: 'refused', code: 'ref_not_allowed', status: 422 })
   })
 
+  // A refused commit names its one cause; Git's own words come with it where Git refused.
+  it('reads the one cause of a refused commit, and Git’s words for it', () => {
+    const envelope = (reason: string, message: string) =>
+      new ApiError(
+        422,
+        'commit_refused',
+        message,
+        undefined,
+        {},
+        {
+          error: { code: 'commit_refused', message },
+          reason,
+        },
+      )
+    expect(
+      outcomeOf({ error: envelope('still_working', 'work holds the folder') }),
+    ).toEqual({
+      kind: 'refused',
+      code: 'commit_refused',
+      status: 422,
+      reason: 'still_working',
+    })
+    expect(
+      outcomeOf({
+        error: envelope('git', 'Git refused the operation: fatal: index'),
+      }),
+    ).toEqual({
+      kind: 'refused',
+      code: 'commit_refused',
+      status: 422,
+      reason: 'git',
+      detail: 'Git refused the operation: fatal: index',
+    })
+    // A cause this console does not know keeps the code's own line.
+    expect(outcomeOf({ error: envelope('newer', 'x') })).toEqual({
+      kind: 'refused',
+      code: 'commit_refused',
+      status: 422,
+    })
+  })
+
   it('falls back to the envelope code when the body is the core envelope', () => {
     const stepUp = new ApiError(403, 'step_up_required', 'step up')
     expect(outcomeOf({ error: stepUp })).toEqual({

@@ -19,9 +19,10 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 
 ## 先决条件
 
-- 一台带有 systemd 和 `curl` 的 Linux 主机。
+- 一台带有 systemd 和 `curl` 的 Linux 主机（若从发行压缩包安装，还需要 `cosign`）。
+- 至少 **2 GiB 内存**；在内存低于 4 GiB 的主机上，请增加 **1 GiB 交换空间（swap）**。在 Arch Linux（2 GiB 内存、1 GiB swap）上实测：首次启动后空闲状态的引擎约占用 300 MiB 内存。每个会话都会增加内存开销，详见[容量规划](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md)。
 - 同一网络中一台带有浏览器的第二台机器。
-- **Go 1.26+**（若从源码构建）；否则可直接下载并校验已发布的 Olivares AI {/* release */}`1.0.1`{/* /release */} 二进制文件。
+- **Go 1.26+**（若从源码构建）；否则可直接下载并校验最新发布的 Olivares AI 发行压缩包（`olivares_<version>_linux_amd64.tar.gz` 或 `olivares_<version>_linux_arm64.tar.gz`）。
 
 ## 1. 构建并安装二进制
 
@@ -31,18 +32,29 @@ Linux 上最快的路径是通过已签名的软件包仓库（`https://packages
 
 ```sh
 # AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
+```
+
+请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。
+
+或下载、校验并安装发行压缩包（`linux_amd64` 或 `linux_arm64`，适用于 Arch Linux 或其他使用 systemd 的 Linux 主机）：
+
+```bash
+arch=amd64 # or arm64
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+curl --fail-early -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/olivares_${tag}_linux_${arch}.tar.gz" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.sig" \
+  -fsSLO "https://github.com/olivaresai/olivares/releases/download/$tag/checksums.txt.pem" &&
+cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt &&
+grep " olivares_${tag}_linux_${arch}.tar.gz\$" checksums.txt | sha256sum -c &&
+mkdir -p olivares-release && tar -xzf "olivares_${tag}_linux_${arch}.tar.gz" -C olivares-release && cd olivares-release &&
+sudo install -m 0755 olivares /usr/bin/olivares
 ```
 
 或从源码构建并安装：
@@ -56,23 +68,23 @@ sudo systemctl enable --now olivares
    ./bin/olivares version
    ```
 
-2. 安装它并创建服务用户：
+2. 安装二进制文件：
 
    ```bash
    sudo install -m 0755 bin/olivares /usr/bin/olivares
-   sudo useradd --system --home /var/lib/olivares --shell /usr/sbin/nologin olivares
    ```
 
 </Steps>
 
 ## 2. 作为 systemd 服务运行
 
-仓库中附带了 Debian 和 RPM 软件包所安装的服务单元。它以 `olivares` 用户身份运行引擎：
+解压后的发行压缩包与源码仓库中都包含 `scripts/install-service.sh` 和
+`packaging/service/systemd.service`。在该目录下运行服务安装脚本，它会自动创建服务用户
+`olivares` 与 `/var/lib/olivares`，在缺少时创建 `/etc/olivares/olivares.env`，安装
+`/etc/systemd/system/olivares.service`，为会话限额启用 linger，并启动服务：
 
 ```bash
-sudo install -m 0644 packaging/systemd/olivares.service /etc/systemd/system/olivares.service
-sudo systemctl daemon-reload
-sudo systemctl enable --now olivares
+sudo sh scripts/install-service.sh --system --binary /usr/bin/olivares --start
 ```
 
 该单元启动 `olivares serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h $OLIVARES_EXTRA_ARGS`。

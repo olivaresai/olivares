@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -52,14 +53,16 @@ func init() {
 }
 
 // runIsolationHoldSockets is A's session: it makes the sockets a tmux server and an ssh agent
-// make, where they make them in a session (tmux in TMUX_TMPDIR, which a confined child can only
-// point at its TMPDIR, or in tmuxDir, /tmp where tmux puts it when TMUX_TMPDIR is unset; ssh-agent
+// make, where they make them in a session (tmux in TMUX_TMPDIR, which the engine names as a
+// confined child's TMPDIR, or in tmuxDir, /tmp where tmux puts it when TMUX_TMPDIR is unset; ssh-agent
 // in $TMPDIR/ssh-XXXXXXXXXX), and an abstract socket, answers a marker on each, checks that it
 // reaches each of its own, says where they are, and waits.
 func runIsolationHoldSockets(marker, tmuxDir string) int {
 	tmp := os.Getenv("TMPDIR")
 	if tmuxDir == "" {
 		tmuxDir = tmp
+	} else if dir := os.Getenv("TMUX_TMPDIR"); dir != "" {
+		tmuxDir = dir // tmux's own rule: TMUX_TMPDIR, else /tmp
 	}
 	tmux := filepath.Join(tmuxDir, "tmux-"+strconv.Itoa(os.Getuid()))
 	agentDir, err := os.MkdirTemp(tmp, "ssh-")
@@ -329,6 +332,13 @@ const serverLayoutEnv = "OLIVARES_TEST_SERVER_LAYOUT"
 // reports it, with here true, and the test goes on.
 func onTheServersLayout(t *testing.T, name string) (root string, here bool) {
 	t.Helper()
+	return onTheServersLayoutIn(t, name, "/var/tmp", os.Getenv("HOME"))
+}
+
+// onTheServersLayoutIn is onTheServersLayout with the copy in the first of bases that holds a
+// short enough directory outside /tmp (outsideTmp).
+func onTheServersLayoutIn(t *testing.T, name string, bases ...string) (root string, here bool) {
+	t.Helper()
 	tmp := resolvedPath(sharedTemp)
 	if dir := os.Getenv(serverLayoutEnv); dir != "" {
 		self, err := os.Executable()
@@ -345,7 +355,7 @@ func onTheServersLayout(t *testing.T, name string) (root string, here bool) {
 		t.Cleanup(func() { confine.UseChildTempRoot("") })
 		return root, true
 	}
-	dir := outsideTmp(t)
+	dir := outsideTmpIn(t, bases...)
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -384,9 +394,15 @@ func onTheServersLayout(t *testing.T, name string) (root string, here bool) {
 // the home directory. It is removed when the test ends.
 func outsideTmp(t *testing.T) string {
 	t.Helper()
+	return outsideTmpIn(t, "/var/tmp", os.Getenv("HOME"))
+}
+
+// outsideTmpIn is outsideTmp, trying bases in order.
+func outsideTmpIn(t *testing.T, bases ...string) string {
+	t.Helper()
 	tmp := resolvedPath(sharedTemp)
 	var tried []string
-	for _, base := range []string{"/var/tmp", os.Getenv("HOME")} {
+	for _, base := range bases {
 		if base == "" {
 			continue
 		}
@@ -411,9 +427,10 @@ func outsideTmp(t *testing.T) string {
 }
 
 // TestPrivateTempOnTheServersLayout (dev): on the Server the root of the confined children's
-// TMPDIRs lies outside /tmp. A session of a person on a server of two or more people covers both
-// /tmp and that root with a tmpfs of its own, keeps its person's TMPDIR (its HOME inside it comes
-// back with it), and is shown that TMPDIR at /tmp.
+// TMPDIRs lies outside /tmp. A session of a person on a server of two or more people covers /tmp,
+// /var/tmp where the system has one, and that root with a tmpfs of its own, keeps its person's
+// TMPDIR (its HOME inside it comes back with it), and gets /tmp and /var/tmp as its own, of the
+// size the setting gives, under the name its launch drew.
 func TestPrivateTempOnTheServersLayout(t *testing.T) {
 	root, here := onTheServersLayout(t, "TestPrivateTempOnTheServersLayout")
 	if !here {
@@ -429,36 +446,72 @@ func TestPrivateTempOnTheServersLayout(t *testing.T) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	spec := LaunchSpec{Dir: t.TempDir(), Person: person}
-	temp, shared := privateTemp(spec, []EnvVar{{Name: "TMPDIR", Value: tmp}, {Name: envUserHome, Value: home}})
+	const source = "olivares-tmp-0123456789abcdef0123456789abcdef"
+	spec := LaunchSpec{Dir: t.TempDir(), Person: person, ownTemp: source}
+	temp, shared, notOwn := privateTemp(spec, []EnvVar{{Name: "TMPDIR", Value: tmp}, {Name: envUserHome, Value: home}}, 1<<30, 1<<18)
 	if len(shared) != 0 {
 		t.Errorf("shared = %v, want nothing: the launch hands the session neither directory whole", shared)
 	}
-	want := confine.PrivateTemp{Cover: []string{resolvedPath(sharedTemp), resolvedPath(root)}, Keep: []string{resolvedPath(tmp)}, Tmp: resolvedPath(tmp)}
-	if temp == nil || !reflect.DeepEqual(*temp, want) {
-		t.Fatalf("privateTemp = %+v, want %+v", temp, want)
+	// /var/tmp, where the system has one, is covered too: the Server's layout of this test may lie
+	// in it (outsideTmp), and then its root goes with it, what the launch hands the session there
+	// comes back at its own path, and /var/tmp is not the session's own; else it is.
+	own := []string{resolvedPath(sharedTemp)}
+	want := confine.PrivateTemp{Cover: []string{resolvedPath(sharedTemp)}}
+	var wantNotOwn []string
+	varTmp := resolvedPath(sharedVarTemp)
+	switch _, err := os.Stat(varTmp); {
+	case err != nil, varTmp == resolvedPath(sharedTemp):
+		want.Cover = append(want.Cover, resolvedPath(root))
+		want.Keep = []string{resolvedPath(tmp)}
+	case liesIn(resolvedPath(root), varTmp):
+		want.Cover = append(want.Cover, varTmp)
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range []string{resolvedPath(spec.Dir), resolvedPath(self), resolvedPath(tmp)} {
+			if liesIn(path, varTmp) {
+				want.Keep = append(want.Keep, path)
+			}
+		}
+		wantNotOwn = []string{varTmp}
+	default:
+		want.Cover = append(want.Cover, varTmp, resolvedPath(root))
+		want.Keep = []string{resolvedPath(tmp)}
+		own = append(own, varTmp)
+	}
+	slices.Sort(want.Keep)
+	want.Keep = slices.Compact(want.Keep)
+	want.Own = &confine.OwnTemp{At: own, Source: source, Size: 1 << 30, Inodes: 1 << 18}
+	// Where SELinux labels the person's TMPDIR, the own tmpfs takes that label at its root.
+	if label, err := readFolderLabel(tmp); err == nil {
+		want.Own.Label = strings.TrimRight(label, "\x00")
+	}
+	if temp == nil || !reflect.DeepEqual(*temp, want) || !slices.Equal(notOwn, wantNotOwn) {
+		t.Fatalf("privateTemp = %+v (own %+v), not own %v; want %+v (own %+v), not own %v", temp, temp.Own, notOwn, want, want.Own, wantNotOwn)
 	}
 }
 
-// TestAPersonsTmuxIsAtTmpOnTheServersLayout (dev): on the Server's layout, where the root of
-// the confined children's TMPDIRs is not under /tmp, A's first terminal makes a tmux server's
-// socket where tmux makes it when TMUX_TMPDIR is unset, /tmp/tmux-<uid>/default, and an ssh
-// agent's below its TMPDIR, at that directory's real path through the cover of the root. A's second
-// terminal and A's session reach both, at the same paths; B's session and B's terminal reach neither.
-func TestAPersonsTmuxIsAtTmpOnTheServersLayout(t *testing.T) {
+// TestAPersonsTmuxIsSharedOnTheServersLayout: on the Server's layout, where the root of
+// the confined children's TMPDIRs is not under /tmp and each child's /tmp is its own, A's first
+// terminal makes a tmux server's socket where tmux makes it, in TMUX_TMPDIR, which the engine names
+// as the child's TMPDIR (tmux falls back to /tmp only without it), and an ssh agent's below its
+// TMPDIR. A's second terminal and A's session reach both, at the same paths; B's session and B's
+// terminal reach neither.
+func TestAPersonsTmuxIsSharedOnTheServersLayout(t *testing.T) {
 	requireIsolationHost(t)
 	requireProcessView(t)
-	root, here := onTheServersLayout(t, "TestAPersonsTmuxIsAtTmpOnTheServersLayout")
+	root, here := onTheServersLayout(t, "TestAPersonsTmuxIsSharedOnTheServersLayout")
 	if !here {
 		return
 	}
 	s := newIsolationServer(t)
 	a := s.startSocketsAt(t, "A's first terminal", s.terminalOf(t, s.a, s.a.folder), sharedTemp)
-	if !liesIn(a.tmux, sharedTemp) {
-		t.Fatalf("A's tmux server is at %s, want it under %s", a.tmux, sharedTemp)
-	}
 	if !liesIn(resolvedPath(a.tmp), resolvedPath(root)) {
 		t.Fatalf("A's TMPDIR is %s, want it under the root of the children's TMPDIRs %s", a.tmp, root)
+	}
+	if !liesIn(a.tmux, a.tmp) {
+		t.Fatalf("A's tmux server is at %s, want it in A's TMPDIR %s, where TMUX_TMPDIR puts it", a.tmux, a.tmp)
 	}
 	paths := a.probes()[:2]
 	for _, c := range []struct {

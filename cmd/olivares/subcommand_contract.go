@@ -79,6 +79,7 @@ func enforceSubcommandContract(root *cobra.Command) {
 		if unknownSubcommandAfterHelp(c) != nil {
 			return
 		}
+		nameThisContainer(c)
 		// cobra prints the `<path> [flags]` usage line only for a runnable
 		// command (command.go:2058). A group stub is runnable only as an
 		// implementation detail of argument validation, so hide that line —

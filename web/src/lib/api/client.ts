@@ -196,7 +196,8 @@ export interface RequestOptions {
   rateLimitReplays?: number
   /** The engine applies this request once however often it arrives (a terminal input with
    * its stream and number, an approval decision, an operation with its id): it is sent again
-   * after a transport failure or a 502, 503 or 504 too, as after a 429 rate_limited. */
+   * after a transport failure or a 502, 503 or 504 too, as after a 429 rate_limited, except
+   * a 502 the engine answered in its own envelope. */
   idempotent?: boolean
   /** JSON request body (serialized automatically). */
   body?: unknown
@@ -642,10 +643,17 @@ export async function apiFetchRaw(
   // rate_limited was not applied, so it is sent again after Retry-After (at least a short,
   // growing backoff) instead of a person's keystroke, input or decision being lost. A request
   // the limiter still refuses after the replays reaches the caller.
+  // A 502 in the engine's own envelope is the engine's answer that a program behind it (a
+  // tool refusing to start a session) refused: the same request is refused again, and each
+  // replay of a session start started the tool once more. A 502 without it (a proxy in
+  // front of the engine) is still replayed.
+  const engineRefused = err.status === 502 && engineEnvelope(parsed)
   if (
     ((err.status === 429 && err.code === 'rate_limited') ||
       (opts.idempotent &&
-        (err.status === 502 || err.status === 503 || err.status === 504))) &&
+        ((err.status === 502 && !engineRefused) ||
+          err.status === 503 ||
+          err.status === 504))) &&
     resendable(opts)
   ) {
     const replays = opts.rateLimitReplays ?? 0
@@ -730,6 +738,19 @@ function waitFor(ms: number, signal?: AbortSignal): Promise<void> {
     }
     signal?.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+/** engineEnvelope says whether an error body is the engine's own envelope, an object whose
+ * error names a code. */
+function engineEnvelope(body: unknown): boolean {
+  if (typeof body !== 'object' || body === null) return false
+  const error = (body as { error?: unknown }).error
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    typeof (error as { code?: unknown }).code === 'string' &&
+    (error as { code: string }).code !== ''
+  )
 }
 
 /** resendable says whether the request may be sent once more: its body can be sent again

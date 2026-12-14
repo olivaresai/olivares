@@ -60,6 +60,8 @@ func TestTheSessionAndFolderOperationsPublishTheirBodies(t *testing.T) {
 		{Method: http.MethodGet, Pattern: "/live/by-id/{live_ref}", Bodies: one(live)},
 		{Method: http.MethodGet, Pattern: "/live/{ref}/timeline", Bodies: one(timeline)},
 		{Method: http.MethodGet, Pattern: "/live/by-id/{live_ref}/timeline", Bodies: one(timeline)},
+		{Method: http.MethodPost, Pattern: "/forwarded-variables/mask", Bodies: one(reflect.TypeFor[ForwardedMaskReport]())},
+		{Method: http.MethodPost, Pattern: "/tool-file-masks/give-up", Bodies: one(reflect.TypeFor[GiveUpReport]())},
 		{Method: http.MethodGet, Pattern: "/source-items", Bodies: one(reflect.TypeFor[sourceItemDTO]())},
 		{Method: http.MethodGet, Pattern: "/tools", Bodies: one(reflect.TypeFor[toolsDTO]())},
 		{Method: http.MethodGet, Pattern: "/provider-source-bindings", Bodies: one(reflect.TypeFor[listResponse[providerBindingDTO]]())},

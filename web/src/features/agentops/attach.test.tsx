@@ -47,6 +47,93 @@ afterEach(() => {
 })
 
 describe('useRunAttach', () => {
+  // Round 4, R3: the engine waits for a busy tool home to read the stored conversation and
+  // says so (history_wait); the view is told it waits, then that the wait is over when the
+  // history comes, with nothing to reload.
+  it('says the engine waits for a busy tool home before the history, and that the wait ended', async () => {
+    const waits: unknown[] = []
+    const onHistory = vi.fn()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        body: streamFrom(
+          sse('history_wait', { retry_after: 10, try: 1 }),
+          sse('history_wait', { retry_after: 10, try: 2 }),
+          sse('history', { line: 'record-1' }),
+          sse('end', { type: 'end' }),
+        ),
+      } as Response),
+    )
+    const { result } = renderHook(() =>
+      useRunAttach({
+        runRef: 'run-x',
+        onFrame: vi.fn(),
+        onHistory,
+        onHistoryWait: (w) => waits.push(w),
+      }),
+    )
+    await waitFor(() => expect(result.current.ended).toBe(true))
+    expect(waits).toEqual([
+      { retryAfter: 10, try: 1 },
+      { retryAfter: 10, try: 2 },
+      null,
+    ])
+    expect(onHistory).toHaveBeenCalledExactlyOnceWith(['record-1'])
+  })
+
+  it('clears historyWaiting when the stream drops or unmounts before another event', async () => {
+    const enc = new TextEncoder()
+    const waits: unknown[] = []
+    const controllers: ReadableStreamDefaultController<Uint8Array>[] = []
+    const fetchMock = vi.fn().mockImplementation(() => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controllers.push(controller)
+        },
+      })
+      return Promise.resolve({ ok: true, body } as Response)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const { unmount } = renderHook(() =>
+      useRunAttach({
+        runRef: 'run-x',
+        onFrame: vi.fn(),
+        onHistory: vi.fn(),
+        onHistoryWait: (w) => waits.push(w),
+      }),
+    )
+    await waitFor(() => expect(controllers).toHaveLength(1))
+    controllers[0].enqueue(
+      enc.encode(sse('history_wait', { retry_after: 10, try: 1 })),
+    )
+    await waitFor(() => expect(waits).toEqual([{ retryAfter: 10, try: 1 }]))
+    controllers[0].error(new Error('connection reset'))
+    await waitFor(() =>
+      expect(waits).toEqual([{ retryAfter: 10, try: 1 }, null]),
+    )
+    await waitFor(() => expect(controllers).toHaveLength(2), {
+      timeout: 4000,
+    })
+    controllers[1].enqueue(
+      enc.encode(sse('history_wait', { retry_after: 10, try: 1 })),
+    )
+    await waitFor(() =>
+      expect(waits).toEqual([
+        { retryAfter: 10, try: 1 },
+        null,
+        { retryAfter: 10, try: 1 },
+      ]),
+    )
+    unmount()
+    expect(waits).toEqual([
+      { retryAfter: 10, try: 1 },
+      null,
+      { retryAfter: 10, try: 1 },
+      null,
+    ])
+  })
+
   it('delivers a stored conversation of many records once, whole, before the first frame', async () => {
     const onHistory = vi.fn()
     const frames: AttachFrame[] = []

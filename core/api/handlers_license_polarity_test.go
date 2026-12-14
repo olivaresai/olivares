@@ -110,7 +110,7 @@ func TestAddonRefusalIsA403NotA500(t *testing.T) {
 	}
 }
 
-// peopleCountKey names a key that counts or limits people (EDITIONS.md rule 6, «No count»):
+// peopleCountKey names a key that counts or limits people («No count»):
 // max_users, seat_limit, seat_limited, active_users, active_users_capped and any sibling.
 var peopleCountKey = regexp.MustCompile(`(?i)users?\b|users?_|seats?|people|head_?count`)
 
@@ -134,7 +134,7 @@ func peopleCountKeys(v any, path string) []string {
 	return found
 }
 
-// No edition counts people (EDITIONS.md rule 6): the license status the
+// No edition counts people: the license status the
 // console and the CLI read carries no people count, not even a zero or an «unlimited», so
 // nothing can render one as a limit.
 func TestLicenseStatusCarriesNoUserCount(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 )
 
 // The package's TestMain, in a file every build carries (it lived in cmd_security_drill_test.go,
@@ -25,11 +26,17 @@ import (
 var beforeTests func()
 
 func TestMain(m *testing.M) {
+	if gitguard.Invoked(os.Args) {
+		os.Exit(gitguard.Main(os.Args))
+	}
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
 		os.Exit(sessions.RunConfinementHelper(os.Args[2:]))
 	}
 	if len(os.Args) == 2 && os.Args[1] == secure.DNS01HelperArg {
 		os.Exit(secure.RunDNS01Helper())
+	}
+	if len(os.Args) == 2 && os.Args[1] == sessions.PersonHomeRetireHelperArg {
+		os.Exit(sessions.RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
 	}
 	// A backup packs, and a restore writes back, the accounts tree in a child of this
 	// program (dr_tree_child.go): here, this binary run as the CLI. A test that asks for it

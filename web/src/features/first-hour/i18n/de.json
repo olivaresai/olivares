@@ -141,7 +141,7 @@
     "keyToStart": "<key/> zum Starten",
     "advanced": "Erweiterte Startoptionen",
     "secrets": "Geheimnisse als Umgebungsvariablen",
-    "secretsHint": "Agenten verwenden es; niemand liest es. Die Sitzung erhält jedes gewählte Geheimnis in der Variablen, die Sie angeben. Der Wert wird nie angezeigt, protokolliert oder in den Ordner geschrieben.",
+    "secretsHint": "Agenten verwenden es; niemand liest es. Die Sitzung erhält jedes gewählte Geheimnis in der Variablen, die Sie angeben, also hält ihr Agent den Wert: Er kann ihn ausgeben, und was er in den Ordner schreibt, bleibt dort. Olivares AI hält den Wert aus dem Verlauf der Sitzung, nach ihrem Ende aus den Dateien ihres Werkzeugs, aus dem Protokoll, dem Nachweis und den Sicherungen heraus. Damit ein Wert gar nicht erst in eine Sitzung gelangt, gewähren Sie das Geheimnis mit der HTTPS-Adresse, an der es verwendet wird: Die Sitzung hält dann einen Platzhalter, und der Server fügt den Wert ihren Anfragen an diese Adresse hinzu.",
     "secretsNone": "Noch keine Sitzungsgeheimnisse. Fügen Sie eines hinzu, dessen Name mit env/ beginnt.",
     "secretUse": "{{name}} an diese Sitzung geben",
     "secretVariable": "Variable für {{name}}",

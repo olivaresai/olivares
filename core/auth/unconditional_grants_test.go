@@ -53,7 +53,24 @@ func TestMergeUnconditionalGrantsDropsGrantSourcedReconReadsWhenConfined(t *test
 	// ...and confinement removes ONLY that: a grant-sourced write it does not forbid
 	// tenant-wide must survive, or the filter is hiding legitimate authority.
 	if !containsPerm(confined, "agent:write") {
-		t.Errorf("confined: agent:write was removed too; confinement must drop exactly the recon reads: %v", confined)
+		t.Errorf("confined: agent:write was removed too; confinement must drop exactly what ConfinementRemoves names: %v", confined)
+	}
+}
+
+func TestMergeUnconditionalGrantsDropsTheOwnProviderAccountWhenConfined(t *testing.T) {
+	// The own provider account arrives by role (a member) or by grant; a confined person is
+	// refused it on every route either way, so neither source puts it in the set.
+	own := Permission("sessions:own-account:write")
+	open := MergeUnconditionalGrants([]Permission{own}, []Permission{own, "sessions:run:write"}, false)
+	if !containsPerm(open, own) {
+		t.Fatalf("unconfined: %q must survive, or the confined assertion below is vacuous: %v", own, open)
+	}
+	confined := MergeUnconditionalGrants([]Permission{own}, []Permission{own, "sessions:run:write"}, true)
+	if containsPerm(confined, own) {
+		t.Errorf("confined: merged set carries %q", own)
+	}
+	if !containsPerm(confined, "sessions:run:write") {
+		t.Errorf("confined: sessions:run:write was removed too: %v", confined)
 	}
 }
 

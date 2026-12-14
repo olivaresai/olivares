@@ -114,7 +114,7 @@ func (m *Module) conversationReader(ctx context.Context, mc api.ModuleContext) f
 		}
 		var v bool
 		if runRef == "" {
-			v = mc.Admits(ctx, permRunAdmin, mc.Resource)
+			v = mc.Admits(auth.WithAuthorizationRecording(ctx, nil), permRunAdmin, mc.Resource)
 		} else {
 			rec, err := m.loadRun(ctx, mc.Tenant, runRef)
 			if err != nil {
@@ -157,12 +157,13 @@ func (m *Module) admitsConversation(ctx context.Context, mc api.ModuleContext, r
 		ID:          rec.String(model.ColID),
 		WorkspaceID: model.ID(rec.String(colRunAuthzWorkspaceID)),
 	}
-	if !mc.Admits(ctx, permRunOutput, resource) {
+	probeCtx := auth.WithAuthorizationRecording(ctx, nil)
+	if !mc.Admits(probeCtx, permRunOutput, resource) {
 		return false
 	}
 	// The reach rule asks about the resource of the route, which here is the live list: ask it
 	// of the run, as the run route does.
 	onRun := mc
 	onRun.Resource = resource
-	return m.refuseUnreachedRun(ctx, onRun, rec) == nil
+	return m.refuseUnreachedRun(probeCtx, onRun, rec) == nil
 }

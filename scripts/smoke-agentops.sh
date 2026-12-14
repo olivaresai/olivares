@@ -4,7 +4,7 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # smoke-agentops.sh — proves the "Operate Claude Code" CO-DEPLOYMENT brings up a
-# GOVERNED session end to end (FASE V). It is the bring-up reproducibility
+# GOVERNED session end to end. It is the bring-up reproducibility
 # contract: if the native co-deployment stops being governable — the engine can't
 # conduct claude, the lifecycle ledger stops anchoring, or attach stops bridging —
 # this fails, so the topology can never quietly rot.

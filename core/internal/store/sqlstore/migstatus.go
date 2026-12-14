@@ -124,7 +124,7 @@ func listMigrationTrackingTables(ctx context.Context, db *sql.DB, dia dialect.Di
 // exist; phase/reverted_at were added by and may be absent on a table created by
 // an older engine that has not yet booted this binary (boot reconciles them
 // additively), so they are selected only when present.
-func readTrackingTable(ctx context.Context, db *sql.DB, dia dialect.Dialect, table string) ([]store.MigrationRecord, error) {
+func readTrackingTable(ctx context.Context, db dialect.Querier, dia dialect.Dialect, table string) ([]store.MigrationRecord, error) {
 	cols, err := dia.TableColumns(ctx, db, table)
 	if err != nil {
 		return nil, err

@@ -22,7 +22,7 @@ import (
 
 // THE POSTGRES RESTORE COULD MODIFY A LIVE ESTATE WITHOUT EXIGING OR SEALING
 // ANYTHING, and the reason it was believed not to could only be found by running
-// it (from the sol-max contrast of PR #588).
+// it (from the sol-max contrast of PR).
 //
 // The declaration guard classified a Postgres target as "clean" whenever the data
 // dir held no local signing keys — true by design under BYOK/CMEK custody — so it

@@ -11,10 +11,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/dr"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 )
 
 // On the Server, once a person had opened a terminal, every backup failed: the
@@ -154,12 +156,32 @@ func TestDRTreeChildIsThisProgramWithAnEmptyEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	self, err := os.Executable()
+	want, err := coreconfine.SelfImage()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if exe != self || env == nil || len(env) != 0 {
-		t.Fatalf("the child is %q with the environment %q, want %q with an empty one", exe, env, self)
+	if exe != want || env == nil || len(env) != 0 {
+		t.Fatalf("the child is %q with the environment %q, want %q with an empty one", exe, env, want)
+	}
+	if runtime.GOOS == "linux" {
+		if exe != "/proc/self/exe" {
+			t.Fatalf("the child on Linux is %q, want /proc/self/exe", exe)
+		}
+		self, err := os.Executable()
+		if err != nil {
+			t.Fatal(err)
+		}
+		exeInfo, err := os.Stat(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		selfInfo, err := os.Stat(self)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !os.SameFile(exeInfo, selfInfo) {
+			t.Fatalf("the child %q does not point to this program %q", exe, self)
+		}
 	}
 }
 

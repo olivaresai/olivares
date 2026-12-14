@@ -35,7 +35,7 @@
 # targets and examples too, so they are in the same universe.
 #
 # THE PACKAGE UNIVERSE is enumerated module by module, because `go test ./...` in a
-# workspace only covers the CURRENT module (golang/go) — the same reason
+# workspace only covers the CURRENT module (golang/go#50745) — the same reason
 # scripts/go-work-each.sh exists. Only packages WITH tests are listed: a package without
 # tests contributes no coverage and only lengthens the command line.
 #
@@ -77,7 +77,7 @@ cannot() { printf 'pr-suite-shards: COULD NOT LOOK — %s\n' "$*" >&2; exit 2; }
 [ -r "$SHARDER" ] || cannot "cannot read $SHARDER"
 export SHARDER
 # In JSON mode the caller's stdout is the report's event stream, so progress goes to stderr:
-# one prose line there is one artifact error in scripts/main-suite-report.py.
+# one prose line there is one artifact error in the development suite's report.
 say() {
   if [ "${OLIVARES_SHARD_JSON:-0}" = 1 ]; then
     printf '%s\n' "$*" >&2
@@ -671,8 +671,8 @@ case "${1:-}" in
     export OLIVARES_TEST_REQUIRE_CONFINEMENT=1
     export OLIVARES_TEST_EGRESS_ENFORCE="${OLIVARES_TEST_EGRESS_ENFORCE:-1}"
     # ⛔ A DISK THAT IS DYING REPORTS AS FAILING TESTS — the worst red there is, because the
-    # failing lines name tests and never the disk, and the failure goes to a code lane.
-    # Measured on main run 40185355549 (2026-10-25): seven cmd/olivares tests red across
+    # failing lines name tests and never the disk, and the failure goes to the code's owner.
+    # Measured on a main run (2026-10-25): seven cmd/olivares tests red across
     # two shards — postgres could not extend a data file, sqlite answered "database or
     # disk is full", TempDir's mkdir failed — and every one of them is green on the same
     # tree with free disk. Below the floor this refuses to LOOK, so the step's failure
@@ -680,7 +680,7 @@ case "${1:-}" in
     #
     # THE FLOOR IS A DEATH CERTIFICATE, NOT A CAPACITY MODEL: half of the smallest free
     # space a green shard was measured STARTING with (18187 MiB on the sweep's runner,
-    # run 35081963451), rounded down. It catches a disk that is already dying; it does
+    # a measured run), rounded down. It catches a disk that is already dying; it does
     # not certify one that is merely small. TMPDIR is NOT measured: the workflow places
     # it on this same work disk, and refusing on a divergent small /tmp would red healthy
     # machines the suite runs on today. A df that cannot answer is refused too, with the
@@ -705,7 +705,7 @@ case "${1:-}" in
       fi
     done
     [ -z "$low_disk" ] ||
-      cannot "free space below the shard floor of ${MIN_FREE_MIB} MiB:$low_disk — a disk below the floor reports as failing TESTS, never as itself (main run 40185355549 red-flagged seven cmd/olivares tests, all ENOSPC, all green with disk). Free the runner's work disk or move the job; no test verdict exists below the floor."
+      cannot "free space below the shard floor of ${MIN_FREE_MIB} MiB:$low_disk — a disk below the floor reports as failing TESTS, never as itself (a main run red-flagged seven cmd/olivares tests, all ENOSPC, all green with disk). Free the runner's work disk or move the job; no test verdict exists below the floor."
     JSON_ARGS=()
     case "${OLIVARES_SHARD_JSON:-0}" in
       1) JSON_ARGS=(-json) ;;
@@ -719,7 +719,7 @@ case "${1:-}" in
     # ⛔ THE SESSION-ISOLATION PROOFS RUN THE PRODUCT BINARY, AND NOTHING USED TO BUILD IT. TestArtifactBoundSessionNetwork,
     # TestArtifactBoundSessionForwardsOnlyItsKey and TestArtifactPrivilegedLoopbackStartsOrNamesCause (modules/sessions/egress)
     # skip unless OLIVARES_TEST_ENGINE_BIN names the engine, and .github/ci/test-skips.json no longer allows that skip. The shard that
-    # runs the package builds the engine here, before its first go test, through the script main-suite's go-changed leg calls
+    # runs the package builds the engine here, before its first go test, through the script the development suite's go-changed leg calls
     # too; a failed build refuses the shard, and a skip of those tests is refused by scripts/ci-test-skips.py.
     ENGINE_DIR="$(mktemp -d)" || cannot "no scratch directory for the engine binary of the egress proofs"
     ENGINE_BIN="$(printf '%s\n' "$PKGS" | bash "$SCRIPT_ROOT/scripts/ci-engine-binary.sh" "$ENGINE_DIR")" ||
@@ -730,7 +730,7 @@ case "${1:-}" in
     TO="$(printf '%s\n' "$RECORDS" | sed -n 's/^NUM go-timeout-minutes //p')"
     STEPC="$(printf '%s\n' "$RECORDS" | sed -n 's/^NUM step-ceiling-minutes //p')"
     # ⛔ THE BATTERIES' CLOCKS ARE A MULTIPLE OF THE DECLARED ONES, NEVER A SECOND SET. The
-    # batteries run off the merge path (merge-gate-check), where a clock is a hang detector and
+    # batteries run off the merge path (the development merge gate), where a clock is a hang detector and
     # not a speed gate, and the same shards swung 2x with host load. The workflow
     # that wants more time sets this factor and a step ceiling that is the declared one times
     # it; a pull request's own run sets nothing and keeps the declared clocks.

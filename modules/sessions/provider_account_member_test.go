@@ -7,6 +7,7 @@ package sessions
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -231,8 +232,8 @@ func TestAMemberCannotClaimAnOrganizationLogin(t *testing.T) {
 // A member confined to a department cannot request
 // confinement. A member whose membership is confined to one department is refused both doors of
 // their own account, making it and listing it, with 403 «workspace confined», and an
-// administrator provides their provider account. whoami names that department, so My accounts
-// says where the membership is limited without a read the member may not make.
+// administrator provides their provider account. whoami names that department and leaves the
+// own account out of the grant, so the console shows no My accounts and asks neither door.
 func TestAConfinedMemberIsRefusedBothOwnAccountDoors(t *testing.T) {
 	ctx := context.Background()
 	m := New()
@@ -279,6 +280,12 @@ func TestAConfinedMemberIsRefusedBothOwnAccountDoors(t *testing.T) {
 	grant, _ := grants[0].(map[string]any)
 	if grant["confined_workspace"] != department.ID.String() || grant["confined_workspace_name"] != "Accounting" {
 		t.Fatalf("Riley's grant = %v, want it confined to Accounting, by id and by name", grant)
+	}
+	// ...and holds no account of her own, the door both answers above refuse: the console reads
+	// the set and asks neither.
+	perms, _ := grant["permissions"].([]any)
+	if slices.Contains(perms, any(string(permAccountOwn))) || !slices.Contains(perms, any(string(permRunWrite))) {
+		t.Fatalf("Riley's permissions = %v, want %s out and %s in", perms, permAccountOwn, permRunWrite)
 	}
 }
 

@@ -46,7 +46,9 @@ func (m *Module) validateLaunchSpeed(ctx context.Context, tenant model.TenantID,
 	if p.ProviderHome != nil && p.ProviderHome.ProviderRecordRef != "" {
 		return badRequest("Fast mode cannot be enabled for a provider-bound session")
 	}
-	catalog, err := m.ProfileModelCatalog(ctx, tenant, p.ProviderProfileRef, false)
+	// The check is the start's own read of its tool home: with no list cached, it waits its
+	// turn for that home as the start does, and a busy server never refuses it (startsOwnRead).
+	catalog, err := m.ProfileModelCatalog(startsOwnRead(ctx, tenant, *p), tenant, p.ProviderProfileRef, false)
 	if err != nil {
 		return err
 	}

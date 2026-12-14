@@ -208,6 +208,25 @@ afterEach(() => {
 })
 
 /** The entry sentences, in the order the list paints them. */
+/** The engine's supporting records, restated: what `exclude_internal` leaves out. */
+const internalAction = (action: string) =>
+  action.endsWith('.record') ||
+  action.endsWith('.read') ||
+  action.endsWith('.stream.open') ||
+  action === 'sessions.run.attach'
+
+/** A list read that answers like the engine: `exclude_internal` is applied by the
+ * server, so the page receives only what it asked for. */
+function engineList(page: { items: AuditEventDTO[]; has_more: boolean }) {
+  return (params: { exclude_internal?: boolean } = {}) =>
+    Promise.resolve({
+      ...page,
+      items: params.exclude_internal
+        ? page.items.filter((e) => !internalAction(e.action))
+        : page.items,
+    })
+}
+
 function entryTexts(): string[] {
   return screen
     .queryAllByRole('button')
@@ -304,14 +323,21 @@ describe('AuditView — what happened, in words', () => {
       seq: 15,
       action: 'authorization_decision.record',
     }
-    api.list.mockResolvedValue({
-      items: [ev1, ev2, signIn, evidence],
-      has_more: false,
-    })
+    api.list.mockImplementation(
+      engineList({ items: [ev1, ev2, signIn, evidence], has_more: false }),
+    )
     wrap(<AuditView />)
     expect(
       await screen.findByRole('button', { name: /^Signed in by/ }),
     ).toBeInTheDocument()
+    // The engine leaves the records out, in its own scan: the page does not page
+    // through them to find what a person did.
+    expect(api.list).toHaveBeenCalledWith({
+      from: 0,
+      order: 'desc',
+      limit: 100,
+      exclude_internal: true,
+    })
     expect(entryTexts()).toContainEqual(expect.stringMatching(/^Agent created/))
     expect(entryTexts().join()).not.toMatch(/Authorization decision recorded/)
     expect(entryTexts().join()).not.toMatch(/Audit read/)
@@ -327,31 +353,35 @@ describe('AuditView — what happened, in words', () => {
 
 const EMPTY_TITLE = 'No evidence yet'
 
-// Review of the fold: a page of internal records only folded to nothing, and the table said the
-// ledger was empty.
-describe('AuditView — a page of internal records only', () => {
-  it('says the loaded events are internal, offers them and more, and does not claim an empty ledger', async () => {
-    // The newest window of a long ledger holds only internal records; older ones exist.
-    api.recent.mockResolvedValue({ items: [], head_seq: 500 })
-    api.list.mockResolvedValue({ items: [ev2], has_more: false })
+// A ledger of internal records only: an open console writes them all the time. The page
+// asks the engine to leave them out and never calls such a ledger empty.
+describe('AuditView — a ledger of internal records only', () => {
+  it('says nothing shows while internal records are hidden, and shows them when asked', async () => {
+    api.recent.mockResolvedValue({ items: [], head_seq: 13 })
+    api.list.mockImplementation(engineList({ items: [ev2], has_more: false }))
     wrap(<AuditView />)
     expect(
       await screen.findByText(
-        'Everything loaded so far is an internal record.',
+        'Nothing to show while internal records are hidden.',
       ),
     ).toBeInTheDocument()
     expect(screen.queryByText(EMPTY_TITLE)).toBeNull()
-    expect(
+    expect(screen.queryByRole('button', { name: /load more/i })).toBeNull()
+    await userEvent.click(
       screen.getByRole('button', { name: 'Show internal records' }),
-    ).toBeInTheDocument()
+    )
     expect(
-      screen.getByRole('button', { name: /load more/i }),
+      await screen.findByRole('button', { name: 'Audit read by System' }),
     ).toBeInTheDocument()
   })
 
-  it('still says the ledger is empty when nothing was loaded', async () => {
+  it('says the ledger is empty when it holds nothing at all', async () => {
+    api.recent.mockResolvedValue({ items: [], head_seq: 0 })
     api.list.mockResolvedValue({ items: [], has_more: false })
     wrap(<AuditView />)
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show internal records' }),
+    )
     expect(await screen.findByText(EMPTY_TITLE)).toBeInTheDocument()
     expect(
       screen.getByText(/The ledger is empty for this scope/),
@@ -457,17 +487,21 @@ describe('AuditView — ledger list', () => {
 
   it('lists the newest events first and steps back one window for older ones', async () => {
     api.recent.mockResolvedValue({ items: [], head_seq: 13 })
-    api.list.mockResolvedValue({ items: [ev1, ev2], has_more: false })
+    api.list.mockImplementation(
+      engineList({ items: [ev1, ev2], has_more: false }),
+    )
     wrap(<AuditView />)
 
     expect(
       await screen.findByRole('button', { name: /^Agent created/ }),
     ).toBeInTheDocument()
-    // The last window of the ledger, read forward and shown newest first.
-    expect(api.list).toHaveBeenCalledWith({ from: 1, limit: 100 })
     await userEvent.click(
       screen.getByRole('button', { name: 'Show internal records' }),
     )
+    await entry(/^Audit read/)
+    // With every record shown: the last window of the ledger, read forward and shown
+    // newest first.
+    expect(api.list).toHaveBeenCalledWith({ from: 1, limit: 100 })
     const rows = entryTexts()
     expect(rows[0]).toMatch(/Audit read/)
     expect(rows[1]).toMatch(/Agent created/)
@@ -529,9 +563,8 @@ describe('AuditView — ledger list', () => {
   })
 
   it('slides in only the events that arrive at the head, never the first page', async () => {
-    // The newest-first view: the head read refetches when the tab becomes
-    // visible again, the window is read again, and the two events recorded since
-    // land above the rows already on screen.
+    // The newest-first view: the list is read again when the tab becomes visible
+    // again, and the two events recorded since land above the rows already on screen.
     const ev3 = {
       ...ev1,
       id: 'evt-0000000000000003',
@@ -544,13 +577,11 @@ describe('AuditView — ledger list', () => {
       seq: 15,
       action: 'policy.create',
     }
-    api.recent
-      .mockResolvedValueOnce({ items: [], head_seq: 13 })
-      .mockResolvedValue({ items: [], head_seq: 15 })
+    // The page reads the engine's newest-first scan again; the second read holds the
+    // two events recorded since.
     api.list.mockImplementation(() =>
       Promise.resolve({
-        items:
-          api.recent.mock.calls.length > 1 ? [ev1, ev2, ev3, ev4] : [ev1, ev2],
+        items: api.list.mock.calls.length > 1 ? [ev4, ev3, ev1] : [ev1],
         has_more: false,
       }),
     )
@@ -588,23 +619,22 @@ describe('AuditView — ledger list', () => {
   })
 
   it('never slides the older rows Load more brings', async () => {
-    // An engine without head_seq pages FORWARD (the pre-acceptance path): Load more
-    // appends the next page below the rows on screen.
-    api.recent.mockResolvedValue({ items: [], head_seq: null })
+    // Newest first: Load more continues the engine's scan from next_from and appends
+    // the older page below the rows on screen.
     api.list.mockImplementation(({ from }: { from?: number }) =>
-      from && from > 1
+      from === 11
         ? Promise.resolve({
             items: [
               {
                 ...ev1,
                 id: 'evt-0000000000000003',
-                seq: 14,
+                seq: 10,
                 action: 'person.invite',
               },
             ],
             has_more: false,
           })
-        : Promise.resolve({ items: [ev1, ev2], has_more: true }),
+        : Promise.resolve({ items: [ev1], has_more: true, next_from: 11 }),
     )
     wrap(<AuditView />)
     await entry(/^Agent created/)
@@ -619,7 +649,9 @@ describe('AuditView — ledger list', () => {
     // Newest first: the internal "Audit read" (seq 13) is the newest row,
     // so showing internal records puts it on top of the feed.
     api.recent.mockResolvedValue({ items: [], head_seq: 13 })
-    api.list.mockResolvedValue({ items: [ev1, ev2], has_more: false })
+    api.list.mockImplementation(
+      engineList({ items: [ev1, ev2], has_more: false }),
+    )
     wrap(<AuditView />)
     await entry(/^Agent created/)
     await userEvent.click(
@@ -664,6 +696,7 @@ describe('AuditView — ledger list', () => {
         order: 'desc',
         limit: 100,
         actor: 'user:alice',
+        exclude_internal: true,
       }),
     )
     expect(api.systemList).not.toHaveBeenCalled()
@@ -922,7 +955,9 @@ describe.skipIf(AUDIT_EVIDENCE_AVAILABLE)(
 )
 
 // The ledger states the engine's verdict on its chain as it opens: «Chain verified
-// · last entry signed at …», read from GET /v1/audit/verify (which records nothing).
+// · attested through entry N by the checkpoint of …», read from GET /v1/audit/verify
+// (which records nothing). It names what the checkpoint attests and when it was written,
+// and says what `olivares audit verify` says (ok, unattested), never more.
 describe('AuditView — the chain notice', () => {
   const verdict = {
     ok: true,
@@ -938,12 +973,12 @@ describe('AuditView — the chain notice', () => {
     },
   }
 
-  it('says the chain is verified and when its last entry was signed', async () => {
+  it('says the chain is verified, through which entry, and by which checkpoint', async () => {
     api.list.mockResolvedValue({ items: [ev1], has_more: false })
     api.verify.mockResolvedValue(verdict)
     wrap(<AuditView />)
     const notice = await screen.findByText(
-      `Chain verified · last entry signed at ${formatDateTime(
+      `Chain verified · attested through entry 11 by the checkpoint of ${formatDateTime(
         verdict.checkpoints.latest_attested_at,
       )}`,
     )
@@ -951,7 +986,9 @@ describe('AuditView — the chain notice', () => {
     expect(api.verify).toHaveBeenCalledTimes(1)
   })
 
-  it('says the chain is verified while no entry is signed yet', async () => {
+  // Measured on 1.0.0: «no entry signed yet» while every entry was signed and the
+  // command said unattested. No checkpoint is what is missing, and it says so.
+  it('says no signed checkpoint yet while the record is unattested', async () => {
     api.list.mockResolvedValue({ items: [ev1], has_more: false })
     api.verify.mockResolvedValue({
       ...verdict,
@@ -967,7 +1004,7 @@ describe('AuditView — the chain notice', () => {
     })
     wrap(<AuditView />)
     expect(
-      await screen.findByText('Chain verified · no entry signed yet'),
+      await screen.findByText('Chain verified · no signed checkpoint yet'),
     ).toBeVisible()
   })
 
@@ -988,7 +1025,8 @@ describe('AuditView — the chain notice', () => {
 
 describe('AuditView — a person without audit access', () => {
   it('says who can read the record and offers no control that cannot work', async () => {
-    api.recent.mockRejectedValue(new ApiError(403, 'forbidden', 'not allowed'))
+    // The default view's one read: the ledger without internal records.
+    api.list.mockRejectedValue(new ApiError(403, 'forbidden', 'not allowed'))
     wrap(<AuditView />)
     expect(
       await screen.findByText('You do not have access to the audit record.'),
@@ -1001,7 +1039,8 @@ describe('AuditView — a person without audit access', () => {
   })
 
   it('keeps a failing read retryable with the controls in place', async () => {
-    api.recent.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
+    // The default view's one read: the ledger without internal records.
+    api.list.mockRejectedValue(new ApiError(500, 'internal', 'boom'))
     wrap(<AuditView />)
     expect(await screen.findByRole('button', { name: /retry/i })).toBeVisible()
     expect(screen.getByRole('button', { name: /verify chain/i })).toBeVisible()

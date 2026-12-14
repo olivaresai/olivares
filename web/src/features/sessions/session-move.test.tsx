@@ -63,6 +63,7 @@ import {
   profileLabel,
   type RunDTO,
 } from '@/lib/api/sessions/types'
+import { ApiError } from '@/lib/api/errors'
 import type { Capability } from './provenance'
 import { RunActions } from './run-actions'
 import { MoveSessionDialog } from './session-move'
@@ -358,6 +359,49 @@ describe('MoveSessionDialog — a handoff', () => {
       expect(onClose).not.toHaveBeenCalled()
     },
   )
+})
+
+describe('MoveSessionDialog — a handoff while the tool home is busy', () => {
+  // Round 4, R3: the summary is read by the tool in its home; while a session's start keeps
+  // that home busy the engine answers 503 with Retry-After. The dialog says it waits, asks
+  // again, and shows the summary, with no failure and no reload.
+  it('waits for a busy tool home, says so, then shows the summary', async () => {
+    api.handoffPreview
+      .mockRejectedValueOnce(
+        new ApiError(
+          503,
+          'module_error',
+          'the server is busy starting sessions; try again in a moment',
+          undefined,
+          {},
+          undefined,
+          '1',
+        ),
+      )
+      .mockResolvedValue({
+        summary: 'The task: migrate the schema.',
+        source_driver: 'claude',
+        turns: 4,
+        transcript_bytes: 2048,
+      })
+    const user = userEvent.setup()
+    show(<MoveSessionDialog run={run()} onClose={vi.fn()} />)
+    await handoffMode(user)
+    expect(
+      await screen.findByPlaceholderText(
+        'The server is busy starting sessions: waiting, then generating the summary…',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+    await waitFor(
+      () =>
+        expect(
+          screen.getByDisplayValue('The task: migrate the schema.'),
+        ).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
+    expect(api.handoffPreview).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the ledger of a move', () => {

@@ -21,6 +21,7 @@ import {
   ClipboardPaste,
   Columns2,
   Copy,
+  GitBranch,
   Link2,
   MoreHorizontal,
   Play,
@@ -69,6 +70,7 @@ import { cn } from '@/lib/utils'
 import { useSessionStore } from '@/stores/session'
 import { useStepUpOwner, useStepUpStore } from '@/stores/step-up'
 import { useTenantStore } from '@/stores/tenant'
+import { GitTrustDialog } from './git-trust-dialog'
 import './i18n'
 import { IconTip } from './icon-tip'
 import {
@@ -195,6 +197,7 @@ export function TerminalPanel({
   const [closing, setClosing] = useState<TerminalController | null>(null)
   const [searching, setSearching] = useState(false)
   const [links, setLinks] = useState<TerminalController | null>(null)
+  const [gitTrust, setGitTrust] = useState(false)
   const screensId = useId()
   const [menu, setMenu] = useState<{
     x: number
@@ -403,6 +406,10 @@ export function TerminalPanel({
           {t('terminal.links')}
           <CommandKeys command="terminal.links" />
         </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => setGitTrust(true)}>
+          <GitBranch aria-hidden />
+          {t('terminal.gitTrust.open')}
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => target?.scrollToBottom()}>
           <ArrowDownToLine aria-hidden />
           {t('terminal.jumpToLatest')}
@@ -591,6 +598,12 @@ export function TerminalPanel({
           </Button>
         ))}
       </div>
+      <GitTrustDialog
+        open={gitTrust}
+        onOpenChange={setGitTrust}
+        place={workspaceRef}
+        tenant={tenant}
+      />
       <TerminalLinks
         ctrl={links}
         onDone={() => {

@@ -57,6 +57,22 @@ func ageKeepingLease(t *testing.T, m *Module, tenant model.TenantID, clk *testCl
 	}
 }
 
+// waitForInitCaptured waits until bridgeOutput has read the pre-loaded launch init frame
+// and recorded its initial activity timestamp before the test advances the fake clock;
+// otherwise a late-scheduled bridgeOutput stamps lastIOAt after the simulated idle window.
+func waitForInitCaptured(t *testing.T, m *Module, tenant model.TenantID, runRef string) {
+	t.Helper()
+	lr, ok := m.rt.getLive(tenant, runRef)
+	if !ok {
+		t.Fatalf("run %s is not live", runRef)
+	}
+	waitFor(t, "the launch init frame was processed", func() bool {
+		lr.mu.Lock()
+		defer lr.mu.Unlock()
+		return lr.sessionIDCaptured
+	})
+}
+
 // A Claude profile can say that a session idle for longer than N minutes is compacted on
 // its next turn: the engine sends Claude Code's own /compact first, then the turn. A turn
 // inside the window is sent as it is.
@@ -78,13 +94,16 @@ func TestProfileIdleCompaction_CompactsOnTheNextTurnAfterTheWindow(t *testing.T)
 	if err != nil {
 		t.Fatalf("createRun: %v", err)
 	}
+	waitForInitCaptured(t, m, tenant, dto.RunRef)
 	proc := fr.lastProc()
 	send := func(text string, want int) {
 		t.Helper()
 		if err := m.sendTextInput(ctx, tenant, dto.RunRef, text); err != nil {
 			t.Fatalf("send %q: %v", text, err)
 		}
-		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == want })
+		if got := proc.sentCount(); got != want {
+			t.Fatalf("after %q, child received %d frames (%q), want %d", text, got, sentContents(t, proc), want)
+		}
 	}
 
 	send("first", 1)
@@ -123,6 +142,7 @@ func TestProfileIdleCompaction_CompactsBeforeAConsoleTurn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("createRun: %v", err)
 	}
+	waitForInitCaptured(t, m, tenant, dto.RunRef)
 	proc := fr.lastProc()
 	line := func(content string) []byte {
 		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": content}})
@@ -133,7 +153,9 @@ func TestProfileIdleCompaction_CompactsBeforeAConsoleTurn(t *testing.T) {
 		if err := m.sendInput(ctx, tenant, dto.RunRef, raw); err != nil {
 			t.Fatalf("send %s: %v", raw, err)
 		}
-		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == want })
+		if got := proc.sentCount(); got != want {
+			t.Fatalf("after %s, child received %d frames (%q), want %d", raw, got, sentContents(t, proc), want)
+		}
 	}
 
 	send(line("RUN: echo idle-test-1"), 1)
@@ -158,7 +180,6 @@ func TestProfileIdleCompaction_CompactsBeforeAConsoleTurn(t *testing.T) {
 	if err := m.sendInput(ctx, tenant, dto.RunRef, result); err != nil {
 		t.Fatalf("send a tool result: %v", err)
 	}
-	waitFor(t, "the tool result reached the child", func() bool { return proc.sentCount() >= 5 })
 	if n := proc.sentCount(); n != 5 {
 		t.Fatalf("the child received %d lines after a tool result, want 5: nothing compacts before it", n)
 	}
@@ -177,12 +198,15 @@ func TestProfileIdleCompaction_NoneDeclaredNeverCompacts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("createRun: %v", err)
 	}
+	waitForInitCaptured(t, m, tenant, dto.RunRef)
 	proc := fr.lastProc()
 	for i, text := range []string{"first", "much later"} {
 		if err := m.sendTextInput(ctx, tenant, dto.RunRef, text); err != nil {
 			t.Fatal(err)
 		}
-		waitFor(t, "the input reached the child", func() bool { return proc.sentCount() == i+1 })
+		if got := proc.sentCount(); got != i+1 {
+			t.Fatalf("after %q, child received %d frames (%q), want %d", text, got, sentContents(t, proc), i+1)
+		}
 		ageKeepingLease(t, m, tenant, clk, dto.RunRef, 24*time.Hour)
 	}
 }
@@ -221,7 +245,7 @@ func TestProfileIdleCompaction_Declaration(t *testing.T) {
 }
 
 // The configuration directory is shown only to a profile's owner when a person owns it,
-// and only to superadmins when nobody owns it (EDITIONS P2, S6).
+// and only to superadmins when nobody owns it.
 func TestProviderAccountConfigDirOnlyForOwnerAndSuperadmin(t *testing.T) {
 	t.Parallel()
 	owner := model.NewID()

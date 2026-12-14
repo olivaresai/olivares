@@ -139,6 +139,9 @@ type AuditLog interface {
 	// in-chain audit.gap marker; their authenticity is proved separately by the
 	// marker's Ed25519 signature in audit.VerifyEvents/the archive verifier with
 	// pinned keys. The olivares audit verify command runs all three checks.
+	// A walk from exactly an audit.recover marker whose predecessor row is gone
+	// anchors on the marker's own backward link: the rows below it are the
+	// quarantine its signed evidence declares.
 	Verify(ctx context.Context, fromSeq int64) (VerifyReport, error)
 	// Walk streams the tenant's events in sequence order, starting at fromSeq.
 	Walk(ctx context.Context, fromSeq int64, fn func(model.AuditEvent) error) error
@@ -243,11 +246,18 @@ type CanonicalWalker interface {
 // run's current record, so an entry of a deleted run, or of an approval the run
 // no longer names, does not match. A store that cannot resolve them answers
 // ErrAuditFilterUnavailable.
+//
+// ExcludeActionSuffixes and ExcludeActions leave out, by the same literal rules, what a
+// view does not want to page through: the audit list's exclude_internal names the
+// engine's supporting records with them, so the store skips those rows in its own scan
+// instead of handing pages of them to a reader that throws them away.
 type AuditFilter struct {
 	Actor                 string     // exact
 	ActionPrefix          string     // literal prefix
 	ActionSuffixes        []string   // literal suffixes: an action ending in any one matches
 	ExcludeActionPrefixes []string   // literal prefixes
+	ExcludeActionSuffixes []string   // literal suffixes: an action ending in any one is left out
+	ExcludeActions        []string   // exact actions left out
 	TargetKind            string     // exact
 	TargetID              string     // exact
 	Since                 *time.Time // occurred_at >=
@@ -255,6 +265,10 @@ type AuditFilter struct {
 	Q                     string     // case-insensitive substring over the four text fields
 	Tool                  string     // exact: the provider driver of the run (codex, claude, ...)
 	Folder                string     // exact: the run's working directory
+	// Limit, when above 0, is the most matching events the walk yields: the store stops
+	// reading there (SQL LIMIT) instead of the caller stopping a scan that has no bound.
+	// A caller that stops early on its own may still set it to what it will read.
+	Limit int
 }
 
 // FilteredWalker is an OPTIONAL capability of an AuditLog (the CanonicalWalker

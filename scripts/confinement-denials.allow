@@ -1,0 +1,4 @@
+# Allowed confinement denials: one extended regular expression, a tab, and the reason it is by design.
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Empty: every denial ordinary use logs fails the gate.

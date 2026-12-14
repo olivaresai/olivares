@@ -452,7 +452,7 @@ func (f *launchFixture) reserveGate(t *testing.T) *reserveThenStop {
 	t.Helper()
 	var checker budgetChecker = f.h.set.finops
 	if f.h.set.finops == nil {
-		// A build without FinOps (a Community build: EDITIONS U5) composes no budget
+		// A build without FinOps (a Community build) composes no budget
 		// admission, so the gate under test is handed one that admits every launch: the
 		// window between the stop-state reads and the mint is the same.
 		checker = admitEveryLaunch{}

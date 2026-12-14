@@ -397,6 +397,7 @@ var publicSentinelsBelow500 = map[string]error{
 	"auth.ErrSSOGroupsIndeterminate":       auth.ErrSSOGroupsIndeterminate,
 	"auth.ErrSSORequired":                  auth.ErrSSORequired,
 	"auth.ErrStepUpRequired":               auth.ErrStepUpRequired,
+	"auth.ErrStoredRestriction":            auth.ErrStoredRestriction,
 	"auth.ErrSubjectErased":                auth.ErrSubjectErased,
 	"auth.ErrSubjectErasing":               auth.ErrSubjectErasing,
 	"auth.ErrSubjectRetired":               auth.ErrSubjectRetired,

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// Area 4949, V8 (WCAG 3.3.1 and 3.3.3): a field's error says what is wrong AND what to do, in the
+// WCAG 3.3.1 and 3.3.3: a field's error says what is wrong AND what to do, in the
 // same announcement. `Field` takes a `fix` line for that. This reads every file of the console and
 // holds that the places that draw a field error pass one: a `<Field>` that has an `error`, every
 // `<FieldError>` and the references editor of the handoff dialogs. It uses the empty-state census's

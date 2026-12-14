@@ -982,10 +982,11 @@ func (s *folderSnapshot) write(ctx context.Context, dir, repo string) (string, e
 	ctx = checkpointGit(ctx)
 	marks := filepath.Join(dir, "marks.tmp")
 	defer os.Remove(marks)
-	cmd, err := gitCommand(ctx, repo, "", "--git-dir="+repo, "fast-import", "--quiet", "--force", "--date-format=raw", "--export-marks="+marks)
+	cmd, release, err := gitCommand(ctx, repo, "", "--git-dir="+repo, "fast-import", "--quiet", "--force", "--date-format=raw", "--export-marks="+marks)
 	if err != nil {
 		return "", err
 	}
+	defer release()
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return "", err
@@ -1251,23 +1252,26 @@ func startIgnoreOracle(ctx context.Context, dir, repo string) (*ignoreOracle, er
 	if err := os.MkdirAll(mirror, 0o700); err != nil {
 		return nil, err
 	}
-	cmd, err := gitCommand(ctx, mirror, "", "--git-dir="+repo, "--work-tree="+mirror, "-c", "core.bare=false",
+	cmd, release, err := gitCommand(ctx, mirror, "", "--git-dir="+repo, "--work-tree="+mirror, "-c", "core.bare=false",
 		"check-ignore", "--no-index", "--stdin", "-z", "--verbose", "--non-matching")
 	if err != nil {
 		return nil, err
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
+		release()
 		return nil, err
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		release()
 		return nil, err
 	}
 	if err := startGit(ctx, cmd); err != nil {
+		release()
 		return nil, err
 	}
-	return &ignoreOracle{mirror: mirror, stdin: stdin, reply: bufio.NewReaderSize(stdout, 1<<16), wait: cmd.Wait}, nil
+	return &ignoreOracle{mirror: mirror, stdin: stdin, reply: bufio.NewReaderSize(stdout, 1<<16), wait: func() error { err := cmd.Wait(); release(); return err }}, nil
 }
 
 // stop ends git. Its exit code says whether any name was left out, which is not an error.

@@ -21,7 +21,7 @@ import (
 // It is what the folder listing asks before it lists another person's «My files» to
 // an administrator of folders: only a leaver's, whose work is kept, so that the
 // administrator can find it, hand it over or deregister it (J2). An active person's
-// home is theirs alone (EDITIONS S6).
+// home is theirs alone.
 func (a *Authenticator) PeopleWhoLeft(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]bool, error) {
 	if tenant.IsZero() || tenant.IsSystem() {
 		return nil, ErrInvalidToken
@@ -73,4 +73,62 @@ func hasLeft(ctx context.Context, as store.AuthScope, tenant model.TenantID, id 
 	}
 	_, excluded := standing.excluded[tenant]
 	return excluded, nil
+}
+
+// PeopleRemoved reports which of users have left tenant: removed from it (no membership
+// there or offboarded there), whose account is deactivated or deleted, or an id the store
+// holds no account for. Unlike PeopleWhoLeft, an active member who is only temporarily
+// suspended in tenant (ExclusionSuspend) has NOT left and is NOT in the answer: their
+// personal home stays theirs alone while they remain a member of the organization.
+func (a *Authenticator) PeopleRemoved(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]bool, error) {
+	if tenant.IsZero() || tenant.IsSystem() {
+		return nil, ErrInvalidToken
+	}
+	removed := make(map[model.ID]bool, len(users))
+	err := a.st.AuthView(ctx, func(as store.AuthScope) error {
+		for _, id := range users {
+			if removed[id] {
+				continue
+			}
+			gone, err := hasRemoved(ctx, as, tenant, id)
+			if err != nil {
+				return err
+			}
+			if gone {
+				removed[id] = true
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return removed, nil
+}
+
+// hasRemoved reports whether id is removed from tenant, excluding temporary suspensions.
+func hasRemoved(ctx context.Context, as store.AuthScope, tenant model.TenantID, id model.ID) (bool, error) {
+	user, err := as.Users().Get(ctx, id)
+	if errors.Is(err, store.ErrNotFound) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if user.Status != model.StatusActive || user.DeletedAt != nil {
+		return true, nil
+	}
+	if !user.IsSuperadmin {
+		if _, member, err := membershipOf(ctx, as, id, tenant); err != nil {
+			return false, err
+		} else if !member {
+			return true, nil
+		}
+	}
+	standing, err := loadStanding(ctx, as, id, "")
+	if err != nil {
+		return false, err
+	}
+	_, offboarded := standing.offboarded[tenant]
+	return offboarded, nil
 }

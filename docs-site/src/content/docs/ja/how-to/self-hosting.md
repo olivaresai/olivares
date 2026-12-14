@@ -13,7 +13,7 @@ description: >-
 
 > Helm, Kubernetes operators, Terraform, and FIPS/STIG images are Olivares AI Business deployment artifacts. The source paths below are in the Olivares AI Business distribution. Olivares AI Server, the installable system image, is not one of them: it installs Olivares AI Community, and a license upgrades it to Olivares AI Engineer or Olivares AI Business. Air-gapped installation requires Olivares AI Enterprise.
 
-Olivares AI <!-- release -->`1.0.1`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
+Olivares AI <!-- release -->`1.0.2`<!-- /release --> の公開成果物は cosign / Sigstore で署名されており、SBOM および SLSA 来歴証明が付属します。実行前に必ず各成果物を検証してください。
 
 Olivares AI は **セルフホスト・ファースト** です。製品全体が Web UI を埋め込んだ
 1 つの静的バイナリであるため、最も単純なデプロイは単一ファイルで済みます。マルチノードや
@@ -56,19 +56,13 @@ OpenPGP フィンガープリント `AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8`�
 
 ```sh
 # AlmaLinux / RHEL / Rocky Linux / Fedora (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+POSIX シェル（`bash`、`sh`、または `zsh`、`fish` は不可）で実行してください。
 
 ## 選択肢 1 — 単一バイナリ
 

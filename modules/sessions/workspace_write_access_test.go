@@ -61,6 +61,11 @@ func TestWorkspaceRegistrationWriteAccess(t *testing.T) {
 			if tc.want == http.StatusForbidden {
 				body, _ := r.body["error"].(map[string]any)
 				message, _ := body["message"].(string)
+				// A code of its own, not module_error, so a client tells it
+				// from a role refusal.
+				if body["code"] != "folder_not_writable" {
+					t.Errorf("refusal code = %v, want folder_not_writable", body["code"])
+				}
 				for _, part := range []string{folder, "not writable", fmt.Sprintf("UID %d", os.Geteuid()), "Grant", "write and search access"} {
 					if !strings.Contains(message, part) {
 						t.Errorf("refusal %q must contain %q", message, part)

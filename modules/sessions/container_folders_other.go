@@ -32,6 +32,10 @@ func prepareContainerFoldersIn(context.Context, string, []heldMount, []string) (
 	return nil, "", nil, nil, errContainerFoldersNeedLinux
 }
 
+func prepareContainerFoldersWithLauncher(context.Context, string, []heldMount, string, bool, []string) ([]string, string, func() error, func(), error) {
+	return nil, "", nil, nil, errContainerFoldersNeedLinux
+}
+
 func handlesContainerFolders([]string) bool { return false }
 
 func runContainerFolders([]string) int { return 126 }

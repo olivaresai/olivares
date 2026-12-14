@@ -60,8 +60,8 @@ func TestCommunityRouteSurfaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The claude-policy console is not a registry placeholder: the governance module's
-	// PolicyConsole stays, and where the Community export withholds claudepolicy.go (EDITIONS
-	// R7, Engineer) it mounts no route, so core/api refuses /v1/m/claude-policy naming Engineer.
+	// PolicyConsole stays, and where the Community export withholds claudepolicy.go (Engineer)
+	// it mounts no route, so core/api refuses /v1/m/claude-policy naming Engineer.
 	// A tree whose claude-policy mounts nothing is withholding it; the development tree, which
 	// mounts its routes, still checks every claude-policy surface.
 	for _, m := range inv.Modules {

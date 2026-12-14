@@ -223,8 +223,8 @@ else
   # .sig does too (the model contrast, 2026-08-09, P1-01, verdict NO-LAND).
   #
   # A NOMINAL SIGNATURE DOES NOT AUTHORIZE. What would authorize is verifying the
-  # signature over these manifest bytes under the OTA key — which is #644, and is
-  # deliberately NOT reimplemented here. Until #644 exists, the honest answer for a
+  # signature over these manifest bytes under the OTA key — which is tracked separately, and is
+  # deliberately NOT reimplemented here. Until it exists, the honest answer for a
   # security release is "this ceremony cannot finish it", not a green tick.
   #
   # The presence of the .sig still changes the DIAGNOSIS, because the operator's
@@ -238,7 +238,7 @@ else
   else
     echo "There is no security-manifest.json.sig on the draft at all." >&2
   fi
-  echo "Cryptographic verification of the security channel is #644. Until it lands, a release that" >&2
+  echo "Cryptographic verification of the security channel is tracked separately. Until it lands, a release that" >&2
   echo "declared advisories cannot be completed here: do not publish this draft." >&2
   exit 1
 fi

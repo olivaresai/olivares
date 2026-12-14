@@ -84,7 +84,7 @@ export function ProviderBindDialog({
   )
   // The tools that run on this key: with no account of theirs yet, the way on is the one
   // every edition has, a session of that tool, whose account the engine sets up at its start
-  // on the person's own key (EDITIONS P1, P2). Adding an account nobody owns is shared
+  // on the person's own key. Adding an account nobody owns is shared
   // providers (P5, Olivares AI Engineer): AI tools is offered only where that opens.
   const keyTools = sessionTools().filter((driver) =>
     recordServesDriver(record.kind, record.base_url, driver, record.service),

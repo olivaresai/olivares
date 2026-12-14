@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"github.com/olivaresai/olivares/core/model"
@@ -16,7 +17,7 @@ import (
 )
 
 // What every edition does with the records the compliance module stores, at the
-// composition root. The module is part of Olivares AI Business (EDITIONS.md A6, A8), and
+// composition root. The module is part of Olivares AI Business, and
 // the Community export withholds it; its stored records stay, and every edition honors
 // them through modules/schema/compliance (set.complianceRecords, bound to the store by
 // boot): a stored legal hold vetoes the knowledge deletes, a registered folder's edit and
@@ -29,6 +30,10 @@ type holdChecker interface {
 	CheckHold(ctx context.Context, tenant model.TenantID, sub complianceschema.HoldSubject) (complianceschema.HoldDecision, error)
 }
 
+type scopedHoldChecker interface {
+	CheckHoldsInScope(ctx context.Context, sc store.Scope, subs []complianceschema.HoldSubject) ([]complianceschema.HoldDecision, error)
+}
+
 // complianceHoldGate bridges the knowledge.HoldGate seam to the stored legal holds
 // : tenant-wide + class + subject holds evaluated in ONE call, the single
 // §4 matching rule. The mapping is field-for-field (ids/matter/scope, never content);
@@ -38,6 +43,7 @@ type holdChecker interface {
 type complianceHoldGate struct{ m holdChecker }
 
 var _ knowledgeschema.HoldGate = complianceHoldGate{}
+var _ knowledgeschema.ScopedHoldGate = complianceHoldGate{}
 
 func (g complianceHoldGate) Check(ctx context.Context, tenant model.TenantID, subjectKind, subjectRef, dataClass string) (bool, []knowledgeschema.HoldRef, error) {
 	dec, err := g.m.CheckHold(ctx, tenant, complianceschema.HoldSubject{Kind: subjectKind, Ref: subjectRef, DataClass: dataClass})
@@ -49,6 +55,39 @@ func (g complianceHoldGate) Check(ctx context.Context, tenant model.TenantID, su
 		holds = append(holds, knowledgeschema.HoldRef{ID: h.ID, MatterRef: h.MatterRef, ScopeKind: h.ScopeKind})
 	}
 	return dec.Held, holds, nil
+}
+
+func (g complianceHoldGate) CheckInScope(ctx context.Context, sc store.Scope, queries []knowledgeschema.HoldQuery) ([]knowledgeschema.HoldVerdict, error) {
+	if g.m == nil || sc == nil {
+		return nil, errors.New("compliance: legal hold check unavailable")
+	}
+	scoped, ok := g.m.(scopedHoldChecker)
+	if !ok {
+		return nil, errors.New("compliance: scoped legal hold check unavailable")
+	}
+	subs := make([]complianceschema.HoldSubject, len(queries))
+	for i, q := range queries {
+		subs[i] = complianceschema.HoldSubject{
+			Kind:      q.SubjectKind,
+			Ref:       q.SubjectRef,
+			DataClass: q.DataClass,
+		}
+	}
+	decs, err := scoped.CheckHoldsInScope(ctx, sc, subs)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]knowledgeschema.HoldVerdict, len(decs))
+	for i, dec := range decs {
+		out[i].Held = dec.Held
+		if len(dec.Holds) != 0 {
+			out[i].Holds = make([]knowledgeschema.HoldRef, len(dec.Holds))
+			for j, h := range dec.Holds {
+				out[i].Holds[j] = knowledgeschema.HoldRef{ID: h.ID, MatterRef: h.MatterRef, ScopeKind: h.ScopeKind}
+			}
+		}
+	}
+	return out, nil
 }
 
 // sessionsHoldGate bridges the sessions.HoldGate seam to the same stored holds: a

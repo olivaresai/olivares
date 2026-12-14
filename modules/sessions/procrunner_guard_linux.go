@@ -7,6 +7,7 @@
 package sessions
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,12 +113,11 @@ func watchEngine(cmd *exec.Cmd, killTreeOnExit bool) (*engineWatch, error) {
 	if err := unix.Access(program, unix.X_OK); err != nil {
 		return nil, &fs.PathError{Op: "fork/exec", Path: cmd.Path, Err: err}
 	}
-	self, err := os.Executable()
+	// The guard is the engine's own image, as every stage after it (confine.SelfImage).
+	self, err := confine.SelfImage()
 	if err != nil {
 		return nil, fmt.Errorf("sessions: locate the engine binary for the session guard: %w", err)
 	}
-	// A binary upgraded in place runs from a deleted file; its path is the new one.
-	self = strings.TrimSuffix(self, " (deleted)")
 	read, hold, err := os.Pipe()
 	if err != nil {
 		return nil, fmt.Errorf("sessions: session guard pipe: %w", err)
@@ -248,36 +248,59 @@ func handlesSessionGuard(args []string) bool {
 // descriptor, the program's path, "--" and the program's argv. Setup adds an
 // outcome descriptor after the lifetime descriptor. It returns the program's exit
 // code, or ends by the signal that ended the program.
-func runSessionGuard(args []string) int {
-	killOnExit := len(args) > 0 && args[0] == sessionGuardKillTreeArg
-	private := len(args) > 1 && args[1] == sessionGuardPrivateArg
-	if private {
+// guardArgs are the guard stage's arguments (parseGuardArgs).
+type guardArgs struct {
+	killOnExit, private bool
+	fd, outcomeFD       int
+	path                string
+	argv                []string
+}
+
+// parseGuardArgs reads the guard stage's arguments: its flag, --private-processes when the
+// program gets a private view of processes, the lifetime descriptor, for a setup the outcome
+// descriptor, the program's path, "--" and its argv.
+func parseGuardArgs(args []string) (guardArgs, error) {
+	g := guardArgs{killOnExit: len(args) > 0 && args[0] == sessionGuardKillTreeArg}
+	g.private = len(args) > 1 && args[1] == sessionGuardPrivateArg
+	if g.private {
 		args = append(args[:1:1], args[2:]...)
-	} else {
-		// Only a process init reads the session's temporary directories (runProcessInit).
-		_ = os.Unsetenv(privateTempEnv)
 	}
-	if killOnExit {
+	if g.killOnExit {
 		if len(args) < 6 || args[4] != "--" {
-			return guardFailed("malformed setup arguments")
+			return g, errors.New("malformed setup arguments")
 		}
 	} else if len(args) < 5 || args[3] != "--" {
-		return guardFailed("malformed arguments")
+		return g, errors.New("malformed arguments")
 	}
 	fd, err := strconv.Atoi(args[1])
 	if err != nil || fd < 3 || fd > maxGuardFD {
-		return guardFailed("bad descriptor " + strconv.Quote(args[1]))
+		return g, errors.New("bad descriptor " + strconv.Quote(args[1]))
 	}
-	path, argv := args[2], args[4:]
-	var outcome *os.File
-	if killOnExit {
+	g.fd, g.path, g.argv = fd, args[2], args[4:]
+	if g.killOnExit {
 		outcomeFD, err := strconv.Atoi(args[2])
 		if err != nil || outcomeFD < 3 || outcomeFD > maxGuardFD {
-			return guardFailed("bad setup outcome descriptor " + strconv.Quote(args[2]))
+			return g, errors.New("bad setup outcome descriptor " + strconv.Quote(args[2]))
 		}
-		outcome = os.NewFile(uintptr(outcomeFD), "session-guard-outcome")
-		unix.CloseOnExec(outcomeFD)
-		path, argv = args[3], args[5:]
+		g.outcomeFD, g.path, g.argv = outcomeFD, args[3], args[5:]
+	}
+	return g, nil
+}
+
+func runSessionGuard(args []string) int {
+	g, err := parseGuardArgs(args)
+	if !g.private {
+		// Only a process init reads the session's temporary directories (runProcessInit).
+		_ = os.Unsetenv(privateTempEnv)
+	}
+	if err != nil {
+		return guardFailed(err.Error())
+	}
+	killOnExit, private, fd, path, argv := g.killOnExit, g.private, g.fd, g.path, g.argv
+	var outcome *os.File
+	if killOnExit {
+		outcome = os.NewFile(uintptr(g.outcomeFD), "session-guard-outcome")
+		unix.CloseOnExec(g.outcomeFD)
 	}
 	// Pdeathsig fires when the thread that forked the child exits: stay on this one.
 	runtime.LockOSThread()
@@ -304,11 +327,10 @@ func runSessionGuard(args []string) int {
 		// them, and the program's launch chain on a one-shot pipe closed before exec: /proc/1/cmdline
 		// inside the session's PID namespace is readable by the kernel's procfs rules even with
 		// PR_SET_DUMPABLE cleared, so neither --protect paths nor session arguments belong on argv.
-		self, err := os.Executable()
+		self, err := confine.SelfImage()
 		if err != nil {
 			return guardFailed("locate the engine binary for the session's process init: " + err.Error())
 		}
-		self = strings.TrimSuffix(self, " (deleted)")
 		specPayload, err = json.Marshal(processInitSpec{Path: path, Argv: argv})
 		if err != nil {
 			return guardFailed("the process init's launch specification: " + err.Error())
@@ -567,17 +589,46 @@ type processInitSpec struct {
 // sent to the init with kill(2) ends it the same way, named as the program's; every other
 // sent with kill(2) leaves it running, among them those a stop or the terminal sends the
 // session's process group (the program has its own copy of each).
-func runProcessInit(args []string) int {
+// parseProcessInitArgs reads the process init's arguments: its flag, its report descriptor and
+// its launch-specification descriptor, the next one.
+func parseProcessInitArgs(args []string) (reportFD, specFD int, err error) {
+	malformed := errors.New("malformed process init arguments")
 	if len(args) != 3 {
-		return guardFailed("malformed process init arguments")
+		return 0, 0, malformed
 	}
-	reportFD, err := strconv.Atoi(args[1])
+	reportFD, err = strconv.Atoi(args[1])
 	if err != nil || reportFD < 3 || reportFD > maxGuardFD {
-		return guardFailed("malformed process init arguments")
+		return 0, 0, malformed
 	}
-	specFD, err := strconv.Atoi(args[2])
+	specFD, err = strconv.Atoi(args[2])
 	if err != nil || specFD != reportFD+1 || specFD > maxGuardFD {
-		return guardFailed("malformed process init arguments")
+		return 0, 0, malformed
+	}
+	return reportFD, specFD, nil
+}
+
+// decodeProcessInitSpec reads the launch specification the guard hands the process init.
+// strict also refuses a field this binary does not know (the argument contract's test).
+func decodeProcessInitSpec(raw []byte, strict bool) (processInitSpec, error) {
+	var spec processInitSpec
+	var err error
+	if strict {
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		err = dec.Decode(&spec)
+	} else {
+		err = json.Unmarshal(raw, &spec)
+	}
+	if err != nil || spec.Path == "" || len(spec.Argv) == 0 {
+		return spec, errors.New("malformed process init launch specification")
+	}
+	return spec, nil
+}
+
+func runProcessInit(args []string) int {
+	reportFD, specFD, err := parseProcessInitArgs(args)
+	if err != nil {
+		return guardFailed(err.Error())
 	}
 	report := os.NewFile(uintptr(reportFD), "process-init-report")
 	unix.CloseOnExec(reportFD)
@@ -588,9 +639,9 @@ func runProcessInit(args []string) int {
 	if err != nil {
 		return guardFailed("read the process init's launch specification: " + err.Error())
 	}
-	var spec processInitSpec
-	if err := json.Unmarshal(rawSpec, &spec); err != nil || spec.Path == "" || len(spec.Argv) == 0 {
-		return guardFailed("malformed process init launch specification")
+	spec, err := decodeProcessInitSpec(rawSpec, false)
+	if err != nil {
+		return guardFailed(err.Error())
 	}
 	path, argv := spec.Path, spec.Argv
 	if err := confine.MountPrivateProc(); err != nil {
@@ -692,6 +743,9 @@ func holdSignals() chan os.Signal {
 // guardFailed says why the guard could not start the program. The text reaches
 // the engine as the session's diagnostic output, like a helper stage's.
 func guardFailed(reason string) int {
+	if why := confine.ReleaseMismatch(); why != "" {
+		reason += "; " + why
+	}
 	fmt.Fprintln(os.Stderr, "olivares: session guard:", reason)
 	return 126
 }

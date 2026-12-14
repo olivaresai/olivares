@@ -202,34 +202,6 @@ func guardAdmissionEdge(g guardEditionGraph, from, to int64) (guardManifestEdge,
 		guardAdmissionDeltaTables(fromNode.Manifest, toNode.Manifest, delta))
 }
 
-func guardAdmissionLineagesEndingAt(g guardEditionGraph, epoch int64) ([]guardEditionLineage, error) {
-	node, ok := g.node(epoch)
-	if !ok {
-		return nil, fmt.Errorf("%w: edition %d is not in this graph", ErrGuardManifestNoEdge, epoch)
-	}
-	out := []guardEditionLineage{{Nodes: []guardEditionNode{node}}}
-	for _, parent := range guardAdmissionParentEpochs(g, epoch) {
-		edge, err := guardAdmissionEdge(g, parent, epoch)
-		if err != nil {
-			return nil, err
-		}
-		prefixes, err := guardAdmissionLineagesEndingAt(g, parent)
-		if err != nil {
-			return nil, err
-		}
-		for _, prefix := range prefixes {
-			out = append(out, prefix.extend(node, edge))
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		if len(out[i].Nodes) != len(out[j].Nodes) {
-			return len(out[i].Nodes) < len(out[j].Nodes)
-		}
-		return out[i].path() < out[j].path()
-	})
-	return out, nil
-}
-
 func guardAdmissionPredecessorEdges(g guardEditionGraph, epoch int64) ([]guardManifestEdge, error) {
 	var out []guardManifestEdge
 	for _, parent := range guardAdmissionParentEpochs(g, epoch) {

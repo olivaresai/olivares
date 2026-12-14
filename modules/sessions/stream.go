@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -317,8 +318,10 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 			err = notFoundErr()
 		}
 		// Another person's run is concealed as absent, as on GET /runs/{ref}.
-		if own, ownOnly := m.sessionsListed(r.Context(), mc); err == nil && ownOnly && !readsRun(own, rec) {
-			err = notFoundErr()
+		if err == nil && !readsRun(ownRunsOf(mc.Principal), rec) {
+			if own, ownOnly := m.sessionsListed(r.Context(), mc); ownOnly && !readsRun(own, rec) {
+				err = notFoundErr()
+			}
 		}
 		if err != nil {
 			writeRunErr(w, r, err)
@@ -349,7 +352,8 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 	ctx := r.Context()
 	// A caller kept to the runs they may read (readableRuns) hears only their own runs' rows.
 	// The broker fans out tenant-wide; this per-connection loop decides, once per run.
-	own, ownOnly := m.sessionsListed(ctx, mc)
+	probeCtx := auth.WithAuthorizationRecording(ctx, nil)
+	own, ownOnly := m.sessionsListed(probeCtx, mc)
 	mine := map[string]bool{}
 	// What a frame's tool is touching (current_resource: a file path, a command line), its
 	// summary and its goal are part of the session's conversation: they go only to a reader who
@@ -414,7 +418,7 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 			if !open {
 				return
 			}
-			own, ownOnly = m.sessionsListed(ctx, mc)
+			own, ownOnly = m.sessionsListed(auth.WithAuthorizationRecording(ctx, nil), mc)
 			clear(mine)
 			readsConversation = m.conversationReader(ctx, mc)
 		}
@@ -428,10 +432,12 @@ func (m *Module) handleStream(w http.ResponseWriter, r *http.Request, mc api.Mod
 // them; a reader whose confinement changed (placed in a department, moved to another or
 // made tenant-wide) leaves the stream, whose broker filter was chosen at its open; they
 // still hold the live read; and, for one run's stream, they may still read the run (open)
-// and it has not ended (ended). Any refusal ends the stream; a reconnect is then answered
-// as a new request, with its refusal or its frames. A question that could not be answered
-// keeps the stream open until the next one. The whole question has a finite deadline, as the
-// terminal's watch has (terminalWatchDeadline): the reader cannot be read again without one,
+// and it has not ended (ended). Any refusal ends the stream, a removal from the tenant
+// among them though the reader still belongs to another organization (accessLost); a
+// reconnect is then answered as a new request, with its refusal or its frames. A question
+// that could not be answered keeps the stream open until the next one, and the engine ends
+// the stream when the reader's standing stays unproven (core/api standing_watch.go). The
+// whole question has a finite deadline, as the terminal's watch has (terminalWatchDeadline): the reader cannot be read again without one,
 // and the stream's own request has none.
 func (m *Module) streamStillOpen(ctx context.Context, mc *api.ModuleContext, workspace model.ID, runRef string) (open, ended bool) {
 	ctx, cancel := context.WithTimeout(ctx, terminalWatchDeadline)

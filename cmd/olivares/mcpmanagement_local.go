@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -76,7 +77,7 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	spec := sessions.LaunchSpec{Program: row.Command, Args: row.Args, Dir: dir, Isolation: sessions.IsolationNative, WaitDelay: time.Second, Env: env}
-	if err := m.confineLocalServer(&spec, row.EgressHosts...); err != nil {
+	if err := m.confineLocalServerFor(ctx, tenant, &spec, true, row.EgressHosts...); err != nil {
 		return nil, newManagedStdioFailure("process_start", err, patterns)
 	}
 	if err := checkPinnedProgram(spec.Program, row.Pin); err != nil {
@@ -88,11 +89,24 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 			return nil, newManagedStdioFailure("process_start", err, patterns)
 		}
 		if policy != nil {
-			// Registry discovery cannot reopen a protected or broad directory.
+			check := m.eng.sessionsMod.NewMCPPathCheck(ctx, tenant, m.eng.dataDir)
+			// Registry discovery preserves only validated executable and regular-file
+			// grants from resolveLocalServerFor; directory arguments come exclusively
+			// from MCPProbePolicy, pinned by (Dev, Ino) in ConfinementJudgedDirs, and
+			// cannot reopen protected, person, or foreign paths.
 			readOnly := append([]string{}, spec.Confinement.ReadOnly...)
 			for _, path := range policy.ReadOnly {
-				if m.allowedMCPCodePath(&spec, path, true) {
-					readOnly = append(readOnly, path)
+				cleanPath := filepath.Clean(path)
+				if !m.allowedMCPCodePathWith(&spec, check, cleanPath, true) {
+					continue
+				}
+				if !m.mcpUnpinnedSystemPath(&spec, check, cleanPath) {
+					if err := pinMCPJudgedDir(&spec, cleanPath, false); err != nil {
+						return nil, newManagedStdioFailure("process_start", err, patterns)
+					}
+					if !slices.Contains(readOnly, cleanPath) {
+						readOnly = append(readOnly, cleanPath)
+					}
 				}
 			}
 			policy.ReadOnly = readOnly
@@ -116,8 +130,12 @@ func (m *mcpManagement) probeLocalServer(ctx context.Context, tenant model.Tenan
 // Egress hosts replace the launch's network with exactly those HTTPS hosts, at
 // public addresses only; with none, the command keeps the network of its launch.
 func (m *mcpManagement) confineLocalServer(spec *sessions.LaunchSpec, egressHosts ...string) error {
+	return m.confineLocalServerFor(context.Background(), model.TenantID(""), spec, false, egressHosts...)
+}
+
+func (m *mcpManagement) confineLocalServerFor(ctx context.Context, tenant model.TenantID, spec *sessions.LaunchSpec, probeMode bool, egressHosts ...string) error {
 	localServerLaunch(spec, egressHosts...)
-	return m.resolveLocalServer(spec)
+	return m.resolveLocalServerFor(ctx, tenant, spec, probeMode)
 }
 
 // localServerLaunch is the part of a local server's launch that names no file: that it must
@@ -130,12 +148,13 @@ func localServerLaunch(spec *sessions.LaunchSpec, egressHosts ...string) {
 			spec.NetworkPolicy.Providers = append(spec.NetworkPolicy.Providers, "https://"+host)
 		}
 	}
-	// Each MCP child gets its own HOME and TMPDIR from the confined runner.
-	// Never reuse the agent's home or the user's project for package caches.
+	// Each MCP child gets its own HOME, TMPDIR, and trusted host PATH from the
+	// confined runner. Strip runner-owned, dynamic-linker, interpreter, toolchain,
+	// XDG, proxy/CA, and credential-locator variables even when loaded from a
+	// pre-existing stored row.
 	env := make([]sessions.EnvVar, 0, len(spec.Env))
 	for _, item := range spec.Env {
-		switch item.Name {
-		case "HOME", "TMPDIR", "TMP", "TEMP":
+		if auth.BlockedMCPEnvName(item.Name) {
 			continue
 		}
 		env = append(env, item)
@@ -143,14 +162,15 @@ func localServerLaunch(spec *sessions.LaunchSpec, egressHosts ...string) {
 	spec.Env = env
 }
 
-// resolveLocalServer finds the server's command and the files its arguments name, and grants
+// resolveLocalServerFor finds the server's command and the files its arguments name, and grants
 // them. For a session's server it runs at the start, once the session's runner has judged the
 // folder and holds it (LaunchSpec.ResolveInFolder): a name in the folder is followed from
 // that handle (localServerPath), and what is found inside the folder gets no grant of its
 // own, because the folder's grant, made through the same handle, already covers it. A grant
 // by name would be resolved again when the confinement is built, and would then give the
 // command whatever that name had come to lead to.
-func (m *mcpManagement) resolveLocalServer(spec *sessions.LaunchSpec) error {
+func (m *mcpManagement) resolveLocalServerFor(ctx context.Context, tenant model.TenantID, spec *sessions.LaunchSpec, probeMode bool) error {
+	rawProgram := spec.Program
 	resolved, inFolder, err := localServerCommand(spec)
 	if err != nil {
 		return newManagedStdioFailure("process_start", err, nil)
@@ -159,21 +179,41 @@ func (m *mcpManagement) resolveLocalServer(spec *sessions.LaunchSpec) error {
 	if m.eng == nil || m.eng.sessionsMod == nil {
 		return errMCPEgressUnconfined(spec)
 	}
-	rw := []string{spec.Dir}
-	var ro []string
-	if !inFolder {
-		ro = []string{resolved}
+	if spec.PersonsRoots == nil {
+		spec.PersonsRoots = m.eng.sessionsMod.PersonsRoots()
 	}
-	spec.Confinement = m.eng.sessionsMod.ConfinementPolicy(rw, ro)
+	rw := []string{spec.Dir}
+	spec.Confinement = m.eng.sessionsMod.ConfinementPolicy(rw, nil)
 	if spec.Confinement == nil {
 		return errMCPEgressUnconfined(spec)
 	}
 	// The server writes the folder too: it gets the same read-only Git hooks and configuration.
 	spec.ConfinementMounts, spec.ConfinementMountsNote = m.eng.sessionsMod.GitMounts(spec.Dir)
-	// The runner also reads the executable's install directory. Refuse a
-	// command placed directly in a broad/protected directory before spawning.
-	if !m.allowedMCPCodePath(spec, resolved, false) || !m.allowedMCPCodePath(spec, filepath.Dir(resolved), true) {
-		return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: resolved, Err: os.ErrPermission}, nil)
+	check := m.eng.sessionsMod.NewMCPPathCheck(ctx, tenant, m.eng.dataDir)
+	// Validate the executable itself and every directory confine.ProgramReadDirs
+	// will grant beside it (install dir, node_modules, sibling lib/<program>,
+	// pinned Node.js dir). Refuse before spawning if any path overlaps a broad,
+	// protected, person, or other-tenant directory.
+	if !m.allowedMCPCodePathWith(spec, check, resolved, false) || !m.allowedMCPCodePathWith(spec, check, filepath.Dir(resolved), true) {
+		return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: rawProgram, Err: os.ErrPermission}, nil)
+	}
+	if !inFolder {
+		for _, progDir := range confine.ProgramReadDirs(resolved) {
+			cleanDir := filepath.Clean(progDir)
+			if !m.allowedMCPCodePathWith(spec, check, cleanDir, true) {
+				return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: rawProgram, Err: os.ErrPermission}, nil)
+			}
+			if !m.mcpUnpinnedSystemPath(spec, check, cleanDir) {
+				if err := pinMCPJudgedDir(spec, cleanDir, true); err != nil {
+					return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: rawProgram, Err: os.ErrPermission}, nil)
+				}
+			}
+		}
+		if !m.mcpUnpinnedSystemPath(spec, check, resolved) {
+			if err := pinMCPReadFile(spec, resolved); err != nil {
+				return newManagedStdioFailure("process_start", &os.PathError{Op: "execute configured MCP command", Path: rawProgram, Err: os.ErrPermission}, nil)
+			}
+		}
 	}
 	for _, arg := range spec.Args {
 		name := arg
@@ -191,13 +231,100 @@ func (m *mcpManagement) resolveLocalServer(spec *sessions.LaunchSpec) error {
 		if inFolder {
 			continue
 		}
-		if !m.allowedMCPCodePath(spec, path, info.IsDir()) {
+		// During discovery probes, directory arguments come solely from MCPProbePolicy
+		// (active shared tenant folders), never from arbitrary host paths.
+		if probeMode && info.IsDir() {
+			continue
+		}
+		allowed := m.allowedMCPCodePathWith(spec, check, path, info.IsDir())
+		if allowed && info.IsDir() && check != nil && !localServerFolderHolds(spec, path) {
+			allowed = check.AllowedDirectoryArg(path)
+		}
+		if !allowed {
 			if info.IsDir() {
 				continue
 			}
-			return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: path, Err: os.ErrPermission}, nil)
+			return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: os.ErrPermission}, nil)
 		}
-		spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, path)
+		if localServerFolderHolds(spec, path) {
+			continue
+		}
+		if info.IsDir() {
+			if !m.mcpUnpinnedSystemPath(spec, check, path) {
+				if err := pinMCPJudgedDir(spec, path, true); err != nil {
+					return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: os.ErrPermission}, nil)
+				}
+			}
+			continue
+		}
+		if !m.mcpUnpinnedSystemPath(spec, check, path) {
+			if err := pinMCPReadFile(spec, path); err != nil {
+				return newManagedStdioFailure("process_start", &os.PathError{Op: "read configured MCP argument", Path: name, Err: os.ErrPermission}, nil)
+			}
+		}
+	}
+	return nil
+}
+
+// pinMCPReadFile records a validated canonical regular file by (Dev, Ino) in
+// spec.ConfinementReadFiles so the confinement helper re-verifies it without
+// symlinks and refuses any post-validation swap.
+func pinMCPReadFile(spec *sessions.LaunchSpec, path string) error {
+	clean := filepath.Clean(path)
+	if !filepath.IsAbs(clean) {
+		return os.ErrPermission
+	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil || resolved != clean {
+		return os.ErrPermission
+	}
+	info, err := os.Lstat(clean)
+	if err != nil || !info.Mode().IsRegular() {
+		return os.ErrPermission
+	}
+	if st, ok := info.Sys().(*syscall.Stat_t); ok && st.Nlink != 1 {
+		return os.ErrPermission
+	}
+	rf := confine.ReadFileOf(clean, info)
+	for _, existing := range spec.ConfinementReadFiles {
+		if existing.Path == rf.Path {
+			return nil
+		}
+	}
+	spec.ConfinementReadFiles = append(spec.ConfinementReadFiles, rf)
+	return nil
+}
+
+// pinMCPJudgedDir opens dir without following symlinks and records its (Dev, Ino)
+// in spec.ConfinementJudgedDirs (and optionally spec.Confinement.ReadOnly) so the
+// confinement helper refuses any post-validation symlink swap.
+func pinMCPJudgedDir(spec *sessions.LaunchSpec, dir string, addReadOnly bool) error {
+	clean := filepath.Clean(dir)
+	if !filepath.IsAbs(clean) {
+		return os.ErrPermission
+	}
+	held, err := confine.OpenDirectory(clean)
+	if err != nil {
+		return err
+	}
+	info, statErr := held.Stat()
+	_ = held.Close()
+	if statErr != nil || !info.IsDir() {
+		return os.ErrPermission
+	}
+	rf := confine.ReadFileOf(clean, info)
+	found := false
+	for _, existing := range spec.ConfinementJudgedDirs {
+		if existing.Path == rf.Path {
+			found = true
+			break
+		}
+	}
+	if !found {
+		spec.ConfinementJudgedDirs = append(spec.ConfinementJudgedDirs, rf)
+	}
+	if addReadOnly && spec.Confinement != nil && !slices.Contains(spec.Confinement.ReadOnly, clean) {
+		spec.Confinement.ReadOnly = append(spec.Confinement.ReadOnly, clean)
 	}
 	return nil
 }
@@ -366,7 +493,7 @@ func errMCPEgressUnconfined(spec *sessions.LaunchSpec) error {
 	return newManagedStdioFailure("process_start", errors.New("egress hosts need process confinement (Landlock) on the engine host"), nil)
 }
 
-func (m *mcpManagement) allowedMCPCodePath(spec *sessions.LaunchSpec, path string, directory bool) bool {
+func (m *mcpManagement) allowedMCPCodePathWith(spec *sessions.LaunchSpec, check *sessions.MCPPathCheck, path string, directory bool) bool {
 	if directory {
 		home, _ := os.UserHomeDir()
 		if resolved, err := filepath.EvalSymlinks(home); err == nil {
@@ -376,19 +503,78 @@ func (m *mcpManagement) allowedMCPCodePath(spec *sessions.LaunchSpec, path strin
 			return false
 		}
 	}
+	inSessionDir := localServerFolderHolds(spec, path)
 	for _, protected := range spec.Confinement.Protect {
-		if !mcpPathContains(protected, path) {
+		overlaps := mcpPathContains(protected, path) || mcpPathContains(path, protected)
+		if !overlaps {
 			continue
 		}
-		// No inherited account/config grants. Only the already scoped folder
-		// and product-managed code below data/tools may cross the data carve-out.
-		if m.eng.dataDir != "" && mcpPathContains(protected, m.eng.dataDir) &&
-			(localServerFolderHolds(spec, path) || mcpPathContains(filepath.Join(m.eng.dataDir, "tools"), path)) {
+		// No inherited account/config grants. Only the already scoped folder,
+		// product-managed code below data/tools, and active shared workspaces
+		// registered under folderHome may cross the data carve-out.
+		if m.eng != nil && m.eng.dataDir != "" && mcpPathContains(protected, m.eng.dataDir) &&
+			(inSessionDir || mcpPathContains(filepath.Join(m.eng.dataDir, "tools"), path) || (check != nil && check.InActiveSharedWorkspace(path))) {
 			continue
 		}
 		return false
 	}
+	if inSessionDir {
+		return true
+	}
+	if check != nil {
+		return check.Allowed(path, directory)
+	}
 	return true
+}
+
+// mcpUnpinnedSystemPath reports whether path lies strictly inside an immutable
+// OS binary/library tree (confine.IsSystemReadOnly) and does not overlap any
+// Protect carve-out, writable folder, server data directory, or registered
+// workspace. Only such immutable OS paths may skip (Dev, Ino) pinning.
+func (m *mcpManagement) mcpUnpinnedSystemPath(spec *sessions.LaunchSpec, check *sessions.MCPPathCheck, path string) bool {
+	clean := filepath.Clean(path)
+	if !confine.IsSystemReadOnly(clean) {
+		return false
+	}
+	if spec != nil {
+		if spec.Dir != "" && mcpPathsOverlap(spec.Dir, clean) {
+			return false
+		}
+		if spec.Confinement != nil {
+			for _, prot := range spec.Confinement.Protect {
+				if mcpPathsOverlap(prot, clean) {
+					return false
+				}
+			}
+			for _, rw := range spec.Confinement.ReadWrite {
+				if mcpPathsOverlap(rw, clean) {
+					return false
+				}
+			}
+		}
+	}
+	if m != nil && m.eng != nil && m.eng.dataDir != "" && mcpPathsOverlap(m.eng.dataDir, clean) {
+		return false
+	}
+	if check != nil && check.InActiveSharedWorkspace(clean) {
+		return false
+	}
+	return true
+}
+
+func mcpPathsOverlap(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	ra := a
+	if r, err := filepath.EvalSymlinks(a); err == nil {
+		ra = r
+	}
+	rb := b
+	if r, err := filepath.EvalSymlinks(b); err == nil {
+		rb = r
+	}
+	return mcpPathWithin(a, b) || mcpPathWithin(b, a) || mcpPathWithin(ra, rb) || mcpPathWithin(rb, ra)
 }
 
 func mcpPathContains(root, path string) bool {

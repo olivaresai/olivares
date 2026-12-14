@@ -99,8 +99,8 @@ func runContainerHelper(payload string) int {
 		return 126
 	}
 
-	var req helperSpec
-	if err := json.Unmarshal([]byte(payload), &req); err != nil || !req.Container || req.Files != 0 || req.ReadyFD != 3 || len(req.Args) == 0 {
+	req, err := decodeContainerSpec(payload, false)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "olivares: invalid container relay request:", err)
 		return 126
 	}

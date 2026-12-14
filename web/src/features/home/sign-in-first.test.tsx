@@ -36,4 +36,19 @@ describe('Sign in first (B1 §2.6)', () => {
     expect(onGo).toHaveBeenCalledOnce()
     expect(navigate).toHaveBeenCalledWith({ to: '/' })
   })
+
+  it('tells a person who may not set accounts up that an administrator can give them a provider', () => {
+    renderIntel(<SignInFirst orAsk />)
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'No account of your own yet? Ask an administrator of this organization to give you a provider.',
+    )
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+  })
+
+  it('does not tell an administrator to ask an administrator', () => {
+    renderIntel(<SignInFirst />)
+    expect(screen.getByRole('alert')).not.toHaveTextContent(
+      'Ask an administrator',
+    )
+  })
 })

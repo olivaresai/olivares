@@ -1785,7 +1785,7 @@ describe('SessionsWorkspaceView — the strip says what today cost', () => {
     const [strip] = await screen.findAllByRole('navigation', {
       name: 'Sessions at a glance',
     })
-    // Money is told where the Usage page opens (features/usage, EDITIONS U2): a tree
+    // Money is told where the Usage page opens (features/usage): a tree
     // without that page tells this person who works and no cost, as it tells a member.
     if (HOLDS_EDITION_FOLDERS) {
       expect(strip).toHaveTextContent('2 working · $1.61 today')

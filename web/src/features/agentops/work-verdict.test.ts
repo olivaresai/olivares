@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// THE INTERRUPT OF A WORK-BOUND RUN READS ITS REFUSAL FROM THE COMMUNITY FOLDER (EDITIONS S4).
+// THE INTERRUPT OF A WORK-BOUND RUN READS ITS REFUSAL FROM THE COMMUNITY FOLDER.
 // Sessions tell an unknown verdict and a stale fence from any other failure of the fenced
 // control, so the readers are agentops' own, not the Work folder's (K2, Engineer, withheld
 // from the Community export). Work re-exports them, and reads the three verdicts itself

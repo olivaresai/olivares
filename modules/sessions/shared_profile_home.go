@@ -148,21 +148,39 @@ func ownerHomeRelative(tenant model.TenantID, owner homeOwner, ref string) (stri
 // private through one handle on the accounts root (makePrivateAccountDir); without, the paths
 // are only named, for proving a stored snapshot.
 func (m *Module) ownerHomes(tenant model.TenantID, prof ProviderProfile, owner homeOwner, create bool) (configHome, userHome string, err error) {
+	home, err := ownerHomeRelative(tenant, owner, prof.Ref)
+	if err != nil {
+		return "", "", homeNameErr(err)
+	}
+	return m.homesAt(prof, home, m.underNamedHome(prof), create)
+}
+
+// homeNameErr is the refusal of a home that cannot be named for its launcher.
+func homeNameErr(err error) error {
+	if errors.Is(err, accounthome.ErrComponent) {
+		return errNoHomeOwner
+	}
+	return err
+}
+
+// underNamedHome reports a profile whose HOME an administrator named: the homes the product
+// makes for its launchers are directories under that HOME, not under the accounts root.
+func (m *Module) underNamedHome(prof ProviderProfile) bool {
+	return !m.productProfileHome(prof) && prof.HomeMode != AccountHomeManaged
+}
+
+// homesAt returns the HOME at home (a path under a persons folder) and prof's tool's
+// configuration directory inside it: under the HOME an administrator named for prof when
+// named, else under the accounts root. With create every directory is made private.
+func (m *Module) homesAt(prof ProviderProfile, home string, named, create bool) (configHome, userHome string, err error) {
 	rel, ok := standardConfigDir(prof.Driver)
 	if !ok {
 		return "", "", badRequest("config_home and user_home are required for this driver")
 	}
-	home, err := ownerHomeRelative(tenant, owner, prof.Ref)
-	if errors.Is(err, accounthome.ErrComponent) {
-		return "", "", errNoHomeOwner
-	}
-	if err != nil {
-		return "", "", err
-	}
 	config := filepath.ToSlash(filepath.Join(home, rel))
 	var abs string
 	switch {
-	case !m.productProfileHome(prof) && prof.HomeMode != AccountHomeManaged:
+	case named:
 		// An administrator named the profile's HOME: each launcher's home is under it, and
 		// every directory made there is the owner's only.
 		if create {
@@ -220,10 +238,35 @@ func makePrivateDirUnder(base, rel string) (string, error) {
 }
 
 // sessionHomes is the snapshot a session of owner runs under on prof: snap, the profile's own,
-// or on a shared profile owner's own homes for it, made when missing.
-func (m *Module) sessionHomes(tenant model.TenantID, prof ProviderProfile, snap ProviderHomeSnapshot, owner homeOwner) (ProviderHomeSnapshot, error) {
+// or on a shared profile owner's own homes for it, made when missing. Before anything is made
+// the root of people's homes it lies in (the accounts root's persons folder, or a named HOME's)
+// is made and named, so it is one of the roots every confined child started from then on has
+// covered; a home is not used in a root this host cannot cover, on a server of several people,
+// nor in one that a child still running does not have covered (persons_cover.go).
+func (m *Module) sessionHomes(ctx context.Context, tenant model.TenantID, prof ProviderProfile, snap ProviderHomeSnapshot, owner homeOwner) (ProviderHomeSnapshot, error) {
 	if !m.sharedHome(prof, owner) {
+		// Its own homes may lie in a homes folder (profile-homes, tool-logins): a folder this host
+		// cannot cover (a stale SELinux label) refuses this launch alone, with the way out.
+		for _, home := range []string{snap.UserHome, snap.ConfigHome} {
+			for _, root := range m.persons.within(home) {
+				if err := m.persons.refuseUncoverable(ctx, root); err != nil {
+					return ProviderHomeSnapshot{}, err
+				}
+			}
+		}
 		return snap, nil
+	}
+	m.usesAccountsRoot()
+	m.namePersonsRootOf(prof)
+	if _, planned, err := m.ownerHomes(tenant, prof, owner, false); err == nil {
+		for _, root := range m.persons.within(planned) {
+			if err := m.persons.refuseUncoverable(ctx, root); err != nil {
+				return ProviderHomeSnapshot{}, err
+			}
+		}
+		if err := m.persons.admit(ctx, planned); err != nil {
+			return ProviderHomeSnapshot{}, err
+		}
 	}
 	configHome, userHome, err := m.ownerHomes(tenant, prof, owner, true)
 	if err != nil {
@@ -234,11 +277,18 @@ func (m *Module) sessionHomes(tenant model.TenantID, prof ProviderProfile, snap 
 }
 
 // provenRunHomes proves the homes a stored snapshot names against its profile: the profile's
-// own, or on a shared profile its launcher's own for it. A run stored on the shared home is
-// refused (errSharedHomeRetired), never given it again; any other mismatch is an unproven home.
-func (m *Module) provenRunHomes(tenant model.TenantID, prof ProviderProfile, stored ProviderHomeSnapshot, owner homeOwner) error {
+// own, on a shared profile its launcher's own for it, or the home of the one session run
+// (shared_profile_home_session.go). A run stored on the shared home is refused (errSharedHomeRetired),
+// never given it again; any other mismatch is an unproven home.
+func (m *Module) provenRunHomes(tenant model.TenantID, prof ProviderProfile, stored ProviderHomeSnapshot, owner homeOwner, run string) error {
 	if prof.Driver != stored.Driver || prof.EnvironmentRef != stored.EnvironmentRef {
 		return errUnprovenRunHome
+	}
+	if m.storedInSessionHome(tenant, prof, stored, owner, run) {
+		if err := revalidateHome("config_home", stored.ConfigHome); err != nil {
+			return err
+		}
+		return revalidateHome("user_home", stored.UserHome)
 	}
 	if !m.sharedHome(prof, owner) {
 		if prof.ConfigHome != stored.ConfigHome || prof.UserHome != stored.UserHome {
@@ -422,4 +472,39 @@ func onlyEmptyDirs(dir string, chain []string) (bool, error) {
 		return false, nil
 	}
 	return onlyEmptyDirs(filepath.Join(dir, chain[0]), chain[1:])
+}
+
+// noteNamedProfileHome tells an administrator, in the log, of a HOME named for the shared profile
+// prof that still holds more than its persons folder and the tool's configuration directory made
+// with the profile, each empty: what sessions kept there for everyone before each person had a
+// home of their own. It has no one owner, so it is not moved; no session is given it, and every
+// confined child has the HOME covered whole (personsCover).
+func (m *Module) noteNamedProfileHome(tenant model.TenantID, prof ProviderProfile) {
+	if m.namedPersonsRoot(prof) == "" {
+		return
+	}
+	rel, ok := standardConfigDir(prof.Driver)
+	if !ok {
+		return
+	}
+	entries, err := os.ReadDir(prof.UserHome)
+	if err != nil {
+		return // a HOME that is not there holds nothing; one the engine cannot read, no session reads either
+	}
+	chain := strings.Split(rel, string(filepath.Separator))
+	for _, e := range entries {
+		switch {
+		case e.Name() == accounthome.PersonsDir:
+			continue
+		case e.Name() == chain[0] && e.IsDir():
+			if empty, err := onlyEmptyDirs(filepath.Join(prof.UserHome, chain[0]), chain[1:]); err == nil && empty {
+				continue
+			}
+		}
+		m.warnf("sessions: a HOME an administrator named for a shared provider profile still holds what sessions kept there for everyone "+
+			"before each person had a home of their own; it has no one owner, so it was not moved, no session is given it and no "+
+			"confined child sees it; an administrator moves it out of that HOME or removes it",
+			"tenant", tenant.String(), "profile", prof.Ref, "home", prof.UserHome, "entry", e.Name())
+		return
+	}
 }

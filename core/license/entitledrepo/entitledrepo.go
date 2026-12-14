@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/aptrefresh"
 	"github.com/olivaresai/olivares/core/license/dnfrefresh"
 )
@@ -55,24 +56,40 @@ type File struct {
 // anything outside this grammar is refused rather than passed through.
 var hostPort = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$`)
 
+// loopbackV6HostPort is the bracketed form an IPv6 loopback origin takes; originFor accepts it only once the address
+// is known to be loopback.
+var loopbackV6HostPort = regexp.MustCompile(`^\[[0-9A-Fa-f:.]+\](:[0-9]{1,5})?$`)
+
 // Origin returns the scheme and authority of the licensing service the product reports, or an error.
 // Only https is accepted: the credential travels as a Basic password, so a plain http origin is refused.
 func Origin(raw string) (string, error) {
+	return originFor(raw, false)
+}
+
+// originFor validates raw as a licensing service origin. When allowLoopbackHTTP is true (used only
+// when root-owned /etc/olivares/license-trust.json opts into local loopback testing), plain http
+// is permitted only for a literal loopback address (127.0.0.0/8 or ::1), never a name: the credential is refused
+// before any file holding it is rendered.
+func originFor(raw string, allowLoopbackHTTP bool) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return "", errors.New("entitledrepo: the licensing service origin is not a URL")
 	}
+	loopbackHTTP := allowLoopbackHTTP && u.Scheme == "http" && license.LoopbackHTTPHost(u.Hostname())
 	switch {
-	case u.Scheme != "https":
+	case u.Scheme == "http" && !loopbackHTTP:
+		return "", errors.New("entitledrepo: the licensing service origin is plain http; the package credential travels " +
+			"only over https, or over http to a loopback address (127.0.0.0/8 or ::1, never a name) on a host whose root opted into local testing")
+	case u.Scheme != "https" && !loopbackHTTP:
 		return "", errors.New("entitledrepo: the licensing service origin must be https")
-	case !hostPort.MatchString(u.Host):
+	case !hostPort.MatchString(u.Host) && (!loopbackHTTP || !loopbackV6HostPort.MatchString(u.Host)):
 		return "", errors.New("entitledrepo: the licensing service origin is not a host name and a port")
 	case u.User != nil, u.Opaque != "", u.RawQuery != "", u.ForceQuery, u.Fragment != "":
 		return "", errors.New("entitledrepo: the licensing service origin carries more than a scheme and a host")
 	case u.Path != "" && u.Path != "/":
 		return "", errors.New("entitledrepo: the licensing service origin carries a path")
 	}
-	return "https://" + u.Host, nil
+	return u.Scheme + "://" + u.Host, nil
 }
 
 // checkIssued refuses a handoff that fails its schema, is not issued or has expired.
@@ -128,6 +145,10 @@ func DNF(origin string, d dnfrefresh.Document, now time.Time) ([]File, error) {
 		fmt.Fprintf(&b, "username=%s\n", DNFLogin)
 		fmt.Fprintf(&b, "password=%s\n", *d.Credential)
 		b.WriteString("enabled=1\n")
+		// A credential that lapsed (the licensing service not reached for a day) must not stop the host's other
+		// repositories: dnf skips a section it cannot read, as it does for the public repository. Olivares's own
+		// update and edition steps require these sections on their command lines.
+		b.WriteString("skip_if_unavailable=1\n")
 		// Each check on its own: in DNF 4 gpgcheck checks the packages and repo_gpgcheck the metadata. DNF 4 has no
 		// pkg_gpgcheck (it ignores an option it does not know), so naming it would leave the packages unchecked.
 		b.WriteString("gpgcheck=1\nrepo_gpgcheck=1\n")

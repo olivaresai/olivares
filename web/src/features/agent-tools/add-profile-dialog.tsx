@@ -6,7 +6,7 @@
 // Account or API key. An account then continues, in the same dialog, to the tool's own
 // official sign-in. The engine decides the name and its answer wins.
 //
-// The profile is the person's own, with a home of its own (EDITIONS.md P2, every edition:
+// The profile is the person's own, with a home of its own (every edition:
 // POST /provider-accounts/mine with new_profile). Where the edition seam fills
 // sharedProfileCreate (P5, Olivares AI Engineer: shared providers), whoever may make an
 // account nobody owns also chooses between theirs and a shared one.
@@ -62,7 +62,7 @@ type Whose = 'mine' | 'shared'
 
 interface Created {
   account: ProviderAccountDTO
-  /** Prepared for another person to confirm once in Business (EDITIONS P11). */
+  /** Prepared for another person to confirm once in Business. */
   preparedFor?: string
   /** The profile exists, but its key could not be set: said in the dialog. */
   bindError?: string

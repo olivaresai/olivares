@@ -26,10 +26,9 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// COURSE.md journey 9 (CS-08). The owner asked, on 2026-11-12, for the granularity of
-// who may use and reach which secrets, by permissions and groups, and of whether their
-// agents may use them, so that no secret sits on disk or in a hidden folder and Olivares AI
-// manages them. A value the server holds for a grant never enters a
+// Who may use and reach which secrets is set by permissions and groups, and so is whether
+// their agents may use them, so that no secret sits on disk or in a hidden folder and
+// Olivares AI manages them. A value the server holds for a grant never enters a
 // session. A launch of the person a secret was granted to keeps a binding for it, with the
 // grant; no child's environment holds the value, in any form. Nobody else's launch keeps
 // one. The sessions of this file run on Claude Code's own sign-in, with its inference carried by
@@ -346,9 +345,11 @@ func TestGrantedSecretBindingRules(t *testing.T) {
 	ctx := context.Background()
 	h := newGrantHarness(t, ":memory:")
 
-	// An administrator who was also granted the secret names another under its variable.
+	// An administrator who was also granted the secret names another under its variable. Each
+	// session an administrator attaches a secret to here runs on a profile of its own: the
+	// sessions of this test run side by side and are handed different values.
 	p := h.launchAs(h.ivan, SecretEnvRef{Env: "FACTURAS_TOKEN", Secret: "env/github"})
-	p.asks = h.asksOf(h.ivan, true)
+	p.asks, p.ProviderProfileRef = h.asksOf(h.ivan, true), ownRuntimeTestProfileRef(t, h.m, h.tenant)
 	dto, err := createProfiledTestRun(t, h.m, ctx, h.tenant, p)
 	if err != nil {
 		t.Fatalf("a launch that names the variable itself: %v", err)
@@ -364,7 +365,7 @@ func TestGrantedSecretBindingRules(t *testing.T) {
 	// with the value in the session by their own act, and not the grant's binding.
 	attach := []SecretEnvRef{{Env: "FACTURAS_TOKEN", Secret: "env/facturas"}}
 	p = h.launchAs(h.ivan, attach...)
-	p.asks = h.asksOf(h.ivan, true)
+	p.asks, p.ProviderProfileRef = h.asksOf(h.ivan, true), ownRuntimeTestProfileRef(t, h.m, h.tenant)
 	dto, err = createProfiledTestRun(t, h.m, ctx, h.tenant, p)
 	if err != nil {
 		t.Fatalf("an administrator attaches a secret that is also granted to them: %v", err)
@@ -448,7 +449,8 @@ func TestGrantedSecretKeepsActivityAndMessages(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := h.launchAs(h.luis, SecretEnvRef{Env: "FACTURAS_TOKEN", Secret: "env/facturas"})
-	p.asks = h.asksOf(h.luis, true)
+	// It runs beside sessions handed nothing of their own, so on a profile of its own.
+	p.asks, p.ProviderProfileRef = h.asksOf(h.luis, true), ownRuntimeTestProfileRef(t, h.m, h.tenant)
 	attached, err := createProfiledTestRun(t, h.m, ctx, h.tenant, p)
 	if err != nil {
 		t.Fatal(err)
@@ -499,7 +501,8 @@ func TestRemovedGrantStopsTheSessionThatHoldsIt(t *testing.T) {
 	}
 	// An administrator's own attach of the same secret is not a grant: it stays.
 	p := h.launchAs(h.luis, SecretEnvRef{Env: "FACTURAS_TOKEN", Secret: "env/facturas"})
-	p.asks = h.asksOf(h.luis, true)
+	// It runs beside sessions handed nothing of their own, so on a profile of its own.
+	p.asks, p.ProviderProfileRef = h.asksOf(h.luis, true), ownRuntimeTestProfileRef(t, h.m, h.tenant)
 	attached, err := createProfiledTestRun(t, h.m, ctx, h.tenant, p)
 	if err != nil {
 		t.Fatal(err)
@@ -523,7 +526,7 @@ func TestRemovedGrantStopsTheSessionThatHoldsIt(t *testing.T) {
 		t.Fatalf("removing the grant stopped %d sessions, want the one started under it", n)
 	}
 	waitFor(t, "the session started under the grant to stop", func() bool { return state(held.RunRef) == stateStopped })
-	t.Logf("measured: %s from the grant removed to the session stopped (a test process that exits when asked; the time on a build is the verification lane's)", time.Since(start).Round(time.Millisecond))
+	t.Logf("measured: %s from the grant removed to the session stopped (a test process that exits when asked; the time on a release build is measured separately)", time.Since(start).Round(time.Millisecond))
 	if got := state(other.RunRef); got != stateRunning {
 		t.Errorf("a session that never had the grant is %s, want running", got)
 	}

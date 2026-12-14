@@ -31,6 +31,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
+import { consoleApi, consoleKeys } from '@/features/console/api'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
@@ -40,15 +41,17 @@ import { AuthorityNote, OutcomePanel } from './parts'
 import type { PublicationTarget } from './types'
 import './i18n'
 
+const WORKSPACE_PAGE = 1000
+
 export function TargetFormDialog({
   target,
   workspaceId,
   onClose,
   onOpenIntent = () => {},
 }: {
-  /** Absent to create a target in `workspaceId`. */
+  /** Absent to create a target in `workspaceId`, or in the workspace chosen here. */
   target?: PublicationTarget
-  workspaceId: string
+  workspaceId?: string
   onClose: () => void
   onOpenIntent?: (id: string) => void
 }) {
@@ -58,13 +61,31 @@ export function TargetFormDialog({
   const [repository, setRepository] = useState('')
   const [prefix, setPrefix] = useState(target?.push_prefix ?? '')
   const [bases, setBases] = useState(target?.merge_bases.join('\n') ?? '')
+  // A new target is made in a workspace: the one already chosen, else one chosen here,
+  // so the form never sends the person to a menu to choose it.
+  const [picked, setPicked] = useState('')
+  const choosing = !target && !workspaceId
+  const workspaces = useQuery({
+    queryKey: consoleKeys.workspaces(activeTenant, { limit: WORKSPACE_PAGE }),
+    queryFn: () => consoleApi.listWorkspaces({ limit: WORKSPACE_PAGE }),
+    enabled: choosing && !!activeTenant,
+    staleTime: 60_000,
+  })
+  const offered = workspaces.data?.items ?? []
+  const workspace =
+    target?.workspace_id ??
+    workspaceId ??
+    (picked || (offered.length === 1 ? offered[0]!.id : ''))
   const approved = useQuery({
-    queryKey: gitpublishKeys.bindings(activeTenant, workspaceId),
-    queryFn: () => gitpublishApi.bindings(workspaceId),
+    queryKey: gitpublishKeys.bindings(activeTenant, workspace),
+    queryFn: () => gitpublishApi.bindings(workspace),
+    enabled: workspace !== '',
     retry: false,
   })
   // A list that could not be read (an older engine, no custody) leaves the typed ids.
-  const bindings = approved.isSuccess ? approved.data.items : null
+  // Before a workspace is chosen there is nothing to choose from: the pickers wait.
+  const bindings =
+    workspace === '' ? [] : approved.isSuccess ? approved.data.items : null
   const chosen = bindings?.find((b) => b.id === credential)
 
   const save = usePrivilegedMutation<void, PublicationTarget>({
@@ -86,7 +107,7 @@ export function TargetFormDialog({
           )
         : gitpublishApi.createTarget(
             {
-              workspace_id: workspaceId,
+              workspace_id: workspace,
               credential_binding_id: credential.trim(),
               repository_binding_id: repository.trim(),
               push_prefix: prefix.trim(),
@@ -114,7 +135,9 @@ export function TargetFormDialog({
     prefix.trim() !== '' &&
     !prefixInvalid &&
     (target !== undefined ||
-      (credential.trim() !== '' && repository.trim() !== ''))
+      (workspace !== '' &&
+        credential.trim() !== '' &&
+        repository.trim() !== ''))
 
   return (
     <Dialog open onOpenChange={(open) => (open ? undefined : onClose())}>
@@ -135,10 +158,36 @@ export function TargetFormDialog({
             if (valid && !save.isPending) save.mutate()
           }}
         >
+          {choosing ? (
+            <Field label={t('columns.workspace')} required>
+              <Select
+                value={workspace}
+                onValueChange={(id) => {
+                  setPicked(id)
+                  setCredential('')
+                  setRepository('')
+                }}
+                disabled={offered.length === 0}
+              >
+                <SelectTrigger aria-label={t('columns.workspace')}>
+                  <SelectValue placeholder={t('targetForm.chooseWorkspace')} />
+                </SelectTrigger>
+                <SelectContent>
+                  {offered.map((w) => (
+                    <SelectItem key={w.id} value={w.id}>
+                      {w.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
           <KvList>
-            <KvRow label={t('columns.workspace')} mono>
-              {workspaceId}
-            </KvRow>
+            {choosing ? null : (
+              <KvRow label={t('columns.workspace')} mono>
+                {workspace}
+              </KvRow>
+            )}
             {target ? (
               <KvRow label={t('columns.version')} mono>
                 {target.version}
@@ -183,7 +232,7 @@ export function TargetFormDialog({
               />
             )}
           </Field>
-          {bindings?.length === 0 ? (
+          {workspace !== '' && bindings?.length === 0 ? (
             <p className="text-caption text-muted-foreground">
               {t('targetForm.noBindings')}
             </p>

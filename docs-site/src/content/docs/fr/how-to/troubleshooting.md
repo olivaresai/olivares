@@ -297,6 +297,10 @@ comme preuve d'altération. Ensuite, classez selon le champ `reason` :
 | `seq-gap` | suppression **ou** incohérence de restauration | comparez au checkpoint hors machine avant de crier à l'altération |
 | `event-sig-missing` | possiblement d'anciens enregistrements antérieurs à l'activation de la signature | bornez-le avec `--from` à la limite d'activation ; l'absence pré-limite est attendue |
 
+Une coupure à la fin du registre se lit `tail-truncated` jusqu'à l'écriture de
+l'entrée suivante ; ensuite elle se lit `seq-gap` à la première entrée manquante, et un
+redémarrage ne l'efface pas.
+
 Une sauvegarde restaurée qui passe un parcours naïf mais diverge de votre checkpoint hors machine
 épinglé est le cas d'anomalie de restauration — cette comparaison est la raison d'être de
 l'épinglage.

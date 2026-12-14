@@ -166,7 +166,8 @@ export function EditionSwitchView({
       <p lang="en" className="whitespace-pre-line text-caption text-text-2">
         {step.then}
       </p>
-      {!step.console_action && step.command ? (
+      {/* The credentials of the license-file route; a server activated with a key finishes with its own command. */}
+      {!step.console_action && step.command && step.route !== 'activate' ? (
         <div
           className="mt-1 flex flex-col gap-3 rounded-card border border-line bg-surface p-3"
           data-slot="edition-switch-credentials"

@@ -333,6 +333,27 @@ describe('row 3: an opened call', () => {
     )
   })
 
+  it('shows a result as the tool sent it: a tag in it, its whitespace and its scripts kept', async () => {
+    const user = userEvent.setup()
+    const text =
+      'one\n<system-reminder>a</system-reminder>\n<system-reminder>b</system-reminder>\n' +
+      'open <system-reminder> never closed\n' +
+      'שלום עולם <system-reminder>中文宽字符</system-reminder> مرحبا\n' +
+      'out with trailing spaces   \n\n\n'
+    work([
+      call('c1', {
+        toolKind: 'command',
+        toolCommand: 'cat notes',
+        toolResultText: text,
+      }),
+    ])
+    await openWork(user)
+    const opened = await open(user, 'c1')
+    const result = within(opened).getByTestId('call-result')
+    expect(result.textContent).toBe(text)
+    expect(result.className).toContain('whitespace-pre')
+  })
+
   it('marks a failed call as an error with its exit code, its duration and when it ran', async () => {
     const user = userEvent.setup()
     work([

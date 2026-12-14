@@ -459,6 +459,9 @@ func (m *Module) readOpenCodeHandoff(ctx context.Context, tenant model.TenantID,
 		return handoffConversation{}, errOpenCodeTimeout
 	case errors.Is(err, errHandoffRecordTooLarge), errors.Is(err, errHandoffTooLarge), errors.Is(err, errOpenCodeExport):
 		return handoffConversation{}, err
+	case errors.Is(err, errToolHomeBusy):
+		// A session of OpenCode is starting in this home: the export waits for none of it.
+		return handoffConversation{}, err
 	case errors.Is(err, errStoredReaderStart) && errors.As(err, new(*runErr)):
 		// A host that cannot confine the tool says so and names what it lacks.
 		var refused *runErr

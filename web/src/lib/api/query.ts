@@ -5,14 +5,17 @@ import {
   MutationCache,
   QueryClient,
   hashKey,
+  type DefaultError,
+  type DefaultedQueryObserverOptions,
   type Mutation,
   type MutationOptions,
   type MutationState,
   type QueryKey,
+  type QueryObserverOptions,
 } from '@tanstack/react-query'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
-import { ApiError } from './errors'
+import { ApiError, isBusyRefusal } from './errors'
 import { runStamped, type TenantStamp } from './tenant-stamp'
 
 /**
@@ -54,6 +57,113 @@ export class TenantStampedMutationCache extends MutationCache {
   }
 }
 
+/** The most times a read is sent again after a transport failure or a 5xx. */
+const MAX_RETRIES = 2
+
+/**
+ * A refusal: the engine answered a 4xx (a 401, 403 or 404 does not fix itself by asking
+ * again) or a 501 (this installation does not offer the operation: N2's PostgreSQL run
+ * without the admin pool answered /v1/system/orgs 501 and the console kept asking).
+ */
+export function isRefusal(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError && (error.status < 500 || error.status === 501)
+  )
+}
+
+type Trigger<Q, V> = V | ((query: Q) => V) | undefined
+
+/** A trigger that asks again by itself, held back while the read's last answer is a refusal. */
+function unlessRefused<Q extends { state: { error: unknown } }, V>(
+  trigger: Trigger<Q, V>,
+  fallback: V,
+  held: V,
+): (query: Q) => V {
+  return (query) => {
+    if (isRefusal(query.state.error)) return held
+    if (typeof trigger === 'function')
+      return (trigger as (query: Q) => V)(query)
+    return trigger ?? fallback
+  }
+}
+
+/**
+ * A REFUSED READ IS NEVER ASKED AGAIN BY ITSELF. A refusal settles the read; only a
+ * transport failure or a 5xx is sent again, at most MAX_RETRIES times with TanStack's growing
+ * waits. Settled means nothing sends it again on its own: not a retry, not a component that
+ * mounts on the same key, not the window's focus, not a reconnect, not a polling interval.
+ * A person's own Retry (refetch) and an invalidation after a change still ask.
+ *
+ * It is enforced here, on every read's options, because a read's own options replace the
+ * client's defaults: a read that polls or retries on its own terms is held to it too.
+ *
+ * The case that made it a rule: the New session dialog waits for the profile list, then
+ * draws the form, which reads the same list. A read that failed has no data, and TanStack
+ * sends such a read again when another component mounts on it (retryOnMount), and puts it
+ * back to pending while it does: the form unmounted, the 403 came back, the form mounted and
+ * asked again, about 16 times a second, and the dialog never left «Loading…».
+ */
+class ConsoleQueryClient extends QueryClient {
+  override defaultQueryOptions<
+    TQueryFnData = unknown,
+    TError = DefaultError,
+    TData = TQueryFnData,
+    TQueryData = TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+    TPageParam = never,
+  >(
+    options:
+      | QueryObserverOptions<
+          TQueryFnData,
+          TError,
+          TData,
+          TQueryData,
+          TQueryKey,
+          TPageParam
+        >
+      | DefaultedQueryObserverOptions<
+          TQueryFnData,
+          TError,
+          TData,
+          TQueryData,
+          TQueryKey
+        >,
+  ): DefaultedQueryObserverOptions<
+    TQueryFnData,
+    TError,
+    TData,
+    TQueryData,
+    TQueryKey
+  > {
+    const defaulted = super.defaultQueryOptions(options)
+    // Options defaulted once are not defaulted again (TanStack returns them as given).
+    if (options._defaulted) return defaulted
+    const own = defaulted.retry
+    return {
+      ...defaulted,
+      retry: (failureCount: number, error: TError) => {
+        if (isRefusal(error) || failureCount >= MAX_RETRIES) return false
+        if (typeof own === 'function') return own(failureCount, error)
+        if (typeof own === 'number') return failureCount < own
+        return own !== false
+      },
+      retryOnMount: false,
+      refetchOnMount: unlessRefused(defaulted.refetchOnMount, true, false),
+      refetchOnWindowFocus: unlessRefused(
+        defaulted.refetchOnWindowFocus,
+        true,
+        false,
+      ),
+      refetchOnReconnect: unlessRefused(
+        defaulted.refetchOnReconnect,
+        true,
+        false,
+      ),
+      refetchInterval: unlessRefused(defaulted.refetchInterval, false, false),
+    }
+  }
+}
+
 /**
  * TanStack Query is the single source of truth for SERVER state (cache,
  * invalidation, polling for the live views builds). Zustand owns only local
@@ -61,10 +171,8 @@ export class TenantStampedMutationCache extends MutationCache {
  * make isolated ones).
  *
  * Defaults:
- *  - Never retry a 4xx (a 401/403/404 won't fix itself by retrying) or a 501 (this
- *    installation does not offer the operation: N2's PostgreSQL run without the admin
- *    pool answered /v1/system/orgs 501 and the console kept asking); retry transient
- *    5xx/network up to twice with backoff.
+ *  - A refusal settles a read (`ConsoleQueryClient`); a transient 5xx or transport
+ *    failure is sent again up to MAX_RETRIES times with backoff.
  *  - 30s staleTime — operator data is fresh-ish without hammering the engine;
  *    live views opt into shorter intervals via refetchInterval.
  *  - Every cache entry is the PRINCIPAL's (`principalScopedHash`): the same key read by
@@ -72,8 +180,36 @@ export class TenantStampedMutationCache extends MutationCache {
  *    other, whatever the key's author remembered to put in it.
  *  - Every mutation is stamped with the tenant it was asked in (`TenantStampedMutationCache`).
  */
+/** How many times a read the engine refused for a moment (isBusyRefusal) is asked again: each
+ * after the engine's Retry-After (10 s for a busy tool home), so about a minute in all. */
+export const BUSY_RETRIES = 6
+const BUSY_MAX_WAIT_MS = 30_000
+
+/** busyRetry is the retry rule of a query that a busy server may refuse for a moment: it asks
+ * again, at most BUSY_RETRIES times, only after such a refusal. */
+export function busyRetry(failureCount: number, error: unknown): boolean {
+  return isBusyRefusal(error) && failureCount < BUSY_RETRIES
+}
+
+/** busyRetryDelay waits the engine's Retry-After after a busy refusal, and React Query's own
+ * backoff (1 s doubling, at most 30 s) after anything else. */
+export function busyRetryDelay(failureCount: number, error: unknown): number {
+  if (isBusyRefusal(error))
+    return Math.min(Number(error.retryAfter) * 1000, BUSY_MAX_WAIT_MS)
+  return Math.min(1000 * 2 ** failureCount, BUSY_MAX_WAIT_MS)
+}
+
+/** isBusyWaiting says that a query is waiting out a busy refusal: it is asking again, and the
+ * last answer was the engine's «busy, try again in a moment». The view says «waiting». */
+export function isBusyWaiting(query: {
+  isFetching: boolean
+  failureReason: unknown
+}): boolean {
+  return query.isFetching && isBusyRefusal(query.failureReason)
+}
+
 export function createQueryClient(): QueryClient {
-  return new QueryClient({
+  return new ConsoleQueryClient({
     mutationCache: new TenantStampedMutationCache(),
     defaultOptions: {
       queries: {
@@ -82,13 +218,10 @@ export function createQueryClient(): QueryClient {
         gcTime: 5 * 60_000,
         refetchOnWindowFocus: true,
         retry: (failureCount, error) => {
-          if (
-            error instanceof ApiError &&
-            (error.status < 500 || error.status === 501)
-          )
-            return false
-          return failureCount < 2
+          if (isBusyRefusal(error)) return busyRetry(failureCount, error)
+          return !isRefusal(error) && failureCount < MAX_RETRIES
         },
+        retryDelay: busyRetryDelay,
       },
       mutations: {
         retry: false,

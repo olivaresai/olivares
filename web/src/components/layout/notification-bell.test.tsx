@@ -248,6 +248,23 @@ describe('NotificationBell', () => {
     expect(await screen.findByText('You created a work item')).toBeVisible()
   })
 
+  it('asks the engine to leave internal records out of its own scan', async () => {
+    // A busy server's last positions hold only internal records: filtered after the
+    // read, the bell was empty. The engine filters before it counts.
+    mount()
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Recent activity' }),
+    )
+    await waitFor(() =>
+      expect(recentMock).toHaveBeenCalledWith(
+        expect.objectContaining({ exclude_internal: true }),
+      ),
+    )
+    for (const [params] of recentMock.mock.calls) {
+      expect(params).toMatchObject({ exclude_internal: true })
+    }
+  })
+
   it("shows people's actions, never internal records, and offers no way to include them", async () => {
     recentMock.mockResolvedValueOnce({
       head_seq: 2,

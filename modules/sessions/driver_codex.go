@@ -185,6 +185,13 @@ func (codexDriver) LaunchTerms() DriverLaunchTerms {
 	}
 }
 
+// codexConfinedArgs turn Codex's own sandbox off where Olivares confines the session. The
+// commands Codex runs are then confined apart from it and may not read its home, where its
+// shell snapshot would live, so the snapshot, which they could only be refused, is off.
+func codexConfinedArgs() []string {
+	return []string{"-c", `sandbox_mode="danger-full-access"`, "-c", "features.shell_snapshot=false"}
+}
+
 // LaunchArgs is the ONLY operate form: an owned stdio app-server. The daemon,
 // proxy and remote forms are not options this driver can produce.
 //
@@ -196,7 +203,7 @@ func (d codexDriver) LaunchArgs(l DriverLaunch) []string {
 	if d.launchPolicy(l.Preset, l.CodexSandboxFallback).sandbox() == CodexSandboxDangerFull {
 		// Full is explicitly authorized, or the bounded native probe established
 		// that this host needs the required OS-confinement fallback.
-		args = append([]string{"-c", `sandbox_mode="danger-full-access"`}, args...)
+		args = append(codexConfinedArgs(), args...)
 	}
 	endpoint, providerID := l.BoundProvider.Endpoint, codexBoundProviderID(l.BoundProvider)
 	if providerID == "" && l.LocalModelEndpoint != "" {
@@ -616,10 +623,10 @@ func (s *codexSession) Handshake(ctx context.Context) (DriverHandshake, error) {
 			// REFUSE. A resume that failed is not an invitation to start a different
 			// conversation: that would silently hand the operator a new thread under
 			// the name of the one they asked to continue.
-			return DriverHandshake{}, &runErr{
+			return DriverHandshake{}, refusalWithCause(&runErr{
 				http.StatusConflict,
 				"the provider could not resume the stored conversation for this session; refusing to start a different one",
-			}
+			}, err)
 		}
 	} else {
 		raw, err = s.conn.call(ctx, codexMethodThreadStart, codexThreadStartParams{
@@ -1160,9 +1167,9 @@ func codexHandshakeErr(step string, err error) error {
 		return re
 	}
 	if errors.Is(err, errRPCClosed) {
-		return &runErr{http.StatusBadGateway, "the owned provider process ended during " + step}
+		return refusalWithCause(&runErr{http.StatusBadGateway, "the owned provider process ended during " + step}, err)
 	}
-	return &runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}
+	return refusalWithCause(&runErr{http.StatusBadGateway, "the provider refused " + step + " for this launch"}, err)
 }
 
 func codexTurnErr(step string, err error) error {

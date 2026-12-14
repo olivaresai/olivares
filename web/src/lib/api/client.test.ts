@@ -170,6 +170,58 @@ describe('apiFetch', () => {
     expect((missed as ApiError).retryAfter).toBeUndefined()
   })
 
+  // A session start the tool refused was answered 502 in the engine's envelope, and the
+  // console sent it eight times more, each one starting the tool again (nine POST
+  // /v1/m/sessions/runs in a minute). The engine's own 502 is its answer, not a proxy's.
+  it("does not send an idempotent request again after the engine's own 502", async () => {
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => 'tenant-1',
+    })
+    mock(502, {
+      error: {
+        code: 'module_error',
+        message: 'the provider refused session/new for this launch',
+      },
+    })
+    await expect(
+      http.post(
+        '/v1/m/sessions/runs',
+        { tool: 'qwen-code' },
+        { idempotent: true, headers: { 'Idempotency-Key': 'run-1' } },
+      ),
+    ).rejects.toMatchObject({ status: 502, code: 'module_error' })
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('still sends an idempotent request again after a 502 from a proxy in front', async () => {
+    configureApiClient({
+      getToken: () => 'olvs_abc',
+      getTenant: () => 'tenant-1',
+    })
+    let calls = 0
+    globalThis.fetch = vi.fn(async () => {
+      calls++
+      return calls === 1
+        ? new Response('<html>502 Bad Gateway</html>', {
+            status: 502,
+            headers: { 'Content-Type': 'text/html' },
+          })
+        : new Response(JSON.stringify({ ok: true }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+    }) as never
+    await expect(
+      http.post(
+        '/v1/m/sessions/runs',
+        { tool: 'qwen-code' },
+        { idempotent: true, headers: { 'Idempotency-Key': 'run-2' } },
+      ),
+    ).resolves.toEqual({ ok: true })
+    expect(calls).toBe(2)
+  })
+
   it('calls onUnauthorized on an authenticated 401', async () => {
     const onUnauthorized = vi.fn()
     configureApiClient({ getToken: () => 'olvs_x', onUnauthorized })

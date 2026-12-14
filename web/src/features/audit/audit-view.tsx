@@ -16,7 +16,6 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { FileCheck2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { internalRecord } from '@/components/layout/bell-events'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { SidePanelContent } from '@/components/layout/side-panel'
 import { TopbarSearch } from '@/components/layout/topbar-search'
@@ -108,8 +107,10 @@ export function AuditView() {
   const { t, i18n } = useTranslation(['audit', 'common'])
   const lang = i18n.language
   const { activeTenant, isSuperadmin } = useAuth()
-  // acceptance / acceptance: the ledger's bookkeeping (authorization evidence, reads, views) is
-  // folded away unless asked for, or unless a filter names the action.
+  // The ledger's bookkeeping (authorization and policy evidence, reads, a session being
+  // watched) is left out unless asked for, or unless a filter names the action. The engine
+  // leaves it out (exclude_internal), in its own scan: an open console writes it all the
+  // time, and folding it here after loading left pages with nothing to show.
   const [showInternal, setShowInternal] = useState(false)
   const [bySession, setBySession] = useState(true)
   const [selectedId, setSelectedId] = useState<string | null>(null)
@@ -132,9 +133,20 @@ export function AuditView() {
   const now = clock.now
   const filters = useMemo(() => apiFilters(query, now), [query, now])
   const queryInBar = useMinWidth(1100)
-  const filtersActive = Object.keys(filters).length > 0
+  const userFiltered = Object.keys(filters).length > 0
+  const foldInternal = !showInternal && !filters.action
+  // The filters the engine applies: the person's, and the fold. Any of them takes the
+  // engine's filtered, newest-first scan.
+  const serverFilters = useMemo(
+    () => (foldInternal ? { ...filters, exclude_internal: true } : filters),
+    [filters, foldInternal],
+  )
+  const filtersActive = Object.keys(serverFilters).length > 0
   const isSystem = scope === 'system'
-  const listParams = useMemo(() => ({ limit: PAGE, ...filters }), [filters])
+  const listParams = useMemo(
+    () => ({ limit: PAGE, ...serverFilters }),
+    [serverFilters],
+  )
 
   // Unfiltered reads keep their head-window pagination. Filtered reads use the
   // engine's descending scan so the first page contains the newest matches.
@@ -179,17 +191,10 @@ export function AuditView() {
     enabled: forward || (newest && (head as number) > 0),
   })
 
-  const allRows = useMemo(() => {
+  const rows = useMemo(() => {
     const items = listQuery.data?.pages.flatMap((p) => p.items) ?? []
     return filtersActive ? [...items].sort((a, b) => b.seq - a.seq) : items
   }, [listQuery.data, filtersActive])
-  const foldInternal = !showInternal && !filters.action
-  const rows = useMemo(
-    () =>
-      foldInternal ? allRows.filter((e) => !internalRecord(e.action)) : allRows,
-    [allRows, foldInternal],
-  )
-  const internalCount = allRows.length - rows.length
   // C2-DESIGN §3: an entry that just arrived at the head of the feed slides in 6 px
   // (.feed-enter), once, then rests. The view (ledger, tenant, filters, fold) is the
   // feed's scope: an entry a filter or the fold reveals did not arrive.
@@ -241,7 +246,7 @@ export function AuditView() {
     : new Date(
         Math.min(
           to.getTime() - DAY,
-          ...allRows.map((e) => new Date(e.occurred_at).getTime()),
+          ...rows.map((e) => new Date(e.occurred_at).getTime()),
         ),
       )
   const loading = headQuery.isLoading || listQuery.isLoading
@@ -353,7 +358,7 @@ export function AuditView() {
             { value: 'events', label: t('ledger.group.events') },
           ]}
         />
-        {internalCount > 0 || (showInternal && !filters.action) ? (
+        {!filters.action ? (
           <Button
             variant="link"
             size="sm"
@@ -391,11 +396,12 @@ export function AuditView() {
             }
           />
         ) : rows.length === 0 ? (
-          internalCount > 0 ? (
-            <FoldedHint />
+          !userFiltered && foldInternal ? (
+            // The ledger may hold the engine's own records: never call it empty.
+            <InternalHint />
           ) : (
             <EmptyHint
-              filtered={filtersActive}
+              filtered={userFiltered}
               hasMore={listQuery.hasNextPage}
             />
           )
@@ -439,7 +445,7 @@ export function AuditView() {
         >
           <AuditEntryDetail
             event={selected}
-            loaded={allRows}
+            loaded={rows}
             scope={scope}
             names={names}
           />
@@ -449,14 +455,14 @@ export function AuditView() {
   )
 }
 
-function FoldedHint() {
+function InternalHint() {
   const { t } = useTranslation('audit')
   return (
     <p
       role="status"
       className="px-6 py-12 text-center text-body text-muted-foreground"
     >
-      {t('internal.allHidden')}
+      {t('internal.noneShown')}
     </p>
   )
 }

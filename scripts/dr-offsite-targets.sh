@@ -64,7 +64,7 @@ run_go() {
   if command -v go >/dev/null; then
     CGO_ENABLED=0 GOMAXPROCS=2 "$@"
   else
-    local image=golang:1.26.11@sha256:957952ae74dc010608717144399a59a2c6e82ea03d63be1c7ff6577c5a135f93
+    local image=golang:1.26.12@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8
     ensure_image "$image"
     docker run --rm --name "${name}-compiler" --cpus 2 --memory 4g \
       --user "$(id -u):$(id -g)" \
@@ -148,7 +148,7 @@ for target in minio seaweedfs; do
     sleep 1
   done
   # A bucket PUT can succeed before the filer has its lock ring, and object writes or deletes then
-  # stall until the test client times out (run 40861881344). Ready means a real object round trip.
+  # stall until the test client times out (measured). Ready means a real object round trip.
   if "$ready"; then
     printf 'url = "%s/dr-qualification/readiness/probe.bin"\nuser = "%s:%s"\naws-sigv4 = "aws:amz:us-east-1:s3"\nrequest = "PUT"\ndata = "ready"\n' \
       "$endpoint" "$access" "$secret" > "$scratch/curl-probe-put.conf"

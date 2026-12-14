@@ -134,7 +134,7 @@ func TestProviderPresetClaudeTurnWithoutModel(t *testing.T) {
 				return baseTransport.RoundTrip(copy)
 			})
 			sessions.WithProviderProbe(providerProbe{client: probeClient})(h.set.sessions)
-			dir := t.TempDir()
+			dir, profileHome := t.TempDir(), t.TempDir()
 			script := filepath.Join(dir, "claude-stand-in")
 			// Parse the driver's --model, wait for one real input frame, and send one
 			// Messages request using only the credential the engine injected.
@@ -201,7 +201,7 @@ exec cat >/dev/null
 			var profile struct {
 				Ref string `json:"profile_ref"`
 			}
-			if code := h.reqInto("POST", "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": record.Ref, "config_home": dir, "user_home": dir, "display_name": "deepseek"}, &profile); code != 201 {
+			if code := h.reqInto("POST", "/v1/m/sessions/provider-profiles", h.adminToken, h.tenantA, map[string]any{"driver": "claude", "auth_source": "managed_injection", "provider_record_ref": record.Ref, "config_home": profileHome, "user_home": profileHome, "display_name": "deepseek"}, &profile); code != 201 {
 				t.Fatalf("profile=%d", code)
 			}
 			// No --model: use the saved choice or the selected preset's declared preference.

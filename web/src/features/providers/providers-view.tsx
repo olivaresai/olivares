@@ -5,6 +5,7 @@ import {
   firstHourKeys,
   installLatest,
   signInApi,
+  statusSegment,
   type SignInTool,
 } from '@/features/first-hour/api'
 import { agentToolsKeys } from '@/features/agent-tools/api'
@@ -78,6 +79,7 @@ import { ProviderRotateDialog } from './provider-rotate-dialog'
 import { PROVIDER_KINDS } from './kinds'
 import { EDITION_SLOTS } from '@/features/edition-slots'
 import type { ProbeState, ProviderKind, ProviderRecordDTO } from './types'
+import { StoredRestrictionNotice } from '@/features/restrictions/stored-restriction-notice'
 import './i18n'
 
 /**
@@ -304,6 +306,14 @@ function Inner({
       firstHourKeys.all(activeTenant),
       agentToolsKeys.all,
       agentOpsKeys.profiles(activeTenant, boundary.epoch),
+      [
+        ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
+        statusSegment(false),
+      ],
+      [
+        ...agentOpsKeys.boundaryScope(activeTenant, boundary.epoch),
+        statusSegment(true),
+      ],
     ],
     successMessage: t('prepare.ready'),
     onDone: () => {
@@ -805,6 +815,11 @@ function Inner({
           </Button>
         ) : null}
       </div>
+      {/* A provider assignment stored under Business keeps holding without its license; its
+          administrators read so, and how to lift it. */}
+      {can('sessions:profile:admin') && (
+        <StoredRestrictionNotice kind="providers" />
+      )}
 
       {addReason && (
         <p

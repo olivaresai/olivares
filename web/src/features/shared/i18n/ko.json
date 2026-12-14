@@ -64,5 +64,31 @@
   },
   "folders": {
     "distinct": "{{folder}} ({{detail}})"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "사용자",
+      "department": "부서",
+      "group": "디렉터리 그룹",
+      "role": "역할"
+    },
+    "sections": {
+      "user": "사용자",
+      "department": "부서",
+      "group": "디렉터리 그룹"
+    },
+    "placeholder": "사용자, 부서 또는 디렉터리 그룹 선택",
+    "placeholderUser": "사용자 선택",
+    "search": "이름, 이메일 또는 부서로 검색",
+    "searchUser": "이름 또는 이메일로 검색",
+    "empty": "선택할 수 있는 사용자, 부서 또는 디렉터리 그룹이 없습니다.",
+    "emptyUser": "선택할 수 있는 사용자가 없습니다.",
+    "noMatch": "일치하는 사용자, 부서 또는 디렉터리 그룹이 없습니다.",
+    "noMatchUser": "일치하는 사용자가 없습니다.",
+    "load": {
+      "user": "사용자",
+      "department": "부서",
+      "group": "디렉터리 그룹"
+    }
   }
 }

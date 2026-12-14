@@ -59,7 +59,9 @@ func folderChanges(ctx context.Context, g sessionGit) (runWorktreeDiffDTO, error
 	branch, _ := g.exec(ctx, []string{"symbolic-ref", "--quiet", "--short", "HEAD"}, "", nil)
 	// The records worktreeDiffFiles reads: ":old-mode new-mode old-id new-id status" NUL
 	// path NUL. An untracked file is one more such record, added, with no blob on either side.
-	tracked, err := g.exec(ctx, []string{"diff", "-z", "--raw", "--no-abbrev", "--no-renames", "HEAD", "--"}, "", nil)
+	// --ignore-submodules=dirty overrides sessionGit's diff.ignoreSubmodules=all so a moved
+	// submodule gitlink is listed while dirty files inside the submodule remain ignored.
+	tracked, err := g.exec(ctx, []string{"diff", "-z", "--raw", "--no-abbrev", "--no-renames", "--ignore-submodules=dirty", "HEAD", "--"}, "", nil)
 	if err != nil {
 		return runWorktreeDiffDTO{}, err
 	}
@@ -77,7 +79,7 @@ func folderChanges(ctx context.Context, g sessionGit) (runWorktreeDiffDTO, error
 	}
 	dto := runWorktreeDiffDTO{Branch: strings.TrimSpace(branch), Base: base, WorkingTree: true}
 	dto.Files, dto.Truncated = worktreeDiffFiles(tracked, inScope, 0)
-	counts, err := g.exec(ctx, []string{"diff", "-z", "--numstat", "--no-renames", "HEAD", "--"}, "", nil)
+	counts, err := g.exec(ctx, []string{"diff", "-z", "--numstat", "--no-renames", "--ignore-submodules=dirty", "HEAD", "--"}, "", nil)
 	if err == nil {
 		err = applyLineCounts(counts, dto.Files, 0)
 	}

@@ -92,25 +92,36 @@ vulnerability gate, builds, scans and signs the artifacts.
 
 ## Install-route qualification
 
-`release-install-gate.yml` installs the release candidate's own files by each route the product
+The install-route gate installs the release candidate's own files by each route the product
 ships and reaches a working product. It runs in the private development repository on our
-self-hosted release-candidate lane, as evidence about a candidate: neither the export of a release
-nor the public release workflow waits on it. Its aggregate job records the candidate's number and
-the lowercase SHA-256 of the producer's sorted inventory of filenames and byte digests after the
-install routes pass. The install gate takes
-`candidate_tag`, the tag of the candidate's draft release in the same repository
-(`community-<version>-rc.N-<sha12>`, made by `release-candidate.yml`; its files carry `<version>-rc.N`); dispatch it on the
-candidate's commit, because the tag must end in that commit's first 12 characters and the draft
-must target it. A dispatch may leave `candidate_tag` empty: the gate then builds the dispatched
-commit itself, the way the candidate is built (with a read-only token; nothing is signed, tagged or
-published), and runs every leg on those files, so any commit of the main branch can be put through
-it with no draft. It runs one leg per system in `packaging/supported-systems.json`, the single list
-INSTALL.md also reproduces:
+self-hosted release-candidate runner: the release route starts it and the development battery's
+hold checks automatically as soon as the release commit is fixed (so both run in parallel with the
+public pull-request checks), and refuses to create a release tag unless both are green on that
+exact commit. `release.yml`, which runs on the public tag, still waits on no private workflow.
+When run with `candidate_tag`, its aggregate job records the candidate's number and the lowercase
+SHA-256 of the producer's sorted inventory of filenames and byte digests after the install routes
+pass. When `candidate_tag` is left empty, a dispatch (`workflow_dispatch`) builds the
+dispatched commit (or an optional `commit` input naming a 40-hex commit on `main`) itself, the way
+the candidate is built (with a read-only token; nothing is signed, tagged or published), runs every
+leg on those files, and records the verified commit identity (`Installed local build commit=<sha40>`)
+in its `release-install-gate` verdict job. The `candidate_tag` input accepts the tag of a draft
+candidate release (`community-<version>-rc.N-<sha12>`, built by the private release-candidate
+workflow; its files carry `<version>-rc.N`) on that commit. The gate runs one leg per system in
+`packaging/supported-systems.json`, the single list INSTALL.md also reproduces:
 
-- **deb** (Debian 12 and 13, Ubuntu 24.04 and 26.04 LTS) and **rpm** (AlmaLinux 10): a systemd
-  container of the system's official image, pinned by its multi-arch index digest, `apt install`
-  or `dnf install` of the local file and the `olivares-selinux` policy package it requires, then
-  `systemctl enable --now olivares`;
+- **deb** (Debian 12 and 13, Ubuntu 24.04 and 26.04 LTS) and **rpm** (AlmaLinux 10, Rocky Linux 10,
+  RHEL 10 in its Universal Base Image, Fedora 44 and 45): a systemd container of the system's official
+  image, pinned by its multi-arch index digest, `apt install` or `dnf install` of the local file and the `olivares-selinux` policy
+  package it requires, then `systemctl enable --now olivares`. On an rpm leg the SELinux module store
+  must then hold, at priority 200, the very module the policy package ships (`semodule -lfull -m` against
+  the checksum in `/usr/share/olivares-selinux/olivares.cil.sha256`): a system whose SELinux refuses the
+  module, or an upgrade that kept the previous one, turns the leg red, since the engine would run outside
+  `olivares_t`. `bubblewrap` must be installed, except on RHEL when no enabled repository carries it,
+  where the package recommends it. After the journey the policy the system then runs is compared with the
+  product's SELinux design: every access the design needs is granted and nothing it denies is, by the
+  system's base policy or the module;
+- **zypper** (openSUSE Leap 16.0): the same with `zypper install --allow-unsigned-rpm` of both rpm files,
+  the same module-store check, `bubblewrap` installed, and the same comparison of the system's policy;
 - **container**: `docker run -p 8443` of the candidate image, not Compose, with INSTALL.md's
   `--security-opt no-new-privileges` and the seccomp profile read from the image. The AppArmor profile
   INSTALL.md loads on hosts that restrict user namespaces is not loaded by the gate.
@@ -151,7 +162,7 @@ release) nor the packages (`packaging/nfpm/packages.json` declares no el-release
 rpm) claim EL9.
 
 The deb and rpm test hosts are privileged systemd containers, because systemd needs it. The owner
-allows that only on the dedicated release-candidate lane, for `workflow_dispatch` and
+allows that only on the dedicated release-candidate runner, for `workflow_dispatch` and
 `workflow_call` runs of the development repository, never for a pull request. The
 `route` and `fetch` jobs start with a guard that fails closed, the script refuses the same cases
 itself, and every container, network and volume of a leg is removed when it ends (the script's
@@ -163,15 +174,17 @@ One more leg runs only when its input is set. It uses the same install, the same
 same cleanup, and the verdict job `release-install-gate` above still reads the four routes and the upgrade-and-rollback leg alone.
 It has its own verdict job, and a skipped verdict job is not a green one.
 
-Before the release is cut, two verdict jobs must be green on the candidate's commit:
-- `release-install-gate`, the four fresh-install routes and, when an earlier 1.x release is published,
-  the upgrade-and-rollback leg;
-- `release-install-handoff`, the browser handoff.
+Before a release tag is created, the release route requires two automated verdicts to be green on
+the exact development commit whose export is being tagged, and refuses on any red, absent,
+cancelled, running, wrong-commit, or unreadable verdict:
+- `release-install-gate`, the fresh-install routes on every supported system and, when an earlier
+  1.x release is published, the upgrade-and-rollback leg;
+- the development battery's hold checks on that commit.
 
-A candidate on which the handoff never ran, or ran red, does not qualify. A failed or absent
-handoff never qualifies a release. It is required by the release procedure; the export enforces
-only the `release-install-gate` verdict, and `release.yml`, which runs on the public tag and cannot
-read this repository's runs, enforces neither.
+In addition, `release-install-handoff` (the browser handoff) is required by the release procedure:
+a candidate on which the handoff never ran, or ran red, does not qualify (the tag route does not
+read it). `release.yml`, which runs on the public tag and cannot read private runs, enforces none
+of these private verdicts.
 
 ### Browser handoff (`handoff_system`)
 
@@ -257,7 +270,7 @@ verdict, always marked as reported by the person and not observed by the gate.
 | `olivares.vex.openvex.json`, one per release | `govulncheck -format openvex` + `cosign attest` | **OpenVEX** driven by reachability, attested to the image by digest (SCP-04) |
 | `*.intoto.jsonl` | `slsa-github-generator` (generic + container) | **SLSA Build L3 (SLSA v1.2) provenance** (SCP-01) |
 | container image `docker.io/olivaresai/olivares` (Docker Hub: official; `ghcr.io/olivaresai/olivares` is the fallback, identical content by digest) | goreleaser (builds + signs on ghcr.io) + the `mirror-dockerhub` job (`cosign copy` by digest, once the release is published) | cosign signature (keyless) + SBOM + VEX + SLSA attestations, by digest |
-| Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares`, **not an asset of Olivares AI <!-- release -->1.0.1<!-- /release -->**: the chart source and signed packages are supplied through Olivares AI Business, outside the Olivares AI Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
+| Helm chart (OCI) `ghcr.io/olivaresai/charts/olivares`, **not an asset of Olivares AI <!-- release -->1.0.2<!-- /release -->**: the chart source and signed packages are supplied through Olivares AI Business, outside the Olivares AI Community channel | helm | cosign over the OCI manifest + (optional) GPG `.prov` (SCP-05) |
 | Release notes support-period header | goreleaser | declares the release line support period; see [`CRA-READINESS.md`](CRA-READINESS.md#support-period-declarations) |
 
 All container/image/chart references are pinned **by digest**, never by tag.
@@ -276,7 +289,7 @@ below) with `cosign verify-blob` and `sha256sum` alone.
 <!-- release -->
 ```sh
 /path/to/olivares/scripts/verify-release.sh                    # keyless / Sigstore (default)
-/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.1   # also pin the SLSA provenance source tag
+/path/to/olivares/scripts/verify-release.sh --source-tag 1.0.2   # also pin the SLSA provenance source tag
 ```
 <!-- /release -->
 
@@ -390,7 +403,7 @@ cosign verify-blob --certificate checksums.txt.pem --signature checksums.txt.sig
   --certificate-oidc-issuer https://token.actions.githubusercontent.com checksums.txt
 
 olivares release verify-manifest --manifest stable-manifest.json \
-  --checksums checksums.txt --dir . --expect-channel stable --expect-version 1.0.1
+  --checksums checksums.txt --dir . --expect-channel stable --expect-version 1.0.2
 
 # --checksums is REQUIRED: the signing step itself re-runs the cross-check.
 olivares release sign-manifest --manifest stable-manifest.json \
@@ -439,8 +452,8 @@ forever and pin installations to a superseded version. The default window is **9
 re-signs before it lapses. If you see the expiry error, you are talking to a
 stale endpoint or an out-of-date bundle: fetch a fresh one.
 
-Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.1`<!-- /release -->; GoReleaser archive names,
-`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.1`<!-- /release --> without `v`.
+Version contract with the commerce deployment: the release tag is <!-- release -->`1.0.2`<!-- /release -->; GoReleaser archive names,
+`manifest.version`, a pinned `ENTERPRISE_VERSION` (the default is `latest`), and channel-object paths use release <!-- release -->`1.0.2`<!-- /release --> without `v`.
 The commerce deployment mirrors the verified pair and listed archives under
 `https://olivares.ai/updates/stable/{manifest.json,manifest.json.sig,<archive>}`; it never signs.
 
@@ -454,7 +467,7 @@ A from-source rebuild must supply both to match the published `checksums.txt`:
 <!-- release -->
 ```sh
 # Rebuild a release binary from source and compare its SHA-256 to checksums.txt:
-git checkout 1.0.1
+git checkout 1.0.2
 OLIVARES_LICENSE_PUBKEY="<published license public key, below>" \
 OLIVARES_OTA_PUBKEY="<published OTA public key, below>" task build:repro
 sha256sum bin/olivares          # compare to checksums.txt

@@ -4,7 +4,12 @@
 
 package sessions
 
-import "github.com/olivaresai/olivares/core/model"
+import (
+	"path/filepath"
+	"strings"
+
+	"github.com/olivaresai/olivares/core/model"
+)
 
 // workspaceDTO is the API shape of one registered workspace. It carries no file
 // content and no secret — only the operator-chosen configuration and references.
@@ -37,11 +42,16 @@ type workspaceDTO struct {
 	CreatedAt         string   `json:"created_at,omitempty"`
 	UpdatedAt         string   `json:"updated_at,omitempty"`
 	// Access, OwnerName and PersonalKind are set on a listing, for the caller
-	// (folder_access.go); a single folder's read leaves them out. PersonalKind says
+	// (folder_access.go); a single folder's read leaves them out, except for a folder
+	// the caller only manages, which it reads as the listing shows it. PersonalKind says
 	// whose a personal folder (Personal) is: the caller's own or another person's.
 	Access       string `json:"access,omitempty"`
 	OwnerName    string `json:"owner_name,omitempty"`
 	PersonalKind string `json:"personal_kind,omitempty"`
+	// OwnerLeft marks the «My files» of a person who left the organization (removed,
+	// suspended or deactivated), set where it is shown to an administrator of folders to
+	// manage: hand it over or deregister it. Its content stays its owner's.
+	OwnerLeft bool `json:"owner_left,omitempty"`
 }
 
 func toWorkspaceDTOForOwner(rec model.Record, owner string) (workspaceDTO, error) {
@@ -54,6 +64,11 @@ func toWorkspaceDTOForOwner(rec model.Record, owner string) (workspaceDTO, error
 		return workspaceDTO{}, err
 	}
 	command, approval := rec.String(colWsSetupCommand), storedSetupApproval(rec)
+	rootPath := rec.String(colWsRootPath)
+	name := strings.TrimSpace(rec.String(colWsName))
+	if name == "" {
+		name = defaultWorkspaceName(rootPath)
+	}
 	return workspaceDTO{
 		ResourceID:         model.ID(rec.String(model.ColID)),
 		Backup:             rec.IsNull(colWsBackup) || rec.Bool(colWsBackup),
@@ -63,8 +78,8 @@ func toWorkspaceDTOForOwner(rec model.Record, owner string) (workspaceDTO, error
 		SetupApproved:      command != "" && approval.coversFor(command, owner),
 		SetupNotice:        rec.String(colWsSetupNotice),
 		WorkspaceRef:       rec.String(colWsRef),
-		Name:               rec.String(colWsName),
-		RootPath:           rec.String(colWsRootPath),
+		Name:               name,
+		RootPath:           rootPath,
 		personalRoot:       rec.String(colWsPersonalRoot),
 		transferred:        rec.Bool(colWsTransferred),
 		Personal:           rec.String(colWsPersonalRoot) != "",
@@ -84,6 +99,25 @@ func toWorkspaceDTOForOwner(rec model.Record, owner string) (workspaceDTO, error
 }
 
 // workspaceMaxRead returns the configured per-read cap, or the default when NULL/0.
+// defaultWorkspaceName returns the folder's own basename when a registration
+// omits an explicit name ("Left empty, the folder's own name."), or "" when
+// the basename is absent or does not satisfy validFolderName.
+func defaultWorkspaceName(rootPath string) string {
+	trimmed := strings.TrimSpace(rootPath)
+	if trimmed == "" {
+		return ""
+	}
+	base := filepath.Base(filepath.Clean(trimmed))
+	if base == "" || base == "." || base == string(filepath.Separator) {
+		return ""
+	}
+	name, err := validFolderName(base)
+	if err != nil {
+		return ""
+	}
+	return name
+}
+
 func workspaceMaxRead(rec model.Record) int64 {
 	if rec.IsNull(colWsMaxReadBytes) {
 		return defaultMaxReadBytes

@@ -19,7 +19,7 @@ func TestE2E_FinOps_CostStreamAndModelCatalog(t *testing.T) {
 
 	// Cost samples → FinOps spend read-model (money is always integer micro-USD).
 	// The read model is a Business feature, and the model catalog below is the models
-	// module's (EDITIONS P7, Engineer).
+	// module's (Engineer).
 	if h.servesFinOpsReads("/v1/m/finops/spend/summary", "/v1/m/finops/spend?dimension=provider") {
 		sum := h.getJSON(h.adminToken, h.tenantA, "/v1/m/finops/spend/summary")
 		if tot, _ := sum["total_micro_usd"].(float64); tot <= 0 {

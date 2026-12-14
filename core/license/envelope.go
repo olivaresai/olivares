@@ -11,7 +11,7 @@
 // on 2026-08-11 rather than reasoned about:
 //
 //	core/license/license.go:127                        wire.Licensee is a STRING
-//	commercial/license-worker/.../credential-v3.ts:211 the issuer emits licensee as an OBJECT
+//	the license worker's credential-v3 issuer          the issuer emits licensee as an OBJECT
 //	ParseCredentialV3                                  zero production callers
 //	Verify(signed v3 vector, correct key)              -> "license: malformed"
 //
@@ -206,6 +206,14 @@ func (v Verified) Edition(status Status) string {
 		return EditionBusiness
 	}
 	return EditionCommunity
+}
+
+// NamedEdition is the edition this license names, whatever its state: what Edition entitles while it
+// is live. Every surface that shows the license itself (olivares version, olivares license status,
+// the console's license read) names it by this, beside its state; what the server grants now is
+// Edition at that state. An unknown product names "".
+func (v Verified) NamedEdition() string {
+	return v.Edition(StatusValid)
 }
 
 // Status reports the license status at `now` for either container. See Credential.Status for the

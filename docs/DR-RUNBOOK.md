@@ -90,7 +90,9 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   (`outside-stores`), and every registered folder, read-only, so a
   restore on another host returns the work and the sign-ins, not only the rows.
   `accounts` holds each person's own homes, those of their sessions on a shared provider
-  profile included (`.persons/<organization>/<person>/profile-homes/<profile>`), and
+  profile included (`.persons/<organization>/<person>/profile-homes/<profile>`, and
+  `.persons/<organization>/.session-<id>/profile-homes/<profile>` for a session that keeps
+  a home of its own), and
   `profile-homes/.retired/<profile>` holds the tool state an upgrade moved out of a shared
   profile's home (see the changelog's **Security** entry).
   A folder registered with `backup: false` (a scratch folder) is not copied, and neither is
@@ -204,11 +206,26 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   server serves and its key, the server's own authority and its key, and the server's
   own pair kept while a company certificate is served. A restore sets the target's own
   TLS files aside, so the restored server serves the certificate the server had. TLS
-  files the deployment names elsewhere (`--tls-cert`, `--tls-key`), setup tokens and
-  licenses remain deployment-owned; a bundle without TLS files makes `dr restore` say
+  files the deployment names elsewhere (`--tls-cert`, `--tls-key`) and setup tokens
+  remain deployment-owned; a bundle without TLS files makes `dr restore` say
   that the server serves its own certificate and what brings the address back. Only
   regular files are carried (a TLS name the data directory merely links is left out),
   and a restore refuses to write a key through a link in the target's data directory.
+- **The license travels sealed in its own section of the manifest** (`license`, members
+  `license/<name>.enc`, from 1.0.2<!-- release-fixed -->): `license.key`, `license-trust.json`,
+  `activation-refresh.json`, `channel-credential.tok` and the regular files of `connect/`
+  (its lock excepted), each sealed under the bundle key, with a hash of the server's
+  identity for the license service. A license is active on one server at a time and the
+  license service moves it, so a restore gives the license back only on the server the
+  bundle was made on, and never replaces a license file or a `connect/` that server already
+  holds. On another server it restores only the trust document (when the target has none)
+  and says, before it writes anything and on its last line, that the server comes back
+  without an active license and the command that activates it there
+  (`sudo olivares activate --transfer`, or `sudo olivares license install <file>` for a
+  license file). The license never fails or stops a restore. A license an override supplies
+  (`OLIVARES_LICENSE_PATH`, `OLIVARES_LICENSE`) stays the deployment's and is listed in
+  `not_included`. Bundles made before 1.0.2<!-- release-fixed --> have no section and restore as before; on a paid
+  build the restore then says when the server has no license.
 - **The manifest records one probe per sealer key**, from its variable or its file: an
   HMAC-SHA-256 under that key, with no key material. `dr restore` recomputes each
   probe with the key `serve` will use and reports `key custody intact` only when every

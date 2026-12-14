@@ -76,6 +76,14 @@ func TestConfigRegistryCoversEngineCatalogKeys(t *testing.T) {
 		"OLIVARES_PRIVATE_TEMP_V1":      "set by the engine on a confined session's child, read by its process init",
 		"OLIVARES_ACME_DNS01_FILES":     "set by the engine on its isolated --acme-dns01-helper-v1 subprocess",
 		"OLIVARES_ACME_DNS01_PROVIDER":  "set by the engine on its isolated --acme-dns01-helper-v1 subprocess",
+		"OLIVARES_GIT_ACCEPTED":         "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_CACHE":            "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_EXEC_PATH":        "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_FOLDER":           "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_FOLDERS":          "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_GUARD":            "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_HOOKS":            "set by the engine on its Git guard subprocess",
+		"OLIVARES_GIT_REAL":             "set by the engine on its Git guard subprocess",
 	}
 	body, err := os.ReadFile("../../scripts/config-env-catalog.tsv")
 	if err != nil {
@@ -387,6 +395,17 @@ func TestConfigEffectiveStrict(t *testing.T) {
 		clearOlivaresEnv(t)
 		if _, err := executeConfigCommand("effective", "--strict"); err != nil {
 			t.Fatalf("config effective --strict rejected a clean environment: %v", err)
+		}
+	})
+
+	t.Run("accepts license service and hides test-only repository key", func(t *testing.T) {
+		clearOlivaresEnv(t)
+		const serviceURL = "https://licenses.olivares.ai"
+		t.Setenv("OLIVARES_LICENSE_SERVICE", serviceURL)
+		t.Setenv("OLIVARES_PACKAGE_REPOSITORY_KEY", "/tmp/dev-repo-key.asc")
+		out := assertConfigVerbsAccept(t, map[string]string{"OLIVARES_LICENSE_SERVICE": serviceURL})
+		if strings.Contains(out, "OLIVARES_PACKAGE_REPOSITORY_KEY") {
+			t.Fatalf("config effective displayed test-only key OLIVARES_PACKAGE_REPOSITORY_KEY:\n%s", out)
 		}
 	})
 }

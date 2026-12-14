@@ -837,7 +837,7 @@ class SourceLanguageTests(unittest.TestCase):
 
     def test_go_workspace_file_is_checked(self):
         # go.work ships in the public export and carries comments; a .work suffix
-        # must not hide it from the gate (issue #590).
+        # must not hide it from the gate (issue).
         source = "// El archivo no existe.\nuse (\n\t./core\n)\n"  # language-data: rejection fixture
         self.write("go.work", source)
         result = self.check("go.work")
@@ -873,6 +873,7 @@ class SourceLanguageTests(unittest.TestCase):
         correction = "Lo que si es cierto es que update nunca genera uno.\n"  # language-data: rejection fixture
         manifest = '{"route":"pestaña"}\n'  # language-data: rejection fixture
         annotated = 'const text = "El archivo no existe"; // language-data: fixture\n'  # language-data: rejection fixture
+        component = "// El archivo no existe, lo que deja la tarjeta general.\n"  # language-data: rejection fixture
         for name, text in (("docs/integrations/test-example.md", spanish),
                            ("docs-site/src/content/docs/reference/connectors.md", spanish),
                            ("docs/CLI-VERB-PARITY.md", correction),
@@ -882,6 +883,8 @@ class SourceLanguageTests(unittest.TestCase):
                            ("docs-site/public/testdata/robots.txt", "# " + spanish),
                            ("modules/example/testdata/README.md", spanish),
                            ("docs-site/public/console/manifest.json", manifest),
+                           ("docs-site/wrangler.jsonc", "// " + spanish),
+                           ("docs-site/src/components/Head.astro", component),
                            ("docs/test-example.md", annotated)):
             with self.subTest(name=name):
                 path = self.write(name, text)
@@ -889,6 +892,78 @@ class SourceLanguageTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertIn(name + ":1:", result.stdout)
                 path.unlink()
+
+    def test_public_docs_read_astro_components_and_their_marked_translations(self):
+        strings = "const NOTICE = {\n  es: 'El archivo no existe, lo que muestra la versión en inglés.',\n}\n"  # language-data: locale fixture
+        marked = ("---\n// language-data-begin: the notice in each translated locale\n" + strings
+                  + "// language-data-end\n---\n<aside>{NOTICE.es}</aside>\n")
+        path = self.write("docs-site/src/components/Banner.astro", marked)
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("checked 1 file(s)", result.stdout)
+        path.write_text("---\n" + strings + "---\n", encoding="utf-8")
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+        self.assertIn("docs-site/src/components/Banner.astro:3:", result.stdout)
+
+    def test_public_docs_read_every_other_exported_text_type(self):
+        spanish = "El archivo no existe, lo que deja el paso sin cobertura.\n"  # language-data: rejection fixture
+        for name, text in (("modules/governance/testdata/cockpit/department-forbid.cedar", "// " + spanish),
+                           ("policies/example.rego", "# " + spanish),
+                           ("scripts/lib/skips.txt", "# " + spanish),
+                           ("connectors/example/.gitignore", "# " + spanish),
+                           ("web/badge.baseline", "# " + spanish),
+                           ("packaging/olivares.service", "# " + spanish),
+                           ("packaging/selinux/olivares.te", "# " + spanish),
+                           ("packaging/windows/installer.nsi", "; " + spanish),
+                           ("deploy/config.example", "# " + spanish),
+                           ("scripts/lib/rows.tsv", "name\t" + spanish),
+                           ("scripts/lib/count.awk", "# " + spanish),
+                           ("deploy/LICENSE-NOTES", spanish)):
+            with self.subTest(name=name):
+                path = self.write(name, text)
+                result = self.public_docs()
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertIn(name + ":1:", result.stdout)
+                path.unlink()
+        # English text of those types passes and is counted as read.
+        self.write("modules/governance/testdata/cockpit/department-forbid.cedar", "// Confinement by department.\n")
+        self.write("connectors/example/.gitignore", "# The dependency directory of this package.\nnode_modules/\n")
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("checked 2 file(s)", result.stdout)
+
+    def test_public_docs_leave_source_scripts_translations_and_listed_suffixes_to_their_owners(self):
+        spanish = "El archivo no existe, lo que deja el paso sin cobertura.\n"  # language-data: rejection fixture
+        # A shebang script and a source suffix are read by the source legs; a fixture of a source type is data;
+        # locale files are translations; the listed suffixes are generated or key material.
+        for name, text in (("scripts/tool", "#!/bin/sh\n# " + spanish),
+                           ("scripts/tool.sh", "# " + spanish),
+                           ("core/x/testdata/case.json", '{"note": "' + spanish.strip() + '"}\n'),
+                           ("web/src/lib/i18n/locales/es/common.txt", spanish),
+                           ("go.sum", spanish),
+                           ("keys/olivares.asc", spanish)):
+            self.write(name, text)
+        self.write("README.md", "English documentation.\n")
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("checked 1 file(s)", result.stdout)
+        # Translated strings inside a read file are marked as a language-data block.
+        self.write("packaging/windows/strings.nsh",
+                   "LangString Title ${LANG_ENGLISH} \"Welcome\"\n"
+                   "# language-data-begin: the setup's strings in its other languages\n"
+                   "LangString Title ${LANG_SPANISH} \"" + spanish.strip() + "\"\n"
+                   "# language-data-end\n")
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("checked 2 file(s)", result.stdout)
+
+    def test_public_docs_could_not_look_at_an_unlisted_binary_type(self):
+        self.write("README.md", "English documentation.\n")
+        self.write("models/weights.newbin", "").write_bytes(b"\x00\x01binary")
+        result = self.public_docs()
+        self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+        self.assertIn("UNAVAILABLE", result.stderr)
 
     def test_public_docs_preserve_translations_names_and_binary_assets(self):
         spanish = "El archivo no existe.\n"  # language-data: locale fixture

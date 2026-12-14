@@ -16,6 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
 	coreengine "github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // drBackupConfirmStoreKey refuses a backup whose secret-store key is not the
@@ -78,7 +79,8 @@ const drBackupStoreKeyRemedy = "Run dr backup with the key the engine uses: set 
 	" as the engine has it, or give it the data directory whose " + secretStoreKeyFile + " the engine reads."
 
 // cliBackupValues reads, for a backup the CLI takes, every value the store sf names holds
-// (the snapshot the bundle carries, for SQLite), with the key the engine uses, read-only: the
+// (the snapshot the bundle carries, for SQLite) and every value a session's run keeps sealed
+// (sessions.KeptRunValues), with the key the engine uses, read-only: the
 // CLI may run beside a serving engine, so it writes nothing, the record included. A store that
 // holds a secret and no key to open it refuses the backup (maskToolHomes).
 func cliBackupValues(cmd *cobra.Command, sf drFlags) func(context.Context) ([][]byte, int, error) {
@@ -109,6 +111,12 @@ func cliBackupValues(cmd *cobra.Command, sf drFlags) func(context.Context) ([][]
 		read, err := auth.OpenEveryStoredValue(ctx, reader, sealer, func(v []byte) {
 			values = append(values, bytes.Clone(v))
 		})
-		return values, read, err
+		if err != nil {
+			return values, read, err
+		}
+		// The values each session was handed, kept sealed in its run's account: the very
+		// values, whatever became of the server's environment or the store since.
+		kept, err := sessions.KeptRunValues(ctx, sf.dataDir, sealer)
+		return append(values, kept...), read, err
 	}
 }

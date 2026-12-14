@@ -91,7 +91,7 @@ describe('CodeLine', () => {
 
   it('keeps a long command on one line that scrolls, never wrapped inside a token', () => {
     const long =
-      'olivares login --server https://192.168.8.17:8443 --pin-sha256 EfJGCm29hPXPzWvNkfbTyd7Iao9G3sGKgFcbQDZzkv4'
+      'olivares login --server https://192.0.2.17:8443 --pin-sha256 EfJGCm29hPXPzWvNkfbTyd7Iao9G3sGKgFcbQDZzkv4'
     const { unmount } = render(<CodeLine command={long} />)
     // jsdom has no layout, so the class is the check.
     const block = screen.getByText(long)

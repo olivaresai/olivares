@@ -62,10 +62,14 @@ func newSeatRunFixture(t *testing.T) *seatRunFixture {
 	root := h.adminLogin()
 	tenant := h.createOrg(root, "larkspur-seat")
 	m.rt.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{tenant}, nil }
+	adopted, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	f := &seatRunFixture{m: m, h: h, fr: fr, tenant: tenant, hdr: tenantHdr(tenant), data: data,
 		owner:  h.userToken(root, tenant, "holder@larkspur.invalid", auth.RoleAdmin),
 		other:  h.userToken(root, tenant, "viewer@larkspur.invalid", auth.RoleEditor),
-		config: filepath.Join(data, "adopted", "config"), user: filepath.Join(data, "adopted", "user")}
+		config: filepath.Join(adopted, "config"), user: filepath.Join(adopted, "user")}
 	for _, dir := range []string{f.config, f.user} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)

@@ -74,7 +74,7 @@ for b in $BASELINES; do
 		[ -n "$q" ] || continue
 		# ⛔ NO PIPE, and it is not style: `printf … | grep -q` exits **141 WHEN IT MATCHES** under
 		# `pipefail` —`grep -q` closes on the first match and sends SIGPIPE to `printf`—.
-		# Here that 141 took down the fast lane of ALL FIVE lanes for two hours,
+		# Here that 141 took down the fast checks of five branches for two hours,
 		# and `lint:sigpipe-booleans` caught it, which exists for exactly this. I wrote the defect that
 		# my own memory has noted down as a rule. A here-string uses the same bytes and does not create a
 		# second process to signal.
@@ -122,7 +122,7 @@ for b in $BASELINES; do
 			# report of the other four baselines with a blank line where the
 			# name goes — an invisible permissiveness, which is exactly what this header fights.
 			# web/dto-census-baseline.txt names a FEATURE in its second field (`decl<TAB><feature><TAB><type>`,
-			# `call<TAB><feature><TAB>...`); its last field is a type name, never a path (review of PR 6205).
+			# `call<TAB><feature><TAB>...`); its last field is a type name, never a path.
 			_name=""
 			case "$b" in
 			*list-truncation-baseline.txt) _name="$_path" ;;

@@ -5,7 +5,7 @@
 // Package admission is the contract of the spend admission that a session launch, the model
 // gateway and a scheduled job ask before they act: the request, its reservation, the budget
 // and spend-limit decisions and their reasons. It holds data only. The budgets and spend limits
-// that answer it are the FinOps module's (modules/finops, EDITIONS U3 and U5), which the
+// that answer it are the FinOps module's (modules/finops), which the
 // Community build does not carry: there the callers hold no admission and nothing denies.
 package admission
 

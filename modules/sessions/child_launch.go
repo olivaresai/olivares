@@ -140,11 +140,15 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 	spec.RunOn, spec.RunRef, spec.WorkspaceDirOwned = p.RunOn, runRef, p.WorkspaceDirOwned
 	spec.TenantID = string(tenant)
 	spec.Person = launchPerson(tenant, *p)
+	spec.PersonsRoots = m.PersonsRoots()
 	if err := heldKeyLaunchRefusal(d.cred, spec); err != nil {
 		return spec, nil, "provider key", err
 	}
 	if err := secretDoorLaunchRefusal(*p, spec); err != nil {
 		return spec, nil, "granted secrets", err
+	}
+	if err := toolHomeLaunchRefusal(spec, p.ProviderHome); err != nil {
+		return spec, nil, "tool home", err
 	}
 	if err := openCodeUnknownHosts(launchDriverKey(*p), d.cred.bound, d.networkModel, spec.NetworkPolicy); err != nil {
 		return spec, nil, "provider hosts", err
@@ -153,6 +157,10 @@ func (m *Module) prepareChild(ctx, runCtx context.Context, tenant model.TenantID
 		return spec, nil, "provider hosts", err
 	}
 	m.watchEgressRefusals(tenant, runRef, spec.NetworkPolicy)
+	if spec.NetworkPolicy != nil {
+		// Each request to a provider is decided on the model it names (source_use.go).
+		spec.NetworkPolicy.UseModel = m.useModelFor(tenant, runRef)
+	}
 	if spec.NetworkPolicy != nil && m.rt.RecordQuotaHeaders != nil && p.ProviderHome != nil {
 		driver := launchDriverKey(*p)
 		configDir := strings.TrimSpace(p.ProviderHome.ConfigHome)
@@ -215,11 +223,31 @@ func (m *Module) startChildProcess(ctx, runCtx context.Context, tenant model.Ten
 	if err := remoteLaunchSpecRefusal(spec); err != nil {
 		return nil, "remote launch preparation", err
 	}
+	// The wall between people's homes refuses now what it would refuse at the launch: a start
+	// it refuses is told at once, not after its turn (wallRefusal).
+	if spec.RunOn == "" {
+		if _, native := m.rt.Runner.(*procRunner); native {
+			if err := m.wallRefusal(ctx, spec); err != nil {
+				return nil, "tool process launch", err
+			}
+		}
+	}
+	// One initialization per tool home, a host width at once: the start waits for its
+	// turn here, once its spec is final and before its tool exists (start_admission.go).
+	if err := m.admitStart(ctx, tenant, runRef, p, spec); err != nil {
+		return nil, startQueueStage, err
+	}
 	if spec.RunOn != "" {
-		proc, err := m.rt.RunPlacement.Launch(runCtx, spec)
+		proc, err := m.launch(runCtx, m.rt.RunPlacement, spec)
+		if err != nil || proc == nil {
+			p.startTicket.release()
+		}
 		return proc, "remote tool process launch", err
 	}
-	proc, err := m.rt.Runner.Launch(runCtx, spec)
+	proc, err := m.launch(runCtx, m.rt.Runner, spec)
+	if err != nil || proc == nil {
+		p.startTicket.release()
+	}
 	var refused *containerFolderRefusal
 	if errors.As(err, &refused) {
 		// The container held another folder than the one that was judged: said in the ledger.
@@ -503,23 +531,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	// names either variable for a profiled launch is refused before this point rather
 	// than resolved by order.
 	if p.ProviderHome != nil {
-		configHome := p.ProviderHome.ConfigHome
-		if p.ProviderHome.Driver == providerDriverGemini || p.ProviderHome.Driver == providerDriverMuse {
-			// Gemini CLI's variable names the home that holds .gemini, not .gemini
-			// itself: the parent of the configuration home the profile validated. So does
-			// Muse Code's XDG_DATA_HOME, an XDG base directory to which it appends "muse",
-			// as its sign-in has it (agenttoolsapi toolEnv).
-			configHome = filepath.Dir(p.ProviderHome.ConfigHome)
-		}
-		env = append(env,
-			EnvVar{Name: envUserHome, Value: p.ProviderHome.UserHome},
-			EnvVar{Name: m.configHomeEnvForDriver(p.ProviderHome.Driver), Value: configHome},
-		)
-		if p.ProviderHome.Driver == providerDriverOpenCode {
-			// Runtime-owned XDG mapping beside HOME/ConfigHome. Do not set
-			// XDG_RUNTIME_DIR: OC1 refuses an unqualified runtime directory.
-			env = append(env, openCodeXDGMapping(p.ProviderHome.UserHome)...)
-		}
+		env = append(env, m.profileHomeEnv(*p.ProviderHome)...)
 	}
 	if driven {
 		// A registered driver may need an explicit, non-secret variable of its OWN
@@ -582,6 +594,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	var confinementFiles []*os.File
 	var folder *os.File
 	var judged []confine.ReadFile
+	var judgedHomes []confine.ReadFile
 	var noDelete []string
 	var mounts confine.Mounts
 	var mountsNote string
@@ -589,7 +602,7 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 	if p.Isolation == IsolationContainer {
 		// A container is held by what it is given, not by a Landlock policy: dir is a
 		// path inside it, so nothing here may be computed from it on the host.
-		binds = m.containerFolderBinds(p, d, preset)
+		binds, mounts.Refused = m.containerFolderBinds(p, d, preset)
 		if driverKey == providerDriverClaude {
 			// Claude Code reads its managed (policy-tier) settings from the system directory
 			// of the image it runs in; the host's policy is what applies.
@@ -618,6 +631,9 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 				noDelete = withoutDelete(policy, dir)
 			}
 		}
+		if policy != nil {
+			judgedHomes = judgedHomeDirs(policy, p.ProviderHome)
+		}
 		if policy != nil && preset != PresetReadOnly && dir != "" {
 			// A read-only session cannot write its folder at all.
 			mounts, mountsNote = m.gitMounts(d.ws, dir)
@@ -635,21 +651,22 @@ func (m *Module) childSpec(p CreateRunParams, d childDecision) LaunchSpec {
 		}
 	}
 	return LaunchSpec{
-		Program:       program,
-		Args:          args,
-		Dir:           dir,
-		Env:           env,
-		DedicatedTemp: driverKey == providerDriverAntigravity,
-		BoundProvider: d.cred.bound,
-		NetworkPolicy: network,
-		EnvAllow:      p.EnvAllow,
-		Isolation:     p.Isolation,
-		WaitDelay:     m.rt.waitDelay,
-		Workspace:     mount,
-		Binds:         binds,
+		Program:          program,
+		ManagedToolsRoot: m.managedToolRoot,
+		Args:             args,
+		Dir:              dir,
+		Env:              env,
+		DedicatedTemp:    driverKey == providerDriverAntigravity || driverKey == providerDriverGitHubCopilot,
+		BoundProvider:    d.cred.bound,
+		NetworkPolicy:    network,
+		EnvAllow:         p.EnvAllow,
+		Isolation:        p.Isolation,
+		WaitDelay:        m.rt.waitDelay,
+		Workspace:        mount,
+		Binds:            binds,
 		// The child may write its folder and its account homes, and nothing of
 		// the engine (runtime_confinement.go).
-		Confinement: policy, ConfinementFolder: folder, ConfinementFiles: confinementFiles, ConfinementNoDelete: noDelete, ConfinementJudgedDirs: judged,
+		Confinement: policy, ConfinementFolder: folder, ConfinementFiles: confinementFiles, ConfinementNoDelete: noDelete, ConfinementJudgedDirs: judged, ConfinementJudgedHomes: judgedHomes,
 		ConfinementMounts: mounts, ConfinementMountsNote: mountsNote,
 		files:                                newFileScope(dir, p.Isolation != IsolationNative && p.Isolation != "", preset, d.ws, policy, mounts),
 		reads:                                newReadScope(dir, p.Isolation != IsolationNative && p.Isolation != "", d.ws, policy),
@@ -735,10 +752,15 @@ func (m *Module) prepareSessionLaunch(ctx, runCtx context.Context, tenant model.
 	if err := p.asks.refuseNetwork(launchReachesBeyondProvider(spec.NetworkPolicy, provider)); err != nil {
 		return "organization policy", err
 	}
-	if err := m.prepareOpenCodeSearch(*p, spec); err != nil {
-		return "OpenCode's ripgrep", err
+	if err := m.prepareToolSearch(*p, spec); err != nil {
+		return "the tool's ripgrep", err
 	}
-	if err := m.prepareCodexSandbox(ctx, p, spec); err != nil {
+	if err := m.prepareQwenSearch(runCtx, *p, spec, runRef); err != nil {
+		return "Qwen Code's search settings", err
+	}
+	// The check waits for its home as this start would, and stands for it in the queue
+	// meanwhile (startsOwnCheck).
+	if err := m.prepareCodexSandbox(m.startsOwnCheck(ctx, tenant, runRef, p), p, spec); err != nil {
 		return "Codex sandbox check", err
 	}
 	if err := m.prepareClaudeHooks(spec, *p, runRef); err != nil {
@@ -944,3 +966,26 @@ func withHookControls(p *egress.Policy, injected []EnvVar) {
 // in a header the egress proxy compares (egress.credentialHeaders).
 var keyHeaderKinds = map[string]bool{ProviderKindAnthropic: true, ProviderKindOpenAI: true, ProviderKindOpenAICompatible: true,
 	ProviderKindGemini: true, ProviderKindXAI: true}
+
+// profileHomeEnv is how a launch on home names its homes to the child: HOME and the driver's own
+// configuration-home variable, and for OpenCode its XDG mapping.
+func (m *Module) profileHomeEnv(home ProviderHomeSnapshot) []EnvVar {
+	configHome := home.ConfigHome
+	if home.Driver == providerDriverGemini || home.Driver == providerDriverMuse {
+		// Gemini CLI's variable names the home that holds .gemini, not .gemini
+		// itself: the parent of the configuration home the profile validated. So does
+		// Muse Code's XDG_DATA_HOME, an XDG base directory to which it appends "muse",
+		// as its sign-in has it (agenttoolsapi toolEnv).
+		configHome = filepath.Dir(home.ConfigHome)
+	}
+	env := []EnvVar{
+		{Name: envUserHome, Value: home.UserHome},
+		{Name: m.configHomeEnvForDriver(home.Driver), Value: configHome},
+	}
+	if home.Driver == providerDriverOpenCode {
+		// Runtime-owned XDG mapping beside HOME/ConfigHome. Do not set
+		// XDG_RUNTIME_DIR: OC1 refuses an unqualified runtime directory.
+		env = append(env, openCodeXDGMapping(home.UserHome)...)
+	}
+	return env
+}

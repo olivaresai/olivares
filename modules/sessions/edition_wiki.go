@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/modules/skillset"
 )
 
-// A folder's wiki (EDITIONS R8, the wiki skill: Olivares AI Engineer) is initialized by
+// A folder's wiki (the wiki skill: Olivares AI Engineer) is initialized by
 // wiki.go, which sets wikiInit. The Community export withholds that file: a build without it
 // answers the route as a build whose skills do not run does, after the folder's own checks,
 // 503 «wiki skills are unavailable», and creates nothing. handleInitWikiRoute serves POST

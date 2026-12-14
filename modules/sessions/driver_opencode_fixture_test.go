@@ -40,21 +40,23 @@ type openCodeFixture struct {
 	NoLoadSession          bool   `json:"no_load_session"`
 	ProtocolVersion        int    `json:"protocol_version"`
 	NewSessionAuthRequired bool   `json:"new_session_auth_required"`
-	RecordPath             string `json:"record_path"`
-	HoldNewPath            string `json:"hold_new_path"`
-	PromptMode             string `json:"prompt_mode"`
-	PromptReleasePath      string `json:"prompt_release_path"`
-	PermissionOnTurn       string `json:"permission_on_turn"`
-	ForeignUpdate          bool   `json:"foreign_update"`
-	ReplayUpdates          int    `json:"replay_updates"`
-	ReplayText             string `json:"replay_text"` // what each replayed update says ("" = "history-<n>")
-	UnsupportedRequest     string `json:"unsupported_request"`
-	SpawnChild             bool   `json:"spawn_child"`
-	GroupedModel           bool   `json:"grouped_model"`
-	OfferEffort            bool   `json:"offer_effort"`
-	RequireMCPURL          string `json:"require_mcp_url"`
-	ConnectMCP             bool   `json:"connect_mcp"`
-	NoMCPHTTP              bool   `json:"no_mcp_http"`
+	// NewSessionError answers session/new with an internal error of this message.
+	NewSessionError    string `json:"new_session_error"`
+	RecordPath         string `json:"record_path"`
+	HoldNewPath        string `json:"hold_new_path"`
+	PromptMode         string `json:"prompt_mode"`
+	PromptReleasePath  string `json:"prompt_release_path"`
+	PermissionOnTurn   string `json:"permission_on_turn"`
+	ForeignUpdate      bool   `json:"foreign_update"`
+	ReplayUpdates      int    `json:"replay_updates"`
+	ReplayText         string `json:"replay_text"` // what each replayed update says ("" = "history-<n>")
+	UnsupportedRequest string `json:"unsupported_request"`
+	SpawnChild         bool   `json:"spawn_child"`
+	GroupedModel       bool   `json:"grouped_model"`
+	OfferEffort        bool   `json:"offer_effort"`
+	RequireMCPURL      string `json:"require_mcp_url"`
+	ConnectMCP         bool   `json:"connect_mcp"`
+	NoMCPHTTP          bool   `json:"no_mcp_http"`
 	// MCPListChanged makes the peer connect to the session MCP server as OpenCode 1.19.3
 	// does (measured against a logging MCP server): once per process, on the first
 	// session/new, session/resume or session/load that names it, initialize,
@@ -381,6 +383,10 @@ func (p *openCodeFixturePeer) handle(frame map[string]json.RawMessage) {
 		p.waitFor(p.cfg.HoldNewPath)
 		if p.cfg.NewSessionAuthRequired {
 			p.replyError(id, acpErrAuthRequired, "provider authentication required")
+			return
+		}
+		if p.cfg.NewSessionError != "" {
+			p.replyError(id, -32603, p.cfg.NewSessionError)
 			return
 		}
 		p.session = p.cfg.SessionID

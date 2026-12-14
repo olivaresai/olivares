@@ -274,7 +274,7 @@ PY
 STUB_FINGERPRINT=0123456789ABCDEF0123456789ABCDEF01234567
 # The olivares package the fixture repositories hold, named for the release this tree builds.
 # release
-FIXTURE_RPM=olivares-1.0.1-1.x86_64.rpm
+FIXTURE_RPM=olivares-1.0.2-1.x86_64.rpm
 # /release
 
 # Stub gpg, rpm, rpmkeys, rpmsign and createrepo_c for the path tests. Every call
@@ -380,6 +380,60 @@ if tool == "gpg":
 elif tool == "rpmsign" and os.environ.get("STUB_RPMSIGN_TAMPER") == "1":
     with open(args[-1], "ab") as handle:
         handle.write(b"x")
+elif tool == "rpmsign" and os.environ.get("STUB_RPMSIGN_REAL_GPG") == "1":
+    import struct
+    import subprocess
+    rpm_p = Path(args[-1])
+    raw = rpm_p.read_bytes()
+    if len(raw) >= 112 and raw[:4] == b"\xed\xab\xee\xdb" and raw[96:100] == b"\x8e\xad\xe8\x01":
+        def _hdr_end(off):
+            cnt, sz = struct.unpack_from(">II", raw, off + 8)
+            return off + 16 + cnt * 16 + sz
+        sig_end = _hdr_end(96)
+        hdr_start = (sig_end + 7) & ~7
+        hdr_end = _hdr_end(hdr_start)
+        hdr_bytes = raw[hdr_start:hdr_end]
+        body = raw[hdr_start:]
+        key_id = value("--key-id") or ""
+        gpg_home = ""
+        for idx, tok in enumerate(args):
+            if tok == "--define" and idx + 1 < len(args) and args[idx + 1].startswith("_gpg_path "):
+                gpg_home = args[idx + 1].split(" ", 1)[1].strip()
+        cmd = [
+            "gpg", "--homedir", gpg_home, "--batch", "--yes",
+            "--pinentry-mode", "error", "--local-user", f"{key_id}!",
+            "--digest-algo", "SHA256", "--no-armor", "--detach-sign",
+        ]
+        stamp = os.environ.get("STUB_RPMSIGN_STAMP", "")
+        if stamp:
+            cmd += ["--sig-notation", f"stamp@example.invalid={stamp}"]
+        sig_res = subprocess.run(cmd, input=hdr_bytes, capture_output=True, check=False)
+        if sig_res.returncode != 0:
+            sys.stderr.write(sig_res.stderr.decode("utf-8", "replace"))
+            raise SystemExit(sig_res.returncode)
+        sig_bytes = sig_res.stdout
+        sha_hex = hashlib.sha256(hdr_bytes).hexdigest().encode("ascii") + b"\0"
+        store = bytearray()
+        entries = []
+        for tag, kind, payload, count in (
+            (268, 7, sig_bytes, len(sig_bytes)),
+            (273, 6, sha_hex, 1),
+        ):
+            off = len(store)
+            store.extend(payload)
+            entries.append((tag, kind, off, count))
+        sig_hdr = b"\x8e\xad\xe8\x01" + b"\0" * 4 + struct.pack(">II", len(entries), len(store))
+        sig_hdr += b"".join(struct.pack(">IIII", *entry) for entry in entries) + bytes(store)
+        pad = b"\0" * ((8 - ((96 + len(sig_hdr)) % 8)) % 8)
+        rpm_p.write_bytes(raw[:96] + sig_hdr + pad + body)
+elif tool == "rpmsign" and os.environ.get("STUB_RPMSIGN_STAMP"):
+    # Test-only: an rpmsign that writes the lead anew. Only bytes inside the 96-byte lead
+    # change; the signature header and everything after it stay as they were.
+    stamp = os.environ["STUB_RPMSIGN_STAMP"].encode("ascii")[:32]
+    rpm_p = Path(args[-1])
+    raw = bytearray(rpm_p.read_bytes())
+    raw[60 : 60 + len(stamp)] = stamp
+    rpm_p.write_bytes(bytes(raw))
 elif tool == "rpm" and "--querytags" in args:
     if os.environ.get("STUB_RPM_QUERYTAGS_FAIL") == "1":
         raise SystemExit(1)
@@ -1120,6 +1174,21 @@ PY
 	grep -q 'outside its signature header' "$tampered_rpm/sign.err" || fail "the payload change was not named"
 	printf 'test-rpm-repository: a payload changed by rpmsign is refused\n'
 
+	# The signed file keeps the lead it came with. rpmsign may write the lead anew and
+	# nothing rpm verifies covers it; the channel inspector holds a published rpm to the
+	# lead of the release asset it was signed from.
+	local relead_rpm
+	relead_rpm=$(scratch_dir)
+	write_fixture_rpm "$relead_rpm/$FIXTURE_RPM"
+	head -c 96 "$relead_rpm/$FIXTURE_RPM" >"$relead_rpm/lead.before"
+	rc=0
+	STUB_RPMSIGN_STAMP=another-lead run_with_stubs "$tools" "$keys" python3 "$signer" \
+		--rpm "$relead_rpm/$FIXTURE_RPM" >/dev/null 2>"$relead_rpm/sign.err" || rc=$?
+	check_rc "rpmsign that rewrites the lead" 0 "$rc" "$relead_rpm/sign.err"
+	head -c 96 "$relead_rpm/$FIXTURE_RPM" | cmp -s - "$relead_rpm/lead.before" ||
+		fail "the signed rpm lost the lead it came with"
+	printf 'test-rpm-repository: a lead rewritten by rpmsign is put back\n'
+
 	# The production key has a passphrase and rpmsign takes none: the signer
 	# seeds gpg-agent from the passphrase file. With real gpg and a locked
 	# disposable key, the right file signs; a wrong or absent one could not (2).
@@ -1186,7 +1255,7 @@ import sys
 document = json.load(open(sys.argv[1], encoding="utf-8"))
 want_packages = [
     # release
-    ["olivares", "olivares-1.0.1-1.x86_64", "x86_64", "olivares-1.0.1-1.x86_64.rpm"],
+    ["olivares", "olivares-1.0.2-1.x86_64", "x86_64", "olivares-1.0.2-1.x86_64.rpm"],
     # /release
     ["olivares-appliance-base", "olivares-appliance-base-1.9.0-1.noarch", "noarch",
      "olivares-appliance-base-1.9.0-1.noarch.rpm"],
@@ -1431,6 +1500,113 @@ PY
 	grep -qi "olivares-logos\|forbidden" "$logos_repo/logos.err" || fail "logos refusal did not state cause: $(cat "$logos_repo/logos.err")"
 	rm -rf -- "$logos_repo"
 	printf 'test-rpm-repository: SRV-D8 shared-repo gates refuse solo policy, EVR drift, and distro-logos\n'
+
+	# Community-only release inventory (when Server release is absent or draft):
+	# (a) allowed when olivares-selinux EVR <= Server 1.0.0 baseline (0:1.0.0-52.el10);
+	# (b) refused when olivares-selinux EVR advances past 0:1.0.0-52.el10 (would break dnf best=True);
+	# (c) Run 2 with --existing-rpm-dir reuses Run 1's signed Community RPMs byte-for-byte without
+	#     re-signing them and signs only the newly added Server RPMs;
+	# (d) tampered existing RPM payload in --existing-rpm-dir is refused.
+	local comm_dir
+	comm_dir=$(scratch_dir)
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$comm_dir/assets-101" --variant stable \
+		--version 1.0.1 --policy-version 1.0.0 --policy-release 52.el10 >/dev/null
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1 STUB_RPMSIGN_STAMP=run1-sig-stamp-0001
+		fixture_publish_tree --inventory community-release --assets "$comm_dir/assets-101" --version 1.0.1 \
+			--key-dir "$anchors/approved" --out "$comm_dir/tree-run1"
+	) >/dev/null 2>"$comm_dir/run1.err" || rc=$?
+	check_rc "community-release publish tree with baseline policy EVR" 0 "$rc" "$comm_dir/run1.err"
+	for channel in stable security; do
+		for arch_dir in x86_64 aarch64; do
+			python3 - "$comm_dir/tree-run1/$channel/rpm/$arch_dir/delivery.json" "$arch_dir" <<'PY' ||
+import json
+import sys
+
+packages = json.load(open(sys.argv[1], encoding="utf-8"))["packages"]
+got = [item["name"] for item in packages]
+want = ["olivares", "olivares-selinux"]
+if got != want:
+    print(f"{got} != {want}", file=sys.stderr)
+    raise SystemExit(1)
+PY
+				fail "community-release ${channel}/rpm/${arch_dir} delivery.json is not exactly olivares + olivares-selinux"
+		done
+	done
+
+	# Ceiling + 1 (0:1.0.0-53.el10 > 0:1.0.0-52.el10) without Server RPMs must be refused with actionable guidance.
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$comm_dir/assets-101-ceiling-plus-one" --variant stable \
+		--version 1.0.1 --policy-version 1.0.0 --policy-release 53.el10 \
+		--without-appliance-base --without-appliance-policy >/dev/null
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --inventory community-release --assets "$comm_dir/assets-101-ceiling-plus-one" --version 1.0.1 \
+			--key-dir "$anchors/approved" --out "$comm_dir/tree-101-ceiling-plus-one"
+	) >/dev/null 2>"$comm_dir/ceiling-plus-one.err" || rc=$?
+	[[ "$rc" -eq 1 ]] || fail "community-release with ceiling+1 policy EVR (53.el10) exited ${rc}, want 1"
+	grep -qF "Wait for the matching olivares-server release" "$comm_dir/ceiling-plus-one.err" ||
+		fail "community-release ceiling+1 refusal lacked actionable guidance: $(cat "$comm_dir/ceiling-plus-one.err")"
+	grep -qF "SERVER_BASELINE_POLICY_EVR" "$comm_dir/ceiling-plus-one.err" ||
+		fail "community-release ceiling+1 refusal lacked ceiling warning: $(cat "$comm_dir/ceiling-plus-one.err")"
+
+	# Bumped policy EVR (1.0.0-55.el10 > 1.0.0-52.el10) without Server RPMs must be refused.
+	python3 "$root/scripts/package_repository_test_fixtures.py" --out "$comm_dir/assets-102-bumped" --variant stable \
+		--version 1.0.2 --policy-version 1.0.0 --policy-release 55.el10 \
+		--without-appliance-base --without-appliance-policy >/dev/null
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --inventory community-release --assets "$comm_dir/assets-102-bumped" --version 1.0.2 \
+			--key-dir "$anchors/approved" --out "$comm_dir/tree-102-bumped"
+	) >/dev/null 2>"$comm_dir/bumped.err" || rc=$?
+	[[ "$rc" -eq 1 ]] || fail "community-release with bumped policy EVR exited ${rc}, want 1"
+	grep -qi "best=True\|refusing Community-only" "$comm_dir/bumped.err" ||
+		fail "community-release bumped policy refusal did not name its cause: $(cat "$comm_dir/bumped.err")"
+
+	# Run 2 with --existing-rpm-dir reuses Run 1's signed RPM bytes untouched even when the signer stamp changes.
+	mkdir -p "$comm_dir/existing-run1"
+	cp "$comm_dir/tree-run1/stable/rpm/x86_64/olivares_1.0.1_linux_amd64.rpm" \
+		"$comm_dir/tree-run1/stable/rpm/aarch64/olivares_1.0.1_linux_arm64.rpm" \
+		"$comm_dir/tree-run1/stable/rpm/x86_64/olivares-selinux_1.0.1_linux_noarch.rpm" \
+		"$comm_dir/existing-run1/"
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1 STUB_RPMSIGN_STAMP=run2-sig-stamp-0002
+		fixture_publish_tree --inventory release --assets "$comm_dir/assets-101" --version 1.0.1 \
+			--key-dir "$anchors/approved" --existing-rpm-dir "$comm_dir/existing-run1" \
+			--out "$comm_dir/tree-run2"
+	) >/dev/null 2>"$comm_dir/run2.err" || rc=$?
+	check_rc "run-2 full publish reusing run-1 signed Community RPMs" 0 "$rc" "$comm_dir/run2.err"
+	cmp -s "$comm_dir/tree-run1/stable/rpm/x86_64/olivares_1.0.1_linux_amd64.rpm" \
+		"$comm_dir/tree-run2/stable/rpm/x86_64/olivares_1.0.1_linux_amd64.rpm" ||
+		fail "run-2 changed immutable olivares amd64 rpm bytes"
+	cmp -s "$comm_dir/tree-run1/stable/rpm/aarch64/olivares_1.0.1_linux_arm64.rpm" \
+		"$comm_dir/tree-run2/stable/rpm/aarch64/olivares_1.0.1_linux_arm64.rpm" ||
+		fail "run-2 changed immutable olivares arm64 rpm bytes"
+	cmp -s "$comm_dir/tree-run1/stable/rpm/x86_64/olivares-selinux_1.0.1_linux_noarch.rpm" \
+		"$comm_dir/tree-run2/stable/rpm/x86_64/olivares-selinux_1.0.1_linux_noarch.rpm" ||
+		fail "run-2 changed immutable olivares-selinux rpm bytes"
+	[[ -s "$comm_dir/tree-run2/stable/rpm/x86_64/olivares-appliance-base_1.0.1_linux_amd64.rpm" &&
+		-s "$comm_dir/tree-run2/stable/rpm/x86_64/olivares-appliance-selinux_1.0.1_linux_noarch.rpm" ]] ||
+		fail "run-2 did not add both Server appliance RPMs"
+
+	# Tampered existing RPM payload in --existing-rpm-dir is refused.
+	cp -a "$comm_dir/existing-run1" "$comm_dir/existing-tampered"
+	printf 'x' >>"$comm_dir/existing-tampered/olivares_1.0.1_linux_amd64.rpm"
+	rc=0
+	(
+		export OLIVARES_PACKAGE_REPO_TEST_ONLY=1
+		fixture_publish_tree --inventory release --assets "$comm_dir/assets-101" --version 1.0.1 \
+			--key-dir "$anchors/approved" --existing-rpm-dir "$comm_dir/existing-tampered" \
+			--out "$comm_dir/tree-tampered"
+	) >/dev/null 2>"$comm_dir/tampered.err" || rc=$?
+	[[ "$rc" -eq 1 ]] || fail "tampered existing rpm exited ${rc}, want 1"
+	grep -qi "payload\|differs" "$comm_dir/tampered.err" ||
+		fail "tampered existing rpm refusal did not name payload mismatch: $(cat "$comm_dir/tampered.err")"
+	rm -rf -- "$comm_dir"
+	printf 'test-rpm-repository: community-release EVR guard and run-2 immutable RPM reuse passed\n'
 	# A release without its policy rpm is refused before anything is signed.
 	local no_policy
 	no_policy=$(scratch_dir)
@@ -2136,6 +2312,7 @@ appliance_policy_asset() {
 use_inventory() {
 	case "$1" in
 	release) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
+	community-release) RPM_ARCHES=(amd64:x86_64 arm64:aarch64) ;;
 	candidate)
 		[[ "${OLIVARES_PACKAGE_REPO_TEST_ONLY:-}" == 1 ]] ||
 			blind "the candidate inventory is signed only with a test key (OLIVARES_PACKAGE_REPO_TEST_ONLY)"
@@ -2146,7 +2323,7 @@ use_inventory() {
 }
 
 publish_rpm() {
-	local assets="" server_assets="" server_checksums="" version="" out="" public_key="" image="" work="" inventory=release
+	local assets="" server_assets="" server_checksums="" version="" out="" public_key="" image="" work="" inventory=release existing_rpm_dir=""
 	# shellcheck disable=SC1090
 	source "$client"
 	image="$FEDORA_44_IMAGE"
@@ -2156,6 +2333,7 @@ publish_rpm() {
 		--assets) assets="${2:-}"; shift 2 ;;
 		--server-assets) server_assets="${2:-}"; shift 2 ;;
 		--server-checksums) server_checksums="${2:-}"; shift 2 ;;
+		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
 		--public-key) public_key="${2:-}"; shift 2 ;;
@@ -2174,6 +2352,10 @@ publish_rpm() {
 	else
 		server_assets="$assets"
 		server_checksums="$assets/checksums.txt"
+	fi
+	if [[ -n "$existing_rpm_dir" ]]; then
+		[[ "$existing_rpm_dir" == /* && -d "$existing_rpm_dir" && ! -L "$existing_rpm_dir" ]] ||
+			blind "--existing-rpm-dir must be an existing absolute directory"
 	fi
 	[[ "$out" == /* && ! -e "$out" && -d "$(dirname -- "$out")" ]] || blind "--out must be a new absolute path"
 	local descriptor="${OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE:-}"
@@ -2207,6 +2389,18 @@ publish_rpm() {
 			cp -- "$server_assets/$asset" "$work/input/"
 		done
 	fi
+	local extra_inside_args=()
+	if [[ -n "$existing_rpm_dir" ]]; then
+		mkdir -p "$work/existing"
+		local existing_file
+		for existing_file in "$existing_rpm_dir"/*.rpm; do
+			[[ -e "$existing_file" ]] || continue
+			[[ -f "$existing_file" && ! -L "$existing_file" ]] ||
+				fail "existing rpm is not a regular file: $(basename -- "$existing_file")"
+			cp -- "$existing_file" "$work/existing/"
+		done
+		extra_inside_args=(--existing-rpm-dir /work/existing)
+	fi
 	timeout 300 docker pull "$image"
 	local image_id
 	image_id=$(prepare_tools_image "$image" "$work/tools.iid")
@@ -2237,7 +2431,7 @@ publish_rpm() {
 		--volume "${root}:/src:ro" --volume "${work}:/work" \
 		"$image_id" bash /src/scripts/test-rpm-repository.sh --inside-publish-rpm \
 		--input /work/input --out /work/out --public-key /keys/public.asc --version "$version" \
-		--inventory "$inventory"
+		--inventory "$inventory" "${extra_inside_args[@]}"
 	docker rmi "$image_id" >/dev/null 2>&1 || true
 	mv -- "$work/out" "$out"
 	cleanup_publish_work
@@ -2270,11 +2464,52 @@ if hashlib.sha256(path.read_bytes()).hexdigest() != expected[0].lower():
 PY
 }
 
+# Verify that an already-published signed RPM keeps the exact header+payload body
+# of the authenticated release asset before reusing it untouched (preventing
+# non-deterministic rpmsign timestamps from colliding with immutable R2 objects).
+check_existing_rpm_body() {
+	python3 - "$signer" "$1" "$2" <<'PY'
+import importlib.util
+import sys
+from pathlib import Path
+
+signer_path, release_rpm, existing_rpm = sys.argv[1:]
+spec = importlib.util.spec_from_file_location("rpm_payload_sign", signer_path)
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+release_body = mod.rpm_body(Path(release_rpm).read_bytes(), Path(release_rpm).name)
+existing_body = mod.rpm_body(Path(existing_rpm).read_bytes(), Path(existing_rpm).name)
+if existing_body != release_body:
+    print(
+        f"test-rpm-repository: refused — existing signed RPM {Path(existing_rpm).name} payload differs from authenticated release asset",
+        file=sys.stderr,
+    )
+    raise SystemExit(1)
+PY
+}
+
+# Top-level helper for inside_publish_rpm so container_commands resolves it as an internal shell function.
+# Sets STAGED_NEEDS_SIGN=0 when an already-published signed RPM was verified and reused, else 1.
+stage_rpm_for_sign() {
+	local name="$1" input_dir="$2" existing_dir="$3" signed_dir="$4" pub_key="$5"
+	if [[ -n "$existing_dir" && -f "$existing_dir/$name" ]]; then
+		check_existing_rpm_body "$input_dir/$name" "$existing_dir/$name"
+		cp -- "$existing_dir/$name" "$signed_dir/$name"
+		python3 "$signer" --verify-with "$pub_key" --rpm "$signed_dir/$name" >/dev/null
+		printf 'test-rpm-repository: reused already-published signed RPM unchanged: %s\n' "$name"
+		STAGED_NEEDS_SIGN=0
+		return 0
+	fi
+	cp -- "$input_dir/$name" "$signed_dir/$name"
+	STAGED_NEEDS_SIGN=1
+}
+
 # Inside the tools image (or under the fixture's stub tools): sign each release
-# rpm and the policy rpm once, then render and verify one rpm-md tree per
-# channel and arch, serving that arch's rpm and the policy rpm.
+# rpm and the policy rpm once (reusing any already-published signed RPMs supplied
+# via --existing-rpm-dir after proving payload identity and pinned signature),
+# then render and verify one rpm-md tree per channel and arch.
 inside_publish_rpm() {
-	local input="" out="" public_key="" version="" inventory=release
+	local input="" out="" public_key="" version="" inventory=release existing_rpm_dir=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--inventory) inventory="${2:-}"; shift 2 ;;
@@ -2282,28 +2517,32 @@ inside_publish_rpm() {
 		--out) out="${2:-}"; shift 2 ;;
 		--public-key) public_key="${2:-}"; shift 2 ;;
 		--version) version="${2:-}"; shift 2 ;;
+		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
 		*) blind "unknown inside publish argument: $1" ;;
 		esac
 	done
 	use_inventory "$inventory"
 	[[ -d "$input" && -d "$out" && -f "$public_key" ]] || blind "inside publish mounts are absent"
+	[[ -z "$existing_rpm_dir" || -d "$existing_rpm_dir" ]] || blind "existing rpm mount is absent: ${existing_rpm_dir}"
 	release_tag "$version" >/dev/null || exit 2
 	command -v python3 >/dev/null 2>&1 || blind "python3 is absent from the tools image; TOOL_NEVRAS pins it"
 	local fingerprint
 	fingerprint=$(python3 -c 'import json, os; print(json.load(open(os.environ["OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE"]))["openpgp_fingerprint"])') ||
 		blind "the key descriptor has no fingerprint"
-	local pair asset arch identity rc channel dir policy app_base app_policy policy_evr app_policy_evr
+	local pair asset arch identity rc channel dir policy app_base app_policy policy_evr app_policy_evr STAGED_NEEDS_SIGN
 	local signed="$input/signed" served=() to_sign=()
 	local render_flags=(--shared-repo)
 	[[ "$inventory" == candidate ]] && render_flags+=(--allow-candidate)
+	[[ "$inventory" == community-release ]] && render_flags+=(--allow-community-only)
 	mkdir -p "$signed"
+
 	policy=$(policy_asset "$version")
 	[[ -f "$input/$policy" ]] || blind "policy rpm is absent: ${policy}"
-	cp -- "$input/$policy" "$signed/$policy"
+	stage_rpm_for_sign "$policy" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+	[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$policy")
 	identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$policy") || blind "rpm cannot read ${policy}"
 	[[ "$identity" == "${POLICY_PACKAGE} "*" noarch" ]] || fail "${policy} is '${identity}', want '${POLICY_PACKAGE} VERSION noarch'"
 	policy_evr=$(rpm -qp --qf '%{EPOCH}:%{VERSION}-%{RELEASE}\n' "$signed/$policy") || blind "rpm cannot read EVR of ${policy}"
-	to_sign+=(--rpm "$signed/$policy")
 	app_base=""
 	app_policy=""
 	if [[ "$inventory" == release ]]; then
@@ -2311,8 +2550,10 @@ inside_publish_rpm() {
 		app_policy=$(appliance_policy_asset "$version")
 		[[ -f "$input/$app_base" ]] || fail "appliance base rpm is absent: ${app_base}"
 		[[ -f "$input/$app_policy" ]] || fail "appliance policy rpm is absent: ${app_policy}"
-		cp -- "$input/$app_base" "$signed/$app_base"
-		cp -- "$input/$app_policy" "$signed/$app_policy"
+		stage_rpm_for_sign "$app_base" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$app_base")
+		stage_rpm_for_sign "$app_policy" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$app_policy")
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$app_base") || blind "rpm cannot read ${app_base}"
 		[[ "$identity" == "${APPLIANCE_BASE_PACKAGE} ${version} x86_64" ]] ||
 			fail "${app_base} is '${identity}', want '${APPLIANCE_BASE_PACKAGE} ${version} x86_64'"
@@ -2323,20 +2564,21 @@ inside_publish_rpm() {
 			blind "rpm cannot read EVR of ${app_policy}"
 		[[ "$policy_evr" == "$app_policy_evr" ]] ||
 			fail "${APPLIANCE_POLICY_PACKAGE} EVR (${app_policy_evr}) differs from ${POLICY_PACKAGE} EVR (${policy_evr})"
-		to_sign+=(--rpm "$signed/$app_base" --rpm "$signed/$app_policy")
 	fi
 	for pair in "${RPM_ARCHES[@]}"; do
 		asset="olivares_${version}_linux_${pair%%:*}.rpm"
 		arch="${pair##*:}"
 		[[ -f "$input/$asset" ]] || blind "release rpm is absent: ${asset}"
-		cp -- "$input/$asset" "$signed/$asset"
+		stage_rpm_for_sign "$asset" "$input" "$existing_rpm_dir" "$signed" "$public_key"
+		[[ "$STAGED_NEEDS_SIGN" -eq 1 ]] && to_sign+=(--rpm "$signed/$asset")
 		identity=$(rpm -qp --qf '%{NAME} %{VERSION} %{ARCH}\n' "$signed/$asset") || blind "rpm cannot read ${asset}"
 		[[ "$identity" == "olivares ${version} ${arch}" ]] || fail "${asset} is '${identity}', want 'olivares ${version} ${arch}'"
-		to_sign+=(--rpm "$signed/$asset")
 	done
-	rc=0
-	python3 "$signer" "${to_sign[@]}" || rc=$?
-	[[ "$rc" -eq 0 ]] || exit "$rc"
+	if [[ "${#to_sign[@]}" -gt 0 ]]; then
+		rc=0
+		python3 "$signer" "${to_sign[@]}" || rc=$?
+		[[ "$rc" -eq 0 ]] || exit "$rc"
+	fi
 	for channel in "${RPM_CHANNELS[@]}"; do
 		for pair in "${RPM_ARCHES[@]}"; do
 			asset="olivares_${version}_linux_${pair%%:*}.rpm"
@@ -2368,7 +2610,7 @@ inside_publish_rpm() {
 # gpg, so the publisher batteries can hold a genuine S3 tree without a
 # container. It refuses to run without OLIVARES_PACKAGE_REPO_TEST_ONLY=1.
 fixture_publish_tree() {
-	local assets="" version="" key_dir="" out="" inventory=release
+	local assets="" version="" key_dir="" out="" inventory=release existing_rpm_dir=""
 	while [[ "$#" -gt 0 ]]; do
 		case "$1" in
 		--inventory) inventory="${2:-}"; shift 2 ;;
@@ -2376,6 +2618,7 @@ fixture_publish_tree() {
 		--version) version="${2:-}"; shift 2 ;;
 		--key-dir) key_dir="${2:-}"; shift 2 ;;
 		--out) out="${2:-}"; shift 2 ;;
+		--existing-rpm-dir) existing_rpm_dir="${2:-}"; shift 2 ;;
 		*) blind "unknown fixture argument: $1" ;;
 		esac
 	done
@@ -2404,13 +2647,17 @@ fixture_publish_tree() {
 		[[ -f "$assets/$app_base" ]] && cp -- "$assets/$app_base" "$work/input/"
 		[[ -f "$assets/$app_policy" ]] && cp -- "$assets/$app_policy" "$work/input/"
 	fi
+	local extra_args=()
+	if [[ -n "$existing_rpm_dir" ]]; then
+		extra_args=(--existing-rpm-dir "$existing_rpm_dir")
+	fi
 	# A child process, so errexit holds inside it whatever the caller's context.
 	local rc=0
-	STUB_LOG="$bin/calls.jsonl" PATH="$bin" \
+	STUB_LOG="$bin/calls.jsonl" STUB_RPMSIGN_REAL_GPG=1 PATH="$bin" \
 		OLIVARES_PACKAGE_REPO_KEY_DESCRIPTOR_FILE="$key_dir/descriptor.json" \
 		OLIVARES_PACKAGE_REPO_OPENPGP_SECRET_KEY_FILE="$key_dir/openpgp-secret.asc" \
 		bash "$root/scripts/test-rpm-repository.sh" --inside-publish-rpm --input "$work/input" --out "$out" \
-		--public-key "$key_dir/openpgp-public.asc" --version "$version" --inventory "$inventory" || rc=$?
+		--public-key "$key_dir/openpgp-public.asc" --version "$version" --inventory "$inventory" "${extra_args[@]}" || rc=$?
 	rm -rf -- "$bin" "$work"
 	return "$rc"
 }

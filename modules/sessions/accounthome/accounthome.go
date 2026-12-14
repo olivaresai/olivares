@@ -57,11 +57,21 @@ const (
 	// that person's terminal runs under. It starts with a dot for the same reason
 	// as StagingDir: no account's custody can ever be confused with it.
 	PersonsDir = ".persons"
+	// GitTrustRootDir holds each person's accepted Git repositories beside the accounts'
+	// homes and outside PersonsDir (Person.GitTrustRelative), so a session's terminal
+	// (whose HOME is a session entry of PersonsDir) reads its person's accepted
+	// repositories without ever reaching two entries of PersonsDir. It starts with a dot
+	// for the same reason as StagingDir and PersonsDir.
+	GitTrustRootDir = ".git-trust"
 	// LaunchersDir holds, beside a person's own home, the launchers the engine writes for
 	// the tools that person's own terminal runs on their own accounts (Person.LaunchersRelative).
 	// They are the engine's: the person's shell runs them and does not write them, and the
 	// engine writes nothing in a person's home.
 	LaunchersDir = "own-logins"
+	// GitTrustDir holds a person's accepted Git repositories (an internal design note (not shipped)) under
+	// GitTrustRootDir/<tenant>/<user>/GitTrustDir: the engine alone writes it, the
+	// person's terminal reads it.
+	GitTrustDir = "git-trust"
 	// ProfileHomesDir holds, beside a person's own home, the HOME of that person's sessions
 	// on each provider profile that is not their own account (Person.ProfileHomeRelative):
 	// a profile the organization shares keeps each person's tool state apart.
@@ -69,8 +79,10 @@ const (
 	// launcherPrefix starts the directory that holds the homes of a launcher that is not a
 	// person, an agent or a credential with no account (LauncherProfileHomeRelative).
 	launcherPrefix = ".launcher-"
-	// sessionHomePrefix starts the directory that holds the home of one person's
-	// terminals opened from one session (Person.SessionHomeRelative).
+	// sessionHomePrefix starts the directory that holds what is one session's alone: the
+	// home of the person's terminals opened from it (Person.SessionHomeRelative), and the
+	// session's own home on its provider profile when it is handed a value its launcher's
+	// other sessions are not (Person.SessionProfileHomeRelative).
 	sessionHomePrefix = ".session-"
 	// accountsDir is what the accounts root is called under a data directory.
 	accountsDir = "accounts"
@@ -224,6 +236,20 @@ func (p Person) LaunchersRelative() (string, error) {
 	return path.Join(path.Dir(home), LaunchersDir), nil
 }
 
+// GitTrustRelative returns the directory of the person's accepted Git repositories:
+// GitTrustRootDir/<tenant>/<user>/GitTrustDir, under a sibling root beside PersonsDir so a
+// session's terminal (whose HOME is a session entry of PersonsDir) reads it without ever
+// reaching two entries of PersonsDir.
+func (p Person) GitTrustRelative() (string, error) {
+	if err := component("the tenant", p.Tenant); err != nil {
+		return "", err
+	}
+	if err := component("the person", p.User); err != nil {
+		return "", err
+	}
+	return path.Join(GitTrustRootDir, p.Tenant, p.User, GitTrustDir), nil
+}
+
 // ProfileHomeRelative returns the HOME of the person's sessions on the provider profile
 // profile: PersonsDir/<tenant>/<user>/ProfileHomesDir/<profile>, beside the person's own home
 // and never inside it, so neither their terminal nor another person's session is given it.
@@ -273,6 +299,45 @@ func (p Person) SessionHomeRelative(session string) (string, error) {
 	// Neither name holds a control character (component), so NUL separates them.
 	digest := sha256.Sum256([]byte(p.User + "\x00" + session))
 	return path.Join(PersonsDir, p.Tenant, sessionHomePrefix+hex.EncodeToString(digest[:]), UserDir), nil
+}
+
+// IsSessionEntry reports whether name is a session's entry of a persons folder: the directory
+// that holds what is one session's alone (SessionHomeRelative, SessionProfileHomeRelative).
+func IsSessionEntry(name string) bool {
+	return len(name) > len(sessionHomePrefix) && strings.HasPrefix(name, sessionHomePrefix)
+}
+
+// SessionProfileHomeRelative returns the HOME of one session of the person on the provider
+// profile profile, for a session that is handed a value its other sessions on that profile
+// are not: PersonsDir/<tenant>/.session-<digest>/ProfileHomesDir/<profile>, in the entry that
+// holds the home of the session's terminals (SessionHomeRelative) and beside it, so it is
+// typed and covered as the person's own home for the profile is (ProfileHomeRelative) and
+// leaves with the person as that entry does, or earlier with its session.
+func (p Person) SessionProfileHomeRelative(session, profile string) (string, error) {
+	home, err := p.SessionHomeRelative(session)
+	if err != nil {
+		return "", err
+	}
+	if err := component("the provider profile", profile); err != nil {
+		return "", err
+	}
+	return path.Join(path.Dir(home), ProfileHomesDir, profile), nil
+}
+
+// LauncherSessionProfileHomeRelative returns the HOME of one session on the provider profile
+// profile that a launcher who is not a person started:
+// PersonsDir/<tenant>/.session-<digest>/ProfileHomesDir/<profile>. The digest is of the
+// launcher's identity and the session together, as a person's is of the person and the session.
+func LauncherSessionProfileHomeRelative(tenant, launcher, session, profile string) (string, error) {
+	if _, err := LauncherProfileHomeRelative(tenant, launcher, profile); err != nil {
+		return "", err
+	}
+	if err := component("the session", session); err != nil {
+		return "", err
+	}
+	// Neither name holds a control character, so NUL separates them.
+	digest := sha256.Sum256([]byte(launcher + "\x00" + session))
+	return path.Join(PersonsDir, tenant, sessionHomePrefix+hex.EncodeToString(digest[:]), ProfileHomesDir, profile), nil
 }
 
 // Staging returns the directory one build works in, named by the identity of

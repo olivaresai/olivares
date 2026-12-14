@@ -337,3 +337,34 @@ describe('useLiveStream — a stream the server ended for good', () => {
     ).toEqual(['last'])
   })
 })
+
+describe('useLiveStream — a stream the server refused', () => {
+  it('is asked once on a refusal, while a 5xx is asked again', async () => {
+    const answered: number[] = []
+    let answer = 403
+    fetchSpy.mockImplementation((async () => {
+      answered.push(answer)
+      return new Response('{}', {
+        status: answer,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }) as typeof fetch)
+    const sink = {
+      got: [] as { ctx: string | number | undefined; id: string }[],
+    }
+    const view = render(<Consumer sink={sink} />)
+    await waitFor(() =>
+      expect(view.getByTestId('status').textContent).toBe('error'),
+    )
+    // Past the first backoff (1 s): nothing asks it again.
+    await new Promise((r) => setTimeout(r, 1500))
+    expect(answered, 'refused/asked-once').toEqual([403])
+    view.unmount()
+    answer = 503
+    const again = render(<Consumer sink={sink} />)
+    await waitFor(() => expect(answered).toEqual([403, 503, 503]), {
+      timeout: 3000,
+    })
+    again.unmount()
+  }, 10_000)
+})

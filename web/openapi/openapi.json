@@ -2193,6 +2193,40 @@
         ],
         "type": "object"
       },
+      "EditionSwitchStatus": {
+        "description": "Live progress of an in-flight or recently completed package or OTA edition switch.",
+        "properties": {
+          "edition": {
+            "type": "string"
+          },
+          "error_code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "phase": {
+            "enum": [
+              "idle",
+              "checking",
+              "configuring_channel",
+              "installing",
+              "restarting",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "type": "object"
+      },
       "EffectiveConfigEntry": {
         "properties": {
           "key": {
@@ -2450,12 +2484,22 @@
                 "type": "boolean"
               },
               "install": {
-                "description": "How this engine was installed.",
+                "description": "How this engine was installed; unknown when this process could not ask the package manager who owns its binary.",
                 "enum": [
                   "binary",
                   "container",
                   "package",
-                  "kubernetes"
+                  "appliance",
+                  "wsl",
+                  "kubernetes",
+                  "unknown"
+                ],
+                "type": "string"
+              },
+              "route": {
+                "description": "activate on a server activated with a key: command is then `olivares activate`, which finishes the switch from the activation the server stores, with no key, connection or download token. Absent otherwise.",
+                "enum": [
+                  "activate"
                 ],
                 "type": "string"
               },
@@ -2529,6 +2573,56 @@
           "version",
           "update_available",
           "running_sessions"
+        ],
+        "type": "object"
+      },
+      "EntitledChannelStatus": {
+        "description": "An Olivares AI Server entitled package channel that cannot be read or renewed: the package manager skips it, so no Olivares AI update arrives from it while the operating system's updates go on. Display only.",
+        "properties": {
+          "action": {
+            "description": "Remediation class derived from the channel state: retry, bind, way_back, or inspect.",
+            "enum": [
+              "retry",
+              "bind",
+              "way_back",
+              "inspect"
+            ],
+            "type": "string"
+          },
+          "checked_at": {
+            "description": "The last check that found it so.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "command": {
+            "description": "The one command to run on the server.",
+            "type": "string"
+          },
+          "reason": {
+            "description": "What the licensing service or the package manager answered, on one line, without a credential.",
+            "type": "string"
+          },
+          "since": {
+            "description": "When the channel was first found in this state. Absent when its recorded state could not be read.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "description": "not_renewed: the licensing service gave no new download credential. unreadable: the package manager could not read the channel with the credential it holds.",
+            "enum": [
+              "not_renewed",
+              "unreadable"
+            ],
+            "type": "string"
+          },
+          "then": {
+            "description": "What the command does, or what happens without it.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "command"
         ],
         "type": "object"
       },
@@ -3336,6 +3430,108 @@
         ],
         "type": "object"
       },
+      "LicenseKeyActivation": {
+        "description": "This server's activation with a license key. Display only.",
+        "properties": {
+          "command": {
+            "description": "The one next step while state is unfinished, to run on the server: the same command `olivares license status` prints under edition_switch.command (on a package install, `sudo olivares activate`, which finishes the switch from the stored activation). Absent in the other states.",
+            "type": "string"
+          },
+          "edition": {
+            "enum": [
+              "engineer",
+              "business",
+              "enterprise"
+            ],
+            "type": "string"
+          },
+          "last_refresh": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "next_refresh": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "reason": {
+            "description": "The license service's reason when state is stopped; license_not_in_effect when state is unfinished and the license is expired, removed or replaced, so activating again needs the key.",
+            "type": "string"
+          },
+          "refresh_failing": {
+            "description": "True when the last renewal could not reach the license service; local lease keeps running.",
+            "type": "boolean"
+          },
+          "state": {
+            "description": "active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable.",
+            "enum": [
+              "active",
+              "unfinished",
+              "stopped"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "edition",
+          "state"
+        ],
+        "type": "object"
+      },
+      "LicenseKeyActivationResult": {
+        "properties": {
+          "command": {
+            "description": "Fallback command when 1-click switch is unavailable.",
+            "type": "string"
+          },
+          "edition": {
+            "enum": [
+              "engineer",
+              "business",
+              "enterprise"
+            ],
+            "type": "string"
+          },
+          "edition_switch_available": {
+            "description": "True when 1-click edition switching is available on this server.",
+            "type": "boolean"
+          },
+          "error_code": {
+            "description": "Structured error code such as ota_volume_noexec.",
+            "type": "string"
+          },
+          "finished": {
+            "description": "True when this build already runs the activated edition.",
+            "type": "boolean"
+          },
+          "license": {
+            "$ref": "#/components/schemas/LicenseStatus"
+          },
+          "message": {
+            "description": "Human-readable result summary.",
+            "type": "string"
+          },
+          "result": {
+            "enum": [
+              "activated",
+              "invalid_key",
+              "in_use",
+              "transfer_limit",
+              "unreachable"
+            ],
+            "type": "string"
+          },
+          "switching": {
+            "description": "True when a 1-click edition switch has started in the background.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "message",
+          "finished"
+        ],
+        "type": "object"
+      },
       "LicenseStatus": {
         "description": "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.",
         "properties": {
@@ -3371,6 +3567,16 @@
             "description": "The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change.",
             "type": "string"
           },
+          "edition_switch_available": {
+            "description": "True when 1-click edition switching is active on this server.",
+            "type": "boolean"
+          },
+          "edition_switch_status": {
+            "$ref": "#/components/schemas/EditionSwitchStatus"
+          },
+          "entitled_channel": {
+            "$ref": "#/components/schemas/EntitledChannelStatus"
+          },
           "expires_at": {
             "format": "date-time",
             "type": "string"
@@ -3404,8 +3610,20 @@
             "format": "date-time",
             "type": "string"
           },
+          "key_activation": {
+            "$ref": "#/components/schemas/LicenseKeyActivation"
+          },
           "lease_until": {
             "format": "date-time",
+            "type": "string"
+          },
+          "license_edition": {
+            "description": "The edition the installed license names, whatever its status: business for an Olivares AI Business license that expired, while licensed_edition, what it entitles now, is community. Absent without a license that verifies and for a product this build does not know.",
+            "enum": [
+              "engineer",
+              "business",
+              "enterprise"
+            ],
             "type": "string"
           },
           "license_fingerprint": {
@@ -10108,6 +10326,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "`true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter.",
+            "in": "query",
+            "name": "exclude_internal",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10507,6 +10734,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "`true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter.",
+            "in": "query",
+            "name": "exclude_internal",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10765,6 +11001,15 @@
               "minimum": 1,
               "type": "integer"
             }
+          },
+          {
+            "description": "`true` also leaves out the engine's supporting records (actions ending in `.record`, `.read` or `.stream.open`, and `sessions.run.attach`), looking as far back as it takes to find `limit` other events. `false` or an empty value is no filter; any other value is a 400.",
+            "in": "query",
+            "name": "exclude_internal",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -10997,6 +11242,15 @@
             "required": false,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "description": "`true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter.",
+            "in": "query",
+            "name": "exclude_internal",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -19754,6 +20008,132 @@
         "x-stability": "stable"
       }
     },
+    "/v1/console/license/activate": {
+      "post": {
+        "description": "Activates a paid edition with an activation key and initiates an in-place edition switch when available.",
+        "operationId": "activateLicenseKey",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "key": {
+                    "description": "The OAI-... activation key from the purchase email or customer portal",
+                    "format": "password",
+                    "type": "string"
+                  },
+                  "transfer": {
+                    "description": "Move the license here from another server (at most 3 times in 30 days)",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "key"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicenseKeyActivationResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            },
+            "description": "Rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Activate a paid edition with a license key and optionally switch the server in place",
+        "tags": [
+          "console"
+        ],
+        "x-required-permission": "system:admin",
+        "x-stability": "stable"
+      }
+    },
     "/v1/console/logs/buffer": {
       "get": {
         "description": "Returns the engine log's ring-buffer snapshot, newest last, filtered by module and level. total is the number of ring entries that matched the filter (not the page size) and truncated says older matches were left out.",
@@ -26937,6 +27317,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -27335,6 +27748,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -28288,6 +28703,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -28686,6 +29134,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -30371,6 +30821,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -30769,6 +31252,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -31615,6 +32100,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -32013,6 +32531,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -33066,6 +33586,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -33464,6 +34017,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -34309,6 +34864,39 @@
                         "committed": {
                           "type": "boolean"
                         },
+                        "committed_paths": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "left_out_truncated": {
+                          "type": "boolean"
+                        },
                         "pull_request": {
                           "properties": {
                             "acknowledged": {
@@ -34707,6 +35295,8 @@
                       },
                       "required": [
                         "committed",
+                        "committed_paths",
+                        "left_out",
                         "state"
                       ],
                       "type": "object"
@@ -35327,427 +35917,37 @@
                     "committed": {
                       "type": "boolean"
                     },
-                    "pull_request": {
-                      "properties": {
-                        "acknowledged": {
-                          "properties": {
-                            "acknowledged": {
-                              "type": "boolean"
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "request_id": {
-                              "type": "string"
-                            },
-                            "status": {
-                              "format": "int64",
-                              "type": "integer"
-                            }
-                          },
-                          "required": [
-                            "acknowledged"
-                          ],
-                          "type": "object"
-                        },
-                        "answer": {
-                          "type": "string"
-                        },
-                        "attempt": {
-                          "format": "int64",
-                          "type": "integer"
-                        },
-                        "authorized_by": {
-                          "type": "string"
-                        },
-                        "content_match": {
-                          "type": "boolean"
-                        },
-                        "dispatch_deadline": {
-                          "type": "string"
-                        },
-                        "effect": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "observed": {
-                          "properties": {
-                            "at": {
-                              "type": "string"
-                            },
-                            "comment_id": {
-                              "type": "string"
-                            },
-                            "comment_url": {
-                              "type": "string"
-                            },
-                            "head_sha": {
-                              "type": "string"
-                            },
-                            "merge_commit_sha": {
-                              "type": "string"
-                            },
-                            "merge_tree": {
-                              "type": "string"
-                            },
-                            "merged": {
-                              "type": "boolean"
-                            },
-                            "number": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "present": {
-                              "type": "boolean"
-                            },
-                            "sha": {
-                              "type": "string"
-                            },
-                            "source": {
-                              "type": "string"
-                            },
-                            "url": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "merged",
-                            "present"
-                          ],
-                          "type": "object"
-                        },
-                        "operation_id": {
-                          "type": "string"
-                        },
-                        "proposal": {
-                          "properties": {
-                            "approval_id": {
-                              "type": "string"
-                            },
-                            "session_run": {
-                              "type": "string"
-                            }
-                          },
-                          "required": [
-                            "approval_id",
-                            "session_run"
-                          ],
-                          "type": "object"
-                        },
-                        "reason": {
-                          "type": "string"
-                        },
-                        "receipt": {
-                          "type": "string"
-                        },
-                        "release_failure": {
-                          "type": "string"
-                        },
-                        "requested": {
-                          "properties": {
-                            "base": {
-                              "type": "string"
-                            },
-                            "commit": {
-                              "type": "string"
-                            },
-                            "cost_micro_usd": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "expected_head": {
-                              "type": "string"
-                            },
-                            "expected_old": {
-                              "type": "string"
-                            },
-                            "head_ref": {
-                              "type": "string"
-                            },
-                            "method": {
-                              "type": "string"
-                            },
-                            "number": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "pull_request_url": {
-                              "type": "string"
-                            },
-                            "ref": {
-                              "type": "string"
-                            },
-                            "state": {
-                              "type": "string"
-                            },
-                            "title": {
-                              "type": "string"
-                            },
-                            "tree": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "session_run": {
-                          "type": "string"
-                        },
-                        "state": {
-                          "type": "string"
-                        },
-                        "target_id": {
-                          "type": "string"
-                        },
-                        "target_version": {
-                          "format": "int64",
-                          "type": "integer"
-                        }
+                    "committed_paths": {
+                      "items": {
+                        "type": "string"
                       },
-                      "required": [
-                        "acknowledged",
-                        "attempt",
-                        "effect",
-                        "id",
-                        "observed",
-                        "operation_id",
-                        "receipt",
-                        "requested",
-                        "state",
-                        "target_id",
-                        "target_version"
-                      ],
-                      "type": "object"
+                      "type": "array"
                     },
-                    "pull_request_error": {
-                      "type": "string"
-                    },
-                    "pull_request_url": {
-                      "type": "string"
-                    },
-                    "push": {
-                      "properties": {
-                        "acknowledged": {
-                          "properties": {
-                            "acknowledged": {
-                              "type": "boolean"
-                            },
-                            "at": {
-                              "type": "string"
-                            },
-                            "request_id": {
-                              "type": "string"
-                            },
-                            "status": {
-                              "format": "int64",
-                              "type": "integer"
-                            }
+                    "left_out": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
                           },
-                          "required": [
-                            "acknowledged"
-                          ],
-                          "type": "object"
-                        },
-                        "answer": {
-                          "type": "string"
-                        },
-                        "attempt": {
-                          "format": "int64",
-                          "type": "integer"
-                        },
-                        "authorized_by": {
-                          "type": "string"
-                        },
-                        "content_match": {
-                          "type": "boolean"
-                        },
-                        "dispatch_deadline": {
-                          "type": "string"
-                        },
-                        "effect": {
-                          "type": "string"
-                        },
-                        "id": {
-                          "type": "string"
-                        },
-                        "observed": {
-                          "properties": {
-                            "at": {
-                              "type": "string"
-                            },
-                            "comment_id": {
-                              "type": "string"
-                            },
-                            "comment_url": {
-                              "type": "string"
-                            },
-                            "head_sha": {
-                              "type": "string"
-                            },
-                            "merge_commit_sha": {
-                              "type": "string"
-                            },
-                            "merge_tree": {
-                              "type": "string"
-                            },
-                            "merged": {
-                              "type": "boolean"
-                            },
-                            "number": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "present": {
-                              "type": "boolean"
-                            },
-                            "sha": {
-                              "type": "string"
-                            },
-                            "source": {
-                              "type": "string"
-                            },
-                            "url": {
-                              "type": "string"
-                            }
+                          "reason": {
+                            "type": "string"
                           },
-                          "required": [
-                            "merged",
-                            "present"
-                          ],
-                          "type": "object"
-                        },
-                        "operation_id": {
-                          "type": "string"
-                        },
-                        "proposal": {
-                          "properties": {
-                            "approval_id": {
-                              "type": "string"
-                            },
-                            "session_run": {
-                              "type": "string"
-                            }
+                          "session_name": {
+                            "type": "string"
                           },
-                          "required": [
-                            "approval_id",
-                            "session_run"
-                          ],
-                          "type": "object"
+                          "session_run": {
+                            "type": "string"
+                          }
                         },
-                        "reason": {
-                          "type": "string"
-                        },
-                        "receipt": {
-                          "type": "string"
-                        },
-                        "release_failure": {
-                          "type": "string"
-                        },
-                        "requested": {
-                          "properties": {
-                            "base": {
-                              "type": "string"
-                            },
-                            "commit": {
-                              "type": "string"
-                            },
-                            "cost_micro_usd": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "expected_head": {
-                              "type": "string"
-                            },
-                            "expected_old": {
-                              "type": "string"
-                            },
-                            "head_ref": {
-                              "type": "string"
-                            },
-                            "method": {
-                              "type": "string"
-                            },
-                            "number": {
-                              "format": "int64",
-                              "type": "integer"
-                            },
-                            "pull_request_url": {
-                              "type": "string"
-                            },
-                            "ref": {
-                              "type": "string"
-                            },
-                            "state": {
-                              "type": "string"
-                            },
-                            "title": {
-                              "type": "string"
-                            },
-                            "tree": {
-                              "type": "string"
-                            }
-                          },
-                          "type": "object"
-                        },
-                        "session_run": {
-                          "type": "string"
-                        },
-                        "state": {
-                          "type": "string"
-                        },
-                        "target_id": {
-                          "type": "string"
-                        },
-                        "target_version": {
-                          "format": "int64",
-                          "type": "integer"
-                        }
+                        "required": [
+                          "path",
+                          "reason"
+                        ],
+                        "type": "object"
                       },
-                      "required": [
-                        "acknowledged",
-                        "attempt",
-                        "effect",
-                        "id",
-                        "observed",
-                        "operation_id",
-                        "receipt",
-                        "requested",
-                        "state",
-                        "target_id",
-                        "target_version"
-                      ],
-                      "type": "object"
+                      "type": "array"
                     },
-                    "state": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "committed",
-                    "state"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Shipped: committed, pushed and the pull request opened"
-          },
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "properties": {
-                    "approval_id": {
-                      "type": "string"
-                    },
-                    "branch": {
-                      "type": "string"
-                    },
-                    "commit": {
-                      "type": "string"
-                    },
-                    "committed": {
+                    "left_out_truncated": {
                       "type": "boolean"
                     },
                     "pull_request": {
@@ -36148,6 +36348,466 @@
                   },
                   "required": [
                     "committed",
+                    "committed_paths",
+                    "left_out",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Shipped: committed, pushed and the pull request opened"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "approval_id": {
+                      "type": "string"
+                    },
+                    "branch": {
+                      "type": "string"
+                    },
+                    "commit": {
+                      "type": "string"
+                    },
+                    "committed": {
+                      "type": "boolean"
+                    },
+                    "committed_paths": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "left_out": {
+                      "items": {
+                        "properties": {
+                          "path": {
+                            "type": "string"
+                          },
+                          "reason": {
+                            "type": "string"
+                          },
+                          "session_name": {
+                            "type": "string"
+                          },
+                          "session_run": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "path",
+                          "reason"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "left_out_truncated": {
+                      "type": "boolean"
+                    },
+                    "pull_request": {
+                      "properties": {
+                        "acknowledged": {
+                          "properties": {
+                            "acknowledged": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "request_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "acknowledged"
+                          ],
+                          "type": "object"
+                        },
+                        "answer": {
+                          "type": "string"
+                        },
+                        "attempt": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "authorized_by": {
+                          "type": "string"
+                        },
+                        "content_match": {
+                          "type": "boolean"
+                        },
+                        "dispatch_deadline": {
+                          "type": "string"
+                        },
+                        "effect": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "observed": {
+                          "properties": {
+                            "at": {
+                              "type": "string"
+                            },
+                            "comment_id": {
+                              "type": "string"
+                            },
+                            "comment_url": {
+                              "type": "string"
+                            },
+                            "head_sha": {
+                              "type": "string"
+                            },
+                            "merge_commit_sha": {
+                              "type": "string"
+                            },
+                            "merge_tree": {
+                              "type": "string"
+                            },
+                            "merged": {
+                              "type": "boolean"
+                            },
+                            "number": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "present": {
+                              "type": "boolean"
+                            },
+                            "sha": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "merged",
+                            "present"
+                          ],
+                          "type": "object"
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "proposal": {
+                          "properties": {
+                            "approval_id": {
+                              "type": "string"
+                            },
+                            "session_run": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "approval_id",
+                            "session_run"
+                          ],
+                          "type": "object"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "receipt": {
+                          "type": "string"
+                        },
+                        "release_failure": {
+                          "type": "string"
+                        },
+                        "requested": {
+                          "properties": {
+                            "base": {
+                              "type": "string"
+                            },
+                            "commit": {
+                              "type": "string"
+                            },
+                            "cost_micro_usd": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "expected_head": {
+                              "type": "string"
+                            },
+                            "expected_old": {
+                              "type": "string"
+                            },
+                            "head_ref": {
+                              "type": "string"
+                            },
+                            "method": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "pull_request_url": {
+                              "type": "string"
+                            },
+                            "ref": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "tree": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "session_run": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "target_id": {
+                          "type": "string"
+                        },
+                        "target_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "acknowledged",
+                        "attempt",
+                        "effect",
+                        "id",
+                        "observed",
+                        "operation_id",
+                        "receipt",
+                        "requested",
+                        "state",
+                        "target_id",
+                        "target_version"
+                      ],
+                      "type": "object"
+                    },
+                    "pull_request_error": {
+                      "type": "string"
+                    },
+                    "pull_request_url": {
+                      "type": "string"
+                    },
+                    "push": {
+                      "properties": {
+                        "acknowledged": {
+                          "properties": {
+                            "acknowledged": {
+                              "type": "boolean"
+                            },
+                            "at": {
+                              "type": "string"
+                            },
+                            "request_id": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "format": "int64",
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "acknowledged"
+                          ],
+                          "type": "object"
+                        },
+                        "answer": {
+                          "type": "string"
+                        },
+                        "attempt": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "authorized_by": {
+                          "type": "string"
+                        },
+                        "content_match": {
+                          "type": "boolean"
+                        },
+                        "dispatch_deadline": {
+                          "type": "string"
+                        },
+                        "effect": {
+                          "type": "string"
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "observed": {
+                          "properties": {
+                            "at": {
+                              "type": "string"
+                            },
+                            "comment_id": {
+                              "type": "string"
+                            },
+                            "comment_url": {
+                              "type": "string"
+                            },
+                            "head_sha": {
+                              "type": "string"
+                            },
+                            "merge_commit_sha": {
+                              "type": "string"
+                            },
+                            "merge_tree": {
+                              "type": "string"
+                            },
+                            "merged": {
+                              "type": "boolean"
+                            },
+                            "number": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "present": {
+                              "type": "boolean"
+                            },
+                            "sha": {
+                              "type": "string"
+                            },
+                            "source": {
+                              "type": "string"
+                            },
+                            "url": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "merged",
+                            "present"
+                          ],
+                          "type": "object"
+                        },
+                        "operation_id": {
+                          "type": "string"
+                        },
+                        "proposal": {
+                          "properties": {
+                            "approval_id": {
+                              "type": "string"
+                            },
+                            "session_run": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "approval_id",
+                            "session_run"
+                          ],
+                          "type": "object"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "receipt": {
+                          "type": "string"
+                        },
+                        "release_failure": {
+                          "type": "string"
+                        },
+                        "requested": {
+                          "properties": {
+                            "base": {
+                              "type": "string"
+                            },
+                            "commit": {
+                              "type": "string"
+                            },
+                            "cost_micro_usd": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "expected_head": {
+                              "type": "string"
+                            },
+                            "expected_old": {
+                              "type": "string"
+                            },
+                            "head_ref": {
+                              "type": "string"
+                            },
+                            "method": {
+                              "type": "string"
+                            },
+                            "number": {
+                              "format": "int64",
+                              "type": "integer"
+                            },
+                            "pull_request_url": {
+                              "type": "string"
+                            },
+                            "ref": {
+                              "type": "string"
+                            },
+                            "state": {
+                              "type": "string"
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "tree": {
+                              "type": "string"
+                            }
+                          },
+                          "type": "object"
+                        },
+                        "session_run": {
+                          "type": "string"
+                        },
+                        "state": {
+                          "type": "string"
+                        },
+                        "target_id": {
+                          "type": "string"
+                        },
+                        "target_version": {
+                          "format": "int64",
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "acknowledged",
+                        "attempt",
+                        "effect",
+                        "id",
+                        "observed",
+                        "operation_id",
+                        "receipt",
+                        "requested",
+                        "state",
+                        "target_id",
+                        "target_version"
+                      ],
+                      "type": "object"
+                    },
+                    "state": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "committed",
+                    "committed_paths",
+                    "left_out",
                     "state"
                   ],
                   "type": "object"
@@ -42907,7 +43567,7 @@
             }
           },
           {
-            "description": "The coding tool a new session would run. Answered with the reason (own_login or api_key) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives.",
+            "description": "The coding tool a new session would run. Answered by the decision the resolve and the launch make, without making anything: the reason (own_login, api_key, or account for the caller's own account) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives. A caller who may not set accounts up (no sessions:profile:write) is answered only with a key of their own or a profile they can start on now; otherwise 409 sign_in_required to one who may sign in an account of their own (sessions:own-account:write), and 403 to anyone else, each the same whatever anyone else holds.",
             "in": "query",
             "name": "driver",
             "required": true,
@@ -45688,7 +46348,7 @@
                 }
               }
             },
-            "description": "Required runtime wiring is unavailable"
+            "description": "Required runtime wiring is unavailable, or a session's start keeps the tool's home busy past the read's ten-second wait (try again after Retry-After)"
           }
         },
         "security": [
@@ -48496,6 +49156,30 @@
                           "source_url": {
                             "type": "string"
                           },
+                          "start_queue": {
+                            "properties": {
+                              "position": {
+                                "format": "int64",
+                                "type": "integer"
+                              },
+                              "since": {
+                                "type": "string"
+                              },
+                              "waiting_for": {
+                                "enum": [
+                                  "server",
+                                  "tool_home"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "position",
+                              "since",
+                              "waiting_for"
+                            ],
+                            "type": "object"
+                          },
                           "started_at": {
                             "type": "string"
                           },
@@ -48762,6 +49446,17 @@
                             "maxItems": 8,
                             "type": "array",
                             "uniqueItems": true
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "driver": {
+                        "anyOf": [
+                          {
+                            "description": "The tool of a session that names no provider profile and imports no conversation; empty/null is claude. The engine's launch decision for the caller and this tool chooses the profile: for a caller who holds sessions:profile:write, the resolve's; for anyone else, only a key of their own that the preview names, its profile made on first use, and otherwise 400 as before. Refused (400) with provider_profile_ref or import_conversation_id, and for a tool this engine does not know.",
+                            "type": "string"
                           },
                           {
                             "type": "null"
@@ -49746,6 +50441,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -50527,6 +51246,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -50772,6 +51515,20 @@
                   "properties": {
                     "deleted": {
                       "type": "boolean"
+                    },
+                    "home_left": {
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -51563,6 +52320,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -53491,6 +54272,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -54379,6 +55184,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -56613,6 +57442,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -57870,6 +58723,29 @@
               "minLength": 1,
               "type": "string"
             }
+          },
+          {
+            "description": "1: the answer also says what a ship would commit (this session's changes), what it would leave out and why, and what commits already on the branch would be pushed. Reading it changes nothing in the folder.",
+            "in": "query",
+            "name": "ship",
+            "required": false,
+            "schema": {
+              "enum": [
+                "1"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional merge base branch name for ship=1 push preview when the current branch has no upstream.",
+            "in": "query",
+            "name": "base",
+            "required": false,
+            "schema": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -58094,6 +58970,115 @@
                       "description": "False when the session folder is not a Git repository; the status read still succeeds.",
                       "type": "boolean"
                     },
+                    "ship": {
+                      "description": "With ship=1: what a ship of this session would commit now (this session's changes, and only them) and the folder's other changes it would leave in the work tree, uncommitted, with why.",
+                      "properties": {
+                        "commit": {
+                          "description": "The paths a ship commits: changes this session's turns made, and nothing else.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        "left_out": {
+                          "items": {
+                            "properties": {
+                              "path": {
+                                "type": "string"
+                              },
+                              "reason": {
+                                "description": "outside_session: changed while none of this session's turns ran, staged outside the session, or written by the shipper outside the session; other_session: changed while another session worked in an overlapping folder or written by another person through the product; other_person: another person was working in the folder (terminal, SFTP, or Git action) during the turn; unknown: no complete record of the turn or remote-control session start.",
+                                "enum": [
+                                  "outside_session",
+                                  "other_session",
+                                  "other_person",
+                                  "unknown"
+                                ],
+                                "type": "string"
+                              },
+                              "session_name": {
+                                "description": "That session's name, only when it is the reader's own.",
+                                "type": "string"
+                              },
+                              "session_run": {
+                                "description": "The other session, only when it is the reader's own.",
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "path",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "push": {
+                          "description": "Commits already on the branch ahead of its upstream or base that will be pushed with this ship.",
+                          "properties": {
+                            "ahead": {
+                              "description": "Total commits already on the branch ahead of its upstream or base.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "commits": {
+                              "items": {
+                                "properties": {
+                                  "author": {
+                                    "description": "Author name, included only when yours is true; another person is never named.",
+                                    "type": "string"
+                                  },
+                                  "by_this_session": {
+                                    "type": "boolean"
+                                  },
+                                  "sha": {
+                                    "type": "string"
+                                  },
+                                  "subject": {
+                                    "type": "string"
+                                  },
+                                  "yours": {
+                                    "description": "True when the commit was authored by the reader.",
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "sha",
+                                  "subject",
+                                  "by_this_session"
+                                ],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "other_commits": {
+                              "description": "How many of those commits were not made by this session's ships.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "truncated": {
+                              "description": "True when more than 20 commits are ahead.",
+                              "type": "boolean"
+                            }
+                          },
+                          "required": [
+                            "ahead",
+                            "other_commits"
+                          ],
+                          "type": "object"
+                        },
+                        "truncated": {
+                          "description": "True when the folder holds more changes than the 200 its status lists.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "commit",
+                        "left_out",
+                        "truncated"
+                      ],
+                      "type": "object"
+                    },
                     "truncated": {
                       "type": "boolean"
                     },
@@ -58225,6 +59210,489 @@
         ],
         "summary": "sessions module route (requires sessions:output:read)",
         "x-required-permission": "sessions:output:read",
+        "x-stability": "stable"
+      }
+    },
+    "/v1/m/sessions/runs/{ref}/git-trust": {
+      "delete": {
+        "description": "Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.",
+        "x-olivares-request-body-disposition": "bodyless",
+        "x-required-permission": "sessions:terminal:write",
+        "x-stability": "stable"
+      },
+      "get": {
+        "description": "Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.",
+        "x-required-permission": "sessions:terminal:write",
+        "x-stability": "stable"
+      },
+      "post": {
+        "description": "Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "description": "The digest the caller read (GET); a repository that changed since answers 409 git_repository_changed.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "The repository: a directory inside the folder, relative to it or from the server's root.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "digest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:terminal:write",
         "x-stability": "stable"
       }
     },
@@ -60939,6 +62407,26 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -61622,6 +63110,26 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -62784,6 +64292,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -64013,6 +65545,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -64924,6 +66480,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -66139,6 +67719,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -68862,6 +70466,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -70086,6 +71714,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -71034,6 +72686,30 @@
                     },
                     "source_url": {
                       "type": "string"
+                    },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
                     },
                     "started_at": {
                       "type": "string"
@@ -72874,6 +74550,30 @@
                     "source_url": {
                       "type": "string"
                     },
+                    "start_queue": {
+                      "properties": {
+                        "position": {
+                          "format": "int64",
+                          "type": "integer"
+                        },
+                        "since": {
+                          "type": "string"
+                        },
+                        "waiting_for": {
+                          "enum": [
+                            "server",
+                            "tool_home"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "position",
+                        "since",
+                        "waiting_for"
+                      ],
+                      "type": "object"
+                    },
                     "started_at": {
                       "type": "string"
                     },
@@ -73481,6 +75181,9 @@
                           "name": {
                             "type": "string"
                           },
+                          "owner_left": {
+                            "type": "boolean"
+                          },
                           "owner_name": {
                             "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",
                             "type": "string"
@@ -73912,6 +75615,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "owner_left": {
+                      "type": "boolean"
+                    },
                     "owner_name": {
                       "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",
                       "type": "string"
@@ -74128,6 +75834,20 @@
                   "properties": {
                     "deleted": {
                       "type": "boolean"
+                    },
+                    "home_left": {
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -74224,7 +75944,7 @@
         "x-stability": "stable"
       },
       "get": {
-        "description": "Returns one session workspace by reference.",
+        "description": "Reads one folder the caller may read. A folder the folder list shows the caller only to manage (the «My files» of a person who left, a folder registered as another person's own) is read as that list shows it, with its access manage: what is listed opens, and its files stay its owner's.",
         "parameters": [
           {
             "description": "Target tenant id; required when the principal can act in more than one tenant.",
@@ -74294,6 +76014,9 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "owner_left": {
+                      "type": "boolean"
                     },
                     "owner_name": {
                       "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",
@@ -74473,7 +76196,7 @@
             "browserSession": []
           }
         ],
-        "summary": "sessions module route (requires sessions:workspace:read)",
+        "summary": "Reads one folder the caller may read.",
         "x-required-permission": "sessions:workspace:read",
         "x-stability": "stable"
       },
@@ -74683,6 +76406,9 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "owner_left": {
+                      "type": "boolean"
                     },
                     "owner_name": {
                       "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",
@@ -74900,6 +76626,20 @@
                   "properties": {
                     "deleted": {
                       "type": "boolean"
+                    },
+                    "home_left": {
+                      "properties": {
+                        "path": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "reason"
+                      ],
+                      "type": "object"
                     }
                   },
                   "required": [
@@ -76370,6 +78110,489 @@
         "x-stability": "stable"
       }
     },
+    "/v1/m/sessions/workspaces/{ref}/git-trust": {
+      "delete": {
+        "description": "Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).",
+        "x-olivares-request-body-disposition": "bodyless",
+        "x-required-permission": "sessions:terminal:write",
+        "x-stability": "stable"
+      },
+      "get": {
+        "description": "Shows the Git repository at the query parameter path (relative to the folder, \".\" by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Shows the Git repository at the query parameter path (relative to the folder, \".\" by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.",
+        "x-required-permission": "sessions:terminal:write",
+        "x-stability": "stable"
+      },
+      "post": {
+        "description": "Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.",
+        "parameters": [
+          {
+            "description": "Target tenant id; required when the principal can act in more than one tenant.",
+            "in": "header",
+            "name": "X-Olivares-Tenant",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Path parameter ref.",
+            "in": "path",
+            "name": "ref",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "description": "The digest the caller read (GET); a repository that changed since answers 409 git_repository_changed.",
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string"
+                  },
+                  "path": {
+                    "description": "The repository: a directory inside the folder, relative to it or from the server's root.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "path",
+                  "digest"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "accepted": {
+                      "description": "The caller accepted it as it is now.",
+                      "type": "boolean"
+                    },
+                    "blocked": {
+                      "description": "Its configuration includes another file, which cannot be accepted.",
+                      "type": "boolean"
+                    },
+                    "digest": {
+                      "description": "Identifies its configuration and hooks as they are now; accepting names it.",
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "reasons": {
+                      "description": "What needs acceptance: each key that can run a program or send credentials elsewhere, with its file, and each hook. Empty: git runs there untouched.",
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "repository": {
+                      "description": "The repository's common Git directory on the server.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repository",
+                    "digest",
+                    "reasons",
+                    "blocked",
+                    "accepted"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The Git repository as the guard of a person's git sees it, and whether the caller accepted it as it is now"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "bad request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "unauthenticated"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "not found"
+          },
+          "408": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Request abandoned: the caller went away before the engine answered"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "conflict / setup required"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "rate limited"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "browserSession": []
+          }
+        ],
+        "summary": "Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.",
+        "x-olivares-request-body-disposition": "schema-published",
+        "x-required-permission": "sessions:terminal:write",
+        "x-stability": "stable"
+      }
+    },
     "/v1/m/sessions/workspaces/{ref}/project-config": {
       "get": {
         "description": "Lists the repo-resident agent configuration of a registered folder that runs programs or redirects traffic, with the SHA-256 of that flagged part and whether it is approved; on a person's own folder only its owner may read it, and on a shared folder folder administration is required.",
@@ -77307,6 +79530,9 @@
                     "name": {
                       "type": "string"
                     },
+                    "owner_left": {
+                      "type": "boolean"
+                    },
                     "owner_name": {
                       "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",
                       "type": "string"
@@ -77584,6 +79810,9 @@
                     },
                     "name": {
                       "type": "string"
+                    },
+                    "owner_left": {
+                      "type": "boolean"
                     },
                     "owner_name": {
                       "description": "Set on a listing, for a folder a person owns: that person's name, or their email when they show no name and the caller may read the organization's people.",

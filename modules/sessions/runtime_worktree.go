@@ -20,6 +20,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 	"github.com/olivaresai/olivares/sdk/gitlayout"
 )
 
@@ -174,10 +175,11 @@ func gitRunWithHome(ctx context.Context, dir, home string, args ...string) (stdo
 func gitRunCapped(ctx context.Context, dir, home string, stdoutLimit int, args ...string) (stdout string, code int, stderr string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, worktreeGitTimeout)
 	defer cancel()
-	cmd, err := gitCommand(ctx, dir, home, args...)
+	cmd, release, err := gitCommand(ctx, dir, home, args...)
 	if err != nil {
 		return "", -1, "", err
 	}
+	defer release()
 	out, errb := &cappedBuffer{limit: stdoutLimit}, &cappedBuffer{limit: worktreeGitOutputLimit}
 	cmd.Stdout, cmd.Stderr = out, errb
 	waitErr := startGit(ctx, cmd)
@@ -204,10 +206,10 @@ func gitRunCapped(ctx context.Context, dir, home string, stdoutLimit int, args .
 // gitCommand is the engine's git in dir with the hardening above, not started yet: for
 // gitRunCapped, and for a caller that hands git its input, or reads its answer, through a
 // pipe. ctx bounds it.
-func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cmd, error) {
+func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cmd, func(), error) {
 	git, err := exec.LookPath("git")
 	if err != nil {
-		return nil, &runErr{http.StatusServiceUnavailable,
+		return nil, nil, &runErr{http.StatusServiceUnavailable,
 			"git is not available on this node, so a session cannot get a worktree"}
 	}
 	// No transport: a repository the child configured as a partial clone would make git
@@ -221,18 +223,48 @@ func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cm
 	// -c settings turn off hooks, fsmonitor and transports; configured filters are refused
 	// beforehand by gitConfigCommand (see the file header).
 	args = append([]string{
-		"-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "protocol.allow=never",
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "core.fsmonitor=false",
+		"-c", "protocol.allow=never",
+		"-c", "diff.ignoreSubmodules=all",
+		"-c", "submodule.recurse=false",
+		"-c", "status.submoduleSummary=false",
+		"-c", "fetch.recurseSubmodules=false",
+		"-c", "push.recurseSubmodules=no",
+		"-c", "core.sshCommand=false",
+		"-c", "core.pager=cat",
+		"-c", "core.editor=false",
+		"-c", "core.askPass=",
+		"-c", "credential.helper=",
+		"-c", "core.alternateRefsCommand=",
+		"-c", "interactive.diffFilter=",
+		"-c", "http.proxy=",
+		"-c", "http.extraHeader=",
+		"-c", "commit.gpgsign=false",
+		"-c", "tag.gpgsign=false",
 	}, args...)
+	// The engine's git is the guard too (an internal design note (not shipped)): this binary, which runs the real
+	// git only in a repository whose configuration runs nothing, and refuses any other whole.
+	// A checkpoint's git (a domain of its own) works on the engine's own Git directory, whose
+	// configuration no session writes: it is the real git, in its domain.
+	program, guarded := git, false
+	if domain, _ := ctx.Value(gitDomainKey{}).(string); domain == "" {
+		if program, err = os.Executable(); err != nil {
+			return nil, nil, &runErr{http.StatusServiceUnavailable, "the engine cannot find its own program to guard git with"}
+		}
+		guarded = true
+	}
 	var cmd *exec.Cmd
+	release := func() {}
 	if held, ok := heldGitFor(ctx, dir); ok {
 		// The repository of a registered folder: git runs in the directory that was judged
 		// and is held, in its domain, never in what the folder's path leads to now.
-		if cmd, err = held.start(ctx, git, args); err != nil {
-			return nil, err
+		if cmd, release, err = held.start(ctx, program, args); err != nil {
+			return nil, nil, err
 		}
 	} else {
 		// #nosec G204 -- Fixed git subcommands and validated refs/paths, without a shell; hooks, fsmonitor and transports are disabled above.
-		cmd = exec.CommandContext(ctx, git, args...)
+		cmd = exec.CommandContext(ctx, program, args...)
 		cmd.Dir = dir
 	}
 	cmd.Env = []string{
@@ -240,11 +272,14 @@ func gitCommand(ctx context.Context, dir, home string, args ...string) (*exec.Cm
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0",
 		"GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1",
 	}
+	if guarded {
+		cmd.Env = append(cmd.Env, gitguard.EnvGuard+"=1", gitguard.EnvReal+"="+git, gitguard.EnvHooks+"=none", gitguard.EnvFolder+"="+dir)
+	}
 	if home != "" {
 		cmd.Env = append(cmd.Env, "HOME="+home, "XDG_CONFIG_HOME="+home)
 	}
 	cmd.WaitDelay = worktreeGitWaitDelay
-	return cmd, nil
+	return cmd, release, nil
 }
 
 // gitDomainKey marks a context whose git runs in a SELinux domain of its own (withGitDomain).

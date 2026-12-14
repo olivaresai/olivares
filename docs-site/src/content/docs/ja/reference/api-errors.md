@@ -15,7 +15,9 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 - `message` は人が読むための文面です。
 - `remedy` は任意です。人が対処できる失敗では、次に取る手順を 1 つ示します。内容は `code` だけで
   決まる固定の文面なので、失敗が運んだ内容を繰り返すことはありません。付け加えることのない
-  コードでは省かれます。
+  コードでは省かれます。1 つのコードは対処の手順で 2 つの場合を区別します。`role_ceiling` は、
+  自分より上のロールの付与には表の手順で、自分より上のロールを持つ人への操作 (ロールの変更、
+  削除、パスワード、サインイン) には `remedy_key` `role_ceiling_person_above` で答えます。
 - `edition` はエディションによる拒否 (`edition_required`、`business_required`、その他の人をエディションへ
   案内するコード) に含まれ、拒否されたものを含むエディション (`engineer`、`business`、`enterprise`
   のいずれか) を示します。`edition_required` では、`capability` が拒否された機能の安定したキーです。
@@ -88,6 +90,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `commit_outcome_unknown` |  |
 | `commit_refused` |  |
 | `compliance_views_unavailable` |  |
+| `confirmation_required` |  |
 | `conflict` |  |
 | `connector_onboarding_unavailable` |  |
 | `connector_test_failed` |  |
@@ -105,18 +108,26 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `domain_claimed` | Choose the one identity provider or directory that signs people in with this domain; the message names the one that holds it now. |
 | `domain_claimed_elsewhere` |  |
 | `dr_unavailable` |  |
+| `edition_in_force` |  |
 | `edition_required` | Add a license in Settings > Edition, or see https://olivares.ai/pricing |
 | `entity_authorization_unavailable` |  |
 | `exposure_requires_step_up` | Confirm with a passkey or security key, or with your authenticator code when the message asks for it. Enroll either under Settings › Sign-in. |
 | `exposure_unavailable` |  |
 | `field_not_accepted` |  |
 | `folder_mismatch` |  |
+| `folder_not_writable` |  |
 | `folder_read_only` |  |
+| `folder_selinux_denied` |  |
 | `folder_target` | Change the folder's remote instead: its publication target follows it. |
 | `forbidden` |  |
 | `frames_released` |  |
+| `git_file_hard_linked` | On the server, outside Olivares AI, give each file the message names a copy of its own (cp -p FILE FILE.copy && mv FILE.copy FILE), then start the session again. |
 | `git_host_diff_unavailable` |  |
 | `git_host_forbidden` |  |
+| `git_repository_cannot_be_accepted` | Copy what the included file holds into the repository's own configuration, remove the include, and read the repository again. |
+| `git_repository_changed` | Read the repository again, check what it now holds, and accept that. |
+| `git_repository_not_found` |  |
+| `git_trust_person_only` | Sign in to the console or the CLI as yourself and accept the repository there. |
 | `global_idp_must_be_default` | Use the alias "default" for the deployment-wide identity provider. |
 | `group_cycle` | Choose a parent group that is not inside this group. |
 | `group_origin_adopted` |  |
@@ -154,6 +165,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `last_owner` | Make another member an owner first. |
 | `last_superadmin` | Enable another superadmin account first. |
 | `last_webauthn_credential` |  |
+| `launcher_mismatch` |  |
 | `legal_hold` |  |
 | `legal_hold_unavailable` |  |
 | `license_downgrade_requires_acknowledge` |  |
@@ -200,6 +212,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `not_tenant_governed` |  |
 | `not_waiting` |  |
 | `nothing_paused` |  |
+| `nothing_to_lift` |  |
 | `nothing_to_run_on` |  |
 | `nothing_to_ship` |  |
 | `notify_destination_test_failed` |  |
@@ -229,6 +242,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `private_key_unreadable` |  |
 | `provider_default_model_unavailable` |  |
 | `provider_sync_failed` |  |
+| `publisher_not_running` |  |
 | `pull_request_not_found` |  |
 | `push_prefix_overlaps_base` |  |
 | `rate_limited` | Wait a moment, then try again. |
@@ -248,7 +262,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `retirement_pending` |  |
 | `rights_data_stale` |  |
 | `role_ceiling` | Ask someone whose role is at least the one you are granting to make this change. |
-| `role_unavailable` |  |
+| `role_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `route_decision_unavailable` |  |
 | `rtbf_coordinator` |  |
 | `runs_programs` |  |
@@ -269,6 +283,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `setup_token_unreadable` |  |
 | `sign_in_required` |  |
 | `skill_name_conflict` |  |
+| `source_binding_refused` |  |
 | `source_changed` |  |
 | `source_roster_unavailable` |  |
 | `source_unavailable` |  |
@@ -282,6 +297,7 @@ REST の失敗は、`/openapi.json` の `Error` スキーマで応答します�
 | `sso_unavailable` |  |
 | `step_up_required` | Confirm with a passkey or security key, or with your authenticator code when the message asks for it. Enroll either under Settings › Sign-in. |
 | `store_unavailable` |  |
+| `stored_restriction` | An administrator reads what is stored with olivares governance restrictions show, then lifts it or installs the edition that enforces it. |
 | `subject_erased` |  |
 | `subject_erasing` |  |
 | `subject_mismatch` |  |

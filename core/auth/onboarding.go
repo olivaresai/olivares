@@ -331,7 +331,7 @@ func (a *Authenticator) AcceptInvite(ctx context.Context, token, password, ip st
 		a.auditLoginBlocked(ctx, "user:"+user.ID.String(), attempt.ip, "sso_required")
 		return "", model.AuthSession{}, err
 	}
-	return a.mintSession(ctx, attempt, user, user.CustodyScope(), "user.invite.accept", passwordLogin, nil, func(as store.AuthScope) error {
+	tok, sess, err := a.mintSession(ctx, attempt, user, user.CustodyScope(), "user.invite.accept", passwordLogin, nil, func(as store.AuthScope) error {
 		inv, u, err := a.pendingInvite(ctx, as, selector, secret)
 		if err != nil {
 			return err
@@ -360,6 +360,14 @@ func (a *Authenticator) AcceptInvite(ctx context.Context, token, password, ip st
 		})
 		return err
 	}, nil)
+	if err != nil {
+		if errors.Is(err, ErrInviteInvalid) || errors.Is(err, ErrInvalidCredentials) {
+			a.recordLoginFailure(ctx, "user:"+user.ID.String(), ip)
+			return "", model.AuthSession{}, ErrInviteInvalid
+		}
+		return "", model.AuthSession{}, err
+	}
+	return tok, sess, nil
 }
 
 // InvitePreview is what the invitee's page shows before a password is set: the

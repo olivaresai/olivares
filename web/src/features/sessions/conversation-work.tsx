@@ -782,7 +782,11 @@ function TurnRowView({
 }) {
   const { t } = useTranslation('sessions')
   const state = item.interrupted
-    ? t('conversation.interrupted')
+    ? item.interruptedBy === 'agent'
+      ? t('conversation.interruptedByAgent')
+      : item.interruptedBy === 'system'
+        ? t('conversation.interruptedBySystem')
+        : t('conversation.interrupted')
     : item.resultFailed
       ? t('conversation.toolFailed')
       : item.stopReason

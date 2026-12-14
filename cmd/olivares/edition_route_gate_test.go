@@ -18,7 +18,7 @@ func withoutEditionRouteGate(t *testing.T) {
 
 // withLiveEdition gives the engine, until the test ends, edition as the live edition of the
 // licensed choices it asks at the moment of the call (editionPorts.grantEdition), such as
-// signing in a shared provider (EDITIONS.md P5). A behavior test of such a choice names its
+// signing in a shared provider. A behavior test of such a choice names its
 // edition here; without it the engine answers as Community does, with the refusal that names
 // the edition. Call before boot, and never from a parallel test.
 func withLiveEdition(t *testing.T, edition string) {

@@ -59,8 +59,8 @@ const SIN_CAPTURA: Record<string, string> = {
   // and that stopped being true: today it is NOT CAPTURED. The capture of the live invitation —the one that was going to
   // replace this one— runs into AAL3 step-up when pressing «Onboard user» (measured in two
   // full runs, both themes time out at 30 s), and weakening AAL3 for a photo is ruled out.
-  // Adjudicated by the planner: BOTH captures are withdrawn and the two PNGs that were still
-  // published are deleted —the `no_publicar` guard prevented republishing them but never withdrew the old ones—.
+  // Both captures are withdrawn and the two PNGs that were still published are deleted (the
+  // `no_publicar` guard prevented republishing them but never withdrew the old ones).
   //
   // ⚠ The REASON is updated instead of being left: an exemption whose reason no longer describes the world
   //   is worse than none, because the next person to read it will decide on a false fact.

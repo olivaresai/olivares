@@ -18,6 +18,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
 	"github.com/olivaresai/olivares/core/audit"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/dr"
@@ -49,6 +50,9 @@ const drBackupRecordRefused = "backup refused, no bundle was published: its ledg
 func prepareDRBackupRecord(cmd *cobra.Command, flags *authClientFlags, dataDir string, sf drFlags) (drBackupRecorder, error) {
 	if origin := engineServingDataDir(cmd.Context(), dataDir); origin != "" {
 		if err := drBackupEngineReachable(cmd, flags, dataDir, origin); err != nil {
+			return nil, err
+		}
+		if err := drBackupCredentialAdmitted(cmd, flags, dataDir, origin); err != nil {
 			return nil, err
 		}
 		return func(cmd *cobra.Command, bundle string, masking dr.Masking) error {
@@ -191,16 +195,9 @@ func drBackupEngineReachable(cmd *cobra.Command, flags *authClientFlags, dataDir
 		return fmt.Errorf("%s: %w", drBackupRecordRefused, err)
 	}
 	if resolved.Token == "" {
-		// A bare `olivares login` reaches origin when the CLI fell back to the engine this
-		// host records, or when the saved sign-in names origin (logout keeps its server and
-		// trust) and no --server was passed.
-		bare := sameCLIServer(flags.localOrigin, origin) ||
-			(!cmd.Flags().Changed("server") && sameCLIServer(resolved.Server, origin))
-		return fmt.Errorf("%s: the engine serving %s records it, and no credential reaches it: run `%s` (or pass --token-file) and run the backup again", drBackupRecordRefused, dataDir, signInCommand(origin, bare))
+		return fmt.Errorf("%s: the engine serving %s records it, and no credential reaches it; %s", drBackupRecordRefused, dataDir, drBackupCredentialSteps(cmd, flags, resolved, dataDir, origin))
 	}
-	want, werr := normalizeCLIServer(origin)
-	got, gerr := normalizeCLIServer(resolved.Server)
-	if werr != nil || gerr != nil || got != want {
+	if !sameLocalEngineServer(dataDir, origin, resolved.Server) {
 		return fmt.Errorf("%s: the engine serving %s answers at %s, and the CLI's sign-in reaches %s: run the backup with --server %s", drBackupRecordRefused, dataDir, origin, resolved.Server, origin)
 	}
 	return nil
@@ -237,6 +234,24 @@ func sameCLIServer(a, b string) bool {
 	return aerr == nil && berr == nil && a != "" && na == nb
 }
 
+// sameLocalEngineServer reports whether server reaches the engine serving dataDir at origin:
+// either the same normalized origin, or another address of that same engine on this machine
+// (loopback, its declared host, or a certificate name resolving only to this machine).
+func sameLocalEngineServer(dataDir, origin, server string) bool {
+	if sameCLIServer(server, origin) {
+		return true
+	}
+	if dataDir == "" || server == "" {
+		return false
+	}
+	engine := servedEngineAt(dataDir, nil)
+	if !sameCLIServer(engine.origin, origin) {
+		return false
+	}
+	_, ok := servedEngineMatches(server, engine)
+	return ok
+}
+
 // sudoReach is what reaches the account a command runs as from the person who ran it
 // under sudo: "sudo " for root, "sudo -u <account> " for another account, and nothing
 // outside sudo or when sudo kept the person's own account.
@@ -259,11 +274,14 @@ func recordDRBackupThroughEngine(cmd *cobra.Command, flags *authClientFlags, dat
 		return err
 	}
 	client := bootstrapClient{flags: flags, surface: "dr backup"}
-	raw, err := client.expect(cmd, http.MethodPost, "/v1/console/dr/backup/cli",
+	raw, err := client.expect(cmd, http.MethodPost, drBackupRecordPath,
 		map[string]any{"bundle": filepath.Base(bundle), "secret_values_read": masking.SecretValuesRead,
 			"secret_values_short": masking.SecretValuesShort, "data_trees_left_out": masking.DataTreesLeftOut}, http.StatusCreated)
 	if err != nil {
-		return fmt.Errorf("%s: the engine serving %s did not record it (%w); it needs a system administrator's credential", drBackupRecordRefused, dataDir, err)
+		if exitcode.From(err) == exitcode.Auth {
+			return drBackupCredentialRefused(cmd, flags, dataDir, origin, err)
+		}
+		return fmt.Errorf("%s: the engine serving %s did not record it (%w); it needs a superadmin's credential", drBackupRecordRefused, dataDir, err)
 	}
 	var recorded struct {
 		Seq int64 `json:"seq"`
@@ -272,4 +290,75 @@ func recordDRBackupThroughEngine(cmd *cobra.Command, flags *authClientFlags, dat
 		return fmt.Errorf("%s: the engine's answer names no ledger entry", drBackupRecordRefused)
 	}
 	return nil
+}
+
+// drBackupRecordPath is the engine's route that records a backup the CLI took beside it.
+const drBackupRecordPath = "/v1/console/dr/backup/cli"
+
+// drBackupCredentialAdmitted asks the engine serving dataDir, before the backup reads anything,
+// whether the credential the CLI reaches it with passes the record route's own gate (a superadmin,
+// system:admin across the whole server). The request names no bundle, so an admitted credential is
+// answered 400 and nothing is recorded; a refused one gets the refusal the entry would get after the
+// whole bundle was built (measured on Community 1.0.1: an owner's organization token, exit 3 after
+// 34 s), with the same words. An engine that cannot answer the question (an older one, the DR
+// service off) leaves it to the entry, as before.
+func drBackupCredentialAdmitted(cmd *cobra.Command, flags *authClientFlags, dataDir, origin string) error {
+	client := bootstrapClient{flags: flags, surface: "dr backup"}
+	// The refusal comes back as bootstrapClient.expect gives it at the entry: the same words.
+	_, status, _, err := client.do(cmd, http.MethodPost, drBackupRecordPath, map[string]any{}, http.StatusBadRequest)
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return drBackupCredentialRefused(cmd, flags, dataDir, origin, err)
+	case err != nil && status == 0:
+		// The engine could not be reached at all: the entry could not be written either.
+		return fmt.Errorf("%s: the engine serving %s could not be reached (%w)", drBackupRecordRefused, dataDir, err)
+	}
+	return nil
+}
+
+// drBackupCredentialRefused is the refusal of a credential the engine serving dataDir will not
+// record a backup for, before the backup runs and, the same words, if it is refused at the entry.
+func drBackupCredentialRefused(cmd *cobra.Command, flags *authClientFlags, dataDir, origin string, cause error) error {
+	resolved, rerr := flags.resolve(cmd)
+	if rerr != nil {
+		resolved = cliResolvedConfig{}
+	}
+	return exitcode.New(exitcode.Auth, fmt.Errorf("%s: the engine serving %s refuses the credential the CLI reaches it with (%v); %s",
+		drBackupRecordRefused, dataDir, cause, drBackupCredentialSteps(cmd, flags, resolved, dataDir, origin)))
+}
+
+// drBackupCredentialSteps names what works for a backup beside a running engine: a superadmin's
+// sign-in or API token, or the account that runs the engine (the local operator, whose credential the
+// engine leaves in its data directory). An organization's token, whatever its role, is not enough:
+// the entry is the whole server's.
+func drBackupCredentialSteps(cmd *cobra.Command, flags *authClientFlags, resolved cliResolvedConfig, dataDir, origin string) string {
+	// A bare `olivares login` reaches origin when the CLI fell back to the engine this host
+	// records, or when the saved sign-in names origin (logout keeps its server and trust) and no
+	// --server was passed.
+	bare := sameCLIServer(flags.localOrigin, origin) ||
+		(!cmd.Flags().Changed("server") && sameLocalEngineServer(dataDir, origin, resolved.Server))
+	steps := fmt.Sprintf("it is recorded for a superadmin: run `%s` and sign in as a superadmin (or pass --token-file with a superadmin's API token, from `olivares tokens issue --superadmin --name <name>`)", signInCommand(origin, bare))
+	if account := drBackupEngineAccount(dataDir); account != "" {
+		steps += fmt.Sprintf(", or run the backup as %s, the account that runs the engine: `sudo -u %s olivares dr backup …`", account, account)
+	}
+	return steps + ", and run the backup again"
+}
+
+// drBackupEngineAccount is the name of the account that owns dataDir, the one the engine runs as and
+// whose own credential reaches it, when that is not the account running this command; "" otherwise.
+// A variable so a test can stand for a server whose engine runs as its own account.
+var drBackupEngineAccount = func(dataDir string) string {
+	info, err := os.Stat(dataDir)
+	if err != nil {
+		return ""
+	}
+	uid, known := infoOwner(info)
+	if !known || uid == processEUID() {
+		return ""
+	}
+	u, err := user.LookupId(fmt.Sprint(uid))
+	if err != nil {
+		return ""
+	}
+	return u.Username
 }

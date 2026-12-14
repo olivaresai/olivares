@@ -17,15 +17,14 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// usagePageHeld is whether this build carries the usage page (EDITIONS U2, Engineer). A shared
+// usagePageHeld is whether this build carries the usage page (Engineer). A shared
 // test that reads usage totals across sessions expects the page's refusal where it is not held.
 const usagePageHeld = false
 
 // TestCommunityReadsAPersonTheUsageOfTheirOwnProviderAccount: in Olivares AI Community a
 // person's own provider account carries the usage windows and the plan its tool reported, on
-// the read (GET /v1/m/sessions/provider-accounts/{ref}) and on the list, in every edition
-// (EDITIONS U7, 2026-11-16 17:49Z). The single read waits for the tool and
-// the list does not. The Usage page, usage across sessions, stays Engineer's (EDITIONS U2).
+// the read (GET /v1/m/sessions/provider-accounts/{ref}) and on the list, in every edition.
+// The single read waits for the tool and the list does not. The Usage page, usage across sessions, stays Engineer's.
 // On the Community export this package compiles only when the per-account usage read is
 // placed in Community: the export withholds what is placed above it.
 func TestCommunityReadsAPersonTheUsageOfTheirOwnProviderAccount(t *testing.T) {

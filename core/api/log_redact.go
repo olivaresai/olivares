@@ -116,6 +116,16 @@ func logRedactFloor(s string) (string, int) {
 	return out, n
 }
 
+// RedactLogFloor is s through the floor the console's log view applies to every log value
+// (logRedactFloor), for a module that writes a line of tool or upstream text and must hold no
+// more of a credential on the terminal and the journal than the console shows. The module
+// runs the composition root's catalog (sensitivity.RedactCredentials) after it, as
+// redactLogText does.
+func RedactLogFloor(s string) string {
+	out, _ := logRedactFloor(s)
+	return out
+}
+
 func logRedactFloorOnce(s string) (string, int) {
 	out, n := s, 0
 	whole := func(re *regexp.Regexp, rule string) {

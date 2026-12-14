@@ -61,6 +61,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/accounthome"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	sessionegress "github.com/olivaresai/olivares/modules/sessions/egress"
 	"github.com/olivaresai/olivares/sdk"
 )
 
@@ -111,8 +112,8 @@ type orgVisibilityLister interface {
 //
 // With `ListOrgs`, a Postgres deployment WITHOUT `--admin-dsn` never got to promote:
 // the read returns ErrEnumerationNotAuthoritative and the error rose until it aborted
-// the leader election. Measured on 2026-08-24 in `e2e-operator-kind` (job 97315647128,
-// 8 of 8 runs red):
+// the leader election. Measured on 2026-08-24 on a kind cluster with the operator
+// (8 of 8 runs red):
 //
 //	Error: leader election / provision system tenant: leader-election: promotion
 //	bootstrap failed (staying follower): pdp: cannot establish a complete tenant
@@ -380,6 +381,12 @@ type bootConfig struct {
 	// this unit did not close, because closing them is a different boot path and
 	// not a flag.
 	NoIngest bool
+	// DRVerify marks an offline disaster-recovery boot (backup, restore, verify,
+	// drill) that inspects or verifies a store's exact audit ledger tip. It skips
+	// boot-time side-effect audit writers (such as secret-use recording during
+	// module dependency binding and paid activation-default arming) so verifying
+	// a licensed restore never perturbs SystemTenantID before dr.RestoreVerify.
+	DRVerify bool
 	// OSAccounts is the account and PAM adapter of the operating-system account
 	// binding; nil uses the host's own accounts, as every serving engine does.
 	OSAccounts auth.OSAccounts
@@ -818,10 +825,15 @@ type engine struct {
 	// accessAdoptLoop adopts the folder access of tenants (boot_access_adoption.go); nil
 	// when it was not started.
 	accessAdoptLoop *engineLoop
+	// accessAdoption is the pass accessAdoptLoop runs; nil when it was not started.
+	accessAdoption *folderAccessAdoption
 	// hostMetricsLoop is the host metrics sampler; nil when it was not started.
 	hostMetricsLoop *engineLoop
 	// legacyAdopt is the naming of legacy provider profiles; nil when none was started.
 	legacyAdopt *engineLoop
+	// threatIntelLoop publishes the threat-intel add-on's findings (threatintelgate.go); nil when
+	// the edition has no add-on.
+	threatIntelLoop *engineLoop
 	// standing is the standing reader every fenced writer reads through
 	// (standingport.go).
 	standing *standingPort
@@ -841,7 +853,14 @@ type nhiEnforcer interface {
 // each module its tenant-scoped data accessor, wires the governance ABAC evaluator
 // into the authorizer, and builds the API server with every module's routes mounted.
 // It does not start any listener.
+// bootObserved, when set (tests only), is called with every boot this process starts: the test of
+// a command that must not boot an engine to read or write one record sees it boot.
+var bootObserved func(bootConfig)
+
 func boot(ctx context.Context, cfg bootConfig) (*engine, error) {
+	if bootObserved != nil {
+		bootObserved(cfg)
+	}
 	if cfg.ServeMode {
 		// The engine itself: it writes as the account it runs as, and every file it
 		// makes is its own.
@@ -898,6 +917,13 @@ func bootHandoverNote(line string) { fmt.Fprintln(os.Stderr, line) }
 // bootEngine is boot for one engine, the long-lived server's or a command's.
 func bootEngine(ctx context.Context, cfg bootConfig) (*engine, error) {
 	if cfg.ServeMode {
+		// The way back to Community: with no license in force, the add-ons the license turned
+		// on by itself are off before the start checks what the manifest activates.
+		startLog := cfg.Logger
+		if startLog == nil {
+			startLog = slog.Default()
+		}
+		releaseLicensedDefaultsAtStart(cfg.DataDir, startLog)
 		if err := refuseBusinessActivationInCommunity(cfg.DataDir); err != nil {
 			return nil, err
 		}
@@ -999,6 +1025,7 @@ type bootState struct {
 	prepareFreshCommunication   func()
 	preserveFreshModuleProfile  func() error
 	restorePublication          *coreengine.BootPublication
+	storeCfg                    store.Config
 	upgradeSnapshotPending      string // digest of the snapshot request whose migration this boot runs
 	custody                     coreengine.CustodyRequirement
 	auditKey                    loadedSigningKey
@@ -1047,12 +1074,14 @@ type bootState struct {
 	federationSealerPresent     bool
 	fedSvc                      *auth.FederationService
 	secretStoreSealerPresent    bool
-	secretStore                 *auth.SecretStore
-	secretResolver              *secret.Resolver
-	settings                    *productSettings
-	tracingSettings             *tracingSettingsService
-	hostMetrics                 *hostmetrics.Monitor
-	editionRecovery             *ownedEditionRecovery
+	// secretSealer is the secret store's sealer when one is in effect (secretStoreSealerPresent).
+	secretSealer    auth.SecretSealer
+	secretStore     *auth.SecretStore
+	secretResolver  *secret.Resolver
+	settings        *productSettings
+	tracingSettings *tracingSettingsService
+	hostMetrics     *hostmetrics.Monitor
+	editionRecovery *ownedEditionRecovery
 	// scope is this engine's own hold on its license, made before anything is built so every
 	// edition seam of the engine receives it (editionConfig); licHolder is the engine's live
 	// commercial license and seats the policy that bound it to the edition, both from
@@ -1067,6 +1096,7 @@ type bootState struct {
 	sourceReconcilerSvc   *sourceReconciler
 	notifyDestinationsSvc api.NotifyDestinations // nil when the notify dispatcher is not built
 	incidentCloseLoop     incidentCloseLoop      // the subscribed close-loop, nil when there is none
+	threatIntelLoop       *engineLoop            // the threat-intel publisher, nil when there is none
 	licSvc                *licenseService
 	pivCfg                *auth.PIVConfig
 	rlStore               *pgstore.Store
@@ -1076,14 +1106,21 @@ type bootState struct {
 	apiSrv                *api.Server
 	circuitBreaker        circuitBreakerEngine
 	sessionDecoys         sessionDecoyEngine
-	archCfg               auditArchiveConfig
-	arch                  *auditArchiveLoop
-	communicationPump     *workOutboxPump
-	stopDeny              *stopDenyRecorder
-	sessionHooks          *sessionHookCredentials
-	demoTenant            model.TenantID
-	runtimeEngine         *engine
-	cleanup               []func()
+	// storedRecording is the API's recorder in a build without the recording module
+	// (stored_controls.go); nil where the edition records.
+	storedRecording   api.SessionRecorder
+	archCfg           auditArchiveConfig
+	arch              *auditArchiveLoop
+	communicationPump *workOutboxPump
+	stopDeny          *stopDenyRecorder
+	sessionHooks      *sessionHookCredentials
+	demoTenant        model.TenantID
+	runtimeEngine     *engine
+	cleanup           []func()
+
+	// ledgerForwarding is set when the siemforward module's ledger-forward pump is scheduled:
+	// this node publishes audit.recorded (bindEventPublishers).
+	ledgerForwarding bool
 }
 
 // unwind runs the original boot defers in reverse registration order. Using
@@ -1091,6 +1128,9 @@ type bootState struct {
 func (b *bootState) unwind() {
 	if !b.bootOK && b.legacyAdopt != nil {
 		b.legacyAdopt.cancel()
+	}
+	if !b.bootOK && b.threatIntelLoop != nil {
+		b.threatIntelLoop.cancel()
 	}
 	for _, close := range b.cleanup {
 		defer close()
@@ -1418,6 +1458,7 @@ func (b *bootState) loadSigningCustody(ctx context.Context) (err error) {
 		AuditSpoolOnFull:    auditSpoolOnFull,
 		AuditMetaBlinding:   auditMetaBlinding,
 	}
+	b.storeCfg = storeCfg
 	b.restorePublication, err = acquireBootPublication(ctx, storeCfg, b.cfg.DataDir)
 	if err != nil {
 		return err
@@ -1425,12 +1466,6 @@ func (b *bootState) loadSigningCustody(ctx context.Context) (err error) {
 	// Deferred against every early failure between here and the explicit release
 	// below; Close is idempotent, so both paths are safe.
 	b.cleanup = append(b.cleanup, b.restorePublication.Close)
-
-	if b.cfg.ServeMode && !b.cfg.ReadOnly && b.cfg.upgradeSnapshotRequest != "" {
-		if b.upgradeSnapshotPending, err = snapshotPackageUpgrade(ctx, b.cfg.upgradeSnapshotRequest, b.cfg.DataDir, storeCfg); err != nil {
-			return fmt.Errorf("package upgrade: pre-migration snapshot failed; no migrations applied: %w", err)
-		}
-	}
 
 	// WHAT THE DESTINATION DEMANDS OF THE THREE LOADERS, asked BEFORE any of them runs.
 	//
@@ -1714,9 +1749,10 @@ func (b *bootState) buildRuntime(ctx context.Context) (err error) {
 	b.set.bindActivity(b.liveProfile.Active)
 	b.prepareCommunicationCustody(ctx)
 
-	if b.running.recorder == nil {
-		b.set.gov.UseRecordingGate(nil) // break-glass stays deny-closed without recording
-	}
+	// Break-glass opens only with recording running, and follows the live profile
+	// (governanceRecordingGateOf): a gate fixed here would stay closed after recording
+	// is turned on live, which a restart would have opened.
+	installRecordingGate(b.set.gov, governanceRecordingGateOf(b.set.recorder, b.liveProfile.Active))
 	if err := b.bindCommunicationSealer(); err != nil {
 		return err
 	}
@@ -1816,6 +1852,33 @@ func (b *bootState) openStore(ctx context.Context) (err error) {
 		// census verdict computed at open covers them. b.declared is replaced after
 		// the open (withAuthPartition), so this closure keeps the set the open saw.
 		return declareCompositionReaders(reg, declared, contributions)
+	}
+	// Each confined child (pg_dump during pre-migration snapshots, a session, a tool's sign-in, a probe) gets its
+	// private TMPDIR under one root inside the data directory, never the host's /tmp: the Server image labels
+	// <data>/tool-tmp as olivares_tmp_t (readable by olivares_pgbackup_t and confined tools) and keeps the engine's
+	// own scratch in /tmp (olivares_engine_tmp_t) apart from them. Set before snapshotPackageUpgradeWithSchema so
+	// PostgreSQL pre-migration pg_dump writes its pg_service.conf under <data>/tool-tmp. Close, or a boot that
+	// fails, puts back the root it replaced, so no child the process starts later makes its directory in a data
+	// directory that may be going.
+	releaseChildTemp := confine.UseChildTempRoot(filepath.Join(absOrSame(b.cfg.DataDir), "tool-tmp"))
+	// A session's proxy keeps its sockets in the engine's runtime directory (/run/olivares under its unit); an engine
+	// without one (the container image) keeps them in the data directory, never in /tmp: a session is shown its own
+	// TMPDIR at /tmp, and its network helper must still find its proxy (egress.UseRuntimeRoot).
+	releaseProxyRoot := sessionegress.UseRuntimeRoot(filepath.Join(absOrSame(b.cfg.DataDir), "tmp", "egress"))
+	b.releaseChildTemp = func() { releaseProxyRoot(); releaseChildTemp() }
+	b.cleanup = append(b.cleanup, func() {
+		if !b.bootOK {
+			b.releaseChildTemp()
+		}
+	})
+	// Pre-migration snapshot runs here under boot's publication admission, strictly
+	// before Open touches or migrates the store, once b.storeSchema is ready so
+	// conditional reinstall requests (upgrade-snapshot.if-needed.*) can verify
+	// read-only whether this binary actually has any migration to run.
+	if b.cfg.ServeMode && !b.cfg.ReadOnly && b.cfg.upgradeSnapshotRequest != "" {
+		if b.upgradeSnapshotPending, err = snapshotPackageUpgradeWithSchema(ctx, b.cfg.upgradeSnapshotRequest, b.cfg.DataDir, b.storeCfg, b.storeSchema); err != nil {
+			return fmt.Errorf("package upgrade: pre-migration snapshot failed; no migrations applied: %w", err)
+		}
 	}
 	// THE ADMISSION OPENS THE STORE with the audit signer bound to it and the
 	// measurement of the custody this boot actually loaded.
@@ -1953,6 +2016,9 @@ func (b *bootState) publishLicense() error {
 	licSrc, lerr := resolveLicense(b.cfg.LicenseFile, b.cfg.DataDir, osGetenv)
 	if lerr != nil {
 		_ = b.st.Close()
+		if errors.Is(lerr, fs.ErrPermission) {
+			return exitcode.New(exitcode.Refused, fmt.Errorf("resolve license: %w", lerr))
+		}
 		return fmt.Errorf("resolve license: %w", lerr)
 	}
 	// The holder verifies with the data directory's license trust keyring (the embedded key plus
@@ -2186,9 +2252,8 @@ func (b *bootState) bindIdentityAndLeadership(ctx context.Context) (err error) {
 		_ = b.st.Close()
 		return fmt.Errorf("login enforcement: capability snapshot: %w", err)
 	}
-	if b.loginCap.refusesStartup() {
-		_ = b.st.Close()
-		return fmt.Errorf("login enforcement: this deployment recorded the component and a global/default posture is configured, but this artifact does not link it; install an artifact that carries it or clear the posture")
+	if b.loginCap.signInAdministratorsOnly() {
+		b.log.Warn(loginPostureAdministratorsOnlyWarning)
 	}
 
 	// Active-passive HA leadership. EnsureSystemTenant is the write-side
@@ -2435,10 +2500,11 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 	api.UseConfinedFolderGrants(governance.ConfinedFolderGrants)
 	if b.set.sessions != nil {
 		// A folder a stored grant names is reached below an administrator only through a
-		// grant, where the edition authors folder grants (F9).
+		// grant, in every license state of the server (stored restrictions remain in force).
 		b.set.sessions.UseFolderGuard(b.set.gov)
 		// A folder listing names the person who owns each personal folder, and lists another
-		// person's «My files» to an administrator of folders only once that person left.
+		// person's «My files» to an administrator of folders only once that person left. A
+		// commit (Ship, the Git pane) takes the person's name and email from the same accounts.
 		b.set.sessions.UseOwnerNames(folderOwnerNames(b.st))
 		b.set.sessions.UsePeopleWhoLeft(b.authr.PeopleWhoLeft)
 		b.set.sessions.UseActorRoles(folderActorRoles(b.st))
@@ -2565,6 +2631,7 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 		b.log.Error("secret-store: sealer unavailable; secret writes and store: references are disabled until fixed", "err", serr)
 	} else {
 		secretSealer = sealer
+		b.secretSealer = sealer
 		b.secretStoreSealerPresent = true
 	}
 	b.secretStore = auth.NewSecretStore(b.st, secretSealer)
@@ -2573,7 +2640,13 @@ func (b *bootState) bindServices(ctx context.Context) (err error) {
 			b.log.Error("secret-store: failed to reconcile legacy secret display hints", "err", rerr)
 		}
 	}
-	b.secretStore.RecordUsesWhen(secretUsesRecorded)
+	// Only the offline DR boot leaves its secret reads unrecorded: it checks the exact ledger tip
+	// a bundle or a restore carries, and a record would move it. Every other boot, the read-only
+	// ones (the CLI's reports, listings and status commands, the upgrade's folder precheck)
+	// included, records each secret it reads, as an auditor expects.
+	if !b.cfg.DRVerify {
+		b.secretStore.RecordUsesWhen(secretUsesRecorded)
+	}
 	b.set.bindDeploySecrets(b.secretStore)
 	b.set.bindSecrets(b)
 	b.set.bindWorkspaceSources(b.authr, b.set.resolver(), b.authz, b.secretStore, b.st)
@@ -2682,24 +2755,22 @@ func (b *bootState) bindSources(ctx context.Context) (err error) {
 	if b.executionEnvRef != "" {
 		b.sourceReconcilerSvc.useEnvironmentRef(b.executionEnvRef)
 	}
-	// Each confined child (a session, a tool's sign-in, a probe) gets its private TMPDIR under one root inside the
-	// data directory, never the host's /tmp: the Server image labels that root for the tools and keeps the engine's
-	// own scratch in /tmp (the egress proxy, DR) apart from them. Set whether or not the sessions module is on,
-	// since a tool's sign-in and install probe run without it. runEngine sweeps it at start. The root is the
-	// process's: Close, or a boot that fails, puts back the one it replaced, so no child the process starts later
-	// makes its directory in a data directory that may be going.
-	b.releaseChildTemp = confine.UseChildTempRoot(filepath.Join(absOrSame(b.cfg.DataDir), "tool-tmp"))
-	b.cleanup = append(b.cleanup, func() {
-		if !b.bootOK {
-			b.releaseChildTemp()
-		}
-	})
 	if b.set.sessions != nil {
 		// Where this node keeps the provider account homes it creates. The module
 		// holds no data directory and may import nothing from here, so the root is
 		// resolved once and handed over; a deployment that keeps the homes outside
 		// the data directory supplies its own root to the same seam. Unresolvable
 		// leaves the seam empty, and creating an account home stays deny-closed.
+		// Every confined child this process starts, a session's or not (an MCP server's
+		// probe), sees no person's home but its own in any root of people's homes the
+		// engine keeps: the accounts root's persons folder, made as the root is bound, and
+		// every named HOME's (persons_cover.go).
+		sessions.UsePersonsRoots(b.set.sessions.PersonsRoots())
+		b.cleanup = append(b.cleanup, func() {
+			if !b.bootOK {
+				sessions.ClearPersonsRoots(b.set.sessions.PersonsRoots())
+			}
+		})
 		if accountsRoot, arErr := accounthome.Root(b.cfg.DataDir, ""); arErr == nil {
 			b.set.sessions.UseAccountsRoot(accountsRoot)
 		} else {
@@ -2711,8 +2782,12 @@ func (b *bootState) bindSources(ctx context.Context) (err error) {
 		// login itself lives in the tenant's own home there too (first-hour check).
 		if b.cfg.DataDir != "" {
 			if dataDir, absErr := filepath.Abs(b.cfg.DataDir); absErr == nil {
-				b.set.sessions.UseProfileHomesRoot(filepath.Join(dataDir, "profile-homes"))
+				// Each homes folder is a root of people's homes, named as it is bound and made
+				// before anything starts: every confined child sees no home in it but the one it
+				// was given (homes_folders.go).
+				b.set.sessions.UseProfileHomesRoot(filepath.Join(dataDir, sessions.ProfileHomesDirName))
 				b.set.sessions.UseToolLoginsRoot(filepath.Join(dataDir, toolLoginsDir))
+				b.set.sessions.MakeHomesFolders()
 			}
 		}
 		b.set.sessionDependencies.ProviderSources = &providerSourceResolver{
@@ -2725,6 +2800,7 @@ func (b *bootState) bindSources(ctx context.Context) (err error) {
 		// call and it sends no completion.
 		if b.secretStoreSealerPresent {
 			b.set.sessionDependencies.ProviderVault = providerSecretVault{store: b.secretStore}
+			b.set.sessionDependencies.MaskSealer = b.secretSealer
 		} else {
 			b.log.Warn("sessions: provider registration is disabled; no secret sealer is available",
 				"effect", "the console and the CLI refuse to register a provider and say so",
@@ -2907,14 +2983,18 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	// (LICENSING.md); it persists/observes/hot-applies the artifact and enforces the
 	// downgrade-acknowledge guard against the LIVE active estate.
 	b.licSvc = newLicenseService(licHolder, b.authr, b.cfg.DataDir, b.cfg.LicenseFile, osGetenv, thisEdition.name, b.log)
+	b.licSvc.restart = restartRequester(b.cfg.Restart)
 
 	// the enterprise activation service backs the console /v1/console/activation
 	// surface (per-add-on state + enable/disable/promote). It is enterprise-only — the
 	// community build has no activationService port, so the routes 501. It
 	// reads/writes the SAME governed activation manifest the CLI does and audits changes
 	// through the live store (SystemTenantID scope).
+	// An offline DR or read-only verification boot (NoIngest/ReadOnly without ServeMode)
+	// must not wire the activation service: on paid builds it arms licensed defaults and
+	// seals a system ledger entry before dr.RestoreVerify checks the restored tip.
 	var activation api.ActivationService
-	if thisEdition.activationService != nil {
+	if thisEdition.activationService != nil && !b.cfg.DRVerify && (b.cfg.ServeMode || (!b.cfg.NoIngest && !b.cfg.ReadOnly)) {
 		activation = thisEdition.activationService(b.cfg.DataDir, b.st, thisEdition.name, b.log)
 	}
 	var liveApply func(context.Context) error
@@ -2986,11 +3066,11 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		updateRefreshFn func(context.Context) updatecheck.Status
 	)
 	if ep := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_ENDPOINT")); b.cfg.ServeMode && ep != "" {
-		if pk := release.EmbeddedKey(); pk != nil {
-			ch := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_CHANNEL"))
-			if ch == "" {
-				ch = release.ChannelStable
-			}
+		ch := strings.TrimSpace(envconfig.Get("OLIVARES_UPDATE_CHANNEL"))
+		if ch == "" {
+			ch = release.ChannelStable
+		}
+		if pk := release.EmbeddedKeyForChannel(ch); pk != nil {
 			checker := updatecheck.NewChecker(updatecheck.Config{
 				Endpoint: ep, Channel: ch, CurrentVersion: b.cfg.Version,
 				InstallID: resolveInstallID(b.cfg.DataDir), PubKey: pk,
@@ -3000,7 +3080,7 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 			updateRefreshFn = checker.Refresh
 			b.log.Info("update check enabled (console indicator)", "endpoint", ep, "channel", ch)
 		} else {
-			b.log.Warn("OLIVARES_UPDATE_ENDPOINT set but this build embeds no release key; update checking disabled")
+			b.log.Warn("OLIVARES_UPDATE_ENDPOINT set but this build embeds no release key for channel; update checking disabled", "channel", ch)
 		}
 	}
 
@@ -3029,9 +3109,9 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 	b.bindCatalogToolInstaller()
 	b.agentTools.SetSessions(b.set.sessions)
 	// The tools' logins, status reads, probes, install probes and Ollama run confined like a session child.
-	b.agentTools.SetChildCommand(confinedToolCommand(b.cfg.DataDir))
+	b.agentTools.SetTrackedChildCommand(confinedToolCommand(b.cfg.DataDir))
 	if state := confine.Probe(); state.Mode != confine.ModeLandlock {
-		b.log.Warn("agent tools: the tools' logins, status reads, model catalogs and probes run UNCONFINED on this node with the engine user's rights, except an unsigned install (none-origin-only, origin-tarball), whose runs are refused; enable Landlock and run olivares doctor", "reason", state.Reason)
+		b.log.Warn("agent tools: this node cannot confine the tools' logins, status reads, model catalogs and probes: on a server of two or more people they are refused, and with one person they run UNCONFINED with the engine user's rights, except an unsigned install (none-origin-only, origin-tarball), whose runs are refused; enable Landlock and run olivares doctor", "reason", state.Reason)
 	}
 	// Sign-in runs the same executable a session launch runs (sessionruntime.go).
 	toolObserver := newHostToolObserverForDataDir(b.cfg.DataDir, osGetenv)
@@ -3334,7 +3414,9 @@ func (b *bootState) buildAPI(ctx context.Context) (err error) {
 		Residency: b.residencyReg,
 		// privileged-session recording — every module route is gated and
 		// captured through the recording module (deny-closed on recorded surfaces).
-		Recorder: sessionRecorderOf(b.set.recorder, b.liveProfile.Active),
+		// A build without the recording module keeps an organization's required recording
+		// as a refusal (stored_controls.go storedRecordingGate).
+		Recorder: b.apiRecorder(),
 		// V269 / COCKPIT-02 §3: the typed, sealed reader a module route uses when it
 		// declares EntityRef.CoreKind. It never leaves the composition root as anything
 		// wider than five facts.
@@ -3444,7 +3526,7 @@ func (b *bootState) bindJobs(ctx context.Context) (err error) {
 			b.log.Warn("finops-backstop: bus subscription failed; upstream-cap backstop inactive", "err", err)
 		}
 	}
-	// The limits the server sets per person (EDITIONS U3, Olivares AI Engineer) are held
+	// The limits the server sets per person (Olivares AI Engineer) are held
 	// against the spend the bus reports, on a node where FinOps does not run as well: while
 	// the module's own subscription does not deliver, its ledger takes the cost samples here,
 	// wherever the edition holds those limits. A ledger that cannot take them would read no
@@ -3481,7 +3563,7 @@ func (b *bootState) bindJobs(ctx context.Context) (err error) {
 	// content into ADDITIVE findings (agentic signatures over guardrail.observed,
 	// MCP reputation over finding.reported, model-lifecycle over cost.sampled). Opt-in
 	// + fail-inert; it never alters the open engine's decisions.
-	subscribeThreatIntel(ctx, osGetenv, b.bus, b.set.editionGates, b.log)
+	b.threatIntelLoop = subscribeThreatIntel(ctx, osGetenv, b.bus, b.set.editionGates, b.log)
 
 	// late-bind the engine handler into the deploy IdentityBinder (the firm
 	// per-agent NHI binding via in-process) and the drift loop, and register the
@@ -3658,10 +3740,15 @@ func (b *bootState) bindJobs(ctx context.Context) (err error) {
 			if pump := b.set.ledgerForwardPump(osGetenv, b.st, b.log); pump != nil {
 				if err := pump.register(b.rt); err != nil {
 					b.log.Warn("siem-ledger-forward: could not register the pump on the scheduler; the audit ledger will not reach SIEM towers", "err", err)
+				} else {
+					b.ledgerForwarding = true
 				}
 			}
 		}},
 	})
+	// The event types a module publishes are delivered only where it runs: the engine refuses
+	// a subscription to one whose publisher does not run on this node.
+	b.bindEventPublishers()
 
 	// review P2 (round 2): the work-outbox pump's nudge goroutine and the global
 	// sessions callback went live inside register() above. On any boot failure
@@ -3710,6 +3797,9 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 			b.set.sessionDependencies.SessionDecoys = decoys
 		}
 	}
+	// Stored controls this build may not enforce (rule 5): registered for their lift and
+	// their refusals, before the API serves.
+	b.registerStoredControls(ctx)
 	// Managed credentials for sessions (Business): the broker holds an SSH key, a database
 	// login or an API account in the engine and gives a session a helper to use it, never
 	// the secret. A Community build wires none and a launch naming one answers 501.
@@ -3728,25 +3818,28 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	b.set.sessionDependencies.SteerOthers = thisEdition.steerOthers
 	// Selecting runs by work item reads what the work items stored: it answers as their reads
 	// do, refused in a build that does not carry them and open in the one that does under a
-	// lower or lapsed license (EDITIONS K2, rule 5).
+	// lower or lapsed license.
 	if gate := thisEdition.routeGate; gate != nil {
 		b.set.sessionDependencies.WorkItems = func() error {
 			return gate(http.MethodGet, "/v1/m/sessions/work-items")
 		}
 	}
-	// A secret an administrator attaches at launch is Engineer (EDITIONS X4): asked at each
+	// A secret an administrator attaches at launch is Engineer: asked at each
 	// launch that attaches one, as the route gate answers the capability's writes.
 	b.set.sessionDependencies.SecretAttach = secretAttachEdition
 	// An organization key, nobody's own and shared or assigned by the administrators, is
-	// Engineer (EDITIONS P5; assigned in Business, P11/P12): below it every key is its adder's
+	// Engineer (assigned in Business, P11/P12): below it every key is its adder's
 	// own (P1), and adding or sharing one answers 403 edition_required naming Engineer.
 	b.set.sessionDependencies.OrganizationKeys = organizationKeysEdition
 	b.set.sessionDependencies.PreparedAccounts = preparedAccountsEdition
+	// A model call on a provider record's key, for a routing policy run or an Ask Olivares turn,
+	// is Engineer: the key opens only while the edition holds it.
+	b.set.sessionDependencies.ProviderInference = providerInferenceEdition
 	// Usage of other people is Engineer's (J8 step 2) and its cost Business's (O2); below
 	// them each person totals their own runs.
 	b.set.sessionDependencies.UsageOfOthers = thisEdition.usageOfOthers
 	b.set.sessionDependencies.CostOfOthers = thisEdition.costOfOthers
-	// The limits the server sets per person (EDITIONS.md U3) are the apps gateway's spend
+	// The limits the server sets per person are the apps gateway's spend
 	// limits, on the engine's API too; one for another person is Business (U5).
 	b.set.sessionDependencies.PersonLimits = spendLimitsOf(b.set.finops)
 	b.set.sessionDependencies.SpendLimitsForOthers = thisEdition.spendLimitsForOthers
@@ -3756,8 +3849,22 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	// At the upgrade, a subscription seat assigned to several people stays with one person
 	// or nobody: the assignments that shared it are the source-scoping bindings.
 	b.set.sessionDependencies.SeatAssignments = retireSeatSharing
-	// In Business the organization's providers are granted or do not exist (editionPorts.providersGranted).
-	b.set.sessionDependencies.ProvidersGranted = thisEdition.providersGranted
+	// In Business the organization's providers are granted or do not exist (editionPorts.providersGranted),
+	// asked with the running edition too: Business by either answer keeps the rule on (providersRuleOn).
+	b.set.sessionDependencies.ProvidersGranted = providersRuleOn
+	// Where that rule applied, the store keeps it in every license state and every build: it is
+	// written under the edition, and at start for a tenant that holds a provider grant; an
+	// administrator lifts it below the edition (modules/sessions provider_assignment_fact.go).
+	b.set.sessionDependencies.ProvidersEdition = providersEditionLive
+	b.set.sessionDependencies.ProviderGrantsStored = func(ctx context.Context, tenant model.TenantID) (bool, error) {
+		return tenantHoldsProviderGrant(ctx, b.data, tenant)
+	}
+	// A lift of a stored restriction says whom it opens to (modules/sessions restriction_lift.go),
+	// at the highest assurance, as an access review asks.
+	b.set.sessionDependencies.TenantPeople = func(ctx context.Context, tenant model.TenantID) ([]auth.Person, error) {
+		return b.authr.TenantPeople(ctx, tenant, auth.AAL3)
+	}
+	b.set.sessionDependencies.AssignedProviderRecords = b.set.assignedProviderRecords(b.data)
 	b.set.sessionDependencies.ActiveUserCount = b.authr.ActiveUserCount
 	// The same count decides, for every confined child this process starts (a session, its
 	// setup command, a terminal, SFTP, a tool read, an MCP server), whether it gets a private
@@ -3788,6 +3895,14 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 			b.log.Warn("session runtime: no memory or task ceiling is configured for sessions")
 		}
 	}
+	// Whether the start check can ask SELinux, before each native session and terminal, whether
+	// its tool or shell may reach its home: asked here, once, by the serving engine, and recorded
+	// for doctor. A check that cannot look logs why and what makes it look, and launches go on.
+	if b.set.sessions != nil && b.cfg.ServeMode {
+		if c := sessions.CheckToolHomeLookout(b.cfg.DataDir); c.State == sessions.ToolHomeCheckAsks {
+			b.log.Info("session runtime: before each session and terminal the engine asks SELinux whether its tool or shell may reach its home")
+		}
+	}
 	// A session's read-only paths (its skills, a read-only folder or session) must keep their
 	// files from truncation: Landlock ABI 3 does it, a read-only bind in the session's own mount
 	// namespace does it on an earlier ABI. Where neither can, the engine says so when it starts.
@@ -3801,6 +3916,11 @@ func (b *bootState) bindSessionGovernance(ctx context.Context) (err error) {
 	// are given and the template a launch that names none starts from. With none stored, a launch
 	// is what it always was.
 	b.set.bindDepartmentStandards(b)
+	b.set.bindProfilePreparation(b)
+	// The organization's source bindings on a session's model, provider and MCP servers: at
+	// launch, at resume, at each request to its provider and at the MCP doors, and the
+	// preview of a session asks the same.
+	b.set.bindSourceUse(b)
 	// A turn its tool metered and did not price (Codex) is priced at list price.
 	b.set.sessionDependencies.ListPricer = sessionListPrice
 	// A usage limit whose tool named no reset time takes it from the login's windows.
@@ -4006,6 +4126,7 @@ func (b *bootState) finish(ctx context.Context) (*engine, error) {
 		}
 		accessAdoptLoop = newEngineLoop("the adoption of folder access")
 		accessAdoptLoop.Go(func(ctx context.Context) { adoption.run(ctx, b.st.Leader().Active) })
+		b.runtimeEngine.accessAdoption = adoption
 	}
 
 	// The host metrics sampler runs for the life of the engine, except in a
@@ -4019,6 +4140,7 @@ func (b *bootState) finish(ctx context.Context) (*engine, error) {
 	b.runtimeEngine.retirementLoop = retirementLoop
 	b.runtimeEngine.accessAdoptLoop = accessAdoptLoop
 	b.runtimeEngine.legacyAdopt = b.legacyAdopt
+	b.runtimeEngine.threatIntelLoop = b.threatIntelLoop
 	return b.runtimeEngine, nil
 }
 
@@ -4199,7 +4321,7 @@ func (e *engine) Close() error {
 		e.haPublisher.haShutdownLabel(loopsCtx) // inside the loops' share: no time of its own
 	}
 	notStopped = append(notStopped, e.retirementLoop.stop(loopsCtx), e.accessAdoptLoop.stop(loopsCtx),
-		e.hostMetricsLoop.stop(loopsCtx), e.legacyAdopt.stop(loopsCtx))
+		e.hostMetricsLoop.stop(loopsCtx), e.legacyAdopt.stop(loopsCtx), e.threatIntelLoop.stop(loopsCtx))
 	if e.sourceReconciler != nil {
 		notStopped = append(notStopped, e.sourceReconciler.stopDocumentSchedules(loopsCtx))
 	}
@@ -4239,6 +4361,9 @@ func (e *engine) Close() error {
 	// data directory, which its owner may remove next.
 	if e.releaseChildTemp != nil {
 		e.releaseChildTemp()
+	}
+	if e.sessionsMod != nil {
+		sessions.ClearPersonsRoots(e.sessionsMod.PersonsRoots())
 	}
 	return errors.Join(runtimeErr, editionErr, releaseErr, storeErr, handoverErr)
 }
@@ -4393,7 +4518,7 @@ func postgresMaxConns(getenv func(string) string, log *slog.Logger) int {
 
 // toolLoginsDir is where the tools' own logins live under the data directory, one
 // home per tenant and tool (sessions.ToolLoginHome, first-hour check).
-const toolLoginsDir = "tool-logins"
+const toolLoginsDir = sessions.ToolLoginsDirName
 
 // wireSessionConfinement reports the isolation choices of this installation's session runner.
 func wireSessionConfinement(srv *api.Server, runner *sessions.Module) {
@@ -4482,18 +4607,25 @@ func sessionPreviewHandler(m *sessions.Module) http.Handler {
 // scheduledPump is a leader-gated pump boot registers on the runtime scheduler.
 type scheduledPump interface{ register(*runtime.Runtime) error }
 
-// backupStoreValues is every value the engine's sealed store holds, opened for a backup to mask
-// out of the copies it carries of the tools' homes. The backup records itself once, with their
-// count (dr.backup.created); the openings are not recorded one by one.
+// backupStoreValues is every value the engine's sealed store holds, and every value a session's
+// run keeps sealed (sessions.KeptRunValues: the very value it was handed, whatever became of the
+// server's environment or the store since), opened for a backup to mask out of the copies it
+// carries of the tools' homes. The backup records itself once, with the store's count
+// (dr.backup.created); the openings are not recorded one by one.
 func (b *bootState) backupStoreValues(ctx context.Context) ([][]byte, int, error) {
-	if b.secretStore == nil {
-		return nil, 0, nil
-	}
 	var values [][]byte
-	read, err := b.secretStore.OpenEveryForMasking(ctx, func(v []byte) {
-		values = append(values, bytes.Clone(v))
-	})
-	return values, read, err
+	read := 0
+	if b.secretStore != nil {
+		var err error
+		read, err = b.secretStore.OpenEveryForMasking(ctx, func(v []byte) {
+			values = append(values, bytes.Clone(v))
+		})
+		if err != nil {
+			return values, read, err
+		}
+	}
+	kept, err := sessions.KeptRunValues(ctx, b.cfg.DataDir, b.secretSealer)
+	return append(values, kept...), read, err
 }
 
 // warnPasswordlessAccounts logs every active account that has no password (signing in only

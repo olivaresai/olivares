@@ -78,7 +78,7 @@ describe('a bookmarked page this edition does not include', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
-  // EDITIONS K4 (`ent:session-sharing`): the Business console's Shared sessions page
+  // Session sharing (`ent:session-sharing`): the Business console's Shared sessions page
   // is a bookmark the Community console answers with the Business notice, never «not found».
   it('says Shared sessions is part of Business on Community, never not found', async () => {
     expect(census.business_paths).toContain('/app/session-guests')

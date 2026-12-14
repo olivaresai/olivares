@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	conversion "github.com/olivaresai/olivares/core/runtime/documents"
 	"github.com/olivaresai/olivares/sdk/gitlayout"
@@ -239,11 +240,16 @@ func (m *Module) convertDocumentMention(ctx context.Context, tenant model.Tenant
 	}
 	// Keep each conversion beside its source without replacing an existing file.
 	out := filepath.Base(input) + "." + rand.Text() + ".md"
-	audit := wsMutationInput{workspaceRef: rec.String(colWorkspaceRef), op: "document-convert", path: filepath.Join(filepath.Dir(name), out), contentHash: sha256Hex(md), actor: "session:" + rec.String(colRunRef), actorKind: "agent"}
+	audit := wsMutationInput{workspaceRef: rec.String(colWorkspaceRef), op: "document-convert", path: filepath.Join(filepath.Dir(name), out), contentHash: sha256Hex(md), actor: "session:" + rec.String(colRunRef), actorKind: "agent",
+		folder: filepath.Dir(input), paths: []string{out}}
 	if ws != nil {
 		audit.workspaceID = ws.id
 	}
-	if err := m.sealWorkspaceMutation(ctx, tenant, audit); err != nil {
+	sealCtx := ctx
+	if launcher := rec.String(colRunLauncherUserID); launcher != "" {
+		sealCtx = withActingUser(ctx, auth.Principal{UserID: model.ID(launcher)})
+	}
+	if err := m.sealWorkspaceMutation(sealCtx, tenant, audit); err != nil {
 		return "", err
 	}
 	dest, err := root.OpenFile(out, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)

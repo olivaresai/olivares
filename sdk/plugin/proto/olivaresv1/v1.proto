@@ -116,7 +116,7 @@ message CostSample {
   map<string, string> labels = 20;
   // Speed mirrors model.CostSample.Speed: the inference-speed band orthogonal to
   // service_tier (e.g. standard|fast for Claude fast-mode). Empty = not
-  // reported / not split by speed. Additive (S142) — previously this dimension
+  // reported / not split by speed. Additive — previously this dimension
   // was silently dropped on the wire.
   string speed = 21;
 }
@@ -133,7 +133,7 @@ message FindingReport {
   // Multi-taxonomy framework references mirroring model.FindingReport:
   // OWASP Top 10 for LLM Applications ids, OWASP Top 10 for Agentic Applications
   // ids, and MITRE ATLAS technique ids. Each axis is a deterministic set (sorted,
-  // de-duped by the producer); empty = none. Additive (S142) — previously these
+  // de-duped by the producer); empty = none. Additive — previously these
   // were silently dropped on the wire.
   repeated string owasp_llm = 8;
   repeated string owasp_asi = 9;

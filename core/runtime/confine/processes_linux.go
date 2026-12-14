@@ -146,14 +146,39 @@ func mountPrivateShm() error {
 	return nil
 }
 
+// mountOwnTemp mounts the launch's own tmpfs at target, with its label at the root where it has
+// one (ownTempLabelOption). A policy that refuses that label (EACCES), or that does not know it
+// (EINVAL), leaves the tmpfs with its kind's default label: it is mounted again without it.
+func mountOwnTemp(o *OwnTemp, target, options string) error {
+	if label := ownTempLabelOption(o.Label); label != "" {
+		err := unix.Mount(o.Source, target, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV, options+","+label)
+		if err == nil || (!errors.Is(err, unix.EACCES) && !errors.Is(err, unix.EINVAL) && !errors.Is(err, unix.EPERM)) {
+			return err
+		}
+	}
+	return unix.Mount(o.Source, target, "tmpfs", unix.MS_NOSUID|unix.MS_NODEV, options)
+}
+
+// ownTempLabelOption is the rootcontext= option for an SELinux context, quoted (a context's
+// categories hold commas), or empty for no label or one it cannot pass in a mount's options.
+func ownTempLabelOption(label string) string {
+	label = strings.TrimRight(label, "\x00")
+	if label == "" || strings.ContainsAny(label, "\"\\\n") || strings.Count(label, ":") < 3 {
+		return ""
+	}
+	return `rootcontext="` + label + `"`
+}
+
 // MountPrivateTemp gives the first process of a private view of processes, after
 // MountPrivateProc, the temporary directories of t (PrivateTemp): every path of t.Keep is held
 // first, by a descriptor that names no link; then each directory of t.Cover becomes an empty tmpfs
 // in its mount namespace, and each held path under it is bound back at its own path, on a mount
 // point made in that tmpfs. A kept path that is gone, or that is a link, is left out: the launch
-// names the target of a link it hands the child as well. When t.Tmp is set, /tmp is that directory,
-// bound there, instead of an empty tmpfs. Nothing of the host's namespace changes. Last, the working
-// directory is entered again by its name, through the new mounts (reanchorWorkingDirectory).
+// names the target of a link it hands the child as well. Each directory of t.Cover that t.Own names
+// is instead a tmpfs of the child's own (OwnTemp), writable, named t.Own.Source in the mount table and
+// held to its size and number of files; none of the kept paths may lie under it. Nothing of the
+// host's namespace changes. Last, the working directory is entered again by its name, through the
+// new mounts (reanchorWorkingDirectory).
 func MountPrivateTemp(t PrivateTemp) error {
 	type held struct {
 		path string
@@ -209,6 +234,15 @@ func MountPrivateTemp(t PrivateTemp) error {
 		defer unix.Close(fd)
 		shown = fd
 	}
+	var own []string
+	ownOptions := ""
+	if t.Own != nil {
+		if !validOwnTempSource(t.Own.Source) || t.Own.Size == 0 || t.Own.Inodes == 0 {
+			return fmt.Errorf("own temporary directories %+v: a source of its own, a size and a number of files are needed", *t.Own)
+		}
+		own = t.Own.At
+		ownOptions = fmt.Sprintf("mode=1777,size=%d,nr_inodes=%d", t.Own.Size, t.Own.Inodes)
+	}
 	for _, dir := range t.Cover {
 		if !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || dir == "/" {
 			return fmt.Errorf("cover %q: not an absolute, clean directory below the root", dir)
@@ -219,6 +253,20 @@ func MountPrivateTemp(t PrivateTemp) error {
 		}
 		if err != nil {
 			return fmt.Errorf("hold %s: %w", dir, err)
+		}
+		if slices.Contains(own, dir) {
+			if slices.ContainsFunc(keep, func(h held) bool { return strings.HasPrefix(h.path, dir+"/") }) {
+				_ = unix.Close(node)
+				return fmt.Errorf("a %s of the child's own would hide a kept path under it", dir)
+			}
+			// Programs run from it as from the host's /tmp (an installer it downloads); nothing in it
+			// is set-user-ID or a device.
+			err = mountOwnTemp(t.Own, fmt.Sprintf("/proc/self/fd/%d", node), ownOptions)
+			_ = unix.Close(node)
+			if err != nil {
+				return fmt.Errorf("mount a %s of the child's own: %w", dir, err)
+			}
+			continue
 		}
 		if dir == "/tmp" && shown >= 0 {
 			if slices.ContainsFunc(keep, func(h held) bool { return strings.HasPrefix(h.path, "/tmp/") }) {
@@ -351,7 +399,7 @@ var processViewBound = probeBound
 // processViewHelper is the probe's command: the engine itself, as the first process of a new
 // PID namespace.
 var processViewHelper = func(ctx context.Context) (*exec.Cmd, error) {
-	self, err := os.Executable()
+	self, err := SelfImage()
 	if err != nil {
 		return nil, err
 	}

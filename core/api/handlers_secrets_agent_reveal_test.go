@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-// CS-08, COURSE.md journey 9: a secret is of one of two kinds, one that people
+// A secret is of one of two kinds, one that people
 // read, kept in a vault, and one that their agents use and nobody reads. This pins the
 // second: every route that hands a value to a person refuses a secret that agents use, for
 // the administrator who entered it and for the platform superadmin too, in the tenant's

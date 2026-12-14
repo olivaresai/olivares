@@ -220,6 +220,10 @@ type moduleReconcile struct {
 	// demo: this start seeded the demo estate, which a new installation's
 	// navigation must still list (its pages are what the demo shows).
 	demo bool
+	// liveApply, when set, makes the running engine follow the deployment settings'
+	// modules (liveActivation.Apply), so a change it can follow needs no restart; nil
+	// applies every change by restarting.
+	liveApply func(context.Context) error
 }
 
 // moduleInstallationExists reads the durable marker 26.10.0 ensured on every

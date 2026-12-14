@@ -5,7 +5,7 @@
 #
 # Live DIST-24-05 leg. Linux families run inside their named container; macOS
 # runs on the hosted runner. PRs qualify this head's archive; publication and
-# dispatch qualify the signed release. Both exercise the service/doctor candidate.
+# dispatch qualify the signed release bytes end to end (service, doctor, session).
 set -euo pipefail
 
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -30,7 +30,7 @@ release_identity=""
 release_key_signed=0
 
 usage() {
-	printf '%s\n' 'usage: installer-matrix-ci.sh --family NAME --candidate ABSOLUTE_PATH [--image IMAGE] [--release-version MAJOR.MINOR] [--candidate-archive ABSOLUTE_PATH] [--release-assets ABSOLUTE_DIR [--release-repository OWNER/NAME [--release-key-signed]]]'
+	printf '%s\n' 'usage: installer-matrix-ci.sh --family NAME [--candidate ABSOLUTE_PATH] [--image IMAGE] [--release-version MAJOR.MINOR.PATCH] [--candidate-archive ABSOLUTE_PATH] [--release-assets ABSOLUTE_DIR [--release-repository OWNER/NAME [--release-key-signed]]]'
 }
 
 while [[ "$#" -gt 0 ]]; do
@@ -92,12 +92,22 @@ if [[ "$release_key_signed" -eq 1 && "$inside" -eq 0 ]]; then
 	release_identity=""
 fi
 
+if [[ "$inside" -eq 0 ]]; then
+	if [[ -n "$candidate_archive" || "$release_key_signed" -eq 1 ]]; then
+		[[ "$candidate" == /* && -x "$candidate" ]] || {
+			printf 'installer-matrix: --candidate must be an absolute executable path when --candidate-archive or --release-key-signed is set\n' >&2
+			exit 2
+		}
+	elif [[ -n "$candidate" ]]; then
+		[[ "$candidate" == /* && -x "$candidate" ]] || {
+			printf 'installer-matrix: --candidate must be an absolute executable path\n' >&2
+			exit 2
+		}
+	fi
+fi
+
 if [[ "$inside" -eq 0 && "$family" != macos ]]; then
 	[[ -n "$image" ]] || { printf 'installer-matrix: --image is required for Linux\n' >&2; exit 2; }
-	[[ "$candidate" == /* && -x "$candidate" ]] || {
-		printf 'installer-matrix: Linux candidate must be an absolute executable path\n' >&2
-		exit 2
-	}
 	command -v docker >/dev/null 2>&1 || {
 		printf 'installer-matrix: COULD NOT LOOK — docker is unavailable\n' >&2
 		exit 2
@@ -117,6 +127,24 @@ if [[ "$inside" -eq 0 && "$family" != macos ]]; then
 			exit 2
 		}
 	fi
+	# The family's container is the host the package installs on, and the installed engine starts a confined
+	# session in it (scripts/session-journey-smoke.sh). Docker's default seccomp profile refuses the user, network
+	# and PID namespaces that session's boundary needs, and covers the /proc a private view mounts: the container
+	# gets the session profiles and the uncovered /proc that README.md's and Compose's engine container get.
+	# systempaths=unconfined also lifts Docker's read-only /proc/sys, and the container runs as root: only the session
+	# AppArmor profile, which refuses every write to /proc/sys but kernel/shm*, keeps the host's kernel settings
+	# (kernel.core_pattern among them) out of the container's reach. So the container always runs under that profile,
+	# a host without AppArmor or without olivares-sessions loaded cannot run this leg, and the container's first step
+	# proves the write is refused.
+	apparmor_dir="${OLIVARES_APPARMOR_DIR:-/sys/kernel/security/apparmor}"
+	[[ -d "$apparmor_dir" ]] || {
+		printf 'installer-matrix: COULD NOT LOOK — this host has no AppArmor, and only the session AppArmor profile keeps /proc/sys read-only in a container with systempaths=unconfined\n' >&2
+		exit 2
+	}
+	if profiles_content="$(cat "$apparmor_dir/profiles" 2>/dev/null)" && ! grep -Eq '^olivares-sessions[[:space:]]+\(' <<<"$profiles_content"; then
+		printf 'installer-matrix: COULD NOT LOOK — AppArmor profile olivares-sessions is not loaded on this host (load deploy/apparmor/olivares-sessions.conf with apparmor_parser --replace)\n' >&2
+		exit 2
+	fi
 	host_scratch="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/olivares-installer-${family}.XXXXXX")"
 	# The scratch is /matrix inside the container, where the engine and its confined session
 	# run as root. mktemp makes it 0700 for the job user, and a root child without DAC override
@@ -134,10 +162,15 @@ if [[ "$inside" -eq 0 && "$family" != macos ]]; then
 		rm -rf -- "$host_scratch" 2>/dev/null || true
 	}
 	trap cleanup_scratch EXIT
-	mkdir -p "$host_scratch/candidate"
-	install -m 0755 "$candidate" "$host_scratch/candidate/olivares"
+	container_candidate=""
+	if [[ -n "$candidate" ]]; then
+		mkdir -p "$host_scratch/candidate"
+		install -m 0755 "$candidate" "$host_scratch/candidate/olivares"
+		container_candidate=/matrix/candidate/olivares
+	fi
 	container_archive=""
 	if [[ -n "$candidate_archive" ]]; then
+		mkdir -p "$host_scratch/candidate"
 		cp "$candidate_archive" "$host_scratch/candidate/archive.tar.gz"
 		container_archive=/matrix/candidate/archive.tar.gz
 	fi
@@ -163,25 +196,20 @@ opensuse-leap) zypper --non-interactive refresh; zypper --non-interactive instal
 alpine) apk add --no-cache bash ca-certificates coreutils curl diffutils gzip procps python3 tar ;;
 *) echo "installer-matrix: COULD NOT LOOK — bootstrap family $MATRIX_FAMILY" >&2; exit 2 ;;
 esac
-exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY" --candidate /matrix/candidate/olivares --release-version "$MATRIX_RELEASE_VERSION" --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE" ${MATRIX_RELEASE_KEY_SIGNED:+--release-key-signed}'
-	# The family's container is the host the package installs on, and the installed engine starts a confined
-	# session in it (scripts/session-journey-smoke.sh). Docker's default seccomp profile refuses the user, network
-	# and PID namespaces that session's boundary needs, and covers the /proc a private view mounts: the container
-	# gets the session profiles and the uncovered /proc that README.md's and Compose's engine container get.
-	# systempaths=unconfined also lifts Docker's read-only /proc/sys, and the container runs as root: only the session
-	# AppArmor profile, which refuses every write to /proc/sys but kernel/shm*, keeps the host's kernel settings
-	# (kernel.core_pattern among them) out of the container's reach. So the container always runs under that profile,
-	# a host without AppArmor cannot run this leg, and the container's first step proves the write is refused.
-	[[ -d /sys/kernel/security/apparmor ]] || {
-		printf 'installer-matrix: COULD NOT LOOK — this host has no AppArmor, and only the session AppArmor profile keeps /proc/sys read-only in a container with systempaths=unconfined\n' >&2
-		exit 2
-	}
+exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY" --release-version "$MATRIX_RELEASE_VERSION" --candidate-archive "$MATRIX_CANDIDATE_ARCHIVE" ${MATRIX_CANDIDATE:+--candidate "$MATRIX_CANDIDATE"} ${MATRIX_RELEASE_KEY_SIGNED:+--release-key-signed}'
 	apparmor=(--security-opt apparmor=olivares-sessions)
+	docker_err="$host_scratch/docker.err"
+	err_pipe="$host_scratch/docker.err.fifo"
+	mkfifo "$err_pipe"
+	tee "$docker_err" <"$err_pipe" >&2 &
+	tee_pid=$!
+	set +e
 	docker run --rm \
 		--security-opt seccomp="$root/deploy/seccomp/olivares-sessions.json" "${apparmor[@]}" \
 		--security-opt systempaths=unconfined \
 		--env MATRIX_FAMILY="$family" \
 		--env MATRIX_RELEASE_VERSION="$release_version" \
+		--env MATRIX_CANDIDATE="$container_candidate" \
 		--env MATRIX_CANDIDATE_ARCHIVE="$container_archive" \
 		--env MATRIX_RELEASE_KEY_SIGNED="$container_key_signed" \
 		--env OLIVARES_GITHUB_URL="$container_release_url" \
@@ -189,8 +217,16 @@ exec bash /repo/scripts/installer-matrix-ci.sh --inside --family "$MATRIX_FAMILY
 		--volume "$root:/repo:ro" \
 		--volume "$host_scratch:/matrix" \
 		--volume "$cosign_path:/usr/local/bin/cosign:ro" \
-		"$image" /bin/sh -eu -c "$bootstrap"
-	exit $?
+		"$image" /bin/sh -eu -c "$bootstrap" 2>"$err_pipe"
+	rc=$?
+	set -e
+	wait "$tee_pid" || true
+	rm -f "$err_pipe"
+	if [[ "$rc" -ne 0 && -f "$docker_err" ]] && grep -Fq 'unable to apply apparmor profile' "$docker_err"; then
+		printf 'installer-matrix: COULD NOT LOOK — Docker could not apply AppArmor profile olivares-sessions (load deploy/apparmor/olivares-sessions.conf on the host)\n' >&2
+		exit 2
+	fi
+	exit "$rc"
 fi
 
 if [[ "$inside" -eq 1 ]]; then
@@ -204,7 +240,6 @@ if [[ "$inside" -eq 1 ]]; then
 	printf 'installer-matrix: /proc/sys/kernel/core_pattern is refused to the container\n'
 	root=/repo
 	lib="$root/scripts/installer-matrix-lib.sh"
-	candidate=/matrix/candidate/olivares
 	work=/matrix/live
 	os_name=linux
 	arch_name=amd64
@@ -217,10 +252,6 @@ if [[ "$inside" -eq 1 ]]; then
 	bash "$lib" platform "$family" /etc/os-release
 else
 	[[ "$family" == macos ]] || { printf 'installer-matrix: internal dispatch error\n' >&2; exit 2; }
-	[[ "$candidate" == /* && -x "$candidate" ]] || {
-		printf 'installer-matrix: macOS candidate must be an absolute executable path\n' >&2
-		exit 2
-	}
 	bash "$lib" platform macos
 	work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/olivares-installer-macos.XXXXXX")"
 	os_name=darwin
@@ -344,7 +375,7 @@ release_tag() {
 
 installed="$HOME/.local/bin/olivares"
 service_root="$root"
-payload_label="public $release_version + candidate"
+payload_label="public $release_version (published release)"
 if [[ -n "${OLIVARES_GITHUB_URL:-}" ]]; then payload_label="draft $release_version (signed assets before publication)"; fi
 if [[ "$release_key_signed" -eq 1 ]]; then
 	# D2: the binary route, as INSTALL.md gives it (the archive checksums.txt lists, its olivares into the bindir).
@@ -364,8 +395,9 @@ fi
 # install_layout" — read for the first time on 2026-09-17 once the leg log was printed.
 bash "$lib" binary "$installed" "$(id -u)"
 "$installed" version >"$work/release-version.log" 2>&1
-grep -Fq "$release_version" "$work/release-version.log" || {
-	printf 'installer-matrix: installed binary did not report %s\n' "$release_version" >&2
+bash "$lib" version "$work/release-version.log" "$release_version" >>"$all_log" 2>&1 || {
+	printf 'installer-matrix: installed binary did not report exact version %s\n' "$release_version" >&2
+	cat "$work/release-version.log" >&2 || true
 	exit 1
 }
 cat "$work/release-version.log" >>"$all_log"
@@ -378,9 +410,15 @@ cat "$work/release-version.log" >>"$all_log"
 	exit 1
 }
 
-# Published runs qualify the downloaded binary first, then this checkout's
-# candidate. PR runs keep the archive's binary and use its bundled service helper.
-if [[ -z "$candidate_archive" ]]; then install -m 0755 "$candidate" "$installed"; fi
+# Published runs keep the downloaded, cosign-verified binary through service, doctor,
+# and session checks (never replacing it with a checkout build). Draft runs that also
+# pass their extracted binary verify the installed bytes match it.
+if [[ -z "$candidate_archive" && -n "$candidate" ]]; then
+	cmp -s "$candidate" "$installed" || {
+		printf 'installer-matrix: FAIL — installed binary differs from candidate %s\n' "$candidate" >&2
+		exit 1
+	}
+fi
 bash "$lib" binary "$installed" "$(id -u)"
 
 service_args=(--user --init "$init_name" --binary "$installed" --data-dir "$MATRIX_DATA" --config "$MATRIX_CONFIG")

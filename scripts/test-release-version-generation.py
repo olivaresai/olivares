@@ -894,10 +894,13 @@ class ReleaseGeneration(unittest.TestCase):
                 stamped_pins = CHECKER['scan_pins'](tops)
                 self.assertEqual(len(stamped_pins), len(pin_hits))
                 self.assertEqual(CHECKER['judge_pins']('1.1.0', stamped_pins, curated, kept), [])
-                for name in ('README.md', 'docs-site/src/content/docs/start/honesty-and-limits.md', 'SECURITY.md',
+                for name in ('docs-site/src/content/docs/start/honesty-and-limits.md', 'SECURITY.md',
                              'deploy/compose/docker-compose.yml', 'packaging/docker/dockerhub-overview.md'):
                     self.assertIn('1.1.0', Path(name).read_text(), name)
                     self.assertNotIn('26.10.1', Path(name).read_text(), name)
+                # The README names no release: every block resolves the latest one, so the bump leaves it as it is.
+                self.assertEqual(Path('README.md').read_text(), content['README.md'])
+                self.assertNotIn('1.1.0', Path('README.md').read_text())
                 for name in ('CHANGELOG.md', 'docs/releases/26.10.1-install-surfaces.json'):
                     # The changelog masthead changes; its dated entries never do.
                     if name == 'CHANGELOG.md':
@@ -1031,14 +1034,15 @@ class ReleaseGeneration(unittest.TestCase):
                         self.assertEqual([row for row in result.stdout.splitlines() if 'INSTALL.md:' in row
                                           and note not in row], [])
                 target.write_text(original)
+                readme = Path(folder, 'README.md').read_text()
                 canon = Path(folder, 'RELEASE-VERSION')
                 canon.write_text(canon.read_text().replace('\n' + current + '\n', '\n' + next_release + '\n'))
                 result = run('--stamp')
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertIn('OK check-release-version', result.stdout.partition('Stamped')[2])
-                for path, stamped in (('README.md', f'docker pull docker.io/olivaresai/olivares:{next_release}'),
-                                      ('README.md', f'`ghcr.io/olivaresai/olivares:{next_release}`'),
-                                      ('docs-site/src/content/docs/start/honesty-and-limits.md',
+                # The README resolves the latest release in each block: the stamp has nothing in it to rewrite.
+                self.assertEqual(Path(folder, 'README.md').read_text(), readme)
+                for path, stamped in (('docs-site/src/content/docs/start/honesty-and-limits.md',
                                        f'The current release is **<!-- release -->{next_release}<!-- /release -->**'),
                                       ('scripts/test-rpm-repository.sh', f'olivares-{next_release}-1.x86_64.rpm'),
                                       ('deploy/compose/docker-compose.yml',

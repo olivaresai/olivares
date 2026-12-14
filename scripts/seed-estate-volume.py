@@ -297,7 +297,7 @@ def _body_health(marca, i, ctx):
 # ⛔ THE REASON VARIES BY INDEX, AND IT IS NOT DECORATION. There used to be ONE constant string here, so
 #    /security came out with SIX identical «Kill switch ENGAGED» rows — word for word.
 #    A capture like that does not teach that the product records WHY each agent was cut: it teaches
-#    a loop. the planner flagged it reviewing the 142 on 2026-08-31.
+#    a loop (found in the review of the captures on 2026-08-31).
 #    They are plausible governance reasons, distinct from each other; the number of subjects is set by the
 #    caller, and the list cycles if it asks for more than there are.
 _KILLSWITCH_REASONS = [

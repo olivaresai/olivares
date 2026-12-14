@@ -17,7 +17,7 @@ import (
 )
 
 // editionWithoutAI matches an edition named as «Olivares Business»: the products are Olivares AI Community,
-// Olivares AI Engineer, Olivares AI Business and Olivares AI Enterprise (an internal design note (not shipped)).
+// Olivares AI Engineer, Olivares AI Business and Olivares AI Enterprise.
 var editionWithoutAI = regexp.MustCompile(`Olivares (Business|Engineer|Community|Enterprise)\b`)
 
 // TestEditionRemediesNameTheProductWithAI: the remedy table is what docs/api-errors.md is generated from, so

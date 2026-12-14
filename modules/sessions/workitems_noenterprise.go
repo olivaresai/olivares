@@ -15,12 +15,12 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// Work items, their dependencies, acceptance criteria, decisions and leases (EDITIONS K2)
+// Work items, their dependencies, acceptance criteria, decisions and leases
 // are part of Olivares AI Engineer. Below it the sessions module keeps their tables
 // registered (workitem_schema.go), so a binary swap finds every table, and holds no work-item
 // behavior: nothing creates, assigns, leases or publishes a work item, and every write route
-// answers 403 edition_required. What an earlier release stored stays readable (EDITIONS rule
-// 5): the work items, their dependencies, acceptance criteria, events and leases, the
+// answers 403 edition_required. What an earlier release stored stays readable: the work items,
+// their dependencies, acceptance criteria, events and leases, the
 // decisions and the work stream answer as the licensed build does (work_read.go,
 // work_read_stored.go). The runtime and ownership paths that would act on a work item find
 // none they may act on; the entry points they name refuse below.
@@ -48,8 +48,8 @@ func (m *Module) editionRunListFilter(w http.ResponseWriter, r *http.Request) (*
 
 // workRoutes mounts the work-item routes of the licensed build, with the same methods, paths
 // and permissions and in the same order. Every route, the reads included, answers the refusal
-// above before reading anything: the Community build does not carry the code of work items
-// (EDITIONS K2, rule 5), and what was stored stays in the store. As in the licensed build, an
+// above before reading anything: the Community build does not carry the code of work items, and
+// what was stored stays in the store. As in the licensed build, an
 // orchestration session credential is re-checked against its live grant on every route
 // (orchestrationWorkRegistrar).
 func (m *Module) workRoutes(reg api.RouteRegistrar) {
@@ -95,7 +95,7 @@ func (m *Module) dispatchWorkMutation(w http.ResponseWriter, r *http.Request, mc
 }
 
 // dispatchWorkRead refuses as well: the Community build does not carry the code that reads a
-// stored work item or decision (EDITIONS K2, rule 5); the rows stay in the store.
+// stored work item or decision; the rows stay in the store.
 func (m *Module) dispatchWorkRead(w http.ResponseWriter, r *http.Request, mc api.ModuleContext, _ string, _ model.ID) {
 	workItemsEditionRequired(w, r, mc)
 }

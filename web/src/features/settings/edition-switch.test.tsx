@@ -627,6 +627,29 @@ describe('Download token and license connect helper when console_action is false
     ).toHaveClass('whitespace-pre-line')
   })
 
+  it('offers a server activated with a key its own command alone, with no connect form or token box', async () => {
+    vi.spyOn(updatesApi, 'get').mockResolvedValue({
+      ...switching,
+      edition_switch: {
+        to: 'business',
+        install: 'package',
+        route: 'activate',
+        command: 'sudo olivares activate',
+        then: 'This server is activated with a key, and the switch to the Olivares AI Business package has not completed. The command finishes the switch from the activation stored on this server: no key is needed.',
+        console_action: false,
+      },
+    })
+    const { container } = renderIntel(<EditionSwitch />)
+    expect(
+      await screen.findByText('sudo olivares activate'),
+    ).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-slot="edition-switch-credentials"]'),
+    ).toBeNull()
+    expect(screen.queryByLabelText('Business ID')).toBeNull()
+    expect(container.textContent).not.toMatch(/license connect/)
+  })
+
   it('shows license connect without a download token box on Olivares AI Server appliance installs', async () => {
     vi.spyOn(updatesApi, 'get').mockResolvedValue({
       ...switching,

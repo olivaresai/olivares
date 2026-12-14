@@ -287,6 +287,8 @@ func (m *Module) runLaunchInBackground(b *backgroundLaunch) (runDTO, error) {
 }
 
 func (m *Module) runBackgroundLaunch(b *backgroundLaunch) launchResult {
+	// A stop that canceled this start while it waited reads the run once it has ended here.
+	defer m.rt.starts.ended(liveKey(b.tenant, b.runRef))
 	// The request closes the folder it judged once it answers, which may be before the
 	// setup ends: the setup and the tool's start each judge the folder again and hold it
 	// until their process exists.
@@ -311,6 +313,9 @@ func (m *Module) runBackgroundLaunch(b *backgroundLaunch) launchResult {
 	if err != nil || proc == nil {
 		return m.failBackgroundLaunch(b, proc, stage, err)
 	}
+	b.lr.startTicket = b.p.startTicket
+	// The lease as the queue renewed it while the start waited.
+	m.leaseRenewed(b.lr, b.p.launchLease)
 	b.pp.resolve(proc)
 	dto, err := b.finish(proc)
 	return launchResult{dto, err}
@@ -373,11 +378,23 @@ func (m *Module) judgeBackgroundFolder(b *backgroundLaunch) (*resolvedWorkspace,
 func (m *Module) failBackgroundLaunch(b *backgroundLaunch, proc Process, stage string, lerr error) launchResult {
 	failure := launchFailedErr(stage, lerr)
 	m.warnf("session launch failed", "run_ref", b.runRef, "reason", launchLogReason(stage, lerr))
+	b.p.startTicket.release()
 	lr := b.lr
 	lr.mu.Lock()
 	lr.launchErr = lerr
 	lr.setupProcess = stage == worktreeSetupStage
-	if !lr.stopRequested {
+	var canceled *startCanceledErr
+	switch {
+	case lr.stopRequested:
+	case errors.As(lerr, &canceled):
+		// A person's stop canceled the start while it waited for its turn: the run ends
+		// stopped, as that stop asked.
+		lr.stopRequested = true
+	case errors.As(lerr, new(*engineStopErr)):
+		// The engine's own stop ended the wait: the run ends as that stop ends every run, and
+		// is resumed when the engine starts again.
+		lr.stopRequested, lr.stopReason = true, engineStoppedReason
+	default:
 		lr.stopRequested, lr.stopReason = true, "launch_error"
 		lr.launchFailed, lr.failureDetail = true, failure.msg
 	}

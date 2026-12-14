@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -17,8 +18,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -216,5 +219,162 @@ func TestPrepareContainerTakesReadinessOnlyFromItsRelay(t *testing.T) {
 		}
 	case <-time.After(testHangBound):
 		t.Fatal("the relay's report was not taken while another connection was held open")
+	}
+}
+
+func buildEgressEnvPrinter(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module envprinter\n\ngo 1.24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfor _, e := range os.Environ() {\n\t\tfmt.Println(e)\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "envprinter")
+	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build envprinter fixture: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func makeEgressCopilotFixture(t *testing.T, nativeSrc, loaderContent string) (toolsRoot, binPath string) {
+	t.Helper()
+	var nodeArch string
+	switch runtime.GOARCH {
+	case "amd64":
+		nodeArch = "x64"
+	case "arm64":
+		nodeArch = "arm64"
+	default:
+		t.Skipf("unsupported GOARCH %s", runtime.GOARCH)
+	}
+	toolsRoot = t.TempDir()
+	relDir := filepath.Join(toolsRoot, "github-copilot", "1.0.115-linux-"+nodeArch)
+	binPath = filepath.Join(relDir, "bin", "copilot")
+	loaderPath := filepath.Join(relDir, "lib", "copilot", "node_modules", "@github", "copilot", "npm-loader.js")
+	nativePath := filepath.Join(relDir, "lib", "copilot", "node_modules", "@github", "copilot-linux-"+nodeArch, "copilot")
+	for _, d := range []string{filepath.Dir(binPath), filepath.Dir(loaderPath), filepath.Dir(nativePath)} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	launcher := "#!/olivares-nonexistent-node/bin/node\n" +
+		"'use strict';\n" +
+		"// copilot on the Node.js installed with it (Olivares AI).\n" +
+		"process.env.PATH = '/usr/local/bin:/usr/bin:/bin';\n" +
+		"process.argv[1] = require('node:path').join(__dirname, '..', \"lib/copilot/node_modules/@github/copilot/npm-loader.js\");\n" +
+		"require('node:module').runMain();\n"
+	if err := os.WriteFile(binPath, []byte(launcher), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(loaderPath, []byte(loaderContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	in, err := os.Open(nativeSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer in.Close()
+	out, err := os.OpenFile(nativePath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return toolsRoot, binPath
+}
+
+func TestContainerEgressAndOwnNetworkResolveManagedLauncherAndRefuseDrift(t *testing.T) {
+	// Build a standalone native ELF binary rather than copying /usr/bin/env: on hosts using
+	// multicall coreutils (e.g., rust-coreutils on Ubuntu), execveat(AT_EMPTY_PATH) sets
+	// AT_EXECFN=/dev/fd/<n> and multicall coreutils rejects the utility-name mismatch.
+	nativeSrc := buildEgressEnvPrinter(t)
+	for _, tc := range []struct {
+		name       string
+		ownNetwork bool
+		drift      bool
+	}{
+		{"bound relay unwraps managed launcher", false, false},
+		{"own-network relay unwraps managed launcher", true, false},
+		{"bound relay refuses drifted vendor script", false, true},
+		{"own-network relay refuses drifted vendor script", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			loader := "import.meta.resolve(`@github/copilot-${r}-${process.arch}`)\n"
+			if tc.drift {
+				loader = "console.log('drifted')\n"
+			}
+			toolsRoot, binPath := makeEgressCopilotFixture(t, nativeSrc, loader)
+			policy := Policy{
+				OwnNetwork:             tc.ownNetwork,
+				ManagedToolsRoot:       toolsRoot,
+				RefuseLauncherMismatch: true,
+			}
+			if tc.ownNetwork {
+				ln, err := net.Listen("tcp4", "127.0.0.1:0")
+				if err != nil {
+					t.Fatal(err)
+				}
+				port := ln.Addr().(*net.TCPAddr).Port
+				_ = ln.Close()
+				policy.Controls = []string{fmt.Sprintf("http://127.0.0.1:%d/", port)}
+			} else {
+				policy.Providers = []string{"https://example.com"}
+			}
+			args, _, ready, release, err := PrepareContainer(t.Context(), policy, []string{binPath})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			var cmd *exec.Cmd
+			if tc.ownNetwork {
+				cmd = exec.Command(os.Args[0], args...)
+			} else {
+				// Bound containerExecArg requires an empty capability bounding set (as runc
+				// --cap-drop=ALL provides). Enter a private user namespace and empty the
+				// bounding set before running the real container helper stages.
+				cmd = exec.Command(os.Args[0], append([]string{"__container_drop_caps_exec"}, args[1:]...)...)
+				cmd.SysProcAttr = &syscall.SysProcAttr{
+					Cloneflags:  syscall.CLONE_NEWUSER,
+					UidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getuid(), Size: 1}},
+					GidMappings: []syscall.SysProcIDMap{{ContainerID: 0, HostID: os.Getgid(), Size: 1}},
+				}
+			}
+			var out strings.Builder
+			cmd.Stdout, cmd.Stderr = &out, &out
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			readyErr := ready()
+			waitErr := cmd.Wait()
+			if tc.drift {
+				if readyErr == nil || !strings.Contains(readyErr.Error(), "GitHub Copilot") || !strings.Contains(readyErr.Error(), "npm-loader.js") {
+					t.Fatalf("readyErr = %v, want GitHub Copilot / npm-loader.js refusal (out=%q)", readyErr, out.String())
+				}
+				return
+			}
+			if readyErr != nil {
+				t.Fatalf("readyErr = %v (out=%q)", readyErr, out.String())
+			}
+			if waitErr != nil {
+				t.Fatalf("waitErr = %v (out=%q)", waitErr, out.String())
+			}
+			if !strings.Contains(out.String(), "COPILOT_AUTO_UPDATE=false") || !strings.Contains(out.String(), "PATH=/usr/local/bin:/usr/bin:/bin") {
+				t.Fatalf("expected unwrapped copilot env, got:\n%s", out.String())
+			}
+			if tc.ownNetwork && strings.Contains(out.String(), "HTTP_PROXY=") {
+				t.Fatalf("own-network relay unexpectedly injected HTTP_PROXY:\n%s", out.String())
+			}
+		})
 	}
 }

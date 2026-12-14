@@ -6,6 +6,9 @@ package auth_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
@@ -179,5 +182,148 @@ func signInThrough(t *testing.T, svc *auth.FederationService) {
 	_, idp := svc.ResolveByAlias(ctx, auth.GlobalFederationScope, model.DefaultFederationAlias)
 	if err := svc.RecordSignIn(ctx, idp, model.NewID()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestSignInTestedDigestMatchesV100StoredRecord proves that a deployment_settings
+// sso_sign_ins digest computed and stored by the 1.0.0 code path (where zero
+// model.Timestamp fields marshaled as `{}`) still matches SignInTestedDigest after
+// upgrade, keeping require_sso active instead of silently disarming it.
+func TestSignInTestedDigestMatchesV100StoredRecord(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	svc := auth.NewFederationService(st, fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, nil)
+
+	in := oidcInput("https://idp.example", true)
+	in.RequireSSO = true
+	mustPut(t, svc, auth.GlobalFederationScope, in)
+
+	var stored model.FederationConfig
+	if err := st.AuthView(ctx, func(as store.AuthScope) error {
+		rows, _, err := as.FederationConfigs().List(ctx, model.Query{Limit: 10})
+		if err != nil {
+			return err
+		}
+		if len(rows) != 1 {
+			t.Fatalf("federation configs = %d, want 1", len(rows))
+		}
+		stored = rows[0]
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Build the exact 1.0.0 JSON preimage independently of SignInTestedDigest:
+	// in 1.0.0, model.Timestamp had no MarshalText so embedded BaseFields zero
+	// timestamps serialized as `"CreatedAt":{},"UpdatedAt":{}`.
+	type v100BaseFields struct {
+		ID        model.ID
+		TenantID  model.TenantID
+		CreatedAt struct{}
+		UpdatedAt struct{}
+		Version   int64
+		DeletedAt *struct{}
+	}
+	type v100FederationConfig struct {
+		v100BaseFields
+		TargetTenantID              model.TenantID
+		Alias                       string
+		Protocol                    string
+		Status                      model.LifecycleStatus
+		OIDCIssuer                  string
+		OIDCClientID                string
+		OIDCClientSecretSealed      string
+		OIDCClientSecretHint        string
+		SAMLMetadataURL             string
+		SAMLEntityID                string
+		SAMLACSURL                  string
+		SAMLIDPSSOURL               string
+		SAMLEmailAttr               string
+		SAMLSPCertPEM               string
+		SAMLSPKeySealed             string
+		SAMLSPKeyHint               string
+		SAMLSPSignCertPEM           string
+		SAMLSPSignKeySealed         string
+		SAMLSPSignKeyHint           string
+		RequireSSO                  bool
+		NetworkAllowCIDRs           []string
+		OIDCGroupsClaim             string
+		SAMLGroupsAttr              string
+		SCIMAuthoritative           bool
+		ClaimedDomains              []string
+		ExternalConnectorRef        string
+		ExternalConnectorGeneration int64
+		ExternalIssuer              string
+		DisplayName                 string
+		AssuranceMapping            *model.FederationAssuranceMapping
+		DefaultRole                 string
+	}
+	preimage, err := json.Marshal(v100FederationConfig{
+		v100BaseFields:              v100BaseFields{ID: stored.ID},
+		TargetTenantID:              stored.TargetTenantID,
+		Alias:                       stored.Alias,
+		Protocol:                    stored.Protocol,
+		OIDCIssuer:                  stored.OIDCIssuer,
+		OIDCClientID:                stored.OIDCClientID,
+		OIDCClientSecretSealed:      stored.OIDCClientSecretSealed,
+		OIDCClientSecretHint:        stored.OIDCClientSecretHint,
+		SAMLMetadataURL:             stored.SAMLMetadataURL,
+		SAMLEntityID:                stored.SAMLEntityID,
+		SAMLACSURL:                  stored.SAMLACSURL,
+		SAMLIDPSSOURL:               stored.SAMLIDPSSOURL,
+		SAMLEmailAttr:               stored.SAMLEmailAttr,
+		SAMLSPCertPEM:               stored.SAMLSPCertPEM,
+		SAMLSPKeySealed:             stored.SAMLSPKeySealed,
+		SAMLSPKeyHint:               stored.SAMLSPKeyHint,
+		SAMLSPSignCertPEM:           stored.SAMLSPSignCertPEM,
+		SAMLSPSignKeySealed:         stored.SAMLSPSignKeySealed,
+		SAMLSPSignKeyHint:           stored.SAMLSPSignKeyHint,
+		OIDCGroupsClaim:             stored.OIDCGroupsClaim,
+		SAMLGroupsAttr:              stored.SAMLGroupsAttr,
+		SCIMAuthoritative:           stored.SCIMAuthoritative,
+		ClaimedDomains:              stored.ClaimedDomains,
+		ExternalConnectorRef:        stored.ExternalConnectorRef,
+		ExternalConnectorGeneration: stored.ExternalConnectorGeneration,
+		ExternalIssuer:              stored.ExternalIssuer,
+		AssuranceMapping:            stored.AssuranceMapping,
+		DefaultRole:                 stored.DefaultRole,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(preimage)
+	v100Digest := hex.EncodeToString(sum[:])
+
+	if got := auth.SignInTestedDigest(stored); got != v100Digest {
+		t.Fatalf("SignInTestedDigest = %s, want 1.0.0 digest %s", got, v100Digest)
+	}
+
+	doc, err := json.Marshal(map[string]any{
+		"version":      "olivares.deployment.settings.v1",
+		"sso_sign_ins": map[string]string{stored.ID.String(): v100Digest},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.AuthMutate(ctx, func(as store.AuthScope) error {
+		_, err := as.DeploymentSettings().Create(ctx, model.DeploymentSettings{Doc: string(doc)})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	posture, err := svc.Posture(ctx)
+	if err != nil {
+		t.Fatalf("Posture: %v", err)
+	}
+	if !posture.RequireSSO || !posture.HasActiveIdP {
+		t.Fatalf("Posture with stored 1.0.0 sso_sign_ins = %+v, want RequireSSO=true HasActiveIdP=true", posture)
+	}
+	view, err := svc.GetConfig(ctx, auth.GlobalFederationScope)
+	if err != nil {
+		t.Fatalf("GetConfig: %v", err)
+	}
+	if !view.SignInTested {
+		t.Fatalf("GetConfig SignInTested = false with stored 1.0.0 sso_sign_ins, want true")
 	}
 }

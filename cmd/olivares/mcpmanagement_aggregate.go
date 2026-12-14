@@ -46,7 +46,7 @@ func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Princi
 	if err != nil {
 		return nil, err
 	}
-	assigned := m.assignedToSession(ctx, tenant, p)
+	assigned := m.visibleToSession(ctx, tenant, p)
 	for _, row := range snapshot.Servers {
 		if !row.Enabled {
 			continue
@@ -120,11 +120,12 @@ func (m *mcpManagement) aggregateSessionCall(w http.ResponseWriter, r *http.Requ
 		if !row.Enabled {
 			continue
 		}
-		ok, err := assigned(row)
 		for _, tool := range row.Probe.Tools {
 			if name != managedToolAlias(row.ID, tool.Name) {
 				continue
 			}
+			// Only check and audit the matched server (never unrelated enabled servers).
+			ok, err := assigned(row)
 			// The alias names a server that does not reach this session: the
 			// answer is the one an unknown tool gets, and the call is in the record.
 			if err != nil || !ok {

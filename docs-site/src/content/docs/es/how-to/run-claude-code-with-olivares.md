@@ -70,18 +70,18 @@ fichero override.
 
 Fija el motor por digest y verifícalo primero:
 
-<!-- release -->
 ```sh
-# verify the engine image you run (it is cosign-signed)
-cosign verify docker.io/olivaresai/olivares:1.0.1 \
-  --certificate-identity-regexp '^https://github\.com/olivaresai/olivares/\.github/workflows/release\.yml@refs/tags/(0\.[1-9][0-9]*|([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*))$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com
-
-export OLIVARES_IMAGE=docker.io/olivaresai/olivares@sha256:<digest>
-export OLIVARES_BIND=127.0.0.1
+# resolve the latest release, verify its image by digest, and start Compose with that digest
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}" &&
+docker pull "docker.io/olivaresai/olivares:$tag" &&
+img=$(docker image inspect --format '{{index .RepoDigests 0}}' "docker.io/olivaresai/olivares:$tag") &&
+cosign verify "$img" \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com &&
+export OLIVARES_IMAGE="$img" &&
+export OLIVARES_BIND=127.0.0.1 &&
 docker compose -f deploy/compose/docker-compose.yml up -d
 ```
-<!-- /release -->
 
 ### Instalar y conectar Claude Code
 
@@ -110,29 +110,27 @@ copia. Así lee `install.sh` y sus ficheros de empaquetado de la copia, nunca de
 bloque se ejecuta en una subshell con `set -eu`: se detiene en el primer paso que falla y
 nunca llega al instalador tras una comprobación fallida.
 
-<!-- release -->
 ```sh
 (
 set -eu
 cd "$(mktemp -d)"
-ver=1.0.1
-base=https://github.com/olivaresai/olivares/releases/download/$ver
-curl -fsSLO $base/checksums.txt
-curl -fsSLO $base/checksums.txt.sig
-curl -fsSLO $base/checksums.txt.pem
-curl -fsSLO $base/release-commit.txt
+tag=$(curl -fsSI -o /dev/null -w '%{redirect_url}' https://github.com/olivaresai/olivares/releases/latest) && tag=${tag##*/} && : "${tag:?could not read the latest release}"
+base="https://github.com/olivaresai/olivares/releases/download/$tag"
+curl -fsSLO "$base/checksums.txt"
+curl -fsSLO "$base/checksums.txt.sig"
+curl -fsSLO "$base/checksums.txt.pem"
+curl -fsSLO "$base/release-commit.txt"
 cosign verify-blob \
   --certificate checksums.txt.pem --signature checksums.txt.sig \
-  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$ver" \
+  --certificate-identity "https://github.com/olivaresai/olivares/.github/workflows/release.yml@refs/tags/$tag" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 grep ' release-commit.txt$' checksums.txt | sha256sum --check
 git clone https://github.com/olivaresai/olivares.git
 cd olivares && git checkout --detach "$(cat ../release-commit.txt)"
-OLIVARES_TOPOLOGY=native OLIVARES_VERSION=$ver sh scripts/install-agentops.sh
+OLIVARES_TOPOLOGY=native OLIVARES_VERSION="$tag" sh scripts/install-agentops.sh
 )
 ```
-<!-- /release -->
 
 Detecta automáticamente la topología nativa, instala el binario del motor **verificado** (el
 `install.sh` con verificación cosign), instala `claude` desde el repositorio apt/dnf/apk firmado (con

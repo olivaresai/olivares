@@ -84,7 +84,7 @@ func (a *Authenticator) ResetMemberPassword(ctx context.Context, actor Principal
 		if u.IsSuperadmin {
 			ceiling = RoleOwner
 		}
-		if err := checkRoleCeiling(actor, tenant, ceiling); err != nil {
+		if err := checkPersonCeiling(actor, tenant, ceiling, actResetPassword); err != nil {
 			return err
 		}
 		if u.SsoSubject != "" {

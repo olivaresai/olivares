@@ -93,12 +93,12 @@ func runWithPath(t *testing.T, home string, path []string, script string, args .
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("RUSTUP_HOME", "")
+	t.Setenv("PATH", strings.Join(append(path, "/usr/bin", "/bin"), ":"))
 	folder := t.TempDir()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	proc, err := NewProcRunner().Launch(ctx, LaunchSpec{
 		Program: "/bin/sh", Args: append([]string{"-c", script, "sh"}, args...), Dir: folder, WaitDelay: 2 * time.Second,
-		Env:         []EnvVar{{Name: "PATH", Value: strings.Join(append(path, "/usr/bin", "/bin"), ":")}},
 		Confinement: &confine.Policy{ReadWrite: []string{folder}},
 	})
 	if err != nil {

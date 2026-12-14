@@ -4,8 +4,10 @@ description: Ce que chaque outil peut faire dans Olivares AI, ses limites, et de
 ---
 
 Choisissez un outil selon l’intégration dont vous avez besoin. Être visible dans l’inventaire ne
-signifie pas qu’un outil a une conversation gérée. Ces tableaux décrivent l’implémentation de
-Olivares AI Community ; une version installée peut être antérieure à un adaptateur listé. Commencez par
+signifie pas qu’un outil a une conversation gérée. Ces tableaux décrivent les adaptateurs
+Olivares AI selon les éditions (chaque colonne ci-dessous précise ce qui relève d’Olivares AI
+Community ou d’Olivares AI Engineer) ; une version installée peut être antérieure à un adaptateur
+listé. Commencez par
 [Votre première heure](/fr/how-to/first-hour/), puis
 [exploitez une session de fournisseur](/fr/how-to/operate-provider-sessions/).
 
@@ -16,12 +18,16 @@ connecté ou lié à un fournisseur, et prêt sur l’hôte du moteur.
 **Hooks** désigne les hooks de politique d’appel d’outil d’Olivares AI à l’intérieur de l’outil.
 **Approbations** signifie que le pilote géré peut suspendre un appel d’outil pour une décision ; cela
 ne signifie pas que chaque action sous chaque préréglage d’autorisation demande une permission.
-**MCP** désigne la livraison du serveur MCP de session gouverné d’Olivares AI, sous réserve de ses
-octrois et, pour les outils ACP, de la prise en charge annoncée du MCP HTTP.
-**Skills** désigne la livraison de skills épinglés du catalogue dans le dossier de découverte de
-l’outil pour une nouvelle conversation. La livraison exige un confinement natif du système de
-fichiers ; les lancements en conteneur ne peuvent pas recevoir de skills attribués. Elle ne promet pas
-l’exécution d’un skill.
+**MCP** désigne la livraison du **serveur MCP de session** gouverné d’Olivares AI (Community),
+sous réserve de ses octrois et, pour les outils ACP, de la prise en charge annoncée du MCP HTTP ;
+les **serveurs MCP gérés par l’administrateur** sont dans **Engineer**.
+**Skills** (**Engineer**) désigne la livraison de skills épinglés du catalogue dans le dossier de
+découverte de l’outil pour une nouvelle conversation. La livraison exige un confinement natif du
+système de fichiers ; les lancements en conteneur ne peuvent pas recevoir de skills attribués. Elle
+ne promet pas l’exécution d’un skill.
+**Fenêtres d’usage du compte** signifie que les fenêtres de limite de 5 heures et hebdomadaires de
+vos propres comptes sont affichées dans **Community** ; la **page Usage** complète, les quotas et
+les limites de comptes partagés sont dans **Engineer**.
 
 | Outil (`--tool`) | Profondeur | Session gérée | Hooks | Approbations | MCP | Skills | Reprise | Transfert de conversation | Fenêtres d’usage du compte |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -57,7 +63,7 @@ livraison de MCP de session gouverné.
 
 Chaque session s’exécute dans un espace de noms réseau qui lui est propre, derrière le proxy de
 session, avec un filtre de sockets, de même qu’un terminal ouvert dans un dossier. Elle atteint le
-réseau de votre organisation et Internet comme ce serveur les atteindrait (par tout protocole lorsque le moteur dispose de `/dev/net/tun` et de `pasta` ou `slirp4netns` ; HTTP et HTTPS uniquement via le proxy de session sur les installations systemd empaquetées de <!-- release -->`1.0.1`<!-- /release --> où `PrivateDevices=true` masque `/dev/net/tun`), et jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
+réseau de votre organisation et Internet comme ce serveur les atteindrait (par tout protocole lorsque le moteur dispose de `/dev/net/tun` et de `pasta` ou `slirp4netns` ; HTTP et HTTPS uniquement via le proxy de session sur un hôte ou un conteneur sans `/dev/net/tun`), et jamais la boucle locale de ce serveur, ses propres adresses ni le service de métadonnées du cloud
 (169.254.169.254), hormis les points de terminaison que déclare son lancement (la passerelle
 d’inférence de ce serveur, un enregistrement de fournisseur ou un registre sur ce serveur) ; elle
 n’ouvre aucun socket Unix. Un serveur qui ne peut pas donner cette frontière à une session ne la
@@ -167,8 +173,13 @@ Par exemple, si `race-codex` l’emporte :
    modèles de l’outil n’est pas un identifiant de dépôt. Sélectionnez la cible avec
    `--target <target-id>` lorsqu’il en existe plusieurs.
 4. Arrêtez la session gagnante avec `olivares session stop race-codex` afin qu’aucun tour ne puisse
-   modifier pendant le commit. Ship valide toutes les modifications non ignorées de ce dossier :
-   inspectez-les d’abord en entier. Lancez la commande ship. Si la politique exige une approbation de
+   modifier pendant le commit. Ship valide uniquement les modifications de cette session (à partir de
+   l’instantané évalué) et laisse toutes les autres modifications du dossier non validées, en listant
+   ce qui est écarté et pourquoi ; une correction manuelle dans le dossier se valide depuis le panneau
+   Git. Une modification effectuée hors d’Olivares (par exemple dans un éditeur externe ou votre propre
+   terminal) pendant un tour, ou juste avant la fin de l’instantané de fin de tour, compte comme
+   modification de ce tour. Avant de pousser, Ship indique le commit de cet envoi ainsi que les commits
+   déjà présents sur la branche qui ne proviennent pas de cette session. Lancez la commande ship. Si la politique exige une approbation de
    publication, elle se termine avec le code de sortie 11 ; une deuxième personne approuve dans
    **Approbations**, puis vous relancez la même commande ship. Un dépôt, une branche, un identifiant
    ou une cible manquant est un refus à corriger, et non une permission de contourner la politique.

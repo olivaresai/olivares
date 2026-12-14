@@ -62,7 +62,7 @@ const RUNNING: RunDTO = {
   provider_driver: 'claude',
 }
 
-/** Dictation is Engineer's (EDITIONS): an Engineer license on the commercial build.*/
+/** Dictation is Engineer's: an Engineer license on the commercial build. */
 function engineer() {
   const queryClient = createTestQueryClient()
   queryClient.setQueryData(queryKeys.serverInfo, {

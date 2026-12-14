@@ -884,7 +884,7 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 		s := &gatedSource{o: o, client: srv.Client(), tuple: tuple, resolved: true}
 		m := release.Manifest{Version: tuple.version}
 		a := release.Artifact{OS: "linux", Arch: "amd64", SHA256: strings.Repeat("c", 64)}
-		_, err := s.fetchArtifact(context.Background(), m, a)
+		err := s.fetchArtifact(context.Background(), m, a, io.Discard)
 		if err == nil {
 			t.Fatal("mismatched digest header was accepted")
 		}
@@ -922,12 +922,13 @@ func TestUpgradeReleaseV1RemoteHeadersAreNotEchoed(t *testing.T) {
 		s := &gatedSource{o: o, client: srv.Client(), tuple: tuple, resolved: true}
 		m := release.Manifest{Version: tuple.version}
 		a := release.Artifact{OS: "linux", Arch: "amd64", SHA256: want}
-		got, err := s.fetchArtifact(context.Background(), m, a)
+		var got bytes.Buffer
+		err := s.fetchArtifact(context.Background(), m, a, &got)
 		if err != nil {
 			t.Fatalf("matching digest refused: %v", err)
 		}
-		if string(got) != "artifact-bytes" {
-			t.Fatalf("body = %q", got)
+		if got.String() != "artifact-bytes" {
+			t.Fatalf("body = %q", got.String())
 		}
 	})
 }

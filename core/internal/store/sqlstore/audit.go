@@ -139,7 +139,7 @@ func (a *auditLog) Append(ctx context.Context, d model.AuditDraft) (model.AuditE
 	if err != nil {
 		return model.AuditEvent{}, err
 	}
-	lastSeq, prevHash, err := a.tail(ctx)
+	lastSeq, prevHash, err := a.chainEnd(ctx)
 	if err != nil {
 		return model.AuditEvent{}, err
 	}
@@ -553,6 +553,33 @@ func (a *auditLog) LockAppends(ctx context.Context) error {
 	return nil
 }
 
+// chainEnd is where the next event joins the chain: the tip audit_heads records, or
+// the last surviving row when no tip is recorded (a ledger older than the table) or
+// rows run past it.
+//
+// The recorded tip wins when the rows end below it, or end at it with another hash:
+// events were removed or replaced under a live head. Appending after the last
+// surviving row instead moved the recorded tip down to it, and the very next write
+// (any sign-in, the checkpoint an engine writes when it starts) erased the one record
+// of the cut: `audit verify` answered tail-truncated before a restart and ok after
+// it. Continuing from the recorded tip keeps the cut where it was made, as a gap
+// (seq-gap) or a broken link (prev-mismatch) that every later verify names, and the
+// server goes on recording.
+func (a *auditLog) chainEnd(ctx context.Context) (int64, []byte, error) {
+	lastSeq, lastHash, err := a.tail(ctx)
+	if err != nil {
+		return 0, nil, err
+	}
+	headSeq, headHash, hasHead, err := a.head(ctx)
+	if err != nil {
+		return 0, nil, wrapUnavailableErr(err)
+	}
+	if hasHead && headSeq >= lastSeq {
+		return headSeq, headHash, nil
+	}
+	return lastSeq, lastHash, nil
+}
+
 // tail returns the tenant's highest sequence number and its hash, or (0,
 // ZeroHash) for an empty chain.
 func (a *auditLog) tail(ctx context.Context) (int64, []byte, error) {
@@ -577,6 +604,12 @@ func (a *auditLog) tail(ctx context.Context) (int64, []byte, error) {
 // separately by the marker's per-event Ed25519 signature in
 // audit.VerifyEvents/the archive verifier with pinned keys; olivares audit
 // verify runs all three checks.
+//
+// A walk that starts exactly at an audit.recover marker whose physical
+// predecessor is missing verifies that recovery epoch from the marker's own
+// backward link: the marker follows the recorded head, the rows below it are
+// quarantined by its signed evidence, and the end of that range may have been
+// cut. The marker's authenticity is proved by its signature, as for audit.gap.
 func (a *auditLog) Verify(ctx context.Context, fromSeq int64) (store.VerifyReport, error) {
 	if fromSeq < 1 {
 		fromSeq = 1
@@ -586,6 +619,15 @@ func (a *auditLog) Verify(ctx context.Context, fromSeq int64) (store.VerifyRepor
 		return store.VerifyReport{}, err
 	}
 	expectedSeq := anchorSeq + 1
+	if anchorSeq < fromSeq-1 {
+		prev, ok, err := a.recoveryAnchor(ctx, fromSeq)
+		if err != nil {
+			return store.VerifyReport{}, err
+		}
+		if ok {
+			expectedSeq, expectedPrev = fromSeq, prev
+		}
+	}
 
 	q := a.dia.Rebind("SELECT " + columnList(auditColumns) + " FROM " + a.relation(auditTable) +
 		" WHERE tenant_id = ? AND seq >= ? ORDER BY seq ASC")
@@ -809,6 +851,20 @@ func (a *auditLog) filterPredicates(f store.AuditFilter) ([]string, []any, error
 		where = append(where, "substr(action, 1, ?) <> ?")
 		args = append(args, utf8.RuneCountInString(excluded), excluded)
 	}
+	// An excluded suffix is the suffix rule above, negated: an action shorter than the
+	// suffix cannot end in it and stays.
+	for _, excluded := range f.ExcludeActionSuffixes {
+		if excluded == "" {
+			continue
+		}
+		n := utf8.RuneCountInString(excluded)
+		where = append(where, "NOT (length(action) >= ? AND substr(action, length(action) - ? + 1) = ?)")
+		args = append(args, n, n, excluded)
+	}
+	for _, excluded := range f.ExcludeActions {
+		where = append(where, "action <> ?")
+		args = append(args, excluded)
+	}
 	if f.TargetKind != "" {
 		where = append(where, "target_kind = ?")
 		args = append(args, f.TargetKind)
@@ -885,8 +941,15 @@ func (a *auditLog) walkFiltered(ctx context.Context, seqCond string, seq int64, 
 		return err
 	}
 	where, args = append(where, preds...), append(args, predArgs...)
-	q := a.dia.Rebind("SELECT " + columnList(auditColumns) + " FROM " + a.relation(auditTable) +
-		" WHERE " + strings.Join(where, " AND ") + " ORDER BY seq " + order)
+	sqlText := "SELECT " + columnList(auditColumns) + " FROM " + a.relation(auditTable) +
+		" WHERE " + strings.Join(where, " AND ") + " ORDER BY seq " + order
+	// The bound goes to the store, so it stops reading at Limit rows. Q still filters in
+	// Go below, so a walk with Q reads unbounded and stops by Limit there instead.
+	if f.Limit > 0 && f.Q == "" {
+		sqlText += " LIMIT ?"
+		args = append(args, f.Limit)
+	}
+	q := a.dia.Rebind(sqlText)
 	rows, err := a.tx.QueryContext(ctx, q, args...)
 	if err != nil {
 		return err
@@ -899,6 +962,7 @@ func (a *auditLog) walkFiltered(ctx context.Context, seqCond string, seq int64, 
 	if f.Q != "" {
 		needle = strings.ToLower(f.Q)
 	}
+	yielded := 0
 	for rows.Next() {
 		ev, meta, _, err := scanAudit(rows)
 		if err != nil {
@@ -909,6 +973,9 @@ func (a *auditLog) walkFiltered(ctx context.Context, seqCond string, seq int64, 
 		}
 		if err := fn(ev, meta); err != nil {
 			return err
+		}
+		if yielded++; f.Limit > 0 && yielded >= f.Limit {
+			return nil
 		}
 	}
 	return rows.Err()
@@ -1249,6 +1316,23 @@ func (a *auditLog) anchorAtOrBelow(ctx context.Context, seq int64) (int64, []byt
 		return 0, nil, err
 	}
 	return anchorSeq, h, nil
+}
+
+// recoveryAnchor returns the backward link of the audit.recover marker at seq,
+// or ok=false when the row at seq is absent or is not such a marker.
+func (a *auditLog) recoveryAnchor(ctx context.Context, seq int64) ([]byte, bool, error) {
+	q := a.dia.Rebind("SELECT action, prev_hash FROM " + a.relation(auditTable) +
+		" WHERE tenant_id = ? AND seq = ?")
+	var action string
+	var prev []byte
+	err := a.tx.QueryRowContext(ctx, q, a.tenant.String(), seq).Scan(&action, &prev)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return prev, action == store.ActionAuditRecover, nil
 }
 
 // rowScanner is the row-reading surface shared by *sql.Row and *sql.Rows.

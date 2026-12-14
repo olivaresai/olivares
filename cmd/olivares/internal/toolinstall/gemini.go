@@ -29,7 +29,27 @@ node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)' 
 exec node "$(dirname "$0")/../lib/gemini/gemini.js" "$@"
 `
 
+// geminiNodeLauncher runs Gemini CLI directly on the pinned Node.js placed under
+// the tools root, matching the ACP Registry npm agents so no /bin/sh runs inside
+// olivares_tool_t and clean hosts without host Node.js still install and run it.
+// GEMINI_CLI_NO_RELAUNCH keeps Gemini CLI in one Node.js process during install
+// probes and standalone runs (matching sessions and sign-in), avoiding a child
+// re-exec of node inside olivares_tool_t (N-TOOL-PROGRAM-RUN).
+func geminiNodeLauncher(node string) string {
+	return "#!" + node + "\n" +
+		"'use strict';\n" +
+		"// gemini on the Node.js installed with it (Olivares AI).\n" +
+		"process.env.PATH = '/usr/local/bin:/usr/bin:/bin';\n" +
+		"if (!process.env.GEMINI_CLI_NO_RELAUNCH) process.env.GEMINI_CLI_NO_RELAUNCH = 'true';\n" +
+		"process.argv[1] = require('node:path').join(__dirname, '..', 'lib/gemini/gemini.js');\n" +
+		"require('node:module').runMain();\n"
+}
+
 func extractGeminiBundle(ctx context.Context, root *os.Root, prefix, fetched string, layout ExpectedLayout) (*ObservedPayloadInventory, error) {
+	return extractGeminiBundleForPlatform(ctx, root, prefix, fetched, layout, hostPlatformV2())
+}
+
+func extractGeminiBundleForPlatform(ctx context.Context, root *os.Root, prefix, fetched string, layout ExpectedLayout, platform PlatformV2) (*ObservedPayloadInventory, error) {
 	f, err := root.Open(fetched)
 	if err != nil {
 		return nil, err
@@ -128,7 +148,11 @@ func extractGeminiBundle(ctx context.Context, root *os.Root, prefix, fetched str
 	if err != nil {
 		return nil, err
 	}
-	_, writeErr := io.WriteString(launcher, geminiLauncher)
+	launcherText := geminiLauncher
+	if node := nodeProgram(root.Name(), platform); node != "" && nodeInterpreter(node) {
+		launcherText = geminiNodeLauncher(node)
+	}
+	_, writeErr := io.WriteString(launcher, launcherText)
 	if writeErr == nil {
 		writeErr = launcher.Sync()
 	}

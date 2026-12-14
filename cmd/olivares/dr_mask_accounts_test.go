@@ -23,7 +23,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// COURSE.md: «No secret that Olivares AI holds appears in plain text in ... a backup». A
+// «No secret that Olivares AI holds appears in plain text in ... a backup». A
 // provider account's tool is signed in, and a session it ran was handed a value the store
 // holds: the agent printed it into the transcript in the account's home, in the clear and in
 // base64, and its tool kept it in its SQLite store. The account's home lives in the accounts

@@ -196,7 +196,7 @@ func (l LocalRepository) Resolve(ctx context.Context, p, side string, content *s
 // identityInput refuses a profile Git cannot record as an identity.
 func identityInput(name, email string) error {
 	if strings.TrimSpace(name) == "" || strings.TrimSpace(email) == "" || strings.ContainsAny(name+email, "\r\n\x00<>") {
-		return fmt.Errorf("%w: your profile needs a name and email to commit", ErrLocalInput)
+		return &CommitRefusal{Reason: CommitRefusedNoIdentity, Err: fmt.Errorf("%w: your profile needs a name and email to commit", ErrLocalInput)}
 	}
 	return nil
 }

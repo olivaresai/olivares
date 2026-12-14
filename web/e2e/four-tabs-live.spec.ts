@@ -369,7 +369,7 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     ).toEqual(expect.arrayContaining(SURFACE_MODULES))
   })
 
-  // --- 2 · Retention (its own page /retention in Community, a tab of /compliance in Business; from #693) ------------------------
+  // --- 2 · Retention (its own page /retention in Community, a tab of /compliance in Business; from) ------------------------
   //
   // The one surface of the four that paints ENGINE-SERVED ROWS on a virgin engine: the
   // data-class registry is compiled into the binary, so an empty list here would mean a
@@ -450,7 +450,7 @@ test('live tab surfaces, Settings, and five parent compositions reach engine eff
     await expect(sweep).toBeHidden()
   })
 
-  // --- 4 · Dead letters (a tab of /eventing, from #692) -----------------------
+  // --- 4 · Dead letters (a tab of /eventing, from) -----------------------
   //
   // The brief placed this in /alerting; measurement put it here (see the header note).
   // Both are clicked: this one carries the redeliver action, and the /alerting one is

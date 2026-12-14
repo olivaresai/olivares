@@ -7,7 +7,7 @@ package main
 // Multi-tenant isolation and RBAC verb tiers exercised over the REAL flow, not a
 // unit test: tenant A holds the seeded estate, tenant B is empty, and a member
 // scoped to A can read A but is forbidden B (data scoping + authz isolation).
-// Viewing the access graph is an ADMINISTRATOR's read (adminReadPerms, ruling 33):
+// Viewing the access graph is an ADMINISTRATOR's read (adminReadPerms):
 // a viewer and an editor are refused it, an administrator scoped to A may read A's graph.
 
 import (

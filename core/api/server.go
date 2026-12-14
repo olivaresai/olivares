@@ -401,6 +401,7 @@ type Server struct {
 	hostAdmin             HostAdmin
 	hostAdminMu           sync.Mutex
 	afterSetup            func(context.Context)
+	afterSetupTenant      atomic.Pointer[func(context.Context, model.TenantID)]
 	log                   *slog.Logger
 	clock                 model.Clock
 	build                 *BuildInfo
@@ -525,6 +526,11 @@ type Server struct {
 	// principalEvidence is the producer the governed door needs; nil is a refusal to mount a
 	// governed route (checkGovernedRoutesHaveEvidence), not a degraded mode.
 	principalEvidence PrincipalEvidenceProducer
+	// standingResolver and standingAuthenticator replace the authenticator for the standing
+	// watch (standing_watch.go) in tests that stand for a store that cannot answer; nil in
+	// production.
+	standingResolver      func(context.Context, auth.PrincipalRef, model.TenantID) (auth.Principal, error)
+	standingAuthenticator func(context.Context, string) (auth.Principal, error)
 	// webauthn: the pinned relying party; zero = per-request derivation.
 	webauthn auth.WebAuthnRP
 	// webauthnUnusable: the declared console address cannot be a relying party, so
@@ -647,6 +653,12 @@ type Server struct {
 	// by mountModules; server-info's placement reads it, since such a namespace reads
 	// nothing below its edition (editionNamespace).
 	routelessNamespaces map[string]bool
+	// leafRoutes and mountPrefixes record every walked method+pattern and strict parent
+	// subrouter prefix on s.mux at boot (chi.Walk skips mALL|mSTUB Mount nodes), so
+	// editionRoutes treats an unmounted method on a chi subrouter mount stub as unmatched
+	// without failing open for any hypothetical non-subrouter Mount handler.
+	leafRoutes    map[string]bool
+	mountPrefixes map[string]bool
 	// deprecations: the route-deprecation table indexed for the request
 	// hot path; empty keeps the deprecationHeaders middleware out of the chain.
 	// mux is the built router, kept so the deprecation writer can resolve the
@@ -700,6 +712,10 @@ type Server struct {
 	liveModule func(string) bool
 	// communicationReady is Options.CommunicationReady.
 	communicationReady func(context.Context) bool
+
+	// recordedLater counts the records being kept after their request was answered
+	// (RecordAfterAnswer), so that a shutdown waits for them (WaitRecordedAfterAnswer).
+	recordedLater sync.WaitGroup
 }
 
 // New builds a Server and its router.
@@ -774,6 +790,10 @@ func New(opts Options) (*Server, error) {
 	if s.log == nil {
 		s.log = slog.Default()
 	}
+	// Before the DR load: the appliance seeds its schedule there, stamped with this clock.
+	if s.clock == nil {
+		s.clock = model.SystemClock{}
+	}
 	if opts.DR != nil {
 		s.applianceDR = opts.DR.Appliance
 		s.drSvc = newDRService(*opts.DR)
@@ -792,9 +812,6 @@ func New(opts Options) (*Server, error) {
 	}
 	if s.fed == nil {
 		s.fed = auth.NoFederation{}
-	}
-	if s.clock == nil {
-		s.clock = model.SystemClock{}
 	}
 	if s.version == "" {
 		s.version = "dev"
@@ -843,6 +860,19 @@ func New(opts Options) (*Server, error) {
 	s.rolePerms = buildRolePerms(buildPermCatalog(opts.Modules, s.searchKinds))
 	s.unconditionalGrants = opts.UnconditionalGrants
 	return s, nil
+}
+
+// SetAfterSetupTenant registers an optional callback that runs alongside AfterSetup once
+// first-boot setup creates the first organization and superadmin, receiving the newly
+// provisioned tenant ID. Serve uses it to sign an initial audit checkpoint before setup
+// returns so a fresh install is attested immediately rather than waiting for the first
+// periodic checkpoint tick.
+func (s *Server) SetAfterSetupTenant(fn func(context.Context, model.TenantID)) {
+	if fn == nil {
+		s.afterSetupTenant.Store(nil)
+		return
+	}
+	s.afterSetupTenant.Store(&fn)
 }
 
 // forwardedTrustKey marks a request whose transport peer is a configured
@@ -1261,6 +1291,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		coreRoute(r, "GET", "/", s.systemRoute("system:admin"), s.handleLicenseStatus)
 		coreRoute(r, "POST", "/", s.systemRoute("system:admin"), s.handleInstallLicense)
 		coreRoute(r, "DELETE", "/", s.systemRoute("system:admin"), s.handleUninstallLicense)
+		coreRoute(r, "POST", "/activate", s.systemRoute("system:admin"), s.handleActivateLicenseKey)
 	})
 	// What runs above the running edition, read live (changes nothing).
 	v1.Route("/console/edition", func(r chi.Router) {
@@ -1522,6 +1553,7 @@ func (s *Server) buildRouter(modules []Module) (http.Handler, error) {
 		return nil, err
 	}
 	s.mux = r
+	s.leafRoutes, s.mountPrefixes = collectLeafRoutes(r)
 	return r, nil
 }
 
@@ -2386,6 +2418,32 @@ func (s *Server) storedEntityLineage(
 	return res, row, nil
 }
 
+// hideEntityRow asks the route's EntityRef.HiddenFrom about the row the door read (nil when
+// absent). A hidden row comes back as an absent one: no row, and the collection-level
+// resource an unknown reference id is authorized against, so nothing after this point can
+// tell the two apart. The rule is asked of absent rows too, so it costs the same either way.
+func hideEntityRow(
+	ctx context.Context,
+	caller auth.Principal,
+	tenant model.TenantID,
+	perm auth.Permission,
+	ref EntityRef,
+	id string,
+	res auth.ResourceAttrs,
+	row model.Record,
+) (auth.ResourceAttrs, model.Record, error) {
+	hidden, err := ref.HiddenFrom(ctx, caller, tenant, res, row)
+	if err != nil {
+		return res, nil, err
+	}
+	if !hidden || row == nil {
+		return res, row, nil
+	}
+	absent := entityBaseResource(perm, ref)
+	absent.ID = id
+	return absent, nil, nil
+}
+
 // authzEntityResource is the ordinary authorize-then-handle gate with one narrow
 // wire choice: an authenticated denial on an existence-concealing point route is
 // written as 404. Authentication and tenant resolution retain their shared
@@ -2418,6 +2476,11 @@ func (cr chiRegistrar) authzEntityResourcePolicy(
 // (una ruta gobernada con metadata vacia se degradaria sola). Handle y HandleEntity pasan
 // ungovernedRoute; HandlePolicy —y por tanto HandleSealed— pasa governedRoute.
 func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref *EntityRef, meta auth.RouteMetadata, governed routeGovernance, h ModuleHandler) {
+	if ref != nil && ref.HiddenFrom != nil && !strings.Contains(pattern, "{"+ref.IDParam+"}") {
+		// At mount, as validateCoreEntityRef: a hiding rule on a route whose pattern does not
+		// carry its locator would never be asked.
+		panic(fmt.Sprintf("api: a module rule hiding a row needs {%s} in its pattern (namespace %q, %s %s)", ref.IDParam, cr.ns, method, pattern))
+	}
 	if ref != nil && len(ref.BodyKinds) != 0 {
 		copied := *ref
 		copied.BodyKinds = make(map[string]EntityRef, len(ref.BodyKinds))
@@ -2487,6 +2550,13 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 				bodyFields = make(map[string]string)
 			}
 			res, lineageTenant, found, row, deniedRead, locatorErr, err := cr.entityResource(r, perm, *ref, bodyFields)
+			if err == nil && locatorErr == nil && ref.HiddenFrom != nil && lineageTenant != "" {
+				// A row the module hides from this caller takes the absent row's path from
+				// here on: same resource, same decision, same record, same 404.
+				caller, _ := principalFrom(r.Context())
+				res, row, err = hideEntityRow(r.Context(), caller, lineageTenant, perm, *ref, chi.URLParam(r, ref.IDParam), res, row)
+				found = row != nil
+			}
 			if err != nil {
 				// Deny-closed: a lineage we could not read is not a lineage we may
 				// ignore — authorizing at collection level here would silently widen
@@ -2538,6 +2608,14 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 						role, held := reader.RoleIn(lineageTenant)
 						concealDenied = concealDenied || reader.Superadmin || (held && auth.RoleGrants(role, perm))
 					}
+				}
+			}
+			if concealDenied && ref.DeniedRoleDisclosed && lineageTenant != "" {
+				// A role that grants the permission nowhere is refused alike for every
+				// reference, so telling it says nothing about this one.
+				if reader, authenticated := principalFrom(r.Context()); authenticated && !reader.Superadmin {
+					role, held := reader.RoleIn(lineageTenant)
+					concealDenied = held && auth.RoleGrants(role, perm)
 				}
 			}
 			p, tenant, witness, ok = cr.authzEntityResourcePolicy(
@@ -2595,7 +2673,9 @@ func (cr chiRegistrar) handle(method, pattern string, perm auth.Permission, ref 
 		// privileged action (recording.go).
 		dec, err := rec.Gate(recorderCtx, call)
 		if err != nil {
-			if errors.Is(err, ErrRecordingConsentRequired) {
+			// A stored required recording this build cannot honor answers its own refusal
+			// (403 stored_restriction): what is stored and the two ways out.
+			if errors.Is(err, ErrRecordingConsentRequired) || errors.Is(err, auth.ErrStoredRestriction) {
 				cr.s.writeError(w, r, err)
 				return
 			}

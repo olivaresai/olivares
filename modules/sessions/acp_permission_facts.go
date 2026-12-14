@@ -5,6 +5,7 @@
 package sessions
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -58,6 +59,13 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 		} `json:"locations"`
 	}
 	complete := json.Unmarshal(raw, &input) == nil
+	// encoding/json gives a field the last key that matches it in any case; the tools
+	// read their input in JavaScript, Python or Rust, which take the exact key. An input
+	// with "command" and "Command" would show the policy one command and run the other.
+	if jsonKeysRepeat(raw) {
+		call.keysRepeat = true
+		complete = false
+	}
 	call.searchesSessionFolder = complete && call.Kind == "search" && len(input.Locations) == 0 && openCodeFolderSearch(raw)
 	call.securityWarning = extractAGYSecurityWarning(input.Meta)
 	call.questionPrompt = cleanACPDisplayText(input.RawInput.Question, 1000)
@@ -66,6 +74,17 @@ func (call *acpToolCall) UnmarshalJSON(raw []byte) error {
 	}
 	call.fallbackTitle = cleanACPDisplayText(input.Title, 500)
 	call.title = strings.TrimSpace(input.Title)
+	var metaToolName string
+	if raw, ok := input.Meta["toolName"]; ok && json.Unmarshal(raw, &metaToolName) == nil {
+		call.metaToolName = metaToolName
+	}
+	var vibeToolName, vibeEffectKind string
+	if raw, ok := input.Meta["tool_name"]; ok && json.Unmarshal(raw, &vibeToolName) == nil {
+		call.vibeToolName = vibeToolName
+	}
+	if raw, ok := input.Meta["effect_kind"]; ok && json.Unmarshal(raw, &vibeEffectKind) == nil {
+		call.vibeEffectKind = vibeEffectKind
+	}
 	facts := codexApprovalFacts{}
 	var chosenCmd *string
 	for _, cmd := range []*string{
@@ -227,4 +246,56 @@ func openCodeFolderSearch(raw []byte) bool {
 		}
 	}
 	return true
+}
+
+// jsonKeysRepeat reports whether an object anywhere in raw gives a key twice, or two keys
+// equal under the case folding encoding/json matches field names with (bytes.EqualFold).
+// Unreadable JSON is not judged here: its own decoding fails.
+func jsonKeysRepeat(raw []byte) bool {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	var walk func() (bool, error)
+	walk = func() (bool, error) {
+		tok, err := dec.Token()
+		if err != nil {
+			return false, err
+		}
+		delim, ok := tok.(json.Delim)
+		if !ok {
+			return false, nil
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			if delim == '{' {
+				key, err := dec.Token()
+				if err != nil {
+					return false, err
+				}
+				name, _ := key.(string)
+				folded := foldJSONKey(name)
+				if seen[folded] {
+					return true, nil
+				}
+				seen[folded] = true
+			}
+			if repeat, err := walk(); repeat || err != nil {
+				return repeat, err
+			}
+		}
+		_, err = dec.Token()
+		return false, err
+	}
+	repeat, _ := walk()
+	return repeat
+}
+
+// foldJSONKey maps every rune of s to the smallest rune of its simple case-folding orbit,
+// so two keys fold to the same string exactly when bytes.EqualFold holds for them.
+func foldJSONKey(s string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for f := unicode.SimpleFold(r); f != r; f = unicode.SimpleFold(f) {
+			least = min(least, f)
+		}
+		return least
+	}, s)
 }

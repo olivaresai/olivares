@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -21,6 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions/egress"
 	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 	"github.com/olivaresai/olivares/sdk/netbind"
@@ -67,9 +69,11 @@ type containerFoldersRequest struct {
 	Socket string
 	// KeyFile is where the check reads the key it presents with its report (the run's own
 	// directory, mounted read-only); empty is the file beside Socket.
-	KeyFile string `json:",omitempty"`
-	Control heldMount
-	Mounts  []heldMount
+	KeyFile                string `json:",omitempty"`
+	Control                heldMount
+	Mounts                 []heldMount
+	ManagedToolsRoot       string `json:",omitempty"`
+	RefuseLauncherMismatch bool   `json:",omitempty"`
 }
 
 // The reports of the check, one line on the engine's socket.
@@ -78,6 +82,7 @@ const (
 	folderReportRefused   = "refused: "   // a mount was read and is not what the engine holds
 	folderReportUnchecked = "unchecked: " // a mount could not be read: nothing was compared
 	folderReportRuntime   = "runtime: "   // the runtime does not show this host's identities
+	folderReportLauncher  = "launcher: "  // managed launcher could not be unwrapped
 )
 
 // heldDirectoryOf is the identity of what info, the stat of a handle the engine holds,
@@ -120,6 +125,10 @@ func prepareContainerFolders(ctx context.Context, mounts []heldMount, argv []str
 // the check's key is written, a file that does not exist yet, which the caller mounts in the
 // container read-only (the run's own directory); empty writes it in dir.
 func prepareContainerFoldersIn(ctx context.Context, keyFile string, mounts []heldMount, argv []string) (args []string, dir string, wait func() error, release func(), err error) {
+	return prepareContainerFoldersWithLauncher(ctx, keyFile, mounts, "", false, argv)
+}
+
+func prepareContainerFoldersWithLauncher(ctx context.Context, keyFile string, mounts []heldMount, managedToolsRoot string, refuseLauncherMismatch bool, argv []string) (args []string, dir string, wait func() error, release func(), err error) {
 	dir, err = os.MkdirTemp("", "olivares-folders-")
 	if err != nil {
 		return nil, "", nil, nil, err
@@ -180,7 +189,14 @@ func prepareContainerFoldersIn(ctx context.Context, keyFile string, mounts []hel
 		release()
 		return nil, "", nil, nil, errors.New("sessions: the folder check's own directory has no device and inode here")
 	}
-	payload, err := json.Marshal(containerFoldersRequest{Socket: socket, KeyFile: keyFile, Control: heldMount{Target: dir, Dev: control.Dev, Ino: control.Ino}, Mounts: mounts})
+	payload, err := json.Marshal(containerFoldersRequest{
+		Socket:                 socket,
+		KeyFile:                keyFile,
+		Control:                heldMount{Target: dir, Dev: control.Dev, Ino: control.Ino},
+		Mounts:                 mounts,
+		ManagedToolsRoot:       managedToolsRoot,
+		RefuseLauncherMismatch: refuseLauncherMismatch,
+	})
 	if err != nil {
 		release()
 		return nil, "", nil, nil, err
@@ -210,10 +226,34 @@ func prepareContainerFoldersIn(ctx context.Context, keyFile string, mounts []hel
 			return &containerFolderUnchecked{Cause: strings.TrimPrefix(report, folderReportUnchecked)}
 		case strings.HasPrefix(report, folderReportRuntime):
 			return &containerFolderUnchecked{Cause: strings.TrimPrefix(report, folderReportRuntime), Runtime: true}
+		case strings.HasPrefix(report, folderReportLauncher):
+			return &runErr{http.StatusBadGateway, strings.TrimPrefix(report, folderReportLauncher)}
 		}
 		return errNoFolderReport
 	}
 	return append([]string{"__olivares_confine", containerFoldersArg, string(payload), "--"}, argv...), dir, wait, release, nil
+}
+
+// parseContainerFoldersArgs reads the folder check's arguments: its flag, its request, "--" and
+// the program's argv. strict also refuses a field of the request this binary does not know.
+func parseContainerFoldersArgs(args []string, strict bool) (containerFoldersRequest, error) {
+	var req containerFoldersRequest
+	if len(args) < 4 || args[2] != "--" {
+		return req, errors.New("malformed container folder check arguments")
+	}
+	if strict {
+		dec := json.NewDecoder(strings.NewReader(args[1]))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil || dec.More() {
+			return req, errors.New("invalid container folder check request")
+		}
+	} else if err := json.Unmarshal([]byte(args[1]), &req); err != nil {
+		return req, err
+	}
+	if req.Socket == "" {
+		return req, errors.New("the container folder check names no socket")
+	}
+	return req, nil
 }
 
 // handlesContainerFolders reports whether args are the folder check's.
@@ -225,8 +265,8 @@ func handlesContainerFolders(args []string) bool {
 // target with what the engine holds, reports, and executes the program only when every one
 // is the one held. A return means the program never ran.
 func runContainerFolders(args []string) int {
-	var req containerFoldersRequest
-	if len(args) < 4 || args[2] != "--" || json.Unmarshal([]byte(args[1]), &req) != nil || req.Socket == "" {
+	req, err := parseContainerFoldersArgs(args, false)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "olivares: invalid container folder check request")
 		return 126
 	}
@@ -263,19 +303,36 @@ func runContainerFolders(args []string) int {
 		fmt.Fprintln(os.Stderr, "olivares: the session was not started:", report)
 		return 126
 	}
+	argv := args[3:]
+	program, err := exec.LookPath(argv[0])
+	if err != nil {
+		_, _ = fmt.Fprintf(conn, "%s%v\n", folderReportLauncher, err)
+		_ = conn.Close()
+		fmt.Fprintln(os.Stderr, "olivares:", err)
+		return 127
+	}
+	resolved, err := coreconfine.ResolveManagedLauncher(program, argv, os.Environ(), coreconfine.ManagedLauncherOptions{
+		ManagedToolsRoot: req.ManagedToolsRoot,
+		RefuseOnMismatch: req.RefuseLauncherMismatch,
+	})
+	if err != nil {
+		_, _ = fmt.Fprintf(conn, "%s%v\n", folderReportLauncher, err)
+		_ = conn.Close()
+		fmt.Fprintln(os.Stderr, "olivares: the session was not started:", err)
+		return 126
+	}
+	defer resolved.Close()
 	if _, err := fmt.Fprintln(conn, folderReportOK); err != nil {
 		fmt.Fprintln(os.Stderr, "olivares: the container folder check cannot reach the engine:", err)
 		return 126
 	}
 	_ = conn.Close()
-	argv := args[3:]
-	program, err := exec.LookPath(argv[0])
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "olivares:", err)
-		return 127
+	if err := coreconfine.CloseExtraFDsOnExec(); err != nil {
+		fmt.Fprintln(os.Stderr, "olivares: descriptor cleanup failed:", err)
+		return 126
 	}
-	err = syscall.Exec(program, argv, os.Environ()) // #nosec G204 -- the launch's own program and arguments; no shell
-	fmt.Fprintln(os.Stderr, "olivares: execute", argv[0]+":", err)
+	err = coreconfine.ExecResolved(resolved)
+	fmt.Fprintln(os.Stderr, "olivares: execute", resolved.Program+":", err)
 	return 126
 }
 

@@ -219,7 +219,7 @@ func TestRemovingAGrantStopsTheSessionStartedUnderItOnTheWiredEngine(t *testing.
 			t.Fatalf("the session started under the grant is %s a minute after the grant was removed, want stopped", state(ivan, held["run_ref"].(string)))
 		}
 	}
-	t.Logf("measured: %s from the grant removed to the session stopped, on the wired engine with a stub tool (the time on a build is the verification lane's)", time.Since(start).Round(time.Millisecond))
+	t.Logf("measured: %s from the grant removed to the session stopped, on the wired engine with a stub tool (the time on a release build is measured separately)", time.Since(start).Round(time.Millisecond))
 	if got := state(luis, other["run_ref"].(string)); got == "stopped" {
 		t.Errorf("the session of a person with no grant is %s, want it left running", got)
 	}

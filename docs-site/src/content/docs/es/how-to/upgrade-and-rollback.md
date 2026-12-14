@@ -26,10 +26,10 @@ Hay cinco formas de avanzar el binario y todas llegan al mismo punto.
 
 | Tu instalación | Vía |
 |---|---|
-| Un paquete deb, rpm, apk o AUR | El gestor de paquetes. [Instalar desde un paquete](/es/how-to/install-from-packages/) |
+| Un paquete deb, rpm, apk o AUR | El gestor de paquetes. En hosts deb y rpm con systemd, las actualizaciones y los cambios de edición toman una instantánea local previa a la migración en `/var/lib/olivares/backups/pre-upgrade/` (se conservan las 3 últimas; un host PostgreSQL necesita `--admin-dsn` en `/etc/olivares/olivares.env` y `pg_dump`; una reinstalación de la misma versión no la necesita). [Instalar desde un paquete](/es/how-to/install-from-packages/) |
 | Un binario en un host o systemd (que no viene de un paquete) | `olivares upgrade`: esta página |
-| Una compilación de Olivares AI Engineer u Olivares AI Business | `olivares upgrade --edition engineer` o `--edition business`, con una licencia vigente y, en una instalación por paquete, la conexión del servidor con la compra (el canal de paquetes autorizado). Engineer y Business son una sola compilación con licencia. Una compilación con licencia lee un `olivares upgrade` simple de la misma forma: nunca instala desde el canal público, que solo lleva Community, porque el cambio perdería la edición. [Instalar una licencia](/es/how-to/install-a-license/) |
-| Un contenedor Docker o Podman | `docker compose exec olivares olivares upgrade` y después recrea el contenedor. La imagen no puede cambiar, así que la versión se guarda en el volumen de datos (`ota/` bajo el directorio de datos) y cada arranque del binario de la imagen la inicia mientras sea más reciente que la imagen o la misma versión construida de otro modo. Si eliminas `ota/`, el contenedor vuelve al binario de su imagen. [Docker y Compose](/es/how-to/install-a-license/#docker-y-compose) tiene los comandos. |
+| Una compilación de Olivares AI Engineer u Olivares AI Business | En una instalación deb o rpm, el gestor de paquetes, desde el canal de paquetes con licencia que la activación mantiene renovado ([Actualizar a una versión posterior](/es/how-to/install-a-license/#actualizar-a-una-versión-posterior)); `olivares upgrade` se niega ahí. En una instalación de binario o de contenedor, `olivares upgrade --edition engineer` o `--edition business`, con una licencia vigente. Engineer y Business son una sola compilación con licencia. Una compilación con licencia lee un `olivares upgrade` simple de la misma forma: nunca instala desde el canal público, que solo lleva Community, porque el cambio perdería la edición. [Instalar una licencia](/es/how-to/install-a-license/) |
+| Un contenedor Docker o Podman | Descarga la imagen de la nueva versión y recrea el contenedor sobre el mismo volumen de datos. Un contenedor activado para Olivares AI Engineer u Olivares AI Business descarga el build con licencia de la nueva versión en su volumen de datos (`ota/` bajo el directorio de datos) antes de atender peticiones; mientras ese build no está disponible, ejecuta el build con licencia que ya tiene. `olivares upgrade` en el contenedor también instala una versión más reciente en `ota/`, y cada arranque del binario de la imagen la inicia mientras sea más reciente que la imagen o la misma versión construida de otra forma. Borrar `ota/` devuelve el contenedor al binario de su imagen. [Docker y Compose](/es/how-to/install-a-license/#docker-y-compose) |
 | Kubernetes / Helm (Olivares AI Business) | Define la imagen y deja que el operador haga el rolling update. No ejecutes `olivares upgrade` dentro de un pod: el despliegue es declarativo y la siguiente reconciliación lo desharía. |
 
 ## Antes de nada: lee el plan
@@ -52,21 +52,20 @@ de versión mínima afirman algo *sobre* esa versión instalada, por lo que ning
 El comando se niega a adivinar. Declara la versión que sabes que está instalada y las
 protecciones seguirán activas:
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Canales de release
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` sigue un **canal** de release. Hay **3**, declarados en
+`olivares upgrade` sigue un **canal** de release. Hay **4**, declarados en
 `core/release/manifest.go` por orden creciente de estabilidad:
 
 | Valor de `--channel` | Declarado como |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -118,7 +117,10 @@ Esto es lo que hace el comando, en orden, y el motivo de cada paso:
    no existe una vía sin verificar.
 2. **Se niega a retroceder.** Instalar una versión más antigua que la que se está ejecutando se
    bloquea salvo que pases `--force-rollback`, lo que registra una entrada de auditoría.
-3. **Vincula el artefacto al SHA-256 firmado del manifiesto** antes de ejecutar sus bytes.
+3. **Vincula el artefacto al SHA-256 firmado del manifiesto** antes de ejecutar sus bytes. El artefacto se escribe en un archivo junto al binario a medida que llega y el binario nuevo
+   se extrae de ese archivo, así que la memoria que usa una actualización no crece con el tamaño de
+   la versión; ese directorio necesita espacio para la descarga, el binario nuevo y la copia de
+   seguridad.
 4. **Sondea el candidato** y luego lo sustituye de forma atómica, conservando una copia con
    timestamp del binario reemplazado. Si el binario recién instalado no arranca, el comando
    vuelve por sí solo a esa copia.
@@ -273,6 +275,9 @@ automática de la perdedora restauraba entonces el *otro* binario y declaraba el
 antes de sustituirlo, el comando vuelve a leer los bytes del destino y se niega a continuar si
 no son aquellos sobre los que preparó el plan, porque los veredictos antirretroceso y de
 versión mínima afirman algo sobre un archivo instalado concreto.
+Una ejecución que terminó antes de acabar (la mataron o se fue la luz) no retiene nada: el núcleo
+liberó su bloqueo con ella, y la siguiente ejecución lo dice en una línea y elimina los archivos
+que dejó junto al binario.
 
 Para cualquier otro problema, [Resolución de problemas](/es/how-to/troubleshooting/) es la vía
 general, y la pantalla **Logs** de la consola (`/logs`) transmite el log del propio motor.

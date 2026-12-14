@@ -231,7 +231,7 @@ func listed(r resp, ref string) bool {
 }
 
 // A person makes their own account of a tool without anyone assigning them an organization
-// login of it: the account is theirs (EDITIONS P1). The tool is still the organization's to
+// login of it: the account is theirs. The tool is still the organization's to
 // assign, so one withdrawn from them is not reached through an account of their own, and an
 // assignment that cannot be read makes nothing: the refused asks leave no account behind.
 func TestOwnAccountAsksTheToolNotAnOrganizationLogin(t *testing.T) {

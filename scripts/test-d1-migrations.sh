@@ -169,7 +169,7 @@ run "$d" 0 "grants_history is not grants"
 # nothing over the existing table. Five files are in that class today, and it grows every deploy.
 #
 # THE DISTINCTION THIS PAIR EXISTS TO PROVE, and it decides whether the rule is safe: renumbering
-# a migration that lives only in a BRANCH is an ADD against main, not a rename. PR #598 is exactly
+# a migration that lives only in a BRANCH is an ADD against main, not a rename. PR is exactly
 # that, and the merge order this repository adjudicated renumbers it before landing. If this gate
 # flagged that, the gate and the plan could not both be right.
 mkrepo_pub() { # a repo with a published migration directory and a branch on top
@@ -209,7 +209,7 @@ git -C "$d" commit -q -m 'renumber a branch-only migration' --no-verify >/dev/nu
 runbase "$d" 0 "RENUMBERING a BRANCH-ONLY migration is an ADD, not a rename"
 
 # ------------------------------------------------- 5 · new migration BELOW the published max
-# THIS RULE EXISTS BECAUSE THE GATE ANSWERED CLEAN ON A REAL ONE. Integrating #539 against a main
+# THIS RULE EXISTS BECAUSE THE GATE ANSWERED CLEAN ON A REAL ONE. Integrating against a main
 # holding 0001-0005 plus 0014 and 0015, its `0006_crl_attestations.sql` passed every earlier check:
 # the prefix is unique (1), no table is created twice (2, 3), and it is an ADD and not a rename (4).
 # wrangler runs the unapplied set in sorted order, so 0006 runs AFTER 0014 and 0015 are already in.

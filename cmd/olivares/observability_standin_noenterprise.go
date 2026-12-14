@@ -18,8 +18,8 @@ import (
 )
 
 // observabilityStandIn holds the observability namespace in a Community build. The module
-// is Engineer's (an internal design note (not shipped) V12) and the Community export withholds it, while the
-// proof of origin of the running binary is in every edition (V9). So the stand-in mounts the
+// is Engineer's and the Community export withholds it, while the proof of origin of the
+// running binary is in every edition. So the stand-in mounts the
 // module's routes under the module's permissions (modules/observability api.go): GET
 // /attestation is the read itself, the code the licensed module mounts (modules/attestation),
 // and every other route answers the edition refusal the route gate already gives there below

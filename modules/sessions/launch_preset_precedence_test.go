@@ -192,7 +192,7 @@ func TestAQueuedFullLaunchAsksTheLaunchersCurrentRunAdministration(t *testing.T)
 	}
 }
 
-// Root on first-hour check, #371: a principal confined to one workspace does not run full, even
+// Root on first-hour check,: a principal confined to one workspace does not run full, even
 // with run administration, and a live launch or resume gets the same answer as a
 // queued launch restored at its approval. The live answer asked run administration
 // only, so a confined administrator was full live and refused once queued. It asks

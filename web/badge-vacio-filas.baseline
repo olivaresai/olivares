@@ -1,6 +1,6 @@
-# Baseline de check-badge-vacio-filas.sh — SOLO PUEDE BAJAR.
-# Cada linea: <ruta><TAB><cuantos avisos sin `filas` conviven con un <EmptyState>>.
-# Al arreglar uno, baja su numero aqui EN EL MISMO COMMIT; el gate exige que casen.
+# Baseline of check-badge-vacio-filas.sh — IT CAN ONLY GO DOWN.
+# Each line: <path><TAB><how many badges without `filas` sit beside an <EmptyState>>.
+# When one is fixed, lower its number here IN THE SAME COMMIT; the gate requires them to match.
 web/src/features/capabilities/capabilities-view.tsx	6
 web/src/features/capabilities/revisions.tsx	1
 web/src/features/catalog/catalog-view.tsx	2

@@ -47,7 +47,7 @@ class RemediationConditionTest(unittest.TestCase):
 
     def test_sarif_uploads_follow_the_code_scanning_probe(self) -> None:
         # Code Security is off on this private repository, and upload-sarif then fails the run
-        # (run 38479702180). Both uploads must come after the probe and read its output, so a
+        # (a measured run). Both uploads must come after the probe and read its output, so a
         # renamed output or a dropped gate cannot bring the failure back or skip uploads silently.
         names = [step.get("name") for step in self.steps]
         probe = self.steps[names.index("code scanning available?")]
@@ -61,7 +61,7 @@ class RemediationConditionTest(unittest.TestCase):
 
     def test_no_step_needs_the_gh_cli(self) -> None:
         # The self-hosted runner class has no gh: the probe died with "gh: command not found"
-        # in run 38790970818, and the remediation step would die the same way as soon as a
+        # in a measured run, and the remediation step would die the same way as soon as a
         # scan has findings. Any `gh` token outside a comment fails, whatever its flags or
         # subcommand, and whether a shell or the embedded python spells it.
         gh_word = re.compile(r"(?<![\w./-])[\"']?gh[\"']?(?![\w-])")
@@ -134,7 +134,7 @@ class RemediationConditionTest(unittest.TestCase):
         # Both SARIF reports carry every fixable finding: grype's --fail-on high only sets its exit
         # code, and trivy-action drops `severity` for SARIF. Both write Medium as "warning", so a
         # verdict that counted warnings reported four Medium findings as "fixable at/above HIGH"
-        # (run 41646803899: grype=4 trivy=4, zero High or Critical in either scanner's JSON).
+        # (a measured run: grype=4 trivy=4, zero High or Critical in either scanner's JSON).
         self.assertIn("found=false", self.scanner_verdict(["warning", "note"], ["warning", "note"]))
         verdict = self.scanner_verdict(["error", "warning"], ["error", "error", "warning"])
         self.assertIn("found=true", verdict)

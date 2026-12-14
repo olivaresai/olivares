@@ -27,6 +27,23 @@ the server had, so every browser that trusted it reaches it at the same name.
 A certificate the deployment names outside the data directory (`--tls-cert`,
 `--tls-key`) stays the deployment's; `dr restore` then says so in one line.
 
+The server's license travels sealed in the bundle too, with the trust document
+that verifies it. Restored on the server it was made on, the license comes back
+and keeps working, and a license that server holds now is kept. The server is
+known by its machine ID (`/etc/machine-id`): a virtual machine cloned with the
+same machine ID counts as the same server and gets the license back, so give a
+clone its own ID (`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`)
+before you restore onto it. A license is
+active on one server at a time and the license service moves it, so a bundle
+restored on another server brings only the trust document: the restore says,
+before it starts and on its last line, that the server comes back without an
+active license, and gives the command that activates it there
+(`sudo olivares activate --transfer`, or `sudo olivares license install <file>`
+for a license file). Bundles made before 1.0.2<!-- release-fixed --> carry no license, and on a paid
+edition the restore says so. A license the deployment supplies through
+`OLIVARES_LICENSE_PATH` or `OLIVARES_LICENSE` stays the deployment's: the backup
+names it among what it leaves out.
+
 **The enrolled DR restore control supports PostgreSQL 15, 16, 17 and 18** (measured on 15.19, 16.15, 17.11 and 18.6). Other majors refuse with `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`, where `<major>` is the detected server major. A control is never repaired: after an in-place major upgrade, a control that does not match the new major's catalog and permissions is refused.
 
 ## Back up
@@ -37,8 +54,10 @@ that runs the backup (`sudo` runs as `root`, so signing in as your own non-root
 account is not enough), or pass `--token-file <file>` (or `OLIVARES_TOKEN`):
 
 ```bash
-sudo olivares login --server https://127.0.0.1:8443
+sudo olivares login
 ```
+
+Sign in with a superadmin account, or use a superadmin's token (`olivares tokens issue --superadmin`): the backup's ledger entry is the whole server's, so an organization's token, whatever its role, is refused before the backup starts.
 
 **SQLite** (single node): safe while `serve` is running (the snapshot uses
 `VACUUM INTO`; WAL allows the concurrent read). On a package install the data
@@ -67,7 +86,7 @@ companion bundle that pairs with your WAL-archiving PITR setup
 (`deploy/postgres/backup/pitr-setup.md`); the wrapper scripts
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` package the same flow.
 
-On a postgres-prod install, run it as root (after `sudo olivares login --server https://127.0.0.1:8443`, or with `--token-file <file>` while the engine is running) with the connections `olivares setup`
+On a postgres-prod install, run it as root (after `sudo olivares login`, or with `--token-file <file>` while the engine is running) with the connections `olivares setup`
 wrote for the service in `/etc/olivares/secrets`:
 
 ```bash
@@ -197,10 +216,20 @@ sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
 sudo systemctl start olivares
 ```
 
-**PostgreSQL:** first run `sudo olivares setup` with the postgres-prod profile,
-as on the first machine, so this machine has its database, its roles and their
-connection files. Then the same, with those connections and a database
-superuser's:
+**PostgreSQL:** first put the audit key you kept with your backups, the first
+machine's `/etc/olivares/pki/audit-ed25519.pem`, at the same path on this machine,
+instead of making a new one as the install guide does for a new server:
+
+```bash
+sudo install -d -m 0750 -g olivares /etc/olivares/pki
+sudo install -m 0640 -g olivares <kept-audit-key> /etc/olivares/pki/audit-ed25519.pem
+```
+
+The bundle names that key and does not carry it: with another key the restore
+refuses and changes nothing. Then run `sudo olivares setup` with the postgres-prod
+profile, as on the first machine, so this machine has its database, its roles and
+their connection files, and give it that file when it asks for the audit signing
+key. Then the same, with those connections and a database superuser's:
 
 ```bash
 sudo systemctl stop olivares
@@ -233,6 +262,8 @@ service runs as its own account, `olivares`, which owns the data directory: ever
 file the restore writes there is given to that account, with the mode the engine
 gives it, so the service starts on the restored files with nothing more to do.
 What root owned there before keeps its owner.
+
+Before it writes anything, the restore checks what it needs outside the data directory and on each filesystem it writes to: that it can make and write every registered folder; on SELinux, that each folder has the rule that labels it; that each filesystem has room for everything that lands on it, the store, the folders and the data directory's files counted together when they share one (the space and the inodes the account that runs the restore can use: run as root, that includes the blocks the filesystem reserves for root); and that neither the data directory nor any folder lies under a mount point the system declares with nothing mounted there. A line of `/etc/fstab` declares its mount point unless it has `noauto`; a systemd mount unit declares it when it is enabled and not masked. When something is missing, it stops with exit code 5, names what is missing and what to run, and leaves the data directory as it was. For a mount point with nothing mounted it names every way through, in this order: the command that mounts it; `--files-root <directory>`, to restore the folders somewhere else; `--force`, to write on the disk underneath (the restore then prints one warning line for each such path, and the disk, once mounted, hides those files); and, for a disk that is gone, the `/etc/fstab` line or the unit that declares it. If another program fills a disk while the restore writes, a SQLite restore puts back the state it found and says so: the `*.pre-restore-*` copies return to their names, what it wrote is removed, and a file it replaced in a folder comes back.
 
 The restore sequence is deliberate: signing keys first (fail-closed on
 overwrite: `--force` is the explicit override), then the store snapshot,
@@ -317,6 +348,7 @@ The Compose stack has its own
 | Key | Rule |
 |---|---|
 | **The DR KEK** (passphrase or raw key) | without it every bundle is noise. Store it in a different system than the bundles; losing both at once is the failure mode |
+| **`/etc/olivares/pki/audit-ed25519.pem`** (postgres-prod) | the server signs its ledger with this operator key, and a bundle names it without carrying it. Keep a copy with your bundles, in a different place than the DR KEK: a restore on another machine needs the same key |
 | **`audit-signing.key`** (in the data dir) | back it up off-box at provisioning: the engine only **warns** on first boot, there is no enforced escrow, and a lost key makes the ledger permanently unverifiable. Pin the public key off-box too (`GET /v1/audit/pubkey`) |
 
 For KMS-based custody of the signing keys themselves (BYOK envelopes,

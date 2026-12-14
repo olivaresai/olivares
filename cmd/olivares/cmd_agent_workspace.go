@@ -192,8 +192,13 @@ func newWorkspaceListCmd() *cobra.Command {
 				return err
 			}
 			return renderListOut(cmd, resp.Items, "no workspaces registered", func(out io.Writer, it map[string]any) error {
-				_, err := fmt.Fprintf(out, "%s\t%s\t%s\t%s\t%s\n",
+				line := fmt.Sprintf("%s\t%s\t%s\t%s\t%s",
 					str(it, "workspace_ref"), str(it, "mount_mode"), str(it, "dlp_mode"), str(it, "state"), str(it, "root_path"))
+				// The «My files» of a person who left is listed to manage: its files stay theirs.
+				if left, _ := it["owner_left"].(bool); left {
+					line += "\t" + workspaceOwnerLeftNote(str(it, "owner_name"))
+				}
+				_, err := fmt.Fprintln(out, line)
 				return err
 			}, json.RawMessage(b))
 		},
@@ -201,6 +206,15 @@ func newWorkspaceListCmd() *cobra.Command {
 	cfg.addFlags(cmd)
 	addDeprecatedJSONFlag(cmd)
 	return cmd
+}
+
+// workspaceOwnerLeftNote says, on the line of a «My files» whose person left, what it is
+// listed for: to deregister it (rm-workspace); its files stay theirs.
+func workspaceOwnerLeftNote(owner string) string {
+	if owner == "" {
+		owner = "its owner"
+	}
+	return "(" + owner + " left the organization: listed to deregister with rm-workspace; the files stay theirs)"
 }
 
 func newWorkspaceRenameCmd() *cobra.Command {

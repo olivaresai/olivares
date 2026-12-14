@@ -27,6 +27,13 @@
     "grantedByOwner": "Um proprietário desta organização pode concedê-lo.",
     "grantedByAnotherOwner": "Outro proprietário desta organização pode verificar as suas permissões de acesso."
   },
+  "selinuxFolder": {
+    "title": "O SELinux bloqueia o acesso a esta pasta",
+    "descriptionAdd": "O SELinux neste servidor impede o Olivares de aceder a {{folder}} porque a etiqueta atual é {{selinuxType}} em vez de {{requiredType}}. Aplique a etiqueta no servidor e tente novamente.",
+    "descriptionOpen": "O SELinux neste servidor impede o Olivares de abrir {{folder}} porque a etiqueta atual é {{selinuxType}} em vez de {{requiredType}}. Aplique a etiqueta no servidor e tente novamente.",
+    "descriptionGeneric": "O SELinux neste servidor impede o Olivares de aceder a esta pasta. Aplique a etiqueta no servidor e tente novamente.",
+    "commandLabel": "Executar no servidor"
+  },
   "systemAdminOnly": "Isto é definido para toda a instalação. Peça a um administrador do sistema para o ver ou alterar.",
   "serverError": {
     "title": "Algo correu mal",
@@ -109,6 +116,10 @@
     "domain_claimed": "Escolha o único fornecedor de identidade ou diretório com que as pessoas iniciam sessão com este domínio; a mensagem indica aquele que o detém agora.",
     "edition_required": "Adicione uma licença em Definições > Edição, ou consulte https://olivares.ai/pricing",
     "folder_target": "Altere antes o remoto da pasta: o seu destino de publicação acompanha-o.",
+    "git_file_hard_linked": "No servidor, fora do Olivares AI, dê a cada ficheiro indicado na mensagem uma cópia própria (cp -p FILE FILE.copy && mv FILE.copy FILE) e inicie a sessão de novo.",
+    "git_repository_cannot_be_accepted": "Copie o conteúdo do ficheiro incluído para a configuração própria do repositório, retire a inclusão e leia o repositório de novo.",
+    "git_repository_changed": "Leia o repositório de novo, verifique o que contém agora e aceite isso.",
+    "git_trust_person_only": "Inicie sessão na consola ou na CLI com a sua própria conta e aceite lá o repositório.",
     "global_idp_must_be_default": "Utilize o alias \"default\" para o fornecedor de identidade de toda a instalação.",
     "group_cycle": "Escolha um grupo principal que não esteja dentro deste grupo.",
     "host_account_name_invalid": "Escolha outro nome de conta: letras minúsculas, algarismos, _ e -, e que não seja uma conta de sistema.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "Aceite o aviso de gravação e tente novamente.",
     "request_body_too_large": "Envie um corpo de pedido mais pequeno.",
     "role_ceiling": "Peça a alguém cuja função seja pelo menos a que está a atribuir que faça esta alteração.",
+    "role_ceiling_person_above": "Peça a alguém cuja função seja pelo menos a dessa pessoa que faça esta alteração.",
     "scope_active_idp_exists": "Desative primeiro o fornecedor de identidade atual.",
     "secret_store_key_mismatch": "Inicie este servidor com a chave do armazenamento que os outros servidores do armazenamento utilizam (OLIVARES_SECRET_STORE_KEY ou secret-store.key do diretório de dados); `olivares doctor` indica que chave este servidor lê.",
     "setup_complete": "Este motor já está configurado: inicie sessão com uma das suas contas.",
     "setup_required": "Conclua primeiro a configuração: abra a consola e introduza o token de configuração de utilização única que o motor apresentou no primeiro arranque.",
     "sso_account": "Esta pessoa inicia sessão com o início de sessão único da organização, que guarda a sua palavra-passe: adicione-a sem palavra-passe e reponha-a lá.",
     "sso_required": "Utilize o botão «Iniciar sessão com» do seu fornecedor de identidade na página de início de sessão da consola.",
+    "stored_restriction": "Um administrador consulta o que está armazenado com olivares governance restrictions show e depois levanta-o ou instala a edição que o aplica.",
     "totp_code_refused": "Introduza o código que a sua aplicação de autenticação mostra agora, ou um código de recuperação ainda não utilizado.",
     "totp_not_enrolled": "Configure uma aplicação de autenticação em Definições › Início de sessão.",
     "totp_required": "Inicie sessão novamente e conclua o passo de autenticação: introduza o código, ou configure-a quando lhe for pedido.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "Escolha um elemento principal que não esteja dentro deste departamento."
   },
   "tenantMoved": "Esta ação era para {{asked}}; você mudou para {{current}}; nada foi enviado.",
-  "tenantMovedNone": "nenhuma organização"
+  "tenantMovedNone": "nenhuma organização",
+  "roleCeiling": {
+    "grant": "Não pode atribuir uma função superior à sua.",
+    "personAbove": "A função desta pessoa é superior à sua, por isso a sua função não pode fazer esta alteração."
+  },
+  "sourceBindingRefused": {
+    "model": "A sua organização não lhe permite usar aqui o modelo {{ref}}. Escolha outro modelo ou peça a um administrador que altere a respetiva ligação de origem.",
+    "provider": "A sua organização não lhe permite usar aqui o fornecedor {{ref}}. Escolha outro fornecedor ou peça a um administrador que altere a respetiva ligação de origem.",
+    "mcp": "A sua organização não lhe permite usar aqui o servidor MCP {{ref}}. Escolha outro servidor MCP ou peça a um administrador que altere a respetiva ligação de origem.",
+    "profile": "A sua organização não lhe permite usar aqui o perfil de fornecedor {{ref}}. Escolha outro perfil de fornecedor ou peça a um administrador que altere a respetiva ligação de origem.",
+    "tool": "A sua organização não lhe permite usar aqui a ferramenta de IA {{ref}}. Escolha outra ferramenta de IA ou peça a um administrador que altere a respetiva ligação de origem.",
+    "other": "A sua organização não lhe permite usar aqui {{ref}}. Escolha outra origem ou peça a um administrador que altere a respetiva ligação de origem."
+  }
 }

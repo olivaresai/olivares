@@ -36,7 +36,7 @@ import (
 //     whether a deployment predates a staged control, and it must observe the schema BEFORE
 //     anything this boot creates.
 //  2. preflightGuardControlPlane then asks its all-or-none question about the C4 objects
-//     ONLY, treating #448's two relations as permitted predecessors rather than as evidence
+//     ONLY, treating's two relations as permitted predecessors rather than as evidence
 //     of a half-finished C4 bootstrap.
 //  3. migrate.Apply applies v1-v6. v6 creates the three relations, their guards, the ACL
 //     posture, the inventory activations and the bootstrap receipts, in ONE transaction with
@@ -69,7 +69,7 @@ const (
 // guardPermittedPredecessors are the relations whose presence must NOT be read as evidence
 // of a partial C4 bootstrap.
 //
-// They are #448's, they are created by classifyRolloutControls a few statements earlier in
+// They are's, they are created by classifyRolloutControls a few statements earlier in
 // this same lock, and they are therefore present on EVERY database that reaches the C4
 // preflight — including a completely fresh one. A preflight that treated any pre-existing
 // Olivares relation as a predecessor would refuse every boot; one that enumerates exactly
@@ -1240,45 +1240,29 @@ FROM `+guardOnly(dia)+guardInventoryEventsTable+` ORDER BY event_ordinal`))
 // history followed by this edge's complete delta. It never accepts an epoch independently
 // per entry; doing so would admit torn or hand-spliced mixtures no transition wrote.
 func verifyGuardActivationCensus(manifest guardManifest, activations []inventoryEvent) error {
-	lineages, err := guardEditionLineagesFor(manifest)
+	graph, err := guardEditionGraphFor(manifest)
 	if err != nil {
 		return err
 	}
-	// Fourth and last site of the class in this file, found by a differential sweep over
-	// the 228 production files the chain touches rather than by reading: same shape,
-	// same recipe, and the sweep is what proves the class does not live anywhere else.
-	var differences []string
-	var causes []error
-	for _, lineage := range lineages {
-		expected := guardActivationExpectationsForLineage(lineage)
-		if xerr := verifyGuardActivationExpectations(expected, activations); xerr == nil {
-			return nil
-		} else { //nolint:revive // indent-error-flow: migration code: the migration-immutability gate hashes its AST
-			differences = append(differences, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-			causes = append(causes, xerr)
-		}
+	matches, err := newGuardInventoryMatcher(graph, false, activations).matchEndingAt(manifest.CodeEpoch)
+	if err != nil {
+		return err
 	}
-	summary := fmt.Errorf("%w: the inventory is not any complete compiled lineage ending at epoch %d (%s)",
-		ErrGuardInventoryUnsupported, manifest.CodeEpoch, strings.Join(differences, "; "))
-	if len(causes) == 0 {
+	if len(matches) > 0 {
+		return nil
+	}
+	exactErr := verifyGuardActivationsExact(manifest, activations)
+	summary := fmt.Errorf("%w: the inventory is not any complete compiled lineage ending at epoch %d (current: %v)",
+		ErrGuardInventoryUnsupported, manifest.CodeEpoch, exactErr)
+	if exactErr == nil {
 		return summary
 	}
-	return errors.Join(append([]error{summary}, causes...)...)
+	return errors.Join(summary, exactErr)
 }
 
 type guardActivationExpectation struct {
 	Spec  guardSpec
 	Epoch int64
-}
-
-// guardEditionLineagesFor enumerates every compiled candidate history ending at a
-// manifest's own edition.
-func guardEditionLineagesFor(manifest guardManifest) ([]guardEditionLineage, error) {
-	graph, err := guardEditionGraphFor(manifest)
-	if err != nil {
-		return nil, err
-	}
-	return graph.lineagesEndingAt(manifest.CodeEpoch)
 }
 
 // guardActivationExpectationsForLineage is the exact inventory a lineage writes: the
@@ -1490,42 +1474,35 @@ func classifyGuardEditionInventory(
 		return guardEditionInventorySelection{}, currentErr
 	}
 
+	if inventory.err != nil {
+		summary := fmt.Errorf("%w: inventory chain failed verification: %v",
+			ErrGuardInventoryUnsupported, inventory.err)
+		return guardEditionInventorySelection{}, errors.Join(summary, inventory.err)
+	}
+
 	type candidate struct {
 		selection guardEditionInventorySelection
 		lineage   guardEditionLineage
 	}
-	// Same contract as verifyGuardCompletedV7History above: the rendered lists are for
-	// a human and `causes` keeps the error VALUES, so the ErrGuardGateChainBroken a
-	// chain check may have produced stays reachable with errors.Is instead of being
-	// flattened into ErrGuardInventoryUnsupported. Found by the sol max contrast of
-	// 2026-08-20 as a fourth instance of the same class, measured with a positive
-	// control on SQLite.
-	var predecessorErrs, mixedErrs []string
-	var causes []error
 	var matches []candidate
+	matcher := newGuardInventoryMatcher(graph, false, inventory.activations)
 
 	// PREDECESSOR: the stream stops at one of the compiled parents, so this database has
 	// not crossed the last edge yet.
 	for _, parent := range parents {
-		lineages, lerr := graph.lineagesEndingAt(parent)
+		lineages, lerr := matcher.matchEndingAt(parent)
 		if lerr != nil {
 			return guardEditionInventorySelection{}, lerr
 		}
 		for _, lineage := range lineages {
-			xerr := inventory.expect(guardActivationExpectationsForLineage(lineage))
-			if xerr == nil {
-				matches = append(matches, candidate{guardEditionInventorySelection{
-					State: guardEditionInventoryPredecessor, Path: lineage.path(),
-					ParentEpoch: parent, Revision: inventory.revision, Retained: inventory.retained,
-				}, lineage})
-				continue
-			}
-			predecessorErrs = append(predecessorErrs, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-			causes = append(causes, xerr)
+			matches = append(matches, candidate{guardEditionInventorySelection{
+				State: guardEditionInventoryPredecessor, Path: lineage.path(),
+				ParentEpoch: parent, Revision: inventory.revision, Retained: inventory.retained,
+			}, lineage})
 		}
 	}
 	// CARRY-FORWARD: the stream reaches this edition through one exact sequence of edges.
-	lineages, lerr := graph.lineagesEndingAt(current.CodeEpoch)
+	lineages, lerr := matcher.matchEndingAt(current.CodeEpoch)
 	if lerr != nil {
 		return guardEditionInventorySelection{}, lerr
 	}
@@ -1533,17 +1510,11 @@ func classifyGuardEditionInventory(
 		if len(lineage.Edges) == 0 {
 			continue // the trivial lineage is the exact-current case tried above
 		}
-		xerr := inventory.expect(guardActivationExpectationsForLineage(lineage))
-		if xerr == nil {
-			last := lineage.Edges[len(lineage.Edges)-1]
-			matches = append(matches, candidate{guardEditionInventorySelection{
-				State: guardEditionInventoryMixed, Path: lineage.path(),
-				ParentEpoch: last.From.CodeEpoch, Revision: inventory.revision, Retained: inventory.retained,
-			}, lineage})
-			continue
-		}
-		mixedErrs = append(mixedErrs, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-		causes = append(causes, xerr)
+		last := lineage.Edges[len(lineage.Edges)-1]
+		matches = append(matches, candidate{guardEditionInventorySelection{
+			State: guardEditionInventoryMixed, Path: lineage.path(),
+			ParentEpoch: last.From.CodeEpoch, Revision: inventory.revision, Retained: inventory.retained,
+		}, lineage})
 	}
 
 	switch len(matches) {
@@ -1560,9 +1531,9 @@ func classifyGuardEditionInventory(
 			ErrGuardManifestNoEdge, len(matches), strings.Join(paths, ", "))
 	}
 
-	summary := fmt.Errorf("%w: inventory is neither current, a complete predecessor lineage, nor its authorized carry-forward (current: %v; predecessor: %s; carry-forward: %s)",
-		ErrGuardInventoryUnsupported, currentErr,
-		strings.Join(predecessorErrs, "; "), strings.Join(mixedErrs, "; "))
+	var causes []error
+	summary := fmt.Errorf("%w: inventory is neither current, a complete predecessor lineage, nor its authorized carry-forward (current: %v)",
+		ErrGuardInventoryUnsupported, currentErr)
 	if currentErr != nil {
 		causes = append(causes, currentErr)
 	}
@@ -1921,36 +1892,24 @@ func verifyGuardHistoricalGatePath(
 	retained [32]byte,
 	transitioned bool,
 ) error {
-	lineages, err := graph.lineagesEndingAt(standingOn)
+	lineage, ok, err := guardCompiledLineageForPath(graph, path, false)
 	if err != nil {
 		return err
 	}
 	var selected *guardEditionLineage
-	for i := range lineages {
-		if lineages[i].path() == path {
-			selected = &lineages[i]
-			break
-		}
-	}
-	if selected == nil {
-		// The receipts named a lineage ending at the CURRENT edition (a carry-forward),
-		// so the historical part of it is the prefix that ends at the parent.
-		currentLineages, cerr := graph.lineagesEndingAt(graph.Current)
-		if cerr != nil {
-			return cerr
-		}
-		for i := range currentLineages {
-			if currentLineages[i].path() != path || len(currentLineages[i].Edges) == 0 {
-				continue
-			}
+	if ok {
+		if lineage.end().Epoch == standingOn {
+			selected = &lineage
+		} else if lineage.end().Epoch == graph.Current && len(lineage.Edges) > 0 {
+			// The receipts named a lineage ending at the CURRENT edition (a carry-forward),
+			// so the historical part of it is the prefix that ends at the parent.
 			prefix := guardEditionLineage{
-				Nodes: currentLineages[i].Nodes[:len(currentLineages[i].Nodes)-1],
-				Edges: currentLineages[i].Edges[:len(currentLineages[i].Edges)-1],
+				Nodes: lineage.Nodes[:len(lineage.Nodes)-1],
+				Edges: lineage.Edges[:len(lineage.Edges)-1],
 			}
 			if prefix.end().Epoch == standingOn {
 				selected = &prefix
 			}
-			break
 		}
 	}
 	if selected == nil {

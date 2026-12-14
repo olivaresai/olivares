@@ -14,7 +14,7 @@ import (
 )
 
 // reachesSessionWorkOwner is who reaches a session's work items for UnreachedSessionWorkEvents.
-// Work items (EDITIONS K2) are part of Olivares AI Engineer: below it nobody reaches one, so the
+// Work items are part of Olivares AI Engineer: below it nobody reaches one, so the
 // events of a session's work item an earlier licensed build stored stay kept back.
 func (m *Module) reachesSessionWorkOwner(context.Context, model.TenantID, auth.Principal, string) (bool, error) {
 	return false, nil

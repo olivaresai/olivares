@@ -16,7 +16,7 @@ public final class ApiMetadata {
     public static final String API_VERSION = "v1";
 
     /** SHA-256 binding the OpenAPI snapshots (stable core + beta module routes). */
-    public static final String SPEC_HASH = "5ac8cccd7555870331021509d0cc1764de21404b81c782c93a34aad3579b034f";
+    public static final String SPEC_HASH = "775ebc7a00f32ea30636e994f01facb8f8115b255bcd3173093fa3f59ddf5d18";
 
     /** The public versioning/deprecation/sunset policy governing this surface. */
     public static final String STABILITY_POLICY = "https://olivares.ai/docs";

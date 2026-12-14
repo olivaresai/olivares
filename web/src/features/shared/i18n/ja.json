@@ -64,5 +64,31 @@
   },
   "folders": {
     "distinct": "{{folder}}（{{detail}}）"
+  },
+  "subjectPicker": {
+    "kind": {
+      "user": "ユーザー",
+      "department": "部署",
+      "group": "ディレクトリグループ",
+      "role": "ロール"
+    },
+    "sections": {
+      "user": "ユーザー",
+      "department": "部署",
+      "group": "ディレクトリグループ"
+    },
+    "placeholder": "ユーザー、部署、またはディレクトリグループを選択",
+    "placeholderUser": "ユーザーを選択",
+    "search": "名前、メールアドレス、または部署で検索",
+    "searchUser": "名前またはメールアドレスで検索",
+    "empty": "選択できるユーザー、部署、またはディレクトリグループがありません。",
+    "emptyUser": "選択できるユーザーがいません。",
+    "noMatch": "一致するユーザー、部署、またはディレクトリグループがありません。",
+    "noMatchUser": "一致するユーザーがいません。",
+    "load": {
+      "user": "ユーザー",
+      "department": "部署",
+      "group": "ディレクトリグループ"
+    }
   }
 }

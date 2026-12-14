@@ -82,8 +82,9 @@ hacerse vía break-glass.
 
 ### Checkpoint
 
-Un ancla firmada sobre la cadena del ledger de un tenant, escrita en un intervalo
-(default 1h). Una copia **off-box** del checkpoint y la clave pública es
+Un ancla firmada sobre la cadena del ledger de un tenant, escrita al terminar la
+configuración inicial, cada vez que arranca el motor, en un intervalo (default 1h) y en
+una parada limpia. Una copia **off-box** del checkpoint y la clave pública es
 lo que hace la verificación resistente al atacante tras un compromiso del host.
 
 ### Collector
@@ -184,7 +185,7 @@ proceso a un agente. Ver [eBPF/Tetragon](/es/how-to/connectors/ebpf-tetragon/).
 
 ### live_ref
 
-Identidad asignada por el servidor de **una** fila de sesión viva. Olivares AI <!-- release -->1.0.1<!-- /release -->
+Identidad asignada por el servidor de **una** fila de sesión viva. Olivares AI <!-- release -->1.0.2<!-- /release -->
 clavea la observación por `(ámbito de observación, id externo)` para que dos
 homes de proveedor que anuncian el mismo id de sesión sigan siendo dos filas.
 Las lecturas de consola y API que significan «esta fila» usan `live_ref`, no

@@ -46,9 +46,11 @@ func toRosterMemberDTO(m auth.RosterMember, tenant model.TenantID, act auth.Memb
 		DisplayName: m.User.DisplayName,
 		Status:      string(m.User.Status),
 		ExternalID:  m.User.ExternalID,
-		// A federated (SSO-only) account carries no password hash. This is a boolean
-		// derived from absence — never the hash itself.
-		SSOOnly: m.User.PasswordHash == "",
+		// A federated (SSO-only) account carries no password hash and is bound to an
+		// identity provider or directory (SsoSubject or ExternalID). A locally invited
+		// member whose invitation is still pending also has no password hash yet, not
+		// single sign-on.
+		SSOOnly: m.User.PasswordHash == "" && (m.User.SsoSubject != "" || m.User.ExternalID != ""),
 		// Whether an administrator may reset the password (POST .../password), so the
 		// console offers the reset only where the engine accepts it.
 		PasswordResettable: auth.PasswordResettable(m.User, tenant),

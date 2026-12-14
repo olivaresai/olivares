@@ -49,8 +49,8 @@ export function ProviderKeyReferences() {
   // The register is the models module's (/v1/m/models/keys): read only while it runs here (EU18).
   const modelsOn = useModuleOn('models')
   const mayRead = !!activeTenant && modelsOn && can('models:keys:read')
-  // The masked references are read in every edition (EDITIONS P7: models:keys:read, which the
-  // Community stand-in declares and serves). Registering one is the models module's own write,
+  // The masked references are read in every edition (models:keys:read, which the Community
+  // stand-in declares and serves). Registering one is the models module's own write,
   // which only the Engineer build declares: it is asked only where that module runs.
   const on = useModuleEnabled()
   const may = (permission: string) => can(permission) && on(permission)

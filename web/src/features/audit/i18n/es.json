@@ -29,8 +29,8 @@
     "cliHint": "Para una comprobación completa sin conexión, incluidas las firmas de eventos, ejecuta:"
   },
   "notice": {
-    "signedAt": "Cadena verificada · última entrada firmada el {{time}}",
-    "pending": "Cadena verificada · aún no hay entradas firmadas",
+    "signedAt": "Cadena verificada · atestiguada hasta la entrada {{seq}} por el punto de control del {{time}}",
+    "pending": "Cadena verificada · aún no hay ningún punto de control firmado",
     "attested": "Cadena verificada · atestiguada hasta la entrada {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Código de un solo uso generado desde la bóveda compartida",
     "sessions_egress_grant": "Acceso de red concedido a una sesión",
     "sessions_connection_used": "Conexión usada por una sesión",
+    "sessions_source_refused": "Origen denegado a una sesión por un vínculo de origen",
     "sessions_git_attribution_changed": "Atribución de autor de Git cambiada",
+    "sessions_git_trust_accept": "Repositorio Git aceptado",
+    "sessions_git_trust_undo": "Aceptación del repositorio Git retirada",
     "sessions_limit_resume_settings_changed": "Ajustes de reanudación tras un límite cambiados",
     "sessions_personal_folders_changed": "Carpetas personales cambiadas",
     "sessions_provider_account_adopt": "Cuenta de proveedor adoptada",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminal cerrado",
     "sessions_terminal_command": "Comando de terminal ejecutado",
     "sessions_terminal_start": "Terminal abierto",
+    "sessions_tool_file_mask_given_up": "Enmascarado de archivos de herramienta de sesión abandonado",
     "sessions_tool_version_pinned": "Versión de herramienta fijada",
     "sessions_tool_version_unpinned": "Versión de herramienta liberada",
     "sessions_workspace_agent": "Archivo de una carpeta leído",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Sesión despertada por un pull request en seguimiento",
     "gitpublish_pr_watch_cleaned_deleted_run": "Seguimiento de pull request eliminado tras borrar la sesión",
     "session_request_secret": "Secreto solicitado por una sesión",
-    "sessions_skills_degraded": "Skills no compatibles omitidas en una sesión"
+    "sessions_skills_degraded": "Skills no compatibles omitidas en una sesión",
+    "auth_login_policy_lifted": "Política de inicio de sesión guardada levantada",
+    "governance_access_lifted": "Restricción de carpetas levantada",
+    "sessions_providers_assigned": "Regla de asignación de proveedores registrada",
+    "sessions_providers_lifted": "Regla de asignación de proveedores levantada",
+    "sessions_restrictions_lifted": "Restricción guardada levantada"
   },
   "targets": {
     "core_policy": "Política"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Mostrar registros internos",
     "hide": "Ocultar registros internos",
-    "allHidden": "Todo lo cargado hasta ahora son registros internos."
+    "noneShown": "No hay nada que mostrar mientras los registros internos están ocultos."
   },
   "ledger": {
     "query": "Consulta del registro",

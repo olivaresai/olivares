@@ -9,7 +9,7 @@ package main
 // one walks every non-test string literal under cmd/, core/, modules/ and connectors/
 // so the next Spanish literal cannot quietly ship in a file nobody re-audits. The audit
 // found three independent producers this way (the security-response refusal, the work
-// validation hints of #506, and the plugin noexec hint); a per-file fix leaves the class
+// validation hints of, and the plugin noexec hint); a per-file fix leaves the class
 // open, this walk closes it.
 //
 // Density, not membership: a Spanish word list would flag every borrowed noun. What
@@ -151,8 +151,8 @@ func judgeSpanishLiterals(n ast.Node, fset *token.FileSet, findings *[]string) {
 // englishLiteralRoots are the trees whose runtime strings reach users or operators.
 // testdata/ is skipped: those .go files are fixtures executed by tests, test material
 // like _test.go itself. cmd/olivares/tools/ is skipped: separate main packages for
-// contributor tooling, never linked into the product binary; their prose is the
-// contributor-tooling lane, not the product contract this gate guards.
+// contributor tooling, never linked into the product binary; their prose belongs to that
+// tooling, not to the product contract this gate guards.
 var englishLiteralRoots = []string{"../../cmd", "../../core", "../../modules", "../../connectors"}
 
 func TestProductStringLiteralsAreEnglish(t *testing.T) {

@@ -44,7 +44,13 @@ import (
 // CarriesModel / CarriesEffort (as LaunchTerms reports); otherwise a launch starts
 // without them, as a Codex or Grok launch does.
 
-const providerDriverAntigravity = "antigravity"
+const (
+	providerDriverAntigravity   = "antigravity"
+	providerDriverGitHubCopilot = "github-copilot"
+	providerDriverQwen          = "qwen-code"
+	providerDriverKimi          = "kimi-code"
+	providerDriverVibe          = "mistral-vibe"
+)
 
 type acpDriver struct {
 	facts driverfacts.Facts
@@ -117,7 +123,8 @@ func (d acpDriver) LaunchArgs(DriverLaunch) []string { return slices.Clone(d.bui
 
 // LaunchEnv is the registry's environment for the command (Muse Code's
 // MUSE_EXPERIMENTAL_ACP=on, for one), plus non-secret file-storage and non-interactive
-// hygiene variables when the row declares ForceFileStorageEnv. None of it is a credential.
+// hygiene variables when the row declares ForceFileStorageEnv, and the row's NoRelaunchEnv
+// set to "true". None of it is a credential.
 func (d acpDriver) LaunchEnv(DriverLaunch) []EnvVar {
 	names := make([]string, 0, len(d.build.Env))
 	for name := range d.build.Env {
@@ -135,6 +142,9 @@ func (d acpDriver) LaunchEnv(DriverLaunch) []EnvVar {
 			EnvVar{Name: "PYTHONUNBUFFERED", Value: "1"},
 			EnvVar{Name: "PYTHONWARNINGS", Value: "ignore"},
 		)
+	}
+	if d.facts.ACP.NoRelaunchEnv != "" {
+		env = append(env, EnvVar{Name: d.facts.ACP.NoRelaunchEnv, Value: "true"})
 	}
 	return env
 }

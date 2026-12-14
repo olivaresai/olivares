@@ -20,6 +20,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/contentsource"
 	"github.com/olivaresai/olivares/core/content/richdoc"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/runtime/plugjail"
 )
 
@@ -125,7 +126,7 @@ func extractOnce(in io.Reader, out io.Writer, kind string) (int, error) {
 // is shared across sources) — each Extract spawns and reaps a fresh subprocess.
 type sandboxedRichDocExtractor struct {
 	log *slog.Logger
-	// exePath is the engine binary to re-exec; "" resolves os.Executable() at call
+	// exePath is the engine binary to re-exec; "" resolves coreconfine.SelfImage() at call
 	// time (production). A test injects a freshly built `olivares` binary here because
 	// plugjail env-scopes the child, so the test-binary trampoline cannot survive.
 	exePath string
@@ -150,7 +151,8 @@ func (e *sandboxedRichDocExtractor) Extract(ctx context.Context, kind contentsou
 	exe := e.exePath
 	if exe == "" {
 		var err error
-		exe, err = os.Executable()
+		// The engine's own image, never a newer file an update put at its path.
+		exe, err = coreconfine.SelfImage()
 		if err != nil {
 			return "", "", fmt.Errorf("richdoc: resolve executable: %w", err)
 		}
@@ -159,7 +161,7 @@ func (e *sandboxedRichDocExtractor) Extract(ctx context.Context, kind contentsou
 	cctx, cancel := context.WithTimeout(ctx, extractTimeout)
 	defer cancel()
 
-	// #nosec G204 -- exe is os.Executable() (this same engine binary); the only args
+	// #nosec G204 -- exe is this same engine binary (coreconfine.SelfImage); the only args
 	// are the fixed "__extract" subcommand and a constant kind flag. No user input
 	// reaches argv (the document travels over stdin), and the child is confined below.
 	cmd := exec.CommandContext(cctx, exe, "__extract", "--kind", string(kind))

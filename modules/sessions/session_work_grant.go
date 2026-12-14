@@ -18,8 +18,8 @@ import (
 // to the runtime credential mint, a change of the profile serializes on the grant's lock, and
 // every work route re-checks an orchestration session credential against its live grant, which a
 // build without orchestration does not wire (OrchestrationScopes stays nil) and so refuses.
-// Minting that credential and confining its work scope are Olivares AI Business (EDITIONS R31,
-// orchestration_work.go).
+// Minting that credential and confining its work scope are Olivares AI Business
+// (orchestration_work.go).
 
 // OrchestrationWorkScopeSource checks operator-owned authority using the raw
 // tenant transaction, then supplies only a workspace-confined work scope. It

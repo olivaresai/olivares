@@ -259,13 +259,35 @@ describe('the first-hour launch', () => {
     )
   })
 
-  it("says the engine's own answer when there is nothing such a person could reuse, and starts nothing", async () => {
-    const sentence =
-      'This needs the "sessions:profile:write" permission in this organization (built-in roles: editor and above).'
-    ops.previewProfile.mockResolvedValue({ reason: 'own_login' })
-    ops.resolveProfile.mockRejectedValue(
-      new ApiError(403, 'forbidden', sentence),
+  // A member who signed in her own account and for whom nothing else was prepared: the
+  // engine's decision names that account, and the session starts on it.
+  it("starts a member on her own signed-in account when the engine's decision names it", async () => {
+    ops.previewProfile.mockResolvedValue({
+      reason: 'account',
+      profile: { profile_ref: 'ppf_her_own', driver: 'claude' },
+    })
+    await startSession({
+      driver: 'claude',
+      folder: '',
+      prompt: '',
+      permission: 'ask',
+      reusesProfile: true,
+    })
+    expect(ops.resolveProfile).not.toHaveBeenCalled()
+    expect(ops.createRun.mock.calls[0][0].provider_profile_ref).toBe(
+      'ppf_her_own',
     )
+  })
+
+  // Nothing such a person can start on: the engine's refusal is the answer, said as it is
+  // (the form words sign_in_required with what they can do), and nothing else is asked.
+  it("says the engine's refusal when such a person has nothing to start on, and asks nothing else", async () => {
+    const refusal = new ApiError(
+      409,
+      'sign_in_required',
+      'Nothing is ready for you to start Claude Code on.',
+    )
+    ops.previewProfile.mockRejectedValue(refusal)
     await expect(
       startSession({
         driver: 'claude',
@@ -274,45 +296,65 @@ describe('the first-hour launch', () => {
         permission: 'ask',
         reusesProfile: true,
       }),
-    ).rejects.toThrow(sentence)
+    ).rejects.toBe(refusal)
+    expect(ops.resolveProfile).not.toHaveBeenCalled()
     expect(ops.createRun).not.toHaveBeenCalled()
   })
 
-  // A person whose role holds the set-up, refused it by a rule of the organization (their place
-  // in a department): the session runs on the profile the engine's rule already has for them.
-  it('starts a person the engine refuses the set-up on the profile its rule already has for them', async () => {
-    ops.resolveProfile.mockRejectedValue(
-      new ApiError(
-        403,
-        'forbidden',
-        'This needs the "sessions:profile:write" permission in this organization.',
-      ),
-    )
+  // A key of the person's own with no profile on it yet: the engine's decision names the key,
+  // so the start names no profile and the tool, and the engine makes the profile there.
+  it('starts such a person on a key of their own that has no profile yet, naming the tool and no profile', async () => {
     ops.previewProfile.mockResolvedValue({
       reason: 'api_key',
-      profile: { profile_ref: 'ppf_department', driver: 'claude' },
+      provider: { provider_ref: 'prv_own', kind: 'openai' },
     })
     await startSession({
-      driver: 'claude',
+      driver: 'codex',
       folder: '',
       prompt: '',
       permission: 'ask',
+      reusesProfile: true,
     })
-    expect(ops.resolveProfile).toHaveBeenCalledWith('claude', launchAuthority)
-    expect(ops.createRun.mock.calls[0][0].provider_profile_ref).toBe(
-      'ppf_department',
-    )
+    expect(ops.resolveProfile).not.toHaveBeenCalled()
+    const req = ops.createRun.mock.calls[0][0]
+    expect(req.driver).toBe('codex')
+    expect(req).not.toHaveProperty('provider_profile_ref')
   })
 
-  it("keeps the engine's refusal of the set-up when there is nothing to reuse, and starts nothing", async () => {
-    const sentence =
-      'This needs the "sessions:profile:write" permission in this organization.'
-    ops.resolveProfile.mockRejectedValue(
-      new ApiError(403, 'forbidden', sentence),
+  // The start refuses them for a reason of its own (they may not start sessions): that refusal
+  // is the answer, as the engine said it; the form invents none.
+  it("says the start's own refusal when the engine refuses a start on that key", async () => {
+    ops.previewProfile.mockResolvedValue({
+      reason: 'api_key',
+      provider: { provider_ref: 'prv_own', kind: 'openai' },
+    })
+    const refusal = new ApiError(
+      403,
+      'forbidden',
+      'This needs the "sessions:run:write" permission in this organization.',
     )
-    ops.previewProfile.mockRejectedValue(
-      new ApiError(403, 'module_error', 'not assigned to you'),
+    ops.createRun.mockRejectedValue(refusal)
+    await expect(
+      startSession({
+        driver: 'codex',
+        folder: '',
+        prompt: '',
+        permission: 'ask',
+        reusesProfile: true,
+      }),
+    ).rejects.toBe(refusal)
+    expect(ops.resolveProfile).not.toHaveBeenCalled()
+  })
+
+  // A person who may set accounts up asks the resolve, and its refusal is the answer: the
+  // form does not fall back to another question that would hide it.
+  it("keeps the engine's refusal of the set-up as it is, and asks nothing else", async () => {
+    const refusal = new ApiError(
+      403,
+      'forbidden',
+      'This needs the "sessions:profile:write" permission in this organization.',
     )
+    ops.resolveProfile.mockRejectedValue(refusal)
     await expect(
       startSession({
         driver: 'claude',
@@ -320,7 +362,9 @@ describe('the first-hour launch', () => {
         prompt: '',
         permission: 'ask',
       }),
-    ).rejects.toThrow(sentence)
+    ).rejects.toBe(refusal)
+    expect(ops.resolveProfile).toHaveBeenCalledWith('claude', launchAuthority)
+    expect(ops.previewProfile).not.toHaveBeenCalled()
     expect(ops.createRun).not.toHaveBeenCalled()
   })
 
@@ -346,7 +390,7 @@ describe('the first-hour launch', () => {
     await expect(
       startSession({
         driver: 'claude',
-        folder: '/home/fran/app',
+        folder: '/home/dev/app',
         prompt: 'hi',
         permission: 'ask',
       }),
@@ -358,13 +402,13 @@ describe('the first-hour launch', () => {
   it('starts Claude Code with the chosen permission, in the folder, with the first message', async () => {
     await startSession({
       driver: 'claude',
-      folder: '/home/fran/app',
+      folder: '/home/dev/app',
       prompt: 'Run the tests',
       permission: 'editsAndCommands',
     })
     expect(ops.createWorkspace).toHaveBeenCalledWith(
       expect.objectContaining({
-        root_path: '/home/fran/app',
+        root_path: '/home/dev/app',
         name: 'app',
         // The engine's folder default; Register workspace sends the same one
         // (agentops/workspaces-dlp-default.test.tsx).
@@ -532,7 +576,7 @@ describe('the first-hour launch', () => {
       })
       await startSession({
         driver,
-        folder: '/home/fran/app',
+        folder: '/home/dev/app',
         prompt: '',
         permission: 'readOnly',
       })
@@ -675,12 +719,12 @@ describe('the same choices from either New session form', () => {
   it('launch the same run', async () => {
     ops.listWorkspaces.mockResolvedValue({
       items: [
-        { workspace_ref: 'ws_1', root_path: '/home/fran/app', state: 'active' },
+        { workspace_ref: 'ws_1', root_path: '/home/dev/app', state: 'active' },
       ],
     })
     await startSession({
       driver: 'claude',
-      folder: '/home/fran/app',
+      folder: '/home/dev/app',
       prompt: 'Run the tests',
       permission: 'editsOnly',
     })
@@ -713,7 +757,7 @@ describe('an unnamed launch', () => {
   it('keeps the name empty for any first message or folder', async () => {
     await startSession({
       driver: 'claude',
-      folder: '/home/fran/app',
+      folder: '/home/dev/app',
       permission: 'ask',
       prompt:
         'Fix the\u200b bug \u2800in\u0007 the\u202e app\ufe0f \u200b to run',
@@ -723,7 +767,7 @@ describe('an unnamed launch', () => {
     })
     await startSession({
       driver: 'claude',
-      folder: '/home/fran/a\u200bpp',
+      folder: '/home/dev/a\u200bpp',
       permission: 'ask',
       prompt: '',
     })
@@ -733,7 +777,7 @@ describe('an unnamed launch', () => {
     // A long folder path does not become a session name either.
     await startSession({
       driver: 'claude',
-      folder: `/home/fran/${'n'.repeat(250)}`,
+      folder: `/home/dev/${'n'.repeat(250)}`,
       permission: 'ask',
       prompt: '',
     })
@@ -765,7 +809,7 @@ describe('a launch the person did not name', () => {
     async (prompt) => {
       const quick = {
         driver: 'claude',
-        folder: '/home/fran/app',
+        folder: '/home/dev/app',
         permission: 'ask',
         prompt,
       } as const
@@ -796,7 +840,7 @@ describe('a launch the person did not name', () => {
   })
 })
 
-// #500: a launch that waits for an approval answers 202 waiting_approval; one whose
+//: a launch that waits for an approval answers 202 waiting_approval; one whose
 // worktree is still being set up answers pending. No child takes input yet. The first
 // message goes to the session's queue on the server, which sends it once the session
 // runs and shows it meanwhile, whatever happens to this page (a reload, another device).

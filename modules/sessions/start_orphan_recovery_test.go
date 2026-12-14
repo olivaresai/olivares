@@ -147,11 +147,12 @@ func TestStartLeavesRunsToTheLeaderOnAStandby(t *testing.T) {
 func TestStartCompletesWhenTheTenantsOfCrashedRunsCannotBeListed(t *testing.T) {
 	ctx := context.Background()
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(&fakeRunner{initSID: "unlisted"}), WithCredentialSource(staticCred()))
+	m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) { return []model.TenantID{tenant}, nil }
+	run := startedRun(t, m, tenant)
+	m.rt.dropLive(tenant, run)
 	m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) {
 		return nil, fmt.Errorf("%w: no admin pool", store.ErrEnumerationNotAuthoritative)
 	}
-	run := startedRun(t, m, tenant)
-	m.rt.dropLive(tenant, run)
 
 	if err := m.Start(ctx); err != nil {
 		t.Fatalf("Start with an unreadable tenant list = %v, want nil", err)

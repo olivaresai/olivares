@@ -202,6 +202,12 @@ func runSessionOwnerOffboard(t *testing.T, cause string, interval, wait time.Dur
 			if first.CompareAndSwap(false, true) {
 				failedRef = ref
 				selected <- ref
+				if budget, ok := store.ReadBudget(ctx); ok {
+					bctx, cancel := context.WithTimeout(ctx, budget)
+					defer cancel()
+					<-bctx.Done()
+					return auth.SessionScope{}, "", bctx.Err()
+				}
 				<-ctx.Done()
 				return auth.SessionScope{}, "", ctx.Err()
 			}
@@ -236,7 +242,13 @@ func runSessionOwnerOffboard(t *testing.T, cause string, interval, wait time.Dur
 		m.SessionAccessCheck = func(ctx context.Context, tenant model.TenantID, ref string) (auth.SessionScope, string, error) {
 			scope, user, err := credentials.CheckOwnerAccess(ctx, tenant, ref)
 			if errors.Is(err, auth.ErrSessionAccessEnded) && first.CompareAndSwap(false, true) {
-				<-ctx.Done()
+				if budget, ok := store.ReadBudget(ctx); ok {
+					bctx, cancel := context.WithTimeout(ctx, budget)
+					defer cancel()
+					<-bctx.Done()
+				} else {
+					<-ctx.Done()
+				}
 			}
 			return scope, user, err
 		}

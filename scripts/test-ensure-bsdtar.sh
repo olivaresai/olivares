@@ -18,6 +18,8 @@
 # bash, whose single non-glibc dependency is libtinfo) and a real loader resolution. The
 # stubs are only the two ports that must not act for real — `curl`, which would leave the
 # box, and `dpkg-deb`, which is watched so it is only ever asked for control fields and `-x`.
+# Each private copy finds the real scripts/fetch-pinned.sh beside it, as the helper does in
+# scripts/; that fetcher's own retries and bounds are measured in scripts/test-fetch-pinned.sh.
 #
 # exit 0  every case held
 # exit 1  a case failed — the helper's behaviour changed
@@ -30,6 +32,7 @@ export LC_ALL
 me=test-ensure-bsdtar
 root_dir="${OLIVARES_ROOT:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
 helper="$root_dir/scripts/ensure-bsdtar.sh"
+fetcher="$root_dir/scripts/fetch-pinned.sh"
 
 could_not_look() {
 	printf '%s: COULD NOT CHECK — %s\n' "$me" "$*" >&2
@@ -47,6 +50,7 @@ bad() {
 }
 
 [[ -f "$helper" ]] || could_not_look "the helper under test is absent: $helper"
+[[ -f "$fetcher" ]] || could_not_look "the fetcher the helper calls is absent: $fetcher"
 for tool in dpkg-deb sha256sum ldd mktemp sed grep cp mv stat getconf uname head truncate cut find; do
 	command -v "$tool" >/dev/null 2>&1 || could_not_look "missing $tool, needed by this battery"
 done
@@ -133,6 +137,7 @@ make_helper() {
 	local name=$1 pins=$2
 	local out="$scratch/helpers/$name.sh"
 	mkdir -p "$scratch/helpers"
+	cp -- "$fetcher" "$scratch/helpers/fetch-pinned.sh"
 	{
 		sed '/^# >>> PINS$/,$d' "$helper"
 		printf '# >>> PINS\n'
@@ -338,14 +343,14 @@ if [[ "$(find "$d1" -maxdepth 1 -mindepth 1 | wc -l)" == 1 ]]; then
 else
 	bad "the destination holds more than the root: $(find "$d1" -maxdepth 1 -mindepth 1)"
 fi
-# Every download was HTTPS and bounded.
+# Every download was HTTPS and bounded, through scripts/fetch-pinned.sh (which owns the retries).
 if grep -q 'https://fixture.invalid/' "$scratch/curl.argv" &&
 	grep -q -- "--proto =https" "$scratch/curl.argv" &&
 	grep -q -- "--max-time" "$scratch/curl.argv" &&
-	grep -q -- "--retry" "$scratch/curl.argv"; then
-	ok "the fetch port was called over HTTPS with bounds and retries"
+	grep -q -- "--speed-time" "$scratch/curl.argv"; then
+	ok "the fetch port was called over HTTPS with the fetcher's bounds"
 else
-	bad "the fetch port was not called with HTTPS, bounds and retries: $(cat "$scratch/curl.argv")"
+	bad "the fetch port was not called with HTTPS and the fetcher's bounds: $(cat "$scratch/curl.argv")"
 fi
 # The package port was asked for control fields and extraction, and nothing else.
 if grep -qE '^--field .* (Package|Version|Architecture)$' "$scratch/dpkg-deb.argv" &&
@@ -606,13 +611,73 @@ fi
 fail_port="$scratch/failport"
 mkdir -p "$fail_port"
 printf '#!/usr/bin/env bash\nexit 7\n' >"$fail_port/curl"
-chmod +x "$fail_port/curl"
+# A refused connection is transient, so the fetcher retries it through its whole window: `date`
+# and `sleep` are a fake clock here, so the window passes in milliseconds.
+printf '1000000\n' >"$scratch/clock"
+cat >"$fail_port/date" <<STUBEOF
+#!/usr/bin/env bash
+cat "$scratch/clock"
+STUBEOF
+cat >"$fail_port/sleep" <<STUBEOF
+#!/usr/bin/env bash
+printf '%s\n' \$((\$(cat "$scratch/clock") + \$1)) >"$scratch/clock"
+STUBEOF
+chmod +x "$fail_port/curl" "$fail_port/date" "$fail_port/sleep"
 cp -- "$stub/dpkg-deb" "$fail_port/dpkg-deb"
 run_helper c21 "$fail_port" "$h_ok" --dest "$scratch/dest21"
 if [[ "$rc" == 2 && -z "$rc_out" && "$rc_err" == *"could not download"* && ! -e "$scratch/dest21/root" ]]; then
 	ok "a failing fetch port is refused, not worked around"
 else
 	bad "producer failure: rc=$rc stderr='$rc_err'"
+fi
+
+# --- 13. --cache-dir: the runner's persistent cache -----------------------------
+# A cold cache is filled through the network port; a warm one publishes with the network as a
+# fatal canary; a corrupt entry is named, replaced by a verified download, and the root still
+# passes every check of the manifest.
+bt_cache="$scratch/bt-cache"
+tool_entry="$bt_cache/$tool_sha/fixture-tool_1.0-1_amd64.deb"
+lib_entry="$bt_cache/$lib_sha/fixture-lib_2.0-1_amd64.deb"
+: >"$scratch/curl.argv"
+run_helper c22 "$stub" "$h_ok" --dest "$scratch/dest22" --cache-dir "$bt_cache"
+if [[ "$rc" == 0 && "$rc_out" == "$scratch/dest22/root" && -z "$rc_err" && -f "$tool_entry" && -f "$lib_entry" &&
+	"$(grep -c '' "$scratch/curl.argv")" == 2 ]]; then
+	ok "a cold --cache-dir: both artifacts downloaded once and kept under their pinned sha256"
+else
+	bad "cold --cache-dir: rc=$rc stdout='$rc_out' stderr='$rc_err' curl='$(cat "$scratch/curl.argv")'"
+fi
+: >"$scratch/canary.argv"
+run_helper c23 "$canary" "$h_ok" --dest "$scratch/dest23" --cache-dir "$bt_cache"
+if [[ "$rc" == 0 && "$rc_out" == "$scratch/dest23/root" && -z "$rc_err" && ! -s "$scratch/canary.argv" ]]; then
+	ok "a warm --cache-dir publishes the root with the network canary untouched"
+else
+	bad "warm --cache-dir: rc=$rc stdout='$rc_out' stderr='$rc_err' canary='$(cat "$scratch/canary.argv")'"
+fi
+# The digest-altered fixture of case 4: same size, other bytes.
+cp -- "$bad_deb" "$tool_entry"
+: >"$scratch/curl.argv"
+run_helper c24 "$stub" "$h_ok" --dest "$scratch/dest24" --cache-dir "$bt_cache"
+if [[ "$rc" == 0 && "$rc_out" == "$scratch/dest24/root" && "$rc_err" == *"does not match its pin"* &&
+	"$(grep -c '' <<<"$rc_err")" == 1 && "$(grep -c '' "$scratch/curl.argv")" == 1 &&
+	"$(sha256sum "$tool_entry" | cut -d' ' -f1)" == "$tool_sha" ]]; then
+	ok "a corrupt cache entry is named in one line, downloaded again and replaced"
+else
+	bad "corrupt cache entry: rc=$rc stdout='$rc_out' stderr='$rc_err' curl='$(cat "$scratch/curl.argv")'"
+fi
+for case_ in "relative|rel/cache|absolute" "trailing slash|$bt_cache/|slash" "symlink|$scratch/dest-link|symlink"; do
+	IFS='|' read -r label value want <<<"$case_"
+	run_helper "c25-${label// /-}" "$canary" "$h_ok" --dest "$scratch/dest25" --cache-dir "$value"
+	if [[ "$rc" == 2 && -z "$rc_out" && "$rc_err" == *"--cache-dir"*"$want"* && ! -e "$scratch/dest25" ]]; then
+		ok "a $label --cache-dir is refused before anything is created"
+	else
+		bad "$label --cache-dir: rc=$rc stderr='$rc_err'"
+	fi
+done
+run_helper c26 "$canary" "$h_ok" --dest "$scratch/dest26" --cache-dir "$bt_cache" --artifact-dir "$pool"
+if [[ "$rc" == 2 && -z "$rc_out" && "$rc_err" == *"--artifact-dir"* && ! -e "$scratch/dest26" ]]; then
+	ok "--cache-dir together with --artifact-dir is refused"
+else
+	bad "--cache-dir with --artifact-dir: rc=$rc stderr='$rc_err'"
 fi
 # --- 13. a scratch that cannot be created stops before anything is touched -----
 # finding 1, found in independent review on 2026-09-08. Until then the scratch guard sat inside an
@@ -678,6 +743,125 @@ mktemp_variant 'printf "/fixtures\n"; exit 0'
 run_scratch_case scratch-producer-foreign 'does not own'
 mktemp_variant "printf '%s\\n' '$scratch/test-ensure-bsdtar.ZZZZZZ'; exit 0"
 run_scratch_case scratch-producer-absent 'not a plain directory'
+
+# A FIXED DESTINATION UNDER $RUNNER_TEMP IS A STUCK RED. The runner's cleanup of _temp can stop part way (a link it cannot
+# remove, left by a killed job): it deletes every file and keeps every directory. A later job that names the same fixed
+# --dest finds the hollow root, which the helper rightly refuses as an existing root, and that runner's step stays red.
+# So every workflow call of a helper that refuses an existing bad root passes a --dest its own step made with mktemp -d:
+# the assignment is looked for between the start of the call's step and the call, and a call split over lines with a
+# trailing backslash is read as one line. A step starts at any list item of a key («- name:», «- id:», «- if:», …).
+# dest_verdicts DIR: one line per call in DIR/*.yml, «OK <what>» or «BAD <what>».
+dest_verdicts() {
+	local wf_file wf_line step_line wf_text where dest_var
+	while IFS=$'\t' read -r wf_file wf_line step_line wf_text; do
+		where="${wf_file##*/}:$wf_line"
+		if ((step_line == 0)); then
+			printf 'BAD %s is not inside a step (no «- <key>:» before it)\n' "$where"
+		elif [[ "$wf_text" =~ --dest[[:space:]]+\"\$([A-Za-z_][A-Za-z0-9_]*)\" ]]; then
+			dest_var=${BASH_REMATCH[1]}
+			if grep -qE "^[[:space:]]*${dest_var}=\"\\\$\(mktemp -d " <(sed -n "${step_line},$((wf_line - 1))p" -- "$wf_file"); then
+				printf 'OK %s passes --dest "$%s" made by mktemp -d in its step\n' "$where" "$dest_var"
+			else
+				printf 'BAD %s passes --dest "$%s" with no %s="$(mktemp -d ...)" between its step'"'"'s start (line %s) and the call\n' \
+					"$where" "$dest_var" "$dest_var" "$step_line"
+			fi
+		else
+			printf 'BAD %s names no --dest made in its step: %s\n' "$where" "${wf_text#"${wf_text%%[![:space:]]*}"}"
+		fi
+	done < <(awk -v OFS='\t' '
+		FNR == 1 { step = 0; buf = "" }
+		buf == "" && /^[[:space:]]*-[[:space:]]+[A-Za-z_][A-Za-z0-9_-]*:/ { step = FNR }
+		{
+			line = $0
+			if (buf == "") start = FNR
+			if (line ~ /\\[[:space:]]*$/) { sub(/\\[[:space:]]*$/, "", line); buf = buf line " "; next }
+			full = buf line; buf = ""
+			if (full !~ /^[[:space:]]*#/ && full ~ /scripts\/ensure-(bsdtar|pitr-pg-binaries)\.sh/) print FILENAME, start, step, full
+		}' "$1"/*.yml)
+}
+
+# The guard itself, on six workflows made for it: a fixed --dest on a continuation line, an assignment in the step
+# before, a well-made call split over lines, an assignment after the call, and steps that start with «- id:» or «- if:».
+# mktemp-keep: dest YAML fixture string inside heredoc, never executed by this script
+gfix="$scratch/fixed-dest-fixtures"
+mkdir -p "$gfix"
+cat >"$gfix/split-fixed.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: split call with a fixed destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-bsdtar.sh \
+            --dest "$RUNNER_TEMP/bsdtar-fixed"
+YML
+cat >"$gfix/other-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: makes the destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+      - name: uses it in another step
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+cat >"$gfix/split-good.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: split call with its own destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-pitr-pg-binaries.sh \
+            --dest "$dest" >> "$GITHUB_ENV"
+YML
+cat >"$gfix/after-call.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: assigns after the call
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+YML
+cat >"$gfix/if-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - name: makes the destination
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+      - if: always()
+        name: uses it in a step that starts with its condition
+        run: |
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+cat >"$gfix/id-step.yml" <<'YML'
+jobs:
+  a:
+    steps:
+      - id: own
+        name: its own destination, in a step that starts with its id
+        run: |
+          dest="$(mktemp -d "$RUNNER_TEMP/x.XXXXXX")"
+          bash scripts/ensure-bsdtar.sh --dest "$dest"
+YML
+gv="$(dest_verdicts "$gfix")"
+for want in 'BAD split-fixed.yml:7 names no --dest' 'BAD other-step.yml:9 passes --dest "$dest" with no' \
+	'OK split-good.yml:7 passes --dest "$dest"' 'BAD after-call.yml:6 passes --dest "$dest" with no' \
+	'BAD if-step.yml:10 passes --dest "$dest" with no' 'OK id-step.yml:8 passes --dest "$dest"'; do
+	if grep -qF -- "$want" <<<"$gv"; then ok "fixed-dest guard: $want"; else bad "fixed-dest guard: $want (got: ${gv//$'\n'/ | })"; fi
+done
+[[ "$(grep -c . <<<"$gv")" == 6 ]] && ok 'fixed-dest guard: one verdict per call' || bad "fixed-dest guard: one verdict per call (got: ${gv//$'\n'/ | })"
+
+dest_calls=0
+while IFS= read -r v; do
+	[[ -n "$v" ]] || continue
+	dest_calls=$((dest_calls + 1))
+	case "$v" in OK\ *) ok "fixed-dest: ${v#OK }" ;; *) bad "fixed-dest: ${v#BAD }" ;; esac
+done <<<"$(dest_verdicts "$root_dir/.github/workflows")"
+((dest_calls > 0)) || bad 'fixed-dest: found no workflow call of ensure-bsdtar.sh or ensure-pitr-pg-binaries.sh to check'
 
 printf '\n%s: %d ok, %d not ok\n' "$me" "$pass" "$fail"
 [[ "$fail" == 0 ]] || exit 1

@@ -72,7 +72,7 @@ async function expectOverviewOf(name: string) {
   })
 }
 // The prompt to choose a workspace offers Inventory where it opens, the page of
-// features/inventory (EDITIONS M3): a tree without that page prompts with no action.
+// features/inventory: a tree without that page prompts with no action.
 async function expectSelectionPrompt() {
   if (HOLDS_EDITION_FOLDERS) {
     await screen.findByRole('link', { name: 'Open discovered resources' })

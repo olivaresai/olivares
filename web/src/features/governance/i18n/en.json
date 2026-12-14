@@ -512,7 +512,7 @@
       "envs": "Blocked environments",
       "cap": "{{scope}} · max {{max}}",
       "origin": "Composed from:",
-      "none": "No enabled policy governs this scope.",
+      "none": "No enabled policy applies to this scope.",
       "failed": "The rules in effect could not be read",
       "resolvedFor": "Resolved for workspace {{workspace}} · user {{user}}",
       "stale": "the scope above changed; resolve again",

@@ -126,7 +126,7 @@ func TestInvariant_ItemsIsNeverANullableSlice(t *testing.T) {
 		t.Errorf("list-envelope invariant: %s", v)
 	}
 	for key, why := range allowed {
-		// The Community export withholds the evals module whole (EDITIONS R16):
+		// The Community export withholds the evals module whole:
 		// a tree without the entry's file has nothing to hold it against. A tree that holds
 		// the file holds the entry to it.
 		file, _, _ := strings.Cut(key, ":")

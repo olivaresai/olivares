@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/core/dr/opgate"
@@ -121,6 +122,18 @@ type sqlStore struct {
 	// nothing else, so the race can be driven deterministically instead of hoped
 	// for. It is deliberately not a configuration field and not a public switch.
 	selectiveRelayTestHook func(selectiveRelayStage)
+	// dispositionGates serializes preservation-authority mutations with
+	// external-store disposition barriers per tenant on this node, on both engines.
+	dispositionGatesMu sync.Mutex
+	dispositionGates   map[model.TenantID]*dispositionGate
+	// dispositionDSN is the PostgreSQL DSN the disposition barriers open their own pool with
+	// (dispositionPool); requestMaxConns is the application pool's bound (store.Config.MaxConns).
+	dispositionDSN     string
+	requestMaxConns    int
+	dispositionPoolMu  sync.Mutex
+	dispositionPoolDB  *sql.DB
+	dispositionWaitsMu sync.Mutex
+	dispositionWaits   chan struct{}
 }
 
 // Open constructs a Store: it opens the pool, registers core and module
@@ -1972,6 +1985,12 @@ func (s *sqlStore) Close() error {
 	if s.adminDB != nil && s.adminDB != s.db {
 		_ = s.adminDB.Close()
 	}
+	s.dispositionPoolMu.Lock()
+	if s.dispositionPoolDB != nil {
+		_ = s.dispositionPoolDB.Close()
+		s.dispositionPoolDB = nil
+	}
+	s.dispositionPoolMu.Unlock()
 	return errors.Join(resignErr, s.db.Close())
 }
 
@@ -2002,7 +2021,27 @@ func (s *sqlStore) view(ctx context.Context, tenant model.TenantID, fn func(stor
 	if tenant.IsZero() {
 		return store.ErrNoTenant
 	}
-	tx, err := s.db.BeginTx(ctx, viewTxOptions(s.engine))
+	// A read with a budget (store.WithReadBudget) waits for its connection under the
+	// caller's context and is bounded from the moment it has it: a budget that ran out
+	// ends the read with context.DeadlineExceeded, as a deadline on ctx would have.
+	var tx *sql.Tx
+	if budget, ok := store.ReadBudget(ctx); ok {
+		conn, cerr := s.db.Conn(ctx)
+		if cerr != nil {
+			return viewBeginErr(ctx, cerr)
+		}
+		defer conn.Close() //nolint:errcheck // returns the connection to the pool
+		budgeted, cancel := context.WithTimeout(ctx, budget)
+		defer cancel()
+		defer func() {
+			if err != nil && budgeted.Err() != nil && ctx.Err() == nil {
+				err = errors.Join(err, budgeted.Err())
+			}
+		}()
+		tx, err = conn.BeginTx(budgeted, viewTxOptions(s.engine))
+	} else {
+		tx, err = s.db.BeginTx(ctx, viewTxOptions(s.engine))
+	}
 	if err != nil {
 		return viewBeginErr(ctx, err)
 	}
@@ -2060,22 +2099,93 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 	if !s.elector.active() {
 		return store.ErrNotLeader
 	}
+	retry, err := s.mutateOnce(ctx, tenant, fn, nil, false)
+	if !retry {
+		return err
+	}
+	// The tenant's disposition gate or lock was held elsewhere (a barrier's destruction, or a
+	// transaction that holds it). The attempt rolled back and holds no connection; it waits in
+	// the tenant's line on this node, still holding none, and then runs once more with the gate.
+	var queued func()
+	if hook := store.DispositionWaitTestHook(); hook != nil {
+		queued = func() { hook(tenant) }
+	}
+	gate, release, lerr := s.enterDisposition(ctx, tenant, queued)
+	if lerr != nil {
+		return wrapUnavailableErr(lerr)
+	}
+	defer release()
+	postgres := s.dia.Name() == store.EnginePostgres
+	if postgres {
+		// On PostgreSQL the attempt then waits for the lock as its first statement, before any
+		// other lock: only a destruction on another node can still hold it. Such waits hold a
+		// connection each, so they are bounded below the application pool (dispositionWaitSlot).
+		free, serr := s.dispositionWaitSlot(ctx)
+		if serr != nil {
+			return wrapUnavailableErr(serr)
+		}
+		defer free()
+	}
+	if retry, err = s.mutateOnce(ctx, tenant, fn, gate, postgres); retry {
+		// The attempt held the gate and waited for the lock: finding either held again is a
+		// fault, never a silent success with nothing committed.
+		return wrapUnavailableErr(errDispositionRetryAgain)
+	}
+	return err
+}
+
+func (s *sqlStore) mutateOnce(
+	ctx context.Context,
+	tenant model.TenantID,
+	fn func(store.Scope) error,
+	preLockedGate *dispositionGate,
+	lockDispositionFirst bool,
+) (retry bool, err error) {
+	var scope *tenantScope
+	defer func() {
+		if preLockedGate == nil && scope != nil && scope.dispositionGateHeld != nil {
+			scope.dispositionGateHeld.unlock()
+		}
+	}()
 	tx, err := s.db.BeginTx(ctx, directoryWriterTxOptions(s.dia))
 	if err != nil {
-		return wrapBeginErr(err)
+		return false, wrapBeginErr(err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after a successful commit
+	if lockDispositionFirst {
+		// PostgreSQL, after an attempt found the tenant's disposition lock held: wait for it
+		// before any other lock, so the wait holds nothing a destruction under the barrier
+		// needs. The transaction is READ COMMITTED: what it reads after sees every commit made
+		// under the lock before.
+		if err := s.lockDispositionFirst(ctx, tx, tenant); err != nil {
+			return false, wrapBeginErr(err)
+		}
+	}
 	if err := bindDirectoryTenant(ctx, tx, s.dia, tenant); err != nil {
-		return wrapBeginErr(err)
+		return false, wrapBeginErr(err)
 	}
 	lineage := newLineageWriteTracker(tx, s.dia, false)
 	if err := lineage.start(ctx, tenant); err != nil {
-		return wrapUnavailableErr(err)
+		return false, wrapUnavailableErr(err)
 	}
-	scope := &tenantScope{s: s, tx: tx, tenant: tenant, lineageWriter: lineage}
+	scope = &tenantScope{
+		s:                   s,
+		tx:                  tx,
+		tenant:              tenant,
+		lineageWriter:       lineage,
+		dispositionGateHeld: preLockedGate,
+		// On PostgreSQL the disposition lock is tried, never waited for, inside the attempt.
+		dispositionWaitOutside: true,
+	}
 	scope.directoryWriter = newDirectoryWriteTracker(tx, s.dia, tenant)
 	callbackErr := fn(scope)
 	scope.finish()
+	if scope.dispositionRetryNeeded {
+		// Release SQLite's single connection before waiting on the tenant
+		// disposition gate, avoiding any lock-order cycle with barriers.
+		_ = tx.Rollback()
+		return true, nil
+	}
 	if held, ok := store.HeldDisposition(callbackErr); ok && held.Tenant == tenant && scope.dispositionFault == nil {
 		scope.dispositionFault = callbackErr
 	}
@@ -2084,13 +2194,13 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 			// Release the transaction (and SQLite's writer) before recording the
 			// refusal. Its audit must survive rollback of the business changes.
 			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				return rollbackErr
+				return false, rollbackErr
 			}
 			if auditErr := s.auditDispositionRefusal(ctx, tenant, held); auditErr != nil {
-				return auditErr
+				return false, auditErr
 			}
 		}
-		return scope.dispositionFault
+		return false, scope.dispositionFault
 	}
 	// The custodial poison is checked BEFORE the callback's own error is
 	// returned, and before the two epilogues run. A callback that swallowed a
@@ -2098,31 +2208,31 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 	// commit, and the refusal names the custodial cause rather than the
 	// epilogue that also refuses behind it.
 	if fault := scope.custodyFault(); fault != nil {
-		return wrapUnavailableErr(errors.Join(callbackErr, fault))
+		return false, wrapUnavailableErr(errors.Join(callbackErr, fault))
 	}
 	if callbackErr != nil {
-		return wrapUnavailableErr(callbackErr)
+		return false, wrapUnavailableErr(callbackErr)
 	}
 	if scope.bindingPoison != nil {
-		return wrapUnavailableErr(fmt.Errorf("tenant binding restoration failed: %w", scope.bindingPoison))
+		return false, wrapUnavailableErr(fmt.Errorf("tenant binding restoration failed: %w", scope.bindingPoison))
 	}
 	if scope.directoryWriter.poisoned != nil {
-		return wrapUnavailableErr(fmt.Errorf(
+		return false, wrapUnavailableErr(fmt.Errorf(
 			"tenant transaction poisoned by discarded directory writer error: %w",
 			scope.directoryWriter.poisoned,
 		))
 	}
 	if poisoned := scope.loginCapabilityPoison(); poisoned != nil {
-		return wrapUnavailableErr(fmt.Errorf(
+		return false, wrapUnavailableErr(fmt.Errorf(
 			"tenant transaction poisoned by discarded login capability error: %w",
 			poisoned,
 		))
 	}
 	if err := scope.finishEpilogue(ctx, epilogueDirectory, scope.directoryWriter.finish); err != nil {
-		return wrapUnavailableErr(err)
+		return false, wrapUnavailableErr(err)
 	}
 	if err := scope.finishEpilogue(ctx, epilogueLineage, scope.lineageWriter.finish); err != nil {
-		return wrapUnavailableErr(err)
+		return false, wrapUnavailableErr(err)
 	}
 	// P0 — the LAST point at which this unit's outcome is still knowable.
 	//
@@ -2138,12 +2248,12 @@ func (s *sqlStore) Mutate(ctx context.Context, tenant model.TenantID, fn func(st
 	// anyway, and the difference is that THAT refusal cannot be told apart from a
 	// cancellation delivered while the reply was being read.
 	if err := ctx.Err(); err != nil {
-		return wrapUnavailableErr(err)
+		return false, wrapUnavailableErr(err)
 	}
 	if mutateBeforeCommitTestHook != nil {
 		mutateBeforeCommitTestHook(tx)
 	}
-	return mutateCommitOutcomeErr(withEndedTxContext(ctx, tx.Commit()))
+	return false, mutateCommitOutcomeErr(withEndedTxContext(ctx, tx.Commit()))
 }
 
 // Custody runs fn in a tenant-pinned read-write transaction that exposes ONLY the

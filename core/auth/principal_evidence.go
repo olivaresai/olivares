@@ -32,6 +32,23 @@ var ErrPrincipalEvidenceUnavailable = errors.New("auth: principal evidence unava
 // supplies a Principal, a grant or a scoped credential.
 var ErrPrincipalScopeAdmissionRequired = errors.New("auth: tenant scope admission required")
 
+// ErrPrincipalTenantAccessLost identifies an established answer, read from the store: the
+// person behind the credential holds no direct membership in the tenant, or the tenant
+// excluded them (a removal, a directory leaver). The credential itself may still be good
+// in another organization. It still carries ErrPrincipalEvidenceUnavailable, so every
+// existing consumer refuses exactly as before; what it adds is that the refusal was
+// established, so a connection opened before the removal ends instead of waiting for
+// evidence that will never come back (TenantAccessLost).
+var ErrPrincipalTenantAccessLost = errors.New("auth: the person no longer belongs to the tenant")
+
+// TenantAccessLost reports whether err establishes that the credential's person no longer
+// stands in the tenant asked about: the credential is gone (ErrUnauthenticated), or the
+// store answered that their membership is gone or the tenant excluded them
+// (ErrPrincipalTenantAccessLost). Evidence that could not be read is not a loss.
+func TenantAccessLost(err error) bool {
+	return errors.Is(err, ErrUnauthenticated) || errors.Is(err, ErrPrincipalTenantAccessLost)
+}
+
 // principalEvidenceProvenance binds a successful reconstruction to the exact
 // credential reference, business tenant, directory generation, finite
 // database-time window, and canonical authority seal used by governed routes.
@@ -76,7 +93,7 @@ func (a *Authenticator) ResolvePrincipalScope(
 		if ctx == nil {
 			return
 		}
-		if errors.Is(err, ErrPrincipalEvidenceUnavailable) {
+		if errors.Is(err, ErrPrincipalEvidenceUnavailable) && !errors.Is(err, ErrPrincipalTenantAccessLost) {
 			// Not reconstructed, so every caller answers closed. When that is because
 			// the request's caller went away, it is no outage to report (abandoned.go).
 			DecisionNotMade(ctx)
@@ -324,9 +341,11 @@ func resolveSessionEvidenceMaterial(
 	// a later Cedar cut may grant User::<id> directly while credential revocation
 	// has no reason to
 	// bump this tenant's directory generation. Keep that edge unavailable until
-	// a fact that covers both authorities is composed explicitly.
+	// a fact that covers both authorities is composed explicitly. It is still an
+	// established answer about the person (their membership is not there), so a
+	// connection that was opened while they belonged ends on it (TenantAccessLost).
 	if _, admitted := grants[tenant]; !admitted {
-		return principalEvidenceMaterial{}, principalEvidenceUnavailable("session user lacks a direct tenant membership", nil)
+		return principalEvidenceMaterial{}, tenantAccessLost("session user lacks a direct tenant membership")
 	}
 	// A session scoped to another tenant, or an account (or session) excluded
 	// from this one, is not evidence here whatever the membership rows say.
@@ -338,7 +357,7 @@ func resolveSessionEvidenceMaterial(
 		return principalEvidenceMaterial{}, principalEvidenceUnavailable("read tenant exclusions", err)
 	}
 	if _, excluded := standing.excluded[tenant]; excluded {
-		return principalEvidenceMaterial{}, principalEvidenceUnavailable("session user is excluded from the tenant", nil)
+		return principalEvidenceMaterial{}, tenantAccessLost("session user is excluded from the tenant")
 	}
 	principal := newPrincipal(
 		KindUser,
@@ -428,7 +447,7 @@ func resolveTokenEvidenceMaterial(
 				return principalEvidenceMaterial{}, principalEvidenceUnavailable("read tenant exclusions", err)
 			}
 			if _, excluded := standing.excluded[tenant]; excluded {
-				return principalEvidenceMaterial{}, principalEvidenceUnavailable("token owner is excluded from the tenant", nil)
+				return principalEvidenceMaterial{}, tenantAccessLost("token owner is excluded from the tenant")
 			}
 			principal = principal.withStanding(standing)
 		}
@@ -615,6 +634,12 @@ func earlierDeadline(left, right time.Time) time.Time {
 		return right.UTC()
 	}
 	return left.UTC()
+}
+
+// tenantAccessLost is an established refusal that existing evidence consumers still read as
+// unavailable (ErrPrincipalTenantAccessLost).
+func tenantAccessLost(what string) error {
+	return fmt.Errorf("%w: %w: %s", ErrPrincipalEvidenceUnavailable, ErrPrincipalTenantAccessLost, what)
 }
 
 func principalEvidenceUnavailable(what string, cause error) error {

@@ -18,7 +18,7 @@ const WORKFLOWS = [
   '.github/workflows/pr-ci.yml',
 ]
 
-// AREA 4949 ROWS 4 AND 5. «No sideways scroll at 390 px; check the 76 routes» and «axe plus a
+// TWO BROWSER MEASURES. «No sideways scroll at 390 px; check the 76 routes» and «axe plus a
 // keyboard-only pass on each area» are browser measures: jsdom has no layout. What a unit test can
 // hold is that the browser spec walks EVERY route the shell mounts, not a hand-written slice, and
 // that the demo runner (the CI leg that has a seeded engine) runs it.
@@ -68,7 +68,7 @@ describe('the phone walk of every route', () => {
   })
 
   it('wakes the first-use workflow when the demo runner changes', () => {
-    // main-suite calls the workflow on every ready run, and the workflow no longer decides from
+    // the development suite calls the workflow on every ready run, and the workflow no longer decides from
     // the paths a change diffs whether to run: a change to the demo runner starts it, as any
     // change does. A path filter coming back would let a change outside it skip the journey.
     const text = readFileSync(join(ROOT, WORKFLOWS[0]), 'utf8')

@@ -11,8 +11,8 @@ import (
 	"github.com/olivaresai/olivares/core/api/oas"
 )
 
-// governanceVaultResponses is the responses object of the shared vault routes (EDITIONS X7,
-// Olivares AI Business). Every build publishes what the Business build answers, so the licensed
+// governanceVaultResponses is the responses object of the shared vault routes (Olivares AI
+// Business). Every build publishes what the Business build answers, so the licensed
 // console reads them through the generated contract; a Community build answers each with 501
 // business_required (shared_vaults_noenterprise.go).
 func governanceVaultResponses(method, pattern string) (map[string]any, bool) {

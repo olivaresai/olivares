@@ -336,7 +336,7 @@ func (c *SessionCredentials) CheckOwnerAccess(ctx context.Context, tenant model.
 		ended = p.ExcludedFrom(tenant) || (!p.Superadmin && !admitted) || currentHasFloor != launchHasFloor || currentFloor != launchFloor
 		// A person confined to a department works only there: a session of theirs that runs
 		// in another workspace (they moved to another department, or were placed in one
-		// after it started) is no longer theirs to run (COURSE journey 2).
+		// after it started) is no longer theirs to run.
 		if department, confined := p.ConfinedWorkspaceIn(tenant); confined && department != scope.WorkspaceID {
 			ended = true
 		}
@@ -423,17 +423,25 @@ func (c *SessionCredentials) resolve(ctx context.Context, hash [32]byte, confine
 	return c.finishResolve(ctx, hash, item, p, user, confine, err)
 }
 
+// sessionAccessChangeTimeout bounds the runtime's retirement of a scope whose access ended.
+const sessionAccessChangeTimeout = 30 * time.Second
+
 // finishResolve applies an observed refusal to the captured generation before
 // notifying its runtime. Callers release renewal and issuer locks first.
 func (c *SessionCredentials) finishResolve(ctx context.Context, hash [32]byte, item sessionCredential, p Principal, user string, confine bool, err error) (Principal, SessionScope, error) {
 	c.mu.Lock()
 	current, exists := c.entries[hash]
 	accessLost := errors.Is(err, ErrSessionAccessChanged) || errors.Is(err, ErrSessionAccessEnded) || errors.Is(err, ErrSessionCredentialExpired)
-	notify := exists && !current.revoked && accessLost && c.runs[sessionRunKey{item.scope.TenantID, item.scope.RunRef}] == hash
 	// A store that could not be read says nothing about the credential, so it does
 	// not end it: the request that met the outage is refused, and the next one
-	// resolves again. Every other refusal still ends this generation.
-	if err != nil && exists && !errors.Is(err, store.ErrStoreUnavailable) {
+	// resolves again. A request that ended while it was resolved (its context canceled
+	// or past its deadline) says nothing about it either, whatever error that left: it
+	// is refused, nobody is told, and the next request resolves the credential in full,
+	// so a refusal that came with it is found then. Every other refusal still ends this
+	// generation.
+	ended := ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+	notify := exists && !current.revoked && accessLost && !ended && c.runs[sessionRunKey{item.scope.TenantID, item.scope.RunRef}] == hash
+	if err != nil && exists && !errors.Is(err, store.ErrStoreUnavailable) && !ended {
 		current.revoked = true
 		c.entries[hash] = current
 	}
@@ -441,8 +449,12 @@ func (c *SessionCredentials) finishResolve(ctx context.Context, hash [32]byte, i
 	c.mu.Unlock()
 	// Finalization can revoke the same credential; never hold mu over the runtime
 	// callback. The captured scope fences a concurrent resume to a new generation.
+	// The runtime retires the scope whether or not the request that found the refusal
+	// is still there: on a context of its own, bounded.
 	if notify && c.accessChanged != nil {
-		err = errors.Join(err, c.accessChanged(ctx, item.scope, user))
+		changeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), sessionAccessChangeTimeout)
+		err = errors.Join(err, c.accessChanged(changeCtx, item.scope, user))
+		cancel()
 	}
 	if err != nil {
 		return Principal{}, item.scope, err

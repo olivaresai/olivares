@@ -1176,7 +1176,7 @@ func TestProfileAccess_TheModelsListAsksTheKeyRuleThroughMayUseProviderRecord(t 
 	f.m.rt.ProfileAccess = nil
 	for ref, want := range map[string]bool{f.limited.Ref: false, f.open.Ref: true, f.unused.Ref: false} {
 		if ok, err := f.m.MayUseProviderRecord(t.Context(), f.tenant, principal, ref); err != nil || ok != want {
-			t.Errorf("EDITIONS P5, P11/P12, no assignment reader: key %s (open is shared) = %v, %v, want %v", ref, ok, err, want)
+			t.Errorf("no assignment reader: key %s (open is shared) = %v, %v, want %v", ref, ok, err, want)
 		}
 	}
 }

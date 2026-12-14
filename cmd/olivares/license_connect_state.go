@@ -217,6 +217,34 @@ func openConnectStore(dataDir string, now func() time.Time) (*connectStore, erro
 	return &connectStore{dataDir: dataDir, dir: dir, lease: lease, now: now, random: rand.Reader}, nil
 }
 
+// openConnectStoreReadOnly opens an existing connect directory without creating directories,
+// creating .gitignore or .lock, or taking ownership. Missing connect state returns
+// errConnectNoState.
+func openConnectStoreReadOnly(dataDir string, now func() time.Time) (*connectStore, error) {
+	if strings.TrimSpace(dataDir) == "" {
+		return nil, errors.New("the connected client needs a data directory")
+	}
+	dir := connectDir(dataDir)
+	info, err := os.Lstat(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, errConnectNoState
+	}
+	if err != nil {
+		return nil, fmt.Errorf("inspect %s: %w", dir, err)
+	}
+	if !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
+		return nil, fmt.Errorf("%w: %s must be a directory with mode 0700 (found %s %04o)", errConnectStateUnsafe, dir, info.Mode().Type(), info.Mode().Perm())
+	}
+	lease, err := acquireConnectLeaseReadOnly(dir)
+	if err != nil {
+		return nil, err
+	}
+	if now == nil {
+		now = time.Now
+	}
+	return &connectStore{dataDir: dataDir, dir: dir, lease: lease, now: now, random: rand.Reader}, nil
+}
+
 // Close releases the lease.
 func (s *connectStore) Close() error {
 	if s == nil || s.lease == nil {
@@ -276,11 +304,48 @@ func writeAtomic0600(path string, data []byte) error {
 
 // writeAtomicMode is writeAtomic0600 with the file mode chosen by the caller.
 func writeAtomicMode(path string, data []byte, perm os.FileMode) error {
+	return writeAtomicFrom(path, perm, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// writeAtomicFrom is writeAtomicMode for content that fill writes as a stream, so a file of any
+// size is published without being held in memory. A fill that fails publishes nothing.
+func writeAtomicFrom(path string, perm os.FileMode, fill func(io.Writer) error) error {
+	return writeAtomicGiven(path, perm, nil, fill)
+}
+
+// writeAtomicOwned is writeAtomicMode for a file in the engine's data directory written by a
+// command: the staged file is given to owner (dataowner.For) before it is renamed into place, so
+// a command stopped at any instant leaves the previous file or the new one, never one the engine
+// cannot open. A nil owner gives nothing.
+func writeAtomicOwned(path string, data []byte, perm os.FileMode, owner *dataowner.Owner) error {
+	return writeAtomicGiven(path, perm, owner.Give, func(w io.Writer) error {
+		_, err := w.Write(data)
+		return err
+	})
+}
+
+// writeAtomicStep, when set (tests only), is called after each step of writeAtomicGiven with the
+// step's name and the published path: the test of a writer stopped at each instant stops it there.
+var writeAtomicStep func(step, path string)
+
+func atomicStep(step, path string) {
+	if writeAtomicStep != nil {
+		writeAtomicStep(step, path)
+	}
+}
+
+// writeAtomicGiven is writeAtomicFrom with give, when not nil, run on the staged file before
+// anything is written to it.
+func writeAtomicGiven(path string, perm os.FileMode, give func(*os.File) error, fill func(io.Writer) error) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return fmt.Errorf("stage %s: %w", path, err)
 	}
+	atomicStep("staged", path)
 	name := tmp.Name()
 	discard := func(cause error) error {
 		_ = tmp.Close()
@@ -292,20 +357,32 @@ func writeAtomicMode(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Chmod(perm); err != nil {
 		return discard(fmt.Errorf("chmod staged %s: %w", path, err))
 	}
-	if _, err := tmp.Write(data); err != nil {
+	if give != nil {
+		if err := give(tmp); err != nil {
+			return discard(err)
+		}
+		atomicStep("given", path)
+	} else if err := dataowner.MatchDirOwner(tmp, path); err != nil {
+		return discard(fmt.Errorf("chown staged %s: %w", path, err))
+	}
+	if err := fill(tmp); err != nil {
 		return discard(fmt.Errorf("write staged %s: %w", path, err))
 	}
+	atomicStep("written", path)
 	if err := tmp.Sync(); err != nil {
 		return discard(fmt.Errorf("sync staged %s: %w", path, err))
 	}
+	atomicStep("synced", path)
 	if err := tmp.Close(); err != nil {
 		_ = os.Remove(name)
 		return fmt.Errorf("close staged %s: %w", path, err)
 	}
+	atomicStep("closed", path)
 	if err := os.Rename(name, path); err != nil {
 		_ = os.Remove(name)
 		return fmt.Errorf("publish %s: %w", path, err)
 	}
+	atomicStep("renamed", path)
 	return syncDir(dir)
 }
 

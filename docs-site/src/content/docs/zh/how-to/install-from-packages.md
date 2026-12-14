@@ -23,7 +23,7 @@ Debian stable、Ubuntu 24.04 LTS、Fedora、openSUSE Leap 和 Alpine 的容器�
 APK 密钥 `olivares-packages-apk.rsa.pub`），第 6 节说明如何将其添加到主机。下面经验证的 GitHub Release
 发行产物仍可作为直接备选方式。
 
-**通过验证的主机系统。** 发布安装门禁仅验证 `packaging/supported-systems.json` 中列出的主机系统：AlmaLinux 10、Debian 12 与 13、Ubuntu 24.04 与 26.04。下方的 `.apk`（Alpine）与 `.pkg.tar.zst`（Arch）属于已发布的发行软件包，不在该验证列表内。
+**通过验证的主机系统。** 发布安装门禁仅验证 `packaging/supported-systems.json` 中列出的主机系统：AlmaLinux 10、Rocky Linux 10、Red Hat Enterprise Linux 10（UBI）、Fedora 44 与 45、openSUSE Leap 16.0、Debian 12 与 13、Ubuntu 24.04 与 26.04。下方的 `.apk`（Alpine）与 `.pkg.tar.zst`（Arch）属于已发布的发行软件包，不在该验证列表内。
 :::
 
 这是普通 Linux 主机上把引擎作为服务（而不是容器）运行的路径。Debian、Ubuntu 与 AlmaLinux 10 默认使用 **systemd**。Alpine 的默认 init 是 **OpenRC**，不是 systemd。
@@ -63,30 +63,27 @@ Sigstore 信任根材料，尚未缓存时由 cosign 获取。`--offline` 只去
 
 ```bash
 # AlmaLinux 10 (dnf)
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu (apt)
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 ```
+
+请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。
 
 或者直接从第 1 步验证过的软件包文件安装，请在不含其他发行软件包文件的目录中运行：
 
 ```bash
 # Debian / Ubuntu
-sudo apt-get update
-sudo apt-get install -y ./olivares_*_linux_amd64.deb
+sudo apt-get update && sudo apt-get install -y ./olivares_*_linux_amd64.deb
 
-# AlmaLinux 10
+# RHEL / AlmaLinux / Fedora
 # 连同在使用 SELinux targeted 策略的主机上 rpm 所需的 SELinux 策略软件包
 sudo dnf install -y ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
+
+# openSUSE Leap 16 (SELinux's targeted policy too). The release signs checksums.txt, not each rpm:
+# --allow-unsigned-rpm only after the cosign and sha256sum checks
+sudo zypper install -y --allow-unsigned-rpm ./olivares-selinux_*_linux_noarch.rpm ./olivares_*_linux_amd64.rpm
 
 # Arch Linux（仅 amd64；按下文所示启动服务）
 sudo pacman -U ./olivares_*_linux_amd64.pkg.tar.zst
@@ -99,13 +96,19 @@ Arch Linux 软件包仅为 `amd64` 发布，不在 Arch 软件仓库中，也不
 `/usr/lib/systemd/system/olivares.service` 的 systemd 单元，在不存在 `/etc/olivares/olivares.env` 时根据随包的
 示例创建它，依赖 `git` 和 `passt`，且从不启动服务。
 
+`.rpm` 在除 RHEL 之外的所有系统上都依赖 `bubblewrap`（Grok Build 自己的沙箱运行它），在 RHEL 上只推荐它：RHEL 10
+UBI 镜像的软件仓库不包含它。dnf 会安装某个已启用仓库中提供的推荐软件包；没有任何仓库提供时，产品在没有它的情况下
+安装并启动，Grok Build 会话会被拒绝并指出该软件包，直到你安装 `bubblewrap`。
+
 安装会 **创建系统用户和组 `olivares`**（shell 为 `/usr/sbin/nologin`，家目录为
 `/var/lib/olivares`），创建属主为该用户、模式为 `0750` 的 `/var/lib/olivares`，并创建
 `/etc/olivares`。systemd 软件包在存在 `systemctl` 时重载 systemd；在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，还会启用并启动服务，因此它立即可以应答，并打印从另一台机器打开的地址、服务器证书颁发机构的 SHA-256，以及生成一次性设置令牌的命令。在 chroot、容器构建或安装程序中、单元被屏蔽时，以及 OpenRC 的 `.apk`（它从不启用或启动服务），都不会启动任何东西。升级会在迁移前快照之后重启原本在运行的服务，原本停止的服务保持停止。另见 [软件包不会做的事](#8-软件包不会做的事).
 
 ### 启动引擎
 
-在 Debian、Ubuntu 与 AlmaLinux 10 上：
+在 Debian、Ubuntu、AlmaLinux、Rocky Linux、Fedora 与 openSUSE Leap 上，在正在运行 systemd 的主机上全新安装后，服务
+已经启动：`systemctl status olivares` 会显示它。如果软件包没有启动它（上述情况），以及在软件包从不启用或启动服务的
+Arch Linux 上：
 
 ```bash
 sudo systemctl enable --now olivares
@@ -143,15 +146,12 @@ sudo ufw allow 'Olivares AI'
 `CapabilityBoundingSet=CAP_NET_BIND_SERVICE` 与 `AmbientCapabilities=CAP_NET_BIND_SERVICE`。
 引擎仅将其留给自身监听器，并在启动子进程前从传递集合中移除，因此用户 shell、智能体工具或 `git`
 均不持有任何 capability，且 `NoNewPrivileges=true` 保证其启动的任何进程都无法再获得新权限。此外还带有 `ProtectSystem=full`（`/usr`、`/boot`、`/efi` 和 `/etc` 只读）、
-`PrivateDevices=true`、`ProtectClock=true`、`ProtectKernelModules=true`、`ProtectControlGroups=true`、
-`ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`、`RestrictNamespaces=user net mnt pid ipc`（会话获得自己的用户和网络命名空间；将文件夹的 Git 钩子和配置保持只读的辅助进程获得自己的挂载命名空间，系统调用过滤器在其中允许 `mount`；在有两人或更多人的服务器上，每个会话还获得自己的 PID 和 IPC 命名空间，在其中只能看到自己的进程；其他命名空间类型一律拒绝）、
+`PrivateDevices=true`（仅通过 `BindPaths=-/dev/net/tun` 与 `DeviceAllow=/dev/net/tun rw` 放回会话通往你网络的路由所需的 TUN 设备，只读写、无其他设备）、`ProtectClock=true`、`ProtectKernelModules=true`、`ProtectControlGroups=true`、
+`ReadOnlyPaths=-/sys/fs/bpf -/sys/kernel/debug -/sys/kernel/tracing`、`RestrictNamespaces=user net mnt pid ipc uts`（会话获得自己的用户和网络命名空间；将文件夹的 Git 钩子和配置保持只读的辅助进程获得自己的挂载命名空间，系统调用过滤器在其中允许 `mount`；在有两人或更多人的服务器上，每个会话还获得自己的 PID 和 IPC 命名空间，在其中只能看到自己的进程；会话的路由 pasta 把自己的守护进程放入 UTS 命名空间；其他命名空间类型一律拒绝）、
 `RestrictSUIDSGID=true`、`RestrictRealtime=true`、`LockPersonality=true`、
 `SystemCallArchitectures=native`、先去掉 `@privileged` 和 `@resources`、再按名称放行会话辅助进程和个人工具所需调用的
-`@system-service` 系统调用过滤器（`capset`、`mount`、`setpriority`、`chown` 和 `setuid` 系列、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`；凡需要 capability 的用法内核仍然拒绝，该单元从不授予 capability），以及 `UMask=0027`。
+`@system-service` 系统调用过滤器（`capset`、`mount`、`setpriority`、pasta 在自己的挂载命名空间中使用的 `pivot_root` 和 `umount2`、`chown` 和 `setuid` 系列、`setgroups`、`setrlimit`、`sched_setaffinity`、`ioprio_set`；凡需要 capability 的用法内核仍然拒绝，该单元从不授予 capability），以及 `UMask=0027`。
 
-:::note[已知限制：`PrivateDevices=true` 与非 HTTP 的会话流量]
-由于随附的单元设置了 `PrivateDevices=true`，在 `1.0.0`<!-- release-fixed --> 的 `.deb`、`.rpm` 和 Olivares AI Server 安装中，引擎看不到 `/dev/net/tun`。原生会话和文件夹终端通过各会话的代理访问 HTTP 和 HTTPS，不承载非 HTTP 的 TCP/UDP 流量，例如经 SSH 的 Git 或直接的数据库连接。如需非 HTTP 会话流量，请使用带 `--device /dev/net/tun` 的 [Docker 部署](/zh/how-to/docker-deployment/)。
-:::
 
 该单元既不设置 `ProtectKernelTunables=`，也不设置 `ProtectKernelLogs=`。两者都会覆盖 `/proc`
 中的条目，此时内核拒绝为会话挂载它自己的 `/proc`，因此在有两人或更多人的服务器上没有会话
@@ -335,34 +335,22 @@ sudo -u olivares olivares sources set --name pg-prod --kind pgaudit \
 
 ```bash
 # AlmaLinux 10
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc \
-  -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo
-sudo dnf install olivares
-sudo systemctl enable --now olivares
+sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc -o /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository && (echo 'd78feb7424f3b9692d90f76180e6f57fc654426cf180219945884729ce6828b3  /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository' | sudo sha256sum -c || { sudo rm -f /etc/pki/rpm-gpg/RPM-GPG-KEY-olivares-package-repository; false; }) && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.repo -o /etc/yum.repos.d/olivares.repo && sudo dnf install -y olivares && sudo systemctl enable --now olivares
 
 # Debian / Ubuntu
-sudo apt update && sudo apt install -y ca-certificates curl
-sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources \
-  -o /etc/apt/sources.list.d/olivares.sources
-sudo apt update && sudo apt install olivares
-sudo systemctl enable --now olivares
+sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares
 
 # Alpine Linux (as root)
-apk add --no-cache ca-certificates curl
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub \
-  -o /etc/apk/keys/olivares-packages-apk.rsa.pub
-printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories
-apk update && apk add olivares
-rc-update add olivares default && rc-service olivares start
+apk add --no-cache ca-certificates curl && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages-apk.rsa.pub -o /etc/apk/keys/olivares-packages-apk.rsa.pub && (echo '467c99df4b7f038a29669fedf24990dbafb879188a159653285b9781b086baa0  /etc/apk/keys/olivares-packages-apk.rsa.pub' | sha256sum -c || { rm -f /etc/apk/keys/olivares-packages-apk.rsa.pub; false; }) && printf 'https://packages.olivares.ai/stable/apk\n' >> /etc/apk/repositories && apk update && apk add olivares && rc-update add olivares default && rc-service olivares start
 ```
+
+请在 POSIX Shell（`bash`、`sh` 或 `zsh`，不支持 `fish`）中运行。如果 SHA-256 校验失败，命令会停止并删除该路径下的文件（对于已有安装，`dnf` 已导入密钥因此无影响，而在 `apt` 上会移除 `/etc/apt/sources.list.d/olivares.sources`，直到下一次校验通过后恢复）。
 
 **信任根。** 密钥与仓库文件来自同一地址，因此主机在首次使用时信任 `https://packages.olivares.ai`。下面的
 OpenPGP 指纹和 APK 密钥 SHA-256 是不依赖该地址的核验手段；请在安装前比对（`gpg` 按四位一组输出）。
 
 ```bash
-sudo apt update && sudo apt install -y ca-certificates curl gnupg    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2
-curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
+sudo apt update && sudo apt install -y ca-certificates curl gnupg && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint    # Debian/Ubuntu; with dnf: sudo dnf install -y gnupg2 && curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares-packages.asc | gpg --show-keys --fingerprint
 # fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8
 ```
 
@@ -391,6 +379,8 @@ Unattended-Upgrade::Origins-Pattern { "origin=Olivares AI,suite=stable,site=pack
 
 每台主机只用一个更新器。从软件包或仓库安装的主机用其包管理器（`apt`、`dnf`、`apk` 或更新的
 软件包）更新；如下一节所述，`olivares upgrade` 拒绝替换由软件包拥有的二进制。
+
+在使用 systemd 的 deb 和 rpm 主机上，软件包升级和版本切换会在任何架构迁移之前，在 `/var/lib/olivares/backups/pre-upgrade/` 下创建迁移前快照，并保留最近 3 个完整快照（如果数据卷已满，启动会在迁移前拒绝并指出该目录）。在 PostgreSQL 上，升级或切换到 `olivares-business` 之前，请安装 `pg_dump`，并在 `/etc/olivares/olivares.env` 的 `OLIVARES_EXTRA_ARGS` 中配置 `--admin-dsn=file:<path>`：缺少任一项时，普通升级会在解包前明确拒绝；通过控制台或 CLI 的版本切换会在调用包管理器之前拒绝，并让 Community 继续运行；通过包管理器手动切换会安装 `olivares-business`，PostgreSQL 保持原样，`olivares` 保持停止，直到你补上缺少的项并运行 `sudo systemctl start olivares`。重新安装相同版本和版本类型（`apt install --reinstall`、`apt remove && apt install` 或 `dnf remove && dnf install`）不会执行迁移，不需要快照，也不会被拒绝。
 
 ### 软件包安装上的 `olivares upgrade`
 
@@ -439,6 +429,11 @@ Preserve 是软件包移除策略：它保留配置、数据、日志、密钥�
 所有的文件。仅在意图是擦除时，才在移除软件包之前运行 `--purge`。
 它需要确认，并且只删除已编入索引的路径。
 
+在使用 SELinux targeted 策略的主机上，擦除 `olivares-selinux` 会移除它的策略模块，以及每一条指名其类型或
+布尔值的本地 SELinux 记录：它的端口记录、你为 Olivares AI 标记的文件夹的记录，以及你设置的布尔值。这些文件夹中的
+文件会获得其路径默认的标签。如果 SELinux 拒绝移除该模块，擦除会显示 SELinux 的回答，并给出再次显示它的命令。
+更新会保留模块、记录和标签。
+
 若要迁移整套资产，先创建 `olivares dr backup`，安装目标后再在那里运行
 `olivares dr restore`。当前捆绑使用 `hmac-sha256-kek-v1` 在你的 KEK 下认证清单和每份载荷。
 较新引擎的导出会在写入前被拒绝；单独认证、但没有密钥清单签名的捆绑需要显式
@@ -453,15 +448,18 @@ Preserve 是软件包移除策略：它保留配置、数据、日志、密钥�
   `/etc/apk/repositories`。你安装的是一个文件；只有该文件被安装。升级由你触发 — 用新软件包；
   `olivares upgrade` 拒绝替换由软件包拥有的二进制。
 - **只有在运行中的 systemd 主机上全新安装 `.deb` 或 `.rpm` 时，它才会启动服务。** 此时它会启用并启动服务。在 systemd 未运行的地方（chroot、容器构建、安装程序）、单元被屏蔽时，以及其他所有软件包上，它不会启动任何东西，并打印 `systemctl enable --now olivares`（OpenRC 上打印 `rc-service olivares start`，且不执行 `rc-update add`；Arch Linux 软件包从不启用或启动服务）。升级会重启原本在运行的服务；未运行的服务保持未运行。
-- **Olivares AI Community 无需许可证，也从不联系 Olivares AI。** 开放 AGPL 构建中的许可证验证仅作离线 Ed25519
-  证明，没有远程终止开关，也没有许可证密钥限制或降级该构建。（在线购买的 Olivares AI Engineer 或
-  Olivares AI Business 许可证通过 `licenses.olivares.ai` 在线激活，并每 12 小时续订一次 72 小时租约；
-  Olivares AI Enterprise 离线合同许可证不会向许可证服务发起任何调用。）
-  **在 Community 中默认没有强制遥测，也没有向 Olivares AI 的出站调用：越过边界的是你配置为越过的内容** — 对你的模型 API
-  的调用、你接线的 SIEM/webhook 输出、若你配置了外部嵌入提供商，以及连接器轮询的任何源
-  （其 `addr`、`base_url` 或 `endpoint`），按你设置的间隔。
-- **但 `olivares upgrade` 在你运行它时会故意发起网络调用** — 这正是更新检查的意义，`--check`
-  在任何东西移动之前向你展示计划。下载更新或商业软件包会连接 Olivares AI；若希望更新路径也不调用，使用 `--bundle`。
+- **Olivares AI Community 从不联系 Olivares AI；自助付费许可证激活一次并续期租约。**
+  许可证签名验证采用本地 Ed25519，没有任何许可证密钥会限制或降级 AGPL 的 Olivares AI Community
+  构建。自助购买的 Olivares AI Engineer 或 Olivares AI Business 许可证需要向 `licenses.olivares.ai`
+  进行一次在线激活（`olivares license connect start`），并在网络可达时大约每 12 小时以及在引擎启动时
+  续期 72 小时租约；运行 `apt-refresh`、`dnf-refresh` 和 `olivares upgrade` 时也会联系该服务。如需在不向
+  Olivares AI 发起出站调用的情况下运行，请使用 Olivares AI Community 或离线 Olivares AI Enterprise
+  合同许可证。
+  **没有强制遥测**：除自助付费安装上的上述许可调用外，越过边界的只有你配置为越过的内容——对你模型
+  API 的调用、你接线的 SIEM/webhook 输出、若配置了外部嵌入提供商时的调用，以及连接器按你设置的间隔
+  轮询的任何源（其 `addr`、`base_url` 或 `endpoint`）。
+- **`olivares upgrade` 在你运行它时会发起网络调用**——这正是更新检查的意义，`--check` 在任何东西
+  移动之前向你展示计划。若希望更新路径也不发起网络调用，请使用 `--bundle`（Olivares AI Enterprise）。
 - **它会向网络打开端口。** 单元绑定所有网络接口，直到你自己加以限制。
 
 ## 另见

@@ -17,8 +17,8 @@ export const VIEWS = [
     // The profile managing tier's door. A profile is read in its account's detail on
     // Tools; a person who manages profiles without account read gets the profile list
     // there on its own. Reading profiles alone is the member's set (core/auth
-    // permission.go): they launch with them in New session and have no Tools (J6,
-    // EDITIONS.md I10), so the door asks for the tier that changes one.
+    // permission.go): they launch with them in New session and have no Tools, so the door asks
+    // for the tier that changes one.
     id: 'providerProfiles',
     path: '/provider-profiles',
     navigation: {

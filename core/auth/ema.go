@@ -299,6 +299,29 @@ func (g *EMAGrant) Grant(ctx context.Context, assertion, authenticatedClientID, 
 	if p.Superadmin {
 		return EMATokenResponse{}, fmt.Errorf("%w: superadmin must authenticate first-party, not via an EMA assertion", ErrInvalidExchange)
 	}
+	var admitErr error
+	if err := g.authr.st.AuthView(ctx, func(as store.AuthScope) error {
+		u, err := as.Users().Get(ctx, p.UserID)
+		if errors.Is(err, store.ErrNotFound) {
+			admitErr = ErrInvalidCredentials
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if u.Status != model.StatusActive || u.DeletedAt != nil {
+			admitErr = ErrInvalidCredentials
+			return nil
+		}
+		admitErr = loginAdmitted(ctx, as, u, u.CustodyScope())
+		return nil
+	}); err != nil {
+		return EMATokenResponse{}, fmt.Errorf("%w: identity standing check failed: %v", ErrInvalidExchange, err)
+	}
+	if admitErr != nil {
+		g.authr.recordLoginFailure(ctx, "user:"+p.UserID.String(), "")
+		return EMATokenResponse{}, fmt.Errorf("%w: account cannot authenticate", ErrInvalidExchange)
+	}
 
 	// Phase 3: scope narrowing — the issued scopes are the intersection of the
 	// ID-JAG's scopes and the requested scopes (the AS MAY narrow, per the spec).

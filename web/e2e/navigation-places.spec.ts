@@ -343,7 +343,7 @@ test.describe('the navigation and the Overview header @nav3121', () => {
     await expect(search).toHaveAttribute('title', 'Search and commands')
   })
 
-  test('the left navigation lists every place in order, Work and Reports under their labels and Settings at the foot, and wraps no word', async ({
+  test('the left navigation lists every place in order, Work and Oversight under their labels and Settings at the foot, and wraps no word', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1440, height: 900 })
@@ -386,7 +386,7 @@ test.describe('the navigation and the Overview header @nav3121', () => {
       nav.getByRole('button', { name: 'More', exact: true }),
     ).toHaveCount(0)
     // One noun per place; the two groups under their labels.
-    await expect(nav.locator('h2')).toHaveText(['Work', 'Reports'])
+    await expect(nav.locator('h2')).toHaveText(['Work', 'Oversight'])
     const places = await nav
       .locator('a[data-place] > span:first-of-type')
       .evaluateAll((spans) => spans.map((s) => s.textContent?.trim()))

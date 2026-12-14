@@ -53,3 +53,16 @@ test('the check rejects a stale page when any host table changes', async (t) => 
     })
   }
 })
+
+test('the generated table has no duplicate destination rows', async () => {
+  const text = await readFile(path.join(root, page), 'utf8')
+  const rows = text.split('\n').filter((line) => line.startsWith('| `'))
+  assert.ok(rows.length > 0, 'expected destination rows')
+  const seen = new Set()
+  const duplicates = []
+  for (const row of rows) {
+    if (seen.has(row)) duplicates.push(row)
+    seen.add(row)
+  }
+  assert.deepEqual(duplicates, [], `duplicate rows in ${page}`)
+})

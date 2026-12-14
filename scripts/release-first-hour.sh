@@ -54,6 +54,30 @@ flock -w 3600 9 || {
 version=$(sed '/^#/d; /^$/d' RELEASE-VERSION)
 [[ $version =~ ^([1-9]|1[0-9]|2[0-4])\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || exit 2
 [[ ${GITHUB_RUN_ID:-} =~ ^[0-9]+$ && ${GITHUB_RUN_ATTEMPT:-} =~ ^[0-9]+$ ]] || exit 2
+prebuilt_image=${FIRST_HOUR_PREBUILT_IMAGE:-}
+if [[ -n $prebuilt_image ]]; then
+  [[ $prebuilt_image =~ ^[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]] || {
+    echo "FAIL: FIRST_HOUR_PREBUILT_IMAGE must be pinned by sha256 digest: $prebuilt_image" >&2
+    exit 2
+  }
+fi
+pull_delay=${FIRST_HOUR_PULL_DELAY:-5}
+docker_pull_retry() {
+  local attempt=1 rc=0
+  while true; do
+    rc=0
+    docker pull "$@" || rc=$?
+    if ((rc == 0)); then
+      return 0
+    fi
+    if ((attempt >= 3)); then
+      return "$rc"
+    fi
+    echo "release-first-hour: docker pull attempt $attempt failed (exit $rc); retrying in $((pull_delay * attempt))s" >&2
+    sleep "$((pull_delay * attempt))"
+    attempt=$((attempt + 1))
+  done
+}
 project=first-hour-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}
 work=$(mktemp -d "${RUNNER_TEMP:?}/first-hour.XXXXXX")
 chmod 700 "$work"
@@ -177,24 +201,36 @@ if (service.get("container_name") or len(ports) != 1 or ports[0].get("host_ip") 
     raise SystemExit("FAIL: effective Compose config is not the run-private layer: "
                      + json.dumps({"container_name": service.get("container_name"), "ports": ports}))
 '
+# Check clean checkout before touching any daemon tags or building/pulling.
+[[ $(git rev-parse HEAD) == "${GITHUB_SHA:?}" ]]
+status=$(git status --porcelain)
+[[ -z $status ]]
 # Remember what the two daemon-wide tags pointed at, if anything.
 for tag in "$latest" "$image"; do
   previous[$tag]=$(docker image inspect --format '{{.Id}}' "$tag" 2>/dev/null || true)
 done
 
-# Exactly the cached-image condition of a returning user. Do not pull :latest or
-# force --pull=always during up: that would hide a broken release manifest.
-docker pull "$latest"
-owned_tags+=("$latest")
-# No tag or publication: reuse every canonical build setting and hook. Only
-# snapshot's version template changes so the pre-tag binary has RELEASE-VERSION.
-[[ $(git rev-parse HEAD) == "${GITHUB_SHA:?}" ]]
-status=$(git status --porcelain)
-[[ -z $status ]]
-export FIRST_HOUR_VERSION="$version"
-# Replace the one version_template of the existing snapshot section; a second
-# snapshot key is invalid YAML, and a changed shape must fail here, not in goreleaser.
-python3 -B - .goreleaser.yaml "$work/goreleaser.yaml" <<'PYSNAPSHOT'
+if [[ -n $prebuilt_image ]]; then
+  # Prebuilt mode (release.yml): pull the exact multi-arch image the tag just built and pushed,
+  # verify its digest, and tag it under the README Compose coordinate without rebuilding from source.
+  docker_pull_retry --platform linux/amd64 "$prebuilt_image"
+  docker image inspect --format '{{range .RepoDigests}}{{.}}{{"\n"}}{{end}}' "$prebuilt_image" \
+    > "$FIRST_HOUR_ARTIFACTS/prebuilt-digests.txt"
+  grep -Fxq "$prebuilt_image" "$FIRST_HOUR_ARTIFACTS/prebuilt-digests.txt" || {
+    echo "FAIL: pulled image digests do not match requested $prebuilt_image" >&2
+    exit 1
+  }
+  docker image inspect --format '{{.Id}}' "$prebuilt_image" > "$FIRST_HOUR_ARTIFACTS/prebuilt-image-id.txt"
+  printf '%s\n' "$prebuilt_image" > "$FIRST_HOUR_ARTIFACTS/prebuilt-image.txt"
+  docker tag "$prebuilt_image" "$image"
+  owned_tags+=("$image")
+else
+  # No tag or publication: reuse every canonical build setting and hook. Only
+  # snapshot's version template changes so the pre-tag binary has RELEASE-VERSION.
+  export FIRST_HOUR_VERSION="$version"
+  # Replace the one version_template of the existing snapshot section; a second
+  # snapshot key is invalid YAML, and a changed shape must fail here, not in goreleaser.
+  python3 -B - .goreleaser.yaml "$work/goreleaser.yaml" <<'PYSNAPSHOT'
 import pathlib, re, sys
 text = pathlib.Path(sys.argv[1]).read_text(encoding='utf-8')
 text, count = re.subn(r"^(snapshot:\n  version_template: ).*$", r"\1'{{ .Env.FIRST_HOUR_VERSION }}'",
@@ -203,15 +239,28 @@ if count != 1:
     raise SystemExit("FAIL: .goreleaser.yaml needs exactly one snapshot version_template, found %d" % count)
 pathlib.Path(sys.argv[2]).write_text(text, encoding='utf-8')
 PYSNAPSHOT
-mkdir -p "$work/runtime"
-goreleaser build --snapshot --clean --single-target --id olivares \
-  --config "$work/goreleaser.yaml" --output "$work/runtime/olivares"
-sha256sum "$work/runtime/olivares" | cut -d ' ' -f1 > "$FIRST_HOUR_ARTIFACTS/build-sha256.txt"
-cp packaging/container/Dockerfile.release "$work/runtime/Dockerfile"
-# The build's before hooks generated the release notice.
-bash scripts/assemble-runtime-context.sh "$work/runtime" .license-notices/NOTICE-community
-docker build -t "$image" "$work/runtime"
-owned_tags+=("$image")
+  mkdir -p "$work/runtime"
+  goreleaser build --snapshot --clean --single-target --id olivares \
+    --config "$work/goreleaser.yaml" --output "$work/runtime/olivares"
+  sha256sum "$work/runtime/olivares" | cut -d ' ' -f1 > "$FIRST_HOUR_ARTIFACTS/build-sha256.txt"
+  cp packaging/container/Dockerfile.release "$work/runtime/Dockerfile"
+  # The build's before hooks generated the release notice.
+  bash scripts/assemble-runtime-context.sh "$work/runtime" .license-notices/NOTICE-community
+  docker build -t "$image" "$work/runtime"
+  owned_tags+=("$image")
+fi
+# Exactly the cached-image condition of a returning user, with zero Docker Hub network dependency:
+# ensure a local :latest exists with a distinct image ID from the release image, so Compose must
+# honor its pinned :version tag rather than falling back to :latest. Leave an existing distinct
+# :latest on a shared daemon untouched so another workload's container is never disturbed.
+candidate_id=$(docker image inspect --format '{{.Id}}' "$image")
+if [[ -z ${previous[$latest]:-} || ${previous[$latest]} == "$candidate_id" ]]; then
+  mkdir -p "$work/decoy"
+  printf 'stale-latest-decoy\n' > "$work/decoy/decoy"
+  printf 'FROM scratch\nCOPY decoy /decoy\n' > "$work/decoy/Dockerfile"
+  docker build -t "$latest" "$work/decoy"
+  owned_tags+=("$latest")
+fi
 # No engine overrides: same image selection, command, policy, TLS, mounts and
 # limits as the README, except the run-private container name and ports of the CI layer.
 # Empty project volume; no seeded user, profile or passkey.
@@ -280,7 +329,13 @@ def require(condition, message):
 require(evidence.joinpath('running-image.txt').read_text() == evidence.joinpath('candidate-image.txt').read_text(), 'Compose selected a different image')
 binary = json.loads(evidence.joinpath('binary-version.json').read_text())
 require(binary['version'] == version, 'binary version differs from release')
-require(evidence.joinpath('engine-sha256.txt').read_text().split()[0] == evidence.joinpath('build-sha256.txt').read_text().strip(), 'running executable differs from canonical build')
+prebuilt_ref = os.environ.get('FIRST_HOUR_PREBUILT_IMAGE', '')
+if prebuilt_ref:
+    require(evidence.joinpath('candidate-image.txt').read_text() == evidence.joinpath('prebuilt-image-id.txt').read_text(), 'tagged image differs from pulled prebuilt image')
+    digests = evidence.joinpath('prebuilt-digests.txt').read_text().splitlines()
+    require(prebuilt_ref in digests, 'pulled image digests do not match prebuilt reference')
+else:
+    require(evidence.joinpath('engine-sha256.txt').read_text().split()[0] == evidence.joinpath('build-sha256.txt').read_text().strip(), 'running executable differs from canonical build')
 require(re.fullmatch('[0-9a-f]{7,40}', binary['commit']) and os.environ['GITHUB_SHA'].startswith(binary['commit']), 'binary commit differs from candidate')
 for field, key in [('license_key', 'OLIVARES_LICENSE_PUBKEY'), ('ota_key', 'OLIVARES_OTA_PUBKEY')]:
     fingerprint = hashlib.sha256(base64.b64decode(os.environ[key].strip(), validate=True)).hexdigest()[:8]
@@ -369,12 +424,15 @@ compose+=(-f "$work/provider.yml")
 # Chromium must not see link/address changes from neighboring jobs on the runner host.
 # Share only the engine's network namespace; the locked harness and its evidence stay
 # separate from the engine's filesystem. The image supplies Chromium and its libraries.
-browser_image=mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+browser_image=mcr.microsoft.com/playwright:v1.65.2-noble@sha256:d25b33f3d4d72b7cdc149823ebe8ced8df5d9cd2ceb543cfc92e1bfac071d2e5
 harness_version=$(node -p 'require("./web/node_modules/@playwright/test/package.json").version')
 [[ $browser_image == "mcr.microsoft.com/playwright:v$harness_version-noble@"* ]] || {
   echo 'FAIL: Playwright image version differs from the locked harness' >&2
   exit 1
 }
+if ! docker image inspect "$browser_image" >/dev/null 2>&1; then
+  docker_pull_retry "$browser_image"
+fi
 docker create --name "$browser" --network "container:$cid" --init \
   --user "$(id -u):$(id -g)" --read-only --cap-drop ALL \
   --security-opt no-new-privileges --shm-size 256m \

@@ -42,7 +42,7 @@ func (a *Authenticator) CreateSessionPairing(ctx context.Context, actor Principa
 	}
 	var pending model.AuthSession
 	err = a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		if err := a.guardNewLoginSession(ctx, as); err != nil {
+		if err := a.guardNewLoginSession(ctx, as, actor.UserID); err != nil {
 			return err
 		}
 		if err := prepareUserAuthorityWrite(ctx, as, actor.UserID); err != nil {
@@ -109,6 +109,7 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 	// holding the directory writer. Pin the source version for transactional revalidation.
 	var admittedSource model.AuthSession
 	var admittedUser model.User
+	var refusedUser model.ID
 	if err := a.st.AuthView(ctx, func(as store.AuthScope) error {
 		rows, _, err := as.Sessions().List(ctx, byEq("selector", selector, 1))
 		if err != nil {
@@ -117,13 +118,48 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 		if len(rows) != 1 || !SecretMatches(secret, rows[0].SecretHash) || rows[0].PairingSourceID.IsZero() {
 			return ErrUnauthenticated
 		}
-		admittedSource, err = as.Sessions().Get(ctx, rows[0].PairingSourceID)
+		pending := rows[0]
+		if pending.DeletedAt != nil || !a.clock.Now().Before(pending.ExpiresAt) {
+			return ErrUnauthenticated
+		}
+		admittedSource, err = as.Sessions().Get(ctx, pending.PairingSourceID)
 		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return ErrUnauthenticated
+			}
 			return err
 		}
 		admittedUser, err = as.Users().Get(ctx, admittedSource.UserID)
-		return err
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return ErrUnauthenticated
+			}
+			return err
+		}
+		if pending.Revoked {
+			if offboardedSessionAttempt(ctx, as, admittedSource) || loginAdmitted(ctx, as, admittedUser, pending.TenantScope) != nil {
+				refusedUser = admittedUser.ID
+			}
+			return ErrUnauthenticated
+		}
+		if _, err := a.principalFromSession(ctx, as, admittedSource); err != nil {
+			if errors.Is(err, ErrUnauthenticated) && offboardedSessionAttempt(ctx, as, admittedSource) {
+				refusedUser = admittedUser.ID
+			}
+			return err
+		}
+		if err := loginAdmitted(ctx, as, admittedUser, pending.TenantScope); err != nil {
+			if errors.Is(err, ErrInvalidCredentials) {
+				refusedUser = admittedUser.ID
+				return ErrUnauthenticated
+			}
+			return err
+		}
+		return nil
 	}); err != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), ip)
+		}
 		return "", model.AuthSession{}, err
 	}
 	if !slices.Contains(admittedSource.AMR, "sso") {
@@ -142,7 +178,7 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 		orgs   []model.TenantID
 	)
 	err := a.st.AuthMutate(ctx, func(as store.AuthScope) error {
-		if err := a.guardNewLoginSession(ctx, as); err != nil {
+		if err := a.guardNewLoginSession(ctx, as, admittedUser.ID); err != nil {
 			return err
 		}
 		rows, _, err := as.Sessions().List(ctx, byEq("selector", selector, 1))
@@ -180,6 +216,13 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 		}
 		if user.Version != admittedUser.Version {
 			return ErrUnauthenticated
+		}
+		if err := loginAdmitted(ctx, as, user, pending.TenantScope); err != nil {
+			if errors.Is(err, ErrInvalidCredentials) {
+				refusedUser = user.ID
+				return ErrUnauthenticated
+			}
+			return err
 		}
 		var credential Credential
 		if pending.TenantScope.IsZero() {
@@ -227,6 +270,9 @@ func (a *Authenticator) AcceptSessionPairing(ctx context.Context, token, ip stri
 		return nil
 	})
 	if err != nil {
+		if !refusedUser.IsZero() {
+			a.recordLoginFailure(ctx, "user:"+refusedUser.String(), ip)
+		}
 		return "", model.AuthSession{}, err
 	}
 	// A paired device is a sign-in: it is in the organizations' record as well.

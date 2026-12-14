@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -16,6 +17,19 @@ import (
 // ACP Registry's npm agents run on (toolinstall.NodeFolder, which this package cannot
 // import): <tools>/.nodejs/<version>-<platform>/node.
 const NodeFolder = ".nodejs"
+
+// IsSystemReadOnly reports whether path lies inside an immutable OS binary or
+// library root (immutableSystemReadOnly: /usr, /bin, /sbin, /lib*). Paths under
+// /opt, /etc, /proc, /sys, /snap, /nix, or test-added systemReadOnly roots
+// return false so callers never skip (Dev, Ino) pinning for writable workspaces
+// or Protect-carved subtrees.
+func IsSystemReadOnly(path string) bool {
+	if !filepath.IsAbs(path) {
+		return false
+	}
+	clean := filepath.Clean(path)
+	return slices.ContainsFunc(immutableSystemReadOnly, func(dir string) bool { return contains(dir, clean) })
+}
 
 // ProgramReadDirs are the directories a confined child is granted, read and execute only,
 // so that it can run program: the directory that holds it, the directory its links lead to,

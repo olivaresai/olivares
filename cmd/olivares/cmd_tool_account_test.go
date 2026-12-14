@@ -292,3 +292,141 @@ func TestToolLoginSaysWhenItCannotChooseTheMethod(t *testing.T) {
 		t.Fatalf("stderr = %q, want it to say the default login runs and how to choose one", errb)
 	}
 }
+
+// A non-superadmin (developer/editor) signs in their own account through the
+// sessions own-account routes (/v1/m/sessions/provider-accounts/mine and
+// /v1/m/sessions/provider-accounts/{ref}/sign-in) both with and without
+// --account, while a viewer without sessions:own-account:write is refused 403.
+func TestToolLoginOwnAccountRoutesForDeveloperAndViewer(t *testing.T) {
+	t.Run("developer without --account creates/reuses own account and signs in", func(t *testing.T) {
+		var mineCalls, statusCalls, startCalls, codeCalls int
+		var startBody map[string]any
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case r.URL.Path == agentToolsPath+"/sign-in":
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"system:admin required"}}`))
+			case r.URL.Path == providerAccountsPath+"/mine" && r.Method == "POST":
+				mineCalls++
+				var in map[string]any
+				_ = json.NewDecoder(r.Body).Decode(&in)
+				if in["driver"] != "claude" {
+					t.Errorf("mine driver = %v, want claude", in["driver"])
+				}
+				w.WriteHeader(http.StatusCreated)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"account_ref": "ppf_dev_own",
+					"name":        "claude-dev",
+					"driver":      "claude",
+					"owner_id":    "usr_dev",
+				})
+			case r.URL.Path == providerAccountsPath+"/ppf_dev_own/sign-in" && r.Method == "GET":
+				statusCalls++
+				_ = json.NewEncoder(w).Encode(map[string]any{"driver": "claude", "installed": true, "signed_in": false})
+			case r.URL.Path == providerAccountsPath+"/ppf_dev_own/sign-in" && r.Method == "POST":
+				startCalls++
+				startBody = map[string]any{}
+				_ = json.NewDecoder(r.Body).Decode(&startBody)
+				// OwnSignInStart strictly rejects driver, tenant_id and account_ref.
+				for _, forbidden := range []string{"driver", "tenant_id", "account_ref"} {
+					if _, has := startBody[forbidden]; has {
+						t.Errorf("own sign-in start sent disallowed field %q: %v", forbidden, startBody)
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+				}
+				w.WriteHeader(http.StatusAccepted)
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"id":    "flow-dev-1",
+					"state": "needs_code",
+					"url":   "https://claude.ai/oauth/authorize?state=dev",
+				})
+			case r.URL.Path == providerAccountsPath+"/ppf_dev_own/sign-in/flow-dev-1/code" && r.Method == "POST":
+				codeCalls++
+				w.WriteHeader(http.StatusAccepted)
+				_ = json.NewEncoder(w).Encode(map[string]any{"id": "flow-dev-1", "state": "signed_in"})
+			default:
+				t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer server.Close()
+
+		out, errb, err := execSessionCLI(t, strings.NewReader("dev-code-123\n"),
+			append([]string{"tool", "login", "claude"}, sessionCreds(server.URL)...)...)
+		if err != nil {
+			t.Fatalf("developer login failed: %v %s", err, errb)
+		}
+		if mineCalls != 1 || statusCalls != 1 || startCalls != 1 || codeCalls != 1 {
+			t.Fatalf("calls mine=%d status=%d start=%d code=%d, want 1 each", mineCalls, statusCalls, startCalls, codeCalls)
+		}
+		if !strings.Contains(out, "https://claude.ai/oauth/authorize?state=dev") || !strings.Contains(out, "Claude Code is signed in.") {
+			t.Fatalf("unexpected output: %q", out)
+		}
+	})
+
+	t.Run("developer with --account own profile uses own-account route for login and status", func(t *testing.T) {
+		for _, verb := range []string{"login", "status"} {
+			t.Run(verb, func(t *testing.T) {
+				var ownStatus, ownStart int
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					switch {
+					case r.URL.Path == providerAccountsPath && r.Method == "GET":
+						_ = json.NewEncoder(w).Encode(map[string]any{
+							"items": []map[string]any{{
+								"account_ref": "ppf_dev_own",
+								"name":        "luka-claude",
+								"driver":      "claude",
+								"owner_id":    "usr_luka",
+							}},
+						})
+					case r.URL.Path == providerAccountsPath+"/ppf_dev_own/sign-in" && r.Method == "GET":
+						ownStatus++
+						_ = json.NewEncoder(w).Encode(map[string]any{"driver": "claude", "installed": true, "signed_in": false})
+					case r.URL.Path == providerAccountsPath+"/ppf_dev_own/sign-in" && r.Method == "POST":
+						ownStart++
+						w.WriteHeader(http.StatusAccepted)
+						_ = json.NewEncoder(w).Encode(map[string]any{"id": "flow-dev-2", "state": "signed_in"})
+					default:
+						t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+						w.WriteHeader(http.StatusForbidden)
+					}
+				}))
+				defer server.Close()
+
+				args := []string{"tool", verb}
+				if verb == "login" {
+					args = append(args, "claude")
+				}
+				args = append(args, "--account", "luka-claude")
+				args = append(args, sessionCreds(server.URL)...)
+				out, errb, err := execSessionCLI(t, strings.NewReader(""), args...)
+				if err != nil {
+					t.Fatalf("%s --account own failed: %v %s", verb, err, errb)
+				}
+				if ownStatus != 1 || (verb == "login" && ownStart != 1) || (verb == "status" && ownStart != 0) {
+					t.Fatalf("%s ownStatus=%d ownStart=%d", verb, ownStatus, ownStart)
+				}
+				if verb == "status" && !strings.Contains(out, "luka-claude") {
+					t.Fatalf("status output = %q", out)
+				}
+			})
+		}
+	})
+
+	t.Run("viewer is refused 403 on own-account sign-in", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`{"error":{"code":"forbidden","message":"missing permission sessions:own-account:write"}}`))
+		}))
+		defer server.Close()
+
+		_, _, err := execSessionCLI(t, nil, append([]string{"tool", "login", "claude"}, sessionCreds(server.URL)...)...)
+		if exitcode.From(err) != exitcode.Auth {
+			t.Fatalf("viewer login = %v (exit %d), want exitcode.Auth", err, exitcode.From(err))
+		}
+	})
+}

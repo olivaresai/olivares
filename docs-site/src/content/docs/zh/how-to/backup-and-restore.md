@@ -19,13 +19,17 @@ Olivares AI 的备份比大多数备份的任务更艰巨：它必须带着其**
 
 **已登记的 DR 恢复控制支持 PostgreSQL 15、16、17 和 18**（在 15.19、16.15、17.11 和 18.6 上测量）。其他主版本会被拒绝，并返回 `DR restore control contract: PostgreSQL major <major> is unsupported (verified contracts: 15, 16, 17, 18)`，其中 `<major>` 是检测到的服务器主版本。控制绝不会被修复：在原地升级主版本后，若控制与新主版本的系统目录和权限不匹配，就会被拒绝。
 
+服务器的许可证也会与验证它的信任文档一起密封在包中。在创建该包的服务器上恢复时，许可证会随之恢复并继续有效；该服务器当前持有的许可证会被保留。服务器通过其机器 ID（`/etc/machine-id`）识别：以相同机器 ID 克隆的虚拟机会被视为同一台服务器并取回许可证，因此在向克隆恢复之前，请先为它生成自己的 ID（`sudo rm /etc/machine-id && sudo systemd-machine-id-setup`）。许可证一次只在一台服务器上有效，由许可证服务负责迁移，因此在另一台服务器上恢复的包只带回信任文档：恢复在开始前和最后一行都会说明服务器恢复后没有有效许可证，并给出在该服务器上激活它的命令（`sudo olivares activate --transfer`，许可证文件则用 `sudo olivares license install <file>`）。1.0.0<!-- release-fixed --> 和 1.0.1<!-- release-fixed --> 创建的包不含许可证，在付费版本上恢复时会说明这一点。部署通过 `OLIVARES_LICENSE_PATH` 或 `OLIVARES_LICENSE` 提供的许可证仍归部署所有：备份会将其列在未包含的内容中。
+
 ## 备份
 
 引擎运行期间，`olivares dr backup` 会通过引擎将此次备份记录到审计账本中。请先用运行备份的同一账号登录一次 CLI（`sudo` 以 `root` 身份运行，因此只用你自己的非 root 账号登录不够），或传入 `--token-file <file>`（或设置 `OLIVARES_TOKEN`）：
 
 ```bash
-sudo olivares login --server https://127.0.0.1:8443
+sudo olivares login
 ```
+
+请使用 superadmin 账户登录，或使用 superadmin 账户的令牌（`olivares tokens issue --superadmin`）：备份的 ledger 条目属于整个服务器，因此任何角色的组织令牌都会在备份开始前被拒绝。
 
 **SQLite**（单节点）—— 在 `serve` 运行时也可安全执行（快照使用
 `VACUUM INTO`；WAL 允许并发读取）。
@@ -51,7 +55,7 @@ sudo olivares dr backup \
 PITR 配置（`deploy/postgres/backup/pitr-setup.md`）配对使用；包装脚本
 `deploy/postgres/backup/pg-dump.sh` / `pg-restore.sh` 封装了相同的流程。
 
-在 postgres-prod 安装上，以 root 身份运行它（引擎运行期间需先执行 `sudo olivares login --server https://127.0.0.1:8443`，或传入 `--token-file <file>`），并使用 `olivares setup` 为服务写在
+在 postgres-prod 安装上，以 root 身份运行它（引擎运行期间需先执行 `sudo olivares login`，或传入 `--token-file <file>`），并使用 `olivares setup` 为服务写在
 `/etc/olivares/secrets` 中的连接：
 
 ```bash
@@ -152,9 +156,19 @@ sudo olivares dr restore --in /var/backups/olivares/olivares-dr-<ts>.drbundle \
 sudo systemctl start olivares
 ```
 
-**PostgreSQL：** 先像在第一台机器上那样，用 postgres-prod 配置运行
-`sudo olivares setup`，让这台机器拥有自己的数据库、角色及其连接文件。然后执行
-相同的步骤，并提供这些连接以及数据库超级用户的连接：
+**PostgreSQL：** 先把与备份一起保存的审计密钥（第一台机器的
+`/etc/olivares/pki/audit-ed25519.pem`）放到这台机器的相同路径下，不要像安装指南
+为新服务器所做的那样新建一个：
+
+```bash
+sudo install -d -m 0750 -g olivares /etc/olivares/pki
+sudo install -m 0640 -g olivares <kept-audit-key> /etc/olivares/pki/audit-ed25519.pem
+```
+
+备份包会指明该密钥，但不包含它：换用其他密钥时，恢复会拒绝并且不做任何更改。
+然后像在第一台机器上那样，用 postgres-prod 配置运行 `sudo olivares setup`，让这台
+机器拥有自己的数据库、角色及其连接文件；在它询问审计签名密钥时，给出这个文件。
+然后执行相同的步骤，并提供这些连接以及数据库超级用户的连接：
 
 ```bash
 sudo systemctl stop olivares
@@ -179,6 +193,8 @@ Olivares AI 的角色无法重新创建的；恢复验证通过后请删除该�
 `max_locks_per_transaction = 256` 并重启 PostgreSQL：替换新服务器上的现有数据会在
 一个事务中删除并重建每一张表，而 18 的默认锁表对此不够大（15、16 和 17 无需更改）。
 不做这项设置，恢复会整体失败、不做任何更改，并指出该参数。
+
+恢复在写入任何内容之前，会检查它在数据目录之外以及所写入的每个文件系统上需要什么：它能创建并写入每个已注册文件夹；在 SELinux 上，每个文件夹都有为其打标签的规则；每个文件系统都有空间容纳写入其中的全部内容（存储、文件夹和数据目录中的文件位于同一文件系统时合并计算，计算运行恢复的账户可用的空间和 inode；以 root 运行时，包括文件系统为 root 预留的块）；以及数据目录和文件夹都不位于系统声明但当前未挂载任何内容的挂载点之下。`/etc/fstab` 中的一行声明其挂载点，除非它带有 `noauto`；systemd 挂载单元在已启用且未被屏蔽时声明其挂载点。缺少任何一项时，它以退出码 5 停止，说明缺少什么以及要运行什么，并保持数据目录原样。对于未挂载任何内容的挂载点，它按以下顺序列出每种解决办法：挂载它的命令；`--files-root <directory>`，把文件夹恢复到其他位置；`--force`，写入下层磁盘（此时恢复会为每个这样的路径输出一行警告，磁盘挂载后会遮住这些文件）；对于已不存在的磁盘，声明它的 `/etc/fstab` 行或单元。如果在恢复写入时另一个程序填满了磁盘，SQLite 恢复会放回它发现时的状态并说明：`*.pre-restore-*` 副本恢复原名，它写入的内容被删除，它在文件夹中替换的文件也会回来。
 
 恢复以 root 身份运行，因为备份包及其口令属于 root。服务以它自己的账户
 `olivares` 运行，数据目录也归这个账户所有：恢复写入那里的每个文件都会交给这个账户，
@@ -259,6 +275,7 @@ Compose 栈有它自己的
 | 密钥 | 规则 |
 |---|---|
 | **DR KEK**（口令或原始密钥） | 没有它，每个捆绑包都只是噪声。把它存放在与捆绑包不同的系统中；同时丢失两者就是失效模式 |
+| **`/etc/olivares/pki/audit-ed25519.pem`**（postgres-prod） | 服务器用这把运维方密钥为账本签名，备份包会指明它但不包含它。请把它的副本与备份包放在一起，并与 DR KEK 分开存放：在另一台机器上恢复需要同一把密钥 |
 | **`audit-signing.key`**（在数据目录中） | 在置备时就把它离机备份——引擎仅在首次启动时**警告**，没有强制托管，丢失该密钥会使账本永久无法验证。也要把公钥离机固定（`GET /v1/audit/pubkey`） |
 
 关于以 KMS 方式托管签名密钥本身（BYOK 信封、轮换仪式、`olivares keys`），见

@@ -18,8 +18,8 @@ import (
 )
 
 // The routes of the durable work commands, as the session's MCP server (sessionmcp.go) sends
-// them for an agent and `olivares work apply` sends them for a person. Work items are Engineer
-// (EDITIONS K2): the route gate places their writes, so a Community engine refuses them with the
+// them for an agent and `olivares work apply` sends them for a person. Work items are Engineer:
+// the route gate places their writes, so a Community engine refuses them with the
 // edition, and the `work` command itself is withheld from the Community build (cmd_work.go). The
 // table moved here from cmd_work.go because the session's MCP server, in every edition, reads it.
 

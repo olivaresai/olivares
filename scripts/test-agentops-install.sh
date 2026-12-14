@@ -31,8 +31,8 @@ case_ok() { passes=$((passes + 1)); printf 'ok %d - %s\n' "$passes" "$1"; }
 # fixture namespace below maps /etc, /var/lib/olivares, /home, /tmp and /var/tmp into the
 # fixture on purpose and leaves the API file systems unmapped, so that refusal stays real for
 # the /proc negative case; a scratch under /dev/shm therefore makes every positive case fail
-# on the installer's own guard. Measured 2026-09-07 in mainline-ci (run 34167328609, job
-# 101880875672, step leg-release-mechanics): the job points TMPDIR at /dev/shm so other
+# on the installer's own guard. Measured 2026-09-07 in a development CI run (step
+# leg-release-mechanics): the job points TMPDIR at /dev/shm so other
 # batteries get short unix-socket paths, and the first positive case here was refused with
 # "/dev/shm/olv3331250/.../var/lib/olivares/workspaces is under an API file system". That
 # TMPDIR is right for those batteries and wrong for this one, whose scratch must be a place
@@ -294,8 +294,8 @@ source, fixture = map(pathlib.Path, sys.argv[1:])
 # root is sentinelled FIRST, longest first, and every sentinel is expanded LAST, so each
 # original root is replaced exactly once and no inserted prefix is ever rewritten by a
 # later root. That is not tidiness: the prefix is a real absolute path chosen by the host,
-# and a mapped root inside it has to stay literal. Measured in mainline-ci run 34286700558,
-# job 102263870572, step leg-release-mechanics, where the scratch was under /home/runner:
+# and a mapped root inside it has to stay literal. Measured in a development CI run,
+# step leg-release-mechanics, where the scratch was under /home/runner:
 # expanding /etc/ and /var/lib/olivares before replacing /home rewrote the prefix those two
 # had just inserted, the unit landed at $fx$fx/etc/systemd/system/olivares.service, and
 # install-agentops.sh refused the co-deployment it had just wired -- correctly, by its own
@@ -394,7 +394,7 @@ case_ok 'default layout: env, owned directories and manifest annotation'
 # carries mapped roots, and mapping them one root at a time rewrites the prefix already
 # inserted by an earlier one -- every path the installer then writes carries the prefix
 # twice, or under the wrong root, and the installer's own fail-closed unit check refuses the
-# co-deployment it just wired (mainline-ci run 34286700558, job 102263870572, where the unit
+# co-deployment it just wired (a development CI run, where the unit
 # went to $fx$fx/etc/systemd/system/olivares.service). Both fixtures below are the ordinary
 # default install of the first case; the only thing under test is the prefix they live under.
 # The assertions are on the mapped text BEFORE running it, so a doubled root is named where
@@ -1367,7 +1367,9 @@ done
 if [ -n "$exact" ]; then
   [ "$exact" = "$FAKE_CERT_IDENTITY" ] || exit 1
 elif [ -n "$re" ]; then
-  printf '%s\n' "$FAKE_CERT_IDENTITY" | grep -Eq -- "$re" || exit 1
+  grep -Eq -- "$re" <<IDENTITY || exit 1
+$FAKE_CERT_IDENTITY
+IDENTITY
 else
   exit 1
 fi

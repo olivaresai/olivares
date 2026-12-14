@@ -285,7 +285,7 @@ func TestSessionMCPSchedulesOnceEngineerGatesCapS7RevocationAndAudit(t *testing.
 	}
 	mu.Unlock()
 
-	// 6. Reads below (EDITIONS.md 2.5): when license lapses back to Community, list, pause (enabled=false), and delete still work!
+	// 6. Reads below: when license lapses back to Community, list, pause (enabled=false), and delete still work!
 	runningEdition = license.EditionCommunity
 	status, listBody, rpcErr := callTool(scheduleListTool, map[string]any{})
 	if rpcErr != nil || status != http.StatusOK || len(listBody["items"].([]any)) != 2 {

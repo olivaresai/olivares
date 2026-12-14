@@ -44,7 +44,7 @@ func (m *Module) startSFTPChild(ctx context.Context, ws *resolvedWorkspace, prog
 
 	pr := &procRunner{lineCap: maxOutputLine}
 	runCtx, cancel := context.WithCancel(context.Background())
-	cmd, env, state, release, err := pr.command(runCtx, &spec)
+	cmd, env, state, release, err := m.confinedCommand(runCtx, pr, &spec)
 	if err == nil {
 		state, env, err = withPrivateProcesses(ctx, cmd, spec, env, state)
 	}

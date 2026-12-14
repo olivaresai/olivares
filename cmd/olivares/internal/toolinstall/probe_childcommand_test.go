@@ -244,6 +244,41 @@ func TestProbeRefusalKeepsTheToolsWholeMessage(t *testing.T) {
 	}
 }
 
+// A probe killed by a signal with no output (for example SELinux refusing to map a
+// script interpreter before userspace runs) must tell the operator what happened and
+// where to look, not dump raw `exited with signal: segmentation fault (output: "")`.
+func TestProbeSignalWithoutOutputReportsActionableMessage(t *testing.T) {
+	_, err := runProbe(t.Context(), probeSpec{
+		Exe:    "/bin/sh",
+		Args:   []string{"-c", "kill -SEGV $$"},
+		Env:    []string{"PATH=/usr/bin:/bin"},
+		Budget: 10 * time.Second,
+		Grace:  time.Second,
+	})
+	requireKind(t, err, KindProbeFailed)
+	msg := err.Error()
+	if strings.Contains(msg, `output: ""`) {
+		t.Errorf("empty-output signal refusal must not print raw output: \"\": %q", msg)
+	}
+	for _, want := range []string{"SIGSEGV", "before writing any output", "ausearch", "journalctl"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("empty-output signal refusal %q lacks %q", msg, want)
+		}
+	}
+	// When a signaled process DID write output before dying, keep that output.
+	_, err = runProbe(t.Context(), probeSpec{
+		Exe:    "/bin/sh",
+		Args:   []string{"-c", "printf 'fatal: missing shared lib\\n'; kill -SEGV $$"},
+		Env:    []string{"PATH=/usr/bin:/bin"},
+		Budget: 10 * time.Second,
+		Grace:  time.Second,
+	})
+	requireKind(t, err, KindProbeFailed)
+	if !strings.Contains(err.Error(), "fatal: missing shared lib") {
+		t.Errorf("signaled probe with output lost its output: %q", err)
+	}
+}
+
 func TestProbeOutputExcerptBounds(t *testing.T) {
 	whole := strings.Repeat("a", probeRefusalBytes)
 	over := whole + "b"

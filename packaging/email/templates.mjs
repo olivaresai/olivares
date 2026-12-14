@@ -33,11 +33,19 @@ const CMD_INSTALL_STDIN = 'olivares license install -'
 const CMD_VERIFY = 'olivares license verify "$(cat olivares-license.key)"'
 
 // Stage 2 one-command activation (prompts for key without echo; never passed on argv).
+// The container line is one for Docker Compose and docker run: `olivares` is the container's name in the
+// documented Compose file (container_name) and docker run line, and `docker exec` runs from any folder.
 const V2_ACTIVATE_COMMANDS = [
   'sudo olivares activate',
-  'docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate',
   'docker exec -it olivares olivares activate',
   'olivares activate',
+].join('\n')
+
+// Kubernetes (the Helm chart; the operator's ControlPlane names the same Secret in spec.activation): the key
+// goes into a Secret, and the engine activates from it at its next start and renews by itself.
+const V2_KUBERNETES_COMMANDS = [
+  'kubectl -n NAMESPACE create secret generic olivares-activation --from-file=activation-key=./activation-key.txt',
+  'helm upgrade RELEASE CHART -n NAMESPACE --reuse-values --set license.activationKeySecret=olivares-activation',
 ].join('\n')
 
 // Activation commands for each supported install kind. Identifiers come from the issued credential.
@@ -63,17 +71,10 @@ const ACTIVATE_KINDS = [
     ].join('\n'),
   },
   {
-    // Docker Compose form, run from the root of the clone of olivaresai/olivares as olivares.ai/download sets it up (COMPOSE-NO-F-1).
+    // Docker Compose and docker run alike: `olivares` is the container's name in the documented Compose file
+    // (container_name) and docker run line, and `docker exec` runs from any folder, where `docker compose exec`
+    // needs the Compose file in the folder it runs from and fails on a docker run container.
     note: 'kindContainer',
-    cmd: [
-      'cat olivares-license.key | docker compose -f deploy/compose/docker-compose.yml exec -T olivares olivares license install --data-dir /var/lib/olivares -',
-      `docker compose -f deploy/compose/docker-compose.yml exec olivares olivares license connect start --data-dir /var/lib/olivares ${CONNECT_IDS}`,
-      'docker compose -f deploy/compose/docker-compose.yml exec olivares olivares license connect refresh --data-dir /var/lib/olivares',
-    ].join('\n'),
-  },
-  {
-    // Standalone Docker (`docker run --name olivares`).
-    note: 'kindDocker',
     cmd: [
       'cat olivares-license.key | docker exec -i olivares olivares license install --data-dir /var/lib/olivares -',
       `docker exec olivares olivares license connect start --data-dir /var/lib/olivares ${CONNECT_IDS}`,
@@ -144,6 +145,8 @@ function licenseBlocks(c, { download, portal, activate, v2 }) {
           { t: 'p', text: c.licenseV2.terminalNote },
           { t: 'pre', text: V2_ACTIVATE_COMMANDS },
           { t: 'small', text: c.licenseV2.stdinNote },
+          { t: 'p', text: c.licenseV2.kubernetesNote },
+          { t: 'pre', text: V2_KUBERNETES_COMMANDS },
         ]
       : []),
     { t: 'rule' },

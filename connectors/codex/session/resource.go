@@ -37,7 +37,7 @@ const (
 // resourceFromTool maps (tool_name, tool_input) to (kind, sanitized ref, mode).
 //
 // The tool names are the ones codex-cli 0.145.0 actually sends. "Bash" was captured live
-// (tool_input {"command":"echo HELLO_S528"}); the rest are matched defensively and case
+// (tool_input {"command":"echo HELLO_PROBE"}); the rest are matched defensively and case
 // insensitively, because a tool this connector does not recognize must still produce a
 // governable reference rather than an empty one that a path-scoped policy cannot match.
 func resourceFromTool(tool string, input map[string]any) (kind, ref, mode string) {

@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 // A secret is of one of two kinds: one that people read, kept in a vault, or one that
@@ -111,12 +112,26 @@ func TestSecretListSaysItsKind(t *testing.T) {
 	}
 
 	// The deployment's store keeps only secrets that agents use: a name there that begins
-	// with vault/ is an operator's own reference, not a person's vault.
+	// with vault/ is an operator's own reference, not a person's vault. Pre-existing legacy
+	// vault/<id>/... rows stay readable and are still listed as agents_use.
 	actor := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID(), Superadmin: true}
-	for _, name := range []string{"vault/token", "source/git/token", f.item(f.aliceID, "lookalike")} {
+	for _, name := range []string{"vault/token", "source/git/token"} {
 		if _, err := svc.Put(context.Background(), actor, auth.GlobalSecretScope, name, "global-"+vaultText+"-0123456789", ""); err != nil {
 			t.Fatalf("seed the deployment's %s: %v", name, err)
 		}
+	}
+	legacyName := f.item(f.aliceID, "lookalike")
+	sealedLegacy, err := fakeSealer{}.Seal(context.Background(), auth.GlobalSecretScope, []byte("global-"+vaultText+"-0123456789"))
+	if err != nil {
+		t.Fatalf("seal legacy deployment secret: %v", err)
+	}
+	if err := f.h.st.AuthMutate(context.Background(), func(as store.AuthScope) error {
+		_, cerr := as.Secrets().Create(context.Background(), model.SecretEntry{
+			Scope: auth.GlobalSecretScope, Name: legacyName, Hint: "legacy-hint", ValueSealed: sealedLegacy,
+		})
+		return cerr
+	}); err != nil {
+		t.Fatalf("seed legacy deployment %s: %v", legacyName, err)
 	}
 	f.h.elevate(f.root)
 	global := f.h.do("GET", "/v1/console/secrets", f.root, nil, nil)
@@ -147,5 +162,60 @@ func TestRevealSaysTheKindOfWhatItReads(t *testing.T) {
 		if got.body["kind"] != kindPeopleRead {
 			t.Errorf("the answer to revealing %s says kind %v, want %s", name, got.body["kind"], kindPeopleRead)
 		}
+	}
+}
+
+func TestGlobalSecretStoreRejectsReservedVaultPrefix(t *testing.T) {
+	f := newKindFixture(t)
+	f.h.elevate(f.root)
+
+	reserved := f.item(f.aliceID, "lookalike")
+	refused := f.h.do("PUT", "/v1/console/secrets", f.root, map[string]any{
+		"name":  reserved,
+		"value": "global-secret-value-0123456789",
+	}, nil)
+	if refused.code != http.StatusBadRequest {
+		t.Fatalf("PUT global %s = %d %s, want 400", reserved, refused.code, refused.raw)
+	}
+
+	padded := f.h.do("PUT", "/v1/console/secrets", f.root, map[string]any{
+		"name":  "  " + reserved + "  ",
+		"value": "global-secret-value-0123456789",
+	}, nil)
+	if padded.code != http.StatusBadRequest {
+		t.Fatalf("PUT global padded %s = %d %s, want 400", reserved, padded.code, padded.raw)
+	}
+
+	// Short operator references like store:vault/token remain valid in the global store.
+	allowed := f.h.do("PUT", "/v1/console/secrets", f.root, map[string]any{
+		"name":  "vault/token",
+		"value": "global-secret-value-0123456789",
+	}, nil)
+	if allowed.code != http.StatusOK {
+		t.Fatalf("PUT global vault/token = %d %s, want 200", allowed.code, allowed.raw)
+	}
+
+	// Pre-existing legacy vault/<id>/... rows stay listable and deletable via API, while PUT update is refused.
+	legacy := f.item(f.aliceID, "legacy")
+	sealed, err := fakeSealer{}.Seal(context.Background(), auth.GlobalSecretScope, []byte("legacy-global-value-0123456789"))
+	if err != nil {
+		t.Fatalf("seal legacy: %v", err)
+	}
+	if err := f.h.st.AuthMutate(context.Background(), func(as store.AuthScope) error {
+		_, cerr := as.Secrets().Create(context.Background(), model.SecretEntry{
+			Scope: auth.GlobalSecretScope, Name: legacy, Hint: "legacy-hint", ValueSealed: sealed,
+		})
+		return cerr
+	}); err != nil {
+		t.Fatalf("seed legacy: %v", err)
+	}
+	if upd := f.h.do("PUT", "/v1/console/secrets", f.root, map[string]any{
+		"name":  legacy,
+		"value": "updated-global-value-0123456789",
+	}, nil); upd.code != http.StatusBadRequest {
+		t.Fatalf("PUT update legacy %s = %d %s, want 400", legacy, upd.code, upd.raw)
+	}
+	if del := f.h.do("DELETE", "/v1/console/secrets", f.root, map[string]any{"name": legacy}, nil); del.code != http.StatusNoContent {
+		t.Fatalf("DELETE legacy %s = %d %s, want 204", legacy, del.code, del.raw)
 	}
 }

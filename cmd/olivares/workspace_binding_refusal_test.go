@@ -164,7 +164,7 @@ func TestWorkspaceBindingRefusalUsesOnlyVisiblePlacement(t *testing.T) {
 			for _, path := range placementReads {
 				status, _ := h.req(http.MethodGet, path, token, h.tenantA, nil)
 				if status != http.StatusOK {
-					t.Fatalf("EDITIONS P6/T7/I8: reader's direct GET %s = %d, want 200", path, status)
+					t.Fatalf("reader's direct GET %s = %d, want 200", path, status)
 				}
 			}
 		}
@@ -174,7 +174,7 @@ func TestWorkspaceBindingRefusalUsesOnlyVisiblePlacement(t *testing.T) {
 		code, raw := h.req(http.MethodPost, route, token, tenant,
 			map[string]string{"source_type": "mcp", "source_ref": "server", "scope_tree": "workspace", "scope_ref": slug})
 		if code != http.StatusForbidden {
-			t.Fatalf("EDITIONS P6/T7/I8: got %d %s, want 403", code, raw)
+			t.Fatalf("binding probe: got %d %s, want 403", code, raw)
 		}
 		return string(raw)
 	}
@@ -187,7 +187,7 @@ func TestWorkspaceBindingRefusalUsesOnlyVisiblePlacement(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got.Error.Code != "edition_required" || got.Error.Edition != edition || got.Error.Message != message {
-			t.Errorf("EDITIONS %s: got %s, want edition_required %s %q", rows, raw, edition, message)
+			t.Errorf("placement %s: got %s, want edition_required %s %q", rows, raw, edition, message)
 		}
 	}
 	unknown := probe(h.adminToken, h.tenantA, "absent")
@@ -195,7 +195,7 @@ func TestWorkspaceBindingRefusalUsesOnlyVisiblePlacement(t *testing.T) {
 	requireUnknown := func(token, tenant, slug string) {
 		t.Helper()
 		if got := probe(token, tenant, slug); got != unknown {
-			t.Errorf("EDITIONS P6 + T7/I8: %q returned %s, want byte-identical %s", slug, got, unknown)
+			t.Errorf("binding probe: %q returned %s, want byte-identical %s", slug, got, unknown)
 		}
 	}
 	checkHidden := func() {
@@ -244,7 +244,7 @@ func TestWorkspaceBindingRefusalUsesOnlyVisiblePlacement(t *testing.T) {
 	for _, path := range placementReads {
 		refusedRead = path
 		if status, _ := h.req(http.MethodGet, path, h.adminToken, h.tenantA, nil); status == http.StatusOK {
-			t.Fatalf("EDITIONS P6/T7/I8: refused read %s answered 200", path)
+			t.Fatalf("refused read %s answered 200", path)
 		}
 		for _, token := range []string{tenantAdmin, h.adminToken} {
 			for _, slug := range []string{"plain", "legacy", "engineering", "absent"} {

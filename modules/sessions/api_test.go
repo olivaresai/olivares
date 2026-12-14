@@ -28,10 +28,15 @@ import (
 	sdkmodel "github.com/olivaresai/olivares/sdk/model"
 )
 
-// openStore opens a real SQLite store with the module's schema registered.
-func openStore(ctx context.Context, m *Module) (store.Store, error) {
-	return engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, m.RegisterSchema)
+// openStore opens a real store with the module's schema registered: SQLite, or PostgreSQL in
+// bothStores' PostgreSQL leg (storeConfigFor).
+func openStore(ctx context.Context, t *testing.T, m *Module) (store.Store, error) {
+	return engine.Open(ctx, storeConfigFor(t), m.RegisterSchema)
 }
+
+// harnessStore opens the store a harness serves: SQLite in memory, unless a test runs the
+// harness on another engine (TestTheMemberLaunchHoldsOnPostgreSQL).
+var harnessStore = openStore
 
 // harness wires a real store, the api server with the sessions module mounted,
 // and the auth bootstrap. It shares the module instance, so a test can drive the
@@ -54,10 +59,19 @@ func newHarnessWithPolicy(t *testing.T, m *Module, policy auth.PolicyEvaluator, 
 	t.Helper()
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
 	ctx := context.Background()
-	st, err := openStore(ctx, m)
+	st, err := harnessStore(ctx, t, m)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return newHarnessOnStore(t, m, st, policy, configure...)
+}
+
+// newHarnessOnStore is newHarnessWithPolicy over a store the test opened (another engine,
+// another module's tables registered beside the module's). It closes st at cleanup.
+func newHarnessOnStore(t *testing.T, m *Module, st store.Store, policy auth.PolicyEvaluator, configure ...func(*api.Options)) *harness {
+	t.Helper()
+	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
+	ctx := context.Background()
 	t.Cleanup(func() { _ = st.Close() })
 	if err := st.System(ctx, func(sys store.SystemScope) error { _, e := sys.EnsureSystemTenant(ctx); return e }); err != nil {
 		t.Fatal(err)

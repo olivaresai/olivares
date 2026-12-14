@@ -15,7 +15,7 @@ import (
 	"github.com/olivaresai/olivares/sdk/event"
 )
 
-// finopsModule is the FinOps module (Olivares AI Business, EDITIONS U5) as the composition
+// finopsModule is the FinOps module (Olivares AI Business) as the composition
 // reads it: a module of the set, the budget admission the gates ask, and the budget limits a
 // session's facts show. The licensed build constructs it (wire_finops_enterprise.go). A
 // Community build has none: the export withholds the module, its namespace answers through
@@ -71,7 +71,7 @@ type personSpendLedger interface {
 
 // subscribePersonSpendLedger subscribes the FinOps ledger to the cost samples on bus while
 // FinOps does not deliver them itself, so a person's limit counts their spend on a node where
-// FinOps does not run (EDITIONS U3, Olivares AI Engineer). A sample is taken only while the
+// FinOps does not run (Olivares AI Engineer). A sample is taken only while the
 // edition holds those limits (personLimitsEdition). A build without FinOps subscribes nothing.
 func subscribePersonSpendLedger(bus eventbus.Bus, fin finopsModule) error {
 	ledger, ok := fin.(personSpendLedger)

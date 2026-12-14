@@ -765,10 +765,14 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 		{"olivares governance rbac permission-groups get", false, false},
 		{"olivares governance rbac grants ls", false, false},
 		{"olivares governance rbac grants get", false, false},
+		{"olivares governance rbac grants add", false, false},
+		{"olivares governance rbac grants rm", false, false},
 		{"olivares governance rbac filters ls", false, false},
 		{"olivares governance rbac filters get", false, false},
 		{"olivares governance rbac filters set", false, false},
 		{"olivares governance rbac filters rm", false, false},
+		{"olivares governance restrictions lift", false, false},
+		{"olivares governance restrictions show", false, false},
 		{"olivares consoleviews get", false, false},
 		{"olivares consoleviews ls", false, false},
 		{"olivares consoleviews rm", false, false},
@@ -793,6 +797,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 	// reads neither a cursor nor a limit, and the four `governance rbac filters`
 	// 109 since `governance approvals approve`/`reject` and `reporting signing
 	// status`/`enable`/`disable`; none of the five reads a cursor or a limit.
+	// Two more since `governance rbac grants add`/`rm`, which read neither.
 	if thisEdition.name != "enterprise" {
 		cases = slices.DeleteFunc(cases, func(c PagingFlagsExistOnlyWhereTheEngineReadsThemCase) bool {
 			return operationsExportCLIArgs(strings.Fields(c.path)[1:])
@@ -1882,7 +1887,7 @@ func TestLaneVerbCountMatchesTheRouteCensus(t *testing.T) {
 		}
 		if family == "observability" && withheldInThisBuild([]string{"observability", "traces"}) {
 			// This build withholds the Engineer verbs (ingestion-health, traces ls, traces get):
-			// the group holds the attestation alone (EDITIONS V9). The census row still counts.
+			// the group holds the attestation alone. The census row still counts.
 			if got := countLeafVerbs(cmd); got != 1 {
 				t.Errorf("observability exposes %d verb(s) in this build, want 1 (the attestation)", got)
 			}

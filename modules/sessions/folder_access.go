@@ -18,8 +18,8 @@ import (
 
 // folder_access.go tells the caller of a folder listing what each folder it lists is
 // to them. The listing keeps every folder the caller may see, as visibleWorkspaces
-// decides: another person's «My files» is theirs alone, the administrator's included
-// (EDITIONS S6), and an administrator of folders finds only a leaver's, to hand it
+// decides: another person's «My files» is theirs alone, the administrator's included, and an
+// administrator of folders finds only a leaver's, to hand it
 // over or deregister it (J2). Each row then says whether the caller may work in it,
 // and whose it is, so a picker offers only the folders a session can start in and
 // nobody sees two «My files» they cannot tell apart.
@@ -62,8 +62,9 @@ type PersonName struct {
 // in tenant. A person it does not know is left out of the answer.
 type OwnerNames func(ctx context.Context, tenant model.TenantID, users []model.ID) (map[model.ID]PersonName, error)
 
-// UseOwnerNames binds the names of folder owners before the module serves. Without it
-// a listing names no owner.
+// UseOwnerNames binds the names of folder owners before the module serves; a commit
+// also reads the committer's name and email there (committer). Without it a listing
+// names no owner.
 func (m *Module) UseOwnerNames(names OwnerNames) { m.ownerNames = names }
 
 // PeopleWhoLeft reads which of these people, owners of folders in tenant, no longer work
@@ -78,7 +79,7 @@ func (m *Module) UsePeopleWhoLeft(left PeopleWhoLeft) { m.peopleWhoLeft = left }
 // homesOfPeopleWhoLeft returns, by resource id, the «My files» among items whose owner
 // left the organization: the only other people's homes an administrator of folders is
 // shown, to find, hand over or deregister what a leaver kept (J2). Every other person's
-// home is theirs alone, the administrator's included (EDITIONS S6), so a home whose
+// home is theirs alone, the administrator's included, so a home whose
 // owner cannot be read, or whose standing cannot be read, is not among them.
 func (m *Module) homesOfPeopleWhoLeft(ctx context.Context, mc api.ModuleContext, items []workspaceDTO) (map[model.ID]bool, error) {
 	if m.peopleWhoLeft == nil || m.Data == nil {

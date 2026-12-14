@@ -134,6 +134,16 @@ func writeCeilingsRecord(dir string, raw []byte) error {
 	return err
 }
 
+// CeilingsNoSystemd reports whether a missing-ceilings reason reflects a host
+// without systemd (such as OpenRC on Alpine Linux or a non-systemd init),
+// rather than a broken systemd scope or missing user manager on a systemd host.
+func CeilingsNoSystemd(reason string) bool {
+	return strings.Contains(reason, "OpenRC") ||
+		strings.Contains(reason, "no systemd and no control groups") ||
+		strings.Contains(reason, "no systemd-run") ||
+		strings.Contains(reason, "systemd is not running")
+}
+
 // ceilingsRemedy is the step that gives a session its ceilings, for what was found.
 func ceilingsRemedy(state, reason string) string {
 	account, uid := "<account>", "<uid>"

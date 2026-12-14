@@ -299,6 +299,7 @@
     "noTargets": "Ninguna otra cuenta está lista para esto",
     "summary": "Resumen con el que empieza la sesión nueva",
     "loading": "Generando el resumen…",
+    "waiting": "El servidor está ocupado iniciando sesiones: esperando para generar el resumen…",
     "transcript": "Transcripción adjunta: {{turns}} peticiones, {{bytes}} bytes.",
     "confirmMove": "Mover",
     "confirmHandoff": "Iniciar sesión nueva",
@@ -390,6 +391,7 @@
     "noObservationYet": "Todavía no hay actividad en esta sesión.",
     "failureReasonMissing": "Esta sesión ha fallado. El servidor no ha indicado el motivo.",
     "hostIsolationRemedy": "Pide al administrador del servidor que permita los espacios de nombres de usuario y red sin privilegios y Landlock; después inicia la sesión de nuevo.",
+    "hostSELinuxRemedy": "Pide al administrador del servidor que revise el registro de auditoría de SELinux y verifique el paquete de directivas olivares-selinux; después inicia la sesión de nuevo.",
     "actionFailed": "No se ha podido completar la acción.",
     "activeRun": "en uso",
     "pickRun": "Varias ejecuciones gobiernan esta sesión. Elige una para conectarte a ella, gobernarla o pararla.",
@@ -489,6 +491,8 @@
   "narrative": {
     "noneTitle": "Selecciona una sesión",
     "noneDescription": "Elige una sesión en el carril para leer lo que hizo, con su evidencia al lado.",
+    "notFoundTitle": "Sesión no encontrada",
+    "notFoundDescription": "Esta sesión no existe o no tienes acceso a ella.",
     "openDetail": "Detalles de la sesión",
     "notReadTitle": "No se ha podido leer esta sesión",
     "menu": "Acciones de {{name}}",
@@ -646,6 +650,7 @@
     "showLess": "Mostrar menos",
     "log": "Conversación",
     "waiting": "Esperando a la sesión…",
+    "historyWaiting": "El servidor está ocupado iniciando sesiones: esperando para leer la conversación guardada…",
     "empty": "Todavía no hay mensajes.",
     "earlier": "Mostrar la salida anterior",
     "earlierFailed": "No se pudo cargar la salida anterior.",
@@ -689,6 +694,8 @@
     "sentPending": "Enviado. Esperando a que la herramienta lo tome.",
     "sentNotTaken": "La sesión terminó antes de que la herramienta lo tomara.",
     "interrupted": "Interrumpido por ti",
+    "interruptedByAgent": "Interrumpido por otro agente",
+    "interruptedBySystem": "Interrumpido por Olivares",
     "escToInterrupt": "Esc dos veces para interrumpir",
     "background": "En segundo plano",
     "agentWorking": "Trabajando",
@@ -1323,6 +1330,7 @@
     "problem": {
       "step_up": "Abrir una terminal requiere la verificación adicional que pide este servidor. Complétala en el diálogo; después se abre la terminal.",
       "refused": "No tienes derecho a abrir una terminal en esta carpeta.",
+      "revoked": "Ya no tienes derecho a usar una terminal en esta carpeta, así que esta terminal ha terminado.",
       "busy": "Tienes demasiadas terminales abiertas. Cierra una primero.",
       "failed": "No se pudo abrir la terminal. Inténtalo de nuevo en un momento.",
       "unsafe": "Este comando no se ejecutó: contiene caracteres de control u ocultos que podrían actuar como pulsaciones de teclas.",
@@ -1362,7 +1370,21 @@
     "runInTerminal": "Ejecutar en el terminal",
     "links": "Abrir un enlace en pantalla",
     "linksHint": "Direcciones web y archivos que aparecen en las filas visibles.",
-    "noLinks": "No hay enlaces en pantalla"
+    "noLinks": "No hay enlaces en pantalla",
+    "gitTrust": {
+      "open": "Aceptar un repositorio Git…",
+      "title": "Aceptar un repositorio Git",
+      "hint": "Git en tus terminales rechaza un repositorio cuya configuración o cuyos hooks pueden ejecutar un programa o enviar credenciales a otro sitio, hasta que lo aceptes tal como está ahora. Puede haberlo escrito un agente u otra persona: lee primero lo que contiene.",
+      "path": "Carpeta del repositorio",
+      "pathHint": "Una carpeta dentro de esta, tal como la nombra el rechazo.",
+      "show": "Mostrar",
+      "untouched": "Git funciona en este repositorio sin cambios: no hay nada que aceptar.",
+      "blocked": "Su configuración incluye otro archivo, que no se puede aceptar. Copia lo que contiene ese archivo en la configuración propia del repositorio.",
+      "accepted": "Has aceptado este repositorio tal como está ahora. Cualquier cambio en su configuración o en sus hooks anula la aceptación.",
+      "reasons": "Lo que puede ejecutar",
+      "accept": "Aceptar tal como está",
+      "undo": "Retirar mi aceptación"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} te necesita",

@@ -17,12 +17,12 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions"
 )
 
-// Channels, the inbox, handoffs and protocol bindings (EDITIONS K3) are part of
+// Channels, the inbox, handoffs and protocol bindings are part of
 // Olivares AI Engineer. Below it the boot composes no communication plane: no K3
 // activation or keyring custody is read, sessions keep their required credential,
 // authority and outbox ports with K3 off, server-info reports communication_ready false, the MCP
 // gateway refuses a durable task or subscription block. A local K3 keyring an earlier
-// release stored is backed up and restored, never opened (EDITIONS rule 5).
+// release stored is backed up and restored, never opened.
 // communicationboot.go is the licensed build's composition.
 
 // errChannelsEdition refuses a K3 configuration below Engineer.
@@ -113,7 +113,7 @@ func buildMCPDurableTaskStore(
 
 // readCheckedCommunicationKeyring reads a local K3 keyring for a backup below Engineer.
 // A Community server upgraded from a release where channels were Community holds one,
-// and what was stored is backed up and restored in every edition (EDITIONS rule 5). It
+// and what was stored is backed up and restored in every edition. It
 // is read with the licensed build's descriptor, permission and size checks
 // (channelkeyringfile.go) and sealed under the bundle cipher; opening it needs the
 // licensed sealer, so this build carries it unopened and composes no channel from it.

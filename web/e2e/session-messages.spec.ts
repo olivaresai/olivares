@@ -178,7 +178,7 @@ test.describe('the message navigator on a long session', () => {
   // A long message sits in the long conversation's virtual list, which measures every row
   // it shows. The replies around it and a change of width (the navigation collapsing)
   // measure them again, and the view must survive it: a fold of such a message crashed it
-  // (React #185, the list measuring without end), so the guard stays for the next fold.
+  // (https://react.dev/errors/185, the list measuring without end), so the guard stays for the next fold.
   test('keeps a long session whole through a long message, its replies and a change of width', async ({
     page,
   }) => {

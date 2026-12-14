@@ -23,7 +23,7 @@
 #    `BootstrapSuperadminOwning` (`demo.go:346`) — the comment at `demo.go:338` says so. With
 #    `owner_kind=user` there is no user to own it, and `owner_kind=agent` requires an `identity_id` that
 #    the seed does not set. Here the token ALREADY exists, so the owner is eligible. Seeding it in the engine
-#    stays as a row of the kernel lane; this unblocks the captures without faking anything.
+#    remains open work; this unblocks the captures without faking anything.
 #
 # ⛔ MEASURED TRAP, in case someone moves this to the engine: `brief_hash` is 32 RAW bytes
 #    (`work_state.go:95` -> `hashBytes` returns `s[:]`), and `demoSeedHash` (`demo.go:325`) returns

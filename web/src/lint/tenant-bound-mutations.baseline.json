@@ -130,7 +130,6 @@
   "features/sessions/conversation-cards.tsx#ImplementPlan.implement",
   "features/sessions/import-conversations.tsx#ImportConversations.imported",
   "features/sessions/run-actions.tsx#RunActions.stop",
-  "features/sessions/session-git.tsx#SessionGitPanel.mutation",
   "features/sessions/session-limit.tsx#LimitNotice.action",
   "features/sessions/session-move.tsx#MoveSessionDialog.handoff",
   "features/sessions/session-move.tsx#MoveSessionDialog.move",

@@ -703,6 +703,45 @@ describe('SessionTerminal', () => {
     await waitFor(() => expect(streams).toBe(1))
   })
 
+  // The person's right to a terminal in this folder was withdrawn: the server refuses the
+  // stream (403) on every request. Asking again cannot change that, so the console does not
+  // keep asking every few seconds: the terminal ends, and the person is told why, once.
+  it('stops asking for a terminal whose right was withdrawn, and says why once', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      rememberTerminals(['term_9'])
+      nextStatus = Array<number>(100).fill(403)
+      refusalCode = 'forbidden'
+      render(<SessionTerminal workspaceRef="ws_1" />)
+      await act(() => vi.advanceTimersByTimeAsync(30_000))
+      expect(streamReads()).toBe(1)
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'You no longer have the right to use a terminal in this folder, so this terminal has ended.',
+      )
+      expect(screen.queryByText(/Reconnecting/)).toBeNull()
+      // The remembered terminal is forgotten: the panel offers a new one.
+      expect(
+        screen.getByRole('button', { name: 'Open terminal' }),
+      ).toBeInTheDocument()
+      expect(agentOpsApi.startTerminal).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+  it('ends an open terminal when its stream is refused for a right withdrawn, and asks no more', async () => {
+    await openIt()
+    nextStatus = Array<number>(100).fill(403)
+    refusalCode = 'forbidden'
+    act(() => end())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'You no longer have the right to use a terminal in this folder, so this terminal has ended.',
+    )
+    const asked = streamReads()
+    await new Promise((r) => setTimeout(r, 1_200))
+    expect(streamReads()).toBe(asked)
+    expect(screen.queryByText(/Reconnecting/)).toBeNull()
+  })
+
   it('returns to the idle panel, quietly, when the shell it remembers is gone', async () => {
     rememberTerminals(['term_gone'])
     nextStatus = [404]
@@ -713,6 +752,24 @@ describe('SessionTerminal', () => {
     expect(screen.queryByText(/ended/i)).toBeNull()
     expect(screen.queryByRole('alert')).toBeNull()
     expect(agentOpsApi.startTerminal).not.toHaveBeenCalled()
+  })
+
+  it('asks a refused shell once, and forgets it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      rememberTerminals(['term_refused'])
+      nextStatus = Array<number>(100).fill(403)
+      render(<SessionTerminal workspaceRef="ws_1" />)
+      await act(() => vi.advanceTimersByTimeAsync(60_000))
+      expect(nextStatus).toHaveLength(99)
+      expect(streams).toBe(0)
+      expect(
+        screen.getByRole('button', { name: 'Open terminal' }),
+      ).toBeInTheDocument()
+      expect(agentOpsApi.startTerminal).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('follows a change of language without restarting the terminal or opening another', async () => {

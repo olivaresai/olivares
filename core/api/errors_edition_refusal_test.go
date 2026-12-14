@@ -17,7 +17,7 @@ import (
 )
 
 // A choice inside a route its edition opens, refused by the handler or the edition port that
-// reads it (a connection or the member role below Business, EDITIONS.md rule 2.5), answers as
+// reads it (a connection or the member role below Business), answers as
 // the route gate's edition refusal does: 403 edition_required with the edition, the
 // capability and the sentence that names the edition. core/api's own writer and the module
 // family's (StoreErrorBody, which the sessions module's writers end in) answered it 500
@@ -59,8 +59,8 @@ func TestAnEditionRefusalFromAHandlerAnswersAsTheRouteGateDoes(t *testing.T) {
 // A refusal the license's state causes (not activated on this server, not renewed, renewal
 // refused) names what it refused, as the route gate's does: the edition and the capability of
 // an edition refusal, or of an add-on gate's refusal (an add-on is Business, as
-// addon_requires_license says, and its capability is the key EDITIONS.md gives it, `ent:` and
-// the add-on). core/api's writer and the module family's dropped both, so a pending license
+// addon_requires_license says, and its capability is the add-on's key, `ent:` and the add-on).
+// core/api's writer and the module family's dropped both, so a pending license
 // refused an approval policy that changes the approval count without naming Business.
 func TestALicenseStateRefusalNamesWhatItRefused(t *testing.T) {
 	placed := NewEditionRequired(license.EditionBusiness, "connections", "A connection to the organization's machines")

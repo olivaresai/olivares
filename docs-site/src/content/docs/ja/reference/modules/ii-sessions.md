@@ -14,7 +14,7 @@ Claude Code 状態、そして再構成可能なタイムラインである。�
 永続的なエステートを具現化するのに対し、モジュール II は同じ観測ストリーム上で、セッション
 ごとの**ライブ運用オーバーレイ**を保持し、そのストリームが誠実に運ぶものだけを表示する。
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> は公式プロバイダー CLI も
+Olivares AI <!-- release -->1.0.2<!-- /release --> は公式プロバイダー CLI も
 [プロバイダープロファイル](/how-to/operate-provider-sessions/) の下で所有する子として
 **起動**します。その管理経路は同じモジュールです。オーバーレイを置き換えず、同じ
 プロバイダーセッション id を告げる 2 つのホームをマージしません。
@@ -60,6 +60,15 @@ Olivares AI <!-- release -->1.0.1<!-- /release --> は公式プロバイダー C
 admin の `configuration` 読み取りにだけ現れます。起動は `provider_profile_ref`
 を指名します。サーバはホームを解決し、spawn 前に非秘密スナップショットを run に
 永続化します（`web/src/features/agentops/types.ts`）。
+
+SELinux ポリシー（`olivares-selinux`、enforcing）の下では、管理者が指定する `user_home` に型が必要です。
+root で一度設定します。組織が共有するプロファイルの HOME は、データディレクトリの下のフォルダーのラベルを受け取ります:
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`。
+個人のプロファイルの HOME はアカウント home の型を受け取ります:
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`。
+`mkdir` で作ったフォルダーはパスの型のままで、SELinux はそのプロファイルのすべてのセッションを拒否します。
+`/var/lib/olivares` の下では、組織が共有するプロファイルに手順は不要です。`olivares doctor` はそのような HOME を
+そのコマンドとともに示します（チェック `selinux-named-homes`）。
 
 観測はその **チャネル** のライブロウに折り畳まれます。サーバがホスト印のソース
 登録から計算します:

@@ -24,7 +24,7 @@ const accessExpiryJobName = "access-expiry"
 type accessPump struct {
 	st  store.Store
 	gov *governance.Module
-	// sweepBindings ends the source-scope bindings past their expiry (Engineer, EDITIONS.md P6):
+	// sweepBindings ends the source-scope bindings past their expiry (Engineer):
 	// the licensed build's source-scope wiring passes it; a build without the plane passes nil.
 	sweepBindings func(context.Context, model.TenantID) error
 	interval      time.Duration

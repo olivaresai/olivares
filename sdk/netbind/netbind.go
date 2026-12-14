@@ -13,7 +13,7 @@
 // (connectors/{github,gitlab,tak}) had no copy at all, so they bound WILDCARD
 // addresses in plaintext by default: the GitHub and GitLab webhook receivers on
 // ":9800"/":9801", and TAK's CoT bearers with "0.0.0.0" as the documented
-// example. That gap was found by the external the model contrast of PR #565
+// example. That gap was found by the external the model contrast of PR
 // (finding H-03) and is what this package closes.
 //
 // SIX of those seven are now gone. The seventh survives in the engine's serve path

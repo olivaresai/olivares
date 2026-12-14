@@ -25,10 +25,14 @@ func (e *Engine) InstalledVersion(ctx context.Context, root, driver, version str
 		return Installed{}, err
 	}
 	host := HostPlatform()
+	wantLibc := host.Libc
+	if plat, _, err := PlatformV2For(driver, host); err == nil {
+		wantLibc = plat.Libc
+	}
 	var selected *Installed
 	for i := range inv.Installed {
 		in := &inv.Installed[i]
-		if in.Driver != driver || in.Version != version || in.Platform.OS != host.OS || in.Platform.Arch != host.Arch || (in.Platform.Libc != "" && in.Platform.Libc != host.Libc) {
+		if in.Driver != driver || in.Version != version || in.Platform.OS != host.OS || in.Platform.Arch != host.Arch || (in.Platform.Libc != "" && in.Platform.Libc != wantLibc) {
 			continue
 		}
 		if in.State != StateInstalled || !in.IsExecutable {

@@ -80,10 +80,12 @@ type ExtensionReader interface {
 	AuthReader
 	View(context.Context, model.TenantID, func(store.Scope) error) error
 	ListOrgsVisible(context.Context) ([]model.Org, bool, error)
+	// RolloutState reads a rollout control's durable state (store.RolloutStater).
+	RolloutState(context.Context, string) (store.RolloutState, error)
 }
 
-func OpenExtensionReader(ctx context.Context, cfg store.Config, projection model.EntityDescriptor) (ExtensionReader, error) {
-	reader, err := sqlstore.OpenExtensionReader(ctx, cfg, projection)
+func OpenExtensionReader(ctx context.Context, cfg store.Config, projections ...model.EntityDescriptor) (ExtensionReader, error) {
+	reader, err := sqlstore.OpenExtensionReader(ctx, cfg, projections...)
 	if err != nil {
 		return nil, err
 	}

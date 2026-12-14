@@ -29,6 +29,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PageActionsProvider } from '@/components/ui/page-actions'
 import { LicenseExpiryNotice } from '@/features/console/license-expiry-notice'
+import { StoredControlsNotice } from '@/features/restrictions/stored-controls-notice'
 import { useAuth } from '@/lib/auth/context'
 import { isSignInPath } from '@/lib/auth/return-path'
 import { useMinWidth } from '@/lib/hooks/use-min-width'
@@ -39,6 +40,7 @@ import { useTenantStore } from '@/stores/tenant'
 import { useWorkspaceSearchStore } from '@/stores/workspace-search'
 import { AppFrame } from './app-frame'
 import { BrandMark } from './brand'
+import { ShellSuspense } from '@/features/lazy-view'
 import { BusinessRows } from './business-rows'
 import { EngineUnreachable } from './engine-unreachable'
 import { EngineOfflineLine, EngineOfflineProvider } from './engine-offline'
@@ -97,7 +99,7 @@ function Splash() {
  *   ──────────────────────────────────────────────────────────────
  *   status bar 28 px: engine · open sessions · usage · stops … Stop all · edition
  *
- * ⛔ THE SHELL HAS NO ACTION BAR, AND REMOVING IT IS THE POINT OF THIS LANE.
+ * ⛔ THE SHELL HAS NO ACTION BAR, AND REMOVING IT WAS THE POINT.
  *    Until 2026-09-18 a `ShellLauncher` sat below `main` on every authenticated route:
  *    a name field, two pickers, a verb and a scope line, about 90 px tall. Its
  *    requirement was right — *starting work is never more than one gesture away* — and
@@ -322,6 +324,7 @@ function TenantShell() {
                       }
                     >
                       <LicenseExpiryNotice />
+                      <StoredControlsNotice />
                       {/* No active tenant ⇒ the routed view is never mounted, so it cannot
                   fire the tenant-scoped reads the engine would answer with 400
                   "tenant required". See TenantGate. */}
@@ -330,8 +333,10 @@ function TenantShell() {
                   the tab that fills its primary-action slot share it. */}
                       <RouteFrame pathname={pathname}>
                         <TenantGate>
-                          <Outlet />
-                          <BusinessRows />
+                          <ShellSuspense>
+                            <Outlet />
+                            <BusinessRows />
+                          </ShellSuspense>
                           <SettingsVisit />
                         </TenantGate>
                       </RouteFrame>

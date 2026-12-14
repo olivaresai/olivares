@@ -32,7 +32,7 @@ export COSIGN_PINS_ROOT="${COSIGN_PINS_ROOT:-$ROOT}"
 # cuts off with the shell's raw error: `line 29: cd: …: No such file or directory`, rc 1. A
 # perfect blindness verdict, unreachable by the line in front of it.
 #
-# The integration lane measured it with the right decoy —copying the script into an empty tree, not a caller's `cd`,
+# It was measured with the right decoy —copying the script into an empty tree, not a caller's `cd`,
 # because the root is resolved from `$0`— and here it is reproduced in both
 # directions: without the guard rc=1 with the shell's error; with it, rc=2 naming what is missing.
 if ! cd "$ROOT/cmd/olivares" 2>/dev/null; then

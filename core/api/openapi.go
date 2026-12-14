@@ -196,6 +196,9 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		obj("name", "q", "in", "query", "required", false,
 			"description", "Only events whose action, actor, target kind or target id contains this text, case ignored.",
 			"schema", obj("type", "string")),
+		obj("name", "exclude_internal", "in", "query", "required", false,
+			"description", "`true` leaves out the engine's supporting records: actions ending in `.record` (authorization and policy evidence), `.read` (reads) or `.stream.open`, and `sessions.run.attach`. The server skips them in its own scan, so pages and `next_from` count only the entries returned; an open console writes many of these records, and without this filter a page of them can hold no entry a person made. `false` or an empty value is no filter; any other value is a 400. They stay in the ledger and in every request without this filter.",
+			"schema", obj("type", "boolean")),
 	)
 	auditListParams := func(params ...any) []any { return append(params, auditFilterParams...) }
 
@@ -694,7 +697,10 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			nil, tenantParam,
 			obj("name", "limit", "in", "query", "required", false,
 				"description", "How many events, 1 to 50 (default 10).",
-				"schema", obj("type", "integer", "minimum", 1, "maximum", 50, "default", 10)))),
+				"schema", obj("type", "integer", "minimum", 1, "maximum", 50, "default", 10)),
+			obj("name", "exclude_internal", "in", "query", "required", false,
+				"description", "`true` also leaves out the engine's supporting records (actions ending in `.record`, `.read` or `.stream.open`, and `sessions.run.attach`), looking as far back as it takes to find `limit` other events. `false` or an empty value is no filter; any other value is a 400.",
+				"schema", obj("type", "boolean")))),
 		"/v1/audit/blocks", obj("get", op("countAuditBlocks", "How many tool calls were refused since a time (not itself recorded)", tagAudit, true,
 			jsonResp("OK", obj("type", "object", "properties", obj(
 				"count", obj("type", "integer", "description", "The tool calls refused since the time, by any enforcement point: ledger events whose action ends in .approval.deny (native approvals), .tool.deny (the Claude hook and the MCP gateway) or .hook.deny (the Codex and Grok hooks). A held-for-a-person ask is not a refusal."),
@@ -1094,6 +1100,13 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				obj("name", "acknowledge", "in", "query", "required", false,
 					"description", "Accepted for the clients that send it; this engine refuses no removal for its absence.",
 					"schema", obj("type", "boolean", "default", false))), "204", "200 with the license status", nil)),
+		"/v1/console/license/activate", obj(
+			"post", op("activateLicenseKey", "Activate a paid edition with a license key and optionally switch the server in place", tagConsole, true,
+				jsonResp("OK", ref("LicenseKeyActivationResult")),
+				body(obj("type", "object", "required", arr("key"), "properties", obj(
+					"key", obj("type", "string", "format", "password", "description", "The OAI-... activation key from the purchase email or customer portal"),
+					"transfer", obj("type", "boolean", "description", "Move the license here from another server (at most 3 times in 30 days)"),
+				))))),
 		"/v1/console/edition/summary", obj("get", op("getEditionSummary", "Which modules placed in a higher edition than the running one are running, by the edition each needs; changes nothing", tagConsole, true,
 			jsonResp("OK", ref("EditionSummary")), nil)),
 		"/v1/console/connectors", obj(
@@ -2332,6 +2345,42 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		)),
 
 		// ── Console: license ────────────────────────────────────────
+		"LicenseKeyActivation", obj("type", "object", "description", "This server's activation with a license key. Display only.", "required", arr("edition", "state"), "properties", obj(
+			"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+			"state", obj("type", "string", "enum", arr("active", "unfinished", "stopped"), "description", "active: paid work runs; unfinished: switch pending; stopped: refused by license service, stored data remains readable."),
+			"reason", obj("type", "string", "description", "The license service's reason when state is stopped; license_not_in_effect when state is unfinished and the license is expired, removed or replaced, so activating again needs the key."),
+			"next_refresh", obj("type", "string", "format", "date-time"),
+			"last_refresh", obj("type", "string", "format", "date-time"),
+			"refresh_failing", obj("type", "boolean", "description", "True when the last renewal could not reach the license service; local lease keeps running."),
+			"command", obj("type", "string", "description", "The one next step while state is unfinished, to run on the server: the same command `olivares license status` prints under edition_switch.command (on a package install, `sudo olivares activate`, which finishes the switch from the stored activation). Absent in the other states."),
+		)),
+		"EditionSwitchStatus", obj("type", "object", "description", "Live progress of an in-flight or recently completed package or OTA edition switch.", "required", arr("phase"), "properties", obj(
+			"phase", obj("type", "string", "enum", arr("idle", "checking", "configuring_channel", "installing", "restarting", "done", "failed")),
+			"edition", obj("type", "string"),
+			"updated_at", obj("type", "string", "format", "date-time"),
+			"message", obj("type", "string"),
+			"error_code", obj("type", "string"),
+		)),
+		"EntitledChannelStatus", obj("type", "object", "description", "An Olivares AI Server entitled package channel that cannot be read or renewed: the package manager skips it, so no Olivares AI update arrives from it while the operating system's updates go on. Display only.", "required", arr("state", "command"), "properties", obj(
+			"state", obj("type", "string", "enum", arr("not_renewed", "unreadable"), "description", "not_renewed: the licensing service gave no new download credential. unreadable: the package manager could not read the channel with the credential it holds."),
+			"action", obj("type", "string", "enum", arr("retry", "bind", "way_back", "inspect"), "description", "Remediation class derived from the channel state: retry, bind, way_back, or inspect."),
+			"since", obj("type", "string", "format", "date-time", "description", "When the channel was first found in this state. Absent when its recorded state could not be read."),
+			"checked_at", obj("type", "string", "format", "date-time", "description", "The last check that found it so."),
+			"reason", obj("type", "string", "description", "What the licensing service or the package manager answered, on one line, without a credential."),
+			"command", obj("type", "string", "description", "The one command to run on the server."),
+			"then", obj("type", "string", "description", "What the command does, or what happens without it."),
+		)),
+		"LicenseKeyActivationResult", obj("type", "object", "required", arr("result", "message", "finished"), "properties", obj(
+			"result", obj("type", "string", "enum", arr("activated", "invalid_key", "in_use", "transfer_limit", "unreachable")),
+			"message", obj("type", "string", "description", "Human-readable result summary."),
+			"edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise")),
+			"finished", obj("type", "boolean", "description", "True when this build already runs the activated edition."),
+			"switching", obj("type", "boolean", "description", "True when a 1-click edition switch has started in the background."),
+			"edition_switch_available", obj("type", "boolean", "description", "True when 1-click edition switching is available on this server."),
+			"command", obj("type", "string", "description", "Fallback command when 1-click switch is unavailable."),
+			"error_code", obj("type", "string", "description", "Structured error code such as ota_volume_noexec."),
+			"license", ref("LicenseStatus"),
+		)),
 		"LicenseStatus", obj("type", "object", "description", "The licence answer carries no count of people. Deprecated: seat_limit, seat_limited, active_users and active_users_capped were counts of people; they are no longer sent, and an absent seat_limited reads as no limit. max_users is not part of the answer.", "properties", obj( //nolint:misspell // published description recorded by the userspace compatibility classification
 			"edition", obj("type", "string",
 				"description", "The build edition, set by how the binary was built and independent of the license: what a license change without a restart cannot change."),
@@ -2352,6 +2401,8 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 			"support_profile", obj("type", "string", "description", "Signed v3 product profile; separate from the legacy support relationship. Display only."),
 			"licensed_edition", obj("type", "string", "enum", arr("community", "engineer", "business", "enterprise"),
 				"description", "The edition the live license entitles; community without one. Absent for a product this build does not know. The build edition stays in edition."),
+			"license_edition", obj("type", "string", "enum", arr("engineer", "business", "enterprise"),
+				"description", "The edition the installed license names, whatever its status: business for an Olivares AI Business license that expired, while licensed_edition, what it entitles now, is community. Absent without a license that verifies and for a product this build does not know."),
 			"addons", obj("type", "array",
 				"items", obj("type", "string", "enum", arr("regulated", "ai-runtime-security", "compliance-packs", "identity-scale")),
 				"description", "The business capability families the license holds as add-on grants that still run, in the canon's order. Present only while the license status is valid, and a grant counts only until its own end: absent for an expired license, for a family whose line ended, for a base line alone and for a flat license (its feature tags are informational, never a grant). A Community build stays Community whatever it says: the families run in the Olivares AI Business build. Display only."),
@@ -2376,6 +2427,10 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				"description", "true while an instance lease of the valid license runs on this server, Olivares AI Business and Olivares AI Engineer builds only. A license is active on one server at a time; nothing in this answer counts servers or instances. Absent offline, in Community, and once the lease ended. Display only."),
 			"expires_at", obj("type", "string", "format", "date-time"),
 			"holder", obj("type", "string", "description", "Not sent by this engine; licensee names whom the license was issued to."),
+			"key_activation", ref("LicenseKeyActivation"),
+			"edition_switch_status", ref("EditionSwitchStatus"),
+			"edition_switch_available", obj("type", "boolean", "description", "True when 1-click edition switching is active on this server."),
+			"entitled_channel", ref("EntitledChannelStatus"),
 		), "required", arr("edition", "hot_apply", "status", "source", "managed_externally")),
 
 		// ── Console: connectors ─────────────────────────────────────
@@ -3060,10 +3115,11 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 				"required", arr("to", "install", "then", "console_action"),
 				"properties", obj(
 					"to", obj("type", "string", "enum", arr("engineer", "business", "enterprise"), "description", "The edition the license entitles; all are one licensed build."),
-					"install", obj("type", "string", "enum", arr("binary", "container", "package", "kubernetes"), "description", "How this engine was installed."),
+					"install", obj("type", "string", "enum", arr("binary", "container", "package", "appliance", "wsl", "kubernetes", "unknown"), "description", "How this engine was installed; unknown when this process could not ask the package manager who owns its binary."),
 					"command", obj("type", "string", "description", "The exact command for this installation; empty where the manifest does it."),
 					"then", obj("type", "string", "description", "What follows the command."),
-					"console_action", obj("type", "boolean", "description", "The apply operation takes the step itself, so the console offers a button."))),
+					"console_action", obj("type", "boolean", "description", "The apply operation takes the step itself, so the console offers a button."),
+					"route", obj("type", "string", "enum", arr("activate"), "description", "activate on a server activated with a key: command is then `olivares activate`, which finishes the switch from the activation the server stores, with no key, connection or download token. Absent otherwise."))),
 			"checked_at", obj("type", "string", "format", "date-time", "description", "When the channel facts were checked; absent when this engine has not checked since it started."),
 			"warnings", obj("type", "array", "items", obj("type", "string"), "description", "What the pre-upgrade check of the last check found (a registered folder the update will refuse, a license CRL it could not record), in the upgrade command's words; absent when it found nothing or no check ran."),
 		), "required", arr("edition", "version", "update_available", "running_sessions")),

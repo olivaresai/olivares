@@ -15,7 +15,7 @@ import (
 
 // edition.go is how the CLI answers a Business capability that is not there: one
 // sentence that names the feature, the edition that holds it by its whole name
-// (EDITIONS.md: a refusal names the edition in full), and where it is described,
+// (a refusal names the edition in full), and where it is described,
 // exit code 9, and no
 // HTTP status or build vocabulary (the maintainer's decision on N1 RU-02, 2026-10-01: `mcp
 // pins ls` answered "requires the enterprise add-on (HTTP 501)").

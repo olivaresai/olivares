@@ -44,6 +44,9 @@ func UserBusUnhideable() error { return nil }
 // UserBusDirs is empty off Linux.
 func UserBusDirs() []string { return nil }
 
+// ProbeCover: mount namespaces are Linux's.
+func ProbeCover(string) error { return fmt.Errorf("%w (%s)", ErrMountsUnavailable, runtime.GOOS) }
+
 // IsMountsProbe is always false off Linux.
 func IsMountsProbe([]string) bool { return false }
 

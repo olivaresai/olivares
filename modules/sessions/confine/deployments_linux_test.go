@@ -43,9 +43,15 @@ func repoFile(t *testing.T, name string) []byte {
 	return raw
 }
 
+// routeNamespaces are the namespace types the session's route to the network asks of the unit
+// beyond viewNamespaces: pasta, which the engine runs under the unit, puts its own daemon in new
+// mount, IPC, UTS and PID namespaces and refuses to start when one is denied (measured on
+// Ubuntu 24.04 and AlmaLinux 10: "unshare: Operation not permitted").
+var routeNamespaces = map[string]uintptr{"uts": syscall.CLONE_NEWUTS}
+
 // TestThePackagedUnitAllowsTheNamespacesOfAConfinedChild: RestrictNamespaces= of the unit the
-// packages and the appliance install names every namespace type the launch chain clones, and
-// no other.
+// packages and the appliance install names every namespace type the launch chain clones and
+// the session's route needs, and no other.
 func TestThePackagedUnitAllowsTheNamespacesOfAConfinedChild(t *testing.T) {
 	for _, unit := range []string{"packaging/service/systemd.service", "packaging/systemd/olivares.service"} {
 		var allowed []string
@@ -59,10 +65,67 @@ func TestThePackagedUnitAllowsTheNamespacesOfAConfinedChild(t *testing.T) {
 				t.Errorf("%s: RestrictNamespaces=%s does not allow the %q namespace, which a confined child is started in; with two or more people every session is refused", unit, strings.Join(allowed, " "), name)
 			}
 		}
-		for _, name := range allowed {
-			if _, ok := viewNamespaces[name]; !ok {
-				t.Errorf("%s: RestrictNamespaces allows the %q namespace, which no confined child asks for", unit, name)
+		for name := range routeNamespaces {
+			if !slices.Contains(allowed, name) {
+				t.Errorf("%s: RestrictNamespaces=%s does not allow the %q namespace, which pasta needs; a session gets no route to the network", unit, strings.Join(allowed, " "), name)
 			}
+		}
+		for _, name := range allowed {
+			_, view := viewNamespaces[name]
+			_, route := routeNamespaces[name]
+			if !view && !route {
+				t.Errorf("%s: RestrictNamespaces allows the %q namespace, which neither a confined child nor the session's route asks for", unit, name)
+			}
+		}
+	}
+}
+
+// TestThePackagedUnitGivesTheSessionRouteWhatItNeeds: a session's route to the network (git
+// over SSH, any TCP or UDP) is pasta or slirp4netns, which the engine starts under the unit.
+// Measured on the 1.0.0 packages (Ubuntu 24.04 and 26.04, Debian 13, AlmaLinux 10): with
+// PrivateDevices= alone /dev/net/tun is missing from the engine's /dev and the session has no
+// route; bound in without DeviceAllow=, open() of it fails with EPERM; pasta then refuses to
+// start without pivot_root and umount2. The unit keeps PrivateDevices= and chroot refused, and
+// gives the device read and write only, never mknod.
+func TestThePackagedUnitGivesTheSessionRouteWhatItNeeds(t *testing.T) {
+	for _, unit := range []string{"packaging/service/systemd.service", "packaging/systemd/olivares.service"} {
+		set := map[string][]string{}
+		for _, line := range strings.Split(string(repoFile(t, unit)), "\n") {
+			if name, value, ok := strings.Cut(strings.TrimSpace(line), "="); ok && !strings.HasPrefix(name, "#") {
+				set[name] = append(set[name], value)
+			}
+		}
+		if !slices.Equal(set["PrivateDevices"], []string{"true"}) {
+			t.Errorf("%s: PrivateDevices=%v, want true: only /dev/net/tun is added to the engine's /dev", unit, set["PrivateDevices"])
+		}
+		if !slices.Equal(set["BindPaths"], []string{"-/dev/net/tun"}) {
+			t.Errorf("%s: BindPaths=%v, want -/dev/net/tun alone (optional: a host without the device still starts)", unit, set["BindPaths"])
+		}
+		if !slices.Equal(set["DeviceAllow"], []string{"/dev/net/tun rw"}) {
+			t.Errorf("%s: DeviceAllow=%v, want /dev/net/tun rw alone (no mknod, no other device)", unit, set["DeviceAllow"])
+		}
+		if _, ok := set["DevicePolicy"]; ok {
+			t.Errorf("%s: DevicePolicy=%v: PrivateDevices= already makes the policy closed", unit, set["DevicePolicy"])
+		}
+		admitted := map[string]bool{}
+		for _, value := range set["SystemCallFilter"] {
+			if strings.HasPrefix(value, "~") {
+				for _, name := range strings.Fields(strings.TrimPrefix(value, "~")) {
+					admitted[name] = false
+				}
+				continue
+			}
+			for _, name := range strings.Fields(value) {
+				admitted[name] = true
+			}
+		}
+		for _, name := range []string{"pivot_root", "umount2"} {
+			if !admitted[name] {
+				t.Errorf("%s: SystemCallFilter= does not admit %s by name after the refused groups; pasta refuses to start without it", unit, name)
+			}
+		}
+		if admitted["chroot"] {
+			t.Errorf("%s: SystemCallFilter= admits chroot, which no session route asks for", unit)
 		}
 	}
 }

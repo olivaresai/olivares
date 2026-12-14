@@ -142,6 +142,35 @@ export const REFUSAL_CODES = [
 
 export type RefusalCode = (typeof REFUSAL_CODES)[number]
 
+/** The causes a commit_refused names (connectors/gitpublish CommitRefused*). Each has copy
+ * under `commitRefused.<reason>`; a commit_refused without one (an older engine) keeps the
+ * code's own line. */
+export const COMMIT_REFUSED_REASONS = [
+  'read_only',
+  'still_working',
+  'no_identity',
+  'message',
+  'nested_repository',
+  'git',
+  'session',
+] as const
+
+/** The causes whose words are the engine's (Git's own, or the session's): shown beside the copy. */
+const COMMIT_REFUSED_IN_ENGINE_WORDS: ReadonlySet<string> = new Set([
+  'nested_repository',
+  'git',
+  'session',
+])
+
+function isCommitRefusedReason(
+  reason: unknown,
+): reason is (typeof COMMIT_REFUSED_REASONS)[number] {
+  return (
+    typeof reason === 'string' &&
+    (COMMIT_REFUSED_REASONS as readonly string[]).includes(reason)
+  )
+}
+
 export function isKnownRefusal(code: string): code is RefusalCode {
   return (REFUSAL_CODES as readonly string[]).includes(code)
 }
@@ -160,8 +189,17 @@ export type PublicationOutcome =
   | { kind: 'uncertain'; intent: PublicationIntent }
   /** The host refused the effect; the 409 body is the intent with its reason. */
   | { kind: 'rejected'; intent: PublicationIntent }
-  /** The engine refused before dispatch, with a code and sometimes the intent it names. */
-  | { kind: 'refused'; code: string; status: number; intentId?: string }
+  /** The engine refused before dispatch, with a code and sometimes the intent it names.
+   * A commit_refused names its one cause (`reason`, COMMIT_REFUSED_REASONS) and, where the
+   * cause is Git's or the session's, the engine's words for it (`detail`). */
+  | {
+      kind: 'refused'
+      code: string
+      status: number
+      intentId?: string
+      reason?: string
+      detail?: string
+    }
   /** No answer arrived. The request may have been recorded: look, do not resend. */
   | { kind: 'unknown' }
 
@@ -195,17 +233,25 @@ export function outcomeOf(
     }
     const flat =
       typeof body === 'object' && body !== null
-        ? (body as { error?: unknown; intent_id?: unknown })
+        ? (body as { error?: unknown; intent_id?: unknown; reason?: unknown })
         : {}
     const code = typeof flat.error === 'string' ? flat.error : error.code
-    return typeof flat.intent_id === 'string' && flat.intent_id !== ''
-      ? {
-          kind: 'refused',
-          code,
-          status: error.status,
-          intentId: flat.intent_id,
-        }
-      : { kind: 'refused', code, status: error.status }
+    const refused: PublicationOutcome = {
+      kind: 'refused',
+      code,
+      status: error.status,
+    }
+    if (typeof flat.intent_id === 'string' && flat.intent_id !== '')
+      refused.intentId = flat.intent_id
+    // Nothing to ship because no change of the folder is this session's: said as that.
+    if (code === 'nothing_to_ship' && flat.reason === 'nothing_of_this_session')
+      refused.reason = flat.reason
+    if (code === 'commit_refused' && isCommitRefusedReason(flat.reason)) {
+      refused.reason = flat.reason
+      if (COMMIT_REFUSED_IN_ENGINE_WORDS.has(flat.reason))
+        refused.detail = error.message
+    }
+    return refused
   }
   if (error instanceof NetworkError) return { kind: 'unknown' }
   // Anything else never reached the engine as far as this console can tell; saying

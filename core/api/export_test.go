@@ -112,3 +112,37 @@ func RegistrarDoorsForTest() []string {
 	}
 	return doors
 }
+
+// SetStandingTimingForTest sets the standing watch's recheck and grace, and returns the
+// restore.
+func SetStandingTimingForTest(recheck, grace time.Duration) (restore func()) {
+	r, g := standingRecheck, standingUnverifiedGrace
+	standingRecheck, standingUnverifiedGrace = recheck, grace
+	return func() { standingRecheck, standingUnverifiedGrace = r, g }
+}
+
+// SetStandingStoreForTest replaces what the standing watch asks the store; nil restores the
+// authenticator.
+func (s *Server) SetStandingStoreForTest(
+	resolve func(context.Context, auth.PrincipalRef, model.TenantID) (auth.Principal, error),
+	authenticate func(context.Context, string) (auth.Principal, error),
+) {
+	s.standingResolver, s.standingAuthenticator = resolve, authenticate
+}
+
+// NoteStandingTenantForTest is noteStandingTenant: a gRPC call naming its organization.
+func NoteStandingTenantForTest(ctx context.Context, tenant model.TenantID) {
+	noteStandingTenant(ctx, tenant)
+}
+
+// GRPCStreamAuthInterceptorForTest is the stream authentication interceptor.
+func (s *Server) GRPCStreamAuthInterceptorForTest() grpc.StreamServerInterceptor {
+	return s.grpcStreamAuthInterceptor
+}
+
+// ErrStandingLostForTest and ErrStandingUnverifiedForTest are the causes the watch ends a
+// request with.
+var (
+	ErrStandingLostForTest       = ErrStandingLost
+	ErrStandingUnverifiedForTest = ErrStandingUnverified
+)

@@ -27,21 +27,40 @@ import tomllib
 
 TARGET = Path(__file__).with_name('artifact-secrets-binary.toml')
 DISABLED = ('generic-api-key', 'sourcegraph-access-token')
-# The prefixed Sourcegraph token, which the disabled default rule also matched, keeps a rule of its own. It is written
-# here as the default writes it, anchors included, and goes through the same transformation as every default rule.
+# Prefixed token rules carried alongside disabled or anchored default rules. Each is written here with its upstream
+# anchors and goes through the same unanchoring transformation as every default rule:
+#   - sourcegraph-access-token-prefixed: covers sgp_ tokens while the broad bare-40-hex default rule is disabled;
+#   - vault-service-token-prefixed, square-access-token-prefixed, alibaba-access-key-id-prefixed: cover the modern
+#     distinct-prefix forms (hvs., sq0atp-, LTAI5t) even when packed between two compiled string literals, while the
+#     three default rules stay in ANCHORED for their short/legacy forms (s.<24>, EAAA..., generic LTAI<20>).
 OWN_RULES = (
     {'id': 'sourcegraph-access-token-prefixed',
      'description': 'A Sourcegraph access token with its sgp_ prefix, in a compiled program.',
      'regex': r'\b(sgp_(?:[a-fA-F0-9]{16}|local)_[a-fA-F0-9]{40}|sgp_[a-fA-F0-9]{40})\b',
      'keywords': ['sgp_']},
+    {'id': 'vault-service-token-prefixed',
+     'description': 'A HashiCorp Vault service token with its hvs. prefix, in a compiled program.',
+     'regex': r'\b(hvs\.[\w-]{90,120})(?:[\x60\'"\s;]|\\[nr]|$)',
+     'entropy': 3.5,
+     'keywords': ['hvs.']},
+    {'id': 'square-access-token-prefixed',
+     'description': 'A Square access token with its sq0atp- prefix, in a compiled program.',
+     'regex': r'\b(sq0atp-[\w-]{22,60})(?:[\x60\'"\s;]|\\[nr]|$)',
+     'entropy': 2.0,
+     'keywords': ['sq0atp-']},
+    {'id': 'alibaba-access-key-id-prefixed',
+     'description': 'An Alibaba Cloud AccessKey ID with its LTAI5t prefix, in a compiled program.',
+     'regex': r'\b(LTAI5t(?i)[a-z0-9]{18})(?:[\x60\'"\s;]|\\[nr]|$)',
+     'entropy': 2.0,
+     'keywords': ['ltai5t']},
 )
-# Three default rules keep their anchors: without them each matches a shape every compiled program carries, so the
-# gate would block every release. Measured on Olivares AI Community's release binaries (linux and darwin, amd64 and
-# arm64) on 2026-12-07, with every other rule's anchors removed: vault-service-token's legacy form (s. and 24
-# letters or digits) 150-151 times in Go type names (*tls.new..., *dns.Sync...), alibaba-access-key-id twice in a
-# go.sum hash of the build information (h1:...LTAI...), square-access-token's EAAA form twice in base64 data; no
-# other rule matched, and a program of the standard library alone matched only vault-service-token. A token of these
-# shapes between two literals is therefore not found.
+# Three default rules keep their anchors for their short/legacy forms: without them each matches a shape every compiled
+# program carries, so the gate would block every release. Measured on Olivares AI Community's release binaries (linux
+# and darwin, amd64 and arm64) on 2026-12-07, with every other rule's anchors removed: vault-service-token's legacy
+# form (s. and 24 letters or digits) 150-151 times in Go type names (*tls.new..., *dns.Sync...), alibaba-access-key-id
+# twice in a go.sum hash of the build information (h1:...LTAI...), square-access-token's EAAA form twice in base64
+# data; no other rule matched, and a program of the standard library alone matched only vault-service-token. Their
+# modern prefixed forms (hvs., sq0atp-, LTAI5t) run unanchored in OWN_RULES above.
 ANCHORED = ('alibaba-access-key-id', 'square-access-token', 'vault-service-token')
 RULE_HEADER = b'[[rules]]\nid = "'
 ANCHORS = ('\\b', '\\B', '\\A', '\\z', '^', '$')
@@ -285,12 +304,13 @@ def render(defaults, version, anchored=False, keep=ANCHORED):
         '#                             every Go or dependency release;',
         '#   sourcegraph-access-token  any bare 40-hex value (every Go program carries its commit as vcs.revision) once',
         '#                             the word sourcegraph is anywhere in the same file (github.com/sourcegraph/conc).',
-        '# The prefixed Sourcegraph token keeps a rule of its own below. A compiler packs string literals end to end',
+        '# The prefixed Sourcegraph token and the distinct-prefix forms of the three anchored rules (hvs., sq0atp-,',
+        '# LTAI5t) keep unanchored rules of their own below. A compiler packs string literals end to end',
         '# with no separator, so a token between two other literals has a word character on each side: every rule',
         '# whose match begins or ends on an anchor (\\b, \\B, ^, $, \\A, \\z, or a group offering one, such as the default',
         '# terminator) is overridden below by its ID without the anchors at the edges of its match, and keeps the rest',
-        '# of the default rule. Three keep their anchors, because without them each matches what every compiled',
-        '# program carries (measured on the release binaries: Go type names, a go.sum hash, base64 data):',
+        '# of the default rule. Three keep their anchors for their short/legacy forms, because without them each matches',
+        '# what every compiled program carries (measured on the release binaries: Go type names, a go.sum hash, base64):',
         '#   ' + ', '.join(ANCHORED) + '.',
         '# No allowlist: what this file does not disable blocks, and a reviewed exception is an exact secret hash in',
         '# artifact-secrets-exemptions.json.',
@@ -300,8 +320,10 @@ def render(defaults, version, anchored=False, keep=ANCHORED):
     ]
     for rule in OWN_RULES:
         lines += ['', '[[rules]]', f'id = "{rule["id"]}"', f'description = "{rule["description"]}"',
-                  'regex = ' + toml_string(rule['regex'] if anchored else unanchored(rule['regex'])),
-                  'keywords = [' + ', '.join(f'"{keyword}"' for keyword in rule['keywords']) + ']']
+                  'regex = ' + toml_string(rule['regex'] if anchored else unanchored(rule['regex']))]
+        if 'entropy' in rule:
+            lines.append(f'entropy = {rule["entropy"]}')
+        lines.append('keywords = [' + ', '.join(f'"{keyword}"' for keyword in rule['keywords']) + ']')
     overrides = overridden(defaults)
     if not keep:
         overrides.update({rule: unanchored(defaults[rule]['regex']) for rule in ANCHORED})

@@ -48,7 +48,7 @@ import (
 // re-runnable without cleanup and cannot collide with a sibling test.
 
 // requirePostgresSuperuserDSN uses the same fixture gate as the rest of the suite.
-// CI alone does not promise a PostgreSQL service: main-suite has separate module
+// CI alone does not promise a PostgreSQL service: the development suite has separate module
 // and PostgreSQL jobs. The latter declares pgtest.EnvRequired through
 // scripts/ci-postgres-service.sh so an unreachable fixture cannot become a skip.
 func requirePostgresSuperuserDSN(t *testing.T, what string) string {

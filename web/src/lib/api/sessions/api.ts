@@ -111,6 +111,18 @@ type FolderTerminalClosed =
   paths['/v1/m/sessions/workspaces/{ref}/terminals/{tid}']['delete']['responses'][200]['content']['application/json']
 type RunTerminalClosed =
   paths['/v1/m/sessions/runs/{ref}/terminals/{tid}']['delete']['responses'][200]['content']['application/json']
+type FolderGitTrust =
+  paths['/v1/m/sessions/workspaces/{ref}/git-trust']['get']['responses'][200]['content']['application/json']
+type RunGitTrust =
+  paths['/v1/m/sessions/runs/{ref}/git-trust']['get']['responses'][200]['content']['application/json']
+type FolderGitTrustAccepted =
+  paths['/v1/m/sessions/workspaces/{ref}/git-trust']['post']['responses'][200]['content']['application/json']
+type RunGitTrustAccepted =
+  paths['/v1/m/sessions/runs/{ref}/git-trust']['post']['responses'][200]['content']['application/json']
+type FolderGitTrustUndone =
+  paths['/v1/m/sessions/workspaces/{ref}/git-trust']['delete']['responses'][200]['content']['application/json']
+type RunGitTrustUndone =
+  paths['/v1/m/sessions/runs/{ref}/git-trust']['delete']['responses'][200]['content']['application/json']
 
 /**
  * Claude Code OPERATE endpoints (module II) — under /v1/m/sessions/,
@@ -146,6 +158,9 @@ const ref = (r: string) => encodeURIComponent(r)
 /** The terminal place of a session that works in a folder of its own, which no registered
  * folder holds («A new folder for this session»): `run:` and the run's reference. */
 export const RUN_TERMINAL_PREFIX = 'run:'
+
+/** A Git repository as the guard of a person's git sees it (GET …/git-trust). */
+export type GitTrust = FolderGitTrust
 
 /** The run of a session-own terminal place (`run:<run_ref>`); null for a registered folder.
  * The calls below name each route literally, so the DTO census reads every route. */
@@ -628,6 +643,14 @@ export const agentOpsApi = {
   /** Local Git status; every action runs inside the session OS boundary. */
   gitStatus: (r: string, opts?: { signal?: AbortSignal }) =>
     http.get<RunGitStatusDTO>(`${RUNS}/${ref(r)}/git`, opts),
+  /** The Git status with what a ship would commit (this session's changes, and only them),
+   * what it would leave in the folder with why, and what commits already on the branch would
+   * be pushed. Reading changes nothing in the folder. */
+  gitShipPreview: (r: string, opts?: { base?: string; signal?: AbortSignal }) =>
+    http.get<RunGitStatusDTO>(`${RUNS}/${ref(r)}/git`, {
+      query: opts?.base ? { ship: '1', base: opts.base } : { ship: '1' },
+      signal: opts?.signal,
+    }),
   /** The Git status with one file's staged and unstaged hunks. Reading changes nothing. */
   gitHunks: (r: string, path: string, opts?: { signal?: AbortSignal }) =>
     http.get<RunGitStatusDTO>(`${RUNS}/${ref(r)}/git`, {
@@ -1320,6 +1343,65 @@ export const agentOpsApi = {
           request,
         )
   },
+  /** A Git repository in the folder as the guard of a person's git sees it, and whether the
+   * caller accepted it as it is now. Reading it changes nothing. */
+  gitTrust: (
+    r: string,
+    path: string,
+    opts: TenantRequestOptions & Pick<RequestOptions, 'signal'>,
+  ) => {
+    const run = terminalRun(r)
+    return run === null
+      ? http.get<FolderGitTrust>(`${WORKSPACES}/${ref(r)}/git-trust`, {
+          ...opts,
+          query: { path },
+        })
+      : http.get<RunGitTrust>(`${RUNS}/${ref(run)}/git-trust`, {
+          ...opts,
+          query: { path },
+        })
+  },
+  /** Accepts, for the caller alone, the repository with the configuration and hooks it read
+   * (digest). A repository that changed since answers 409 git_repository_changed. */
+  acceptGitRepository: (
+    r: string,
+    body: { path: string; digest: string },
+    opts: TenantRequestOptions,
+  ) => {
+    const run = terminalRun(r)
+    return run === null
+      ? http.post<FolderGitTrustAccepted>(
+          `${WORKSPACES}/${ref(r)}/git-trust`,
+          body,
+          opts,
+        )
+      : http.post<RunGitTrustAccepted>(
+          `${RUNS}/${ref(run)}/git-trust`,
+          body,
+          opts,
+        )
+  },
+  /** Ends the caller's acceptance of the repository. */
+  undoGitTrust: (r: string, path: string, opts: TenantRequestOptions) => {
+    const run = terminalRun(r)
+    return run === null
+      ? http.delete<FolderGitTrustUndone>(
+          `${WORKSPACES}/${ref(r)}/git-trust`,
+          undefined,
+          {
+            ...opts,
+            query: { path },
+          },
+        )
+      : http.delete<RunGitTrustUndone>(
+          `${RUNS}/${ref(run)}/git-trust`,
+          undefined,
+          {
+            ...opts,
+            query: { path },
+          },
+        )
+  },
   closeTerminal: (r: string, id: string, request: TenantRequestOptions) => {
     const run = terminalRun(r)
     return run === null
@@ -1569,6 +1651,9 @@ export const agentOpsKeys = {
   /** The session's Git status, read under the authority boundary like `boundaryScope`. */
   runGit: (tenant: string | null, epoch: number, r: string) =>
     ['agentops', tenant, 'b', epoch, 'git', r] as const,
+  /** What a ship of the session would commit and leave out. */
+  runShip: (tenant: string | null, r: string) =>
+    ['agentops', tenant, 'run', r, 'ship'] as const,
   runActivity: (tenant: string | null, r: string) =>
     ['agentops', tenant, 'run', r, 'activity'] as const,
   runMessages: (tenant: string | null, r: string) =>

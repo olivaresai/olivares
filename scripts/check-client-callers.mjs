@@ -173,7 +173,7 @@ if (process.argv.includes('--list')) process.exit(0)
 // ⛔ THE AUTHORITY IS THE LIST, NOT THE NUMBER. `BASE` stays below for continuity of the
 // message, but what decides is the SET. A total allows SUBSTITUTION: a branch
 // can add two orphans and remove two others and the counter does not move while the
-// set has changed entirely. Measured on 2026-08-18 integrating #856 — the real delta
+// set has changed entirely. Measured on 2026-08-18 integrating — the real delta
 // (`complianceApi.aimsPack`, `complianceApi.fedrampPack`) had to be computed BY HAND
 // comparing the complete lists of two trees, because the gate only knew how to say 102>100.
 //

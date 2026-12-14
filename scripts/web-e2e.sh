@@ -47,7 +47,7 @@ WORK="$(mktemp -d)"
 #
 # git exports GIT_DIR to every hook invoked from a LINKED WORKTREE, and GIT_DIR OUTRANKS `-C`.
 # A script that pairs `mktemp -d` with a git call can therefore drive the LIVE repository
-# instead of its sandbox — measured on 2026-08-06, when it left the branch of PR #526 pointing
+# instead of its sandbox — measured on 2026-08-06, when it left the branch of a pull request pointing
 # at a fixture commit and stamped core.bare=true on the shared config.
 #
 # It became a member of that class in this repository's own history rather than by design:
@@ -64,9 +64,9 @@ _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/g
 
 # The engine binary is built ONE way outside a release: see scripts/lib/build-bin.sh.
 # Writing the flags out longhand here is what let five scripts drift from build:bin — and
-# RESTORING it is not decoration: the union of #625 and #626 was resolved with
+# RESTORING it is not decoration: the union of two earlier changes was resolved with
 # `git checkout --theirs`, which takes the WHOLE file and silently dropped this line and its
-# call below. #625 had already fixed this script; the merge un-fixed it.
+# call below. The first of them had already fixed this script; the merge un-fixed it.
 . "$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/build-bin.sh"
 
 PIDFILE="$WORK/engine.pids"

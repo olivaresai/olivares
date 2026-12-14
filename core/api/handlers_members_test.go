@@ -647,3 +647,64 @@ func TestTheLedgerListShowsOnlyTheRoleOfAMembershipAct(t *testing.T) {
 		}
 	}
 }
+
+func TestPendingLocalInviteIsNotSSOOnly(t *testing.T) {
+	h := newHarness(t)
+	admin := h.adminLogin()
+	tenant := h.createOrg(admin, "invite-roster")
+	h.elevate(admin)
+
+	inv := h.do("POST", "/v1/onboard", admin, map[string]any{
+		"email":    "pending@invite-roster.example",
+		"role":     auth.RoleEditor,
+		"mode":     "invite",
+		"delivery": "link",
+	}, tenantHdr(tenant))
+	if inv.code != http.StatusCreated {
+		t.Fatalf("onboard invite = %d %s, want 201", inv.code, inv.raw)
+	}
+
+	if err := h.st.AuthMutate(t.Context(), func(as store.AuthScope) error {
+		u, err := as.Users().Create(t.Context(), model.User{
+			Email:      "sso@invite-roster.example",
+			Status:     model.StatusActive,
+			ExternalID: "idp-sub-1",
+			SsoSubject: "https://idp.example\x1fidp-sub-1",
+		})
+		if err != nil {
+			return err
+		}
+		_, err = as.Memberships().Create(t.Context(), model.Membership{
+			UserID:         u.ID,
+			TargetTenantID: tenant,
+			Role:           auth.RoleEditor,
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("seed sso user: %v", err)
+	}
+
+	roster := h.do("GET", "/v1/members", admin, nil, tenantHdr(tenant))
+	if roster.code != http.StatusOK {
+		t.Fatalf("GET /v1/members = %d %s", roster.code, roster.raw)
+	}
+	byEmail := map[string]map[string]any{}
+	for _, raw := range roster.body["items"].([]any) {
+		m := raw.(map[string]any)
+		byEmail[m["email"].(string)] = m
+	}
+	pending, ok := byEmail["pending@invite-roster.example"]
+	if !ok {
+		t.Fatalf("pending invite missing from roster: %s", roster.raw)
+	}
+	if pending["sso_only"] != false {
+		t.Errorf("pending local invite sso_only = %v, want false", pending["sso_only"])
+	}
+	ssoUser, ok := byEmail["sso@invite-roster.example"]
+	if !ok {
+		t.Fatalf("sso user missing from roster: %s", roster.raw)
+	}
+	if ssoUser["sso_only"] != true {
+		t.Errorf("federated sso user sso_only = %v, want true", ssoUser["sso_only"])
+	}
+}

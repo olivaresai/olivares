@@ -129,3 +129,49 @@ describe('the uncertain card keeps reconcile beside the open-intent button', () 
     expect(classes(open.parentElement!)).toContain('flex-wrap')
   })
 })
+
+describe('a refused commit', () => {
+  it('says its one cause, never every cause at once', () => {
+    render(
+      <OutcomePanel
+        outcome={{
+          kind: 'refused',
+          code: 'commit_refused',
+          status: 422,
+          reason: 'no_identity',
+        }}
+        onOpenIntent={vi.fn()}
+        canReconcile={false}
+      />,
+    )
+    expect(
+      screen.getByText(/Your profile has no name and email/),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/read-only, still working/)).toBeNull()
+  })
+
+  it('shows Git’s own words where Git refused', () => {
+    render(
+      <OutcomePanel
+        outcome={{
+          kind: 'refused',
+          code: 'commit_refused',
+          status: 422,
+          reason: 'git',
+          detail:
+            'Git refused the operation: fatal: unable to write new index file',
+        }}
+        onOpenIntent={vi.fn()}
+        canReconcile={false}
+      />,
+    )
+    expect(
+      screen.getByText('Git refused the commit. What Git said:'),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Git refused the operation: fatal: unable to write new index file',
+      ),
+    ).toBeInTheDocument()
+  })
+})

@@ -18,7 +18,7 @@ import (
 )
 
 // The commands of capabilities placed above Community whose files the Community export
-// withholds (ci/edition-paths.tsv; an internal design note (not shipped) decides the edition): the file that
+// withholds (ci/edition-paths.tsv places them): the file that
 // defines a command registers its builder in its init, and a build without the file holds no
 // node for it. Its use is answered by the group it would sit in (rejectUnknownSubcommand, the
 // root's flag errors, help): the edition refusal with the edition exit code, and no request.
@@ -27,8 +27,7 @@ import (
 // paidCommands answers in the words installEditionAnswers gives every paid command's
 // refusal; any other names one route of its capability, and answers the engine's
 // own refusal of that route below its edition. Where the route gate places no route of the
-// capability, the row names the edition and the capability's title as an internal design note (not shipped)
-// gives them, in the gate's sentence.
+// capability, the row names the edition and the capability's title, in the gate's sentence.
 
 // withheldCommand is one row: a route, or an edition and a title, or neither for a command
 // of paidCommands.
@@ -36,14 +35,14 @@ type withheldCommandRow struct{ method, route, edition, title string }
 
 // withheldCommands are the withheld commands by path.
 var withheldCommands = map[string]withheldCommandRow{
-	// EDITIONS R18, R8: the route gate places each module's namespace.
+	// The route gate places each module's namespace.
 	"eventing": {method: "POST", route: "/v1/m/eventing"},
 	"skills":   {method: "POST", route: "/v1/m/skills"},
-	// EDITIONS I8, I9: local groups, the group list (Business); T10: network folders (Engineer).
+	// Local groups, the group list (Business); T10: network folders (Engineer).
 	// The route gate places no route of either.
 	"groups":    {edition: license.EditionBusiness, title: "Groups of people"},
 	"netfolder": {edition: license.EditionEngineer, title: "Network folders"},
-	// EDITIONS P7, P10, U5, R7: the model stack, voice and the managed policy files.
+	// The model stack, voice and the managed policy files.
 	"models":          {method: "POST", route: "/v1/m/models"},
 	"inference-proxy": {method: "POST", route: "/v1/m/inferenceproxy"},
 	"finops":          {},
@@ -52,7 +51,7 @@ var withheldCommands = map[string]withheldCommandRow{
 	"claude-policy":   {method: "POST", route: "/v1/m/claude-policy"},
 	"codex":           {method: "POST", route: "/v1/m/claude-policy"},
 	"grok":            {method: "POST", route: "/v1/m/claude-policy"},
-	// EDITIONS R11-R13, P6, R29, R8 (the wiki skill), R15, R16, R17: governed data and the builders' tools.
+	// Governed data and the builders' tools, the wiki skill among them.
 	"knowledge":    {method: "POST", route: "/v1/m/knowledge"},
 	"sourcescope":  {method: "POST", route: "/v1/m/sourcescope"},
 	"catalog":      {method: "POST", route: "/v1/m/catalog"},
@@ -60,77 +59,61 @@ var withheldCommands = map[string]withheldCommandRow{
 	"capabilities": {method: "POST", route: "/v1/m/capabilities"},
 	"evals":        {method: "POST", route: "/v1/m/evals"},
 	"sandbox":      {method: "POST", route: "/v1/m/sandbox"},
-	// EDITIONS V11, R19, U6, M3 and the access map: the route gate places each module's namespace.
+	// Health, notifications, usage, inventory and the access map: the route gate places each module's namespace.
 	"health":    {method: "POST", route: "/v1/m/health"},
 	"notify":    {method: "POST", route: "/v1/m/notify"},
 	"adoption":  {method: "POST", route: "/v1/m/adoption"},
 	"accessmap": {method: "POST", route: "/v1/m/accessmap"},
 	"inventory": {method: "POST", route: "/v1/m/inventory"},
-	// EDITIONS A9: reports, on demand, scheduled and branded. The route gate places no route of it.
+	// Reports, on demand, scheduled and branded. The route gate places no route of it.
 	"reporting": {edition: license.EditionBusiness, title: "Reports"},
-	// EDITIONS K3: the session communication plane; the route gate places its sends.
+	// The session communication plane; the route gate places its sends.
 	"message": {method: "POST", route: "/v1/m/sessions/messages"},
-	// EDITIONS U2: the usage across sessions; the route gate places its read at Engineer.
+	// The usage across sessions; the route gate places its read at Engineer.
 	"session usage": {method: "GET", route: "/v1/m/sessions/usage"},
-	// EDITIONS O3, FL3 and the red team: paidCommands names each.
+	// Recording, deployment and the red team: paidCommands names each.
 	"recording": {},
 	"deploy":    {},
 	"redteam":   {},
-	// EDITIONS R26 (the threat-intelligence feed) and FL5 (the edge collector): paidCommands names each.
+	// The threat-intelligence feed and the edge collector: paidCommands names each.
 	"threatintel": {},
 	// The security group's publisher side: the PSIRT advisory producer, the rule-pack channel
 	// and the drill of the pipeline. Their files are placed Engineer (ci/edition-paths.tsv);
-	// `security check`, the self-check, is in every edition (EDITIONS V9).
+	// `security check`, the self-check, is in every edition.
 	"security advisories": {edition: license.EditionEngineer, title: "Security advisory publishing"},
 	"security rulepack":   {edition: license.EditionEngineer, title: "Security rule-pack publishing"},
 	"security drill":      {edition: license.EditionEngineer, title: "The security advisory drill"},
-	// EDITIONS K2 and K3: work items and their protocol bindings are Engineer; the route gate
+	// Work items and their protocol bindings are Engineer; the route gate
 	// places the work items' writes.
 	"work": {method: "POST", route: "/v1/m/sessions/work-items"},
-	// EDITIONS R5: security findings are Engineer; the route gate places the security module.
+	// Security findings are Engineer; the route gate places the security module.
 	"findings": {method: "POST", route: "/v1/m/security"},
-	// EDITIONS R14: the MCP servers the administrators manage for sessions are Engineer, and
+	// The MCP servers the administrators manage for sessions are Engineer, and
 	// R26: tool pinning is Business (paidCommands names it).
 	"mcp":      {method: "POST", route: "/v1/console/mcp-gateway"},
 	"mcp pins": {},
-	// EDITIONS A6 and A8: retention and the compliance frameworks are Business; the module's
+	// Retention and the compliance frameworks are Business; the module's
 	// placement names no title the route gate could read.
 	"compliance": {edition: license.EditionBusiness, title: "Compliance Packs"},
 	"collector":  {},
 	// The audit observe promotion report: paidCommands places it Business, beside the audit
-	// evidence (EDITIONS A4); no row of EDITIONS names it, so it stays in the higher edition.
+	// evidence; no placement names it, so it stays in the higher edition.
 	"audit observe-report": {},
-	// EDITIONS V12: local traces and the ingestion health are Engineer. The group stays in every
+	// Local traces and the ingestion health are Engineer. The group stays in every
 	// edition for the proof of origin of the running binary (V9, `observability attestation`,
 	// an open route of core/api/edition_routes.go).
 	"observability ingestion-health": {method: "POST", route: "/v1/m/observability"},
 	"observability traces":           {method: "POST", route: "/v1/m/observability"},
-	// EDITIONS R11: governed retrieval setup configures the Engineer knowledge plane.
+	// Governed retrieval setup configures the Engineer knowledge plane.
 	"quickstart governed-rag": {method: "POST", route: "/v1/m/knowledge"},
 }
 
 // withheldCommandBuilders holds the builder of each withheld command the tree carries.
 var withheldCommandBuilders = map[string]func() *cobra.Command{}
 
-// registerWithheldCommand is called from the init of a withheld command's file; path is the
-// command's path without the binary («finops», «compliance holds»).
-func registerWithheldCommand(path string, build func() *cobra.Command) {
-	if _, listed := withheldCommands[path]; !listed {
-		panic("registerWithheldCommand: " + path + " is not in withheldCommands")
-	}
-	withheldCommandBuilders[path] = build
-}
-
 // withheldFlaggedBuilders holds the builder of each withheld subcommand that reads the
 // connection flags its group declares (authClientFlags.addPersistent on the group).
 var withheldFlaggedBuilders = map[string]func(*authClientFlags) *cobra.Command{}
-
-// registerWithheldFlaggedCommand is registerWithheldCommand for a subcommand built on its
-// group's connection flags: the group calls withheldFlaggedCommand with them.
-func registerWithheldFlaggedCommand(path string, build func(*authClientFlags) *cobra.Command) {
-	registerWithheldCommand(path, func() *cobra.Command { return build(&authClientFlags{}) })
-	withheldFlaggedBuilders[path] = build
-}
 
 // withheldFlaggedCommand builds the subcommand at path on its group's flags where the tree
 // carries its file; nil where it does not, so the group holds no node for it.

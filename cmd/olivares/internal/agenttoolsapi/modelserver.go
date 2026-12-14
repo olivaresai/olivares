@@ -614,9 +614,12 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 			return abort(fmt.Errorf("the engine could not keep this start, so %s would not come back after a restart: %w", spec.name, err))
 		}
 	}
-	cmd, err := m.build()(ctx, []string{dir}, readable, program, args...)
+	cmd, releaseCmd, err := m.build()(ctx, []string{dir}, readable, program, args...)
 	if err != nil {
 		return abort(fmt.Errorf("%s could not be prepared on this node: %w", spec.name, err))
+	}
+	if releaseCmd == nil {
+		releaseCmd = func() {}
 	}
 	// The key is in the environment, never in the arguments a process listing shows.
 	cmd.Env = append([]string{"HOME=" + home, "TMPDIR=" + tmp, "PATH=" + os.Getenv("PATH"), "LANG=C.UTF-8", spec.keyEnv + "=" + key}, spec.env...)
@@ -638,11 +641,13 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 	}
 	m.mu.Unlock()
 	if stopping {
+		releaseCmd()
 		return abort(errors.New("the engine is stopping"))
 	}
 	if err := cmd.Start(); err != nil {
 		m.wg.Done()
 		m.wg.Done()
+		releaseCmd()
 		return abort(fmt.Errorf("%s could not be started on this node: %w", spec.name, err))
 	}
 	pid := cmd.Process.Pid
@@ -659,6 +664,7 @@ func (m *Module) startModelServer(spec modelServerSpec, program, ref string, mod
 	go func() { // the server ends: by Stop, by the engine stopping, or on its own
 		defer m.wg.Done()
 		defer close(done)
+		defer releaseCmd()
 		err := cmd.Wait()
 		_ = syscall.Kill(-pid, syscall.SIGKILL) // nothing of the group outlives it
 		m.untrackGroup(pid)

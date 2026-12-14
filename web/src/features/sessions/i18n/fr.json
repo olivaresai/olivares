@@ -299,6 +299,7 @@
     "noTargets": "Aucun autre compte n'est prêt pour cela",
     "summary": "Résumé dont part la nouvelle session",
     "loading": "Génération du résumé…",
+    "waiting": "Le serveur est occupé à démarrer des sessions : attente, puis génération du résumé…",
     "transcript": "Transcription jointe : {{turns}} demandes, {{bytes}} octets.",
     "confirmMove": "Déplacer",
     "confirmHandoff": "Démarrer une nouvelle session",
@@ -390,6 +391,7 @@
     "noObservationYet": "Cette session n’a pas encore d’activité.",
     "failureReasonMissing": "Cette session a échoué. Le serveur n’a pas indiqué la raison.",
     "hostIsolationRemedy": "Demandez à l’administrateur du serveur d’autoriser les espaces de noms utilisateur et réseau non privilégiés ainsi que Landlock, puis relancez la session.",
+    "hostSELinuxRemedy": "Demandez à l’administrateur du serveur d’examiner le journal d’audit SELinux et de vérifier le paquet de politique olivares-selinux, puis relancez la session.",
     "actionFailed": "L’action n’a pas pu être menée à bien.",
     "activeRun": "en cours d’usage",
     "pickRun": "Plusieurs exécutions pilotent cette session. Choisissez-en une pour la rejoindre, la gouverner ou l’arrêter.",
@@ -489,6 +491,8 @@
   "narrative": {
     "noneTitle": "Sélectionnez une session",
     "noneDescription": "Choisissez une session dans le rail pour lire ce qu’elle a fait, avec ses preuves à côté.",
+    "notFoundTitle": "Session introuvable",
+    "notFoundDescription": "Cette session n'existe pas ou vous n'y avez pas accès.",
     "openDetail": "Détails de la session",
     "notReadTitle": "Cette session n’a pas pu être lue",
     "menu": "Actions pour {{name}}",
@@ -646,6 +650,7 @@
     "showLess": "Afficher moins",
     "log": "Conversation",
     "waiting": "En attente de la session…",
+    "historyWaiting": "Le serveur est occupé à démarrer des sessions : attente, puis lecture de la conversation enregistrée…",
     "empty": "Aucun message pour l’instant.",
     "earlier": "Afficher la sortie précédente",
     "earlierFailed": "La sortie précédente n’a pas pu être chargée.",
@@ -689,6 +694,8 @@
     "sentPending": "Envoyé. En attente de sa prise en charge par l’outil.",
     "sentNotTaken": "La session s’est terminée avant que l’outil ne le prenne.",
     "interrupted": "Interrompu par vous",
+    "interruptedByAgent": "Interrompu par un autre agent",
+    "interruptedBySystem": "Interrompu par Olivares",
     "escToInterrupt": "Échap deux fois pour interrompre",
     "background": "En arrière-plan",
     "agentWorking": "En cours",
@@ -1323,6 +1330,7 @@
     "problem": {
       "step_up": "Ouvrir un terminal nécessite la vérification supplémentaire que demande ce serveur. Terminez-la dans la boîte de dialogue ; le terminal s'ouvre ensuite.",
       "refused": "Vous n’avez pas le droit d’ouvrir un terminal dans ce dossier.",
+      "revoked": "Vous n’avez plus le droit d’utiliser un terminal dans ce dossier ; ce terminal a donc été fermé.",
       "busy": "Vous avez trop de terminaux ouverts. Fermez-en un d’abord.",
       "failed": "Le terminal n’a pas pu s’ouvrir. Réessayez dans un instant.",
       "unsafe": "Cette commande n’a pas été exécutée : elle contient des caractères de contrôle ou masqués qui pourraient agir comme des frappes.",
@@ -1362,7 +1370,21 @@
     "runInTerminal": "Exécuter dans le terminal",
     "links": "Ouvrir un lien à l’écran",
     "linksHint": "Adresses web et fichiers nommés sur les lignes visibles.",
-    "noLinks": "Aucun lien à l’écran"
+    "noLinks": "Aucun lien à l’écran",
+    "gitTrust": {
+      "open": "Accepter un dépôt Git…",
+      "title": "Accepter un dépôt Git",
+      "hint": "Git dans vos terminaux refuse un dépôt dont la configuration ou les hooks peuvent lancer un programme ou envoyer des identifiants ailleurs, jusqu’à ce que vous l’acceptiez tel qu’il est maintenant. Un agent ou une autre personne a pu l’écrire : lisez d’abord ce qu’il contient.",
+      "path": "Dossier du dépôt",
+      "pathHint": "Un dossier dans celui-ci, tel que le refus le nomme.",
+      "show": "Afficher",
+      "untouched": "Git fonctionne dans ce dépôt sans changement : il n’y a rien à accepter.",
+      "blocked": "Sa configuration inclut un autre fichier, qui ne peut pas être accepté. Copiez ce que contient ce fichier dans la configuration propre du dépôt.",
+      "accepted": "Vous avez accepté ce dépôt tel qu’il est maintenant. Toute modification de sa configuration ou de ses hooks met fin à l’acceptation.",
+      "reasons": "Ce qu’il peut lancer",
+      "accept": "Accepter tel qu’il est",
+      "undo": "Retirer mon acceptation"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} vous attend",

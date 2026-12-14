@@ -17,3 +17,14 @@ export function remedyText(err: unknown, t: TFunction): string | undefined {
   if (!key) return english
   return t(`errors:remedy.${key}`, { defaultValue: english ?? '' }) || undefined
 }
+
+/**
+ * What a role refusal (403 role_ceiling) refused, in the reader's language: a role given above
+ * the caller's own, or an act on a person whose role is above theirs. The engine tells the two
+ * apart by the remedy it serves (`error.remedy_key`); the code is the same.
+ */
+export function roleCeilingText(err: ApiError, t: TFunction): string {
+  return err.detailString('remedy_key') === 'role_ceiling_person_above'
+    ? t('errors:roleCeiling.personAbove')
+    : t('errors:roleCeiling.grant')
+}

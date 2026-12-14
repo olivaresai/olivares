@@ -43,8 +43,8 @@ chmod +x "$work/engine"
 (cd "$tree" && ENGINE_LOG="$work/engine.args" OLIVARES_CONTAINER_ENGINE="$work/engine" \
   bash scripts/build-selinux-package.sh --dist "$work/dist" --version 1.0.0) > "$work/build.log" 2>&1 ||
   { cat "$work/build.log" >&2; fail "build-selinux-package.sh refused in the exported tree"; }
-[ -f "$work/dist/olivares-selinux_1.0_linux_noarch.rpm" ] ||
-  fail "build-selinux-package.sh left no dist/olivares-selinux_1.0_linux_noarch.rpm"
+[ -f "$work/dist/olivares-selinux_1.0.0_linux_noarch.rpm" ] ||
+  fail "build-selinux-package.sh left no dist/olivares-selinux_1.0.0_linux_noarch.rpm"
 echo "ok    build-selinux-package.sh builds olivares-selinux in the exported tree"
 
 # Every host path the build mounts lies in the exported tree or in its own output directory.

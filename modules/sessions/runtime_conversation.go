@@ -102,6 +102,9 @@ func (m *Module) readStoredConversation(ctx context.Context, tenant model.Tenant
 		return errors.New("stored conversation reader could not be started")
 	case errors.Is(err, errStoredReaderStop):
 		return errors.New("stored conversation reader could not be stopped without error")
+	case errors.Is(err, errToolHomeBusy):
+		// A session of the tool is starting in this home: said, and read again later.
+		return err
 	case err != nil:
 		return errHistoryUnreadable
 	}
@@ -373,6 +376,23 @@ var (
 	errStoredReaderStop    = errors.New("the tool could not be stopped without error")
 )
 
+// storedReaderEnv is the environment the stored conversation reader runs the tool of home
+// under: the home's own, and for OpenCode its XDG mapping with its background network work
+// switched off, as its own sessions run.
+func storedReaderEnv(home ProviderHomeSnapshot) []EnvVar {
+	env := toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome))
+	if home.Driver == providerDriverOpenCode {
+		env = append(env, openCodeXDGMapping(home.UserHome)...)
+		env = append(env,
+			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"},
+			EnvVar{Name: envOpenCodeDisableModelsFetch, Value: "1"},
+			EnvVar{Name: envOpenCodeDisableLSPDownload, Value: "1"},
+			EnvVar{Name: envNPMConfigOffline, Value: "true"},
+			EnvVar{Name: envOpenCodeDisableShare, Value: "1"})
+	}
+	return env
+}
+
 // withStoredReader runs the tool of home's profile once, offline, to read the
 // conversation it stored: its own program under the profile's homes, in the
 // confinement a session of that profile gets, with the network closed. read gets
@@ -395,19 +415,8 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 		return errStoredReaderVersion
 	}
 	program, _ = toolProgramIdentity(program)
-	env := toSessionEnv(cliruntime.HomeEnv(home.Driver, home.UserHome, home.ConfigHome))
-	if home.Driver == providerDriverOpenCode {
-		// OpenCode keeps its data under XDG directories beside HOME, the mapping its
-		// own sessions run under, and its own sessions run with its background
-		// network work switched off: so does this read.
-		env = append(env, openCodeXDGMapping(home.UserHome)...)
-		env = append(env,
-			EnvVar{Name: envOpenCodeDisableAutoUpdate, Value: "1"},
-			EnvVar{Name: envOpenCodeDisableModelsFetch, Value: "1"},
-			EnvVar{Name: envOpenCodeDisableLSPDownload, Value: "1"},
-			EnvVar{Name: envNPMConfigOffline, Value: "true"},
-			EnvVar{Name: envOpenCodeDisableShare, Value: "1"})
-	}
+	env := storedReaderEnv(home)
+	policy := m.sessionConfinement("", &home, PresetNone)
 	spec := LaunchSpec{Program: program, Args: args,
 		Dir: home.UserHome, Env: env,
 		Isolation: IsolationNative, WaitDelay: time.Second,
@@ -415,9 +424,21 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 		StripImageData: true,
 		// The tool reads the person's stored conversation with its own binary: an engine that
 		// requires confinement refuses the read on a host that cannot confine, as it refuses a session.
-		Confinement: m.sessionConfinement("", &home, PresetNone), ConfinementRequired: m.rt.confineRequired,
+		Confinement: policy, ConfinementJudgedHomes: judgedHomeDirs(policy, &home), ConfinementRequired: m.rt.confineRequired,
 		NetworkPolicy: &egress.Policy{Offline: true}}
-	proc, err := m.rt.Runner.Launch(ctx, spec)
+	// The tool opens its own store in the home: never while a session's start initializes it
+	// (start_admission.go). The home stays held until the reader's child is gone.
+	held, err := m.holdToolHome(ctx, home.Driver, spec, m.rt.starts.readWait)
+	if err != nil {
+		return err
+	}
+	releaseHome := true
+	defer func() {
+		if releaseHome {
+			held.release()
+		}
+	}()
+	proc, err := m.launch(ctx, m.rt.Runner, spec)
 	if proc != nil {
 		defer func() {
 			stopCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
@@ -427,8 +448,10 @@ func (m *Module) withStoredReader(ctx context.Context, tenant model.TenantID, re
 				// Keep custody after a partial launch or uncertain Stop. Removal
 				// uses TryLock, so this hold never queues a writer ahead of launches.
 				releaseAdmission = false
+				releaseHome = false
 				go func() {
 					_, waitErr := proc.Wait()
+					held.release()
 					if childWasReaped(waitErr) {
 						m.rt.toolMu.RUnlock()
 					} else {

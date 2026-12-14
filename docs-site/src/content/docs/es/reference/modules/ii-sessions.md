@@ -16,7 +16,7 @@ I (inventario) materializa el estate durable, el módulo II mantiene una **capa
 operativa en vivo** por sesión sobre el mismo flujo de observaciones — y muestra
 solo lo que ese flujo lleva honestamente.
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
+Olivares AI <!-- release -->1.0.2<!-- /release --> también **lanza** CLI oficiales de proveedor como hijos propios bajo un
 [perfil de proveedor](/how-to/operate-provider-sessions/). Esa vía gestionada
 es el mismo módulo. No sustituye la capa ni fusiona dos homes que anuncian el
 mismo id de sesión del proveedor.
@@ -66,6 +66,16 @@ proveedor. Registrar, renombrar, desactivar/activar y retirar viven bajo
 admin `configuration`. Un lanzamiento nombra `provider_profile_ref`; el
 servidor resuelve los homes y persiste una instantánea no secreta en el run
 antes del spawn (`web/src/features/agentops/types.ts`).
+
+Con la política SELinux (`olivares-selinux`, en modo enforcing), un `user_home` que nombra un administrador
+necesita un tipo, puesto una vez como root. El HOME de un perfil que la organización comparte toma las etiquetas
+de una carpeta bajo el directorio de datos:
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+El HOME del perfil propio de una persona toma el tipo de un home de cuenta:
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+Una carpeta creada con `mkdir` conserva el tipo de su ruta, y SELinux rechaza toda sesión del perfil. Bajo
+`/var/lib/olivares` un perfil que la organización comparte no necesita ningún paso. `olivares doctor` nombra cada
+HOME así con su orden (comprobación `selinux-named-homes`).
 
 Una observación se pliega en la fila en vivo de su **canal**, calculado por el
 servidor a partir del registro de fuente sellado por el host:

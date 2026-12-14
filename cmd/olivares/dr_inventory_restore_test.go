@@ -98,6 +98,14 @@ func TestDRPostgresInventoryRestore(t *testing.T) {
 			if err == nil {
 				t.Fatal("invalid DBA input succeeded")
 			}
+			if name == "wrong_database" || name == "non_dba" {
+				// The refusal says what --superuser-dsn must be, on which database.
+				for _, want := range []string{"--superuser-dsn", "PostgreSQL superuser", "database " + quoteDB(dst.db), "nothing was restored"} {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("refusal does not say %q: %v", want, err)
+					}
+				}
+			}
 			if n := dst.superScalar(t, `SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relkind IN ('r','p')`); n != 0 {
 				t.Fatal("authority refusal followed import")
 			}
@@ -108,3 +116,5 @@ func TestDRPostgresInventoryRestore(t *testing.T) {
 		})
 	}
 }
+
+func quoteDB(name string) string { return "\"" + name + "\"" }

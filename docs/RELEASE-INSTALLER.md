@@ -76,6 +76,12 @@ A dispatch there with `candidate: true` (and `release_version` empty) builds thi
 as a pull request does, and installs from it on the five userlands: that is how a release candidate that is
 not published yet qualifies its own installers. It is an unsigned development payload; it does not exercise
 the public download URL or the `checksums.txt` of a release, which stay for after publication.
+The release train qualifies a draft before publication by calling this workflow from the default branch with the
+release (`MAJOR.MINOR.PATCH`) and the release's commit (40 hexadecimal characters). No checkout takes that commit
+as given: each leg checks out the workflow's own commit, with the repository's tags, and its next step proves that
+the commit is the one this repository's tag of the release points to. Only then does it check out exactly that
+commit, detached, and confirm that `HEAD` is that commit before the release's installer and service files run.
+A commit that is not the tagged release's is refused before any of its files runs.
 This matrix does not certify native
 package-manager installation; package repositories remain a separate qualification.
 

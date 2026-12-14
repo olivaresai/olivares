@@ -98,7 +98,7 @@ func (m *Module) runWorktreeSetup(ctx context.Context, tenant model.TenantID, ru
 	defer endFor(nil)
 	setupCtx, cancel := context.WithTimeoutCause(watched, limit, errWorktreeSetupTimeout)
 	defer cancel()
-	proc, err := m.rt.Runner.Launch(setupCtx, setup)
+	proc, err := m.launch(setupCtx, m.rt.Runner, setup)
 	if state, ok := confinementOf(proc); err == nil && ok && hostProcessView(state) {
 		defer m.endWhenSecondPerson(func() { endFor(errSetupSecondPerson) })()
 	}

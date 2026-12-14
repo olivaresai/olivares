@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -250,6 +251,44 @@ func TestDRAppliancePreservesExplicitDefaultRecoveryPath(t *testing.T) {
 	}
 }
 
+type stubHostAdminState struct {
+	state api.HostAdminState
+}
+
+func (s stubHostAdminState) State(context.Context) (api.HostAdminState, error) { return s.state, nil }
+func (s stubHostAdminState) Create(context.Context, api.HostAdminRequest) error {
+	return nil
+}
+
+func TestSetupDefersRecoveryKeyConfirmationWhileHostAdminOpen(t *testing.T) {
+	dir := t.TempDir()
+	h := newHarnessOptsFromStoreSource(t, harnessStoreSource{borrowed: openDRStore(t, dir)}, func(o *api.Options) {
+		o.DR = &api.DRConfig{DataDir: dir, EngineKind: "sqlite", Appliance: true}
+		o.HostAdmin = stubHostAdminState{state: api.HostAdminOpen}
+	})
+	info := h.do("GET", "/v1/server-info", "", nil, nil)
+	if info.code != http.StatusOK {
+		t.Fatalf("server info = %d %s", info.code, info.raw)
+	}
+	if req, _ := info.body["backup_key_required"].(bool); req {
+		t.Fatalf("backup_key_required = true while no host admin exists yet; want false")
+	}
+	if path, _ := info.body["backup_key_path"].(string); path == "" {
+		t.Fatalf("backup_key_path missing from server info: %s", info.raw)
+	}
+	r := h.do("POST", "/v1/setup", "", map[string]any{
+		"token":    h.setupTok,
+		"email":    "admin@example.com",
+		"password": "supersecret1",
+	}, nil)
+	if r.code != http.StatusCreated {
+		t.Fatalf("setup without backup_key_saved while host admin open = %d %s, want 201", r.code, r.raw)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "dr-recovery.key")); err != nil {
+		t.Fatalf("dr-recovery.key was not generated: %v", err)
+	}
+}
+
 func TestDRSeedDefaultBackupScheduleSeedsWithoutRunningBackup(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -292,4 +331,131 @@ func TestDRSeedDefaultBackupScheduleSeedsWithoutRunningBackup(t *testing.T) {
 	if err := (&api.Server{}).SeedDefaultBackupSchedule(ctx); err != nil {
 		t.Fatalf("SeedDefaultBackupSchedule without DR: %v", err)
 	}
+}
+
+func TestDRFirstPeriodicTickAfterFreshSeedDoesNotRunImmediateBackup(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	st := openDRStore(t, dir)
+	clk := &movableClock{now: time.Date(2026, 10, 28, 14, 30, 0, 0, time.UTC)}
+	h := newDRHarnessAt(t, dir, st, clk)
+	admin := h.adminLogin()
+
+	if err := h.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+		t.Fatalf("SeedDefaultBackupSchedule: %v", err)
+	}
+	// First periodic tick ~1 minute after startup must NOT fire an unrequested immediate backup.
+	clk.advance(time.Minute)
+	tick1 := clk.Now().Time().UTC()
+	ran, err := h.srv.RunDueScheduledBackup(ctx, tick1)
+	if err != nil {
+		t.Fatalf("first periodic tick: %v", err)
+	}
+	if ran {
+		t.Fatal("first periodic tick after fresh seed fired an unrequested immediate backup")
+	}
+	if bundles, err := filepath.Glob(filepath.Join(dir, "backups", "*.drbundle")); err != nil || len(bundles) != 0 {
+		t.Fatalf("first periodic tick wrote unexpected bundles: %v, %v", bundles, err)
+	}
+	// GET /v1/console/dr/schedule still reports last_run as nil (no backup has run yet).
+	r := h.do("GET", "/v1/console/dr/schedule", admin, nil, nil)
+	if r.code != http.StatusOK || r.body["last_run"] != nil {
+		t.Fatalf("schedule after non-due first tick = %d %s", r.code, r.raw)
+	}
+	// Once the next scheduled 02:00 UTC instant arrives, the backup runs on schedule.
+	nextDay02 := time.Date(tick1.Year(), tick1.Month(), tick1.Day(), 2, 0, 0, 0, time.UTC)
+	if !nextDay02.After(tick1) {
+		nextDay02 = nextDay02.Add(24 * time.Hour)
+	}
+	clk.advance(nextDay02.Sub(tick1))
+	ran, err = h.srv.RunDueScheduledBackup(ctx, clk.Now().Time().UTC())
+	if err != nil {
+		t.Fatalf("scheduled 02:00 UTC tick: %v", err)
+	}
+	if !ran {
+		t.Fatalf("scheduled backup did not run at next 02:00 UTC (%s)", nextDay02.Format(time.RFC3339))
+	}
+
+	// Regression coverage for the wall-clock UTC windows where a fixed-offset
+	// time.Now()+1m / nextDay02 check fails against the default 02:00 UTC daily
+	// backup cron and Sunday 03:00 UTC verify_cron.
+	t.Run("01_59_UTC_boundary", func(t *testing.T) {
+		bdir := t.TempDir()
+		bst := openDRStore(t, bdir)
+		bclk := &movableClock{now: time.Date(2026, 10, 28, 1, 59, 0, 0, time.UTC)}
+		bh := newDRHarnessAt(t, bdir, bst, bclk)
+		badmin := bh.adminLogin()
+		if err := bh.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+			t.Fatalf("SeedDefaultBackupSchedule: %v", err)
+		}
+		bclk.advance(30 * time.Second)
+		ran, err := bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if err != nil || ran {
+			t.Fatalf("01:59:30 UTC tick = ran:%v err:%v, want false, nil", ran, err)
+		}
+		bclk.advance(30 * time.Second) // 02:00:00 UTC hits the scheduled backup minute
+		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if err != nil || !ran {
+			t.Fatalf("02:00:00 UTC tick = ran:%v err:%v, want true, nil", ran, err)
+		}
+		if bundles, err := filepath.Glob(filepath.Join(bdir, "backups", "*.drbundle")); err != nil || len(bundles) != 1 {
+			t.Fatalf("02:00:00 UTC bundles = %v, %v; want 1", bundles, err)
+		}
+		if r := bh.do("GET", "/v1/console/dr/schedule", badmin, nil, nil); r.code != http.StatusOK || r.body["last_run"] == nil {
+			t.Fatalf("schedule after 02:00:00 UTC backup = %d %s", r.code, r.raw)
+		}
+	})
+
+	t.Run("sunday_02_59_UTC_boundary", func(t *testing.T) {
+		bdir := t.TempDir()
+		bst := openDRStore(t, bdir)
+		bclk := &movableClock{now: time.Date(2026, 10, 25, 2, 59, 0, 0, time.UTC)} // Sunday
+		bh := newDRHarnessAt(t, bdir, bst, bclk)
+		badmin := bh.adminLogin()
+		if err := bh.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+			t.Fatalf("SeedDefaultBackupSchedule: %v", err)
+		}
+		bclk.advance(30 * time.Second)
+		ran, err := bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if err != nil || ran {
+			t.Fatalf("Sunday 02:59:30 UTC tick = ran:%v err:%v, want false, nil", ran, err)
+		}
+		bclk.advance(30 * time.Second) // Sunday 03:00:00 UTC hits verify_cron before any backup exists
+		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if ran || err == nil || !strings.Contains(err.Error(), "no completed scheduled backup to verify") {
+			t.Fatalf("Sunday 03:00:00 UTC tick = ran:%v err:%v, want false and missing-bundle verify error", ran, err)
+		}
+		if bundles, err := filepath.Glob(filepath.Join(bdir, "backups", "*.drbundle")); err != nil || len(bundles) != 0 {
+			t.Fatalf("Sunday 03:00:00 UTC wrote unexpected bundles: %v, %v", bundles, err)
+		}
+		if r := bh.do("GET", "/v1/console/dr/schedule", badmin, nil, nil); r.code != http.StatusOK || r.body["last_run"] != nil {
+			t.Fatalf("schedule after Sunday 03:00:00 UTC tick = %d %s", r.code, r.raw)
+		}
+	})
+
+	t.Run("sunday_02_00_to_02_59_UTC_boundary", func(t *testing.T) {
+		bdir := t.TempDir()
+		bst := openDRStore(t, bdir)
+		bclk := &movableClock{now: time.Date(2026, 10, 25, 2, 30, 0, 0, time.UTC)} // Sunday
+		bh := newDRHarnessAt(t, bdir, bst, bclk)
+		if err := bh.srv.SeedDefaultBackupSchedule(ctx); err != nil {
+			t.Fatalf("SeedDefaultBackupSchedule: %v", err)
+		}
+		bclk.advance(time.Minute) // Sunday 02:31:00 UTC
+		ran, err := bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if err != nil || ran {
+			t.Fatalf("Sunday 02:31:00 UTC tick = ran:%v err:%v, want false, nil", ran, err)
+		}
+		// Jumping directly to Monday 02:00:00 UTC spans Sunday 03:00 UTC, so backup runs
+		// and verification also triggers on the bundle (which lacks an audit key in openDRStore).
+		monday02 := time.Date(2026, 10, 26, 2, 0, 0, 0, time.UTC)
+		bclk.advance(monday02.Sub(bclk.Now().Time().UTC()))
+		ran, err = bh.srv.RunDueScheduledBackup(ctx, bclk.Now().Time().UTC())
+		if !ran || err == nil || !strings.Contains(err.Error(), "no audit-role signing key") {
+			t.Fatalf("Monday 02:00:00 UTC tick = ran:%v err:%v, want backup ran=true with verify audit-key error", ran, err)
+		}
+		if bundles, err := filepath.Glob(filepath.Join(bdir, "backups", "*.drbundle")); err != nil || len(bundles) != 1 {
+			t.Fatalf("Monday 02:00:00 UTC bundles = %v, %v; want 1", bundles, err)
+		}
+	})
 }

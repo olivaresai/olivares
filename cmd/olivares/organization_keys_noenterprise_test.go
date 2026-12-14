@@ -14,7 +14,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-// Community has no organization keys (EDITIONS P1, P5), on the real engine and through the
+// Community has no organization keys, on the real engine and through the
 // routes: adding one answers 403 edition_required naming Olivares AI Engineer and stores
 // nothing, every key a person adds is their own, and sharing a key is refused the same way.
 func TestCommunityRefusesAnOrganizationKey(t *testing.T) {

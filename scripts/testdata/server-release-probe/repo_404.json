@@ -1,0 +1,9 @@
+{
+  "body": {
+    "documentation_url": "https://docs.github.com/rest/repos/repos#get-a-repository",
+    "message": "Not Found",
+    "status": "404"
+  },
+  "http_status": 404,
+  "url": "https://api.github.com/repos/olivaresai/nonexistent-olivares-server-probe"
+}

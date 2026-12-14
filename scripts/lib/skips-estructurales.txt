@@ -1,51 +1,51 @@
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# PASOS DE ESTE REPO CUYO SALTO ES ESPERADO — predicado UNICO, compartido por
-# `scripts/check-run-skipped-steps.sh` y `scripts/check-run-table.sh`.
+# STEPS OF THIS REPOSITORY WHOSE SKIP IS EXPECTED — ONE predicate, shared by
+# `scripts/check-run-skipped-steps.sh` and `scripts/check-run-table.sh`.
 #
-# ⛔ POR QUE ES UN FICHERO DE DATOS Y NO CODIGO: los dos consumidores estan escritos en lenguajes
-# distintos —uno lee con `python3`, el otro con `jq`— y el fallo que este fichero existe para
-# impedir es que cada uno mantenga su propia lista y deriven. Un fichero de datos lo leen los dos
-# sin compartir implementacion. Si algun dia hay un tercero, tambien.
+# ⛔ WHY A DATA FILE AND NOT CODE: the two consumers are written in different languages
+# (one reads with `python3`, the other with `jq`), and the failure this file exists to
+# prevent is each of them keeping its own list until the two drift. A data file is read by both
+# without sharing an implementation. A third consumer would read it too.
 #
-# ⛔ POR QUE POR NOMBRE, y no por el `if:` del paso, que seria lo correcto: LA API NO LO DA.
-# Medido el 2026-08-30 sobre `runs/33291332689/jobs` — los campos de un paso son exactamente
-# ['completed_at', 'conclusion', 'name', 'number', 'started_at', 'status']. No hay `if`. Cuando la
-# API lo publique, este fichero sobra y se retira; hasta entonces la separacion es por nombre y se
-# declara, que es distinto de esconderla.
+# ⛔ WHY BY NAME, and not by the step's `if:`, which would be right: THE API DOES NOT GIVE IT.
+# Measured on 2026-08-30 on the jobs of a run: the fields of a step are exactly
+# ['completed_at', 'conclusion', 'name', 'number', 'started_at', 'status']. There is no `if`. When
+# the API publishes it, this file is no longer needed and goes; until then the separation is by name
+# and declared, which is different from hiding it.
 #
-# ⛔ AQUI NO HAY REGLAS POR PREFIJO, Y ESO SE DECIDIO CON MEDIDA. La primera version del primero traia
-# `prefijo:"Post Run "` para eximir los pasos que fabrica el runner. El otro consumidor lo refuto con una idea
-# mejor: esos pasos **se emparejan**, y el consumidor los exime SOLO si existe un `Run X` en EL
-# MISMO job, sin mirar el sha. Medido por los dos por separado sobre 33291332689: 3 saltos
-# `Post Run`, **3 emparejados, 0 huerfanos**, y **0 saltos sustantivos absueltos por accidente**.
-# El emparejamiento cubre lo mismo, sobrevive al bump de `setup-go` sin tocar nada, y **cierra el
-# agujero que el prefijo dejaba abierto**: un `Post Run` huerfano —o un paso del repo llamado asi—
-# el prefijo lo absolvia y el emparejamiento no. ⇒ una regla que absuelve por parecido no hace
-# falta, y donde no hace falta es donde viven los falsos negativos.
+# ⛔ THERE ARE NO PREFIX RULES HERE, AND THAT WAS DECIDED BY MEASUREMENT. The first version of the
+# first consumer carried `prefijo:"Post Run "` to exempt the steps the runner makes. The other
+# consumer replaced it with a better idea: those steps **are paired**, and a consumer exempts one ONLY
+# if a `Run X` exists in THE SAME job, whatever the sha. Measured by each consumer separately on
+# that run: 3 `Post Run` skips, **3 paired, 0 orphans**, and **0 substantive skips excused by
+# accident**. Pairing covers the same steps, survives a `setup-go` bump untouched, and **closes the
+# hole the prefix left open**: an orphan `Post Run`, or a step of this repository named like one,
+# was excused by the prefix and is not by pairing. ⇒ A rule that excuses by resemblance is not
+# needed, and where it is not needed is where false negatives live.
 #
-# ⚠ EL LADO POR EL QUE SE EQUIVOCA, elegido a proposito: si alguien RENOMBRA un paso de esta lista,
-# su salto deja de reconocerse y pasa a contarse como cobertura perdida. Eso es un FALSO POSITIVO
-# —ruido que alguien mira— y no un falso negativo —un verde que nadie mira—. Es el lado correcto.
+# ⚠ THE SIDE IT ERRS ON, chosen on purpose: if someone RENAMES a step of this list, its skip is no
+# longer recognized and counts as lost coverage. That is a FALSE POSITIVE (noise someone looks
+# at), not a false negative (a green nobody looks at). It is the right side.
 #
-# FORMATO, una regla por linea, y `exacto:` es la UNICA forma:
-#   exacto:"<nombre completo del paso>"
-# El valor va ENTRE COMILLAS: hay nombres con espacios significativos al principio o al final, y un
-# espacio suelto lo borra en silencio cualquier lint de formato. Entre comillas se ve.
-# Cada entrada lleva encima QUIEN la puso y POR QUE ese salto es esperado — no basta el nombre:
-# quien lea la lista tiene que poder juzgarla sin ir a buscar el paso en el workflow.
-# Lineas en blanco y las que empiezan por `#` se ignoran. Cualquier otra cosa es un fichero
-# ilegible y el consumidor debe responder «no he podido mirar», nunca 0.
+# FORMAT, one rule per line, and `exacto:` is the ONLY form:
+#   exacto:"<full name of the step>"
+# The value is QUOTED: some names have significant spaces at the start or the end, and any
+# formatting lint silently removes a stray space. Quoted, it shows.
+# Each entry carries, above it, WHO added it and WHY that skip is expected; the name is not enough:
+# a reader of the list must be able to judge it without looking up the step in the workflow.
+# Blank lines and lines that start with `#` are ignored. Anything else makes the file
+# unreadable, and the consumer must answer «could not look», never 0.
 
-# 2026-08-30. Guardado con `if: failure()`. Que este SALTADO es la prueba de que el job fue
-# bien: si hubiera fallado algo, este paso habria corrido. Es el salto mas frecuente de todos —10
-# de los 15 de la corrida 33291332689— y contarlo como cobertura perdida encendia el aviso en 9 de
-# 11 jobs, que es como una senal se convierte en ruido.
+# 2026-08-30. Guarded by `if: failure()`. That it is SKIPPED is the proof that the job went
+# well: had something failed, this step would have run. It is the most frequent skip of all (10
+# of the 15 of that run), and counting it as lost coverage lit the warning in 9 of
+# 11 jobs, which is how a signal turns into noise.
 exacto:"report failure (PR comment, or issue on a main push; PAT-blind)"
 
-# 2026-08-30, anadido en el mismo lote que lo midio. Guardado para encenderse SOLO cuando
-# falta `cloud/control-plane`. Que este saltado prueba que el modulo estaba y que su bateria SI
-# corrio: es la degradacion PARCIAL declarandose a si misma. El otro consumidor lo reportaba como cobertura
-# perdida en `check-run-table.sh` — un falso positivo suyo que esta linea corrige.
+# 2026-08-30, added in the same change that measured it. Guarded to light up ONLY when
+# `cloud/control-plane` is missing. That it is skipped proves the module was there and its suite DID
+# run: it is the PARTIAL degradation declaring itself. `check-run-table.sh` reported it as lost
+# coverage, a false positive of its own that this line corrects.
 exacto:"NOT APPLICABLE notice — the cloud control-plane suite did not run"

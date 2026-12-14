@@ -134,7 +134,7 @@ def jobs_for(endpoint, fetch=fetch_json):
 
 
 # A run GitHub left queued this long without a single job is stuck, not waiting: the 58 pull-request runs of
-# 2026-11-11 (one of them a main-suite train integration) never got a job, and the API can neither cancel nor
+# 2026-11-11 (one of them a development train integration) never got a job, and the API can neither cancel nor
 # delete them. Counted as a battery, one of them deferred every scheduled race group for good.
 STUCK_SECONDS = 6 * 3600
 
@@ -163,7 +163,18 @@ DEFER_LIMIT_SECONDS = 24 * 3600
 _NOT_READ = object()
 
 
-def admit(repo, event, sha, candidate, fetch=fetch_json, *, checkout=HERE.parent, now=None, last_raced=_NOT_READ):
+def private_battery_sources(checkout):
+    """Battery workflows read from the withheld CI config when present; empty in the public export."""
+    # export-closure: absent-by-design .github/ci/ci-evidence-private.json — development-only CI battery config; the export withholds it and the read below is guarded by file existence
+    cfg = Path(checkout) / ".github" / "ci" / "ci-evidence-private.json"
+    if not cfg.is_file():
+        return ()
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    return tuple(tuple(row) for row in data.get("race_battery_sources", []))
+
+
+def admit(repo, event, sha, candidate, fetch=fetch_json, *, checkout=HERE.parent, now=None,
+          last_raced=_NOT_READ, sources=None):
     """A read-only admission decision, made before new work starts. `last_raced` is the finish of
     the ledger's newest green row (None for an empty ledger); left out, a schedule always yields."""
     now = now or datetime.now(timezone.utc)
@@ -173,9 +184,8 @@ def admit(repo, event, sha, candidate, fetch=fetch_json, *, checkout=HERE.parent
         return True
     if event != "schedule":
         raise ValueError("unexpected race admission event")
-    sources = (
-        ("merge-gate-check.yml", "branch=main", ""),
-    )
+    if sources is None:
+        sources = private_battery_sources(checkout)
     try:
         admitted = battery_admits(repo, sources, fetch, checkout, now)
     except UnstableListing as exc:

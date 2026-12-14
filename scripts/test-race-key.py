@@ -85,7 +85,7 @@ FILES = [*key["HARNESS"], *key["WORKSPACE"], *key["CONSOLE_TOOLCHAIN"], "Taskfil
          "web/scripts/console-modules.ts", "web/patches/dep@1.0.0.patch", "web/e2e/journey.spec.ts",
          "web/src/app.test.tsx",
          "README.md", "CHANGELOG.md", "INSTALL.md", "docs/guide.md", "docs-site/src/content/docs/index.md",
-         ".github/workflows/pr-check.yml", "scripts/check-something.sh", "scripts/release/publish.sh",
+         ".github/workflows/pr-ci.yml", "scripts/check-something.sh", "scripts/release/publish.sh",
          "scripts/artifact-secrets-exemptions.json", ".github/ci/race-root-seconds.tsv",
          "core/go.mod", "core/go.sum", "modules/go.mod", "modules/go.sum", "core/lib/lib.go", "core/internal/webui/embed.go",
          "core/internal/webui/dist/PLACEHOLDER", "alpha/go.mod", "alpha/alpha.go", "alpha/alpha_test.go",
@@ -127,7 +127,7 @@ class GoInputs(unittest.TestCase):
 
     def test_documentation_json_and_ci_script_edits_change_no_key(self):
         for path in ("README.md", "CHANGELOG.md", "INSTALL.md", "docs/guide.md",
-                     "docs-site/src/content/docs/index.md", ".github/workflows/pr-check.yml",
+                     "docs-site/src/content/docs/index.md", ".github/workflows/pr-ci.yml",
                      "scripts/check-something.sh", "scripts/release/publish.sh",
                      "scripts/artifact-secrets-exemptions.json"):
             with self.subTest(path=path):
@@ -431,7 +431,6 @@ DECLARED = {
     ("modules-sessions", "packaging/systemd", None): "the same, under packaging/systemd",
     ("cloud", "Taskfile.yml", None): "`task test:cloud` runs its entry in the cloud group",
     ("cloud", "scripts/private-leg.sh", None): "the wrapper `task test:cloud` runs",
-    ("cloud", "commercial/dodo-sandbox/evidence", None): "the billing webhook deliveries the control plane parses",
     ("cloud", "commercial/license-worker", None): "the portal pairing test runs the Worker's proxy module",
     ("root", "packaging/service", None): "the service units the root shards apply",
     ("root", "deploy/seccomp", None): "the confinement profiles the root shards apply",
@@ -458,18 +457,29 @@ def declared_inputs(spec):
     return out
 
 
+def load_declared(root=ROOT):
+    declared = dict(DECLARED)
+    private_path = root / key["PRIVATE_SPEC"]
+    if private_path.is_file():
+        extra = json.loads(private_path.read_text())
+        for item in extra.get("cloud_runtime_inputs", []):
+            entry = ("cloud", item, None) if isinstance(item, str) else ("cloud", item["path"], item.get("with"))
+            declared.setdefault(entry, "development-only cloud runtime input")
+    return declared
+
+
 class DeclaredRuntimeInputs(unittest.TestCase):
     """The repository's own race-groups.json on its committed tree."""
 
     def test_race_groups_json_declares_exactly_the_runtime_inputs_this_file_explains(self):
-        spec = json.loads((ROOT / "scripts/race-groups.json").read_text())
-        self.assertEqual(declared_inputs(spec), set(DECLARED))
+        spec = key["load_spec"](ROOT)
+        self.assertEqual(declared_inputs(spec), set(load_declared(ROOT)))
 
     def test_every_declared_runtime_input_moves_exactly_the_groups_that_declare_it(self):
         """An edit of one file under each declared input moves the shards of every owner that declares a path over
         that file, the groups that embed the console when the file is under web/ (the key binds web/ whole for them),
         and no other."""
-        spec = json.loads((ROOT / "scripts/race-groups.json").read_text())
+        spec = key["load_spec"](ROOT)
         tree = key["committed_tree"]()
         cloud_dir = spec["cloud_module_dir"]
         # The cloud control plane's packages exist exactly where its module does (the export withholds it).
@@ -491,7 +501,7 @@ class DeclaredRuntimeInputs(unittest.TestCase):
             owner = "root" if row["root"] else name.split("#")[0]
             names.setdefault(owner, set()).add(name)
         names["cloud"] = names[spec["cloud_task_group"]]
-        active = [(owner, path) for owner, path, reader in DECLARED
+        active = [(owner, path) for owner, path, reader in load_declared(ROOT)
                   if (reader is None or reader in tree) and (owner != "cloud" or cloud)]
         console = moved(next(p for p in sorted(tree) if p.startswith("web/")
                              and not any(p == q or p.startswith(q + "/") for _, q in active)))
@@ -513,7 +523,7 @@ class DeclaredRuntimeInputs(unittest.TestCase):
         if (ROOT / ".olivares-public-export").is_file():
             self.skipTest("the Community export withholds the license Worker and the tests that run it")
         tree = key["committed_tree"]()
-        spec = json.loads((ROOT / "scripts/race-groups.json").read_text())
+        spec = key["load_spec"](ROOT)
         cloud_dir = spec["cloud_module_dir"]
         cloud = package("example.com/cloud/store", cloud_dir + "/store", cloud_dir, tests=True)
 
@@ -809,7 +819,7 @@ def under(path, entries):
 
 def unbound_reads(root, files, reads):
     """The reads (workflow_reads) that no key binds for every scope they serve, NOT_INPUTS aside: "path (scopes)"."""
-    spec = json.loads((root / "scripts/race-groups.json").read_text())
+    spec = key["load_spec"](root)
     every = set(key["HARNESS"]) | set(key["WORKSPACE"])
     # .get: the same check names what an older race-key.py leaves out, instead of stopping at a missing name.
     console = (set(key.get("CONSOLE_TOOLCHAIN", ())) | set(key.get("CONSOLE_OPTIONAL", ()))
@@ -925,7 +935,7 @@ class WorkflowReads(unittest.TestCase):
                 if f in added or (ROOT / f).is_symlink() or not (ROOT / f).is_file():
                     continue
                 if (f.startswith("web/") or f.endswith((".sh", ".py", ".yml"))
-                        or f in ("scripts/race-groups.json", "docs/editions.md")):
+                        or f in ("scripts/race-groups.json", key["PRIVATE_SPEC"], "docs/editions.md")):
                     (copy / f).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copyfile(ROOT / f, copy / f)
             for f, text in added.items():
@@ -1133,7 +1143,7 @@ class SpecPaths(unittest.TestCase):
     def test_every_path_race_groups_json_names_is_in_the_tree(self):
         files = subprocess.check_output(["git", "ls-files"], cwd=ROOT, text=True).splitlines()
         present = set(files) | {"/".join(f.split("/")[:i]) for f in files for i in range(1, f.count("/") + 1)}
-        spec = json.loads((ROOT / "scripts/race-groups.json").read_text())
+        spec = key["load_spec"](ROOT)
         # What the Community export may lack, and only there: what race-groups.sh and race-key.py let it lack.
         exported = (ROOT / key["EXPORT_MARKER"]).is_file()
         published = exported and not (ROOT / "scripts/export-public.sh").is_file()

@@ -7,7 +7,7 @@
 // 2. Every local relative file named in a command was introduced in prose earlier on the same page
 //    (catches regressions like referencing ./customer.license when the steps only create olivares-license.key).
 // 3. One reload form (no systemctl reload), one run-as form (no sudo -u olivares), explicit Compose -f,
-//    BuildKit-free Dockerfile (no COPY --chmod), and no vendor sandbox rehearsal link.
+//    and a BuildKit-free Dockerfile (no COPY --chmod).
 // 4. A Windows PowerShell command runs a shell in WSL 2 only through `wsl.exe ... --exec sh -c '...'`: with `--` instead,
 //    the distribution's login shell expands `$t` and `$rc` before `sh -c` runs and a failure exits 0, and the WSL 2
 //    Linux environment of an earlier setup has no curl or wget (fetch with Windows' own curl.exe and pipe the bytes in).
@@ -201,9 +201,6 @@ export function checkInstallLicenseDocs(pagesByLocale) {
     }
     if (/\bsystemctl\s+reload\b/.test(md)) {
       errors.push(`${locale}: uses alternate "systemctl reload" form instead of "sudo systemctl kill --signal=HUP olivares"`)
-    }
-    if (md.includes('/how-to/rehearse-commercial-cycle')) {
-      errors.push(`${locale}: links to vendor sandbox rehearsal page /how-to/rehearse-commercial-cycle/`)
     }
     if (/COPY\s+--chmod/.test(md)) {
       errors.push(`${locale}: uses BuildKit-only COPY --chmod`)

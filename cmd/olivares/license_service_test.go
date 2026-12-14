@@ -59,7 +59,7 @@ func fillActiveUsers(t *testing.T, a *auth.Authenticator, n int) {
 
 // assertNoPeopleCount fails when the license answer, as the route and the CLI print it, names a
 // people count: a key about users, seats or people, with any value, a zero or an «unlimited»
-// included (EDITIONS.md rule 6).
+// included.
 func assertNoPeopleCount(t *testing.T, st api.LicenseStatus) {
 	t.Helper()
 	body, err := json.Marshal(st)

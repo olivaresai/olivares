@@ -137,10 +137,11 @@ func TestLoginComponentAbsent_PostgresConfigWriterHoldsCapabilityLock(t *testing
 			ctx := context.Background()
 			st, observer := openLoginCapabilityPostgres(t)
 			a := auth.NewAuthenticator(st, nil)
-			user, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password)
-			if err != nil {
+			if _, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password); err != nil {
 				t.Fatalf("bootstrap: %v", err)
 			}
+			// The member, not the superadmin: administrators keep signing in to lift the posture.
+			user := r5Member(t, a)
 			if tc.history {
 				recordLoginCapability(t, st)
 			}
@@ -165,7 +166,7 @@ func TestLoginComponentAbsent_PostgresConfigWriterHoldsCapabilityLock(t *testing
 
 			loginErr := make(chan error, 1)
 			go func() {
-				_, _, err := a.Login(ctx, r5Email, r5Password, r5IP)
+				_, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP)
 				loginErr <- err
 			}()
 			waitCapabilityWaiter(t, observer, loginErr, "the absent login")
@@ -263,10 +264,10 @@ func TestLoginComponentAbsent_PostgresRefusalsAndOperatorRecovery(t *testing.T) 
 	st, _ := openLoginCapabilityPostgres(t)
 	a := auth.NewAuthenticator(st, nil)
 	fed := federationOn(st)
-	admin, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password)
-	if err != nil {
+	if _, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
+	member := r5Member(t, a)
 	tenant := provisionTenant(t, st, "r5-pg-invite")
 	invite, err := a.OnboardMember(ctx, fedTestActor(), tenant, auth.OnboardInput{
 		Email: "r5-invitee@acme.test", DisplayName: "Invitee", Role: auth.RoleViewer, Invite: true,
@@ -279,8 +280,11 @@ func TestLoginComponentAbsent_PostgresRefusalsAndOperatorRecovery(t *testing.T) 
 	installClassified(t, a, fed, false, false, nil)
 	id := auth.FederatedIdentity{Email: "r5-sso@x.io", Subject: "ext-pg-1"}
 
-	if _, _, err := a.Login(ctx, r5Email, r5Password, r5IP); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
+	if _, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
 		t.Fatalf("password login = %v, want ErrLoginEnforcementComponentAbsent", err)
+	}
+	if _, _, err := a.Login(ctx, r5Email, r5Password, r5IP); err != nil {
+		t.Fatalf("the superadmin's login = %v, want a session: administrators keep signing in to lift the posture", err)
 	}
 	if _, _, err := a.CompleteSSO(ctx, id, r5IP, "", false); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
 		t.Fatalf("SSO completion = %v, want ErrLoginEnforcementComponentAbsent", err)
@@ -292,7 +296,7 @@ func TestLoginComponentAbsent_PostgresRefusalsAndOperatorRecovery(t *testing.T) 
 	if !found {
 		t.Fatal("the JIT-provisioned user is missing; the documented residual changed")
 	}
-	users := map[string]model.ID{"password": admin.ID, "sso": ssoUser.ID, "invite": invite.User.ID}
+	users := map[string]model.ID{"password": member.ID, "sso": ssoUser.ID, "invite": invite.User.ID}
 	for name, userID := range users {
 		if n := authSessionCount(t, st, userID); n != 0 {
 			t.Fatalf("refused %s login left %d sessions, want 0", name, n)
@@ -301,7 +305,7 @@ func TestLoginComponentAbsent_PostgresRefusalsAndOperatorRecovery(t *testing.T) 
 
 	// Host break-glass on the artifact without the component accepts all three.
 	installClassified(t, a, fed, false, true, nil)
-	if _, _, err := a.Login(ctx, r5Email, r5Password, r5IP); err != nil {
+	if _, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP); err != nil {
 		t.Fatalf("password login under break-glass: %v", err)
 	}
 	if _, _, err := a.CompleteSSO(ctx, id, r5IP, "", false); err != nil {

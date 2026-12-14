@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"strconv"
+	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -36,6 +37,11 @@ type wsMutationInput struct {
 	actorKind    string
 	classes      []string       // DLP classes (non-sensitive) found in the bytes read or written
 	meta         map[string]any // extra non-secret facts the event states in the clear (not in the hash)
+	// folder, when set, is the absolute folder path and path2 are relative to: the write is
+	// also kept as the folder's activity (folder_activity.go), in the same transaction.
+	folder string
+	// paths, when set, are the paths the write touches, in place of path and path2.
+	paths []string
 }
 
 // sealWorkspaceMutation appends a FILE mutation to the global audit ledger in its own
@@ -43,9 +49,51 @@ type wsMutationInput struct {
 // (no unaudited mutation). It is used for write/mkdir/move/delete, whose filesystem
 // effect is NOT in a store transaction, so the seal precedes the FS op (deny-closed).
 func (m *Module) sealWorkspaceMutation(ctx context.Context, tenant model.TenantID, in wsMutationInput) error {
+	activity, keep := m.mutationActivity(ctx, in)
 	return m.Data.Mutate(ctx, tenant, func(sc store.Scope) error {
-		return appendWorkspaceAudit(ctx, sc, in)
+		if err := appendWorkspaceAudit(ctx, sc, in); err != nil {
+			return err
+		}
+		if keep {
+			return insertFolderActivity(ctx, sc, activity)
+		}
+		return nil
 	})
+}
+
+// mutationActivity is the folder's activity a sealed write is, when it writes in a folder:
+// its paths, or for a Git action that changes the work tree, the paths it may write while
+// it can run.
+func (m *Module) mutationActivity(ctx context.Context, in wsMutationInput) (folderActivity, bool) {
+	if in.folder == "" {
+		return folderActivity{}, false
+	}
+	now := m.now()
+	a := folderActivity{Folder: in.folder, Actor: in.actor, User: actingUser(ctx, in.actor), Source: "files:" + in.op, Started: now, Ended: now}
+	switch {
+	case in.paths != nil:
+		a.Paths = in.paths
+		switch in.op {
+		case "git-rewind":
+			a.Source = "rewind"
+		case "document-convert":
+			a.Source = "document"
+		case "git-resolve":
+			a.Source = "git:resolve"
+		}
+	case strings.HasPrefix(in.op, "git-"):
+		op := strings.TrimPrefix(in.op, "git-")
+		if !worktreeGitOp(op) {
+			return folderActivity{}, false
+		}
+		a.Source, a.Ended = "git:"+op, now.Add(gitActivityWindow)
+	default:
+		a.Paths = []string{in.path}
+		if in.path2 != "" {
+			a.Paths = append(a.Paths, in.path2)
+		}
+	}
+	return a, true
 }
 
 // appendWorkspaceAudit seals one workspace mutation in the caller's transaction (used

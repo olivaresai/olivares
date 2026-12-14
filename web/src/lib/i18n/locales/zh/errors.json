@@ -27,6 +27,13 @@
     "grantedByOwner": "此组织的所有者可以授予权限。",
     "grantedByAnotherOwner": "此组织的其他所有者可以检查你的访问权限。"
   },
+  "selinuxFolder": {
+    "title": "SELinux 阻止访问此文件夹",
+    "descriptionAdd": "此服务器上的 SELinux 阻止 Olivares 访问 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
+    "descriptionOpen": "此服务器上的 SELinux 阻止 Olivares 打开 {{folder}}，因为其当前标签为 {{selinuxType}}，而非 {{requiredType}}。请在服务器上为其设置标签后重试。",
+    "descriptionGeneric": "此服务器上的 SELinux 阻止 Olivares 访问此文件夹。请在服务器上为其设置标签后重试。",
+    "commandLabel": "在服务器上运行"
+  },
   "systemAdminOnly": "这是整个安装的设置。请联系系统管理员查看或更改。",
   "serverError": {
     "title": "出现问题",
@@ -109,6 +116,10 @@
     "domain_claimed": "请选择唯一一个让人员使用此域名登录的身份提供商或目录；消息中会指明当前持有该域名的一方。",
     "edition_required": "请在 设置 > 版本 中添加许可证，或查看 https://olivares.ai/pricing",
     "folder_target": "请改为更改该文件夹的远程仓库：其发布目标会随之变化。",
+    "git_file_hard_linked": "请在服务器上、Olivares AI 之外，为消息中列出的每个文件制作独立副本（cp -p FILE FILE.copy && mv FILE.copy FILE），然后重新启动会话。",
+    "git_repository_cannot_be_accepted": "将被包含文件的内容复制到仓库自身的配置中，删除包含项，然后重新读取仓库。",
+    "git_repository_changed": "重新读取仓库，检查其当前内容，然后接受它。",
+    "git_trust_person_only": "请以你本人身份登录控制台或命令行，并在那里接受该仓库。",
     "global_idp_must_be_default": "整个安装的身份提供商请使用别名 \"default\"。",
     "group_cycle": "请选择不在此组内部的父组。",
     "host_account_name_invalid": "请选择其他账户名：仅限小写字母、数字、_ 和 -，且不能是系统账户。",
@@ -140,12 +151,14 @@
     "recording_consent_required": "请确认录制通知，然后重试。",
     "request_body_too_large": "请发送更小的请求正文。",
     "role_ceiling": "请让角色至少等于你要授予的角色的人来进行此更改。",
+    "role_ceiling_person_above": "请让角色至少等于此人的人来进行此更改。",
     "scope_active_idp_exists": "请先停用当前的身份提供商。",
     "secret_store_key_mismatch": "请使用存储的其他服务器所用的存储密钥（OLIVARES_SECRET_STORE_KEY 或数据目录中的 secret-store.key）启动此服务器；`olivares doctor` 会说明此服务器读取的是哪个密钥。",
     "setup_complete": "此引擎已完成设置：请使用其中一个账户登录。",
     "setup_required": "请先完成设置：打开控制台，输入引擎首次启动时打印的一次性设置令牌。",
     "sso_account": "此人通过组织的单点登录进行登录，其密码由单点登录保管：请在不设密码的情况下添加此人，并在单点登录中重置密码。",
     "sso_required": "请在控制台登录页面上使用你的身份提供商的“使用 … 登录”按钮。",
+    "stored_restriction": "管理员先用 olivares governance restrictions show 查看已存储的内容，然后将其解除，或安装执行它的版本。",
     "totp_code_refused": "请输入身份验证器应用当前显示的验证码，或一个未使用过的恢复代码。",
     "totp_not_enrolled": "请在 设置 › 登录 中设置身份验证器应用。",
     "totp_required": "请重新登录并完成身份验证步骤：输入验证码，或在提示时进行设置。",
@@ -158,5 +171,17 @@
     "workspace_cycle": "请选择不在此部门内部的上级。"
   },
   "tenantMoved": "此操作属于 {{asked}}；您已切换到 {{current}}；未发送任何内容。",
-  "tenantMovedNone": "无组织"
+  "tenantMovedNone": "无组织",
+  "roleCeiling": {
+    "grant": "你不能授予高于自己的角色。",
+    "personAbove": "此人的角色高于你，因此你的角色无法进行此更改。"
+  },
+  "sourceBindingRefused": {
+    "model": "你的组织不允许你在此处使用模型 {{ref}}。请选择其他模型，或请管理员更改其来源绑定。",
+    "provider": "你的组织不允许你在此处使用提供商 {{ref}}。请选择其他提供商，或请管理员更改其来源绑定。",
+    "mcp": "你的组织不允许你在此处使用 MCP 服务器 {{ref}}。请选择其他 MCP 服务器，或请管理员更改其来源绑定。",
+    "profile": "你的组织不允许你在此处使用提供商配置 {{ref}}。请选择其他提供商配置，或请管理员更改其来源绑定。",
+    "tool": "你的组织不允许你在此处使用 AI 工具 {{ref}}。请选择其他 AI 工具，或请管理员更改其来源绑定。",
+    "other": "你的组织不允许你在此处使用 {{ref}}。请选择其他来源，或请管理员更改其来源绑定。"
+  }
 }

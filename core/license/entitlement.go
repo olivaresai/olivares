@@ -63,6 +63,10 @@ var ErrRenewalRefused = errors.New("license: renewal refused by the license serv
 // RenewalRefusedSentence is what a person reads wherever ErrRenewalRefused answers.
 const RenewalRefusedSentence = "license renewal refused by the license service: run olivares license status for the reason"
 
+// LeaseEndedNext is what the license card and `license status` add to a refusal that ended this
+// server's lease: what stopped, what still works, and where to look.
+const LeaseEndedNext = "paid features are stopped on this server and everything stored stays readable; check the subscription in your customer portal"
+
 // Renewal states of an activated instance lease, as the license card and `license status` name them.
 const (
 	// RenewalFailing: a renewal failed and the lease is still running.

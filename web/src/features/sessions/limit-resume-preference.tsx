@@ -14,8 +14,7 @@ import { useAuth } from '@/lib/auth/context'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import './i18n'
 
-/** Continuing a session after its usage limit resets is Olivares AI Engineer
- * (EDITIONS U3): below it the engine answers a resume scheduled for the reset, and
+/** Continuing a session after its usage limit resets is Olivares AI Engineer: below it the engine answers a resume scheduled for the reset, and
  * the automatic setting turned on, with the usage row's refusal (core/api placedRoutes, key
  * usage). The console asks the edition held here as it asks of the usage view (minEdition). */
 const RESUME_AT_RESET = { minEdition: 'engineer' } as const

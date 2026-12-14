@@ -16,6 +16,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 . "$ROOT/scripts/lib/session-conversation-fixture.sh"
 # shellcheck source=lib/engine-ready.sh
 . "$ROOT/scripts/lib/engine-ready.sh"
+# shellcheck source=lib/engine-boot.sh
+. "$ROOT/scripts/lib/engine-boot.sh"
 
 pick_ports() {
   python3 -c '
@@ -44,8 +46,15 @@ for _ in range(100):
 raise SystemExit("e2e-session-conversation: no free pair of ports on 127.0.0.1")
 '
 }
+# E2E_PORT=0: the engine binds a port the kernel gives it (gRPC too) and the script reads the HTTP
+# one back from its console.json (engine_console_port), so nothing can take it between a check
+# and the bind. Without it, a free pair is picked as before.
 PORT="${E2E_PORT:-$(pick_ports)}"
-GRPC_PORT="${E2E_GRPC_PORT:-$((PORT + 1))}"
+if [ "$PORT" = 0 ]; then
+  GRPC_PORT=0
+else
+  GRPC_PORT="${E2E_GRPC_PORT:-$((PORT + 1))}"
+fi
 BIN="${OLIVARES_BIN:-$ROOT/bin/olivares}"
 
 cleanup() {
@@ -70,7 +79,7 @@ if [ ! -x "$BIN" ]; then
 fi
 prepare_conversation_fixture
 
-if curl -sf --connect-timeout 1 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
+if [ "$PORT" != 0 ] && curl -sf --connect-timeout 1 "http://127.0.0.1:$PORT/healthz" >/dev/null 2>&1; then
   echo "$(basename "$0"): something already answers on 127.0.0.1:$PORT" >&2
   exit 2
 fi
@@ -82,6 +91,18 @@ TMPDIR="$EXEC_TMP" \
   --grpc-listen "127.0.0.1:$GRPC_PORT" \
   --data-dir "$DATA/estate" >"$DATA/engine.log" 2>&1 &
 PID=$!
+if [ "$PORT" = 0 ]; then
+  start=$SECONDS
+  until PORT="$(engine_console_port "$DATA/estate")"; do
+    if ! kill -0 "$PID" 2>/dev/null || ((SECONDS - start >= ENGINE_READY_BOUND_S)); then
+      echo "$(basename "$0"): the engine (pid $PID) recorded no port in $DATA/estate/console.json within $((SECONDS - start)) s; its log:" >&2
+      cat "$DATA/engine.log" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+  echo "==> the engine holds 127.0.0.1:$PORT"
+fi
 
 wait_engine_ready "$PID" "http://127.0.0.1:$PORT/healthz" "$DATA/engine.log" || exit 1
 
@@ -100,6 +121,11 @@ seed_conversation_fixture
 # The message navigator's journey reads a long conversation from the tool's own transcript.
 if [ -n "${E2E_MESSAGES_FIXTURE:-}" ]; then
   seed_messages_transcript
+fi
+# The member's own journey (`E2E_MEMBER_FIXTURE=1 E2E_SPECS=e2e/member-works.spec.ts`, on a build
+# that gives the member role): a member given the fixture's folder.
+if [ "${E2E_MEMBER_FIXTURE:-}" = 1 ]; then
+  seed_member_fixture
 fi
 
 # Specs to run (default: the conversation and the slash menu); the message navigator's

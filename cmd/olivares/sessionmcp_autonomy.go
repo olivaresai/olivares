@@ -36,7 +36,7 @@ import (
 // (a person's own sessions), the start bounds and the lineage (session_agent_reach.go,
 // session_delegation.go), and every act is sealed in the audit ledger as the session's.
 
-// The editions the session tools follow, one constant each (EDITIONS.md): a person's own
+// The editions the session tools follow, one constant each: a person's own
 // sessions are coordinated in every edition; channels and work items between agents are
 // Engineer; another person's sessions (oversight) and remote nodes are Business.
 const (
@@ -102,7 +102,7 @@ var agentChannelToolNames = []string{
 }
 
 // errSessionChannelsEdition is the refusal of a channel or handoff session tool below its edition:
-// 403 edition_required naming Engineer, as every edition gate answers (EDITIONS.md 2.5).
+// 403 edition_required naming Engineer, as every edition gate answers.
 var errSessionChannelsEdition = agentEditionRefusal(TeamSessionMCPMinEdition, "Channels and handoffs between sessions and people are part of Olivares AI Engineer.")
 
 // channelToolsOn reports whether a's channel tools are served: built here, in an edition that
@@ -448,7 +448,11 @@ func (c *agentCall) fail(err error) {
 		body = api.EditionRequiredBody(refusal.edition, message)
 	}
 	raw, _ := json.Marshal(body)
-	sessionToolResult(c.w, c.id, status, raw, nil)
+	var header http.Header
+	if seconds, busy := sessions.RetryAfter(err); busy {
+		header = http.Header{"Retry-After": {strconv.Itoa(seconds)}}
+	}
+	sessionToolResult(c.w, c.id, status, raw, header)
 }
 
 func agentErrorCode(status int) string {
@@ -1209,7 +1213,9 @@ func (c *agentCall) interrupt(raw json.RawMessage) {
 		return
 	}
 	c.audit("interrupt", s.RunRef, nil)
-	c.answer(c.route(http.MethodPost, runPath(s.RunRef, "/interrupt"), map[string]any{}))
+	ctx := sessions.WithAgentActor(c.ctx(), c.session.SessionIdentity)
+	c.answer(c.routeIn(ctx, http.MethodPost, runPath(s.RunRef, "/interrupt"), map[string]any{}, nil,
+		func(w http.ResponseWriter, r *http.Request) { c.a.serve(w, r, c.launcher) }))
 }
 
 func (c *agentCall) cancel(raw json.RawMessage) {

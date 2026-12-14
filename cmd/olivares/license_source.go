@@ -5,10 +5,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/olivaresai/olivares/core/license/activation"
 )
 
 // licenseFileName is the canonical at-rest license inside the data dir — the file
@@ -58,6 +63,52 @@ func licenseDataDirPath(dataDir string) string {
 	return filepath.Join(dataDir, licenseFileName)
 }
 
+// changeInstalledLicense replaces <dataDir>/license.key with blob, or removes it when blob is "".
+// It is the one way `olivares license install` and `uninstall`, the console's license upload and
+// removal and `olivares license connect` write that file: under the key activation's request lock
+// (holdLicenseChange), so that it never lands between an activation's request and the storing of
+// its answer, and under the activation's lock (writeInstalledLicense), so that the root edition
+// switcher never reads it half written. waiting, when set, runs once if another activation or
+// renewal makes this one wait.
+func changeInstalledLicense(ctx context.Context, dataDir, blob string, waiting func()) error {
+	release, err := holdLicenseChange(ctx, dataDir, waiting)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return writeInstalledLicense(dataDir, blob)
+}
+
+// holdLicenseChange takes the key activation's request lock of dataDir for a change of license.key
+// (activation.Serialize). A caller that holds a lock of its own (the console's reconcileMu, which
+// the engine's renewal takes under the request lock) takes this one first.
+func holdLicenseChange(ctx context.Context, dataDir string, waiting func()) (func(), error) {
+	release, err := activation.Serialize(ctx, dataDir, waiting)
+	if errors.Is(err, activation.ErrActivationInProgress) {
+		return nil, fmt.Errorf("%w for more than %s; the installed license was not changed: run this again once it has finished", err, activation.AboutDuration(activation.RequestWait))
+	}
+	return release, err
+}
+
+// writeInstalledLicense replaces <dataDir>/license.key with blob, or removes it when blob is "", under
+// the activation's lock: atomic (a new file renamed over the old one, flushed with its directory),
+// mode 0600, keeping the file's owner. The caller holds holdLicenseChange.
+func writeInstalledLicense(dataDir, blob string) error {
+	return activation.Update(dataDir, func(tx *activation.Tx) error {
+		if strings.TrimSpace(blob) == "" {
+			return tx.RemoveLicense()
+		}
+		return tx.WriteLicense(blob)
+	})
+}
+
+// waitingNote says on w that a license change waits for an activation or a renewal.
+func waitingNote(w interface{ Write([]byte) (int, error) }) func() {
+	return func() {
+		fmt.Fprintf(w, "Another activation or renewal of this server's license is in progress: waiting for it to finish (at most %s).\n", activation.AboutDuration(activation.RequestWait))
+	}
+}
+
 // resolveLicense determines the active license and its provenance, in the order
 // explicit (--license / cfg.LicenseFile) > OLIVARES_LICENSE_PATH > OLIVARES_LICENSE
 // > the data-dir default file (§3 point 2, the GitLab/Grafana/Elastic multi-surface
@@ -72,14 +123,25 @@ func resolveLicense(explicitPath, dataDir string, getenv func(string) string) (l
 	if explicitPath != "" {
 		b, err := os.ReadFile(explicitPath)
 		if err != nil {
-			return licenseSource{}, fmt.Errorf("read --license %q: %w", explicitPath, err)
+			return licenseSource{}, formatLicenseReadError("--license", explicitPath, dataDir, err)
 		}
 		return licenseSource{Blob: strings.TrimSpace(string(b)), Kind: licenseSourceFlag, Path: explicitPath}, nil
+	}
+	// A server activated with its key renews its license itself into the data directory
+	// (activation-refresh.json beside it). That renewed license supersedes a license given through
+	// OLIVARES_LICENSE_PATH or OLIVARES_LICENSE, which then only seeds a server that is not
+	// activated: an environment the server cannot rewrite would otherwise pin the license until its
+	// lease ends.
+	if keyActivatedHere(dataDir) {
+		path := licenseDataDirPath(dataDir)
+		if b, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(b)) != "" {
+			return licenseSource{Blob: strings.TrimSpace(string(b)), Kind: licenseSourceDataDir, Path: path}, nil
+		}
 	}
 	if p := strings.TrimSpace(getenv("OLIVARES_LICENSE_PATH")); p != "" {
 		b, err := os.ReadFile(p)
 		if err != nil {
-			return licenseSource{}, fmt.Errorf("read OLIVARES_LICENSE_PATH %q: %w", p, err)
+			return licenseSource{}, formatLicenseReadError("OLIVARES_LICENSE_PATH", p, dataDir, err)
 		}
 		return licenseSource{Blob: strings.TrimSpace(string(b)), Kind: licenseSourceEnvPath, Path: p}, nil
 	}
@@ -93,9 +155,25 @@ func resolveLicense(explicitPath, dataDir string, getenv func(string) string) (l
 		if os.IsNotExist(err) {
 			return licenseSource{Kind: licenseSourceNone}, nil
 		}
-		return licenseSource{}, fmt.Errorf("read %q: %w", path, err)
+		return licenseSource{}, formatLicenseReadError("", path, dataDir, err)
 	}
 	return licenseSource{Blob: strings.TrimSpace(string(b)), Kind: licenseSourceDataDir, Path: path}, nil
+}
+
+// formatLicenseReadError enriches permission-denied reads of a license file with the file's
+// current owner, mode, and the single command that repairs it for the engine's account.
+func formatLicenseReadError(sourceLabel, path, dataDir string, err error) error {
+	prefix := fmt.Sprintf("read %q", path)
+	if sourceLabel != "" {
+		prefix = fmt.Sprintf("read %s %q", sourceLabel, path)
+	}
+	if !errors.Is(err, fs.ErrPermission) {
+		return fmt.Errorf("%s: %w", prefix, err)
+	}
+	ownerDesc, permStr := inspectFileOwner(path)
+	acctSpec := accountSpecForDir(dataDir)
+	return fmt.Errorf("%s (%s, mode %s; this process runs as uid %d): %w. Repair with: sudo chown %s %s && sudo systemctl reset-failed olivares && sudo systemctl restart olivares",
+		prefix, ownerDesc, permStr, os.Geteuid(), err, acctSpec, path)
 }
 
 // licenseOverridePresent reports whether a license source OUTRANKING the data-dir
@@ -114,4 +192,14 @@ func licenseOverridePresent(explicitPath string, getenv func(string) string) (ki
 		return licenseSourceEnvInline, "OLIVARES_LICENSE", true
 	}
 	return "", "", false
+}
+
+// keyActivatedHere reports whether dataDir holds a key activation the license service has not
+// stopped: its license is renewed in the data directory while the server runs.
+func keyActivatedHere(dataDir string) bool {
+	if strings.TrimSpace(dataDir) == "" {
+		return false
+	}
+	st, ok, err := activation.ReadRefreshState(dataDir)
+	return err == nil && ok && st != nil && st.State != activation.StateRefused
 }

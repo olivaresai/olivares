@@ -73,21 +73,23 @@ const (
 	// not carry (TestEveryNoneCitesALineThatExists): the channel tables citing
 	// cmd/olivares/mcpdurabletasks.go (8), the stand-ins of agent roles and AI terms citing the
 	// licensed implementation (6 and 5), the sign-in assurance catalog citing
-	// core/auth/federation/assurance.go (3), and, with the evals module withheld (EDITIONS R16),
+	// core/auth/federation/assurance.go (3), and, with the evals module withheld,
 	// the sandbox stand-in's two suite references citing modules/evals/scoreoutputs.go twice
 	// each (4) and the core eval results
-	// table citing modules/evals/runs.go (1), and, with the compliance module withheld (EDITIONS
-	// A6, A11), the workspace residency table citing modules/compliance/residency.go (2). The
+	// table citing modules/evals/runs.go (1), and, with the compliance module withheld, the
+	// workspace residency table citing modules/compliance/residency.go (2). The
 	// orchestration workflow table's citation of
 	// modules/orchestration/workflow_work_run.go is its stand-in's own reader, exempt once the
-	// export withholds the whole module (EDITIONS R31), and so are the red-team tables'
-	// citations of cmd/olivares/sandboxrt.go since the export withholds the red team (EDITIONS
-	// R28) and modules/schema/redteam declares its tables. With the circuit-breaker gate
-	// withheld (EDITIONS R27), the circuit-breaker rule and state tables cite
-	// cmd/olivares/internal/inferencepep/circuitbreakergate.go (8). With orchestration withheld
-	// (EDITIONS R31), the provider profile's session work grant cites
-	// modules/sessions/orchestration_work.go, which mints and confines it (2).
-	exportedNoneCitationSkips = 40
+	// export withholds the whole module, and so are the red-team tables'
+	// citations of cmd/olivares/sandboxrt.go since the export withholds the red team and
+	// modules/schema/redteam declares its tables. With the circuit-breaker gate
+	// withheld, the circuit-breaker rule and state tables cite
+	// cmd/olivares/internal/inferencepep/circuitbreakergate.go (8). With orchestration withheld,
+	// the provider profile's session work grant cites
+	// modules/sessions/orchestration_work.go, which mints and confines it (2). With workstation
+	// inventory withheld (fleet check-in), the workstation_tool table cites
+	// modules/governance/workstation_inventory.go (3).
+	exportedNoneCitationSkips = 43
 	// exportedDoorTestSkips: tests named by a session door's row whose files the export
 	// withholds (TestEveryPublishedOperationThatNamesASessionIsClassified).
 	exportedDoorTestSkips = 32

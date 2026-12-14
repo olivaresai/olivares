@@ -477,10 +477,10 @@ describe('a sign-in request that gets no answer', () => {
   })
 
   it('over https names the certificate and the next step', async () => {
-    const alert = await submitWhileOpenedAs('https://192.168.8.17:8443/login')
+    const alert = await submitWhileOpenedAs('https://192.0.2.17:8443/login')
     expect(alert).not.toHaveTextContent('Server unreachable')
     expect(alert).toHaveTextContent(
-      'secure connection to https://192.168.8.17:8443',
+      'secure connection to https://192.0.2.17:8443',
     )
     expect(alert).toHaveTextContent('trust it')
     expect(alert).toHaveTextContent('tls.crt.ca')
@@ -489,7 +489,7 @@ describe('a sign-in request that gets no answer', () => {
 
   it('over https a failure that is not a transport failure keeps the old line', async () => {
     const alert = await submitWhileOpenedAs(
-      'https://192.168.8.17:8443/login',
+      'https://192.0.2.17:8443/login',
       new TypeError('boom'),
     )
     expect(alert).toHaveTextContent('Server unreachable')

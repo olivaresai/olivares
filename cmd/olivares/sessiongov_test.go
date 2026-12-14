@@ -125,7 +125,7 @@ func holdEdition(t *testing.T, edition string) {
 	t.Cleanup(func() { thisEdition.routeGate = saved })
 }
 
-// The limits the server sets per person (EDITIONS.md U3) are Olivares AI Engineer's and bind
+// The limits the server sets per person are Olivares AI Engineer's and bind
 // where FinOps does not run: on an Engineer server the launch gate asks admission, which refuses
 // a person at their limit. Below Engineer, with FinOps off, nothing is in force and nothing is
 // asked.

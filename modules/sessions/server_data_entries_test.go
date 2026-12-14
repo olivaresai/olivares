@@ -48,6 +48,13 @@ var dataDirectoryJoinsOfAnotherName = map[string]string{
 	"cmd/olivares/cmd_dr.go: name":                                 "the store's file, the erasure files and the key files a DR bundle restores: entries already",
 	"cmd/olivares/cmd_dr.go: kr.Name":                              "a key file a DR bundle restores: a base name of the source's own key file (*.key)",
 	"cmd/olivares/dr_files.go: name":                               "a folder of the data directory a backup names among what it leaves out: read from the data directory's own listing, never written",
+	"cmd/olivares/dr_license.go: name":                             "the license custody files a DR backup seals and a restore writes (dr.LicenseCustodyNames): entries already",
+	"cmd/olivares/dr_license.go: filepath.FromSlash(name)":         "a file of the server's connection to the license service a DR restore writes under dr.LicenseConnectDir (connect): entry already",
+	"cmd/olivares/dr_restore_plan.go: name":                        "the erasure tombstone and key files measured before an in-place restore: entries already",
+	"cmd/olivares/dr_restore_undo.go: e.Name()":                    "entries of the data directory read before a restore or undone after a failed restore (*.pre-restore-* or entries written by the restore): entries already",
+	"cmd/olivares/dr_restore_undo.go: orig":                        "an entry of the data directory put back from its *.pre-restore-<ts> copy after a failed restore: read from the data directory's own listing",
+	"cmd/olivares/dr_restore_undo.go: name":                        "a top-level regular file of the data directory read before a restore and put back after a failed restore: read from the data directory's own listing",
+	"cmd/olivares/dr_restore_undo.go: k.Name":                      "a key file a DR bundle restores: a base name of the source's own key file (*.key)",
 	"core/dr/trees.go: t.Name":                                     "a data tree a DR bundle restores: the trees a backup carries, each an entry",
 	"core/dr/custody.go: kr.Name":                                  "a key file a DR bundle names: a base name of the source's own key file (*.key)",
 	"core/api/dr_restore.go: kr.Name":                              "a key file the console restore promotes: a base name of the source's own key file (*.key)",
@@ -56,6 +63,8 @@ var dataDirectoryJoinsOfAnotherName = map[string]string{
 	"core/api/dr_restore_journal.go: \".\" + name + \".rollback\"": "the copy of a key file a rolled-back console restore puts back, under a hidden name: entries already (.*)",
 	"modules/sessions/workspace_server_data.go: first":             "the first name below the data directory of the folder being judged: compared with the entries, never kept",
 	"cmd/olivares/erasurecensus.go: place":                         "where a declared outside store lives: store.OutsideStoreDir, an entry already, or the edition's own entry, which the composition root refuses unless the edition keeps it (OutsidePresence.SQLiteEntry)",
+	"cmd/olivares/cmd_doctor.go: name":                             "the license and activation files whose ownership olivares doctor checks: entries already",
+	"core/license/activation/lock_unix.go: name":                   "the activation files whose ownership ensureOwner checks: entries already",
 }
 
 // The census of the data directory: every name the source joins to a data directory (a

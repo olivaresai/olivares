@@ -1426,7 +1426,7 @@ printf '{}\n' >"$ASSETS/security-manifest.json"
 rebuild_assets_json
 run_finalizer
 [ "$rc" -eq 1 ] && [ "$(patch_count)" -eq 0 ] && says 'security-manifest.json'
-check "a remote security manifest refuses" "#644 is not implemented here" $?
+check "a remote security manifest refuses" "manifest verification is not implemented here" $?
 
 # ============================================================================================
 # F-bis · THE PROVENANCE SIGNATURE CANNOT DEGRADE TO A WARNING (root return 01).

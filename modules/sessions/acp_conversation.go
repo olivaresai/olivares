@@ -85,7 +85,7 @@ func (s *acpSession) initialize(ctx context.Context) (acpInitializeResponse, err
 		},
 	}, s.cfg.CallTimeout)
 	if err != nil {
-		return acpInitializeResponse{}, acpHandshakeErr("initialize", err)
+		return acpInitializeResponse{}, s.handshakeErr(acpMethodInitialize, err)
 	}
 	if err := acpRequireResultObject(raw); err != nil {
 		return acpInitializeResponse{}, err
@@ -117,12 +117,14 @@ func (s *acpSession) resumeCall(ctx context.Context, method, resume string) (jso
 		if auth := s.recognizeAuthRequired(err); auth != nil {
 			return nil, auth
 		}
+		// The tool's own words, masked, are on the refused start's line (endHandshake); this
+		// line names its JSON-RPC code, not just «unavailable».
 		s.warn("sessions: the provider could not resume the stored conversation",
-			"run_ref", s.cfg.RunRef, "method", method, "cause", errorCause(err, "unavailable"))
-		return nil, &runErr{
+			"run_ref", s.cfg.RunRef, "method", method, "cause", errorCause(err, rpcErrorCode(err, "unavailable")))
+		return nil, refusalWithCause(&runErr{
 			http.StatusConflict,
 			"the provider could not resume the stored conversation for this session; refusing to start a different one",
-		}
+		}, err)
 	}
 	if err := acpRequireResultObject(raw); err != nil {
 		return nil, err
@@ -204,7 +206,20 @@ func (s *acpSession) conversationErr(err error) error {
 	if auth := s.recognizeAuthRequired(err); auth != nil {
 		return auth
 	}
-	return acpHandshakeErr(acpMethodSessionNew, err)
+	return s.handshakeErr(acpMethodSessionNew, err)
+}
+
+// handshakeErr is acpHandshakeErr with the tool's own reason in the engine's log: the
+// answer keeps the tool's words out (they can echo a path or an argument), the log says
+// which step it refused, its error code and its message, as one bounded line with anything
+// shaped like a credential masked (clipCause).
+func (s *acpSession) handshakeErr(step string, err error) error {
+	var rpc *rpcError
+	if errors.As(err, &rpc) {
+		s.warn("sessions: the provider refused a handshake step", "run_ref", s.cfg.RunRef, "driver", s.driver,
+			"step", step, "code", rpc.Code, "cause", clipCause(rpc.Message))
+	}
+	return acpHandshakeErr(step, err)
 }
 
 // recognizeAuthRequired publishes required and returns the bounded public

@@ -29,8 +29,8 @@
     "cliHint": "For a full offline check, including event signatures, run:"
   },
   "notice": {
-    "signedAt": "Chain verified · last entry signed at {{time}}",
-    "pending": "Chain verified · no entry signed yet",
+    "signedAt": "Chain verified · attested through entry {{seq}} by the checkpoint of {{time}}",
+    "pending": "Chain verified · no signed checkpoint yet",
     "attested": "Chain verified · attested through entry {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "One-time code generated from a shared vault secret",
     "sessions_egress_grant": "Network access granted to a session",
     "sessions_connection_used": "Connection used by a session",
+    "sessions_source_refused": "Source refused to a session by a source binding",
     "sessions_git_attribution_changed": "Git author attribution changed",
+    "sessions_git_trust_accept": "Git repository accepted",
+    "sessions_git_trust_undo": "Git repository acceptance ended",
     "sessions_limit_resume_settings_changed": "Resume-after-limit settings changed",
     "sessions_personal_folders_changed": "Personal folders changed",
     "sessions_provider_account_adopt": "Provider account adopted",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminal closed",
     "sessions_terminal_command": "Terminal command run",
     "sessions_terminal_start": "Terminal opened",
+    "sessions_tool_file_mask_given_up": "Session tool file mask given up",
     "sessions_tool_version_pinned": "Tool version pinned",
     "sessions_tool_version_unpinned": "Tool version unpinned",
     "sessions_workspace_agent": "File in a folder read",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Session woken by a watched pull request",
     "gitpublish_pr_watch_cleaned_deleted_run": "Pull request watch removed after session deletion",
     "session_request_secret": "Secret requested by a session",
-    "sessions_skills_degraded": "Unsupported skills skipped for a session"
+    "sessions_skills_degraded": "Unsupported skills skipped for a session",
+    "auth_login_policy_lifted": "Stored login posture lifted",
+    "governance_access_lifted": "Folder restriction lifted",
+    "sessions_providers_assigned": "Provider assignment rule recorded",
+    "sessions_providers_lifted": "Provider assignment rule lifted",
+    "sessions_restrictions_lifted": "Stored restriction lifted"
   },
   "targets": {
     "core_policy": "Policy"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Show internal records",
     "hide": "Hide internal records",
-    "allHidden": "Everything loaded so far is an internal record."
+    "noneShown": "Nothing to show while internal records are hidden."
   },
   "ledger": {
     "query": "Ledger query",

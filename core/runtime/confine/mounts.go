@@ -49,8 +49,22 @@ type Mounts struct {
 	// the files named, written by the child, so they belong to its user. A program that trusts
 	// a file only when root or its own user owns it (OpenSSH's Include) refuses root's files
 	// in the child's user namespace, where root has no mapping; the copies keep their text.
-	// The caller vets what is copied (SSHClientConfigCopy): nothing the child could not read.
+	// The caller vets what is copied (SSHClientConfigCopies): nothing the child could not read.
 	Copies []DirCopy `json:",omitempty"`
+	// Refused, when set, says why these mounts cannot keep what they name read-only (a
+	// guarded file with another hard link, which a bind does not cover): the caller does
+	// not start the child. WrapMounts does not read it.
+	Refused error `json:"-"`
+	// Over are regular files the child sees in place of others: each Target shows Source,
+	// read-only, in the child's mount namespace, applied in order before the other mounts
+	// (Pin, ReadOnly, ...). A program the child would run by Target's path runs Source.
+	Over []BindOver `json:",omitempty"`
+}
+
+// BindOver binds the regular file Source onto the regular file Target, read-only.
+type BindOver struct {
+	Source string
+	Target string
 }
 
 // DirIsolate is a directory tree whose sibling entries are removed from the child's mount
@@ -95,8 +109,16 @@ var ErrNodeDirectoryChanged = errors.New("confine: the directory of a node to ma
 var ErrMountsUnavailable = errors.New("confine: this host does not allow unprivileged user and mount namespaces")
 
 const (
-	mountsArg      = "--mounts-v1"
+	// mountsArg is followed by the number of the descriptor that holds the layer (putMountsLayer).
+	mountsArg      = "--mounts-fd-v1"
 	mountsProbeArg = "--mounts-probe-v1"
+
+	// publishedMountsArg is followed by the layer itself, as JSON: the form the published 1.0.0
+	// and 1.0.1 engines send. This binary never sends it, and its helper takes it so that an
+	// engine of those releases still running while an update replaces the binary on disk
+	// (the helper is the file at the engine's path) still starts its children with the mounts
+	// it asked for (ConsumeMounts).
+	publishedMountsArg = "--mounts-v1"
 
 	// mountsHideProbeArg also covers the probe's directory, as a run covers a user
 	// manager's.
@@ -105,6 +127,10 @@ const (
 	// mountsRecursiveProbeArg binds the probe's directory read-only with mount_setattr, as a
 	// run must for a read-only path with a mount inside it.
 	mountsRecursiveProbeArg = "--mounts-probe-recursive-v1"
+
+	// mountsCoverProbeArg covers the directory it names, as a run covers a folder of people's
+	// homes (ProbeCover): the directory is a real one, not the probe's own.
+	mountsCoverProbeArg = "--mounts-probe-cover-v1"
 )
 
 // ReadOnlyFilesLimit is the number of regular files a launch binds one by one

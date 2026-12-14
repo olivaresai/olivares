@@ -47,6 +47,7 @@ case_() {   # <label> <want rc> <want cancel yes|no> <event> <now> [RELEASE_CAND
   PATH="$work/bin:$PATH" FAKE_API=$work/api GH_TOKEN=test-token GITHUB_REPOSITORY=owner/repo GITHUB_RUN_ID=99 \
     GITHUB_EVENT_NAME=$4 GITHUB_SHA=$sha RACE_FULL_NOW=$5 RELEASE_CANDIDATE=${6:-} RACE_FULL_CANCEL_WAIT=0 \
     RACE_FULL_YIELD_SCOPE=${SCOPE:-} RACE_FULL_YIELD=${YIELD:-} \
+    RACE_FULL_BATTERY_WORKFLOWS=battery-fixture.yml \
     GITHUB_API_URL=https://api.test bash "$script" > "$work/out" 2>&1 || rc=$?
   grep -q '^cancel ' "$work/api/calls" 2>/dev/null && cancelled=yes
   if [[ $rc == "$want_rc" && $cancelled == "$want_cancel" ]]; then pass=$((pass + 1)); echo "ok - $label"
@@ -64,51 +65,51 @@ called() {   # <label> <text the last case's API calls include>
   if grep -qF -- "$2" "$work/api/calls" 2>/dev/null; then pass=$((pass + 1)); echo "ok - $1"
   else fail=$((fail + 1)); echo "not ok - $1: no '$2' in: $(tr '\n' ' ' < "$work/api/calls" 2>/dev/null)"; fi
 }
-reset() { rm -f "$work/api"/*; runs "$done_run" > "$work/api/merge-gate-check.yml.json"; }
+reset() { rm -f "$work/api"/*; runs "$done_run" > "$work/api/battery-fixture.yml.json"; }
 reset
 case_ 'nightly at 02:10 UTC, no battery: races' 0 no schedule "$night"
 line_ 'says it races' 'no battery running or waiting'
 case_ 'nightly at 14:40 UTC: yields (outside the quiet window), cancel accepted but not yet effective: fails' 1 yes schedule "$day"
 line_ 'names the window' 'outside the quiet window'
-runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
-case_ 'nightly with merge-gate-check in progress: yields' 1 yes schedule "$night"
-line_ 'names the battery run' 'merge-gate-check.yml run 7 (in_progress)'
+runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
+case_ 'nightly with battery in progress: yields' 1 yes schedule "$night"
+line_ 'names the battery run' 'battery-fixture.yml run 7 (in_progress)'
 reset
-runs '{"id":8,"status":"pending","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
-case_ 'merge-gate-check pending behind race-full in the queue: yields' 1 yes schedule "$night"
+runs '{"id":8,"status":"pending","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
+case_ 'battery pending behind race-full in the queue: yields' 1 yes schedule "$night"
 reset
 # 130 completed runs on page 1, then an in_progress battery on page 2 of in_progress runs:
 many='[range(130)] | map({id: (1000 + .), status: "completed", event: "push", head_branch: "main"})'
-jq -n "{workflow_runs: ($many)}" > "$work/api/merge-gate-check.yml.json"
+jq -n "{workflow_runs: ($many)}" > "$work/api/battery-fixture.yml.json"
 case_ '130 completed runs and no battery: races' 0 no schedule "$night"
 reset
-printf 500 > "$work/api/merge-gate-check.yml.code"
-case_ 'cannot read merge-gate-check (HTTP 500): yields, closed' 1 yes schedule "$night"
+printf 500 > "$work/api/battery-fixture.yml.code"
+case_ 'cannot read battery workflow (HTTP 500): yields, closed' 1 yes schedule "$night"
 reset
-printf 404 > "$work/api/merge-gate-check.yml.code"; rm -f "$work/api"/*.json
+printf 404 > "$work/api/battery-fixture.yml.code"; rm -f "$work/api"/*.json
 case_ 'workflow absent in this repository (public tree): races' 0 no schedule "$night"
 reset
-printf 403 > "$work/api/cancel.code"; runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
+printf 403 > "$work/api/cancel.code"; runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
 case_ 'yield whose cancel is refused (HTTP 403): fails, never green' 1 yes schedule "$night"
 reset
 case_ 'owner dispatch naming the dispatched commit, no battery: races' 0 no workflow_dispatch "$day" "$sha"
 case_ 'dispatch naming another commit: refused, nothing cancelled' 1 no workflow_dispatch "$day" ffffffffffffffffffffffffffffffffffffffff
-runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
+runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
 case_ 'release-candidate dispatch while a battery runs: yields' 1 yes workflow_dispatch "$day" "$sha"
 # THE SAME CHECK AT EACH RACE JOB'S START (scope job): for a battery only. The window and the dispatched
 # commit were read once, by setup; a nightly that started inside the window keeps starting race jobs after 05:00 UTC.
 reset
 SCOPE=job case_ 'race job of a nightly at 14:40 UTC, no battery: races (the window is setup'"'"'s)' 0 no schedule "$day"
 SCOPE=job case_ 'race job of a dispatch, no battery: races (the commit is setup'"'"'s)' 0 no workflow_dispatch "$day" ""
-runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
+runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
 SCOPE=job case_ 'race job while a battery that started after setup runs: yields' 1 yes schedule "$day"
-line_ 'names the battery run' 'merge-gate-check.yml run 7 (in_progress)'
+line_ 'names the battery run' 'battery-fixture.yml run 7 (in_progress)'
 reset
 SCOPE=step case_ 'an unknown scope: refused, nothing cancelled' 1 no schedule "$night"
 # THE OWNER'S DISPATCH WITH yield=false (input `yield`, default true): race-full runs on purpose beside the batches,
 # which never stop at night. Only a dispatch may skip the yield; the nightly schedule keeps yielding.
 reset
-runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/merge-gate-check.yml.json"
+runs '{"id":7,"status":"in_progress","event":"push","head_branch":"main"}' > "$work/api/battery-fixture.yml.json"
 YIELD=false case_ 'dispatch with yield=false while a battery runs: races, nothing cancelled' 0 no workflow_dispatch "$day" "$sha"
 first_ 'says so in its first line' 'race-full: not yielding: dispatched with yield=false'
 YIELD=false SCOPE=job case_ 'race job of a yield=false dispatch while a battery runs: races' 0 no workflow_dispatch "$day" ""

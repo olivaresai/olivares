@@ -4,9 +4,9 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 #
 # REUSE-IgnoreStart
-# Co-deployment installer for "Operate Claude Code" (FASE V): provisions
+# Co-deployment installer for "Operate Claude Code": provisions
 # Olivares + the official Claude Code CLI sharing a workspace, on an already-installed
-# Linux box, SECURE BY DEFAULT. It reproduces srv17-style environment in one
+# Linux box, SECURE BY DEFAULT. It sets up a single-host deployment in one
 # command. The control plane CONDUCTS governed `claude` sessions as child processes via
 # the native procRunner — no Docker socket, no privilege escalation.
 #

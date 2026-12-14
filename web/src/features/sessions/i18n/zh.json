@@ -295,6 +295,7 @@
     "noTargets": "没有其他账户可用于此操作",
     "summary": "新会话的起始摘要",
     "loading": "正在生成摘要…",
+    "waiting": "服务器正忙于启动会话：等待后将生成摘要…",
     "transcript": "已附记录：{{turns}} 个请求，{{bytes}} 字节。",
     "confirmMove": "移动",
     "confirmHandoff": "启动新会话",
@@ -386,6 +387,7 @@
     "noObservationYet": "此会话尚无活动。",
     "failureReasonMissing": "此会话失败了。服务器未报告原因。",
     "hostIsolationRemedy": "请让服务器管理员允许非特权用户和网络命名空间以及 Landlock，然后重新启动会话。",
+    "hostSELinuxRemedy": "请让服务器管理员检查 SELinux 审计日志并核验 olivares-selinux 策略包，然后重新启动会话。",
     "actionFailed": "操作未能完成。",
     "activeRun": "当前操作",
     "pickRun": "有多个运行在驱动该会话。选择其中一个来接入、治理或停止它。",
@@ -481,6 +483,8 @@
   "narrative": {
     "noneTitle": "请选择一个会话",
     "noneDescription": "在工作栏中选择一个会话，即可查看它做了什么，旁边附有证据。",
+    "notFoundTitle": "未找到会话",
+    "notFoundDescription": "此会话不存在，或您无权访问。",
     "openDetail": "会话详情",
     "notReadTitle": "无法读取该会话",
     "menu": "{{name}} 的操作",
@@ -630,6 +634,7 @@
     "showLess": "收起",
     "log": "对话",
     "waiting": "正在等待会话…",
+    "historyWaiting": "服务器正忙于启动会话：等待后将读取已保存的对话…",
     "empty": "还没有消息。",
     "earlier": "显示更早的输出",
     "earlierFailed": "无法加载更早的输出。",
@@ -669,6 +674,8 @@
     "sentPending": "已发送。正在等待工具接收。",
     "sentNotTaken": "会话在工具接收之前已结束。",
     "interrupted": "已被你中断",
+    "interruptedByAgent": "已被另一个智能体中断",
+    "interruptedBySystem": "已被 Olivares 中断",
     "escToInterrupt": "按两次 Esc 中断",
     "background": "在后台",
     "agentWorking": "工作中",
@@ -1251,6 +1258,7 @@
     "problem": {
       "step_up": "打开终端需要此服务器要求的额外验证。在对话框中完成后，终端将会打开。",
       "refused": "你无权在此文件夹中打开终端。",
+      "revoked": "你已无权在此文件夹中使用终端，因此此终端已结束。",
       "busy": "打开的终端太多了，请先关闭一个。",
       "failed": "无法打开终端，请稍后再试。",
       "unsafe": "该命令未执行：其中含有可能被当作按键的控制字符或隐藏字符。",
@@ -1290,7 +1298,21 @@
     "runInTerminal": "在终端中运行",
     "links": "打开屏幕上的链接",
     "linksHint": "可见行中的网址和文件。",
-    "noLinks": "屏幕上没有链接"
+    "noLinks": "屏幕上没有链接",
+    "gitTrust": {
+      "open": "接受 Git 仓库…",
+      "title": "接受 Git 仓库",
+      "hint": "在你接受某个仓库的当前状态之前，终端中的 Git 会拒绝其配置或钩子能够运行程序或把凭据发往别处的仓库。它可能由智能体或其他人写入：请先阅读其中的内容。",
+      "path": "仓库文件夹",
+      "pathHint": "此文件夹中的一个文件夹，即拒绝信息中给出的名称。",
+      "show": "显示",
+      "untouched": "Git 可以在此仓库中照常运行：无需接受。",
+      "blocked": "其配置包含了另一个文件，无法接受。请把该文件的内容复制到仓库自己的配置中。",
+      "accepted": "你已按当前状态接受此仓库。对其配置或钩子的任何更改都会使接受失效。",
+      "reasons": "它可以运行的内容",
+      "accept": "按当前状态接受",
+      "undo": "撤销我的接受"
+    }
   },
   "strip": {
     "needYou_other": "{{count}} 个需要你处理",

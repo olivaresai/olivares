@@ -52,6 +52,9 @@ func (m *Module) containerRefusal(p CreateRunParams, d childDecision) error {
 		mounted = append(mounted, p.WorkspaceDir)
 	}
 	if home := p.ProviderHome; home != nil {
+		if !m.homeGrantAllowedUnderProtect(home, home.ConfigHome) || (!isEngineUserHome(home.UserHome) && !m.homeGrantAllowedUnderProtect(home, home.UserHome)) {
+			return containerMountRefusal
+		}
 		mounted = append(mounted, home.ConfigHome)
 		if !isEngineUserHome(home.UserHome) {
 			mounted = append(mounted, home.UserHome)
@@ -99,8 +102,8 @@ func pathWithin(child, parent string) bool {
 // containerFolderBinds are the mounts beyond the workspace itself. The workspace is
 // LaunchSpec.Workspace, whose host root is d.ws.rootReal and whose container target is
 // the path the tool runs in.
-func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset string) []ContainerBind {
-	var binds []ContainerBind
+// refused is the Git guard's refusal (GitMounts' Refused): the launch must not start.
+func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset string) (binds []ContainerBind, refused error) {
 	readOnly := preset == PresetReadOnly
 	root := ""
 	if d.ws != nil {
@@ -118,6 +121,10 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 				m.warnf("sessions: a read-only session does not get its profile home writable, because the home overlaps the session folder", "home", path, "folder", root)
 				return
 			}
+			if !m.homeGrantAllowedUnderProtect(home, path) {
+				m.warnf("sessions: a container session does not mount a profile home inside a protected server path", "home", path)
+				return
+			}
 			binds = append(binds, ContainerBind{HostPath: path, Target: path})
 		}
 		grant(home.ConfigHome)
@@ -130,7 +137,7 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 		if dir := p.WorkspaceDir; dir != "" {
 			binds = append(binds, ContainerBind{HostPath: dir, Target: dir, ReadOnly: readOnly})
 		}
-		return binds
+		return binds, nil
 	}
 
 	// What the workspace holds read-only, over its read-write mount.
@@ -149,6 +156,7 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 	// in a container; the tool's own error says so.
 	if !readOnly {
 		mounts, _ := m.GitMounts(root) // it logs what it could not guard
+		refused = mounts.Refused
 		var unguarded []string
 		for _, guarded := range mounts.ReadOnly {
 			if _, err := os.Lstat(guarded); err != nil {
@@ -163,7 +171,7 @@ func (m *Module) containerFolderBinds(p CreateRunParams, d childDecision, preset
 			m.warnf("sessions: part of a folder's Git configuration is not guarded against a container session because the files do not exist yet", "folder", root, "missing", strings.Join(unguarded, ", "))
 		}
 	}
-	return binds
+	return binds, refused
 }
 
 // held is the identity of name, an entry of the folder's held root ("." for the folder

@@ -82,6 +82,7 @@ func (b *storePreparation) runBootPlan(ctx context.Context, plan []storeOpenStep
 		// these steps, and the line that names the one in progress is what a person
 		// watching the log has to go on.
 		slog.InfoContext(ctx, "store: boot step started", "step", step.name, "may_commit", step.mayCommit)
+		store.ReportBootProgress(ctx, step.name)
 		began := time.Now()
 		if err := step.run(ctx); err != nil {
 			return nil, err
@@ -407,7 +408,7 @@ func (b *storePreparation) publishStore(ctx context.Context) error {
 		return err
 	}
 
-	b.result = &sqlStore{
+	built := &sqlStore{
 		engine: b.cfg.Engine, db: b.db, adminDB: b.adminDB, dia: b.dia, clock: b.clock,
 		debug: b.cfg.Debug, reg: b.reg, signEvent: b.cfg.SignEvent,
 		spoolMaxBytes: b.cfg.AuditSpoolMaxBytes, spoolOnFull: b.cfg.AuditSpoolOnFull,
@@ -422,6 +423,11 @@ func (b *storePreparation) publishStore(ctx context.Context) error {
 		custodyRelationErr:       b.custodyRelationErr,
 		evidenceRefusedSupported: b.evidenceRefusedSupported,
 		readiness:                b.readiness,
+		requestMaxConns:          b.cfg.MaxConns,
 	}
+	if b.cfg.Engine == store.EnginePostgres {
+		built.dispositionDSN = b.cfg.DSN
+	}
+	b.result = built
 	return nil
 }

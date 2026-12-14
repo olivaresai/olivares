@@ -295,6 +295,7 @@
     "noTargets": "이 작업에 준비된 다른 계정이 없습니다",
     "summary": "새 세션이 시작할 요약",
     "loading": "요약 생성 중…",
+    "waiting": "서버가 세션을 시작하느라 바쁩니다. 기다린 뒤 요약을 만듭니다…",
     "transcript": "대화 기록 첨부됨: 요청 {{turns}}개, {{bytes}}바이트.",
     "confirmMove": "이동",
     "confirmHandoff": "새 세션 시작",
@@ -386,6 +387,7 @@
     "noObservationYet": "아직 세션 활동이 없습니다.",
     "failureReasonMissing": "이 세션이 실패했습니다. 서버가 사유를 보고하지 않았습니다.",
     "hostIsolationRemedy": "서버 관리자에게 비특권 사용자 및 네트워크 네임스페이스와 Landlock을 허용해 달라고 요청한 뒤 세션을 다시 시작하십시오.",
+    "hostSELinuxRemedy": "서버 관리자에게 SELinux 감사 로그를 확인하고 olivares-selinux 정책 패키지를 점검해 달라고 요청한 뒤 세션을 다시 시작하십시오.",
     "actionFailed": "작업을 완료할 수 없습니다.",
     "activeRun": "작업 대상",
     "pickRun": "여러 실행이 이 세션을 구동합니다. 연결, 거버넌스 또는 중지할 실행을 선택하십시오.",
@@ -481,6 +483,8 @@
   "narrative": {
     "noneTitle": "세션 선택",
     "noneDescription": "레일에서 세션을 선택하여 수행한 작업과 그 옆의 증거를 읽으십시오.",
+    "notFoundTitle": "세션을 찾을 수 없습니다",
+    "notFoundDescription": "이 세션이 존재하지 않거나 접근 권한이 없습니다.",
     "openDetail": "세션 세부 정보",
     "notReadTitle": "이 세션을 읽을 수 없습니다",
     "menu": "{{name}}의 작업",
@@ -630,6 +634,7 @@
     "showLess": "간단히 표시",
     "log": "대화",
     "waiting": "세션을 기다리는 중…",
+    "historyWaiting": "서버가 세션을 시작하느라 바쁩니다. 기다린 뒤 저장된 대화를 읽습니다…",
     "empty": "아직 메시지가 없습니다.",
     "earlier": "이전 출력 보기",
     "earlierFailed": "이전 출력을 불러오지 못했습니다.",
@@ -669,6 +674,8 @@
     "sentPending": "보냈습니다. 도구가 받기를 기다리는 중입니다.",
     "sentNotTaken": "도구가 받기 전에 세션이 끝났습니다.",
     "interrupted": "사용자가 중단함",
+    "interruptedByAgent": "다른 에이전트가 중단함",
+    "interruptedBySystem": "Olivares가 중단함",
     "escToInterrupt": "Esc를 두 번 눌러 중단",
     "background": "백그라운드",
     "agentWorking": "작업 중",
@@ -1251,6 +1258,7 @@
     "problem": {
       "step_up": "터미널을 열려면 이 서버가 요구하는 추가 확인이 필요합니다. 대화 상자에서 완료하면 터미널이 열립니다.",
       "refused": "이 폴더에서 터미널을 열 권한이 없습니다.",
+      "revoked": "이 폴더에서 터미널을 사용할 권한이 더 이상 없으므로 이 터미널은 종료되었습니다.",
       "busy": "열려 있는 터미널이 너무 많습니다. 먼저 하나를 닫으세요.",
       "failed": "터미널을 열 수 없었습니다. 잠시 후 다시 시도하세요.",
       "unsafe": "이 명령은 실행되지 않았습니다. 키 입력처럼 동작할 수 있는 제어 문자 또는 숨은 문자가 들어 있습니다.",
@@ -1290,7 +1298,21 @@
     "runInTerminal": "터미널에서 실행",
     "links": "화면의 링크 열기",
     "linksHint": "보이는 행에 있는 웹 주소와 파일입니다.",
-    "noLinks": "화면에 링크가 없습니다"
+    "noLinks": "화면에 링크가 없습니다",
+    "gitTrust": {
+      "open": "Git 저장소 승인…",
+      "title": "Git 저장소 승인",
+      "hint": "터미널의 Git은 설정이나 훅이 프로그램을 실행하거나 자격 증명을 다른 곳으로 보낼 수 있는 저장소를, 지금 상태 그대로 승인할 때까지 거부합니다. 에이전트나 다른 사람이 작성했을 수 있으니 먼저 내용을 확인하세요.",
+      "path": "저장소 폴더",
+      "pathHint": "거부 메시지에 표시된 대로, 이 폴더 안의 폴더.",
+      "show": "표시",
+      "untouched": "이 저장소에서는 Git이 그대로 동작합니다. 승인할 것이 없습니다.",
+      "blocked": "설정이 다른 파일을 포함하고 있어 승인할 수 없습니다. 그 파일의 내용을 저장소 자체 설정으로 옮기세요.",
+      "accepted": "이 저장소를 지금 상태로 승인했습니다. 설정이나 훅이 바뀌면 승인이 끝납니다.",
+      "reasons": "실행할 수 있는 것",
+      "accept": "지금 상태로 승인",
+      "undo": "내 승인 철회"
+    }
   },
   "strip": {
     "needYou_other": "확인 필요 {{count}}개",

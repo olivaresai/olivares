@@ -24,8 +24,8 @@ override для **мультиарендного Postgres** и профиль **
 [туториале по одному узлу](/tutorials/getting-started/single-node/).
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.1` перед развёртыванием в продакшене.
+<Aside type="note" title="Olivares AI 1.0.2">
+Проверяйте опубликованные контейнерные образы и дайджесты Olivares AI `1.0.2` перед развёртыванием в продакшене.
 </Aside>
 {/* /release */}
 
@@ -205,6 +205,20 @@ Override подключается с `sslmode=disable` внутри сети com
 `sslmode=verify-full` и секрет DSN — это
 [путь Kubernetes/Helm](/tutorials/getting-started/kubernetes/).
 </Aside>
+
+## 5. Olivares AI Engineer или Olivares AI Business
+
+Стек запускает публичный образ Olivares AI Community. Чтобы запустить платную редакцию, активируйте
+лицензию в работающем контейнере из любой папки и вставьте ключ активации из письма с лицензией, когда
+команда его запросит:
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+После этого контейнер выполняет лицензированную сборку той же версии и сохраняет её после перезапуска,
+пересоздания и нового образа. [Установка лицензии](/how-to/install-a-license/#docker-and-compose) описывает подробности, запуск без запроса и
+значение каждого отказа.
 
 ## Здоровье
 

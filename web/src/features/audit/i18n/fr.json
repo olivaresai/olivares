@@ -29,8 +29,8 @@
     "cliHint": "Pour une vérification complète hors ligne, incluant les signatures des événements, exécutez :"
   },
   "notice": {
-    "signedAt": "Chaîne vérifiée · dernière entrée signée le {{time}}",
-    "pending": "Chaîne vérifiée · aucune entrée signée pour l’instant",
+    "signedAt": "Chaîne vérifiée · attestée jusqu’à l’entrée {{seq}} par le point de contrôle du {{time}}",
+    "pending": "Chaîne vérifiée · aucun point de contrôle signé pour l’instant",
     "attested": "Chaîne vérifiée · attestée jusqu’à l’entrée {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Code à usage unique généré depuis le coffre partagé",
     "sessions_egress_grant": "Accès réseau accordé à une session",
     "sessions_connection_used": "Connexion utilisée par une session",
+    "sessions_source_refused": "Source refusée à une session par une liaison de source",
     "sessions_git_attribution_changed": "Attribution d’auteur Git modifiée",
+    "sessions_git_trust_accept": "Dépôt Git accepté",
+    "sessions_git_trust_undo": "Acceptation du dépôt Git retirée",
     "sessions_limit_resume_settings_changed": "Paramètres de reprise après une limite modifiés",
     "sessions_personal_folders_changed": "Dossiers personnels modifiés",
     "sessions_provider_account_adopt": "Compte de fournisseur repris",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminal fermé",
     "sessions_terminal_command": "Commande de terminal exécutée",
     "sessions_terminal_start": "Terminal ouvert",
+    "sessions_tool_file_mask_given_up": "Masquage des fichiers d’outil d’une session abandonné",
     "sessions_tool_version_pinned": "Version d’outil épinglée",
     "sessions_tool_version_unpinned": "Version d’outil désépinglée",
     "sessions_workspace_agent": "Fichier d’un dossier lu",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Session réveillée par un pull request suivi",
     "gitpublish_pr_watch_cleaned_deleted_run": "Suivi du pull request supprimé après suppression de la session",
     "session_request_secret": "Secret demandé par une session",
-    "sessions_skills_degraded": "Skills non pris en charge ignorés pour une session"
+    "sessions_skills_degraded": "Skills non pris en charge ignorés pour une session",
+    "auth_login_policy_lifted": "Politique de connexion enregistrée levée",
+    "governance_access_lifted": "Restriction des dossiers levée",
+    "sessions_providers_assigned": "Règle d'attribution des fournisseurs enregistrée",
+    "sessions_providers_lifted": "Règle d'attribution des fournisseurs levée",
+    "sessions_restrictions_lifted": "Contrôle enregistré levé"
   },
   "targets": {
     "core_policy": "Politique"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Afficher les enregistrements internes",
     "hide": "Masquer les enregistrements internes",
-    "allHidden": "Tout ce qui a été chargé jusqu’ici est un enregistrement interne."
+    "noneShown": "Rien à afficher tant que les enregistrements internes sont masqués."
   },
   "ledger": {
     "query": "Requête du registre",

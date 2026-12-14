@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // Run by Node's own test runner, with no install (Node strips the types):
 //   node --test web/scripts/console-modules.test.ts
-// The community-binary job of merge-gate-check.yml runs it on the exported tree.
+// The community-binary job of the development merge gate runs it on the exported tree.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {

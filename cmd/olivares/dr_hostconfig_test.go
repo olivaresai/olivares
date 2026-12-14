@@ -290,9 +290,14 @@ func TestDRBootDoesNotRefuseServiceOwnedSessionSkillHomes(t *testing.T) {
 	seedDataDir(t, dataDir)
 	// Place a symlink at session-skill-homes so validateSessionWorkspaceRoot refuses it
 	// under every test user (the same guard that refuses an olivares-owned directory when
-	// sudo runs dr backup as root).
+	// sudo runs dr backup as root). Remove any empty directory seedDataDir created when
+	// skills are composed so the symlink replaces it.
 	target := t.TempDir()
-	if err := os.Symlink(target, filepath.Join(dataDir, "session-skill-homes")); err != nil {
+	skillHomes := filepath.Join(dataDir, "session-skill-homes")
+	if err := os.RemoveAll(skillHomes); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, skillHomes); err != nil {
 		t.Fatal(err)
 	}
 	eng, err := drBoot(t.Context(), drFlags{dataDir: dataDir, engineKind: "sqlite"})
@@ -311,8 +316,8 @@ func TestDRBootDoesNotRefuseServiceOwnedSessionSkillHomes(t *testing.T) {
 	if err := ro.Close(); err != nil {
 		t.Fatalf("close read-only engine: %v", err)
 	}
-	// Security control: a serving engine that delivers catalog skills (skills_wire_enterprise.go,
-	// EDITIONS R8) still validates session-skill-homes at boot. A build without the skills
+	// Security control: a serving engine that delivers catalog skills (skills_wire_enterprise.go)
+	// still validates session-skill-homes at boot. A build without the skills
 	// catalog never reads that tree, so its serving engine boots.
 	srv, err := boot(t.Context(), bootConfig{
 		DataDir: dataDir, Engine: "sqlite", Version: version, Logger: discardLogger(), ServeMode: true, NoIngest: true,

@@ -118,5 +118,5 @@ func (c companionRunner) Launch(ctx context.Context, spec LaunchSpec) (Process, 
 			return nil, err
 		}
 	}
-	return c.runner.Launch(ctx, spec)
+	return c.m.launch(ctx, c.runner, spec)
 }

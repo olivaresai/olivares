@@ -27,6 +27,7 @@ func TestDoctorExecutableBound(t *testing.T) {
 		{"a service manager the switch can produce", "systemctl", false},
 		{"another one", "launchctl", false},
 		{"another one", "rc-service", false},
+		{"rpm for selinux-policy release lookup", "rpm", false},
 		{"the operator's own --binary, absolute", "/usr/local/bin/olivares", false},
 		{"an absolute path elsewhere is not our boundary to draw", "/tmp/olivares", false},
 		{"a RELATIVE name: $PATH would choose, not the operator", "olivares", true},

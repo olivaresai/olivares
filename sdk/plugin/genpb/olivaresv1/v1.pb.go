@@ -480,7 +480,7 @@ type CostSample struct {
 	Labels map[string]string `protobuf:"bytes,20,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	// Speed mirrors model.CostSample.Speed: the inference-speed band orthogonal to
 	// service_tier (e.g. standard|fast for Claude fast-mode). Empty = not
-	// reported / not split by speed. Additive (S142) — previously this dimension
+	// reported / not split by speed. Additive — previously this dimension
 	// was silently dropped on the wire.
 	Speed         string `protobuf:"bytes,21,opt,name=speed,proto3" json:"speed,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -677,7 +677,7 @@ type FindingReport struct {
 	// Multi-taxonomy framework references mirroring model.FindingReport:
 	// OWASP Top 10 for LLM Applications ids, OWASP Top 10 for Agentic Applications
 	// ids, and MITRE ATLAS technique ids. Each axis is a deterministic set (sorted,
-	// de-duped by the producer); empty = none. Additive (S142) — previously these
+	// de-duped by the producer); empty = none. Additive — previously these
 	// were silently dropped on the wire.
 	OwaspLlm []string `protobuf:"bytes,8,rep,name=owasp_llm,json=owaspLlm,proto3" json:"owasp_llm,omitempty"`
 	OwaspAsi []string `protobuf:"bytes,9,rep,name=owasp_asi,json=owaspAsi,proto3" json:"owasp_asi,omitempty"`

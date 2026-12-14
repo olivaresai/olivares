@@ -7,14 +7,18 @@
 package confine
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -37,6 +41,15 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(RunHelperWithReady(os.Args[3:], os.NewFile(uintptr(fd), "stage-ready")))
 	}
+	if len(os.Args) > 1 && os.Args[1] == replacedEngineStage {
+		os.Exit(runReplacedEngine())
+	}
+	if len(os.Args) > 1 && os.Args[1] == outlivedEngineStage {
+		os.Exit(runOutlivedEngine())
+	}
+	if len(os.Args) > 2 && os.Args[1] == fsizeStage {
+		os.Exit(runFsizeStage(os.Args[2:]))
+	}
 	if len(os.Args) > 1 && os.Args[1] == HelperArg {
 		// The stages modules/sessions/confine runs in the engine: probe, mount layer, policy.
 		if IsMountsProbe(os.Args[2:]) {
@@ -52,7 +65,172 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == "__owned_limits_probe" {
 		os.Exit(limitsProbe())
 	}
+	if len(os.Args) > 1 && os.Args[1] == "__owned_list_open_fds" {
+		dir, err := os.Open("/proc/self/fd")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		dirFD := int(dir.Fd())
+		names, err := dir.Readdirnames(-1)
+		_ = dir.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		var fds []int
+		for _, name := range names {
+			fd, convErr := strconv.Atoi(name)
+			if convErr != nil || fd == dirFD {
+				continue
+			}
+			// Ignore Go runtime's internal non-inherited O_CLOEXEC fds opened after exec
+			// (such as the netpoller epoll fd); anything inherited across exec lacks O_CLOEXEC.
+			if fd >= 3 {
+				flags, ferr := unix.FcntlInt(uintptr(fd), unix.F_GETFD, 0)
+				if ferr == nil && flags&unix.FD_CLOEXEC != 0 {
+					continue
+				}
+			}
+			fds = append(fds, fd)
+		}
+		slices.Sort(fds)
+		parts := make([]string, len(fds))
+		for i, fd := range fds {
+			parts[i] = strconv.Itoa(fd)
+		}
+		fmt.Printf("FDS=%s\n", strings.Join(parts, ","))
+		os.Exit(0)
+	}
+	if len(os.Args) > 4 && os.Args[1] == "__owned_toctou_exec_helper" {
+		toolsRoot, binPath, swapSrc := os.Args[2], os.Args[3], os.Args[4]
+		resolved, err := ResolveManagedLauncher(binPath, []string{binPath, "--version"}, os.Environ(), ManagedLauncherOptions{
+			ManagedToolsRoot: toolsRoot,
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(126)
+		}
+		if resolved.ExecFD < 0 {
+			fmt.Fprintln(os.Stderr, "expected held ExecFD")
+			os.Exit(125)
+		}
+		// Atomically replace the target binary on disk between inspection and exec.
+		if err := os.Rename(swapSrc, resolved.Program); err != nil {
+			resolved.Close()
+			fmt.Fprintln(os.Stderr, "swap failed:", err)
+			os.Exit(124)
+		}
+		if err := ExecResolved(resolved); err != nil {
+			resolved.Close()
+			fmt.Fprintln(os.Stderr, "exec failed:", err)
+			os.Exit(123)
+		}
+		os.Exit(122)
+	}
+	if len(os.Args) > 3 && os.Args[1] == "__owned_execfn_helper" {
+		toolsRoot, binPath := os.Args[2], os.Args[3]
+		resolved, err := ResolveManagedLauncher(binPath, []string{binPath, "--version"}, os.Environ(), ManagedLauncherOptions{
+			ManagedToolsRoot: toolsRoot,
+		})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(126)
+		}
+		if resolved.ExecFD < 0 {
+			fmt.Fprintln(os.Stderr, "expected held ExecFD")
+			os.Exit(125)
+		}
+		if err := CloseExtraFDsOnExec(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(124)
+		}
+		if err := ExecResolved(resolved); err != nil {
+			fmt.Fprintln(os.Stderr, "exec failed:", err)
+			os.Exit(123)
+		}
+		os.Exit(122)
+	}
+	if os.Getenv("OLIVARES_TEST_EXECFN_PROBE") == "1" {
+		// A program run by execveat(AT_EMPTY_PATH) is named /dev/fd/<n> by the kernel
+		// (AT_EXECFN); a self-extracting program reopens itself by that name.
+		name, err := execFileName()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		var exe, self syscall.Stat_t
+		if err := syscall.Stat("/proc/self/exe", &exe); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		f, err := os.Open(name)
+		if err != nil {
+			fmt.Printf("EXECFN=%s OPEN_ERR=%v\n", name, err)
+			os.Exit(0)
+		}
+		if err := syscall.Fstat(int(f.Fd()), &self); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Printf("EXECFN=%s SELF=%t\n", name, self.Dev == exe.Dev && self.Ino == exe.Ino)
+		os.Exit(0)
+	}
+	if os.Getenv("OLIVARES_TEST_ECHO_LAUNCHER") == "1" {
+		if len(os.Args) >= 2 && os.Args[len(os.Args)-1] == "--version" && os.Getenv("OLIVARES_TEST_NODE_PROBE") == "1" &&
+			!slices.ContainsFunc(os.Args[1:], func(a string) bool { return strings.HasSuffix(a, "index.js") }) {
+			reject := strings.Split(os.Getenv("OLIVARES_TEST_NODE_REJECT_FLAGS"), ",")
+			for _, arg := range os.Args[1 : len(os.Args)-1] {
+				for _, bad := range reject {
+					if bad != "" && arg == bad {
+						os.Exit(9)
+					}
+				}
+			}
+			fmt.Println("v22.0.0")
+			os.Exit(0)
+		}
+		var exeIno uint64
+		if info, err := os.Stat("/proc/self/exe"); err == nil {
+			if st, ok := info.Sys().(*syscall.Stat_t); ok {
+				exeIno = st.Ino
+			}
+		}
+		fmt.Printf("ARGV=%q\nCURSOR_INVOKED_AS=%s\nNODE_COMPILE_CACHE=%s\nEXE_INO=%d\n",
+			os.Args, os.Getenv("CURSOR_INVOKED_AS"), os.Getenv("NODE_COMPILE_CACHE"), exeIno)
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+// execFileName reads the name the kernel gave this program at exec (AT_EXECFN), from its
+// own memory through /proc/self/mem.
+func execFileName() (string, error) {
+	auxv, err := unix.Auxv()
+	if err != nil {
+		return "", err
+	}
+	const atExecFn = 31
+	for _, kv := range auxv {
+		if kv[0] != atExecFn {
+			continue
+		}
+		mem, err := os.Open("/proc/self/mem")
+		if err != nil {
+			return "", err
+		}
+		defer mem.Close()
+		buf := make([]byte, 4096)
+		n, err := mem.ReadAt(buf, int64(kv[1]))
+		if n == 0 {
+			return "", fmt.Errorf("read AT_EXECFN: %w", err)
+		}
+		if i := bytes.IndexByte(buf[:n], 0); i >= 0 {
+			return string(buf[:i]), nil
+		}
+		return "", errors.New("AT_EXECFN is not terminated")
+	}
+	return "", errors.New("no AT_EXECFN in the auxiliary vector")
 }
 
 type limitResult struct {

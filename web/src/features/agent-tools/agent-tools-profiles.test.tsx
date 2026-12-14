@@ -498,7 +498,7 @@ describe('AI tools: one boxed list per installed tool', () => {
     expect(within(third).getByText('Ready')).toBeInTheDocument()
   })
 
-  // EDITIONS U7: the default sign-in's 5-hour and weekly windows, as the engine's readiness
+  // The default sign-in's 5-hour and weekly windows, as the engine's readiness
   // answer carries them, on its row and in its sheet, as a named account's are.
   it("shows the default sign-in's share of the week and of five hours", async () => {
     const answer = readinessOf({ claude: 'own_login', codex: 'own_login' })
@@ -638,7 +638,7 @@ describe('AI tools: one boxed list per installed tool', () => {
     expect(within(signedOut).queryByText(/someone@example\.test/)).toBeNull()
   })
 
-  // A person's own profiles are every edition's (EDITIONS P2): in Community, where nothing
+  // A person's own profiles are every edition's: in Community, where nothing
   // fills the edition seam, Add profile makes another profile of theirs, never one nobody
   // owns (P5), and asks nothing about it.
   const addsOwnProfile = async (
@@ -1154,6 +1154,115 @@ describe('AI tools: one boxed list per installed tool', () => {
     expect(
       await screen.findByRole('button', { name: 'Install approved version' }),
     ).toBeInTheDocument()
+  })
+
+  it('updates Your accounts from Not installed to Sign in when an install finishes', async () => {
+    let installed = false
+    api.inventory.mockImplementation(() =>
+      Promise.resolve({
+        drivers: ['claude', 'codex'],
+        inventory: {
+          installed: installed
+            ? [
+                {
+                  driver: 'codex',
+                  version: '0.174.0',
+                  state: 'installed',
+                  executable: '/tools/codex/codex',
+                },
+              ]
+            : [],
+          leftovers: [],
+        },
+        read_only: false,
+        jobs: [],
+      }),
+    )
+    api.plan.mockResolvedValue({
+      driver: 'codex',
+      version: '0.174.0',
+      digest: 'd-codex',
+      verification: 'github-release-sha256',
+      executable: '/tools/codex/codex',
+    })
+    api.install.mockImplementation(() => {
+      installed = true
+      return Promise.resolve({
+        id: 'job-codex',
+        state: 'succeeded',
+        driver: 'codex',
+        version: '0.174.0',
+        progress: 'done',
+      })
+    })
+    api.job.mockResolvedValue({
+      id: 'job-codex',
+      state: 'succeeded',
+      driver: 'codex',
+      version: '0.174.0',
+      progress: 'done',
+    })
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account('ppf_cx', 'codex', { driver: 'codex', owner_id: 'root' })]),
+    )
+    ownSignIn.status.mockImplementation(() =>
+      Promise.resolve({
+        driver: 'codex',
+        installed,
+        signed_in: false,
+      }),
+    )
+    const user = userEvent.setup()
+    const qc = createTestQueryClient()
+    qc.setDefaultOptions({
+      queries: { retry: false, gcTime: 0, staleTime: 30_000 },
+    })
+    mount(qc)
+    const mine = await screen.findByRole('region', { name: 'Your accounts' })
+    expect(await within(mine).findByText('Not installed')).toBeInTheDocument()
+    await user.click(
+      within(mine).getByRole('button', { name: 'Install Codex' }),
+    )
+    await user.click(
+      await screen.findByRole('button', { name: 'Install approved version' }),
+    )
+    expect(await screen.findByText(/Installation complete/)).toBeInTheDocument()
+    expect(
+      await within(mine).findByRole('button', {
+        name: 'Sign in with ChatGPT',
+      }),
+    ).toBeInTheDocument()
+    expect(within(mine).queryByText('Not installed')).toBeNull()
+  })
+
+  it('refreshes Your accounts sign-in status when Refresh is clicked', async () => {
+    let installed = false
+    vi.spyOn(agentOpsApi, 'listAccounts').mockResolvedValue(
+      page([account('ppf_cx', 'codex', { driver: 'codex', owner_id: 'root' })]),
+    )
+    ownSignIn.status.mockImplementation(() =>
+      Promise.resolve({
+        driver: 'codex',
+        installed,
+        signed_in: false,
+      }),
+    )
+    const user = userEvent.setup()
+    const qc = createTestQueryClient()
+    qc.setDefaultOptions({
+      queries: { retry: false, gcTime: 0, staleTime: 30_000 },
+    })
+    mount(qc)
+    const mine = await screen.findByRole('region', { name: 'Your accounts' })
+    expect(await within(mine).findByText('Not installed')).toBeInTheDocument()
+    installed = true
+    await user.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(
+      await within(mine).findByRole('button', {
+        name: 'Sign in with ChatGPT',
+      }),
+    ).toBeInTheDocument()
+    expect(within(mine).queryByText('Not installed')).toBeNull()
   })
 
   it('offers the install on the row to the deployment administrator alone', async () => {

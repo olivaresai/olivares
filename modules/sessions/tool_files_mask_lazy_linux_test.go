@@ -71,6 +71,11 @@ func TestMaskToolFilesNeverFollowsAFolderSwappedBeforeSQLiteReads(t *testing.T) 
 	before := snapshot()
 	ran := false
 	beforeSQLiteRead = func() {
+		// One swap: the moved folder lies in the XDG home, which the mask reads after, and is
+		// masked there (where it now is) without another swap.
+		if ran {
+			return
+		}
 		ran = true
 		if err := os.Rename(folder, folder+".moved"); err != nil {
 			t.Error(err)

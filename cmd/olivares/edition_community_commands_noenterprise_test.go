@@ -59,7 +59,7 @@ func communityCommandServer(t *testing.T) (*harness, *engine, []string) {
 	return h, eng, []string{"--server", server.URL, "--token", token, "--tenant", h.tenantA}
 }
 
-// The review policies of the approval engine are Community (EDITIONS R2): `olivares policy`
+// The review policies of the approval engine are Community: `olivares policy`
 // lists, reads, creates, updates and removes them against a Community server. A shape beyond
 // the Community line is the API's own refusal, 403 edition_required naming Business, which the
 // CLI answers with the edition exit code.
@@ -117,7 +117,7 @@ func TestCommunityPolicyCommandsManageReviewPolicies(t *testing.T) {
 	}
 }
 
-// The permissions reads are Community (EDITIONS R1): `olivares governance rbac` reads the grant
+// The permissions reads are Community: `olivares governance rbac` reads the grant
 // vocabulary, the roles, the permission groups, the grants and the delegation authority from a
 // Community server. Inheritance filters, which change the authority a node inherits, are a
 // scoped grant shape (Business): the route gate refuses them in the Community build, and the CLI
@@ -147,7 +147,7 @@ func TestCommunityGovernanceRBACCommandsReadAndRefuseBusinessShapes(t *testing.T
 	}
 }
 
-// Coordinating the sessions you started is Community (EDITIONS S4): `olivares session peers`
+// Coordinating the sessions you started is Community: `olivares session peers`
 // chooses which of them a session may message against a Community server, reads the choice back
 // and clears it. A peer that is not a live session of that folder is the API's own answer, not
 // an edition refusal.

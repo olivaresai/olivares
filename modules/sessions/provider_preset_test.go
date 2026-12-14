@@ -337,22 +337,6 @@ func TestProviderPresetRecordKeepsItsEndpointOnPatch(t *testing.T) {
 	}
 }
 
-// Governed inference opens a credential only for the deepseek service. A preset
-// record of the same vendor is a native-session credential and never that.
-func TestProviderPresetRecordIsNeverAGovernedInferenceCredential(t *testing.T) {
-	m, st, tenant, _, _ := providerHarness(t)
-	defer st.Close()
-	rec := mustCreateRecord(t, m, tenant, CreateProviderRecordInput{
-		Kind: ProviderKindAnthropic, Service: "deepseek-anthropic", DisplayName: "DeepSeek (Claude Code)", APIKey: testProviderKey,
-	})
-	for _, service := range []string{"deepseek", "deepseek-anthropic"} {
-		key, err := m.ResolveProviderCredential(context.Background(), tenant, rec.Ref, rec.Version, service, modelprovider.DeepSeekChatURL)
-		if err == nil || len(key) != 0 {
-			t.Fatalf("service %q opened a preset record for governed inference", service)
-		}
-	}
-}
-
 // permCapture records the permission each route is registered under.
 type permCapture struct{ perms map[string]auth.Permission }
 

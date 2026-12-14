@@ -72,6 +72,19 @@ export interface SubscribeOptions {
 }
 
 /**
+ * A stream the engine refused: a 4xx or a 501 is not asked again by itself; only a transport
+ * failure or a 5xx reconnects. Two refusals are met by the person while the server keeps
+ * what was streamed, so they still reconnect: a lapsed sign-in (401) and a lapsed extra
+ * check (403 step_up_required).
+ */
+export function streamRefused(err: unknown): boolean {
+  const { status, code } = (err ?? {}) as { status?: unknown; code?: unknown }
+  if (typeof status !== 'number') return false
+  if (status === 401 || code === 'step_up_required') return false
+  return (status >= 400 && status < 500) || status === 501
+}
+
+/**
  * subscribeStream opens ONE SSE connection and pumps frames into `onMessage`
  * until the body ends or the signal aborts. It throws on a non-OK response or a
  * transport error so the caller can decide whether to reconnect; an abort resolves
@@ -265,6 +278,7 @@ export function useLiveStream<T>({
         } catch (err) {
           if (retired || (err as Error).name === 'AbortError') return
           setStatus('error')
+          if (streamRefused(err)) return
         }
         if (retired) return
         // Capped exponential backoff: 1s, 2s, 4s … max 15s.

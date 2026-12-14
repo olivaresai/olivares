@@ -39,7 +39,7 @@ import (
 // REFUSE. None can approve anything the engine would not.
 //
 // The builders are every edition's: `olivares policy` manages review policies through them in
-// Community (EDITIONS R2). Each module's own commands name its namespace (modelsAPIBase,
+// Community. Each module's own commands name its namespace (modelsAPIBase,
 // finopsAPIBase, inferenceProxyAPIBase) where they are defined.
 const (
 	// maxModelstackResponseSize bounds a response the CLI will hold in memory.

@@ -18,7 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-// Work items are Engineer's (EDITIONS K2) and this build does not carry their code (rule 5):
+// Work items are Engineer's and this build does not carry their code (rule 5):
 // below Engineer the route gate refuses their reads as well as their acts, and server-info lists
 // those verbs on the work-item rows, so a client reads that nothing of them is served here. The
 // build that carries work items does not refuse the reads under a lower or lapsed license.

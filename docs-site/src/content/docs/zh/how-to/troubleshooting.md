@@ -207,6 +207,8 @@ sudo -u olivares olivares audit verify --tenant $TENANT --data-dir /var/lib/oliv
 | `seq-gap` | 删除 **或** 恢复不一致 | 在喊篡改之前，先对照机器外检查点 |
 | `event-sig-missing` | 可能是签名启用前的遗留记录 | 用 `--from` 把它界定在启用边界处；边界之前缺失是预期的 |
 
+账本末尾被截断时，在写入下一条记录之前报告为 `tail-truncated`；之后在第一条缺失的记录处报告为 `seq-gap`，重启也不会消除它。
+
 一份恢复出来的备份，若能通过朴素遍历却与你固定的机器外检查点不一致，就属于恢复异常的情况 — 正是为此才需要这个固定值。
 
 ### `olivares_audit_checkpoint_age_seconds` 持续增长

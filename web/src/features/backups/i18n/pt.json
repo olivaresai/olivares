@@ -218,6 +218,9 @@
     "notIncluded": "Não incluído nesta cópia de segurança",
     "notIncludedHint": "Estes caminhos não estão nesta cópia de segurança. O motivo abaixo de cada um indica o que fazer, se for o caso.",
     "notIncludedReason": "Motivo: {{reason}}",
+    "license": "Licença",
+    "licenseCarried": "Selado nesta cópia: {{files}}. Restaurada no servidor onde foi feita, a licença continua a funcionar (uma licença que esse servidor tenha então é mantida). Restaurada noutro servidor, esse servidor volta sem licença ativa até que a ative lá: {{command}}",
+    "licenseTrustOnly": "Nesta cópia só está selado o documento de confiança da licença; nenhuma licença.",
     "loadFailed": "Falha ao carregar o detalhe da cópia de segurança."
   },
   "empty": {

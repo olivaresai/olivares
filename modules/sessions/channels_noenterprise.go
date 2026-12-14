@@ -16,7 +16,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Channels, the inbox, handoffs, decision requests and protocol bindings (EDITIONS K3)
+// Channels, the inbox, handoffs, decision requests and protocol bindings
 // are part of Olivares AI Engineer. Below it the sessions module keeps their tables
 // registered (communication_schema.go, channel_schema.go), so a binary swap finds every table, and holds no channel
 // behavior: every route answers 403 edition_required, a workspace gets no channel guard and

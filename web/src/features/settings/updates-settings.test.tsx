@@ -415,7 +415,7 @@ describe('Updates: the release block', () => {
       'the licensed build with no live license',
       'enterprise',
       'community',
-      'Olivares AI Business',
+      'Olivares AI Community',
     ],
     [
       'a Community build holding an Engineer license',

@@ -48,7 +48,7 @@ trap 'rm -rf -- "${err_file:-}" "${work:-}"' EXIT   # every exit, success or not
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
 # from every LINKED worktree, i.e. from every parallel session — this script's throwaway
 # repositories would be driven into the LIVE repository instead. Measured 2026-08-06;
-# it left the branch of PR #526 pointing at a fixture commit. Fail closed: a missing
+# it left the branch of PR pointing at a fixture commit. Fail closed: a missing
 # sanitiser is "I could not isolate", never "isolation was not needed".
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null

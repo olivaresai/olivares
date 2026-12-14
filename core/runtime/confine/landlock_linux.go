@@ -94,10 +94,11 @@ func accessFor(abi int) access {
 
 // ruleset collects path rules for one Landlock domain.
 type ruleset struct {
-	fd      int
-	access  access
-	protect []string
-	paths   []string
+	fd         int
+	access     access
+	protect    []string
+	rawProtect []string
+	paths      []string
 	// folder is the held working folder (Policy.Folder): its path is granted through it.
 	folder *os.File
 	// judged are the directories the caller judged (Policy.JudgedDirs), by path.
@@ -117,7 +118,7 @@ func (r *ruleset) grant(path string, kind grantKind) error {
 	if r.folder != nil && path == r.folder.Name() {
 		return r.grantFolder(kind)
 	}
-	if want, ok := r.judged[path]; ok {
+	if want, ok := r.judged[filepath.Clean(path)]; ok {
 		return r.grantJudged(want, kind)
 	}
 	return r.grantNamed(path, kind)
@@ -130,8 +131,9 @@ func (r *ruleset) grant(path string, kind grantKind) error {
 // link or another directory put in its place refuses the launch.
 func (r *ruleset) grantJudged(want ReadFile, kind grantKind) error {
 	changed := fmt.Errorf("confine: %s is not the directory that was checked; the session was not started", want.Path)
+	cleanWant := filepath.Clean(want.Path)
 	for _, p := range r.protect {
-		if want.Path == p {
+		if cleanWant == p {
 			return nil
 		}
 	}
@@ -152,11 +154,43 @@ func (r *ruleset) grantJudged(want ReadFile, kind grantKind) error {
 	return r.grantHeld(file, want.Path, true, kind)
 }
 
-// grantNamed is grant for a path reached by its name.
+// namedInsideProtect reports whether cleanPath (whose symlinks resolve to resolved inside prot)
+// names that exact protected target without following any symlink below Protect. Either cleanPath
+// already equals resolved (canonical path with no symlinks anywhere), or cleanPath lies under
+// rawProt (when Protect itself or an ancestor above it is a symlink) with the identical relative
+// path below rawProt as resolved has below prot.
+func namedInsideProtect(cleanPath, resolved, rawProt, prot string) bool {
+	if cleanPath == resolved {
+		return true
+	}
+	if !contains(rawProt, cleanPath) {
+		return false
+	}
+	rawRel, err1 := filepath.Rel(rawProt, cleanPath)
+	realRel, err2 := filepath.Rel(prot, resolved)
+	return err1 == nil && err2 == nil && rawRel == realRel
+}
+
+// grantNamed is grant for a path reached by its name. A symlink must never punch into Protect
+// from outside Protect, nor redirect a path named inside Protect to a sibling protected path
+// (such as <data>/run or <data>/olivares.db) or to a target outside Protect.
 func (r *ruleset) grantNamed(path string, kind grantKind) error {
+	cleanPath := filepath.Clean(path)
 	resolved := realPath(path)
+	named := true
+	for i, p := range r.protect {
+		if contains(p, resolved) {
+			if !namedInsideProtect(cleanPath, resolved, r.rawProtect[i], p) {
+				named = false
+				break
+			}
+		} else if contains(p, cleanPath) || contains(r.rawProtect[i], cleanPath) {
+			// A path named inside Protect followed a symlink out of Protect; never grant the redirect target.
+			return nil
+		}
+	}
 	before := len(r.paths)
-	err := r.grantPath(resolved, kind, true)
+	err := r.grantPath(resolved, kind, named)
 	if err == nil && len(r.paths) > before && path != resolved {
 		r.paths = append(r.paths, path)
 	}
@@ -499,6 +533,8 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	if err := nameExecDomain(p.ExecDomain); err != nil {
 		return err
 	}
+	execEnv := os.Environ()
+	refuseLauncherMismatch := p.RefuseLauncherMismatch || SELinuxEnforcingConfined()
 	state := probe()
 	if err := p.validateHeldMounted(state); err != nil {
 		return err
@@ -519,9 +555,10 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	}
 	r := &ruleset{fd: int(fd), access: acc, folder: p.Folder, judged: map[string]ReadFile{}, guarded: p.Guarded, pinned: p.Pinned, found: map[string]bool{}}
 	for _, dir := range p.JudgedDirs {
-		r.judged[dir.Path] = dir
+		r.judged[filepath.Clean(dir.Path)] = dir
 	}
 	for _, path := range p.Protect {
+		r.rawProtect = append(r.rawProtect, filepath.Clean(path))
 		r.protect = append(r.protect, realPath(path))
 	}
 	for _, file := range p.SealedFiles {
@@ -543,6 +580,9 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 		if err := r.grant(path, grantWrite); err != nil {
 			return err
 		}
+	}
+	if err := r.grantOwnTemp(p.OwnTemp, p.OwnTempSource); err != nil {
+		return err
 	}
 	for _, path := range p.NoDelete {
 		if err := r.grant(path, grantNoDelete); err != nil {
@@ -630,6 +670,9 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 	if err := r.mountsHeld(); err != nil {
 		return err
 	}
+	if err := CloseExtraFDsOnExec(); err != nil {
+		return fmt.Errorf("mark extra descriptors close-on-exec: %w", err)
+	}
 	if _, _, errno := unix.Syscall(unix.SYS_LANDLOCK_RESTRICT_SELF, fd, 0, 0); errno != 0 {
 		return fmt.Errorf("enter the Landlock domain: %w", errno)
 	}
@@ -643,14 +686,29 @@ func restrictAndExec(p Policy, program string, argv []string) error {
 			return fmt.Errorf("unix socket filter: %w", err)
 		}
 	}
+	resolved := ManagedLauncherResult{Program: program, Argv: argv, Env: execEnv, ExecFD: -1}
+	if p.ExecDomain == "" && p.ManagedToolsRoot != "" {
+		var err error
+		resolved, err = ResolveManagedLauncher(program, argv, execEnv, ManagedLauncherOptions{
+			ManagedToolsRoot: p.ManagedToolsRoot,
+			RefuseOnMismatch: refuseLauncherMismatch,
+		})
+		if err != nil {
+			return err
+		}
+		defer resolved.Close()
+	}
 	if p.Ready != nil {
 		unix.CloseOnExec(int(p.Ready.Fd()))
 		if _, err := p.Ready.WriteString("ready\n"); err != nil {
 			return fmt.Errorf("signal confined launch: %w", err)
 		}
 	}
-	err := syscall.Exec(program, argv, os.Environ()) // #nosec G204 -- the caller resolved this original program path; no shell
-	return fmt.Errorf("execute %s in the confined domain: %w", program, err)
+	if err := CloseExtraFDsOnExec(); err != nil {
+		return fmt.Errorf("mark extra descriptors close-on-exec before exec: %w", err)
+	}
+	err := ExecResolved(resolved)
+	return fmt.Errorf("execute %s in the confined domain: %w", resolved.Program, err)
 }
 
 // DropCapabilities clears the calling thread's permitted, effective, inheritable
@@ -759,6 +817,42 @@ func directoryHandleUnchanged(file *os.File) error {
 	current, err := os.Readlink("/proc/self/fd/" + strconv.FormatUint(uint64(file.Fd()), 10))
 	if err != nil || current != file.Name() {
 		return errors.New("confine: a validated read-only directory moved; the session was not started")
+	}
+	return nil
+}
+
+// grantOwnTemp grants the child each directory of paths that is, in this mount namespace, the root
+// of a tmpfs named source with nothing mounted under it: a /tmp or /var/tmp of its own, which its
+// process init mounted (PrivateTemp.Own). The directory is held first and checked through that
+// descriptor, so the directory checked is the directory granted. One that is anything else (the
+// server's /tmp of a child the host gives no private view of processes) is not granted. Nothing of
+// the server's lies in such a tmpfs, so no protected path is carved out of it.
+func (r *ruleset) grantOwnTemp(paths []string, source string) error {
+	if len(paths) == 0 {
+		return nil
+	}
+	if !validOwnTempSource(source) {
+		return fmt.Errorf("confine: own temporary directories named %q: not a name of a launch's own", source)
+	}
+	for _, path := range paths {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+			return fmt.Errorf("confine: own temporary directory %q: not an absolute, clean path", path)
+		}
+		fd, err := unix.Open(path, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.ENOTDIR) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("hold %s: %w", path, err)
+		}
+		own, err := ownTempMounted(fd, path, source)
+		if err == nil && own {
+			err = r.addRuleHandle(fd, path, r.access.dirRW)
+		}
+		_ = unix.Close(fd)
+		if err != nil {
+			return fmt.Errorf("confine: own temporary directory %s: %w", path, err)
+		}
 	}
 	return nil
 }

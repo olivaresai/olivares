@@ -228,13 +228,38 @@ func TestOpenCodeInstallAttemptInvalidatesStatus(t *testing.T) {
 	if starts.Load() != 1 {
 		t.Fatal("the pre-install status was not cached")
 	}
-	// Even a refused installation invalidates the status; a partial installation
-	// may have changed the executable before reporting its failure.
+	// Even a refused installation invalidates the status and cached provider snapshots;
+	// a partial installation may have changed the executable before reporting its failure.
+	m.mu.Lock()
+	if m.providerEntries == nil {
+		m.providerEntries = map[string]*providerEntry{}
+	}
+	m.providerEntries[providerKey("opencode", "/tmp/stale-opencode")] = &providerEntry{
+		snap:      ProviderSnapshot{Driver: "opencode", Installed: false, State: "not_installed"},
+		have:      true,
+		attempted: time.Now(),
+	}
+	m.providerEntries[providerKey("claude", "/tmp/other-driver")] = &providerEntry{
+		snap:      ProviderSnapshot{Driver: "claude", Installed: true, State: "ready"},
+		have:      true,
+		attempted: time.Now(),
+	}
+	m.mu.Unlock()
 	j := &savedJob{Job: Job{ID: model.NewID(), Driver: "opencode"}, Tenant: tenant}
 	m.wg.Add(1)
 	m.run(j, &Plan{Driver: "opencode", v1: &toolinstall.Plan{}}, api.ModuleContext{})
 	if j.State != "failed" {
 		t.Fatalf("empty catalog install = %s, want refused", j.State)
+	}
+	m.mu.Lock()
+	_, opencodeCached := m.providerEntries[providerKey("opencode", "/tmp/stale-opencode")]
+	_, claudeCached := m.providerEntries[providerKey("claude", "/tmp/other-driver")]
+	m.mu.Unlock()
+	if opencodeCached {
+		t.Fatal("install completion kept stale provider snapshot for installed driver")
+	}
+	if !claudeCached {
+		t.Fatal("install completion evicted unrelated driver's cached provider snapshot")
 	}
 	if _, _, err := m.LoginStatus(t.Context(), tenant, "opencode"); err != nil {
 		t.Fatal(err)

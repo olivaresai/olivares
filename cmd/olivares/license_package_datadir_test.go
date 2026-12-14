@@ -262,15 +262,24 @@ func TestAnEngineOfThisAccountIsKeptAndTheServiceIsNamed(t *testing.T) {
 	}
 }
 
-// `license connect` resolves the same way: on a package install its state is the service's.
+// `license connect` resolves the same way: on a package install its state is the service's, and
+// read-only `status` creates nothing in either directory.
 func TestLicenseConnectUsesTheServiceDataDir(t *testing.T) {
 	svc, own := packagedLicenseHost(t)
 	code, _, _, err := runCLIExit(t, "license", "connect", "status")
 	if code == exitcode.OK || err == nil || !strings.Contains(err.Error(), "no connected-client state") {
 		t.Fatalf("connect status on an unconnected service = %d %v", code, err)
 	}
-	if !dirExistsAt(connectDir(svc)) || dirExistsAt(own) {
-		t.Fatalf("connect status opened %s: the service's %v, the account's %v", connectDirName, dirExistsAt(connectDir(svc)), dirExistsAt(own))
+	if dirExistsAt(connectDir(svc)) || dirExistsAt(own) {
+		t.Fatalf("connect status created directories: service %s=%v, account %s=%v", connectDirName, dirExistsAt(connectDir(svc)), own, dirExistsAt(own))
+	}
+	writeConnectedState(t, svc, connectState{
+		Endpoint: "https://licenses.example.invalid",
+		Binding:  &connectBinding{DeploymentID: "dep_svc", BindingEpoch: 1, Status: "active"},
+	})
+	code, stdout, stderr, err := runCLIExit(t, "license", "connect", "status")
+	if code != exitcode.OK || err != nil || !strings.Contains(stdout, `"dep_svc"`) || dirExistsAt(own) {
+		t.Fatalf("connect status on a connected service = %d err=%v own=%v\nstdout=%s\nstderr=%s", code, err, dirExistsAt(own), stdout, stderr)
 	}
 }
 

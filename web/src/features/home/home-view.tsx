@@ -138,7 +138,7 @@ export function HomeView() {
     !can('sessions:workspace:admin')
   // A person's own provider accounts, on an engine that makes them (the
   // permission exists only there): every person signs in their own, whoever else
-  // they are (EDITIONS P1, P2), so whoever may also add accounts meets them too.
+  // they are, so whoever may also add accounts meets them too.
   const showAccounts = can('sessions:own-account:write')
 
   // Each session once: a working one is a Running row (the strip's own count), every

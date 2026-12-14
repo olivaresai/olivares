@@ -10,8 +10,8 @@
 # sell from a `public` submodule pinned at a hub commit from 2026-08-08. Hub main was 2083
 # commits ahead. The consequence was not cosmetic: the pinned tree declares
 # `toolchain go1.26.5`, so the artefact that gets sold was being compiled with the toolchain
-# carrying the seven CALLED vulnerabilities that #775 closed the night before — plus none of
-# the 27 fixes of #768 nor the 22 PRs of #783.
+# carrying the seven CALLED vulnerabilities that closed the night before — plus none of
+# the 27 fixes of nor the 22 PRs of.
 #
 # Nothing caught it, and the reason is the whole point of this gate: BOTH sides were green
 # and BOTH were telling the truth. The enterprise CI honestly measures what it assembles.

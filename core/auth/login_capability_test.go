@@ -25,7 +25,31 @@ const (
 	r5Email                     = "root@x.io"
 	r5Password                  = "bootstrap-pass-123"
 	r5IP                        = "198.51.100.4"
+	// r5MemberEmail is a person who is not an administrator (r5Member).
+	r5MemberEmail    = "member@x.io"
+	r5MemberPassword = "member-pass-123"
 )
+
+// r5Member creates, through the bootstrap superadmin r5Email, a person with a password who is
+// not an administrator: the one a stored posture this build cannot enforce refuses, while the
+// administrators keep signing in to lift it.
+func r5Member(t *testing.T, a *auth.Authenticator) model.User {
+	t.Helper()
+	ctx := context.Background()
+	tok, _, err := a.Login(ctx, r5Email, r5Password, r5IP)
+	if err != nil {
+		t.Fatalf("superadmin login: %v", err)
+	}
+	super, err := a.Authenticate(ctx, tok)
+	if err != nil {
+		t.Fatalf("authenticate the superadmin: %v", err)
+	}
+	u, err := a.CreateUser(ctx, super, auth.NewUser{Email: r5MemberEmail, Password: r5MemberPassword})
+	if err != nil {
+		t.Fatalf("create the member: %v", err)
+	}
+	return u
+}
 
 func TestLoginComponentState_ClassifyAndCheck(t *testing.T) {
 	// Host break-glass has precedence over the linked-component fact
@@ -155,7 +179,7 @@ func TestLoginComponentAbsent_PasswordLogin(t *testing.T) {
 		wantState        auth.LoginComponentState
 		wantErr          error
 	}{
-		{name: "absent with history and posture refuses", install: true, history: true, posture: true, wantState: auth.LoginComponentAbsent, wantErr: auth.ErrLoginEnforcementComponentAbsent},
+		{name: "absent with history and posture refuses all but administrators", install: true, history: true, posture: true, wantState: auth.LoginComponentAbsent, wantErr: auth.ErrSignInAdministratorsOnly},
 		{name: "absent staging without history", install: true, posture: true, wantState: auth.LoginComponentAbsent},
 		{name: "absent with history and empty posture", install: true, history: true, wantState: auth.LoginComponentAbsent},
 		{name: "break-glass without the component", install: true, disabled: true, history: true, posture: true, wantState: auth.LoginComponentDisabledByOperator},
@@ -168,10 +192,10 @@ func TestLoginComponentAbsent_PasswordLogin(t *testing.T) {
 			ctx := context.Background()
 			st := testStore(t)
 			a := auth.NewAuthenticator(st, nil)
-			user, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password)
-			if err != nil {
+			if _, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password); err != nil {
 				t.Fatalf("bootstrap: %v", err)
 			}
+			user := r5Member(t, a)
 			fed := auth.NewFederationService(st, fedTestSealer{}, fedTestBuilder, auth.NoFederation{}, nil)
 			if tc.posture {
 				configureGlobalLoginPosture(t, st)
@@ -191,7 +215,7 @@ func TestLoginComponentAbsent_PasswordLogin(t *testing.T) {
 			}
 
 			before := authSessionCount(t, st, user.ID)
-			tok, _, err := a.Login(ctx, r5Email, r5Password, r5IP)
+			tok, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP)
 			after := authSessionCount(t, st, user.ID)
 			if tc.policy != nil && tc.policy.sawSSO != 1 {
 				t.Errorf("the wired policy was consulted %d times, want 1", tc.policy.sawSSO)
@@ -202,6 +226,12 @@ func TestLoginComponentAbsent_PasswordLogin(t *testing.T) {
 				}
 				if after != before {
 					t.Fatalf("a refused login changed the session count %d -> %d", before, after)
+				}
+				if errors.Is(tc.wantErr, auth.ErrLoginEnforcementComponentAbsent) {
+					// The administrators keep signing in, so they can lift the posture.
+					if tok, _, err := a.Login(ctx, r5Email, r5Password, r5IP); err != nil || tok == "" {
+						t.Fatalf("the superadmin's login = %v, want a session: a stored posture this build cannot enforce stays open to administrators", err)
+					}
 				}
 				return
 			}
@@ -284,7 +314,8 @@ func TestLoginComponentAbsent_ExistingSessionsKeepRefreshAndRevoke(t *testing.T)
 	if _, err := a.BootstrapSuperadmin(ctx, r5Email, r5Password); err != nil {
 		t.Fatalf("bootstrap: %v", err)
 	}
-	tok, sess, err := a.Login(ctx, r5Email, r5Password, r5IP)
+	r5Member(t, a)
+	tok, sess, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP)
 	if err != nil {
 		t.Fatalf("login before the posture: %v", err)
 	}
@@ -292,7 +323,7 @@ func TestLoginComponentAbsent_ExistingSessionsKeepRefreshAndRevoke(t *testing.T)
 	recordLoginCapability(t, st)
 	installClassified(t, a, fed, false, false, nil)
 
-	if _, _, err := a.Login(ctx, r5Email, r5Password, r5IP); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
+	if _, _, err := a.Login(ctx, r5MemberEmail, r5MemberPassword, r5IP); !errors.Is(err, auth.ErrLoginEnforcementComponentAbsent) {
 		t.Fatalf("new login = %v, want ErrLoginEnforcementComponentAbsent", err)
 	}
 	p, err := a.Authenticate(ctx, tok)

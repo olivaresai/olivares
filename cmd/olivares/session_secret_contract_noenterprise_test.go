@@ -76,7 +76,7 @@ func sessionSecretEngine(t *testing.T, edition string) (*harness, *engine) {
 	return h, eng
 }
 
-// One contract on every door (GUARDRAILS check 17, ruling 31): the engine publishes the six
+// One contract on every door: the engine publishes the six
 // operations with their permission, the SDKs and the CLI call those same operations, the
 // Community build answers the same edition refusal on each write, and there is no gRPC door
 // to a secret.

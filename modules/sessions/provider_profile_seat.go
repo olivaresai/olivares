@@ -62,7 +62,7 @@ func ProfileSeatWithin(ctx context.Context, sc store.Scope, ref string) (seat bo
 }
 
 // seatRecord reports whether a profile row is a subscription seat: every profile on a tool's own
-// sign-in (AuthSourceAccountHome), because a vendor's own sign-in is never shared (EDITIONS P5).
+// sign-in (AuthSourceAccountHome), because a vendor's own sign-in is never shared.
 func seatRecord(rec model.Record) bool {
 	return rec.String(colPPAuthSource) == AuthSourceAccountHome
 }

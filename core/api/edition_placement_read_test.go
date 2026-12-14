@@ -73,8 +73,8 @@ func TestServerInfoPublishesThePlacementTheGateEnforces(t *testing.T) {
 	if sawSkillsViews != 2 {
 		t.Errorf("placement.routes publishes %d of the skill catalog's two computed views; want both, as engineer under the capability skills", sawSkillsViews)
 	}
-	// The routes of a placed module that every edition serves (EDITIONS V9: the proof
-	// of origin of the running binary, read through the Engineer observability module).
+	// The routes of a placed module that every edition serves (the proof of origin of the running
+	// binary, read through the Engineer observability module).
 	open, _ := placement["open"].([]any)
 	sawAttestation, sawKeys := false, false
 	for _, row := range open {
@@ -92,6 +92,6 @@ func TestServerInfoPublishesThePlacementTheGateEnforces(t *testing.T) {
 		t.Errorf("placement.open = %v; want the proof of origin of the running binary", open)
 	}
 	if !sawKeys {
-		t.Errorf("placement.open = %v; want the masked references to provider keys (EDITIONS P7)", open)
+		t.Errorf("placement.open = %v; want the masked references to provider keys", open)
 	}
 }

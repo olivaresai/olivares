@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
 // What a session's child receives, with no process: the program, its argv, its
@@ -975,4 +976,58 @@ type readOnlyLaunchDriver struct {
 func (d readOnlyLaunchDriver) LaunchArgs(l DriverLaunch) []string {
 	*d.launch = l
 	return d.fakeTurnDriver.LaunchArgs(l)
+}
+
+func TestGitHubCopilotGetsDedicatedPrivateTempDir(t *testing.T) {
+	root := t.TempDir()
+	confine.UseChildTempRoot(root)
+	t.Cleanup(func() { confine.UseChildTempRoot("") })
+
+	m := New(WithDriverProgram("github-copilot", "/opt/tools/copilot"))
+	copilotSpec := m.childSpec(CreateRunParams{
+		WorkspaceDir: t.TempDir(),
+		Isolation:    IsolationNative,
+		ProviderHome: &ProviderHomeSnapshot{Driver: "github-copilot"},
+	}, childDecision{})
+	if !copilotSpec.DedicatedTemp {
+		t.Fatal("github-copilot childSpec.DedicatedTemp = false, want true")
+	}
+
+	claudeSpec := m.childSpec(CreateRunParams{
+		WorkspaceDir: t.TempDir(),
+		Isolation:    IsolationNative,
+		ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverClaude},
+	}, childDecision{})
+	if claudeSpec.DedicatedTemp {
+		t.Fatal("claude childSpec.DedicatedTemp = true, want false")
+	}
+
+	const person = "tenant-1:user-1"
+	personDir, releasePerson, err := confine.PersonTempDir(person)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer releasePerson()
+
+	copilotSpec.Person = person
+	tmp1, _, rel1, err := childTemp(t.Context(), copilotSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rel1()
+	tmp2, _, rel2, err := childTemp(t.Context(), copilotSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rel2()
+
+	if tmp1 == personDir || tmp2 == personDir {
+		t.Fatalf("github-copilot shared PersonTempDir %q: got (%q, %q)", personDir, tmp1, tmp2)
+	}
+	if tmp1 == tmp2 {
+		t.Fatalf("two github-copilot sessions of the same person shared TMPDIR %q", tmp1)
+	}
+	if !strings.HasPrefix(filepath.Base(tmp1), "s-") || !strings.HasPrefix(filepath.Base(tmp2), "s-") {
+		t.Fatalf("github-copilot TMPDIRs = (%q, %q), want dedicated s-* directories", tmp1, tmp2)
+	}
 }

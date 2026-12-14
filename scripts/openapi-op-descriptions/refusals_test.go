@@ -12,12 +12,12 @@ import (
 )
 
 // pendingPlacement are the families the Community build registers only to refuse whose
-// placement needs a row of section 3.15 of EDITIONS.md that the owner has not written yet
-// (rows are governed text). A key with a space names one operation; any other names a path
+// placement has not been written yet (placements are governed text). A key with a space names
+// one operation; any other names a path
 // and everything under it. When a family is placed, its operations leave the Community
 // documents and its entry must leave this list.
 var pendingPlacement = map[string]string{
-	"/v1/m/governance/approvals/review-quality": "no row of EDITIONS section 3 names approval review quality",
+	"/v1/m/governance/approvals/review-quality": "no placement names approval review quality yet",
 	"/v1/m/governance/rbac/permission-groups":   "R20, permission groups (Business)",
 }
 
@@ -80,7 +80,7 @@ func TestCommunityDocumentsCarryNoRefusalOnlyRoute(t *testing.T) {
 	}
 	sort.Strings(leaks)
 	for _, leak := range leaks {
-		t.Errorf("the Community documents describe %s, which the Community build only refuses: place its family in core/api/edition_routes.go (with its row in EDITIONS 3.15)", leak)
+		t.Errorf("the Community documents describe %s, which the Community build only refuses: place its family in core/api/edition_routes.go (with its placement row)", leak)
 	}
 	for key, why := range pendingPlacement {
 		if !used[key] {

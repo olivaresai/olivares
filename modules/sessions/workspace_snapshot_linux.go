@@ -72,19 +72,60 @@ func openSnapshotDirectory(ctx context.Context, absolute string) (*os.File, erro
 	if !filepath.IsAbs(absolute) || filepath.Clean(absolute) != absolute {
 		return nil, forbiddenErr("workspace snapshot path is not confined")
 	}
-	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	// The folder's ancestors are only passed through: each is opened O_PATH, which asks the
+	// kernel and SELinux for search on its parent alone, never to read it. A folder registered
+	// under /srv or /home thus needs nothing of /var_t or home_root_t but the search every
+	// path lookup makes; only the folder itself, of the workspaces' type, is opened for reading.
+	fd, err := unix.Open("/", unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, snapshotUnavailable()
 	}
 	if absolute != "/" {
 		start := fd
-		fd, err = snapshotDescend(ctx, start, strings.Split(strings.TrimPrefix(absolute, "/"), "/"))
+		fd, err = snapshotPassThrough(ctx, start, strings.Split(strings.TrimPrefix(absolute, "/"), "/"))
 		_ = unix.Close(start)
 		if err != nil {
 			return nil, err
 		}
 	}
-	return os.NewFile(uintptr(fd), "workspace snapshot directory"), nil
+	dir, err := unix.Openat(fd, ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	_ = unix.Close(fd)
+	if err != nil {
+		return nil, forbiddenErr("workspace snapshot directory is unavailable or contains a link")
+	}
+	return os.NewFile(uintptr(dir), "workspace snapshot directory"), nil
+}
+
+// snapshotPassThrough is snapshotDescend for the folder's ancestors: each part is opened O_PATH below
+// the directory start, following no link, and must be a directory. start stays the caller's to close.
+func snapshotPassThrough(ctx context.Context, start int, parts []string) (int, error) {
+	fd, err := unix.Dup(start)
+	if err != nil {
+		return -1, snapshotUnavailable()
+	}
+	unix.CloseOnExec(fd)
+	for _, part := range parts {
+		if err := ctx.Err(); err != nil {
+			_ = unix.Close(fd)
+			return -1, err
+		}
+		if !safeSnapshotPath(part) {
+			_ = unix.Close(fd)
+			return -1, forbiddenErr("workspace snapshot cannot read a protected source tree")
+		}
+		next, err := unix.Openat(fd, part, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		_ = unix.Close(fd)
+		var st unix.Stat_t
+		if err == nil && (unix.Fstat(next, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFDIR) {
+			_ = unix.Close(next)
+			err = unix.ENOTDIR
+		}
+		if err != nil {
+			return -1, forbiddenErr("workspace snapshot directory is unavailable or contains a link")
+		}
+		fd = next
+	}
+	return fd, nil
 }
 
 // snapshotDescend opens parts below the directory start, one name at a time, following no

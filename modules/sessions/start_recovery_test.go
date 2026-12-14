@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -139,17 +140,26 @@ func TestStartRunsTheKillSwitchSweepWhenWaitingLaunchesCannotBeRecovered(t *test
 	gate := &flipStopGate{}
 	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(&fakeRunner{initSID: "sess-start"}), WithCredentialSource(staticCred()),
 		WithStopGate(gate), WithKillSwitchSweep(20*time.Millisecond))
+	wsRef := registerTestWorkspace(t, m, tenant, t.TempDir())
+	profileRef := ensureRuntimeTestProfileRef(t, m, tenant)
+	var allowListing atomic.Bool
 	m.ApprovalRecoveryTenants = func(context.Context) ([]model.TenantID, error) {
+		if allowListing.Load() {
+			return []model.TenantID{tenant}, nil
+		}
 		return nil, fmt.Errorf("%w: no admin pool", store.ErrEnumerationNotAuthoritative)
 	}
 	if err := m.Start(ctx); err != nil {
 		t.Fatalf("Start with an unreadable tenant list = %v, want nil", err)
 	}
 	t.Cleanup(func() { _ = m.Stop(context.Background()) })
+	// Allow tenant listing after Start so launching the test run can verify profile-home
+	// overlap; Start itself already ran with the unreadable tenant list above.
+	allowListing.Store(true)
 
 	dto, err := createProfiledTestRun(t, m, ctx, tenant, CreateRunParams{
 		Transport: TransportStreamJSON, Isolation: IsolationNative,
-		WorkspaceRef: registerTestWorkspace(t, m, tenant, t.TempDir()), Actor: "agent:a1", ActorKind: "agent",
+		ProviderProfileRef: profileRef, WorkspaceRef: wsRef, Actor: "agent:a1", ActorKind: "agent",
 	})
 	if err != nil {
 		t.Fatalf("createRun: %v", err)

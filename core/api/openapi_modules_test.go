@@ -117,6 +117,7 @@ var stableContractPaths = []string{
 	"/v1/console/health-summary",
 	"/v1/console/keys",
 	"/v1/console/license",
+	"/v1/console/license/activate",
 	"/v1/console/mcp-gateway",
 	"/v1/console/mcp-gateway/servers",
 	"/v1/console/mcp-gateway/servers/{id}",

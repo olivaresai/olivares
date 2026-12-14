@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -482,11 +483,17 @@ func TestAuthLoginEnforcementUnavailable(t *testing.T) {
 		code, _ := e["code"].(string)
 		return code
 	}
+	if _, err := h.authr.CreateUser(ctx, actor, auth.NewUser{Email: "member@x.io", Password: "membersecret1"}); err != nil {
+		t.Fatalf("create the member: %v", err)
+	}
 	before := sessions()
 
-	r := h.do("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil)
+	r := h.do("POST", "/v1/auth/login", "", map[string]any{"email": "member@x.io", "password": "membersecret1"}, nil)
 	if r.code != http.StatusServiceUnavailable || errorCode(r) != "login_enforcement_unavailable" {
 		t.Fatalf("permitted login = %d %s, want 503 login_enforcement_unavailable", r.code, r.raw)
+	}
+	if msg, _ := r.body["error"].(map[string]any)["message"].(string); !strings.Contains(msg, "open only to administrators") || !strings.Contains(msg, "Olivares AI Business") || !strings.Contains(msg, "lift") {
+		t.Errorf("the refusal message = %q, want who signs in and the two ways out", msg)
 	}
 	if got := r.hdr.Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q, want no-store", got)
@@ -503,6 +510,10 @@ func TestAuthLoginEnforcementUnavailable(t *testing.T) {
 	}
 	if after := sessions(); after != before {
 		t.Fatalf("refused logins changed the session count %d -> %d", before, after)
+	}
+	// The administrators keep signing in, so they can lift the stored posture.
+	if ok := h.do("POST", "/v1/auth/login", "", map[string]any{"email": "root@x.io", "password": "supersecret1"}, nil); ok.code != http.StatusOK {
+		t.Fatalf("the administrator's login = %d %s, want 200", ok.code, ok.raw)
 	}
 }
 

@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -65,4 +66,64 @@ func childTempOutside(t *testing.T, dataDir string) {
 		t.Fatalf("a child started after its engine ended made its temporary directory %s inside that engine's data directory %s",
 			child, dataDir)
 	}
+}
+
+// Pre-migration snapshots run during openStore before bindSources. Under SELinux enforcing,
+// pg_dump runs in olivares_pgbackup_t, which reads <dataDir>/tool-tmp (olivares_tmp_t) and
+// is denied search on /tmp/olv-tmp-* (olivares_engine_tmp_t). Verify boot sets the child
+// temporary root inside <dataDir>/tool-tmp before snapshotPackageUpgradeWithSchema runs,
+// and still releases it if the snapshot fails.
+func TestPreMigrationSnapshotUsesChildTempRootInsideDataDir(t *testing.T) {
+	dir := t.TempDir()
+	prepareCompositionTestBoot(t)
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir:   dir,
+		Engine:    "sqlite",
+		Version:   "test",
+		ServeMode: true,
+		Logger:    discardLogger(),
+	})
+	if err != nil {
+		t.Fatalf("initial boot: %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("initial close: %v", err)
+	}
+
+	req := filepath.Join(t.TempDir(), "upgrade-snapshot")
+	if err := os.WriteFile(req, []byte("upgrade-snapshot.test-child-temp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRoot := filepath.Join(dir, "tool-tmp")
+	var observedChild string
+	sentinel := errors.New("stop after measuring child temp dir")
+	prev := packageSnapshotSQLite
+	t.Cleanup(func() { packageSnapshotSQLite = prev })
+	packageSnapshotSQLite = func(_ context.Context, _, _ string) error {
+		child, err := confine.ChildTempDir()
+		if err != nil {
+			return err
+		}
+		observedChild = child
+		confine.RemoveChildTemp(child)
+		return sentinel
+	}
+
+	eng2, err := boot(context.Background(), bootConfig{
+		DataDir:                dir,
+		Engine:                 "sqlite",
+		Version:                "test",
+		ServeMode:              true,
+		upgradeSnapshotRequest: req,
+		Logger:                 discardLogger(),
+	})
+	if eng2 != nil || !errors.Is(err, sentinel) {
+		t.Fatalf("boot with snapshot hook = (eng=%v, err=%v), want nil engine and sentinel error", eng2, err)
+	}
+	rel, err := filepath.Rel(wantRoot, observedChild)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		t.Fatalf("pre-migration snapshot ChildTempDir() = %q, want under %q (otherwise pg_dump under olivares_pgbackup_t is denied search on /tmp/olv-tmp-*)", observedChild, wantRoot)
+	}
+	childTempOutside(t, dir)
 }

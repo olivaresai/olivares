@@ -23,7 +23,7 @@ import (
 )
 
 // Continuing a session after its usage limit resets is part of a person's own limits,
-// Olivares AI Engineer (EDITIONS U3, key usage). The Community build refuses each
+// Olivares AI Engineer (key usage). The Community build refuses each
 // way to turn it on with the usage row's refusal, and keeps every way to turn it off: the
 // setting set to off, a scheduled resume canceled, a plain resume. The licensed build's
 // answers are runtime_limit_resume_enterprise_test.go's.

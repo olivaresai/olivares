@@ -156,7 +156,7 @@ describe('WorkspaceDashboardView', () => {
     },
   )
 
-  // The links to Inventory (EDITIONS M3: the next action without a workspace, the agents
+  // The links to Inventory (the next action without a workspace, the agents
   // preview's Show more, the overview's inventory actions) are tested with that page, in
   // features/inventory/workspace-dashboard-actions.test.tsx.
 

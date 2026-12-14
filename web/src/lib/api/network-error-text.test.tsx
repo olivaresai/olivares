@@ -48,10 +48,10 @@ describe('networkErrorText', () => {
   })
 
   it('over https it names the certificate, the address and the next step', () => {
-    openedAs('https://192.168.8.17:8443/login')
+    openedAs('https://192.0.2.17:8443/login')
     const text = networkErrorText(i18n.t)
     expect(text.title).not.toMatch(/unreachable/i)
-    expect(text.description).toContain('https://192.168.8.17:8443')
+    expect(text.description).toContain('https://192.0.2.17:8443')
     expect(text.description).toMatch(/certificate/i)
     expect(text.description).toContain('tls.crt.ca')
     expect(text.description).toMatch(/engine is running/i)
@@ -67,7 +67,7 @@ describe('QueryErrorState on a NetworkError', () => {
   })
 
   it('over https names the certificate instead', () => {
-    openedAs('https://192.168.8.17:8443/')
+    openedAs('https://192.0.2.17:8443/')
     renderIntel(<QueryErrorState error={new NetworkError('down')} />)
     expect(screen.queryByText('Server unreachable')).toBeNull()
     expect(screen.getByText(/tls\.crt\.ca/)).toBeInTheDocument()

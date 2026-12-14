@@ -113,7 +113,7 @@ type connectorDispatcher struct {
 	// addon maps the open destinations whose connector a commercial add-on provides to that
 	// add-on and its license question (the outputConnectorLicence edition port), recorded
 	// the same way. The notify outbox holds their notifications while that add-on refuses.
-	addon map[string]addonLicence
+	addon map[string]func() (string, func() error)
 	// ext tracks the live EXTERNAL (plugin) destinations by name — their go-plugin
 	// client (for reload/teardown) and admitted fingerprint (for change detection).
 	// In-process and first-party kinds are NOT in ext (they are not live-reloadable).
@@ -178,7 +178,7 @@ type extDest struct {
 // never link into the engine; the subprocess boundary is the same deps/SBOM
 // isolation the source plugins use (ARCHITECTURE.md).
 // siemPushOutputKinds are the output connector kinds the licensed build provides for SIEM
-// and ITSM push (EDITIONS row A5, the siem-push add-on): its outputConnector port builds
+// and ITSM push (the siem-push add-on): its outputConnector port builds
 // them. A destination of one of them is paid work, so it sends only while the live license
 // holds SIEM push. teamsbot and s3archive belong to other add-ons, so they ask their own
 // add-on's license instead (the outputConnectorLicence edition port).
@@ -390,13 +390,6 @@ func (d *connectorDispatcher) openAll(ctx context.Context, r *secret.Resolver, l
 	}
 }
 
-// addonLicence is the add-on that provides a destination and the question that asks its
-// live license.
-type addonLicence struct {
-	name        string
-	licenseGate func() error
-}
-
 // markPaidLocked records whether the in-process destination name, just opened with kind,
 // is paid (siemPushOutputKinds), and which add-on provides it, if any. The caller holds d.mu
 // for writing.
@@ -405,9 +398,9 @@ func (d *connectorDispatcher) markPaidLocked(name, kind string) {
 	if port := thisEdition.outputConnectorLicence; port != nil {
 		if addon, licenseGate := port(kind); addon != "" {
 			if d.addon == nil {
-				d.addon = map[string]addonLicence{}
+				d.addon = map[string]func() (string, func() error){}
 			}
-			d.addon[name] = addonLicence{name: addon, licenseGate: licenseGate}
+			d.addon[name] = func() (string, func() error) { return addon, licenseGate }
 		}
 	}
 	if !siemPushOutputKinds[kind] {
@@ -418,25 +411,6 @@ func (d *connectorDispatcher) markPaidLocked(name, kind string) {
 		d.paid = map[string]struct{}{}
 	}
 	d.paid[name] = struct{}{}
-}
-
-// paidDestination reports whether the open destination name is a Business SIEM or ITSM
-// output: the notify module's paid-destination question (WithPaidDestinations).
-func (d *connectorDispatcher) paidDestination(name string) bool {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	_, paid := d.paid[name]
-	return paid
-}
-
-// addonDestination answers the add-on that provides the open destination name ("" for
-// none) and its license question: the notify module's add-on question
-// (WithAddonDestinations).
-func (d *connectorDispatcher) addonDestination(name string) (string, func() error) {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	a := d.addon[name]
-	return a.name, a.licenseGate
 }
 
 // openInProcessDestination builds, resolves and opens one in-process destination. A

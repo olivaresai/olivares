@@ -33,6 +33,9 @@ const witnessPerm auth.Permission = "witnessroute:thing:read"
 // and asks VerifyFor.
 type witnessCapturingModule struct {
 	requestContext          context.Context
+	handlerDeadline         time.Time
+	handlerHasDeadline      bool
+	handlerErr              error
 	handlerUnboundedAndLive bool
 	reached                 atomic.Int64
 	verified                atomic.Int64
@@ -56,8 +59,9 @@ func (m *witnessCapturingModule) APIRoutes(reg api.RouteRegistrar) {
 
 func (m *witnessCapturingModule) handle(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	m.requestContext = r.Context()
-	_, finite := r.Context().Deadline()
-	m.handlerUnboundedAndLive = !finite && r.Context().Err() == nil
+	m.handlerDeadline, m.handlerHasDeadline = r.Context().Deadline()
+	m.handlerErr = r.Context().Err()
+	m.handlerUnboundedAndLive = !m.handlerHasDeadline && m.handlerErr == nil
 	m.reached.Add(1)
 	if mc.Authorization.VerifyFor(time.Now(), auth.Request{
 		Principal:  mc.Principal,
@@ -136,9 +140,11 @@ func TestAGovernedHandlerReceivesAWitnessThatAnswersItsOwnRequest(t *testing.T) 
 		if rec.Code != 200 {
 			t.Fatalf("explicit deadline request: %d %s", rec.Code, rec.Body.String())
 		}
-		got, _ := m.requestContext.Deadline()
-		if !got.Equal(deadline) || m.requestContext.Err() != nil {
+		if !m.handlerHasDeadline || !m.handlerDeadline.Equal(deadline) || m.handlerErr != nil {
 			t.Fatal("decision budget changed or canceled caller-owned handler context")
+		}
+		if requestCtx.Err() != nil {
+			t.Fatal("ServeHTTP canceled caller-owned request context")
 		}
 		decisionDeadline, _ := policy.ctx.Deadline()
 		if decisionDeadline.After(deadline) || time.Until(decisionDeadline) > 5*time.Second || policy.ctx.Err() != context.Canceled {

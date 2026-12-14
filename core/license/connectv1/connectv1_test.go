@@ -19,10 +19,8 @@ import (
 
 // The two vector files are cross-language evidence, not Go-authored expectations:
 //
-//   - canonical-vectors.b-16b41ca.json is byte-identical to the Worker's committed
-//     commercial/license-worker/src/connect/canonical-vectors.json at protocol commit
-//     16b41ca56de959528557076b92731317872fb6c1 (git blob d986f43690124a1b1a006bc2d10984a72dcc5dd4,
-//     checked below).
+//   - canonical-vectors.b-16b41ca.json is byte-identical to the Worker's committed canonical
+//     vectors (git blob d986f43690124a1b1a006bc2d10984a72dcc5dd4, checked below).
 //   - ts-generated-vectors.b-16b41ca.json was produced by running that commit's canonical.ts and
 //     keys.ts under Node 24.
 const (
@@ -556,7 +554,7 @@ func TestAnEngineerReleaseNotOfferedNamesTheEditionAndTheNextStep(t *testing.T) 
 	}
 }
 
-// An Engineer or Business license is active on one server at a time (EDITIONS.md rule 6, F8). The
+// An Engineer or Business license is active on one server at a time. The
 // refusal of a second server is in the vocabulary; its action gives the two ways out; and the client
 // names the server and since when only from fields it can check, never from the service's text.
 func TestASecondServerOfALicenseIsRefusedWithItsOwnSentence(t *testing.T) {
@@ -586,6 +584,25 @@ func TestASecondServerOfALicenseIsRefusedWithItsOwnSentence(t *testing.T) {
 		server, since := RefusalActiveServer(tc.body)
 		if server != tc.server || since != tc.since {
 			t.Errorf("%s: RefusalActiveServer = (%q, %q), want (%q, %q)", tc.name, server, since, tc.server, tc.since)
+		}
+	}
+}
+
+func TestEndsInstanceLeaseOnlyForCoverageRevocation403(t *testing.T) {
+	if len(knownCodes) != 20 {
+		t.Fatalf("knownCodes has %d entries; update the lease-ending audit if the vocabulary changed", len(knownCodes))
+	}
+	for code := range knownCodes {
+		for _, status := range []int{200, 401, 403, 409, 422, 503} {
+			want := status == 403 && (code == ErrAuthorityDenied || code == ErrBindingDenied)
+			if got := EndsInstanceLease(status, code); got != want {
+				t.Errorf("EndsInstanceLease(%d, %q) = %v; want %v", status, code, got, want)
+			}
+		}
+	}
+	for _, unknown := range []ErrorCode{"", ErrorCodeUnknown, "rate_limited", "AUTHORITY_DENIED"} {
+		if EndsInstanceLease(403, unknown) {
+			t.Errorf("EndsInstanceLease(403, %q) = true; want false", unknown)
 		}
 	}
 }

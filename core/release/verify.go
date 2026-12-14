@@ -50,6 +50,21 @@ import (
 // enters repo, CI, the build container, or the online license Worker.
 var artifactVerifyKeyB64 string
 
+// nightlyVerifyKeyB64 is the base64 (std) Ed25519 PUBLIC key used exclusively to
+// verify the opt-in `nightly` OTA channel manifest. It is domain-separated from the
+// stable OTA release key (artifactVerifyKeyB64) so an unattended nightly cron never
+// has access to the stable OTA private key, and a signature produced by the nightly
+// key is NEVER accepted on stable, security, or lts channels.
+//
+// Injected at link time via OLIVARES_NIGHTLY_OTA_PUBKEY:
+//
+//	go build -tags release -ldflags \
+//	  "-X github.com/olivaresai/olivares/core/release.nightlyVerifyKeyB64=<public_key>"
+//
+// Empty by default: builds without it fail closed on the nightly channel unless the
+// operator passes an explicit --pubkey.
+var nightlyVerifyKeyB64 string
+
 // Verification errors. None is an authorization control — they are integrity
 // signals surfaced to the operator by `upgrade`.
 var (
@@ -112,6 +127,73 @@ func KeyFingerprint() string {
 		return ""
 	}
 	return Fingerprint(pub)
+}
+
+// EmbeddedNightlyKey returns the compiled-in nightly OTA-verification public key,
+// or nil when this build embeds none, when the injected value is malformed, or when
+// it equals EmbeddedKey() (domain separation: nightly must never share the stable
+// OTA keypair).
+func EmbeddedNightlyKey() ed25519.PublicKey {
+	if strings.TrimSpace(nightlyVerifyKeyB64) == "" {
+		return nil
+	}
+	pub, err := DecodePublicKey(nightlyVerifyKeyB64)
+	if err != nil {
+		return nil
+	}
+	if stable := EmbeddedKey(); stable != nil && pub.Equal(stable) {
+		return nil
+	}
+	return pub
+}
+
+// NightlyKeyConfigured reports whether this build embeds a usable, domain-separated
+// nightly OTA key.
+func NightlyKeyConfigured() bool { return EmbeddedNightlyKey() != nil }
+
+// NightlyKeyOrigin classifies the embedded nightly OTA key: "nightly" (a valid,
+// domain-separated key is embedded), "none" (no key embedded), or "misconfigured"
+// (malformed or colliding with the stable OTA key).
+func NightlyKeyOrigin() string {
+	if strings.TrimSpace(nightlyVerifyKeyB64) == "" {
+		return "none"
+	}
+	if EmbeddedNightlyKey() == nil {
+		return "misconfigured"
+	}
+	return "nightly"
+}
+
+// NightlyKeyFingerprint returns an 8-hex SHA-256 prefix of the embedded nightly OTA
+// key for display, or "" when none is usable.
+func NightlyKeyFingerprint() string {
+	pub := EmbeddedNightlyKey()
+	if pub == nil {
+		return ""
+	}
+	return Fingerprint(pub)
+}
+
+// EmbeddedKeyForChannel returns the embedded OTA public key bound to channel:
+// EmbeddedNightlyKey() for ChannelNightly, and EmbeddedKey() for stable, security,
+// and lts (empty channel defaults to stable). Unknown channels fail closed (nil).
+//
+// Cryptographic domain separation: stable, security, and lts MUST NEVER accept a
+// signature minted by the nightly key, and nightly uses its dedicated key so the
+// stable OTA private key never touches an unattended cron.
+func EmbeddedKeyForChannel(channel string) ed25519.PublicKey {
+	ch := strings.TrimSpace(channel)
+	if ch == "" {
+		ch = ChannelStable
+	}
+	switch ch {
+	case ChannelNightly:
+		return EmbeddedNightlyKey()
+	case ChannelStable, ChannelSecurity, ChannelLTS:
+		return EmbeddedKey()
+	default:
+		return nil
+	}
 }
 
 // Fingerprint returns an 8-hex SHA-256 prefix of a public key for display.
@@ -264,9 +346,14 @@ func isHex(s string) bool {
 // to wantHex (lowercase hex). A mismatch is ErrChecksumMismatch.
 func VerifyArtifactSHA256(data []byte, wantHex string) error {
 	sum := sha256.Sum256(data)
-	got := hex.EncodeToString(sum[:])
-	if subtle.ConstantTimeCompare([]byte(got), []byte(strings.ToLower(strings.TrimSpace(wantHex)))) != 1 {
-		return fmt.Errorf("%w: got %s, want %s", ErrChecksumMismatch, got, wantHex)
+	return VerifySHA256Hex(hex.EncodeToString(sum[:]), wantHex)
+}
+
+// VerifySHA256Hex is VerifyArtifactSHA256 for a digest computed while the artifact streamed to
+// disk: an artifact as large as a release is hashed on its way, never held in memory to be hashed.
+func VerifySHA256Hex(gotHex, wantHex string) error {
+	if subtle.ConstantTimeCompare([]byte(gotHex), []byte(strings.ToLower(strings.TrimSpace(wantHex)))) != 1 {
+		return fmt.Errorf("%w: got %s, want %s", ErrChecksumMismatch, gotHex, wantHex)
 	}
 	return nil
 }

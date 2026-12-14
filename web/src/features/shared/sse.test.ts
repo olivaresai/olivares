@@ -3,7 +3,7 @@
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest'
-import { createSSEParser, subscribeStream } from './sse'
+import { createSSEParser, streamRefused, subscribeStream } from './sse'
 
 describe('createSSEParser', () => {
   it('parses a single complete frame with an event name', () => {
@@ -108,5 +108,26 @@ describe('subscribeStream', () => {
       }),
     ).rejects.toMatchObject({ status: 403 })
     vi.unstubAllGlobals()
+  })
+})
+
+describe('streamRefused', () => {
+  const failed = (status?: number, code?: string) =>
+    Object.assign(new Error('stream'), { status, code })
+
+  it('settles a refusal: a 4xx or a 501', () => {
+    for (const status of [400, 403, 404, 410, 429, 501])
+      expect(streamRefused(failed(status)), String(status)).toBe(true)
+  })
+
+  it('reconnects after a transport failure or a 5xx', () => {
+    expect(streamRefused(new TypeError('Failed to fetch'))).toBe(false)
+    for (const status of [500, 502, 503, 504])
+      expect(streamRefused(failed(status)), String(status)).toBe(false)
+  })
+
+  it('reconnects after a lapsed sign-in or a lapsed extra check, which the person meets again', () => {
+    expect(streamRefused(failed(401))).toBe(false)
+    expect(streamRefused(failed(403, 'step_up_required'))).toBe(false)
   })
 })

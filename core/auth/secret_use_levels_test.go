@@ -172,7 +172,7 @@ func TestTheEngineUseIsRecordedOncePerStart(t *testing.T) {
 	}
 }
 
-// Without its recorder (Community: the composition root gives none, EDITIONS.md X5) the
+// Without its recorder (Community: the composition root gives none) the
 // store behaves as before: a use writes no entry and no column, the last use is the
 // engine's, kept in memory, a refusal decided by a caller writes nothing, and a reveal of
 // one's own vault item keeps its entry, leaves the row's columns alone and is said, from

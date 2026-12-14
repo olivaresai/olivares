@@ -17,7 +17,7 @@ import (
 //
 // /v1/auth/whoami reports the permissions a ROLE confers; a scoped grant is not an input
 // (core/api/whoami_perms.go keys the precomputed sets by {role, confined}). So authority
-// held by grant is invisible to the console, and since #578 can() HIDES rather than
+// held by grant is invisible to the console, and since can() HIDES rather than
 // over-offers — there is no 403 to notice it by.
 //
 // How big that blind spot is depends entirely on the grant's SCOPE, and the difference is
@@ -89,8 +89,8 @@ func (r entityReachRecorder) HandleSealed(method, pattern string, perm auth.Perm
 // K2 DECISION FOR LEASES. WorkLease has the same stored workspace lineage as its WorkItem,
 // so read, holder writes and governed admin recovery remain grantable inside that workspace;
 // moving them to tenant scope would make a confined operator unable to recover its own work.
-// The kernel lane does not add console UI: the console owner must surface these three permissions
-// with their scope-tree limitation when it builds the cockpit. Until then they are explicitly
+// The engine adds no console UI for them: the console must surface these three permissions
+// with their scope-tree limitation when the cockpit is built. Until then they are explicitly
 // "in the bound, not yet consoled", like the five K1 permissions.
 //
 // K5 DECISION FOR PROTOCOL BINDINGS. Binding specs and binding instances both retain exact

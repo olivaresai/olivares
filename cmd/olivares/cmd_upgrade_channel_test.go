@@ -15,7 +15,7 @@ import (
 // THE SERVED CHANNEL MUST BE THE REQUESTED CHANNEL, and the reproduction is not
 // contrived — it is the enterprise gate exactly as it ships.
 //
-// commercial/license-worker/src/download/gate.ts reads three query parameters (token, os,
+// The license worker's download gate reads three query parameters (token, os,
 // arch) and NOTHING ELSE, so `?kind=manifest&channel=security` is answered with whatever the
 // stable path holds. The fixture below models that faithfully: its /download route switches
 // on `kind` and ignores `channel`, which is what the real gate does today.

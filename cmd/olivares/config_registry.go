@@ -33,6 +33,10 @@ const (
 // then classify runtime-constructed families and test-only sentinels in the lists
 // below. Exclude registry/test literals themselves when checking for removals.
 var exactConfigEnvKeys = []string{
+	// Set by the start of a server on the `activate` it runs for OLIVARES_ACTIVATION_KEY_FILE.
+	"OLIVARES_ACTIVATE_AT_START",
+	// A file holding the activation key: a server with no activation activates with it at start (container_licensed_build.go).
+	"OLIVARES_ACTIVATION_KEY_FILE",
 	// the default for `--actor` on the decision-bearing verbs
 	// (cmd_eventing_egress.go:353, cmd_eventing_fence.go:570).
 	"OLIVARES_ACTOR",
@@ -187,6 +191,8 @@ var exactConfigEnvKeys = []string{
 	// How often the Git publication sweep runs (gitpublishcustody.go); 0 disables it.
 	"OLIVARES_GITPUBLISH_SWEEP_INTERVAL",
 	"OLIVARES_GUARDIAN_SWEEP_INTERVAL",
+	// Set by an image's binary on the release it hands over to: the image binary's path (appliedbinary.go).
+	"OLIVARES_HANDED_OVER_FROM",
 	"OLIVARES_HA_LEADER_GATE",
 	"OLIVARES_HA_LEADER_LABEL",
 	"OLIVARES_HITL_CONFIG",
@@ -199,10 +205,14 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_HOOK_PEP_TOKEN",
 	"OLIVARES_HOOK_PEP_URL",
 	"OLIVARES_IMAGE_PORT_HANDOFF",
+	// Set with OLIVARES_HANDED_OVER_FROM: the image binary's version.
+	"OLIVARES_IMAGE_VERSION",
 	"OLIVARES_INCIDENTLOOP_CONFIG",
 	"OLIVARES_INFERENCE_PROXY_CONFIG",
 	"OLIVARES_INGEST_TOKEN",
 	"OLIVARES_INSECURE",
+	// A file holding the server's identity for the license service, shared by the replicas of one deployment.
+	"OLIVARES_INSTANCE_ID_FILE",
 	// The deployment's own email destination invitations are mailed through
 	// (invitemail.go:25).
 	"OLIVARES_INVITE_MAIL_DESTINATION",
@@ -230,8 +240,11 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_LEDGER_KMS_GCP_TOKEN_FILE",
 	"OLIVARES_LEDGER_SIGNER",
 	"OLIVARES_LICENSE",
+	// How often a container or pod looks for the licensed build of its image's version (Go duration).
+	"OLIVARES_LICENSED_BUILD_RECHECK",
 	"OLIVARES_LICENSE_PATH",
 	"OLIVARES_LICENSE_PUBKEY",
+	"OLIVARES_LICENSE_SERVICE",
 	"OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS",
 	"OLIVARES_LOGIN_ENFORCEMENT", // private operator input, see OLIVARES_AUDIT_LEGALHOLD_RECONCILE
 	"OLIVARES_LOGIN_TRUSTED_PROXIES",
@@ -331,7 +344,9 @@ var exactConfigEnvKeys = []string{
 	"OLIVARES_SESSION_RUNTIME_TOKEN_TTL",
 	"OLIVARES_SESSION_RUNTIME_WIF",
 	"OLIVARES_SESSION_RUNTIME_WIF_RULE",
+	"OLIVARES_SESSION_STARTS_AT_ONCE",
 	"OLIVARES_SESSION_TASKS_MAX",
+	"OLIVARES_SESSION_TMP_MAX",
 	"OLIVARES_SESSION_WORKTREE_BRANCH_PREFIX",
 	"OLIVARES_SESSION_WORKTREE_DIR",
 	"OLIVARES_SIEM_FORWARD_INTERVAL",
@@ -406,6 +421,9 @@ var (
 	testOnlyConfigEnvKeys = []string{
 		"OLIVARES_DEFINITELY_UNSET_KEY_XYZ",
 		"OLIVARES_E2E_MARKER_OK",
+		// Compiled only in !release development builds (core/license/entitledrepo/key_dev.go)
+		// to test against a non-production package repository key; release builds ignore it.
+		"OLIVARES_PACKAGE_REPOSITORY_KEY",
 	}
 	testOnlyConfigEnvPrefixes = []string{
 		"OLIVARES_E2E_",

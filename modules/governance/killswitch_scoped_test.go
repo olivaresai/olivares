@@ -135,8 +135,8 @@ func liftStopFromOpen(h *harness, admin string, tenant model.TenantID, stopID, a
 }
 
 // Below Business a stop of one person's, group's, provider's or node's sessions is refused by
-// the edition (EDITIONS.md O1: oversight of others is Business), before anything is written;
-// the stop of every session (S7) and of one agent stay open. A stop the license gate refuses
+// the edition (oversight of others is Business), before anything is written; the stop of
+// every session and of one agent stay open. A stop the license gate refuses
 // answers that gate's refusal and is not stored either.
 func TestKillSwitchScopedStopsAreBusiness(t *testing.T) {
 	h := newHarness(t) // the Community build: no scoped-stop gate

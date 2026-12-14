@@ -336,7 +336,9 @@ func newAuthLoginCmd() *cobra.Command {
 		Short:       "Sign in to an engine and keep the sign-in for the next commands",
 		Long: "Sign in and save the sign-in as a client context that the next commands use.\n" +
 			"On the engine's own host, run it with no flags: it finds the engine and its\n" +
-			"certificate, and asks for your email and password.\n" +
+			"certificate, and asks for your email and password. Given one of that engine's\n" +
+			"own addresses with --server (https://127.0.0.1:8443, or a name its certificate\n" +
+			"lists for this machine), it trusts the same certificate and says so.\n" +
 			"The account that owns the engine's data directory needs no sign-in there: its\n" +
 			"commands reach that engine as the local operator, in the first organization\n" +
 			"unless --tenant or OLIVARES_TENANT names another.\n\n" +
@@ -471,6 +473,16 @@ func newAuthLoginCmd() *cobra.Command {
 			}
 			if resolved.Tenant == "" && len(whoami.Grants) == 1 {
 				resolved.Tenant = whoami.Grants[0].Tenant
+			}
+			// An address of the engine on this machine was trusted through its certificate
+			// (localEngineTrust): the sign-in keeps that trust, as the form without --server does.
+			if resolved.CACert == "" && len(resolved.PinSHA256) == 0 && !flags.insecure {
+				if engine, serverName, ok := localEngineTrust(resolved.Server); ok {
+					resolved.CACert = engine.caCert
+					if resolved.ServerName == "" {
+						resolved.ServerName = serverName
+					}
+				}
 			}
 			cfg, path, err := loadCLIConfig()
 			if err != nil {

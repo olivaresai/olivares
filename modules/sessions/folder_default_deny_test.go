@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
@@ -39,11 +40,11 @@ type upgradedServer struct {
 	reads, writes, listed func(token string, folder workspaceDTO) int
 }
 
-func newUpgradedServer(t *testing.T, edition string) *upgradedServer {
+func newUpgradedServer(t *testing.T, edition string, configure ...func(*api.Options)) *upgradedServer {
 	t.Helper()
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
 	f := newStreamConfinementFixtureWith(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true},
-		[]governance.Option{governance.WithGrantEdition(func() string { return edition })})
+		[]governance.Option{governance.WithGrantEdition(func() string { return edition })}, configure...)
 	WithRunner(&fakeRunner{})(f.m)
 	WithCredentialSource(staticCred())(f.m)
 	// The adoption's grants name accounts: it reads their standing through the port the
@@ -151,7 +152,7 @@ func (s *upgradedServer) terminals(token string, folder workspaceDTO) int { //no
 
 // TestAccessAdoptionKeepsReach: where folder grants are authored (Engineer, Business), the
 // upgrade writes down once what each person reached, as grants, before a folder is
-// reached only through one ( step 4, ruling 52). Elena keeps work and Victor keeps
+// reached only through one. Elena keeps work and Victor keeps
 // read on «accounting»; Nora, an editor added after, and «legal», a folder registered
 // after, get nothing; a second pass adds no row; a revoked adopted grant is not written
 // again. Community adopts nothing: its folders stay shared by the server's people.
@@ -173,7 +174,7 @@ func TestAccessAdoptionKeepsReach(t *testing.T) {
 				for who, token := range map[string]string{"Elena": s.elena, "Nora": nora} {
 					for _, folder := range []workspaceDTO{s.accounting, legal} {
 						if code := s.reads(token, folder); code != http.StatusOK {
-							t.Errorf("Community: %s reads %s = %d; want 200 (shared folders, ruling 19)", who, folder.Name, code)
+							t.Errorf("Community: %s reads %s = %d; want 200 (shared folders)", who, folder.Name, code)
 						}
 						if code := s.writes(token, folder); code != http.StatusOK {
 							t.Errorf("Community: %s writes %s = %d; want 200", who, folder.Name, code)

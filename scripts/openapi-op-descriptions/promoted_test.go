@@ -20,7 +20,7 @@ func TestPromotedModuleOperationsAreComposedAsStable(t *testing.T) {
 		t.Fatalf("compose the real tree: %v", err)
 	}
 	for _, key := range []string{
-		// The usage read is Engineer (EDITIONS U2): the Community documents leave it out.
+		// The usage read is Engineer: the Community documents leave it out.
 		"GET /v1/m/sessions/runs",
 		"POST /v1/m/sessions/runs/{ref}/git/commit",
 		"POST /v1/m/sessions/workspaces",

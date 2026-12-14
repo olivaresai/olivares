@@ -31,6 +31,7 @@ LangString ShortcutText ${LANG_ENGLISH} "Open the Olivares AI console"
 LangString KeepDataQuestion ${LANG_ENGLISH} "Keep your Olivares AI data (people, folders, secrets and the record)?$\r$\n$\r$\nYes: the data stays on this PC and comes back if you install Olivares AI again.$\r$\nNo: everything is deleted."
 LangString UninstallFailed ${LANG_ENGLISH} "Olivares AI could not be removed completely. The cause is in the details above."
 
+# language-data-begin: the setup's strings in its other nine languages, translations of the English block above
 LangString WelcomeTitle ${LANG_SPANISH} "Bienvenido a Olivares AI"
 LangString WelcomeText ${LANG_SPANISH} "Se instalará Olivares AI, el servidor de IA de su organización, en este equipo.$\r$\n$\r$\nEl asistente lo hace todo: activa lo que Windows necesita (WSL 2, con un reinicio si Windows lo pide), instala el servidor, lo inicia con Windows y lo abre a su red local.$\r$\n$\r$\nHaga clic en Siguiente para continuar."
 LangString LicenseTop ${LANG_SPANISH} "Olivares AI Community es software libre bajo la GNU Affero General Public License v3. Pase a Engineer o Business más adelante instalando una licencia y cambiando el paquete en WSL."
@@ -183,3 +184,4 @@ LangString InstallFailed ${LANG_SIMPCHINESE} "安装未完成。没有留下安�
 LangString ShortcutText ${LANG_SIMPCHINESE} "打开 Olivares AI 控制台"
 LangString KeepDataQuestion ${LANG_SIMPCHINESE} "保留 Olivares AI 数据（人员、文件夹、机密和记录）吗？$\r$\n$\r$\n是：数据保留在此电脑上，重新安装后恢复。$\r$\n否：全部删除。"
 LangString UninstallFailed ${LANG_SIMPCHINESE} "无法完全移除 Olivares AI。原因见上方详细信息。"
+# language-data-end

@@ -17,7 +17,7 @@
 #   phase 2 downloads into ota-dist/, then the ceremony answers `?? ota-dist/` and refuses —
 #     every stable ceremony denied.
 #
-# Both were measured against the real ignore file (the model, #638@1fc91ed8). A fixture more
+# Both were measured against the real ignore file. A fixture more
 # forgiving than production is not a fixture, so this battery takes the tree from
 # `git archive HEAD` — real `.gitignore`, real paths — and runs the REAL sequence: the writes
 # and downloads the workflow performs, in the order it performs them, before each guard.
@@ -429,7 +429,15 @@ verify-blob) printf 'cosign %s\n' "$*" >>"${STUB_LOG}"; exit "${STUB_COSIGN_RC:-
 esac
 exit 0
 EOF
-chmod +x "$WORK/bin/go" "$WORK/bin/gh" "$WORK/bin/cosign" || exit 1
+cat >"$WORK/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+if [ "${1:-}" = "-I" ] && [ "${2:-}" = "scripts/check-artifact-secrets.py" ]; then
+	printf 'python3 %s\n' "$*" >>"${STUB_LOG}"
+	exit "${STUB_PYTHON_RC:-0}"
+fi
+exec /usr/bin/python3 "$@"
+EOF
+chmod +x "$WORK/bin/go" "$WORK/bin/gh" "$WORK/bin/cosign" "$WORK/bin/python3" || exit 1
 # A "trusted bin" the block can be pointed at: git and sha256sum are the real ones, gh is the
 # stub. The block resolves its tools there by absolute path, so this is the only way to run
 # the REAL block without a network or a live gh.

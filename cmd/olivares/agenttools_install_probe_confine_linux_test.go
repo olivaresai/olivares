@@ -96,7 +96,7 @@ func TestAgentToolInstallProbeIsConfinedLikeASessionChild(t *testing.T) {
 	bound := engine["CapBnd"]
 	if effective, err := strconv.ParseUint(engine["CapEff"], 16, 64); err != nil {
 		t.Fatal(err)
-	} else if effective&(1<<unix.CAP_SETPCAP) != 0 || (len(confine.UserBusDirs()) > 0 && confine.UserBusUnhideable() == nil) {
+	} else if effective&(1<<unix.CAP_SETPCAP) != 0 || confine.MountsUnavailable() == nil || (len(confine.UserBusDirs()) > 0 && confine.UserBusUnhideable() == nil) {
 		bound = none
 	}
 	t.Logf("engine euid %d: CapEff %s CapBnd %s", os.Geteuid(), engine["CapEff"], engine["CapBnd"])
@@ -147,7 +147,7 @@ func TestReleaseArchiveProbeRunsConfinedAndReadsItsLibraries(t *testing.T) {
 		t.Fatal(err)
 	}
 	installer := toolinstall.NewEngineWithCapabilities(catalog, toolinstall.EngineOptions{InstallerVersion: "test"})
-	installer.SetChildCommand(confinedToolCommand(dir))
+	installer.SetTrackedChildCommand(confinedToolCommand(dir))
 	cands, err := installer.Detect(t.Context(), toolinstall.DetectOptions{Driver: toolinstall.DriverOllama, Root: filepath.Join(dir, "tools"), Home: t.TempDir(), ProbePaths: []string{exe}})
 	i := slices.IndexFunc(cands, func(c toolinstall.Candidate) bool { return c.Path == exe })
 	if i < 0 || cands[i].Probe == nil {

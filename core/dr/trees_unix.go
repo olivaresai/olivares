@@ -87,3 +87,28 @@ func madeTreeDirStill(m madeTreeDir) bool {
 	}
 	return st.Mode&unix.S_IFMT == unix.S_IFDIR && uint64(st.Dev) == m.dev && st.Ino == m.ino
 }
+
+// treeDestinationBlocked reports the folder that keeps this process from making dest and
+// writing in it, and why: dest itself when it exists, else the nearest folder above it that
+// exists, checked for write and search by this process's effective ids. "" when nothing does.
+func treeDestinationBlocked(dest string) (string, error) {
+	at := dest
+	for {
+		_, err := os.Lstat(at)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return at, err
+		}
+		up := filepath.Dir(at)
+		if up == at {
+			return "", nil
+		}
+		at = up
+	}
+	if err := unix.Faccessat(unix.AT_FDCWD, at, unix.W_OK|unix.X_OK, unix.AT_EACCESS); err != nil {
+		return at, err
+	}
+	return "", nil
+}

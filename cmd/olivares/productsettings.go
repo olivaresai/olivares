@@ -50,7 +50,7 @@ type productSettingsDoc struct {
 	// Modules is the module selection (moduleprofile.go); absent until the
 	// first start that records one.
 	Modules *moduleSelectionDoc `json:"modules,omitempty"`
-	// ReportingSigning is the report-signing switch (Business, EDITIONS.md A9), kept as
+	// ReportingSigning is the report-signing switch (Business), kept as
 	// stored: only the licensed build reads and writes it (report_signing_settings.go),
 	// and a Community build carries it across every save unchanged.
 	ReportingSigning json.RawMessage `json:"reporting_signing,omitempty"`
@@ -104,7 +104,11 @@ func (p *productSettings) load(ctx context.Context) (productSettingsDoc, bool, e
 			return err
 		}
 		found = true
-		return json.Unmarshal([]byte(rows[0].Doc), &doc)
+		if err := json.Unmarshal([]byte(rows[0].Doc), &doc); err != nil {
+			return err
+		}
+		doc.Activation.markLegacyLicenseEntries()
+		return nil
 	})
 	if err != nil {
 		return productSettingsDoc{}, false, fmt.Errorf("read the deployment settings: %w", err)
@@ -334,7 +338,8 @@ func reconcileActivation(ctx context.Context, p *productSettings, log *slog.Logg
 
 // reconcileSettings makes this node match the deployment settings record before
 // any listener starts: its activation and, when mods is given, its module
-// profile. It returns a selfRestartError when the modules this start built differ
+// profile. The running engine follows a module change it can follow (mods.liveApply);
+// otherwise it returns a selfRestartError when the modules this start built differ
 // from the record, so no request is served with them. It restarts at most once
 // for one change: a node that still differs after that restart serves.
 func reconcileSettings(ctx context.Context, p *productSettings, mods *moduleReconcile, log *slog.Logger) error {
@@ -358,6 +363,18 @@ func reconcileSettings(ctx context.Context, p *productSettings, mods *moduleReco
 			// start built rather than not at all. The next start tries again.
 			log.Error("modules: the module selection could not be reconciled with the deployment settings; serving with the modules this start built",
 				"err", err, "running", mods.booted.ActiveNames())
+		case modulesChanged && !activationChanged && mods.liveApply != nil:
+			// The store this start prepared already holds every module's schema (each
+			// module is registered for it, dormant or not), so a second boot would only
+			// prepare the same store again: on a first paid start that was minutes without
+			// service. The running engine follows the change as it does the console's
+			// (liveActivation.Apply); only what it cannot follow restarts it.
+			if applyErr := mods.liveApply(ctx); applyErr != nil {
+				log.Info("modules: the running engine cannot follow the deployment settings' modules; restarting before serving", "err", applyErr)
+				reasons = append(reasons, "the deployment settings changed the modules this node runs")
+			} else {
+				log.Info("modules: the running engine now runs the deployment settings' modules; no restart before serving")
+			}
 		case modulesChanged:
 			reasons = append(reasons, "the deployment settings changed the modules this node runs")
 		}
@@ -384,10 +401,24 @@ func reconcileSettings(ctx context.Context, p *productSettings, mods *moduleReco
 // lists the first job only. An unreadable answer lists every page.
 func reconcileBeforeServing(ctx context.Context, eng *engine, log *slog.Logger) error {
 	mods := &moduleReconcile{booted: eng.moduleProfile, used: func(ctx context.Context) ([]string, error) { return usedModules(ctx, eng.store, eng.census) }, demo: !eng.demoTenant.IsZero()}
+	if eng.live != nil {
+		mods.liveApply = func(ctx context.Context) error {
+			if err := eng.live.Apply(ctx); err != nil {
+				return err
+			}
+			eng.moduleProfile = eng.live.profile.Load()
+			return nil
+		}
+	}
 	settings := newProductSettings(eng.store, eng.dataDir)
 	settings.used = mods.used
+	// What commands changed in the activation with no engine is appended to the audit log first.
+	drainActivationAuditJournal(ctx, eng.store, eng.dataDir, log)
 	reconcileErr := reconcileSettings(ctx, settings, mods, log)
-	// Reconciliation can refresh the manifest even when the node cannot restart.
+	// Reconciliation can refresh the manifest even when the node cannot restart: a record that
+	// still carries what the license turned on, on a Community start with none in force, is
+	// released again and the release recorded in the deployment settings.
+	releaseRecordedLicensedDefaults(ctx, settings, log)
 	if err := refuseBusinessActivationInCommunity(eng.dataDir); err != nil {
 		return err
 	}
@@ -545,10 +576,20 @@ func (s settingsRecordingActivation) ActivationApply(ctx context.Context, req ap
 
 // sameActivation compares what the two activations say, ignoring when and by
 // whom they were written.
+//
+// Who turned an entry on (Source) is not compared: a record imported before entries carried it
+// and this node's file say the same thing, and rewriting the file from the record would drop
+// what the file knows.
 func sameActivation(a, b *ActivationManifest) bool {
 	x, y := *a, *b
 	for _, m := range []*ActivationManifest{&x, &y} {
 		m.UpdatedAt, m.UpdatedBy, m.Version = "", "", ""
+		entries := make([]ActivationEntry, len(m.Entries))
+		for i, e := range m.Entries {
+			e.Source = ""
+			entries[i] = e
+		}
+		m.Entries = entries
 		if len(m.Entries) == 0 {
 			m.Entries = nil
 		}

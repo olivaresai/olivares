@@ -143,7 +143,7 @@ func scanNames(t *testing.T, db *sql.DB, query string) []string {
 // --- HTTP fixture -------------------------------------------------------------
 
 // readinessSeatAccess assigns unowned subscription seats in readiness fixtures to the single
-// fixture viewer in the fixture tenant (EDITIONS S6, P2, P5), without setting owner_ref (so the
+// fixture viewer in the fixture tenant, without setting owner_ref (so the
 // administrator still administers, disables and retires the profile) and without touching the
 // database. Every other profile, and the tools, are assigned to the viewer and the administrator
 // (tools, main's fixtureToolAssignment): under the default-deny of what nobody was given, an
@@ -290,7 +290,7 @@ func newReadinessFixture(t *testing.T, be readinessEngine, m *Module) *readiness
 
 // createProfile registers a profile over HTTP, the way the console does. This server has
 // two people (the administrator and the viewer), and a vendor's own sign-in is a one-person
-// subscription seat (EDITIONS S6, P5), so an account-home profile is assigned as the viewer's
+// subscription seat, so an account-home profile is assigned as the viewer's
 // single seat while keeping owner_ref empty so the administrator can also manage it.
 func (f *readinessFixture) createProfile(driver, configHome, userHome, authSource string) string {
 	f.t.Helper()
@@ -320,7 +320,7 @@ func (f *readinessFixture) createProfile(driver, configHome, userHome, authSourc
 }
 
 // shareAccountLogin assigns an unowned account-home subscription seat to the single fixture
-// viewer (EDITIONS S6, P5) without mutating the stored profile row.
+// viewer without mutating the stored profile row.
 func (f *readinessFixture) shareAccountLogin(ref string) {
 	f.t.Helper()
 	if f.seats != nil {

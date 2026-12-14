@@ -24,6 +24,7 @@ import {
 import { Spinner } from '@/components/ui/spinner'
 import { formatBytes, formatDateTime } from '@/lib/format'
 import { drApi, drKeys } from './api'
+import { licenseActivateCommand, licenseFilesSaid } from './types'
 import './i18n'
 
 export function BackupInspectSheet({
@@ -127,6 +128,30 @@ export function BackupInspectSheet({
                 </div>
               )}
             </div>
+
+            {detail.manifest.license?.files &&
+            detail.manifest.license.files.length > 0 ? (
+              <div
+                className="flex flex-col gap-1.5"
+                data-slot="backup-inspect-license"
+              >
+                <span className="text-caption font-medium uppercase tracking-wider text-muted-foreground">
+                  {t('inspect.license')}
+                </span>
+                <p className="text-body text-muted-foreground">
+                  {detail.manifest.license.files.some(
+                    (f) => f.name === 'license.key',
+                  )
+                    ? t('inspect.licenseCarried', {
+                        files: licenseFilesSaid(detail.manifest.license),
+                        command: licenseActivateCommand(
+                          detail.manifest.license,
+                        ),
+                      })
+                    : t('inspect.licenseTrustOnly')}
+                </p>
+              </div>
+            ) : null}
 
             {detail.manifest.not_included &&
             detail.manifest.not_included.length > 0 ? (

@@ -1,7 +1,7 @@
 # Purpose: Builds the Olivares AI setup for Windows from a stand-in package and checks it from outside (signature, contents, Linux environment, languages, documented options, engine helpers).
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
-# The setup itself is built from the release's own package by release-candidate.yml; this check
+# The setup itself is built from the release's own package by the release-candidate build; this check
 # runs scripts/test-windows-installer.sh on every change to what builds it.
 name: windows-installer
 

@@ -15,6 +15,9 @@ import (
 
 	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/sessions"
 )
 
 // The native OpenCode ChatGPT method skips terminal selections, prints a device
@@ -54,7 +57,7 @@ exit 2
 `
 
 // The second login signs in an account the operator named and nobody owns: a shared provider,
-// which Olivares AI Engineer holds (EDITIONS.md P5), so both tests run at Engineer.
+// which Olivares AI Engineer holds, so both tests run at Engineer.
 func TestOpenCodeDefaultLoginAndSessionShareNativeHome(t *testing.T) {
 	withoutEditionRouteGate(t)
 	withLiveEdition(t, license.EditionEngineer)
@@ -117,18 +120,46 @@ func testOpenCodeDefaultLogin(t *testing.T, backend string, retained bool) {
 	var retainedRef string
 	var retainedUpdatedAt string
 	if retained {
+		retainedRef = "ppf_" + string(model.NewID())
 		configHome := filepath.Join(wantHome, ".config", "opencode")
-		wantHome = filepath.Join(data, "profile-homes", "ppf_retained")
+		wantHome = filepath.Join(data, "profile-homes", retainedRef)
 		for _, dir := range []string{configHome, wantHome} {
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				t.Fatal(err)
 			}
 		}
-		old := call("POST", "/v1/m/sessions/provider-profiles", map[string]any{
-			"driver": "opencode", "auth_source": "provider_account_home",
-			"config_home": configHome, "user_home": wantHome, "display_name": "Retained OpenCode",
-		}, 201)
-		retainedRef, retainedUpdatedAt = old["profile_ref"].(string), old["updated_at"].(string)
+		if resolved, err := filepath.EvalSymlinks(configHome); err == nil {
+			configHome = resolved
+		}
+		if resolved, err := filepath.EvalSymlinks(wantHome); err == nil {
+			wantHome = resolved
+		}
+		// Seed the retained pre-change profile directly in the store as an earlier release
+		// stored it: the current create API refuses new profiles whose HOME lies inside the
+		// server's data directory.
+		envRef, err := resolveExecutionEnvironmentRef(data, true, osGetenv, discardLogger(), false)
+		if err != nil || envRef == "" {
+			t.Fatalf("execution environment ref = %q: %v", envRef, err)
+		}
+		if err := eng.store.Mutate(t.Context(), model.TenantID(tenant), func(sc store.Scope) error {
+			repo, err := sc.Ext("sessions.provider_profile")
+			if err != nil {
+				return err
+			}
+			rec, err := repo.Create(t.Context(), model.Record{
+				"profile_ref": retainedRef, "driver": "opencode", "environment_ref": envRef,
+				"config_home": configHome, "user_home": wantHome, "display_name": "Retained OpenCode",
+				"state": sessions.ProfileActive, "home_slot": "v1\x1f" + envRef + "\x1fopencode\x1f" + configHome,
+				"auth_source": sessions.AuthSourceAccountHome,
+			})
+			if err != nil {
+				return err
+			}
+			retainedUpdatedAt = rec.String(model.ColUpdatedAt)
+			return nil
+		}); err != nil {
+			t.Fatalf("seed retained profile: %v", err)
+		}
 		if st := call("GET", "/v1/m/agenttools/sign-in?driver=opencode&tenant_id="+url.QueryEscape(tenant), nil, 200); st["signed_in"] != false {
 			t.Fatalf("unsigned retained profile status = %v", st)
 		}

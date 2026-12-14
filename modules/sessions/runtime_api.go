@@ -255,13 +255,13 @@ func (m *Module) runtimeRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/tools", permRunRead, m.handleListTools)
 	// What the runs the caller may read used, totalled by model, account, provider or tool.
 	// Usage is a place of the people who hold the provider accounts' read, not a member's
-	// (memberModulePerms in core/auth; EDITIONS.md U1 and I10).
+	// (memberModulePerms in core/auth).
 	reg.Handle("GET", "/usage", permAccountRead, m.handleRunUsage)
 	// The uses of each governed connection per person, from the record (CS-12).
 	reg.Handle("GET", "/usage/connections", permRunRead, m.handleConnectionUsage)
 	// The caller's own uses of the secrets the store opened for them, from the record's counts.
 	reg.Handle("GET", "/usage/secrets", permRunRead, m.handleSecretUsage)
-	// The limits the server sets per person (usage_limits.go, EDITIONS.md U3): one's own to
+	// The limits the server sets per person (usage_limits.go): one's own to
 	// read; other people's, and every change, the administrator's.
 	reg.Handle("GET", "/usage/limits", permRunRead, m.handlePersonLimits)
 	reg.Handle("PUT", "/usage/limits", permRunAdmin, m.handleSetPersonLimit)
@@ -272,9 +272,16 @@ func (m *Module) runtimeRoutes(reg api.RouteRegistrar) {
 	// The issue or pull request a start names (session_source_item.go), read with the
 	// approved repository binding; it changes nothing on the host.
 	reg.Handle("GET", "/source-items", permRunWrite, m.handleSourceItem)
+	// The mask of variables an administrator forwarded to sessions by hand, in the homes other
+	// people's sessions run in (tool_files_forwarded.go); tenant administration, as env_allow.
+	reg.Handle("POST", "/forwarded-variables/mask", permRunWrite, m.handleMaskForwardedVariables)
+	// Giving up the mask of a session's tool files that cannot complete (tool_files_giveup.go);
+	// tenant administration.
+	reg.Handle("POST", "/tool-file-masks/give-up", permRunWrite, m.handleGiveUpRunMask)
 	reg.HandleEntity("GET", "/runs/{ref}", permRunRead, runEntity, m.handleGetRun)
 	// The terminal of a session that works in a folder of its own (terminal_run.go).
 	m.runTerminalRoutes(reg, runEntity)
+	m.runGitTrustRoutes(reg, runEntity)
 	// Output refusals are 403 only for callers who can read this stored run: who hold the
 	// read and reach the run by its owner rule (disclosesRun).
 	outputEntity := runEntity
@@ -464,13 +471,36 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 	//
 	// An import that names no profile continues a conversation of this server's own tool
 	// login (handleConversationCandidates): the tool is the one whose login holds it.
+	//
+	// A caller who may not write profiles starts so only on a key of their own that the
+	// decision names (launchOwnKey), its profile made on first use; anything else keeps the
+	// refusal below.
+	driver := providerDriverClaude
+	if body.Driver != "" {
+		if body.ProviderProfileRef != "" || body.ImportConversationID != "" {
+			writeJSON(w, http.StatusBadRequest, errorBody("driver names the tool of a session that names no provider profile and imports no conversation"))
+			return
+		}
+		d, _, err := resolveDriver(body.Driver)
+		if err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+		driver = d
+	}
 	if body.ProviderProfileRef == "" && m.mayWriteProfiles(r.Context(), mc) {
-		driver := providerDriverClaude
 		if body.ImportConversationID != "" && m.ServerToolLogin != nil {
 			home, _ := m.ServerToolLogin(r.Context(), mc.Tenant, providerDriverCodex)
 			driver = importConversationDriver(r.Context(), home, body.ImportConversationID)
 		}
-		got, err := m.resolveProfileForCaller(r.Context(), mc, driver)
+		got, err := m.decideLaunch(r.Context(), mc, driver, launchResolve)
+		if err != nil {
+			writeLaunchErr(w, r, err)
+			return
+		}
+		body.ProviderProfileRef = got.Profile.Ref
+	} else if body.ProviderProfileRef == "" && body.ImportConversationID == "" {
+		got, err := m.decideLaunch(r.Context(), mc, driver, launchOwnKey)
 		if err != nil {
 			writeLaunchErr(w, r, err)
 			return
@@ -588,6 +618,9 @@ func (m *Module) callerQuestions(ctx context.Context, mc api.ModuleContext) call
 		standing:        m.askStanding(ctx, mc.Tenant, mc.Principal),
 		workspaceRights: m.askWorkspaceRights(ctx, mc.Tenant, mc.Principal, func(q auth.Request) bool { return mc.Admission != nil && mc.Admission(ctx, q) }),
 		networkAccess:   m.askNetworkAccess(ctx, mc.Tenant, mc.Principal),
+		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
+			return m.providerReachFor(askCtx, mc, rec)
+		},
 	}
 }
 
@@ -631,6 +664,9 @@ func (m *Module) principalAsks(ctx context.Context, tenant model.TenantID, p aut
 			return m.WorkAuthorizer != nil && m.WorkAuthorizer.Authorize(ctx, q).Allow
 		}),
 		networkAccess: m.askNetworkAccess(ctx, tenant, p),
+		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
+			return m.providerReachFor(askCtx, api.ModuleContext{Tenant: tenant, Principal: p}, rec)
+		},
 	}
 }
 
@@ -726,7 +762,7 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 	// the live handle's wait for input, which is memory no predicate can see. The
 	// store narrows to stored running and deriveRunState, the one rule, decides.
 	// The caller's own runs, before every other narrowing and the store read.
-	own, ownOnly := m.sessionsListed(r.Context(), mc)
+	own, ownOnly := m.sessionsListed(auth.WithAuthorizationRecording(r.Context(), nil), mc)
 	if ownOnly {
 		q.Filters = append(q.Filters, storeFilters(own)...)
 	}
@@ -734,7 +770,7 @@ func (m *Module) handleListRuns(w http.ResponseWriter, r *http.Request, mc api.M
 		q.Filters = append(q.Filters, eq(colRunProfileID, ref))
 	}
 	// department narrows in the store to the sessions of one department: who used what per
-	// department is Business's (EDITIONS.md O2), so below it the narrowing is refused with the
+	// department is Business's, so below it the narrowing is refused with the
 	// edition that holds it. It never widens the caller's own scope above.
 	department, narrow, narrowErr := departmentQuery(r.URL.Query())
 	if narrowErr != nil {
@@ -950,8 +986,9 @@ func (m *Module) handleGetRun(w http.ResponseWriter, r *http.Request, mc api.Mod
 	var dto runDTO
 	var rec model.Record
 	// The read rule asks the admission seam, which reads the store: never from inside the
-	// read below, where a store of one connection would wait on itself.
-	own, ownOnly := m.sessionsListed(r.Context(), mc)
+	// read below, where a store of one connection would wait on itself. ownedRunRoutes
+	// already enforced and recorded the direct entity gate before calling handleGetRun.
+	own, ownOnly := m.sessionsListed(auth.WithAuthorizationRecording(r.Context(), nil), mc)
 	err := m.runtimeData(r.Context()).View(r.Context(), mc.Tenant, func(sc store.Scope) error {
 		repo, err := sc.Ext(runKind)
 		if err != nil {
@@ -1135,6 +1172,33 @@ func (m *Module) handleRunInput(w http.ResponseWriter, r *http.Request, mc api.M
 	writeJSON(w, http.StatusAccepted, inputReceipt(body.CommandID))
 }
 
+type actorOverrideKey struct{}
+
+type actorOverride struct {
+	actor string
+	kind  string
+}
+
+// WithAgentActor attributes an in-process runtime control request (such as
+// olivares_session_interrupt routed by another session) to the calling agent
+// session while keeping authorization strictly on the launcher principal.
+func WithAgentActor(ctx context.Context, sessionIdentity string) context.Context {
+	if sessionIdentity == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, actorOverrideKey{}, actorOverride{
+		actor: "session:" + sessionIdentity,
+		kind:  model.ActorAgent,
+	})
+}
+
+func controlActor(ctx context.Context, p auth.Principal) (string, string) {
+	if ov, ok := ctx.Value(actorOverrideKey{}).(actorOverride); ok && ov.actor != "" {
+		return ov.actor, ov.kind
+	}
+	return p.Actor(), p.ActorKind()
+}
+
 // handleInterruptRun cancels the active provider turn of a live session and keeps its owned process running; it is the non-terminal action, /stop remains the terminal one, and the optional body decides which path answers: absent, it is the legacy interrupt of a non-work run; with a positive work_lease_fence, it uses the fenced path that this work-bound run's input and stop already use.
 func (m *Module) handleInterruptRun(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var body interruptRunRequest
@@ -1152,12 +1216,13 @@ func (m *Module) handleInterruptRun(w http.ResponseWriter, r *http.Request, mc a
 	defer cancel()
 	op := &interruptOperation{stage: "authorization"}
 	ctx = context.WithValue(ctx, interruptOperationKey{}, op)
+	actor, actorKind := controlActor(ctx, mc.Principal)
 	if body.WorkLeaseFence != nil {
 		// The fenced plane keeps its own error vocabulary (stale_fence,
 		// dispatch_conflict, the UNKNOWN verdict) exactly as /input and /stop do;
 		// writeRuntimeControlErr is what preserves both taxonomies across the seam.
 		if err := m.interruptForWork(ctx, mc.Tenant, ref, *body.WorkLeaseFence,
-			mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
+			actor, actorKind); err != nil {
 			m.writeInterruptError(ctx, w, r, ref, op, err)
 			return
 		}
@@ -1174,7 +1239,7 @@ func (m *Module) handleInterruptRun(w http.ResponseWriter, r *http.Request, mc a
 		return
 	}
 	dto, err := m.interruptRun(ctx, mc.Tenant, ref,
-		mc.Principal.Actor(), mc.Principal.ActorKind())
+		actor, actorKind)
 	if err != nil {
 		m.writeInterruptError(ctx, w, r, ref, op, err)
 		return
@@ -1334,7 +1399,7 @@ func (m *Module) handleMoveRun(w http.ResponseWriter, r *http.Request, mc api.Mo
 
 func (m *Module) handleHandoffPreview(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	ref := chi.URLParam(r, "ref")
-	dto, err := m.previewHandoff(r.Context(), mc.Tenant, ref)
+	dto, err := m.previewHandoff(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, ref)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -1349,7 +1414,7 @@ func (m *Module) handleHandoffRun(w http.ResponseWriter, r *http.Request, mc api
 	if !decodeJSONBody(w, r, &body) {
 		return
 	}
-	dto, err := m.handoffRun(r.Context(), mc, chi.URLParam(r, "ref"), body)
+	dto, err := m.handoffRun(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc, chi.URLParam(r, "ref"), body)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -1439,11 +1504,41 @@ func (m *Module) handleDeleteRun(w http.ResponseWriter, r *http.Request, mc api.
 			return
 		}
 	}
-	if err := m.deleteRun(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), mc.Principal.Actor(), mc.Principal.ActorKind()); err != nil {
+	left, err := m.deleteRunLeaving(r.Context(), mc.Tenant, chi.URLParam(r, "ref"), mc.Principal.Actor(), mc.Principal.ActorKind())
+	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, deletedDTO{Deleted: true})
+	if left != nil && !m.mayUseSecretEnv(r.Context(), mc) {
+		redacted := *left
+		redacted.Path = ""
+		left = &redacted
+	}
+	writeJSON(w, http.StatusOK, deletedDTO{Deleted: true, HomeLeft: left})
+}
+
+// historyBusyTries is how many times an attach reads the stored conversation while a
+// session's start keeps the tool home busy: each read waits startReadHomeWait for the home,
+// so the stream waits about a minute before it says the history could not be read.
+const historyBusyTries = 6
+
+// readHistoryWaiting reads the stored conversation with read. A read refused because a
+// session's start keeps the tool home busy is a moment's wait, not a failure: the stream
+// says so (a history_wait event with retry_after, which the console shows as waiting) and
+// reads again, at most historyBusyTries times. The last refusal is returned as it is.
+func readHistoryWaiting[T any](rc *http.ResponseController, w http.ResponseWriter, read func() (T, error)) (T, error) {
+	var out T
+	var err error
+	for try := 1; ; try++ {
+		out, err = read()
+		seconds, busy := RetryAfter(err)
+		if !busy || try == historyBusyTries {
+			return out, err
+		}
+		if writeSSE(rc, w, "history_wait", map[string]int{"retry_after": seconds, "try": try}) != nil {
+			return out, errHistoryWrite
+		}
+	}
 }
 
 // handleAttachRun streams a live session's bridged I/O as server-sent events,
@@ -1524,7 +1619,12 @@ func (m *Module) handleAttachRun(w http.ResponseWriter, r *http.Request, mc api.
 			// every message twice. A run it no longer holds (after an engine restart or
 			// upgrade) has only OpenCode's own record.
 			if lr == nil {
-				lines, historyErr := m.openCodeHistory(r.Context(), mc.Tenant, rec)
+				lines, historyErr := readHistoryWaiting(rc, w, func() ([]string, error) {
+					return m.openCodeHistory(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, rec)
+				})
+				if errors.Is(historyErr, errHistoryWrite) {
+					return
+				}
 				if historyErr != nil {
 					lines = []string{noticeLine(historyErr.Error())}
 				}
@@ -1535,7 +1635,12 @@ func (m *Module) handleAttachRun(w http.ResponseWriter, r *http.Request, mc api.
 				}
 			}
 		} else {
-			line, historyErr := m.conversationHistory(r.Context(), mc.Tenant, rec)
+			line, historyErr := readHistoryWaiting(rc, w, func() (string, error) {
+				return m.conversationHistory(withHomeReader(r.Context(), mc.Tenant, mc.Principal.Actor()), mc.Tenant, rec)
+			})
+			if errors.Is(historyErr, errHistoryWrite) {
+				return
+			}
 			if historyErr != nil {
 				line = noticeLine(historyErr.Error())
 			}
@@ -1844,9 +1949,20 @@ func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, addon.status, addon.body)
 		return
 	}
-	var ed *api.EditionRequiredError
-	if errors.As(err, &ed) {
-		writeJSON(w, http.StatusForbidden, api.EditionRefusalBody(ed))
+	if api.WriteEditionRefusal(w, err) {
+		return
+	}
+	var detailed *detailedRunErr
+	if errors.As(err, &detailed) {
+		body := api.ErrorBody(detailed.code, detailed.msg)
+		if m, ok := body["error"].(map[string]string); ok {
+			for k, v := range detailed.fields {
+				if v != "" {
+					m[k] = v
+				}
+			}
+		}
+		writeJSON(w, detailed.status, body)
 		return
 	}
 	var coded *codedRunErr
@@ -1859,6 +1975,10 @@ func writeRunErr(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	var re *runErr
 	if errors.As(err, &re) {
+		if seconds, busy := RetryAfter(err); busy {
+			// A read refused for a busy tool home has already waited this long (holdHome).
+			w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		}
 		writeJSON(w, re.status, errorBody(re.msg))
 		return
 	}

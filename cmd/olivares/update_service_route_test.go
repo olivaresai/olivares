@@ -27,6 +27,7 @@ func TestCommunityWithALicenseKeepsItsPublicChannelWhereTheSwitchCannotRun(t *te
 		{"an own mirror, a token, not connected", "tkn", mirror, installBinary},
 		{"a package install", "tkn", "", installPackage},
 		{"a pod", "tkn", "", installKubernetes},
+		{"a container not activated with its key", "tkn", "", installContainer},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			doc := availableDoc()

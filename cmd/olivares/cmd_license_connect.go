@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
 	"time"
 
@@ -176,20 +177,66 @@ func openConnectRun(f *connectCommonFlags, create func(endpoint string) (*connec
 			return fail(err)
 		}
 	}
-	if f.endpoint != "" {
-		given, err := newConnectEndpoint(f.endpoint, f.timeout)
-		if err != nil {
-			return fail(exitcode.New(exitcode.Usage, err))
-		}
-		if given.origin != st.Endpoint {
-			return fail(exitcode.New(exitcode.Usage, fmt.Errorf("this data directory is connected to %s, not %s; its identity is bound there", st.Endpoint, given.origin)))
-		}
-	}
-	ep, err := newConnectEndpoint(st.Endpoint, f.timeout)
+	ep, err := resolveConnectEndpoint(f, st)
 	if err != nil {
 		return fail(err)
 	}
 	return &connectRun{store: store, st: st, ep: ep, endpointSource: source, dataDir: dir, licenseExplicit: f.license, getenv: osGetenv, now: time.Now}, nil
+}
+
+func resolveConnectEndpoint(f *connectCommonFlags, st *connectState) (*connectEndpoint, error) {
+	if f.endpoint != "" {
+		given, err := newConnectEndpoint(f.endpoint, f.timeout)
+		if err != nil {
+			return nil, exitcode.New(exitcode.Usage, err)
+		}
+		if given.origin != st.Endpoint {
+			return nil, exitcode.New(exitcode.Usage, fmt.Errorf("this data directory is connected to %s, not %s; its identity is bound there", st.Endpoint, given.origin))
+		}
+	}
+	return newConnectEndpoint(st.Endpoint, f.timeout)
+}
+
+func connectStatusPermissionError(dir string, err error) error {
+	if !errors.Is(err, fs.ErrPermission) {
+		return err
+	}
+	cmdLine := "olivares license connect status --data-dir " + dir
+	if refuse := dataowner.RefuseRead(dir, cmdLine); refuse != nil {
+		return refuse
+	}
+	return exitcode.New(exitcode.Usage, fmt.Errorf(
+		"%s cannot be read by this account (%w). Run it as the account that owns %s, or as root (sudo %s); nothing was changed",
+		dir, err, dir, cmdLine))
+}
+
+// openConnectRunReadOnly opens an existing connected-client state without creating directories,
+// creating a lock file, or changing ownership.
+func openConnectRunReadOnly(f *connectCommonFlags) (*connectRun, error) {
+	dir, err := resolveLicenseDataDir(f.cmd, f.dataDir, "")
+	if err != nil {
+		return nil, err
+	}
+	store, err := openConnectStoreReadOnly(dir, time.Now)
+	if err != nil {
+		return nil, connectExit(connectStatusPermissionError(dir, err))
+	}
+	fail := func(err error) (*connectRun, error) {
+		_ = store.Close()
+		return nil, connectExit(err)
+	}
+	st, err := store.loadState()
+	if err != nil {
+		return fail(connectStatusPermissionError(dir, err))
+	}
+	if st == nil {
+		return fail(errConnectNoState)
+	}
+	ep, err := resolveConnectEndpoint(f, st)
+	if err != nil {
+		return fail(err)
+	}
+	return &connectRun{store: store, st: st, ep: ep, endpointSource: endpointSourceStored, dataDir: dir, licenseExplicit: f.license, getenv: osGetenv, now: time.Now}, nil
 }
 
 func renderConnect(cmd *cobra.Command, rep connectReport) error {
@@ -298,6 +345,7 @@ func licenseConnectRefreshCmd() *cobra.Command {
 			defer cancel()
 			rep, _, err := run.refresh(ctx, ch)
 			if err != nil {
+				endLeaseOnRefusal(cmd.ErrOrStderr(), run.store, err, time.Now().UTC())
 				return connectExit(err)
 			}
 			return renderConnect(cmd, rep)
@@ -538,7 +586,9 @@ func licenseConnectDeactivateCmd() *cobra.Command {
 			if p := run.st.Pending; p != nil && p.Intent == "delete" {
 				ownerApproval = ownerApproval || p.Phase == "request"
 			}
-			if run.st.Pending == nil {
+			// A pending deactivation was confirmed when it started. Any other pending step is either a download
+			// refresh, which this command drops before it deactivates, so it asks first, or one it refuses to pass.
+			if p := run.st.Pending; p == nil || dnfrefresh.Supersedes(p.Intent, "delete") {
 				if err := confirmDestructive(cmd, yes, "deactivate deployment "+dep); err != nil {
 					return err
 				}
@@ -577,7 +627,7 @@ func licenseConnectStatusCmd() *cobra.Command {
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			run, err := openConnectRun(&common, nil, nil)
+			run, err := openConnectRunReadOnly(&common)
 			if err != nil {
 				return err
 			}
@@ -662,6 +712,7 @@ func connectRefreshForUpgrade(ctx context.Context, o *upgradeOptions, out io.Wri
 	defer func() { _ = run.store.Close() }()
 	rep, token, err := run.refresh(ctx, o.channel)
 	if err != nil {
+		endLeaseOnRefusal(out, run.store, err, time.Now().UTC())
 		return "", "", connectExit(fmt.Errorf("connect refresh before the upgrade: %w", err))
 	}
 	version := ""
@@ -670,4 +721,25 @@ func connectRefreshForUpgrade(ctx context.Context, o *upgradeOptions, out io.Wri
 	}
 	fmt.Fprintf(out, "connect: refreshed the credential of deployment %v by proof of possession (current release %s)\n", rep["deployment_id"], version)
 	return token, run.st.Endpoint, nil
+}
+
+// endLeaseOnRefusal ends this server's instance lease when the license service returns a clean
+// connect-v1 refusal that ends coverage (refusal.endsInstanceLease: HTTP 403 authority_denied or
+// binding_denied), sharing the exact rule of the engine's own lease renewal loop; other failures
+// leave the lease untouched.
+func endLeaseOnRefusal(w io.Writer, cs *connectStore, err error, at time.Time) {
+	var refusal *connectRefusal
+	if thisEdition.endInstanceLease == nil || !errors.As(err, &refusal) || !refusal.endsInstanceLease() {
+		return
+	}
+	held, eerr := thisEdition.endInstanceLease(cs, string(refusal.code), at)
+	if w == nil {
+		return
+	}
+	switch {
+	case eerr != nil:
+		_, _ = fmt.Fprintf(w, "The license service refused the renewal, and this server's lease could not be ended here (%v): the running service ends it at its next renewal.\n", eerr)
+	case held:
+		_, _ = fmt.Fprintln(w, "The license service refused the renewal, so this server's lease has ended: the running service stops paid work at its next check, and everything stored stays readable. Check the subscription in your customer portal.")
+	}
 }

@@ -13,9 +13,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// The observability group and the proof of origin of the running binary (EDITIONS V9: every
-// edition; the route is an open route of core/api/edition_routes.go). The ingestion health and
-// the traces under the same group are Engineer (V12): cmd_observability.go adds them where the
+// The observability group and the proof of origin of the running binary (every edition; the
+// route is an open route of core/api/edition_routes.go). The ingestion health and the traces
+// under the same group are Engineer: cmd_observability.go adds them where the
 // build carries it, and a build without it refuses them with the edition exit code.
 
 const observabilityNS = "observability"

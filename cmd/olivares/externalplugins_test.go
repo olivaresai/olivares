@@ -24,7 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure/modelsign"
 )
 
-// These tests pin the S142 admission gate with REAL signed bundles, mirroring
+// These tests pin the external-plugin admission gate with REAL signed bundles, mirroring
 // the bundle builders in core/secure/modelsign/attestation_test.go: an Ed25519
 // bare-key DSSE bundle over an in-toto Statement v1 with a SLSA predicate and a
 // subject digest — the "sign with your own key, trust your own pubkey" loop a

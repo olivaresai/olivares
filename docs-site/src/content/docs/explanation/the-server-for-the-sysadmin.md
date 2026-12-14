@@ -197,13 +197,13 @@ firewall, is listed in [Network destinations per tool](/reference/network-destin
 A session keeps a network of its own, routed to the server's network by pasta
 (package `passt`), or by slirp4netns where pasta is missing or cannot join a
 session (the older pasta of Debian 12); the packages
-require one of them. When `/dev/net/tun` is visible to the engine (a foreground
-binary, Alpine OpenRC, or a container run with `--device /dev/net/tun`), every
+require one of them. When `/dev/net/tun` is visible to the engine (the packages' systemd unit, which keeps
+`PrivateDevices=true` and binds in that one device, a foreground binary, Alpine OpenRC,
+or a container run with `--device /dev/net/tun`), every
 protocol goes out: Git over SSH, a database on your network, any TCP or UDP. The
 server's own loopback (its API, a local database) is out of a session's reach, and
-nothing on the server is forwarded into a session. Without `/dev/net/tun` (including
-on <!-- release -->`1.0.1`<!-- /release --> packaged systemd installs (`.deb`, `.rpm`, Arch and Olivares AI Server),
-where `olivares.service` sets `PrivateDevices=true`), native sessions and folder
+nothing on the server is forwarded into a session. Without `/dev/net/tun` (a host, or a container run without
+`--device /dev/net/tun`, that has none), native sessions and folder
 terminals reach HTTP and HTTPS through the session proxy only.
 
 ## Who reaches the server

@@ -212,9 +212,25 @@ test('an administrator enters, replaces and removes a secret that agents use; no
     )
     for (const address of ['/console?tab=secrets', '/connections']) {
       await luis.goto(address)
-      await expect(
-        luis.getByText('Administration is not in your role'),
-      ).toBeVisible()
+      if (role === 'viewer') {
+        await expect(
+          luis.getByText('Administration is not in your role'),
+        ).toBeVisible()
+      } else {
+        // A Business member may hold a department's own administration, so the page opens on
+        // what is theirs (the department switcher) instead of a refusal: the organization's
+        // secrets are neither offered as a tab nor drawn.
+        await expect(
+          luis.getByRole('heading', { level: 1 }).first(),
+        ).toBeVisible()
+        await expect(
+          luis.getByRole('main').getByText('Loading…', { exact: true }),
+        ).toHaveCount(0)
+        await expect(luis.getByRole('tab', { name: 'Secrets' })).toHaveCount(0)
+        await expect(
+          luis.getByRole('region', { name: 'Secrets that agents use' }),
+        ).toHaveCount(0)
+      }
       await expect(luis.getByText('facturas-token')).toHaveCount(0)
     }
     const luisToken = await sessionToken(luis)

@@ -66,7 +66,7 @@ var sessionReadExceptions = map[string]string{
 	"/git-attribution-settings": "the organization's commit attribution setting",
 	"/limit-resume-settings":    "the organization's resume-after-limit setting",
 	"/tools":                    "the catalog of tools a session can name",
-	"/usage":                    "usage totals; the own-runs rule of ruling 50 is pinned in runtime_usage_read_test.go",
+	"/usage":                    "usage totals; the own-runs rule is pinned in runtime_usage_read_test.go",
 	"/usage/connections":        "the connections each person used, from the record: their own for anyone, another person's only for an administrator under the edition, as on /usage; pinned in runtime_usage_read_test.go (TestConnectionUsage_PerPersonFromTheRecord)",
 	"/usage/secrets":            "the caller's own uses of the secrets the store opened for them, an administrator's included; pinned in runtime_usage_read_test.go (TestSecretUsageListsOnlyTheCallersOwnUses)",
 	"/usage/limits":             "each person's spend limits: their own for anyone, another person's only for an administrator; pinned in usage_limits_test.go (TestPersonLimits_OwnForEveryoneOthersForTheAdministratorAndTheirSpendAtBusiness)",
@@ -120,7 +120,7 @@ func expectSharingRefusal(t *testing.T, h *harness, token string, hdr map[string
 // and Luis, an editor who holds sessions:output:read, gets it as absent, the 404 of a run
 // that does not exist, or not at all in a list, a search or a stream. A route the census
 // finds that is neither asked here nor named as an exception fails. Under Business oversight
-// an administrator reads Ana's session, and Luis still does not (EDITIONS S6 and O1).
+// an administrator reads Ana's session, and Luis still does not.
 func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 	requireGit(t)
 	m := New(WithSessionWorkspaceRoot(t.TempDir()), WithRunner(&fakeRunner{}), WithCredentialSource(staticCred()))
@@ -166,11 +166,22 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 	if registered.code != http.StatusCreated {
 		t.Fatalf("register Ana's folder = %d %s", registered.code, registered.raw)
 	}
+	// A session's own Git folder, for /runs/{ref}/git-trust (which serves only a run's own folder).
+	ownFolder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(ownFolder, "README"), []byte("ana's own folder\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "README"}, {"commit", "-q", "-m", "first"}} {
+		if out, err := runGit(t, gitEnv, ownFolder, args...); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
 	seedUsageRuns(t, h, tenant, []model.Record{
 		{colRunLauncherUserID: anaID, colRunWorkspacePath: folder, colWorkspaceRef: registered.body["workspace_ref"].(string), colRunName: "ana-quarterly-close"},
 		{colRunLauncherUserID: luisID, colRunName: "luis-own"},
+		{colRunLauncherUserID: anaID, colRunWorkspacePath: ownFolder, colRunWorkspaceDirOwned: true, colRunName: "ana-own-folder"},
 	})
-	const anaRun, luisRun = "run-usage-0000", "run-usage-0001"
+	const anaRun, luisRun, anaOwnRun = "run-usage-0000", "run-usage-0001", "run-usage-0002"
 	anaLive := seedLiveRow(t, h.st, tenant, "ana-live-session", anaRun)
 
 	points := map[string]string{
@@ -182,6 +193,7 @@ func TestEditorCannotReadColleagueRunOutput(t *testing.T) {
 		"/runs/{ref}/outputs/file":            "/runs/" + anaRun + "/outputs/file?path=README",
 		"/runs/{ref}/checkpoints":             "/runs/" + anaRun + "/checkpoints",
 		"/runs/{ref}/git":                     "/runs/" + anaRun + "/git",
+		"/runs/{ref}/git-trust":               "/runs/" + anaOwnRun + "/git-trust",
 		"/runs/{ref}/diff":                    "/runs/" + anaRun + "/diff",
 		"/runs/{ref}/diff/file":               "/runs/" + anaRun + "/diff/file?path=README",
 		"/runs/{ref}/preview":                 "/runs/" + anaRun + "/preview",

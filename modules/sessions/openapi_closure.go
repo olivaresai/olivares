@@ -65,6 +65,14 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj("enabled", oas.Obj("type", "boolean")), "enabled")), true
 	case http.MethodPost + " /runs":
 		return sessionsClosureBodyDeclaration(true, sessionsCreateRunSchema()), true
+	case http.MethodPost + " /forwarded-variables/mask":
+		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj(
+			"names", oas.Obj("type", "array", "minItems", 1, "items", oas.Obj("type", "string"), "description", "Variables of this server's environment that were forwarded to sessions (env_allow); the mask covers their present values. A name not in the environment, a value shorter than 8 characters or a value that is an absolute path is refused with 400."),
+			"dry_run", oas.Obj("type", "boolean", "description", "Say which files the mask would touch and change nothing.")), "names")), true
+	case http.MethodPost + " /tool-file-masks/give-up":
+		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj(
+			"run", oas.Obj("type", "string", "minLength", 1, "description", "Session reference whose mask is waiting, or variables-forwarded-by-hand or sessions-before-this-version for a non-session mask."),
+			"dry_run", oas.Obj("type", "boolean", "description", "Say what it would mask and what is listed now, and change nothing.")), "run")), true
 	case http.MethodPost + " /push/subscriptions":
 		return sessionsClosureBodyDeclaration(true, sessionsPushSubscribeSchema()), true
 	case http.MethodPut + " /runs/{ref}/peers":
@@ -117,6 +125,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsPatchWorkspaceSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/project-config/approve":
 		return sessionsClosureBodyDeclaration(true, sessionsProjectConfigApproveSchema()), true
+	case http.MethodPost + " /workspaces/{ref}/git-trust", http.MethodPost + " /runs/{ref}/git-trust":
+		return sessionsClosureBodyDeclaration(true, sessionsGitTrustAcceptSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/files/move":
 		return sessionsClosureBodyDeclaration(true, sessionsMoveFileSchema()), true
 	case http.MethodPost + " /workspaces/{ref}/terminals", http.MethodPost + " /runs/{ref}/terminals":
@@ -265,6 +275,9 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		// The terminal to end is named by its path: the reference IS the request.
 		http.MethodDelete + " /workspaces/{ref}/terminals/{tid}",
 		http.MethodDelete + " /runs/{ref}/terminals/{tid}",
+		// The acceptance to end is named by the folder and the path query parameter.
+		http.MethodDelete + " /workspaces/{ref}/git-trust",
+		http.MethodDelete + " /runs/{ref}/git-trust",
 		// Connect names the folder by its path and says nothing else: the credential is the answer.
 		http.MethodPost + " /workspaces/{ref}/sftp",
 		http.MethodPost + " /workspaces/{ref}/files/dir",
@@ -348,6 +361,7 @@ func sessionsCreateRunSchema() map[string]any {
 		"credentials", sessionsClosureNullable(oas.Obj("type", "array", "maxItems", CredentialMaxNames, "uniqueItems", true, "items", oas.Obj("type", "string", "pattern", "^[a-z0-9][a-z0-9._-]{0,63}$"), "description", "Olivares AI Business. Names of managed credentials (an SSH key or certificate, a database login, an API account) the session gets a way to use: an SSH agent socket, a database proxy or a local reverse proxy that the engine holds, never the secret itself. Needs tenant administration. A Community engine answers 403 edition_required.")),
 		"import_conversation_id", sessionsClosureOptionalString("Resume an existing native conversation from the named managed account, or from this server's own tool login, in the chosen allowed folder."),
 		"provider_profile_ref", sessionsClosureOptionalString("When non-empty, names the provider profile the session launches under; the server resolves its homes and refuses a disabled, retired, foreign-environment or non-operable profile, and one whose driver requires an authorized authentication source it does not have. Only the reference is accepted: no home, environment, driver, binding, session id or authentication source."),
+		"driver", sessionsClosureOptionalString("The tool of a session that names no provider profile and imports no conversation; empty/null is claude. The engine's launch decision for the caller and this tool chooses the profile: for a caller who holds sessions:profile:write, the resolve's; for anyone else, only a key of their own that the preview names, its profile made on first use, and otherwise 400 as before. Refused (400) with provider_profile_ref or import_conversation_id, and for a tool this engine does not know."),
 	)))
 }
 
@@ -666,7 +680,7 @@ func sessionsResolvePreviewRoute(method, pattern string) bool {
 
 func sessionsResolvePreviewParameters() []map[string]any {
 	return []map[string]any{oas.Param("driver", "query",
-		"The coding tool a new session would run. Answered with the reason (own_login or api_key) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives.",
+		"The coding tool a new session would run. Answered by the decision the resolve and the launch make, without making anything: the reason (own_login, api_key, or account for the caller's own account) and, for a key, the provider record; a tool with nothing to run on is refused 409 with the sentence the resolve gives. A caller who may not set accounts up (no sessions:profile:write) is answered only with a key of their own or a profile they can start on now; otherwise 409 sign_in_required to one who may sign in an account of their own (sessions:own-account:write), and 403 to anyone else, each the same whatever anyone else holds.",
 		true, oas.Obj("type", "string", "enum", oas.Enum(driverfacts.SessionKeys()...)))}
 }
 

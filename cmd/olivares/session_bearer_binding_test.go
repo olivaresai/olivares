@@ -32,7 +32,7 @@ func TestSessionMCPServesABearerOnlyToItsOwnSession(t *testing.T) {
 	if err != nil {
 		t.Skip("python3 is not installed")
 	}
-	folderA, folderB, home, bin := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	folderA, folderB, home, profileHome, bin := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
 	for _, name := range []string{"OLIVARES_SOURCES_CONFIG", "OLIVARES_AGENT_GATEWAY_CONFIG", "OLIVARES_HOOK_PEP_CONFIG", "OLIVARES_COMMUNICATION_ACTIVATION", envSessionTokenFile, envSessionRuntimeWIF} {
 		t.Setenv(name, "")
 	}
@@ -84,7 +84,7 @@ func TestSessionMCPServesABearerOnlyToItsOwnSession(t *testing.T) {
 	}
 	snapshot := do("GET", "/v1/console/mcp-gateway", nil, http.StatusOK)
 	do("PUT", "/v1/console/mcp-gateway/session-tools", map[string]any{"version": snapshot["version"], "enabled": true}, http.StatusOK)
-	profile := do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": home, "user_home": home, "auth_source": "provider_account_home", "session_tools": []string{}, "session_permission_mode": "default", "display_name": "Bearer probe stub"}, http.StatusCreated)
+	profile := do("POST", "/v1/m/sessions/provider-profiles", map[string]any{"driver": "claude", "config_home": profileHome, "user_home": profileHome, "auth_source": "provider_account_home", "session_tools": []string{}, "session_permission_mode": "default", "display_name": "Bearer probe stub"}, http.StatusCreated)
 	start := func(folder, name string) string {
 		t.Helper()
 		workspace := do("POST", "/v1/m/sessions/workspaces", map[string]any{"root_path": folder, "name": name}, http.StatusCreated)

@@ -17,8 +17,10 @@ import (
 // bearer and where they are — so a non-loopback bind hands that traffic to
 // anything that can route to the host, and equally lets anyone inject forged
 // position reports into the governed feed. The connector's own field docs
-// advertised "0.0.0.0:6969" and "0.0.0.0:8087" as the examples to copy
-// (finding H-03 of the the model contrast of PR #565).
+// advertised "0.0.0.0:6969" and "0.0.0.0:8087" as the examples to copy.
+// A CoT bind that is not loopback (a wildcard, an address without a host, which
+// binds every interface, or one of the host's own addresses) is refused unless
+// the operator declares it with allow_public_bind; a loopback bind needs nothing.
 
 func takSettings(kv ...string) map[string]string {
 	m := map[string]string{}

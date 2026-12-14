@@ -62,7 +62,7 @@ var placedRoutes = []struct {
 	// under row I4's key: Business licenses already issued carry `sso`. Both reads require Business.
 	{"/v1/console/sso/claims", "GET HEAD", license.EditionBusiness, "sso", "The single sign-on claims view"},
 	{"/v1/members/sso-claims", "GET HEAD", license.EditionBusiness, "sso", "The single sign-on claims view"},
-	// Creating or changing a budget (ruling 49): a stored one keeps being enforced, read
+	// Creating or changing a budget: a stored one keeps being enforced, read
 	// and removed in every edition, and the FinOps module's other routes keep their own
 	// refusals.
 	{"/v1/m/finops/budgets", "POST PUT", license.EditionBusiness, "budgets", "Budget management"},
@@ -99,17 +99,17 @@ var placedRoutes = []struct {
 	// grant shape, is Business and refused by the grant body itself (modules/governance
 	// scopedgrant_create.go). Stored grants keep being enforced, read and revoked.
 	{"/v1/m/governance/rbac/grants", "POST", license.EditionEngineer, "folder-grants", "Granting a folder to a person"},
-	// The cockpit of many sessions, a person's own sessions in work at once (COURSE.md,
-	// Editions 2026-11-12). Each session stays readable in the Sessions list in every
+	// The cockpit of many sessions, a person's own sessions in work at once. Each session stays
+	// readable in the Sessions list in every
 	// edition; this read of all of them at once, with their counts, is Engineer.
 	{"/v1/m/sessions/cockpit", "GET HEAD", license.EditionEngineer, "session-cockpit", "The session cockpit"},
-	// The usage page and a person's own limits (EDITIONS.md U2, U3): the totals of the runs
+	// The usage page and a person's own limits: the totals of the runs
 	// across sessions, by model, account, provider or tool. They are computed from the runs
 	// and store nothing, so the read itself is placed and closes below Engineer. The tokens
 	// and cost of each session stay shown in that session and in the Sessions list in every
 	// edition (U1): they are fields of the run reads, which no row here places.
 	{"/v1/m/sessions/usage", "GET HEAD", license.EditionEngineer, "usage", "Usage and limit management"},
-	// The limits the server sets per person (EDITIONS.md U3): reading them is the row above,
+	// The limits the server sets per person: reading them is the row above,
 	// setting and removing them this one, every verb at Engineer. The store is the apps
 	// gateway's spend limits, whose admin API keeps what was stored readable and removable
 	// below the edition. A limit for another person is also Business (U5), refused by the
@@ -125,40 +125,40 @@ var placedRoutes = []struct {
 	// the Business half, which the Business build registers (ReachBusiness). The read is
 	// computed from other data, so below its edition it closes and stores nothing.
 	{"/v1/console/reach", "GET HEAD", license.EditionEngineer, "reach-read", "Seeing what a person can reach"},
-	// Binding an agent to an identity of the inventory (EDITIONS.md M4) opens at Engineer. The
+	// Binding an agent to an identity of the inventory opens at Engineer. The
 	// inventory's reads and the unbind stay open in every edition; filling it from a directory
 	// is Business and keeps the refusal its own route answers (the roster sync).
 	{"/v1/m/governance/agents/{agentID}/identity", "POST", license.EditionEngineer, "identity-binding", "Binding an agent to an identity"},
-	// The lifecycle of non-human identities (EDITIONS.md M5): its reads are the capability, as
+	// The lifecycle of non-human identities: its reads are the capability, as
 	// for FinOps spend analysis, so every verb of these routes is placed, except remediating a
 	// stored identity (openRoutes).
 	{"/v1/m/governance/nhi", "GET HEAD PUT POST", license.EditionBusiness, "nhi-lifecycle", "Non-human identity lifecycle"},
 	// Registering a managed agent identity is the joiner of the same lifecycle (M5). Binding an
-	// agent to a stored identity under this prefix is Engineer (identity-binding, placed above,
-	// EDITIONS M4); unbinding it is every edition's.
+	// agent to a stored identity under this prefix is Engineer (identity-binding, placed
+	// above); unbinding it is every edition's.
 	{"/v1/m/governance/agents", "POST", license.EditionBusiness, "nhi-lifecycle", "Non-human identity lifecycle"},
-	// The identity posture reads (EDITIONS.md M5, A10, A11): the workload identity federation
+	// The identity posture reads: the workload identity federation
 	// graph, keys held in the customer's key service, data residency. The SSO status read of
 	// the same module is not placed.
 	{"/v1/m/identity/wif", "GET HEAD", license.EditionBusiness, "workload-identity", "Workload identity federation"},
 	{"/v1/m/identity/external-keys", "GET HEAD", license.EditionBusiness, "external-keys", "Keys held in your key service"},
 	{"/v1/m/identity/residency", "GET HEAD", license.EditionBusiness, "residency", "Data residency"},
-	// Session templates (EDITIONS): creating and changing them is Engineer. What was stored
+	// Session templates: creating and changing them is Engineer. What was stored
 	// stays readable and removable in the build that carries templates under a lower or lapsed
 	// license; the Community build does not carry that code and refuses the reads too
-	// (modules/sessions edition_templates_noenterprise.go, EDITIONS rule 5).
+	// (modules/sessions edition_templates_noenterprise.go).
 	{"/v1/m/sessions/templates", "POST PUT PATCH", license.EditionEngineer, "session-templates", "Session template management"},
-	// Work items, their decisions and leases (EDITIONS K2): creating and changing them is
+	// Work items, their decisions and leases: creating and changing them is
 	// Engineer. What a person stored stays readable and removable in the build that carries
 	// work items under a lower or lapsed license; the Community build does not carry that code
-	// and refuses the reads too (RefuseReadsBelow, EDITIONS rule 5).
+	// and refuses the reads too (RefuseReadsBelow).
 	{"/v1/m/sessions/work-items", "POST PUT PATCH", license.EditionEngineer, "work-items", "Work item management"},
 	{"/v1/m/sessions/leases", "POST PUT PATCH", license.EditionEngineer, "work-items", "Work item management"},
 	{"/v1/m/sessions/decisions", "POST PUT PATCH", license.EditionEngineer, "work-items", "Work item management"},
 	{"/v1/m/sessions/work-events", "POST PUT PATCH", license.EditionEngineer, "work-items", "Work item management"},
 	// The work stream is a read of the same family: placed so it stays described as one.
 	{"/v1/m/sessions/work-stream", "POST PUT PATCH", license.EditionEngineer, "work-items", "Work item management"},
-	// Channels, the inbox, handoffs, decision requests and protocol bindings (EDITIONS K3):
+	// Channels, the inbox, handoffs, decision requests and protocol bindings:
 	// sending, answering and changing them is Engineer; what is stored stays readable.
 	{"/v1/m/sessions/channels", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
 	{"/v1/m/sessions/inbox", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
@@ -168,7 +168,7 @@ var placedRoutes = []struct {
 	{"/v1/m/sessions/decision-requests", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
 	{"/v1/m/sessions/protocol-binding-specs", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
 	{"/v1/m/sessions/protocol-bindings", "POST PUT PATCH", license.EditionEngineer, "channels", "Messaging between agents and people"},
-	// Routine policies (EDITIONS R6): authoring and changing one is Engineer; stored ones stay
+	// Routine policies: authoring and changing one is Engineer; stored ones stay
 	// readable and removable.
 	{"/v1/m/governance/routine-policies", "POST PUT PATCH", license.EditionEngineer, "routine-policies", "Routine policy management"},
 }
@@ -184,8 +184,8 @@ var sharedProviderCreate = struct {
 var storedRemovalPosts []string
 
 // openRoutes are routes of a placed module or of a placedRoutes prefix that every edition
-// serves, because EDITIONS keeps them in every edition. The gate asks them before either
-// placement. V9, the proof of origin of the running binary, is read under the namespace of
+// serves, because they are placed in every edition. The gate asks them before either
+// placement. The proof of origin of the running binary, is read under the namespace of
 // the observability module, which is Engineer (V12); its code is modules/attestation, which
 // every edition carries, mounted there by the observability module in the licensed build and
 // by its stand-in in the Community build (cmd/olivares/observability_standin_noenterprise.go).
@@ -193,7 +193,7 @@ var storedRemovalPosts []string
 // offboarding of a stored non-human identity stay open without a license in the licensed build
 // (M7), under the Business lifecycle (M5); the Community build holds no such identity and its
 // handlers answer 501. The masked references to provider keys are listed under the Engineer
-// models module, and EDITIONS P7 keeps them in every edition (registering one stays Engineer).
+// models module, and they stay in every edition (registering one stays Engineer).
 // The list must stay served from a package the Community binary carries if the models module
 // ever leaves it.
 var openRoutes = []struct{ prefix, methods string }{
@@ -208,14 +208,14 @@ var openRoutes = []struct{ prefix, methods string }{
 	{"/v1/m/governance/nhi/{ref}/rotate", "POST"},
 	{"/v1/m/governance/nhi/{ref}/offboard", "POST"}, // and its /finalize, by prefix
 	// Rejecting a stored request for a catalog instance retires it and provisions nothing, so its
-	// permission holder keeps it under a lower or lapsed license (EDITIONS rule 2.5). The same
+	// permission holder keeps it under a lower or lapsed license. The same
 	// route approves and activates: the catalog asks the edition for those two before it reads
 	// or writes the instance.
 	{"/v1/m/catalog/instances/{id}/transition", "POST"},
 }
 
 // handlerPlacedWrites are writes of a placed module whose body decides whether they are
-// the module's paid act or the retirement of what is stored (EDITIONS rule 2.5): the gate
+// the module's paid act or the retirement of what is stored: the gate
 // lets them through and the handler refuses the paid branch with the module's own placement
 // (ModuleContext.CheckRouteEdition) before anything is written. Unlike openRoutes they do
 // not let a module be selected below its edition: they only reach what is already stored.
@@ -231,7 +231,7 @@ var handlerPlacedWrites = []struct{ prefix, methods string }{
 
 // computedReads are reads of a placed module that keeps what a person stored readable below its
 // edition (reads_below) but that compute a view from other data and store nothing: below the
-// module's edition they close with the module's own refusal (EDITIONS rule 2.5), as the access map
+// module's edition they close with the module's own refusal, as the access map
 // and the usage page do. What the module stored stays readable and removable.
 //   - The native skills a host already has (a scan of the tools' homes) and the skills this binary
 //     embeds are views of the skill catalog (R8); its packs, the selection a target resolves to
@@ -256,14 +256,14 @@ func isComputedRead(method, pattern string) bool {
 // The gate does not read this table. The Community API documents leave these routes out
 // (CommunityPublishes), and the licensed build serves them as before.
 //   - A stored non-human identity exists only in the licensed build, which keeps remediating
-//     one open without a license (EDITIONS M7).
+//     one open without a license.
 //   - A catalog instance request exists only in the build that carries the catalog (R29),
 //     which keeps rejecting one open without a license.
 //   - Connections (X8), break-glass (R22), shared vaults (X7), tool version rings (FL4) and the
-//     directory roster sync (I5; section 7 of EDITIONS keeps its 501 business_required in
-//     Community) are Business capabilities of the licensed build. The Community build answers
-//     each route 501 business_required, or 403 edition_required naming Business for the two
-//     routes that grant a connection to a person or a group.
+//     directory roster sync (which keeps its 501 business_required in Community) are Business
+//     capabilities of the licensed build. The Community build answers each route
+//     501 business_required, or 403 edition_required naming Business for the two routes that
+//     grant a connection to a person or a group.
 //   - Sharing a session with named guests and a folder by link (K4) is a Business capability
 //     of the licensed build: the Community build answers each of its routes 403
 //     edition_required naming Business (SessionSharingEditionRequired), and its documents
@@ -365,7 +365,7 @@ type PlacedRoute struct {
 }
 
 // EditionPlacedRoutes lists every route placement the gate applies besides the module rows:
-// placedRoutes and the one exact route. The test that holds the code to EDITIONS
+// placedRoutes and the one exact route. The test that holds the code to the editions file
 // (cmd/olivares/editions_file_test.go) reads it, so the table is never retyped there.
 func EditionPlacedRoutes() []PlacedRoute {
 	out := []PlacedRoute{{
@@ -405,6 +405,41 @@ func (e *EditionRequiredError) WithNext(next string) *EditionRequiredError {
 	return &out
 }
 
+// EditionRefusalNaming is err with the edition refusal it carries naming capability and title
+// instead: the answer to a choice a handler reads (assigning a tool, a template) when the gate it
+// asks is shared by several choices, one license line for several features, so the gate's own
+// words would name another feature. The edition, the next step and everything else err carries
+// (a license state, the add-on) are kept. An err that carries no edition refusal is returned as
+// it is: the add-on and license-state refusals keep their own words.
+func EditionRefusalNaming(err error, capability, title string) error {
+	ref := editionRefusal(err)
+	if ref == nil {
+		return err
+	}
+	named := &EditionRequiredError{Edition: ref.Edition, Capability: capability, title: title, next: ref.next}
+	if err == error(ref) {
+		return named
+	}
+	return namedEditionRefusal{err: err, refusal: named}
+}
+
+// namedEditionRefusal is an error that carries an edition refusal, with that refusal renamed
+// (EditionRefusalNaming): errors.As finds the renamed one first, errors.Is the rest of err.
+type namedEditionRefusal struct {
+	err     error
+	refusal *EditionRequiredError
+}
+
+func (n namedEditionRefusal) Error() string { return n.refusal.Error() }
+func (n namedEditionRefusal) Unwrap() error { return n.err }
+func (n namedEditionRefusal) As(target any) bool {
+	if p, ok := target.(**EditionRequiredError); ok {
+		*p = n.refusal
+		return true
+	}
+	return false
+}
+
 // editionRefusal is the edition refusal err carries, or nil: what statusFor, writeError and
 // the module family's StoreErrorBody answer 403 edition_required, as the route gate does.
 func editionRefusal(err error) *EditionRequiredError {
@@ -440,7 +475,7 @@ func EditionRequiredBody(edition, message string, capability ...string) map[stri
 // licenseStateRefusalBody is the body of a refusal the license's state causes (license_not_activated,
 // license_not_renewed or license_renewal_refused, with its sentence), naming what err refused as an
 // edition refusal does: an edition refusal's edition and capability, or for an add-on gate's refusal
-// Business (as addon_requires_license) and the add-on's key in EDITIONS.md, `ent:` and the add-on.
+// Business (as addon_requires_license) and the add-on's key, `ent:` and the add-on.
 func licenseStateRefusalBody(code, message string, err error) map[string]any {
 	body := ErrorBody(code, message)
 	e := body["error"].(map[string]string)
@@ -488,7 +523,7 @@ func sourceAccessRequestWrite(method, path string) bool {
 }
 
 // SessionSharingCapability is the key of sharing a session with named guests and a folder by
-// link (EDITIONS K4, `ent:session-sharing`): the add-on key the Business build gates sharing
+// link (`ent:session-sharing`): the add-on key the Business build gates sharing
 // with, so a client reads one key whichever build refuses it.
 const SessionSharingCapability = "session-sharing"
 
@@ -548,6 +583,48 @@ var placedModules = func() map[string]modulespec.Spec {
 	}
 	return placed
 }()
+
+// disabledModuleTitles names the paid modules that omit a placedModules title because
+// they carry their own refusal when enabled, so the disabled-module gate can still name
+// what requires the higher edition instead of sending the caller to enable them.
+var disabledModuleTitles = map[string]string{
+	"agentroles":    "Agent roles",
+	"aiterms":       "AI terms",
+	"compliance":    "Compliance evidence",
+	"deploy":        "Deployment management",
+	"finops":        "FinOps spend analysis",
+	"orchestration": "Orchestration",
+	"posture":       "Posture export",
+	"recording":     "Session recording",
+	"redteam":       "Red team",
+	"reporting":     "Reporting",
+}
+
+var moduleSpecsByNamespace = func() map[string]modulespec.Spec {
+	byNS := make(map[string]modulespec.Spec)
+	for _, spec := range modulespec.All() {
+		byNS[spec.Namespace] = spec
+	}
+	return byNS
+}()
+
+// DisabledModuleEditionRefusal answers whether a disabled module ns belongs to an edition
+// above runningEdition, including modules omitted from placedModules because they keep
+// their own refusal when enabled.
+func DisabledModuleEditionRefusal(runningEdition, ns string) error {
+	spec, ok := moduleSpecsByNamespace[ns]
+	if !ok || spec.Edition == "" || license.EditionCovers(runningEdition, spec.Edition) {
+		return nil
+	}
+	title := spec.Title
+	if title == "" {
+		title = disabledModuleTitles[ns]
+	}
+	if title == "" {
+		title = ns
+	}
+	return NewEditionRequired(spec.Edition, ns, title)
+}
 
 // editionPlacement is the engine's own table as a read: the minimum edition of each placed
 // module (with reads_below) and the placed routes outside the modules (with their verbs).
@@ -611,7 +688,7 @@ var readsRefusedBelow = map[string]bool{}
 // RefuseReadsBelow is called by the composition root of a build that does not carry the code of
 // the named capabilities of placedRoutes: below their edition it refuses their reads too (GET,
 // HEAD, DELETE), and server-info lists those verbs on their rows. What was stored stays in the
-// store (EDITIONS rule 5). A build that carries the code does not call it, so there a lower or
+// store. A build that carries the code does not call it, so there a lower or
 // lapsed license keeps the reads open.
 func RefuseReadsBelow(capabilities ...string) {
 	for _, c := range capabilities {
@@ -633,7 +710,7 @@ func placedRouteMethods(capability, prefix, methods string) string {
 }
 
 // ssoRefusal is set by the composition root of a build that does not carry single sign-on
-// (EDITIONS I4, rule 5; RefuseSingleSignOn). Every SSO route answers it: the configuration's reads and
+// (RefuseSingleSignOn). Every SSO route answers it: the configuration's reads and
 // removals, its saves, and the sign-in itself. What was stored stays in the store and in a
 // backup, read again with a license; nothing stored is read, removed or returned here. It is nil
 // in the build that carries single sign-on.

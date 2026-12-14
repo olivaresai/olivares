@@ -14,8 +14,8 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// A PERSON'S SIGN-IN IS IN THEIR ORGANIZATION'S OWN RECORD (COURSE.md journey 8: «the
-// administrator sees who used what», and the first act of that use is signing in).
+// A PERSON'S SIGN-IN IS IN THEIR ORGANIZATION'S OWN RECORD (the administrator sees who used
+// what, and the first act of that use is signing in).
 //
 // Every sign-in act is written first on the system chain, in the transaction that makes
 // it, as before: nothing is removed from it. The system chain is read by the server's

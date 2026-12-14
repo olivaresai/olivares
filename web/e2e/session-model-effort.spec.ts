@@ -464,11 +464,12 @@ test.describe('folder-first launch', () => {
       .click()
     expect((await terminalOpened).status()).toBe(201)
     await expect(page.getByTestId('terminal-screen')).toBeVisible()
+    // The prompt already shows the folder, so the wait is for text only the shell's answer holds.
     await page.locator('.xterm-helper-textarea').focus()
-    await page.keyboard.type('pwd')
+    await page.keyboard.type(`printf 'cwd:%s\\n' "$PWD"`)
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('terminal-screen')).toContainText(
-      process.env.E2E_SESSION_FOLDER!,
+      `cwd:${process.env.E2E_SESSION_FOLDER!}`,
     )
     await page
       .getByRole('button', { name: 'Close Terminal 1', exact: true })

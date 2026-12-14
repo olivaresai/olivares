@@ -1,0 +1,10 @@
+{
+  "body": {
+    "full_name": "olivaresai/olivares-server",
+    "html_url": "https://github.com/olivaresai/olivares-server",
+    "url": "https://api.github.com/repos/olivaresai/olivares-server"
+  },
+  "http_status": 200,
+  "note": "Reduced from live unauthenticated GET https://api.github.com/repos/olivaresai/olivares-server to the fields read by scripts/probe-server-release.py.",
+  "url": "https://api.github.com/repos/olivaresai/olivares-server"
+}

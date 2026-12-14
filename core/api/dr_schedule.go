@@ -49,6 +49,9 @@ type persistedDRSchedule struct {
 	LastRunStatus       string `json:"last_run_status,omitempty"`
 	LastRunError        string `json:"last_run_error,omitempty"`
 	OffsiteLock         string `json:"offsite_lock,omitempty"`
+	// Since is when the engine seeded the default schedule: before any run, the
+	// cadences count from it, so a fresh install does not back up at its first tick.
+	Since string `json:"since,omitempty"`
 }
 
 // readPersistedDRSchedule reads the stored schedule out of the estate. found is
@@ -179,7 +182,8 @@ func (s *Server) loadDRSchedule(ctx context.Context, seed bool) error {
 			}
 		}
 		initial := drSchedule{Enabled: true, Cron: "0 2 * * *", Retain: retain,
-			drProtection: drProtection{VerifyCron: "0 3 * * 0", RPOHours: 24}}
+			drProtection: drProtection{VerifyCron: "0 3 * * 0", RPOHours: 24},
+			Since:        s.clock.Now().Time().UTC().Format(time.RFC3339)}
 		if err := s.saveDRSchedule(ctx, initial); err != nil {
 			return err
 		}
@@ -201,6 +205,7 @@ func (s *Server) loadDRSchedule(ctx context.Context, seed bool) error {
 		d.LastRun = p.LastRun
 		d.LastRunStatus = p.LastRunStatus
 		d.OffsiteLock = p.OffsiteLock
+		d.Since = p.Since
 		d.LastRunError = p.LastRunError
 	})
 	return nil
@@ -232,6 +237,7 @@ func (s *Server) persistDRSchedule(ctx context.Context, sched drSchedule, action
 		LastRun:              sched.LastRun,
 		LastRunStatus:        sched.LastRunStatus,
 		OffsiteLock:          sched.OffsiteLock,
+		Since:                sched.Since,
 		LastRunError:         sched.LastRunError,
 	}
 	raw, err := json.Marshal(p)
@@ -350,6 +356,9 @@ func (s *Server) runDueBackup(ctx context.Context, now time.Time) (bool, error) 
 		if t, perr := time.Parse(time.RFC3339, sched.LastRun); perr == nil {
 			last = t
 		}
+	}
+	if last.IsZero() {
+		last = sched.firstDueAfter(now)
 	}
 	if !spec.DueSince(last, now) {
 		return false, nil

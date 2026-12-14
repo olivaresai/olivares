@@ -17,8 +17,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// SECRETS GRANTED TO A PERSON, AND THE SESSIONS THAT PERSON STARTS (COURSE.md
-// journey 9).
+// SECRETS GRANTED TO A PERSON, AND THE SESSIONS THAT PERSON STARTS.
 //
 // An administrator grants a secret that agents use to a person, a group or a department
 // (modules/governance session_secrets.go). A value the server holds for a grant never

@@ -55,8 +55,8 @@ func TestDRBackupSignInHintUnderSudoIsTheCommandThatWorks(t *testing.T) {
 			sudoUser string
 			want     string
 		}{
-			{name: "sudo-as-root", euid: 0, sudoUser: "docuser", want: "run `sudo olivares login` (or pass --token-file)"},
-			{name: "root-shell", euid: 0, sudoUser: "", want: "run `olivares login` (or pass --token-file)"},
+			{name: "sudo-as-root", euid: 0, sudoUser: "docuser", want: "run `sudo olivares login` and sign in as a superadmin (or pass --token-file"},
+			{name: "root-shell", euid: 0, sudoUser: "", want: "run `olivares login` and sign in as a superadmin (or pass --token-file"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				err := drBackupReachability(t, tc.euid, tc.sudoUser, dataDir, origin)
@@ -87,7 +87,7 @@ func TestDRBackupSignInHintUnderSudoIsTheCommandThatWorks(t *testing.T) {
 			t.Fatalf("olivares logout: %v\n%s", err, stderr)
 		}
 		err = drBackupReachability(t, 0, "docuser", dataDir, origin)
-		if err == nil || !strings.Contains(err.Error(), "run `sudo olivares login` (or pass --token-file)") {
+		if err == nil || !strings.Contains(err.Error(), "run `sudo olivares login` and sign in as a superadmin (or pass --token-file") {
 			t.Fatalf("refusal after logout = %v, want the bare sign-in under sudo", err)
 		}
 		if _, stderr, err := execRoot(t, "login", "--email", "ana@example.com", "--password-file", pw); err != nil {
@@ -95,6 +95,24 @@ func TestDRBackupSignInHintUnderSudoIsTheCommandThatWorks(t *testing.T) {
 		}
 		if err := drBackupReachability(t, 0, "docuser", dataDir, origin); err != nil {
 			t.Fatalf("after the hinted sign-in the backup still cannot reach the engine: %v", err)
+		}
+
+		// A sign-in through another local address of the same engine (localhost) from a fresh
+		// CLI config reaches it too, and after logout the hint is still the bare sign-in.
+		t.Setenv(cliConfigOverrideEnv, filepath.Join(t.TempDir(), "local-alias-config.yaml"))
+		localAlias := "https://localhost:" + u.Port()
+		if _, stderr, err := execRoot(t, "login", "--email", "ana@example.com", "--password-file", pw, "--server", localAlias); err != nil {
+			t.Fatalf("olivares login --server %s: %v\n%s", localAlias, err, stderr)
+		}
+		if err := drBackupReachability(t, 0, "docuser", dataDir, origin); err != nil {
+			t.Fatalf("sign-in via %s should reach the engine serving %s: %v", localAlias, origin, err)
+		}
+		if _, stderr, err := execRoot(t, "logout"); err != nil {
+			t.Fatalf("olivares logout after %s: %v\n%s", localAlias, err, stderr)
+		}
+		err = drBackupReachability(t, 0, "docuser", dataDir, origin)
+		if err == nil || !strings.Contains(err.Error(), "run `sudo olivares login` and sign in as a superadmin (or pass --token-file") {
+			t.Fatalf("refusal after logout from %s = %v, want the bare sign-in under sudo", localAlias, err)
 		}
 	})
 
@@ -111,7 +129,7 @@ func TestDRBackupSignInHintUnderSudoIsTheCommandThatWorks(t *testing.T) {
 		t.Setenv(cliConfigOverrideEnv, filepath.Join(t.TempDir(), "missing-config.yaml"))
 		const origin = "https://127.0.0.1:8443"
 		err := drBackupReachability(t, 0, "docuser", "/srv/olivares", origin)
-		if err == nil || !strings.Contains(err.Error(), "run `sudo olivares login --server "+origin+"`") {
+		if err == nil || !strings.Contains(err.Error(), "run `sudo olivares login --server "+origin+"` and sign in as a superadmin") {
 			t.Fatalf("refusal = %v, want the --server form under sudo", err)
 		}
 	})

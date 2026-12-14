@@ -9,6 +9,7 @@ import (
 	"errors"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -35,7 +36,7 @@ func (m *Module) SessionLaunchers(ctx context.Context, mc api.ModuleContext, ses
 		return out, nil
 	}
 	filters := []model.Filter{{Column: colRunCoreSessionID, Op: model.OpIn, Value: ids}}
-	if own, ownOnly := m.readableRuns(ctx, mc); ownOnly {
+	if own, ownOnly := m.readableRuns(auth.WithAuthorizationRecording(ctx, nil), mc); ownOnly {
 		filters = append(filters, storeFilters(own)...)
 	}
 	err := m.runtimeData(ctx).View(ctx, mc.Tenant, func(sc store.Scope) error {

@@ -60,7 +60,7 @@ func (m *mcpManagement) ConfigureSessionMCP(ctx context.Context, tenant model.Te
 	if err != nil {
 		return cleanup, err
 	}
-	names, undecided := reachableServerNames(snapshot.Servers, m.assignedToSession(ctx, tenant, auth.Principal{SessionRunRef: runRef}))
+	names, undecided := reachableServerNames(snapshot.Servers, m.visibleToSession(ctx, tenant, auth.Principal{SessionRunRef: runRef}))
 	if m.eng.log != nil {
 		for _, id := range undecided {
 			m.eng.log.Warn("mcp: session reach assignment unavailable", "server_id", id, "run_ref", runRef)

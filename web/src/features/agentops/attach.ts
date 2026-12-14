@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { subscribeStream, type StreamStatus } from '@/features/shared'
+import {
+  streamRefused,
+  subscribeStream,
+  type StreamStatus,
+} from '@/features/shared'
 import { useSessionStore } from '@/stores/session'
 import { useTenantStore } from '@/stores/tenant'
 import { runAttachPath } from '@/lib/api/sessions/api'
@@ -68,6 +72,10 @@ export interface UseRunAttachOptions {
   /** Opts into the stored conversation on attach at cursor zero: one line a record, given
    * whole once its last line arrived. A later snapshot replaces the earlier one. */
   onHistory?: (lines: string[]) => void
+  /** The engine waits for the tool's home to read the stored conversation (a session's start
+   * keeps it busy) and reads again: the view says it waits. Null once the wait is over (the
+   * next event of the stream, whatever it is). */
+  onHistoryWait?: (wait: { retryAfter: number; try: number } | null) => void
   onLag?: (lag: AttachLag) => void
   onNotice?: (notice: AttachNotice) => void
   onEnd?: () => void
@@ -102,6 +110,7 @@ export function useRunAttach({
   onFrames,
   onDelta,
   onHistory,
+  onHistoryWait,
   onLag,
   onNotice,
   onEnd,
@@ -126,6 +135,7 @@ export function useRunAttach({
     onFrames,
     onDelta,
     onHistory,
+    onHistoryWait,
     onLag,
     onNotice,
     onEnd,
@@ -137,12 +147,23 @@ export function useRunAttach({
       onFrames,
       onDelta,
       onHistory,
+      onHistoryWait,
       onLag,
       onNotice,
       onEnd,
       onPage,
     }
-  }, [onFrame, onFrames, onDelta, onHistory, onLag, onNotice, onEnd, onPage])
+  }, [
+    onFrame,
+    onFrames,
+    onDelta,
+    onHistory,
+    onHistoryWait,
+    onLag,
+    onNotice,
+    onEnd,
+    onPage,
+  ])
 
   // Cursor owner is compared privately; the bearer is never placed in React
   // state, a key, or a log. credentialGeneration is the non-secret counter.
@@ -183,6 +204,13 @@ export function useRunAttach({
     // The stored conversation comes as one history event per record, before every other
     // event of the attempt: the view folds it once, not once per record.
     let history: string[] | null = null
+    // The engine said it waits for the tool's home before the history (history_wait).
+    let historyWaiting = false
+    const clearHistoryWaiting = () => {
+      if (!historyWaiting) return
+      historyWaiting = false
+      cbRef.current.onHistoryWait?.(null)
+    }
     const flushHistory = () => {
       const lines = history
       history = null
@@ -258,6 +286,7 @@ export function useRunAttach({
     const handle = (msg: { event: string; data: string }) => {
       if (cancelled) return
       const cb = cbRef.current
+      if (msg.event !== 'history_wait') clearHistoryWaiting()
       if (msg.event !== 'history') flushHistory()
       if (msg.event !== 'output') flushBurst()
       switch (msg.event) {
@@ -268,6 +297,22 @@ export function useRunAttach({
             if (typeof record.line === 'string') history.push(record.line)
           } catch {
             /* ignore malformed history without advancing the output cursor */
+          }
+          break
+        }
+        case 'history_wait': {
+          try {
+            const w = JSON.parse(msg.data) as {
+              retry_after?: unknown
+              try?: unknown
+            }
+            historyWaiting = true
+            cb.onHistoryWait?.({
+              retryAfter: typeof w.retry_after === 'number' ? w.retry_after : 0,
+              try: typeof w.try === 'number' ? w.try : 0,
+            })
+          } catch {
+            /* a malformed wait says nothing */
           }
           break
         }
@@ -365,14 +410,17 @@ export function useRunAttach({
           })
           flushHistory()
           flushBurst()
+          clearHistoryWaiting()
           // Server closed the stream. If it ended cleanly or I/O is absent, stop;
           // otherwise reconnect with the cursor.
           if (cancelled || endReceived || unavailable !== null) break
           setStatus('connecting')
         } catch (err) {
+          clearHistoryWaiting()
           if (cancelled || (err as Error).name === 'AbortError') return
           flushBurst()
           setStatus('error')
+          if (streamRefused(err)) return
         }
         if (cancelled || endReceived || unavailable !== null) break
         const delay = Math.min(1000 * 2 ** attempt, 15_000)
@@ -391,6 +439,7 @@ export function useRunAttach({
       cancelled = true
       controller.abort()
       cancelDelta()
+      clearHistoryWaiting()
       if (burstTimer) clearTimeout(burstTimer)
       // Read and never given: the next attempt of this run reads them again.
       if (burst[0]) cursorRef.current = burst[0].seq

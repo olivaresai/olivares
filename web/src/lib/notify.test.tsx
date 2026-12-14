@@ -410,9 +410,12 @@ const CENSUS: Record<string, Where> = {
   LicenseRenewalNotice: 'inline', // the lease renewal state, on the license tab beside the lease it qualifies
   LicenseRenewedNotice: 'inline', // a renewal the server made itself, once, on the license tab beside the term it qualifies
   LicenseActivationNotice: 'inline', // a valid licence not activated on this server, on the license tab beside the licence it qualifies
+  LicenseChannelNotice: 'inline', // the Server's entitled package channel that cannot be read or renewed, on the license tab beside the licence
+  StoredRestrictionNotice: 'inline', // stored folder/provider restriction holding below its edition, on the folders and providers panes
   // exception: a condition that blocks use, once per page, one line, one action
   LicenseExpiryNotice: 'exception', // the licence is expiring, in grace or expired (app-layout)
   ForbiddenNotice: 'exception', // the engine refused this page to the person: their role, who grants access, «Request access»
+  StoredControlsNotice: 'exception', // stored Business controls this build cannot enforce and therefore refuses (app-layout)
 }
 
 function sources(dir: string): string[] {

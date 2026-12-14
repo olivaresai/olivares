@@ -50,7 +50,7 @@ var licensedSpec = map[string]func() (api.Module, error){}
 // tables when modules/schema declares them, and that also retires an account from them when
 // modules/schema holds the module's retirement over its tables. None serves what the module
 // stored: the Community build carries no module placed above Community, so its stored rows
-// stay in the store for the same server with a license (EDITIONS rule 2.5), and every route
+// stay in the store for the same server with a license, and every route
 // of the namespace answers the edition refusal.
 func placeholderFor(spec modulespec.Spec) api.Module {
 	register, ok := schema.For(spec.Namespace)

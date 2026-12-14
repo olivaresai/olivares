@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SUT="$ROOT/scripts/test-key-domain-separation.sh"
-_tmp_base="${TMPDIR:-/workspace/.tmp-hub-backend}"
+_tmp_base="${TMPDIR:-/tmp}"
 mkdir -p "$_tmp_base"
 _tmp_base="$(cd "$_tmp_base" && pwd -P)"
 export TMPDIR="$_tmp_base"

@@ -28,7 +28,7 @@ describe('editionName', () => {
     ['community', undefined, 'Olivares AI Community'],
     ['community', 'engineer', 'Olivares AI Community'],
     ['enterprise', undefined, 'Olivares AI Business'],
-    ['enterprise', 'community', 'Olivares AI Business'],
+    ['enterprise', 'community', 'Olivares AI Community'],
     ['enterprise', 'platinum', 'Olivares AI Business'],
     ['enterprise', 'engineer', 'Olivares AI Engineer'],
     ['enterprise', 'business', 'Olivares AI Business'],
@@ -38,7 +38,7 @@ describe('editionName', () => {
       'Olivares AI Business (Olivares AI Enterprise contract)',
     ],
   ])(
-    'names build %j with licensed edition %j as %j: the license on the licensed build, else the build',
+    'names build %j with licensed edition %j as %j: what the license grants on the licensed build, else the build',
     (build, licensed, name) => {
       expect(editionName(build, t, licensed)).toBe(name)
     },

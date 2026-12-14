@@ -98,6 +98,9 @@ type EditionSwitchDTO struct {
 	Then string `json:"then"`
 	// ConsoleAction says the console's apply takes the step itself, so it shows a button.
 	ConsoleAction bool `json:"console_action"`
+	// Route is "activate" on a server activated with a key: Command is then `olivares activate`, which finishes the
+	// switch from the activation the server stores, with no key, connection or download token. Absent otherwise.
+	Route string `json:"route,omitempty"`
 }
 
 var (

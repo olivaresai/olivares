@@ -573,7 +573,7 @@ func composeLicensed(root string, community *model) (*model, error) {
 
 // fromWithheldStandIn describes an unresolved licensed operation from the doc comment of its
 // Community stand-in, when the export withholds that stand-in. A module the Community build
-// withholds whole (modules/compliance, EDITIONS A6-A8) is not in the Community roster, so there is
+// withholds whole (modules/compliance) is not in the Community roster, so there is
 // no Community description to inherit, and the licensed handler lives in an overlay this tree does
 // not carry. Its `!enterprise` stand-in is the only prose here for the operation, and it never
 // ships: the export leaves out every file a paid row of ci/edition-paths.tsv matches. A stand-in in

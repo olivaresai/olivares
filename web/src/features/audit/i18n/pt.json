@@ -29,8 +29,8 @@
     "cliHint": "Para uma verificação completa offline, incluindo as assinaturas dos eventos, execute:"
   },
   "notice": {
-    "signedAt": "Cadeia verificada · última entrada assinada em {{time}}",
-    "pending": "Cadeia verificada · nenhuma entrada assinada ainda",
+    "signedAt": "Cadeia verificada · atestada até à entrada {{seq}} pelo ponto de controlo de {{time}}",
+    "pending": "Cadeia verificada · ainda sem ponto de controlo assinado",
     "attested": "Cadeia verificada · atestada até a entrada {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Código de uso único gerado a partir do cofre partilhado",
     "sessions_egress_grant": "Acesso de rede concedido a uma sessão",
     "sessions_connection_used": "Ligação utilizada por uma sessão",
+    "sessions_source_refused": "Origem recusada a uma sessão por uma ligação de origem",
     "sessions_git_attribution_changed": "Atribuição de autor do Git alterada",
+    "sessions_git_trust_accept": "Repositório Git aceite",
+    "sessions_git_trust_undo": "Aceitação do repositório Git retirada",
     "sessions_limit_resume_settings_changed": "Definições de retoma após um limite alteradas",
     "sessions_personal_folders_changed": "Pastas pessoais alteradas",
     "sessions_provider_account_adopt": "Conta de fornecedor adotada",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminal fechado",
     "sessions_terminal_command": "Comando de terminal executado",
     "sessions_terminal_start": "Terminal aberto",
+    "sessions_tool_file_mask_given_up": "Mascaramento dos arquivos da ferramenta da sessão abandonado",
     "sessions_tool_version_pinned": "Versão da ferramenta fixada",
     "sessions_tool_version_unpinned": "Versão da ferramenta desafixada",
     "sessions_workspace_agent": "Ficheiro de uma pasta lido",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Sessão despertada por um pull request acompanhado",
     "gitpublish_pr_watch_cleaned_deleted_run": "Acompanhamento de pull request removido após eliminação da sessão",
     "session_request_secret": "Segredo pedido por uma sessão",
-    "sessions_skills_degraded": "Skills não suportadas ignoradas numa sessão"
+    "sessions_skills_degraded": "Skills não suportadas ignoradas numa sessão",
+    "auth_login_policy_lifted": "Política de login armazenada levantada",
+    "governance_access_lifted": "Restrição de pastas levantada",
+    "sessions_providers_assigned": "Regra de atribuição de fornecedores registrada",
+    "sessions_providers_lifted": "Regra de atribuição de fornecedores levantada",
+    "sessions_restrictions_lifted": "Controle armazenado levantado"
   },
   "targets": {
     "core_policy": "Política"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Mostrar registos internos",
     "hide": "Ocultar registos internos",
-    "allHidden": "Tudo o que foi carregado até agora é um registo interno."
+    "noneShown": "Nada a mostrar enquanto os registos internos estão ocultos."
   },
   "ledger": {
     "query": "Consulta ao registo",

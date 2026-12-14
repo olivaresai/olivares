@@ -72,7 +72,7 @@ row() { # row <name> <want-exit> <must-contain> -- <cmd...>
 }
 WORK="$(olivares_pick_exec_workdir npm-vuln-gate-tests)" || {
 	echo "test-npm-vuln-gate: no scratch directory has a REAL execute bit" >&2
-	echo "test-npm-vuln-gate: (tried RUNNER_TEMP, TMPDIR, /tmp, HOME, /workspace/.olivares-tmptest)." >&2
+	echo "test-npm-vuln-gate: (tried RUNNER_TEMP, TMPDIR, /tmp, /var/tmp, HOME)." >&2
 	echo "test-npm-vuln-gate: could not run the battery. This is NOT a pass." >&2
 	exit 2
 }

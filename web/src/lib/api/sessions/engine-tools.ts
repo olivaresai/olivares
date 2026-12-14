@@ -15,7 +15,8 @@ import type { paths } from '@/lib/api/openapi.gen'
  * tool's own product name (never translated); `name_stem`, the word an account of the tool
  * is named from (`gemini` for Gemini CLI); `vendor`, in the provider kind's word where it has
  * one; `monogram` and `color` (#RRGGBB), its one mark; `session`, whether a session can run on
- * it; `sign_in`, how the engine runs its own login (absent: it runs none); `bindings`, the
+ * it; `not_offered`, why this release offers the tool no more (absent: it offers it);
+ * `sign_in`, how the engine runs its own login (absent: it runs none); `bindings`, the
  * provider kinds it runs on with the endpoint rule for each;
  * `refused_services`, the presets it cannot be bound to though their kind is a binding;
  * `assigned_skill_kinds`, the kinds of catalog member a session of it receives when they
@@ -68,6 +69,13 @@ export function engineTool(driver: string): EngineTool | undefined {
 export function toolSignsIn(driver: string): boolean | undefined {
   const row = engineTool(driver)
   return row ? !!row.sign_in : undefined
+}
+
+/** Whether this release offers the tool: its `not_offered` (why it offers it no more) is
+ * absent. A tool it offers no more is offered to install, to sign in to or to start on
+ * nowhere; an install a server already has stays listed with its own box. */
+export function toolOffered(driver: string): boolean {
+  return !engineTool(driver)?.not_offered
 }
 
 /** The tools a session can start on, in the engine's order. */

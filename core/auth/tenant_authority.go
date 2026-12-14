@@ -95,8 +95,11 @@ func tenantGoverned(ctx context.Context, as store.AuthScope, u model.User, t mod
 // tokens bound to the tenant (by owner or by act-as, with their exchanged
 // children), the sessions scoped to it, and it writes or keeps the exclusion
 // that is also the retirement record. It is the only thing a tenant's disable,
-// deprovision or compromise report does: the account's global status, its other
-// tenants, its account-scope sessions and its authenticators are never touched.
+// deprovision or compromise report does to the account's global status and
+// other organizations: the account's global status, its other organizations and
+// its authenticators are never touched. Account-scope sessions and unbound
+// credentials stay untouched while another active organization remains, and are
+// revoked when removal leaves a non-superadmin with no active organization.
 //
 // It runs in the caller's auth transaction, under the account's authority lock.
 // An account that is no longer a member and whose record is retiring, blocked or
@@ -158,12 +161,21 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 	if err := revokeTenantTokens(ctx, as, actor, user, t); err != nil {
 		return model.TenantExclusion{}, err
 	}
-	if err := revokeScopedSessions(ctx, as, user, t); err != nil {
+	revokedSessions, err := revokeScopedSessionsIDs(ctx, as, user, t)
+	if err != nil {
+		return model.TenantExclusion{}, err
+	}
+	if err := revokeTenantDelegationHandles(ctx, as, user, t, a.clock.Now()); err != nil {
 		return model.TenantExclusion{}, err
 	}
 	u, err := as.Users().Get(ctx, user)
 	if err != nil {
 		return model.TenantExclusion{}, err
+	}
+	if cause != inviteRevokeCause {
+		if err := deletePendingTenantInvites(ctx, as, u.Email, t); err != nil {
+			return model.TenantExclusion{}, err
+		}
 	}
 	if _, err := as.Users().Update(ctx, u); err != nil {
 		return model.TenantExclusion{}, err
@@ -187,11 +199,43 @@ func (a *Authenticator) scopedOffboard(ctx context.Context, as store.AuthScope, 
 			return model.TenantExclusion{}, err
 		}
 	}
+	// When a removal leaves a non-superadmin with no remaining active organization,
+	// revoke all remaining sessions (account-scope sessions and pending pairings),
+	// API tokens, and delegation handles immediately so nothing stays usable.
+	noRemainingOrgs := false
+	if !u.IsSuperadmin {
+		remaining, err := signInOrganizations(ctx, as, user, "", "")
+		if err != nil {
+			return model.TenantExclusion{}, err
+		}
+		if len(remaining) == 0 {
+			noRemainingOrgs = true
+			extraSessions, err := revokeAccountSessionsIDs(ctx, as, user)
+			if err != nil {
+				return model.TenantExclusion{}, err
+			}
+			revokedSessions = append(revokedSessions, extraSessions...)
+			if err := revokeUnboundUserTokens(ctx, as, actor, user); err != nil {
+				return model.TenantExclusion{}, err
+			}
+			if err := revokeUnboundDelegationHandles(ctx, as, user, now); err != nil {
+				return model.TenantExclusion{}, err
+			}
+		}
+	}
 	if err := metaAudit(ctx, as, actor, "membership.offboard", "core.user", user, map[string]any{
 		"tenant": t.String(), "cause": cause, "generation": rec.RetirementGeneration,
 	}); err != nil {
 		return model.TenantExclusion{}, err
 	}
+	if noRemainingOrgs {
+		a.totpStores().revokeAccount(user)
+	} else {
+		a.totpStores().revokeScope(user, t)
+	}
+	a.totpStores().dropSessions(revokedSessions)
+	a.proofs().dropSessions(revokedSessions)
+	a.ceremonies().dropSessions(revokedSessions)
 	a.wakeRetirement()
 	return rec, nil
 }
@@ -305,19 +349,108 @@ func revokeTenantTokens(ctx context.Context, as store.AuthScope, actor Principal
 	return nil
 }
 
-// revokeScopedSessions revokes the account's live sessions scoped to t. An
-// account-scope session is never revoked by a tenant.
+// revokeScopedSessions revokes the account's live sessions scoped to t.
 func revokeScopedSessions(ctx context.Context, as store.AuthScope, user model.ID, t model.TenantID) error {
+	_, err := revokeScopedSessionsIDs(ctx, as, user, t)
+	return err
+}
+
+func revokeScopedSessionsIDs(ctx context.Context, as store.AuthScope, user model.ID, t model.TenantID) ([]model.ID, error) {
 	sessions, err := drainList(ctx, as.Sessions().List, byEq("user_id", user.String(), 0))
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var revoked []model.ID
 	for _, s := range sessions {
 		if s.Revoked || s.TenantScope != t {
 			continue
 		}
 		s.Revoked = true
 		if _, err := as.Sessions().Update(ctx, s); err != nil {
+			return revoked, err
+		}
+		revoked = append(revoked, s.ID)
+	}
+	return revoked, nil
+}
+
+// revokeUnboundUserTokens revokes every remaining unbound (account-scope),
+// non-superadmin API token owned by or acting for user, along with its
+// exchanged children. Tokens explicitly bound to another tenant are never
+// modified by this tenant's offboard; tokenStandingAdmitted still refuses them
+// independently when no active organization remains.
+func revokeUnboundUserTokens(ctx context.Context, as store.AuthScope, actor Principal, user model.ID) error {
+	for _, col := range []string{"user_id", "act_as_user_id"} {
+		toks, err := drainList(ctx, as.Tokens().List, byEq(col, user.String(), 0))
+		if err != nil {
+			return err
+		}
+		for _, tok := range toks {
+			if tok.IsSuperadmin || tok.Revoked || !tok.BoundTenantID.IsZero() {
+				continue
+			}
+			if err := revokeTokenTree(ctx, as, actor, tok.ID); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// revokeTenantDelegationHandles revokes live delegation handles of user in t.
+func revokeTenantDelegationHandles(ctx context.Context, as store.AuthScope, user model.ID, t model.TenantID, now model.Timestamp) error {
+	for _, col := range []string{"subject_user_id", "act_as_user_id"} {
+		handles, err := drainList(ctx, as.DelegationHandles().List, byEq(col, user.String(), 0))
+		if err != nil {
+			return err
+		}
+		for _, h := range handles {
+			if h.TargetTenantID != t || h.RevokedAt != nil {
+				continue
+			}
+			if _, err := as.RevokeDelegationHandle(ctx, h.ID, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// revokeUnboundDelegationHandles revokes any remaining unbound live delegation
+// handles of user without touching handles bound to another tenant.
+func revokeUnboundDelegationHandles(ctx context.Context, as store.AuthScope, user model.ID, now model.Timestamp) error {
+	for _, col := range []string{"subject_user_id", "act_as_user_id"} {
+		handles, err := drainList(ctx, as.DelegationHandles().List, byEq(col, user.String(), 0))
+		if err != nil {
+			return err
+		}
+		for _, h := range handles {
+			if h.RevokedAt != nil || !h.TargetTenantID.IsZero() {
+				continue
+			}
+			if _, err := as.RevokeDelegationHandle(ctx, h.ID, now); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// deletePendingTenantInvites removes any unaccepted onboarding invitations for email in t.
+func deletePendingTenantInvites(ctx context.Context, as store.AuthScope, email string, t model.TenantID) error {
+	norm := normalizeEmail(email)
+	if norm == "" {
+		return nil
+	}
+	invites, err := drainList(ctx, as.Invites().List, byEq("target_tenant_id", t.String(), 0))
+	if err != nil {
+		return err
+	}
+	for _, inv := range invites {
+		if inv.AcceptedAt != nil || normalizeEmail(inv.Email) != norm {
+			continue
+		}
+		if err := as.Invites().Delete(ctx, inv.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
 	}
@@ -566,7 +699,7 @@ func (a *Authenticator) RevokeTenantCredentials(ctx context.Context, actor Princ
 		if target.IsSuperadmin {
 			ceiling = RoleOwner
 		}
-		if err := checkRoleCeiling(current, tenant, ceiling); err != nil {
+		if err := checkPersonCeiling(current, tenant, ceiling, actEndSignIns); err != nil {
 			return err
 		}
 		if err := revokeTenantTokens(ctx, as, current, user, tenant); err != nil {

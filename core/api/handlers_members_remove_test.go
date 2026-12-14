@@ -107,10 +107,15 @@ func TestRemoveMemberWritesNoGlobalStatusAndCutsNoOtherTenant(t *testing.T) {
 			if u := h.userByID(w); u.Status != model.StatusActive {
 				t.Errorf("removing the tenant's only membership disabled the account globally: %q", u.Status)
 			}
-			if h.liveSessionCount(w) == 0 {
-				t.Errorf("removing the tenant's only membership revoked the account's account-scope sessions")
+			if h.liveSessionCount(w) != 0 {
+				t.Errorf("removing the account's sole membership left %d live sessions, want 0", h.liveSessionCount(w))
 			}
-			offboarded(t, w, sess)
+			if h.memberOf(w, tT) {
+				t.Errorf("the account is still a member of the acting tenant")
+			}
+			if code := h.actsIn(sess, tT); code != http.StatusUnauthorized {
+				t.Errorf("the revoked account-scope session in the acting tenant = %d, want 401", code)
+			}
 		})
 
 		t.Run("member the deployment suspended", func(t *testing.T) {
@@ -126,4 +131,57 @@ func TestRemoveMemberWritesNoGlobalStatusAndCutsNoOtherTenant(t *testing.T) {
 			}
 		})
 	})
+}
+
+// TestRemovedUserCannotSignIn proves that a person removed from their only
+// organization is refused at POST /v1/auth/login (401, no session minted) rather
+// than completing sign-in into a zero-grant session, while a person who still
+// belongs to another organization can still sign in for that organization.
+func TestRemovedUserCannotSignIn(t *testing.T) {
+	h := newHarness(t)
+	admin := h.elevatedAdmin()
+	orgA := h.createOrg(admin, "offboard-login-a")
+	orgB := h.createOrg(admin, "offboard-login-b")
+
+	// 1. Onboarded (tenant-custody) member of orgA only: removed -> login refused 401.
+	soleID := h.onboardPassword(admin, orgA, "sole.removed@offboard.test", auth.RoleEditor, fixtureSecret)
+	if r := h.do("DELETE", "/v1/members/"+soleID.String(), admin, nil, tenantHdr(orgA)); r.code != http.StatusNoContent {
+		t.Fatalf("DELETE sole member = %d %s, want 204", r.code, r.raw)
+	}
+	if r := h.do("POST", "/v1/auth/login", "", map[string]any{
+		"email": "sole.removed@offboard.test", "password": fixtureSecret,
+	}, nil); r.code != http.StatusUnauthorized {
+		t.Errorf("removed tenant-custody user login = %d %s, want 401", r.code, r.raw)
+	}
+
+	// 2. Account-scope member of orgA only: removed -> login refused 401.
+	acctOnlyID, _ := h.sharedAccount(admin, "acct.only@offboard.test", orgA)
+	if r := h.do("DELETE", "/v1/members/"+acctOnlyID.String(), admin, nil, tenantHdr(orgA)); r.code != http.StatusNoContent {
+		t.Fatalf("DELETE acct-only member = %d %s, want 204", r.code, r.raw)
+	}
+	if r := h.do("POST", "/v1/auth/login", "", map[string]any{
+		"email": "acct.only@offboard.test", "password": consentPassword,
+	}, nil); r.code != http.StatusUnauthorized {
+		t.Errorf("removed account-scope sole-org user login = %d %s, want 401", r.code, r.raw)
+	}
+
+	// 3. Multi-org member of orgA and orgB: removed from orgA -> can still sign in
+	// and act in orgB, refused in orgA.
+	multiID, _ := h.sharedAccount(admin, "multi@offboard.test", orgA, orgB)
+	if r := h.do("DELETE", "/v1/members/"+multiID.String(), admin, nil, tenantHdr(orgA)); r.code != http.StatusNoContent {
+		t.Fatalf("DELETE multi member from orgA = %d %s, want 204", r.code, r.raw)
+	}
+	multiLogin := h.do("POST", "/v1/auth/login", "", map[string]any{
+		"email": "multi@offboard.test", "password": consentPassword,
+	}, nil)
+	if multiLogin.code != http.StatusOK {
+		t.Fatalf("multi-org member login after removal from orgA = %d %s, want 200", multiLogin.code, multiLogin.raw)
+	}
+	multiTok, _ := multiLogin.body["token"].(string)
+	if code := h.actsIn(multiTok, orgB); code != http.StatusOK {
+		t.Errorf("multi-org member in remaining orgB = %d, want 200", code)
+	}
+	if code := h.actsIn(multiTok, orgA); code != http.StatusForbidden {
+		t.Errorf("multi-org member in removed orgA = %d, want 403", code)
+	}
 }

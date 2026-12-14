@@ -34,7 +34,7 @@
 // WHY A YAML WALK AND NOT A GREP (precedent measured in this tree: the header of
 // cmd/olivares/tools/checkcosignpins documents two text-scanning gates that passed this
 // repository's own tree while accepting valid, dangerous YAML). The symmetric risk here
-// is a FALSE POSITIVE: e2e-operator-kind.yml carries Kubernetes `ports:` keys inside a
+// is a FALSE POSITIVE: a workflow that deploys to kind carries Kubernetes `ports:` keys in a
 // `run: |` heredoc. A structural walker never sees them — a block scalar is a value, not
 // a mapping — while a key scanner would flag them and the gate would be born with an
 // exception, which is how these gates die.

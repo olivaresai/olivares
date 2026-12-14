@@ -23,8 +23,8 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 対してエンドツーエンドで検証されたものと同じです。
 
 {/* release */}
-<Aside type="note" title="Olivares AI 1.0.1">
-本番環境にデプロイする前に、公開済みの Olivares AI `1.0.1` コンテナーイメージとダイジェストを検証してください。
+<Aside type="note" title="Olivares AI 1.0.2">
+本番環境にデプロイする前に、公開済みの Olivares AI `1.0.2` コンテナーイメージとダイジェストを検証してください。
 </Aside>
 {/* /release */}
 
@@ -203,6 +203,16 @@ docker compose -f deploy/compose/docker-compose.yml \
 `sslmode=verify-full` での TLS と DSN シークレットを使います — それが
 [Kubernetes/Helm 経路](/tutorials/getting-started/kubernetes/)です。
 </Aside>
+
+## 5. Olivares AI Engineer または Olivares AI Business
+
+このスタックは公開イメージの Olivares AI Community を実行します。有料エディションを実行するには、任意のフォルダーから実行中のコンテナでライセンスを有効化し、求められたらライセンスメールのアクティベーションキーを貼り付けます。
+
+```bash
+docker exec -it olivares olivares activate
+```
+
+その後、コンテナは同じバージョンのライセンス版ビルドを実行し、再起動、再作成、新しいイメージの後もそれを維持します。詳細、プロンプトなしの方法、各拒否の意味は [ライセンスのインストール](/how-to/install-a-license/#docker-and-compose) を参照してください。
 
 ## ヘルス
 

@@ -216,6 +216,9 @@
     "notIncluded": "Nicht in dieser Sicherung",
     "notIncludedHint": "Diese Pfade sind nicht in dieser Sicherung. Der Grund unter jedem Pfad nennt, was gegebenenfalls zu tun ist.",
     "notIncludedReason": "Grund: {{reason}}",
+    "license": "Lizenz",
+    "licenseCarried": "In dieser Sicherung versiegelt: {{files}}. Auf dem Server wiederhergestellt, auf dem sie erstellt wurde, funktioniert die Lizenz weiter (eine Lizenz, die dieser Server bis dahin hat, bleibt erhalten). Auf einem anderen Server wiederhergestellt, startet dieser ohne aktive Lizenz, bis Sie sie dort aktivieren: {{command}}",
+    "licenseTrustOnly": "In dieser Sicherung ist nur das Vertrauensdokument der Lizenz versiegelt, keine Lizenz.",
     "loadFailed": "Das Backup-Detail konnte nicht geladen werden."
   },
   "empty": {

@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// Driving a session through a work item's lease (EDITIONS K2) is part of Olivares AI Engineer. A
+// Driving a session through a work item's lease is part of Olivares AI Engineer. A
 // build without it launches no session for a work item and gives no fenced text, input, interrupt
 // or stop: each entry point answers ErrWorkItemsEditionRequired before it reads anything, so a
 // request that names a work lease fence is refused naming Engineer. A run a work item launched in

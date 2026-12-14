@@ -55,7 +55,7 @@ func classify(file string, points []site) map[site]string {
 		//    That is why the class is separated and NAMED. A generic UNREADABLE invites thinking
 		//    of a deleted file; PATH-FROM-ANOTHER-TREE tells you to repeat with a clean cache.
 		//    ⚠ And the detector CANNOT look at whether the path carries `..`: `filepath.Join` CLEANS it
-		//       before it gets here, so `../other/x.go` is already `/workspace/other/x.go` and the
+		//       before it gets here, so `../other/x.go` is already `/src/other/x.go` and the
 		//       `..` does not exist. My first version checked that and did not fire once. What
 		//       distinguishes the case is that it resolves OUTSIDE the analyzed root.
 		cls := "UNREADABLE"

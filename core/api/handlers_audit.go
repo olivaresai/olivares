@@ -45,6 +45,37 @@ type auditFilters struct {
 	// two sibling parameters that filtered by different rules would be a trap for
 	// whoever reads one and assumes the other.
 	excludeActions []string
+	// excludeInternal is ?exclude_internal=true: leave out the engine's supporting
+	// records (internalAuditActionSuffixes, internalAuditActions), in the store's own
+	// scan, so a view of what people did pages by people's entries.
+	excludeInternal bool
+}
+
+// The engine's supporting records: authorization and policy evidence (*.record), reads
+// of the ledger and of other records (*.read), and a session being watched (its attach
+// and its stream). They are written while a console is merely open, tens of thousands
+// an hour on a busy server, so a view that pages through them to find what a person did
+// finds nothing. They stay in the chain and in every request that does not exclude them.
+// One definition, here: the console asks for it by name (exclude_internal) and keeps
+// no list of its own.
+var (
+	internalAuditActionSuffixes = []string{".record", ".read", ".stream.open"}
+	internalAuditActions        = []string{"sessions.run.attach"}
+)
+
+// internalAuditAction reports whether action is one of the engine's supporting records.
+func internalAuditAction(action string) bool {
+	for _, suffix := range internalAuditActionSuffixes {
+		if strings.HasSuffix(action, suffix) {
+			return true
+		}
+	}
+	for _, exact := range internalAuditActions {
+		if action == exact {
+			return true
+		}
+	}
+	return false
 }
 
 // auditListResponse carries the standard items/has_more pair plus the ledger's own
@@ -308,7 +339,9 @@ func (s *Server) auditNewestFirst(
 			top = head
 		}
 		var page []model.AuditEvent
-		err := rw.WalkFilteredDesc(r.Context(), top, filters.storeFilter(), func(ev model.AuditEvent) error {
+		f := filters.storeFilter()
+		f.Limit = limit + 1 // the page and its lookahead row
+		err := rw.WalkFilteredDesc(r.Context(), top, f, func(ev model.AuditEvent) error {
 			page = append(page, ev)
 			if len(page) > limit {
 				return errStopWalk
@@ -397,6 +430,10 @@ func (f auditFilters) storeFilter() store.AuditFilter {
 		Tool:                  f.values["tool"],
 		Folder:                f.values["folder"],
 	}
+	if f.excludeInternal {
+		out.ExcludeActionSuffixes = internalAuditActionSuffixes
+		out.ExcludeActions = internalAuditActions
+	}
 	return out
 }
 
@@ -418,7 +455,9 @@ func (s *Server) filteredAuditSQL(
 			return errNoFilteredWalk
 		}
 		var page []model.AuditEvent
-		err := fw.WalkFiltered(r.Context(), from, filters.storeFilter(), func(ev model.AuditEvent) error {
+		f := filters.storeFilter()
+		f.Limit = limit + 1 // the page and its lookahead row
+		err := fw.WalkFiltered(r.Context(), from, f, func(ev model.AuditEvent) error {
 			page = append(page, ev)
 			if len(page) > limit {
 				return errStopWalk
@@ -672,10 +711,22 @@ func parseAuditFilters(r *http.Request) (auditFilters, bool, error) {
 		}
 		filters.excludeActions = append(filters.excludeActions, value)
 	}
+	// exclude_internal is a switch: true leaves the supporting records out, false or
+	// blank (a cleared field) is no filter, anything else is refused rather than read
+	// as either.
+	if values, ok := query["exclude_internal"]; ok && len(values) > 0 {
+		switch strings.TrimSpace(values[0]) {
+		case "true", "1":
+			filters.excludeInternal = true
+		case "", "false", "0":
+		default:
+			return auditFilters{}, false, publicError("exclude_internal must be true or false")
+		}
+	}
 	if filters.since != nil && filters.until != nil && filters.until.Before(*filters.since) {
 		return auditFilters{}, false, publicError("until must not be before since")
 	}
-	return filters, len(filters.values) > 0 || len(filters.excludeActions) > 0, nil
+	return filters, len(filters.values) > 0 || len(filters.excludeActions) > 0 || filters.excludeInternal, nil
 }
 
 func parseAuditFilterTime(value string) (time.Time, error) {
@@ -715,6 +766,9 @@ func (f auditFilters) matches(ev model.AuditEvent) bool {
 			return false
 		}
 	}
+	if f.excludeInternal && internalAuditAction(ev.Action) {
+		return false
+	}
 	if targetKind, ok := f.values["target_kind"]; ok && string(ev.TargetKind) != targetKind {
 		return false
 	}
@@ -751,6 +805,9 @@ func (f auditFilters) meta() map[string]any {
 		excluded := make([]string, len(f.excludeActions))
 		copy(excluded, f.excludeActions)
 		meta["exclude_action"] = excluded
+	}
+	if f.excludeInternal {
+		meta["exclude_internal"] = true
 	}
 	return meta
 }

@@ -96,8 +96,14 @@ func TestToolsReadiness_OneAnswerPerToolState(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The driver table's order (GET /v1/m/sessions/tools, sessionToolOrder).
-			drivers := driverfacts.SessionKeys()
+			// The driver table's order (GET /v1/m/sessions/tools, sessionToolOrder), less
+			// the tools the release offers no more, which none of these servers has.
+			var drivers []string
+			for _, key := range driverfacts.SessionKeys() {
+				if facts, _ := driverfacts.Lookup(key); facts.NotOffered == "" {
+					drivers = append(drivers, key)
+				}
+			}
 			if len(all) != len(drivers) {
 				t.Fatalf("answers = %d, want one per session tool (%v)", len(all), drivers)
 			}
@@ -191,7 +197,7 @@ func TestToolsReadiness_HTTPShape(t *testing.T) {
 	}
 }
 
-// The default sign-in's 5-hour and weekly windows (EDITIONS U7): a person who may start a
+// The default sign-in's 5-hour and weekly windows: a person who may start a
 // session on a tool's own login reads them in the readiness answer, which AI tools and the
 // session start both read, from the last answer the tool gave. The read never waits on the
 // tool, and a tool that runs on a key carries none.

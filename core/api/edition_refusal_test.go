@@ -93,8 +93,8 @@ func titleIsPlural(title string) bool {
 // TestRefusalSentencesAgree: «<Title> is part of Olivares AI <Edition>.» with a title that takes
 // «is»: a plural title («Skills is part of») is the grammar slip this guards. It also reads every
 // remedy the engine can answer and every refusal sentence of its source: each names its edition
-// in full («Olivares AI Business», never «Olivares Business») and names the edition the table
-// of an internal design note (not shipped) gives.
+// in full («Olivares AI Business», never «Olivares Business») and names the edition the
+// placement gives.
 func TestRefusalSentencesAgree(t *testing.T) {
 	checked := 0
 	for namespace, spec := range placedModules {
@@ -127,7 +127,7 @@ func TestRefusalSentencesAgree(t *testing.T) {
 }
 
 // bareEdition is an edition named without «AI»: the product is «Olivares AI Business» and
-// «Olivares AI Engineer», in full, wherever a person reads it (an internal design note (not shipped)).
+// «Olivares AI Engineer», in full, wherever a person reads it.
 var bareEdition = regexp.MustCompile(`Olivares (Community|Engineer|Business|Enterprise)\b`)
 
 // namedEdition reads each edition a sentence names in full.
@@ -135,9 +135,9 @@ var namedEdition = regexp.MustCompile(`Olivares AI (Community|Engineer|Business|
 
 // checkRemediesNameTheirEditionInFull (run by TestRefusalSentencesAgree): every remedy the engine can answer names no edition
 // without «AI», and a remedy that sends a person to an edition names the one its code carries in
-// `edition` (errorEdition, which TestEveryEditionRefusalNamesItsEdition holds to the placement of
-// an internal design note (not shipped)): «Available in Olivares AI <Edition>: <pricing link>». The add-on refusal
-// is one of them: no add-on is sold apart from Olivares AI Business (EDITIONS.md F7).
+// `edition` (errorEdition, which TestEveryEditionRefusalNamesItsEdition holds to the
+// placement): «Available in Olivares AI <Edition>: <pricing link>». The add-on refusal
+// is one of them: no add-on is sold apart from Olivares AI Business.
 func checkRemediesNameTheirEditionInFull(t *testing.T) {
 	named := 0
 	for code, remedy := range errorRemedy {
@@ -167,8 +167,8 @@ func checkRemediesNameTheirEditionInFull(t *testing.T) {
 }
 
 // refusalSources are the files whose served or printed sentences refuse a capability above the
-// running edition by naming the edition, and the lowest edition that holds that capability per
-// an internal design note (not shipped) (the row in the comment). The refusal that a module answers in a build
+// running edition by naming the edition, and the lowest edition that holds that capability. The
+// refusal that a module answers in a build
 // without the Business code is the sentence a person reads; it names its edition in full and it
 // is the edition of the row.
 var refusalSources = []struct{ file, edition, row string }{
@@ -236,8 +236,8 @@ func checkRefusalSourcesNameTheirEditionInFull(t *testing.T) {
 	if scanned < 200 {
 		t.Fatalf("only %d Go files were read; the walk lost the tree", scanned)
 	}
-	// The Community export withholds whole paid packages, modules/recording among them
-	// (EDITIONS O3), and the placement manifest ci/edition-paths.tsv with them. There such a
+	// The Community export withholds whole paid packages, modules/recording among them, and the
+	// placement manifest ci/edition-paths.tsv with them. There such a
 	// source is absent and its refusal is the module spec row's, which the Community route
 	// tests hold. Every development and licensed tree carries the manifest and every source.
 	_, manifest := os.Stat(filepath.Join(root, ".github", "ci", "edition-paths.tsv"))
@@ -300,7 +300,7 @@ func TestStoredDataCanBeRemovedBelowItsEdition(t *testing.T) {
 // person stored (its packs, the selection a target resolves to and the assignments) readable and
 // removable below Olivares AI Engineer, while its two views computed from other data, the native
 // skills a host already has and the skills this binary embeds, store nothing: below Engineer they
-// close (EDITIONS.md rule 2.5) with the module's own refusal, the one `olivares skills` answers in
+// close with the module's own refusal, the one `olivares skills` answers in
 // Community. From Engineer up both answer.
 func TestAComputedViewOfAModuleThatReadsBelowClosesBelowItsEdition(t *testing.T) {
 	module := EditionRouteRefusal(license.EditionCommunity, http.MethodPost, "/v1/m/skills/packs")
@@ -363,7 +363,7 @@ var closedBelow = map[string]string{
 // at every edition below its own, GET and HEAD answer (a list and one stored record),
 // DELETE removes what is stored, and POST, PUT and PATCH
 // answer 403 edition_required naming the module's edition and its namespace. A row without a
-// title keeps the refusal its module answers itself (EDITIONS.md 3.15), and its reads_below
+// title keeps the refusal its module answers itself, and its reads_below
 // lets an administrator turn it on to read what it holds (moduleAboveEdition).
 func TestEveryPaidModuleKeepsStoredDataReadableBelowItsEdition(t *testing.T) {
 	below := map[string][]string{
@@ -444,10 +444,10 @@ func TestAnUnroutedPlacedPathWithATrailingSlashNamesTheRequestedShape(t *testing
 			Error struct{ Code, Edition string }
 		}
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-			t.Fatalf("EDITIONS %s, POST %s %s: %v (%d %s)", c.rows, c.path, c.body, err, w.Code, w.Body.String())
+			t.Fatalf("placement %s, POST %s %s: %v (%d %s)", c.rows, c.path, c.body, err, w.Code, w.Body.String())
 		}
 		if w.Code != http.StatusForbidden || got.Error.Code != c.code || got.Error.Edition != c.edition {
-			t.Errorf("EDITIONS %s, POST %s %s = %d %s, want 403 %s %q", c.rows, c.path, c.body, w.Code, w.Body.String(), c.code, c.edition)
+			t.Errorf("placement %s, POST %s %s = %d %s, want 403 %s %q", c.rows, c.path, c.body, w.Code, w.Body.String(), c.code, c.edition)
 		}
 	}
 }
@@ -478,7 +478,7 @@ func TestWithheldBindingNamespaceNamesTheRequestedShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		if w.Code != 403 || got.Error.Code != "edition_required" || got.Error.Edition != c.edition || got.Error.Message != c.message {
-			t.Errorf("EDITIONS %s, %s: got %d %s", c.rows, c.path, w.Code, w.Body.String())
+			t.Errorf("placement %s, %s: got %d %s", c.rows, c.path, w.Code, w.Body.String())
 		}
 	}
 }

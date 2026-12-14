@@ -5,7 +5,7 @@
 # Install a pinned prebuilt CI tool (go-task or gitleaks) from its GitHub release, verified against
 # the SHA-256 the workflow pins, and expose it on PATH for the following steps.
 #
-# Why this exists (measured, run 34854565361, 2026-09-14): `go install …@v3.51.1` compiled go-task
+# Why this exists (measured, 2026-09-14): `go install …@v3.51.1` compiled go-task
 # from source in every one of 15 jobs and took 4m00s–6m20s each (build-host); gitleaks took
 # another 45–56 s. A pinned release tarball is ~5 MB and takes seconds, and these self-hosted
 # runners keep RUNNER_TOOL_CACHE between jobs, so the second job on a runner does not download.

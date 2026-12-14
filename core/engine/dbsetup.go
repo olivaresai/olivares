@@ -71,6 +71,13 @@ func CoreMigrationPlanVersions(engine store.Engine) ([]int, error) {
 	return sqlstore.CompiledCoreMigrationVersions(engine)
 }
 
+// StoreNeedsMigration inspects an existing store strictly read-only and reports whether
+// opening it with this binary and schema registration would run any migration or guard
+// transition. It fails closed (returns true) on any error or uncertainty.
+func StoreNeedsMigration(ctx context.Context, cfg store.Config, register func(store.ExtensionRegistry) error) (bool, error) {
+	return sqlstore.NeedsMigration(ctx, cfg, register)
+}
+
 // ProbeConnAuthority opens a transient connection for cfg (no migrations, no
 // schema change) and reports what that connection actually is and may do — the
 // role posture, whether it may create in the engine schema, and which database

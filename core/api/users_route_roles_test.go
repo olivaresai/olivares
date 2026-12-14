@@ -126,6 +126,8 @@ func TestMemberRoleIsGatedAndCoversNoViewer(t *testing.T) {
 		"audit:read": false, "identity:read": false, "tenant:read": false, "session:read": false,
 		// The organization's AI terms: read and accepted as themselves, never published.
 		"aiterms:terms:read": true, "aiterms:terms:admin": false,
+		// Shared vaults: a member lists vaults shared with them, never creates or changes shares.
+		"governance:vault:read": true, "governance:vault:write": false,
 	} {
 		if got := auth.RoleGrants(auth.RoleMember, perm); got != want {
 			t.Errorf("member grants %s = %v, want %v", perm, got, want)

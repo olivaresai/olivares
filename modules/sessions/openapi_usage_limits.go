@@ -17,7 +17,7 @@ func init() {
 
 // sessionsUsageLimitsDocumentation publishes the limits the server sets per person
 // (usage_limits.go): GET and PUT /usage/limits and DELETE /usage/limits/{id}, Olivares AI
-// Engineer (EDITIONS.md U3).
+// Engineer.
 func sessionsUsageLimitsDocumentation(method, pattern string) (api.ModuleOperationDocumentation, bool) {
 	read := method == http.MethodGet && pattern == "/usage/limits"
 	set := method == http.MethodPut && pattern == "/usage/limits"

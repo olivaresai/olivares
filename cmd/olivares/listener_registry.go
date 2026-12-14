@@ -14,8 +14,8 @@ import (
 	"github.com/olivaresai/olivares/cmd/olivares/internal/mcpgateway"
 )
 
-// The voice call receiver's key and default address. Voice is Engineer's (EDITIONS.md
-// ): only the licensed build mounts the receiver (voicewebhook.go), and every build
+// The voice call receiver's key and default address. Voice is Engineer's: only the licensed
+// build mounts the receiver (voicewebhook.go), and every build
 // lists its listener.
 const (
 	envVoiceCallConfig     = "OLIVARES_VOICE_CALL_CONFIG"
@@ -24,7 +24,7 @@ const (
 
 // defaultInferenceProxyListen preserves the published endpoint for existing clients.
 // Co-enabled Codex hooks need a distinct explicit listen address. The inference proxy is
-// Engineer's (EDITIONS.md P10): only the licensed build mounts it (inferenceproxyserver.go),
+// Engineer's: only the licensed build mounts it (inferenceproxyserver.go),
 // and every build lists its listener.
 const defaultInferenceProxyListen = "127.0.0.1:8448"
 

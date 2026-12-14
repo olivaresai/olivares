@@ -83,3 +83,63 @@ func TestSystemModuleOperationDocumentationPreservesAuthority(t *testing.T) {
 		}
 	}
 }
+
+type polledSystemModule struct{ systemScopeModule }
+
+func (polledSystemModule) APIRoutes(reg api.RouteRegistrar) {
+	ok := func(w http.ResponseWriter, _ *http.Request, _ api.ModuleContext) { w.WriteHeader(http.StatusOK) }
+	door := reg.(api.SystemRouteRegistrar)
+	if poll, polled := reg.(api.SystemPollRouteRegistrar); polled {
+		poll.HandleSystemPoll("/poll", ok)
+	} else {
+		door.HandleSystem("GET", "/poll", ok)
+	}
+	door.HandleSystem("GET", "/status", ok)
+}
+
+// A system read a console polls records no allowed admission per poll, so an open console
+// adds nothing to the ledger; its refusal is still recorded, and an ordinary system route
+// still records its allowed admission.
+func TestSystemPollRecordsRefusalsButNoAllowedAdmission(t *testing.T) {
+	recorder := new(recordedAuthorizations)
+	h := newHarnessOpts(t, func(o *api.Options) { o.AuthorizationRecorder = recorder }, polledSystemModule{})
+	root := h.adminLogin()
+	tenant := h.createOrg(root, "polled-system")
+	_, member := h.authzMember(root, "member@polled-system.test", "member-password-1", auth.RoleAdmin, tenant)
+	systemAdmin := func(want auth.EvidenceOutcome) int {
+		recorder.mu.Lock()
+		defer recorder.mu.Unlock()
+		n := 0
+		for _, record := range recorder.records {
+			if record.Snapshot.Permission == "system:admin" && record.Outcome == want {
+				n++
+			}
+		}
+		return n
+	}
+	get := func(path, token string, code int) {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/v1/m/system-scope-test"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.srv.Handler().ServeHTTP(w, req)
+		if w.Code != code {
+			t.Fatalf("GET %s = %d %s, want %d", path, w.Code, w.Body.String(), code)
+		}
+	}
+	allowed, refused := systemAdmin(auth.EvidenceAllow), systemAdmin(auth.EvidenceDeny)
+	for i := 0; i < 3; i++ {
+		get("/poll", root, http.StatusOK)
+	}
+	if got := systemAdmin(auth.EvidenceAllow) - allowed; got != 0 {
+		t.Fatalf("three polls recorded %d allowed admissions, want none", got)
+	}
+	get("/poll", member, http.StatusForbidden)
+	if got := systemAdmin(auth.EvidenceDeny) - refused; got != 1 {
+		t.Fatalf("a refused poll recorded %d refusals, want 1", got)
+	}
+	get("/status", root, http.StatusOK)
+	if got := systemAdmin(auth.EvidenceAllow) - allowed; got != 1 {
+		t.Fatalf("an ordinary system read recorded %d allowed admissions, want 1", got)
+	}
+}

@@ -628,6 +628,7 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 	profileSeen := make(map[model.Kind]struct{}, len(providerProfileDescriptorKinds))
 	personalSeen := make(map[model.Kind]struct{}, len(personalStateDescriptorKinds))
 	attachmentSeen := make(map[model.Kind]struct{}, len(workAttachmentDescriptorKinds))
+	restrictionSeen := make(map[model.Kind]struct{}, len(storedRestrictionDescriptorKinds))
 	tables := make(map[string]model.Kind, len(want))
 	for _, descriptor := range reg.descriptors {
 		entity, isCommunication := want[descriptor.Kind]
@@ -672,8 +673,18 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 				attachmentSeen[descriptor.Kind] = struct{}{}
 				continue
 			}
+			if table, restriction := storedRestrictionDescriptorKinds[descriptor.Kind]; restriction {
+				if descriptor.Table != table {
+					t.Fatalf("stored restriction kind %s table = %q, want %q", descriptor.Kind, descriptor.Table, table)
+				}
+				if defects := descriptor.PrincipalDefects(); len(defects) != 0 {
+					t.Errorf("stored restriction kind %s has incomplete principal declarations: %v", descriptor.Kind, defects)
+				}
+				restrictionSeen[descriptor.Kind] = struct{}{}
+				continue
+			}
 			if _, legacy := communicationLegacyDescriptorKinds[descriptor.Kind]; !legacy {
-				t.Fatalf("unexpected sessions descriptor outside the K1/K2 + exact-20 K3 + K5 + B1 + personal state + work attachment manifests: %s", descriptor.Kind)
+				t.Fatalf("unexpected sessions descriptor outside the K1/K2 + exact-20 K3 + K5 + B1 + personal state + work attachment + stored restriction manifests: %s", descriptor.Kind)
 			}
 			if _, duplicate := legacySeen[descriptor.Kind]; duplicate {
 				t.Fatalf("legacy sessions kind %s registered more than once", descriptor.Kind)
@@ -724,9 +735,10 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 		len(profileSeen) != len(providerProfileDescriptorKinds) ||
 		len(personalSeen) != len(personalStateDescriptorKinds) ||
 		len(attachmentSeen) != len(workAttachmentDescriptorKinds) ||
-		len(reg.descriptors) != len(communicationLegacyDescriptorKinds)+len(communicationSchemaEntities)+len(protocolBindingDescriptorKinds)+len(providerProfileDescriptorKinds)+len(personalStateDescriptorKinds)+len(workAttachmentDescriptorKinds) {
-		t.Fatalf("registered sessions descriptors = %d (%d legacy + %d K3 + %d K5 + %d B1 + %d personal state + %d work attachment), want exactly %d + 20 + 6 + %d + %d + %d",
-			len(reg.descriptors), len(legacySeen), len(got), len(protocolSeen), len(profileSeen), len(personalSeen), len(attachmentSeen), len(communicationLegacyDescriptorKinds), len(providerProfileDescriptorKinds), len(personalStateDescriptorKinds), len(workAttachmentDescriptorKinds))
+		len(restrictionSeen) != len(storedRestrictionDescriptorKinds) ||
+		len(reg.descriptors) != len(communicationLegacyDescriptorKinds)+len(communicationSchemaEntities)+len(protocolBindingDescriptorKinds)+len(providerProfileDescriptorKinds)+len(personalStateDescriptorKinds)+len(workAttachmentDescriptorKinds)+len(storedRestrictionDescriptorKinds) {
+		t.Fatalf("registered sessions descriptors = %d (%d legacy + %d K3 + %d K5 + %d B1 + %d personal state + %d work attachment + %d stored restriction), want exactly %d + 20 + 6 + %d + %d + %d + %d",
+			len(reg.descriptors), len(legacySeen), len(got), len(protocolSeen), len(profileSeen), len(personalSeen), len(attachmentSeen), len(restrictionSeen), len(communicationLegacyDescriptorKinds), len(providerProfileDescriptorKinds), len(personalStateDescriptorKinds), len(workAttachmentDescriptorKinds), len(storedRestrictionDescriptorKinds))
 	}
 
 	if got[handoffKind].Table != "sessions_work_handoff" {

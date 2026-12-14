@@ -99,13 +99,13 @@ func (s *Server) handleTokenExchange(w http.ResponseWriter, r *http.Request, mc 
 // shapes, by what the exchange asks:
 //   - a person's own token for this server alone (no requested_actor, no actor token, no
 //     resource or audience other than this server's own origin) is a person's API token, which
-//     every edition holds (EDITIONS.md I2): a member without token:write has no other route to one;
+//     every edition holds: a member without token:write has no other route to one;
 //   - a registered agent's token (requested_actor) for this server alone, asked on the
 //     subject's own authority to launch a session as that agent, is part of the lifecycle of
 //     non-human identities (M5): Olivares AI Business;
 //   - every other exchange (a resource or audience other than this server, a delegation by
-//     actor token) is a scoped credential by token exchange, which EDITIONS.md places outside the
-//     three editions, in an Olivares AI Enterprise contract (section 3.14).
+//     actor token) is a scoped credential by token exchange, which is placed outside the
+//     three editions, in an Olivares AI Enterprise contract.
 //
 // The live edition is the one the licensed choices ask (Options.GrantEdition); without it the
 // server answers as Community does.

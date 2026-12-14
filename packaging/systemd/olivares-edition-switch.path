@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+# Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+
+[Unit]
+Description=Watch for Olivares AI paid edition switch requests
+Documentation=https://docs.olivares.ai/how-to/install-a-license/
+ConditionPathExists=!/usr/libexec/olivares/olivares-entitled-repo
+
+[Path]
+PathChanged=/var/lib/olivares/public/edition-switch.request
+PathChanged=/var/lib/olivares/public/license.changed
+Unit=olivares-edition-switch.service
+
+[Install]
+WantedBy=multi-user.target

@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Vérifié",
       "unreadable": "Aucune preuve installée, ou illisible",
-      "trust_unavailable": "Cette installation n’a pas d’identité de version provisionnée",
+      "trust_unavailable": "Aucun repère local de confiance de version n’est installé sur cet hôte",
       "invalid_record": "L’enregistrement est mal formé",
       "incomplete_evidence": "La preuve est incomplète",
       "unsupported": "Le format de l’enregistrement n’est pas pris en charge",
@@ -61,6 +61,9 @@
       "identity_mismatch": "L’enregistrement concerne une autre version ou un autre composant",
       "subject_mismatch": "L’exécutable n’est pas celui que l’enregistrement signe",
       "document_mismatch": "Un document ne correspond pas à son enregistrement"
+    },
+    "nextStep": {
+      "trust_unavailable": "Vérifiez le binaire installé à l’aide des sommes de contrôle signées de la version dans Chaîne d’approvisionnement, ou installez un repère local de confiance."
     }
   },
   "live": {

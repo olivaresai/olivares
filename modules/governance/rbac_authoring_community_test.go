@@ -81,7 +81,7 @@ func TestCommunityStoredCedarUpgrade(t *testing.T) {
 			if r.code != http.StatusOK {
 				t.Fatalf("read retained policy: %d %s", r.code, r.raw)
 			}
-			// Disabling it is custom policy authoring (EDITIONS R20, Business), whose code this
+			// Disabling it is custom policy authoring (Business), whose code this
 			// build does not carry: it is refused naming Olivares AI Business, and the stored
 			// policy, its history and its enforcement stay as they were.
 			r = h.do("DELETE", "/v1/m/governance/pdp/active?engine=cedar", admin, nil, tenantHdr(tenant))

@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Olivares AI
 # SPDX-License-Identifier: AGPL-3.0-only
-# the Business distribution; the twin test is the Business distribution's scripts/test-no-unattended-release.py.
+# The licensed distribution holds the twin of this test, for its own workflows and its own release scripts.
 """No workflow tags, releases, pushes elsewhere or publishes unless a person dispatched it.
 
 The same rule and test as the licensed build's repository holds, for this repository.
 
-On 2026-11-16 a green enterprise-ci push to release/paired-* started community-followup.yml by itself
-(workflow_run), and that run created and pushed a release tag and dispatched release.yml with no person
-authorizing it. The rule this test holds, for every workflow of `.github/workflows` and of its twin
-`deployment-overlay/.github/workflows`:
+On 2026-11-16 a workflow started by another workflow's success (workflow_run) created and pushed a release
+tag and dispatched release.yml with no person authorizing it. The rule this test holds, for every workflow of
+`.github/workflows` (the licensed distribution's twin holds it for its own):
 
 * a job that ACTS (creates or pushes a tag, pushes with git, creates, edits, uploads or deletes a release,
   dispatches a workflow, pushes an image or a chart, signs for publication, deploys, or runs one of the
@@ -46,7 +45,6 @@ ACTS = re.compile(
     r'|\bcosign\s+sign\b'
     r'|\bwrangler\s+(?:deploy|publish|pages\s+deploy|r2\s+object\s+put)\b'
     r'|\b(?:aws\s+s3\s+(?:cp|sync|mv)|rclone\s+(?:copy|sync|move))\b'
-    r'|scripts/tag-enterprise-release\.sh|scripts/paired-release\.py\s+(?:follow|record)\b'
     r'|scripts/publish[\w.-]*\.(?:sh|py)\b|\bpublish-target\.sh\b'
     r'|softprops/action-gh-release|ncipollo/release-action',
     re.I)
@@ -152,14 +150,20 @@ def problems(doc, name):
     return out
 
 
-# Two workflows act and keep a non-dispatch trigger, each for a stated reason that the test re-checks so the
-# exception cannot widen without this file changing:
+# Workflows that act and keep a non-dispatch trigger are explicitly bounded so exceptions cannot widen:
 # * release.yml is the PUBLIC repository's release (olivaresai/olivares): there a release tag is the publication
-#   act, and only Root creates it. In this repository every acting job of it runs only when
-#   `github.repository == 'olivaresai/olivares'` or the variable OLIVARES_RELEASE_PROFILE is `preprod`. That
-#   variable is unset in the Community source and must stay unset; the tag ruleset «release-tags» refuses tag creation here.
-# * regenerate.yml pushes the regenerated files to the head branch of a pull request of THIS repository, when the
-#   label `regen` is added: no tag, no release, no other repository.
+#   act, and only a maintainer creates it. In this repository every acting job of it runs only when
+#   `github.repository == 'olivaresai/olivares'` or the variable OLIVARES_RELEASE_PROFILE is `preprod`.
+# * nightly.yml publishes PUBLIC Community nightly prereleases (olivaresai/olivares) on schedule/dispatch only when
+#   `github.repository == 'olivaresai/olivares' && (github.event_name == 'schedule' || github.event.repository.private == false) && vars.NIGHTLY_ENABLED == 'true'`.
+#   It may use ONLY the domain-separated `nightly-ota` environment (never `ota-release-ceremony` or `release-train`),
+#   runs both `check-release-pubkey.sh` and `license-gate.py`, never marks a release as Latest, and prunes only tags
+#   matching the strict nightly prerelease regex.
+# * Any development-only branch-push exception is loaded from the withheld CI config when present and
+#   asserted by the private release-workflow tests.
+# * Any development-only self-dispatch exception is loaded the same way: the one act this rule sees in it is a job
+#   that holds only `actions: write` and runs only `gh workflow run <its own file> --repo "$GITHUB_REPOSITORY"
+#   --ref main` with `-f name="$VAR"` inputs. Its other acts are held by the private test that the config names it for.
 # * release-train.yml: the release's authorization is the release tag, which the tag ruleset lets only the
 #   release owner's confirmed route create, and the approval of release.yml's protected `ota-release-ceremony`
 #   job. The train starts the next stage when the previous run succeeded; train_exception_holds re-checks its shape
@@ -169,22 +173,64 @@ TRAIN = '.github/workflows/release-train.yml'
 TRAIN_GATE = ("vars.RELEASE_TRAIN == 'true' && (github.repository == 'olivaresai/olivares' || "
               "(github.event.repository.private && vars.OLIVARES_RELEASE_PROFILE == 'preprod'))")
 # What each stage may dispatch, and nothing else: phase 2 of release.yml only after the draft qualified; the packages
-# only after a successful phase 2 published the release; the documentation and the first-hour report only after the
-# packages' clean clients verified the promoted channels.
+# only after a successful phase 2 published the release; the documentation only after the packages' clean clients
+# verified the promoted channels.
 TRAIN_DISPATCHES = {'qualify': {'release.yml'}, 'packages': {'publish-packages.yml'},
-                    'verify': {'docs-site-deploy.yml', 'release-first-hour.yml'}}
+                    'verify': {'docs-site-deploy.yml'}}
 PINNED = re.compile(r'^(?:\./[\w./-]+|[\w.-]+/[\w./-]+@[0-9a-f]{40})$')
-# export-closure: absent-by-design .github/workflows/regenerate.yml — a name in the exception set, and read below only where the tree carries it; the export withholds it
-# export-closure: absent-by-design .github/workflows/release-candidate.yml — read below only where the tree carries it; the export withholds it
-EXCEPTIONS = {'.github/workflows/release.yml', '.github/workflows/regenerate.yml', TRAIN}
+NIGHTLY_PRIVACY_CLAUSE = "(github.event_name == 'schedule' || github.event.repository.private == false)"
+NIGHTLY_REQUIRED_GUARDS = (
+    PUBLIC_ONLY,
+    NIGHTLY_PRIVACY_CLAUSE,
+    "vars.NIGHTLY_ENABLED == 'true'",
+)
+NIGHTLY_ALLOWED_ENV = 'nightly-ota'
+NIGHTLY_FORBIDDEN_ACTS = re.compile(
+    r'\bcosign\s+sign\b|\bdocker\s+push\b|\bwrangler\s+(?:deploy|publish|pages\s+deploy|r2\s+object\s+put)\b'
+    r'|\b(?:helm|oras)\s+push\b|\bcrane\s+(?:push|copy|tag)\b'
+    r'|\b(?:aws\s+s3\s+(?:cp|sync|mv)|rclone\s+(?:copy|sync|move))\b'
+    r'|ota-release-ceremony|release-train|packages-publish|release-finalize-stable|scripts/publish[\w.-]*\.(?:sh|py)\b'
+    r'|OLIVARES_OTA_PRIV|OLIVARES_LICENSE_PRIV'
+    r'|--latest(?:=|\s+)true\b|make_latest[\'"\s:=]+true\b',
+    re.I,
+)
+NIGHTLY_TAG_GUARD_FRAGMENT = r'^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$'
+# export-closure: absent-by-design .github/ci/ci-evidence-private.json — development-only CI config; the export withholds it and the read below is guarded by file existence
+_PRIVATE_CFG = ROOT / '.github' / 'ci' / 'ci-evidence-private.json'
+PUSH_BRANCH_EXCEPTIONS: set[str] = set()
+if _PRIVATE_CFG.is_file():
+    PUSH_BRANCH_EXCEPTIONS = set(json.loads(_PRIVATE_CFG.read_text(encoding='utf-8')).get(
+        'unattended_release_push_branch_exceptions', []))
+SELF_DISPATCH_EXCEPTIONS: set[str] = set()
+if _PRIVATE_CFG.is_file():
+    SELF_DISPATCH_EXCEPTIONS = set(json.loads(_PRIVATE_CFG.read_text(encoding='utf-8')).get(
+        'unattended_release_self_dispatch_exceptions', []))
+EXCEPTIONS = {
+    '.github/workflows/release.yml',
+    '.github/workflows/nightly.yml',
+    TRAIN,
+} | PUSH_BRANCH_EXCEPTIONS | SELF_DISPATCH_EXCEPTIONS
 
 
-
-def public_export():
-    """True only in a stamped Community export (scripts/hub-leg.sh --classify), never in a development tree."""
-    result = subprocess.run(['bash', str(ROOT / 'scripts/hub-leg.sh'), '--classify', '--root', str(ROOT)],
-                            capture_output=True, text=True, check=False)
-    return result.returncode == 0 and result.stdout.strip() == 'public'
+def self_dispatch_holds(doc, rel):
+    """A self-dispatch exception: every act this rule sees is its own dispatch on main, from a job that may do
+    nothing else."""
+    jobs = doc.get('jobs') or {}
+    own = re.escape(rel.rsplit('/', 1)[-1])
+    line_ok = re.compile(rf'gh workflow run {own} --repo "\$GITHUB_REPOSITORY" --ref main(?: -f [a-z_]+="\$[A-Z_]+")*')
+    bad = []
+    for j, job in sorted(jobs.items()):
+        if not acting_steps(job):
+            continue
+        if job.get('permissions') != {'actions': 'write'} or job.get('environment') or job.get('secrets'):
+            bad.append(f'{rel}: job `{j}` dispatches with more than `actions: write` or with an environment')
+        for st in job.get('steps') or []:
+            if st.get('uses'):
+                bad.append(f'{rel}: job `{j}` dispatches and also uses {st["uses"]}')
+            for line in str(st.get('run') or '').splitlines():
+                if ACTS.search(line) and not line_ok.fullmatch(line.strip()):
+                    bad.append(f'{rel}: job `{j}` acts beyond dispatching its own workflow on main: {line.strip()}')
+    return bad
 
 
 def train_exception_holds(doc, rel, release=None):
@@ -270,11 +316,64 @@ def exception_holds(doc, rel):
     jobs = doc.get('jobs') or {}
     acting = {j for j, v in jobs.items() if acting_steps(v)}
     bad = []
-    if rel.endswith('regenerate.yml'):
+    if rel in SELF_DISPATCH_EXCEPTIONS:
+        return self_dispatch_holds(doc, rel)
+    if rel in PUSH_BRANCH_EXCEPTIONS:
         for j in sorted(acting):
             for line in '\n'.join(str(st.get('run') or '') for st in jobs[j].get('steps') or []).splitlines():
                 if ACTS.search(line) and not line.strip().startswith('git push origin "HEAD:refs/heads/$HEAD_REF"'):
                     bad.append(f'{rel}: job `{j}` acts beyond pushing the pull request branch: {line.strip()}')
+        return bad
+    if rel.endswith('nightly.yml'):
+        has_pubkey_check = False
+        has_license_gate = False
+        for j, job in sorted(jobs.items()):
+            env_val = job.get('environment')
+            env_name = env_val.get('name') if isinstance(env_val, dict) else env_val
+            if env_name and env_name != NIGHTLY_ALLOWED_ENV:
+                bad.append(f'{rel}: job `{j}` declares forbidden environment {env_name!r}; nightly may only use {NIGHTLY_ALLOWED_ENV!r}')
+            cond = str(job.get('if') or '')
+            for guard in NIGHTLY_REQUIRED_GUARDS:
+                if guard not in cond:
+                    bad.append(f'{rel}: job `{j}` is missing required public nightly guard {guard!r}')
+            if '||' in cond.replace(NIGHTLY_PRIVACY_CLAUSE, ''):
+                bad.append(f'{rel}: job `{j}` condition uses `||` outside the schedule privacy guard, which can bypass required public nightly guards')
+            job_signs = False
+            for st in job.get('steps') or []:
+                run = str(st.get('run') or '')
+                step_env = st.get('env') or {}
+                if 'scripts/check-release-pubkey.sh' in run:
+                    has_pubkey_check = True
+                if 'scripts/license-gate.py' in run:
+                    has_license_gate = True
+                if 'sign-manifest' in run or any('NIGHTLY_OTA_PRIV' in str(k) or 'NIGHTLY_OTA_PRIV' in str(v) for k, v in step_env.items()):
+                    job_signs = True
+                for env_k, env_v in step_env.items():
+                    if NIGHTLY_FORBIDDEN_ACTS.search(f'{env_k}={env_v}'):
+                        bad.append(f'{rel}: job `{j}` step {st.get("name")!r} references forbidden production signing env {env_k!r}')
+                if NIGHTLY_FORBIDDEN_ACTS.search(run):
+                    bad.append(f'{rel}: job `{j}` step {st.get("name")!r} performs a production signing/publishing act forbidden in nightly')
+                if 'gh release create' in run:
+                    for block in re.split(r'(?=\bgh\s+release\s+create\b)', run):
+                        if not re.match(r'\bgh\s+release\s+create\b', block):
+                            continue
+                        if '--prerelease' not in block or '--latest=false' not in block:
+                            bad.append(f'{rel}: job `{j}` gh release create must pass both --prerelease and --latest=false')
+                for upload_line in re.findall(r'gh\s+release\s+upload\s+([^\n]+)', run):
+                    tokens = upload_line.strip().split()
+                    if not tokens or tokens[0] != 'nightly':
+                        bad.append(f'{rel}: job `{j}` gh release upload may only target the rolling `nightly` tag: {upload_line.strip()}')
+                if 'gh release delete' in run or '/git/refs/tags/' in run:
+                    if NIGHTLY_TAG_GUARD_FRAGMENT not in run:
+                        bad.append(f'{rel}: job `{j}` tag/release cleanup must enforce strict nightly tag regex {NIGHTLY_TAG_GUARD_FRAGMENT}')
+            if job_signs and env_name != NIGHTLY_ALLOWED_ENV:
+                bad.append(f'{rel}: job `{j}` signs nightly manifests without declaring environment: {NIGHTLY_ALLOWED_ENV}')
+        if not has_pubkey_check:
+            bad.append(f'{rel}: nightly build must run scripts/check-release-pubkey.sh (fail-closed key anchor check)')
+        if not has_license_gate:
+            bad.append(f'{rel}: nightly build must run scripts/license-gate.py to enforce license policy and generate third-party NOTICE')
+        if not acting:
+            bad.append(f'{rel}: expected at least one acting nightly publish/prune job')
         return bad
     for j in sorted(acting):
         seen, stack, guarded = set(), [j], False
@@ -313,25 +412,57 @@ class TheTree(unittest.TestCase):
 
     def test_the_known_acting_workflows_are_seen(self):
         # A pattern that stops matching would turn the rule green by seeing nothing. These act today.
-        for rel in ('.github/workflows/release-candidate.yml', '.github/workflows/publish-packages.yml',
+        for rel in ('.github/workflows/publish-packages.yml',
                     '.github/workflows/docs-site-deploy.yml', '.github/workflows/release.yml',
-                    '.github/workflows/regenerate.yml', TRAIN):
-            if not (ROOT / rel).exists() and public_export():
-                continue  # the Community export withholds the development repository's release workflows
+                    '.github/workflows/nightly.yml', TRAIN):
             doc = yaml.safe_load((ROOT / rel).read_text())
             self.assertTrue(any(acting_steps(j) for j in doc['jobs'].values()), f'{rel}: no acting step seen')
-
-    def test_a_release_candidate_starts_only_from_a_dispatch(self):
-        if not (ROOT / '.github/workflows/release-candidate.yml').exists() and public_export():
-            self.skipTest('the Community export withholds the development repository\'s release workflows')
-        doc = yaml.safe_load((ROOT / '.github/workflows/release-candidate.yml').read_text())
-        self.assertEqual(sorted(triggers(doc)), ['workflow_dispatch'])
 
     def test_the_public_release_exception_is_checked(self):
         doc = yaml.safe_load((ROOT / '.github/workflows/release.yml').read_text())
         self.assertEqual(exception_holds(doc, '.github/workflows/release.yml'), [])
         doc['jobs']['goreleaser']['if'] = "github.event_name == 'push'"
         self.assertTrue(exception_holds(doc, '.github/workflows/release.yml'))
+
+    def test_the_public_nightly_exception_is_checked(self):
+        raw = (ROOT / '.github/workflows/nightly.yml').read_text()
+        doc = yaml.safe_load(raw)
+        self.assertEqual(exception_holds(doc, '.github/workflows/nightly.yml'), [])
+
+        # Removing any required guard fails closed.
+        for guard in NIGHTLY_REQUIRED_GUARDS:
+            mutated = yaml.safe_load(raw)
+            mutated['jobs']['publish']['if'] = mutated['jobs']['publish']['if'].replace(guard, 'true')
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'missing guard {guard}')
+
+        # Adding a forbidden production environment fails closed.
+        for bad_env in ('ota-release-ceremony', 'release-train', 'packages-publish'):
+            mutated = yaml.safe_load(raw)
+            mutated['jobs']['publish']['environment'] = bad_env
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'allowed {bad_env}')
+
+        # Dropping environment: nightly-ota from the signing job fails closed.
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish'].pop('environment', None)
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
+
+        # Omitting check-release-pubkey.sh or license-gate.py fails closed.
+        for req in ('scripts/check-release-pubkey.sh', 'scripts/license-gate.py'):
+            mutated = yaml.safe_load(raw.replace(req, 'true'))
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'omitted {req}')
+
+        # Marking nightly as latest or omitting --prerelease fails closed.
+        for needle, repl in (('--prerelease', ''), ('--latest=false', '--latest=true')):
+            mutated = yaml.safe_load(raw.replace(needle, repl))
+            self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'), f'mutated {needle}')
+
+        # Signing with cosign or referencing stable OTA private key in nightly fails closed.
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish']['steps'].append({'name': 'bad', 'run': 'cosign sign-blob checksums.txt'})
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
+        mutated = yaml.safe_load(raw)
+        mutated['jobs']['publish']['steps'][0]['env'] = {'OLIVARES_OTA_PRIVKEY': '${{ secrets.OLIVARES_OTA_PRIVKEY }}'}
+        self.assertTrue(exception_holds(mutated, '.github/workflows/nightly.yml'))
 
 
 class TheTrainException(unittest.TestCase):
@@ -487,12 +618,30 @@ class TheRuleTurnsRed(unittest.TestCase):
     def test_an_authorize_that_checks_nothing_is_refused(self):
         self.assertTrue(self.check(GOOD.replace('[ "$CONFIRM" = "$EXPECT" ] || exit 1', 'true', 1)))
 
+    def test_a_self_dispatch_exception_allows_only_its_own_dispatch(self):
+        rel = '.github/workflows/fixture.yml'
+        run = 'sleep 1\ngh workflow run fixture.yml --repo "$GITHUB_REPOSITORY" --ref main -f chain="$NEXT"\n'
+        good = {'on': {'push': None}, 'jobs': {
+            'work': {'runs-on': 'x', 'steps': [{'run': 'make'}]},
+            'clock': {'runs-on': 'x', 'permissions': {'actions': 'write'}, 'steps': [{'run': run}]}}}
+        self.assertEqual(self_dispatch_holds(good, rel), [])
+        for widen in (lambda d: d['jobs']['clock']['permissions'].update(contents='write'),
+                      lambda d: d['jobs']['clock'].update(environment='release'),
+                      lambda d: d['jobs']['clock']['steps'].insert(0, {'uses': 'actions/checkout@v4'}),
+                      lambda d: d['jobs']['clock']['steps'][0].update(run=run.replace('fixture.yml', 'release.yml')),
+                      lambda d: d['jobs']['clock']['steps'][0].update(run=run.replace('--ref main', '--ref "$REF"')),
+                      lambda d: d['jobs']['clock']['steps'][0].update(run=run + 'gh release create 1.0.0\n'),
+                      lambda d: d['jobs']['work']['steps'][0].update(run='git push origin HEAD:main')):
+            mutated = copy.deepcopy(good)
+            widen(mutated)
+            self.assertTrue(self_dispatch_holds(mutated, rel), mutated)
+
     def test_each_kind_of_act_is_seen(self):
         for act in ('git push origin refs/tags/1.0.0', 'git -C . tag -a 1.0.0 HEAD -m x', 'gh release upload 1.0.0 f',
                     'git -c credential.helper= -c "credential.helper=$h" push https://x/r.git a:refs/heads/main',
                     'gh workflow run release.yml', 'gh api -X POST repos/o/r/dispatches', 'docker push img',
-                    'cosign sign img', 'bash scripts/tag-enterprise-release.sh --tag 1.0.0',
-                    'python3 scripts/paired-release.py follow', 'bash scripts/publish-business-release.sh'):
+                    'cosign sign img', 'bash scripts/publish-native-release-packages.sh',
+                    'bash scripts/publish-package-repositories.sh --mode promote --apply'):
             self.assertTrue(acting_steps({'steps': [{'run': act}]}), act)
         for quiet in ('git tag -l', 'git tag --points-at HEAD', 'gh release view 1.0.0', 'git fetch origin', 'git log'):
             self.assertFalse(acting_steps({'steps': [{'run': quiet}]}), quiet)

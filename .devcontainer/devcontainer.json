@@ -2,7 +2,7 @@
   "name": "Olivares AI",
   "image": "mcr.microsoft.com/devcontainers/base:bookworm",
   "features": {
-    "ghcr.io/devcontainers/features/go:1": { "version": "1.26.11" },
+    "ghcr.io/devcontainers/features/go:1": { "version": "1.26.12" },
     "ghcr.io/devcontainers/features/node:1": { "version": "24" },
     "ghcr.io/devcontainers/features/github-cli:1": {}
   },
@@ -15,5 +15,5 @@
       "extensions": ["golang.go", "task.vscode-task", "editorconfig.editorconfig"]
     }
   },
-  "comment": "task provider:docs[:check] also needs OpenTofu/Terraform on PATH (see provider-ci.yml for the pinned install); not installed here by default."
+  "comment": "task provider:docs[:check] also needs OpenTofu/Terraform on PATH (the provider's CI pins its version); not installed here by default."
 }

@@ -409,7 +409,7 @@ describe('SessionEvidence tells a cost event only where Usage opens', () => {
     renderIntel(<SessionEvidence liveRef="lr-1" onExpand={() => {}} />, {
       queryClient: clientAtEdition('engineer'),
     })
-    // Money is told where the Usage page opens (features/usage, EDITIONS U2): a tree
+    // Money is told where the Usage page opens (features/usage): a tree
     // without that page neither lists nor counts the cost event, to this person too.
     const touched = HOLDS_EDITION_FOLDERS
       ? /^Resources touched\s*2$/

@@ -23,7 +23,7 @@ BUSINESS_SURFACES = frozenset({"deploy", "redteam"})
 _RANK = {"community": 0, "engineer": 1, "business": 2, "enterprise": 3}
 KNOWN_EDITIONS = frozenset({"community", "enterprise", "business"})
 # The demo dataset's steps (scripts/seed-demo-dataset.py STEPS) whose writes an edition may refuse: they seed
-# capabilities EDITIONS.md places above Community. Every other step seeds Community's own surfaces, where an
+# capabilities placed above Community. Every other step seeds Community's own surfaces, where an
 # edition refusal is a defect of the engine and stays an error.
 EDITION_STEPS = frozenset({"templates", "skills", "mcp", "communications", "dlp", "budgets", "evals"})
 

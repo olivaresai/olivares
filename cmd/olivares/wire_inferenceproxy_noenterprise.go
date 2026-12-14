@@ -14,10 +14,10 @@ import (
 )
 
 // The inference proxy, its egress rules and its device grants are part of Olivares AI
-// Engineer (EDITIONS.md P10), and the Community export withholds them with what is built
+// Engineer, and the Community export withholds them with what is built
 // on the proxy's policy and its PEP: the governed Chat path of the models module and Ask.
 // The registry placeholder holds the inferenceproxy namespace and its tables, so what was
-// stored stays in the store and in a backup (EDITIONS.md rule 2.5); this build opens no
+// stored stays in the store and in a backup; this build opens no
 // proxy listener. The licensed build constructs them (wire_inferenceproxy_enterprise.go).
 
 // inferenceProxyWiring holds nothing in a Community build.

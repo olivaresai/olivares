@@ -49,6 +49,27 @@ func sessionsGitDocumentation(method, pattern string) (api.ModuleOperationDocume
 			"hunks", oas.Obj("type", "object", "required", []string{"path", "staged", "unstaged", "truncated"}, "description", "With path: the file's staged hunks (HEAD to index) and unstaged hunks (index to work tree). A new, deleted, binary or untracked file has none; it is staged whole.",
 				"properties", oas.Obj("path", oas.Obj("type", "string"), "staged", hunkList, "unstaged", hunkList,
 					"truncated", oas.Obj("type", "boolean", "description", "True when a side held more than 200 hunks; the first 200 are listed."))),
+			"ship", oas.Obj("type", "object", "required", []string{"commit", "left_out", "truncated"}, "description", "With ship=1: what a ship of this session would commit now (this session's changes, and only them) and the folder's other changes it would leave in the work tree, uncommitted, with why.",
+				"properties", oas.Obj(
+					"commit", oas.Obj("type", "array", "items", oas.Obj("type", "string"), "description", "The paths a ship commits: changes this session's turns made, and nothing else."),
+					"left_out", oas.Obj("type", "array", "items", oas.Obj("type", "object", "required", []string{"path", "reason"}, "properties", oas.Obj(
+						"path", oas.Obj("type", "string"),
+						"reason", oas.Obj("type", "string", "enum", oas.Enum("outside_session", "other_session", "other_person", "unknown"), "description", "outside_session: changed while none of this session's turns ran, staged outside the session, or written by the shipper outside the session; other_session: changed while another session worked in an overlapping folder or written by another person through the product; other_person: another person was working in the folder (terminal, SFTP, or Git action) during the turn; unknown: no complete record of the turn or remote-control session start."),
+						"session_run", oas.Obj("type", "string", "description", "The other session, only when it is the reader's own."),
+						"session_name", oas.Obj("type", "string", "description", "That session's name, only when it is the reader's own.")))),
+					"truncated", oas.Obj("type", "boolean", "description", "True when the folder holds more changes than the 200 its status lists."),
+					"push", oas.Obj("type", "object", "required", []string{"ahead", "other_commits"}, "description", "Commits already on the branch ahead of its upstream or base that will be pushed with this ship.",
+						"properties", oas.Obj(
+							"ahead", oas.Obj("type", "integer", "minimum", 0, "description", "Total commits already on the branch ahead of its upstream or base."),
+							"other_commits", oas.Obj("type", "integer", "minimum", 0, "description", "How many of those commits were not made by this session's ships."),
+							"truncated", oas.Obj("type", "boolean", "description", "True when more than 20 commits are ahead."),
+							"commits", oas.Obj("type", "array", "items", oas.Obj("type", "object", "required", []string{"sha", "subject", "by_this_session"}, "properties", oas.Obj(
+								"sha", oas.Obj("type", "string"),
+								"subject", oas.Obj("type", "string"),
+								"by_this_session", oas.Obj("type", "boolean"),
+								"yours", oas.Obj("type", "boolean", "description", "True when the commit was authored by the reader."),
+								"author", oas.Obj("type", "string", "description", "Author name, included only when yours is true; another person is never named."))))))),
+			),
 			"operation", oas.Obj("type", "object", "required", []string{"kind"}, "description", "The merge, rebase or cherry-pick paused in the folder, read from Git's state files; absent when none is.",
 				"properties", oas.Obj("kind", oas.Obj("type", "string", "enum", oas.Enum("merge", "rebase", "cherry-pick")))),
 			"conflict", oas.Obj("type", "object", "required", []string{"path", "text", "base", "ours", "theirs", "working"}, "description", "With path, for a file in conflict (no hunks then): the text each side holds, null where that side has no such file.",
@@ -56,7 +77,9 @@ func sessionsGitDocumentation(method, pattern string) (api.ModuleOperationDocume
 					"text", oas.Obj("type", "boolean", "description", "False when a side is binary, larger than 256 KiB or not a regular file; no text is given and the file is resolved by choosing a side."),
 					"base", sideText, "ours", sideText, "theirs", sideText, "working", sideText))))
 		responses["200"] = oas.JSONRespSchema("Confined local Git status and folder write policy", schema)
-		doc.TrailingParameters = []map[string]any{oas.Param("path", "query", "A file of the folder whose hunks the answer also lists. Reading them changes nothing.", false, oas.Obj("type", "string", "minLength", 1, "maxLength", 4096))}
+		doc.TrailingParameters = []map[string]any{oas.Param("path", "query", "A file of the folder whose hunks the answer also lists. Reading them changes nothing.", false, oas.Obj("type", "string", "minLength", 1, "maxLength", 4096)),
+			oas.Param("ship", "query", "1: the answer also says what a ship would commit (this session's changes), what it would leave out and why, and what commits already on the branch would be pushed. Reading it changes nothing in the folder.", false, oas.Obj("type", "string", "enum", oas.Enum("1"))),
+			oas.Param("base", "query", "Optional merge base branch name for ship=1 push preview when the current branch has no upstream.", false, oas.Obj("type", "string", "minLength", 1, "maxLength", 512))}
 	} else {
 		responses["200"] = oas.JSONRespSchema("Local Git operation completed", oas.Obj("type", "object", "required", []string{"ok"}, "properties", oas.Obj("ok", oas.Obj("type", "boolean"))))
 		props := oas.Obj("paths", oas.Obj("type", "array", "minItems", 1, "maxItems", 200, "items", oas.Obj("type", "string", "maxLength", 4096)), "message", oas.Obj("type", "string", "maxLength", 8192, "description", "Nonblank commit message, at most 8192 UTF-8 bytes. Both Git identities come from the authenticated user profile."), "name", oas.Obj("type", "string", "maxLength", 512), "create", oas.Obj("type", "boolean"), "work_lease_fence", oas.Obj("type", "integer", "format", "int64", "minimum", 1))

@@ -16,7 +16,7 @@ import (
 
 // errSSORequiresBusiness is the cause the Community build gives a configured
 // OLIVARES_SSO_PROTOCOL: sign-in with an organization's OIDC or SAML identity
-// provider is Business (EDITIONS I4).
+// provider is Business.
 var errSSORequiresBusiness = errors.New("single sign-on with an OIDC or SAML identity provider is part of Olivares AI Business")
 
 // newFederation is the Community build's: it links no SSO provider, and every SSO route
@@ -37,7 +37,7 @@ func newFederation(getenv func(string) string, log *slog.Logger) auth.Federation
 func newFederationBuilder() auth.FederationBuilder { return nil }
 
 // endSingleSignOnAtStart is the Community build's promotion hook for single sign-on, which
-// it does not carry (EDITIONS I4, rule 5). Nothing here can verify an identity provider's
+// it does not carry. Nothing here can verify an identity provider's
 // sign-out, so the sessions single sign-on minted end before leadership becomes visible
 // instead of staying valid where the provider can no longer end them; password sessions
 // stay. Every account that signs in only through an identity provider is named, with the

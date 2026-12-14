@@ -882,11 +882,13 @@ func printRaw(cmd *cobra.Command, b []byte) error {
 // logged. A body that is not the envelope is kept verbatim: an engine that
 // answered with something else is exactly when the raw bytes matter.
 func httpErr(status int, b []byte) error {
-	refusal := &apiRefusal{status: status, text: describeAPIRefusal(status, b)}
+	refusal := &apiRefusal{status: status, text: describeAPIRefusal(status, b), raw: append([]byte(nil), b...)}
 	var env apiErrorEnvelope
 	if json.Unmarshal(b, &env) == nil {
 		refusal.code = strings.TrimSpace(env.Error.Code)
 		refusal.remedy = termSafe(strings.TrimSpace(env.Error.Remedy))
+		refusal.message = termSafe(strings.TrimSpace(env.Error.Message))
+		refusal.reason = strings.TrimSpace(env.Reason)
 	}
 	var err error = refusal
 	switch {
@@ -941,6 +943,9 @@ type apiErrorEnvelope struct {
 		Module  string `json:"module"`
 		Remedy  string `json:"remedy"`
 	} `json:"error"`
+	// Reason is the one cause a refusal names beside its code, where its route gives one
+	// (a ship's commit_refused).
+	Reason string `json:"reason"`
 }
 
 // apiRefusal is an engine refusal: the sentence a person reads, and the status and
@@ -951,6 +956,10 @@ type apiRefusal struct {
 	code   string
 	text   string
 	remedy string
+	// message is the engine's own message and reason the cause it names beside the code,
+	// when it names one. raw holds the engine's JSON body for structured refusal fields.
+	message, reason string
+	raw             []byte
 }
 
 func (e *apiRefusal) Error() string { return e.text }

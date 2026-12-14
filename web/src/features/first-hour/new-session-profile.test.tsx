@@ -499,7 +499,7 @@ describe('the profile in the New session dialog', () => {
     await waitFor(() => expect(select).toHaveTextContent('claude-b'))
   })
 
-  // (srv17): with several sign-ins the advanced launch opened on "Select a profile";
+  // With several sign-ins the advanced launch opened on "Select a profile";
   // it opens on the one this form shows.
   it('hands the advanced launch the sign-in the form shows', async () => {
     vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
@@ -848,7 +848,7 @@ describe('the usage of the accounts in the New session dialog', () => {
     ).not.toHaveAttribute('aria-disabled', 'true')
   })
 
-  // EDITIONS U7: the default sign-in is offered with its own share of the week and of five
+  // The default sign-in is offered with its own share of the week and of five
   // hours, which the engine's readiness answer carries for the tool's own login.
   it("shows the default sign-in's 5-hour and weekly use, as an account's", async () => {
     const answer = readinessOf({ claude: 'own_login' })

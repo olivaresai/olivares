@@ -79,6 +79,51 @@ func useServerConfiguration(cmd *cobra.Command, dataDir string) error {
 	return nil
 }
 
+// serverPostgresStore is the PostgreSQL store the service of the installation at dataDir
+// runs on: the --dsn its unit gives `olivares serve` (OLIVARES_EXTRA_ARGS
+// in the env file the install manifest names, as `olivares setup` writes it for the
+// postgres-prod profile), with the file that says so. ok is false for an installation
+// whose service runs on SQLite, has no env file this account can trust, or names no
+// --dsn: a command then opens the store the data directory holds, as before.
+func serverPostgresStore(dataDir string) (config, dsn string, ok bool) {
+	config = installConfigFor(dataDir)
+	if config == "" {
+		return "", "", false
+	}
+	values, err := readServerEnvFile(config)
+	if err != nil {
+		return "", "", false
+	}
+	flags := serveFlagValues(values["OLIVARES_EXTRA_ARGS"])
+	if flags["engine"] != "postgres" || flags["dsn"] == "" {
+		return "", "", false
+	}
+	return config, flags["dsn"], true
+}
+
+// serveFlagValues reads the long flags of a serve argument string, in the --name=value
+// and --name value forms; the last occurrence wins, as for the command itself.
+func serveFlagValues(args string) map[string]string {
+	out := map[string]string{}
+	fields := strings.Fields(args)
+	for i := 0; i < len(fields); i++ {
+		name, ok := strings.CutPrefix(fields[i], "--")
+		if !ok || name == "" {
+			continue
+		}
+		value, inline := "", false
+		if n, v, found := strings.Cut(name, "="); found {
+			name, value, inline = n, v, true
+		}
+		if !inline && i+1 < len(fields) && !strings.HasPrefix(fields[i+1], "--") {
+			i++
+			value = fields[i]
+		}
+		out[name] = strings.Trim(value, `"'`)
+	}
+	return out
+}
+
 // readServerEnvFile reads the OLIVARES_* assignments of a systemd EnvironmentFile.
 func readServerEnvFile(path string) (map[string]string, error) {
 	linfo, err := os.Lstat(path)

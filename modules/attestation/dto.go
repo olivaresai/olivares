@@ -78,7 +78,7 @@ type tlogDTO struct {
 // of evidence the verdict rests on, and whether anything authenticated it.
 //
 // kind is the constant "self_declared" and attested is constant false, and that is
-// NOT the defect PR #730 fixed — it is the opposite of it. published/status were
+// NOT the defect PR fixed — it is the opposite of it. published/status were
 // constant because a fact the binary CAN read (its own link-time stamps) was never
 // read; these two are constant because the fact they describe is not reachable from
 // a running process AT ALL: every anchor it holds was chosen by whoever linked it,

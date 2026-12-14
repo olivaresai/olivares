@@ -886,7 +886,7 @@ test('first-hour guard leaves numbers that are not the release identity alone', 
   })
 })
 
-// AI tools shows which menu a tool has only once its reads finish (#330: Codex was
+// AI tools shows which menu a tool has only once its reads finish (: Codex was
 // listed as not installed 30 s after the stage had already looked for its options).
 const notInstalled = `<p data-testid="not-installed">Not installed: Codex · Ollama
   <button onclick="this.insertAdjacentHTML('afterend', '<div role=menuitem>Install Codex</div>')">Install</button></p>`

@@ -25,6 +25,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/stepup"
 )
 
 // An administrator names the server in the browser: the engine stores the address, restarts
@@ -65,14 +67,10 @@ func TestStoredPublicURLReissuesLeafAndRestarts(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		defer resp.Body.Close()
+		code, text := stepup.Send(t, client, req)
 		out := map[string]any{}
-		_ = json.NewDecoder(resp.Body).Decode(&out)
-		return resp.StatusCode, out
+		_ = json.Unmarshal(text, &out)
+		return code, out
 	}
 	// serve runs one start of the engine, calls during while it serves, then stops it.
 	serve := func(during func()) error {

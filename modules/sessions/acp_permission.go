@@ -25,7 +25,15 @@ type acpToolCall struct {
 	facts      codexApprovalFacts
 	// title is the call's title as the agent sent it, trimmed: OpenCode's names the tool
 	// (acpSessionTool). It is never shown; fallbackTitle is the display copy.
-	title           string
+	title string
+	// metaToolName is the toolCall's _meta.toolName: Qwen Code names there the tool it
+	// registered (qwenSessionMCPCall). It is never shown.
+	metaToolName string
+	// vibeToolName and vibeEffectKind are the toolCall's _meta.tool_name and
+	// _meta.effect_kind: Mistral Vibe names there the tool an effect runs and its kind
+	// (vibeSessionMCPCall). They are never shown.
+	vibeToolName    string
+	vibeEffectKind  string
 	securityWarning string
 	questionPrompt  string
 	fallbackTitle   string
@@ -37,6 +45,10 @@ type acpToolCall struct {
 	// A driver whose tool's executed key was measured reads that key (OpenCode runs
 	// command); for any other, which one runs is unknown and the request is refused.
 	commandsDisagree bool
+	// keysRepeat is set when one object of the call gives a key twice, or two keys that
+	// differ only in case (jsonKeysRepeat): the facts read here may then not be the input
+	// the tool runs, and the request is refused whatever the driver.
+	keysRepeat bool
 }
 
 type acpRequestPermissionParams struct {
@@ -237,14 +249,19 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 	// A registry agent may name only the call's id in its request (Mistral Vibe 3.1.1): the
 	// tool_call update that named the call carried its kind and facts. They are joined only
 	// to a request that names nothing but the call (onServerRequest), and only for that call.
-	if acpGenericDriver(s.driver) && hasRecorded && recorded.ToolCallID == params.ToolCall.ToolCallID {
+	// Kimi Code's request names its tool too (kimiStreamedCall): the facts of a call under
+	// another name are not this call's.
+	if acpGenericDriver(s.driver) && hasRecorded && recorded.ToolCallID == params.ToolCall.ToolCallID &&
+		(s.driver != providerDriverKimi || recorded.title == params.ToolCall.title) {
 		params.ToolCall.Kind, params.ToolCall.facts, params.ToolCall.commandsDisagree = recorded.Kind, recorded.facts, recorded.commandsDisagree
+		params.ToolCall.keysRepeat = params.ToolCall.keysRepeat || recorded.keysRepeat
+		params.ToolCall.vibeToolName, params.ToolCall.vibeEffectKind = recorded.vibeToolName, recorded.vibeEffectKind
 	}
 	interactionOpts := acpInteractionOptions(params.Options)
 	isQuestion := s.driver == providerDriverAntigravity && len(interactionOpts) > 0 &&
-		params.ToolCall.Kind == "other" && !params.ToolCall.commandsDisagree &&
+		params.ToolCall.Kind == "other" && !params.ToolCall.commandsDisagree && !params.ToolCall.keysRepeat &&
 		strings.TrimSpace(params.ToolCall.facts.CommandLine) == "" && len(params.ToolCall.facts.FilePaths) == 0
-	if acpRefusesWithoutFacts(s.driver, params.ToolCall, s.cfg.ownMCPOnly) && !isQuestion {
+	if params.ToolCall.keysRepeat || (acpRefusesWithoutFacts(s.driver, params.ToolCall, s.cfg.ownMCPOnly) && !isQuestion) {
 		s.warn("sessions: a provider permission carried no command or path for the policy to review and was refused",
 			"run_ref", s.cfg.RunRef, "method", req.method, "tool_kind", params.ToolCall.Kind,
 			"tool", clipCause(strings.SplitN(params.ToolCall.ToolCallID, "__", 2)[0]), "session_mcp_configured", len(s.cfg.sessionMCP) > 0, "own_mcp_only", s.cfg.ownMCPOnly)
@@ -365,6 +382,9 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 // model controls. Such a call goes to the authority like any other tool request,
 // and the call itself reaches the session MCP edge under the session's policy.
 func acpRefusesWithoutFacts(driver string, call acpToolCall, ownMCPOnly bool) bool {
+	if call.keysRepeat {
+		return true
+	}
 	if acpGenericDriver(driver) {
 		// A registry agent's executed command key was not measured: an input naming two
 		// different commands would show the approver one while the tool may run the other.
@@ -373,6 +393,21 @@ func acpRefusesWithoutFacts(driver string, call acpToolCall, ownMCPOnly bool) bo
 		}
 		if driver == providerDriverAntigravity && call.Kind == "think" {
 			return false
+		}
+		if driver == providerDriverQwen && ownMCPOnly && call.facts.CommandLine == "" && len(call.facts.FilePaths) == 0 {
+			if _, ok := qwenSessionMCPCall(call); ok {
+				return false
+			}
+		}
+		if driver == providerDriverKimi && ownMCPOnly && call.facts.CommandLine == "" && len(call.facts.FilePaths) == 0 {
+			if _, ok := kimiSessionMCPCall(call); ok {
+				return false
+			}
+		}
+		if driver == providerDriverVibe && ownMCPOnly && call.facts.CommandLine == "" && len(call.facts.FilePaths) == 0 {
+			if _, ok := vibeSessionMCPCall(call); ok {
+				return false
+			}
 		}
 		return !call.facts.Complete
 	}
@@ -416,10 +451,39 @@ func geminiSessionMCPCall(call acpToolCall) bool {
 //   - Gemini CLI: the call id it builds from the name it registered the tool under
 //     (geminiSessionMCPCall), only when the launch proved the session MCP server is the only
 //     one it can start. A name the CLI cut short ("...") names no tool.
+//   - Qwen Code and Kimi Code: the name they registered the tool under (qwenSessionMCPCall,
+//     kimiSessionMCPCall), only when the launch proved the session MCP server is the only
+//     one they can start.
+//   - Mistral Vibe: the name its effect runs the tool under (vibeSessionMCPCall), from the
+//     tool_call update joined to its request, under the same proof.
 //
 // Every other agent's request for an MCP tool was not measured, and names none.
 func acpSessionTool(driver string, call acpToolCall, ownMCPOnly bool) string {
-	if call.Kind != "other" || call.commandsDisagree || call.facts.CommandLine != "" || len(call.facts.FilePaths) > 0 {
+	if call.commandsDisagree || call.facts.CommandLine != "" || len(call.facts.FilePaths) > 0 {
+		return ""
+	}
+	if driver == providerDriverQwen {
+		if !ownMCPOnly {
+			return ""
+		}
+		name, _ := qwenSessionMCPCall(call)
+		return name
+	}
+	if driver == providerDriverKimi {
+		if !ownMCPOnly {
+			return ""
+		}
+		name, _ := kimiSessionMCPCall(call)
+		return name
+	}
+	if driver == providerDriverVibe {
+		if !ownMCPOnly {
+			return ""
+		}
+		name, _ := vibeSessionMCPCall(call)
+		return name
+	}
+	if call.Kind != "other" {
 		return ""
 	}
 	var name string
@@ -443,6 +507,25 @@ func acpSessionTool(driver string, call acpToolCall, ownMCPOnly bool) string {
 	return name
 }
 
+// qwenSessionMCPCall names the tool of the server named olivares that a Qwen Code
+// permission request is for. Qwen Code 0.28.4 puts in the request's _meta.toolName the
+// name it registered the tool under, mcp__<server>__<tool>, built from the server's name
+// and the tool's own name (DiscoveredMCPTool), and never from the call's arguments; its
+// kind is read for a tool the server marks read-only and other otherwise. A tool name
+// with a double underscore is not taken: it could be another server's prefix. The
+// prefix proves the server only when no other server can start (launchOwnMCPOnly),
+// which the callers check.
+func qwenSessionMCPCall(call acpToolCall) (string, bool) {
+	if call.Kind != "read" && call.Kind != "other" {
+		return "", false
+	}
+	name, ok := strings.CutPrefix(call.metaToolName, "mcp__"+sessionMCPServerName+"__")
+	if !ok || strings.Contains(name, "__") || !sessionToolName(name) {
+		return "", false
+	}
+	return name, true
+}
+
 // sessionToolName reports whether name can be a tool of the session MCP server: lower-case
 // letters, digits and underscores, starting with a letter, at most 64 bytes.
 func sessionToolName(name string) bool {
@@ -463,4 +546,45 @@ func clipToolKind(kind string) string {
 		return "other"
 	}
 	return kind
+}
+
+// kimiSessionMCPCall names the tool of the server named olivares that a Kimi Code
+// permission request is for. Kimi Code 2.7.3 titles the request with the name the call
+// runs under (buildPermissionToolCallUpdate: req.toolName), for an MCP tool
+// mcp__<server>__<tool> with every character outside [a-zA-Z0-9_-] of each part turned
+// into "_" and runs of "_" made one (qualifyMcpToolName); the request names no kind, and
+// the streamed call's kind is other (inferToolKind). The server named in the session's
+// ACP setup is the one that answers to its name (MergedMcpConnectionView). A tool name
+// with a double underscore is not taken, and the prefix proves the server only when no
+// other server can start (launchOwnMCPOnly).
+func kimiSessionMCPCall(call acpToolCall) (string, bool) {
+	if call.Kind != "" && call.Kind != "other" {
+		return "", false
+	}
+	name, ok := strings.CutPrefix(call.title, "mcp__"+sessionMCPServerName+"__")
+	if !ok || strings.Contains(name, "__") || !sessionToolName(name) {
+		return "", false
+	}
+	return name, true
+}
+
+// vibeSessionMCPCall names the tool of the server named olivares that a Mistral Vibe call
+// is for. Vibe 3.1.1 runs an MCP tool from its TypeScript runtime as an effect of kind
+// tool (ACP kind other) whose _meta.tool_name is <group>.<tool>, the name the runtime
+// calls it by (measured on Debian 13: mcp_olivares.olivares_work_list). The group of a
+// server is mcp_<its name> only when no other server's name gives the same group, and a
+// suffixed name otherwise (mcp-naming v1); its servers are merged by name, and the one
+// named olivares is the engine's (VIBE_MCP_SERVERS, above the user and project files).
+// A tool name with a dot, or outside the session tools' names, is not taken. The prefix
+// proves the server only when no other source can define one (launchOwnMCPOnly), which
+// the callers check.
+func vibeSessionMCPCall(call acpToolCall) (string, bool) {
+	if call.Kind != "other" || call.vibeEffectKind != "tool" {
+		return "", false
+	}
+	name, ok := strings.CutPrefix(call.vibeToolName, "mcp_"+sessionMCPServerName+".")
+	if !ok || !sessionToolName(name) {
+		return "", false
+	}
+	return name, true
 }

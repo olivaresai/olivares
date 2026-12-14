@@ -87,6 +87,13 @@ func (s LoginComponentState) refusesRecordedDemand() bool {
 // or by reducing the global/default posture.
 var ErrLoginEnforcementComponentAbsent = errors.New("auth: login_enforcement_unavailable: this deployment has configured login enforcement recorded for an enforcing build, and this build cannot enforce it")
 
+// ErrSignInAdministratorsOnly is the refusal of a new session to anyone but an administrator
+// while the stored login posture is in force and this build cannot enforce it:
+// a restriction the organization stored keeps refusing, and the administrators keep
+// signing in so they can lift it (FederationService.LiftLoginPosture) or install the edition
+// that enforces it. It is ErrLoginEnforcementComponentAbsent, so the API answers it the same.
+var ErrSignInAdministratorsOnly = fmt.Errorf("%w; sign-in is open only to administrators until an administrator lifts the stored login posture or Olivares AI Business is installed", ErrLoginEnforcementComponentAbsent)
+
 // ErrLoginComponentState is returned when a declared login component state is unset,
 // unknown, or disagrees with the wired login policy.
 var ErrLoginComponentState = errors.New("auth: login component state does not match the wired login policy")
@@ -225,10 +232,14 @@ func GlobalDefaultLoginDemand(ctx context.Context, as store.AuthScope) (bool, er
 
 // guardNewLoginSession is the absent-component guard for a new session. For any state
 // other than Absent it does nothing and takes no lock. For Absent it takes L, reads the
-// observation and the global/default posture in the same transaction, and refuses when
-// both are present. It is idempotent, so the session create seam repeats it as defense;
-// a late call after a directory or audit lock fails with the store's lock-order error.
-func (a *Authenticator) guardNewLoginSession(ctx context.Context, as store.AuthScope) error {
+// observation and the global/default posture in the same transaction and, when both are
+// present, admits only an administrator (a superadmin, or an admin or owner in a tenant):
+// user is the account the session is for, zero while it is not known yet, which admits
+// nobody. The posture is a refusal this build cannot evaluate, so it closes sign-in to
+// everyone but the people who lift it. It is idempotent, so the
+// session create seam repeats it as defense; a late call after a directory or audit lock
+// fails with the store's lock-order error.
+func (a *Authenticator) guardNewLoginSession(ctx context.Context, as store.AuthScope, user model.ID) error {
 	if !a.LoginComponentState().refusesRecordedDemand() {
 		return nil
 	}
@@ -243,10 +254,45 @@ func (a *Authenticator) guardNewLoginSession(ctx context.Context, as store.AuthS
 	if err != nil {
 		return err
 	}
-	if demand {
-		return ErrLoginEnforcementComponentAbsent
+	if !demand {
+		return nil
 	}
-	return nil
+	admin, err := administratorIn(ctx, as, user)
+	if err != nil {
+		return err
+	}
+	if admin {
+		return nil
+	}
+	return ErrSignInAdministratorsOnly
+}
+
+// administratorIn reports, inside as, whether user is an administrator: a superadmin, or
+// an admin or owner in a tenant (not confined to a workspace). A zero user is nobody.
+func administratorIn(ctx context.Context, as store.AuthScope, user model.ID) (bool, error) {
+	if user.IsZero() {
+		return false, nil
+	}
+	u, err := as.Users().Get(ctx, user)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if u.IsSuperadmin {
+		return true, nil
+	}
+	rows, err := drainList(ctx, as.Memberships().List, byEq("user_id", user.String(), 0))
+	if err != nil {
+		return false, err
+	}
+	for _, m := range rows {
+		if (m.Role == RoleAdmin || m.Role == RoleOwner) && m.WorkspaceID.IsZero() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // guardConfigWrite takes L first for a federation config write, whatever the state. For

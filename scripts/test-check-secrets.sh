@@ -142,7 +142,7 @@ set -u
 # The ambient git environment OUTRANKS `-C`: with GIT_DIR exported — which git does
 # from every LINKED worktree, i.e. from every parallel session — this script's throwaway
 # repositories would be driven into the LIVE repository instead. Measured 2026-08-06;
-# it left the branch of PR #526 pointing at a fixture commit. Fail closed: a missing
+# it left the branch of PR pointing at a fixture commit. Fail closed: a missing
 # sanitiser is "I could not isolate", never "isolation was not needed".
 _olivares_git_env="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/lib/git-env.sh"
 # shellcheck source=/dev/null
@@ -187,7 +187,7 @@ _olivares_exec_workdir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]:-$0}")" && pwd)/
 }
 unset _olivares_exec_workdir
 WORK="$(olivares_pick_exec_workdir check-secrets-tests)" || {
-	echo "test-check-secrets: no scratch directory allows execve (tried RUNNER_TEMP, TMPDIR, /tmp, HOME, /workspace/.olivares-tmptest)." >&2
+	echo "test-check-secrets: no scratch directory allows execve (tried RUNNER_TEMP, TMPDIR, /tmp, /var/tmp, HOME)." >&2
 	echo "test-check-secrets: could not run the battery. This is NOT a pass." >&2
 	exit 2
 }
@@ -1242,8 +1242,7 @@ fi
 
 # ══ 25-36 · THE REPORTING PHASE: one classification per commit, one ref census ═════════
 #
-# WHY THESE TWELVE EXIST. On 2026-09-09 the `secrets` job (run 34299976570, job
-# 102304614840) finished its scan at 03:03:45.373Z and was killed at 03:03:57.526Z, inside
+# WHY THESE TWELVE EXIST. On 2026-09-09 a history scan's `secrets` job finished its scan at 03:03:45.373Z and was killed at 03:03:57.526Z, inside
 # the phase that NAMES what the scan found. That phase classified every finding twice and ran
 # `git for-each-ref --contains <commit>` once per unreachable finding — a full sweep of the
 # clone's 11 834 refs per finding, measured at 22 558 ms each on this box. Twelve findings,
@@ -1343,7 +1342,7 @@ PY
 	fi
 }
 
-# The method P2 replaced, transcribed from check-secrets.sh as it stood at ccb8ec133c.
+# The method P2 replaced, transcribed from check-secrets.sh as it stood before P2.
 oracle_where() { # <dir> <commit>
 	local d="$1" c="$2" refs
 	if [ -z "$c" ]; then printf '%s' "WORKING TREE (uncommitted)"; return; fi
@@ -1659,8 +1658,8 @@ if python3 "$ROOT/scripts/test-secrets-report-attribution.py" >"$WORK/36b.out" 2
 	pass "36b the attributor's own unit battery is green ($(tail -1 "$WORK/36b.out"))"
 else
 	# Name the check that failed, not the ones that passed after it. The battery prints every
-	# `ok` line, so a bare tail showed five greens and hid the FAIL (CI run 34731376655, job
-	# 103654672479: the red was 1d, far above the tail). The tail stays as the fallback for a
+	# `ok` line, so a bare tail showed five greens and hid the FAIL (in a CI run the red
+	# was 1d, far above the tail). The tail stays as the fallback for a
 	# battery that could not run and printed no FAIL line. Not a grep after-context window:
 	# lint:engine-output treats that form as a first-boot banner capture (R98).
 	fail "36b the attributor's own unit battery" \
@@ -1679,7 +1678,7 @@ fi
 
 # ══ 37-42 · RECORD BOUNDARIES: a valid Git path is not a separator ════════════════════
 #
-# WHY THESE SIX EXIST. The first version of this phase (ac6ca0fef5) joined the finding fields
+# WHY THESE SIX EXIST. The first version of this phase joined the finding fields
 # with US (0x1f) because a TAB collapses under `IFS=$'\t' read`. Root returned it the same day
 # with the counterexample that matters: **a valid Git path may contain 0x1f**. One finding at
 # HEAD whose File is `odd<US>path.txt` shifted every field by one — the Commit column received
@@ -1841,7 +1840,7 @@ else
 fi
 
 # ── 42 · a record the reader cannot represent is COULD NOT LOOK, never a verdict ──────
-# Measured against ac6ca0fef5: `str()` turned a Commit of `{"oid": "<sha>"}` into text, the
+# Measured against that first version: `str()` turned a Commit of `{"oid": "<sha>"}` into text, the
 # text was not an object name, and the gate answered **exit 0** — a clean verdict invented out
 # of a report it never understood. Two shapes, one rule. Delivery hashes and the exact
 # unsupported-type cause are required; a missing report is a different parse branch.
@@ -2588,8 +2587,7 @@ fi
 
 # ══ 70-72 · THE THREE R74 FIXTURE EXCEPTIONS: permanent residual coverage ═════════════
 #
-# The `secrets` job 103550537584 of mainline-ci 34692649320 named three findings reachable
-# from community 495781cbda91. All three are synthetic fixture values already present in
+# A history scan's `secrets` job named three findings reachable from the history. All three are synthetic fixture values already present in
 # reachable history, adjudicated in .gitleaks.toml with one block each: ONE rule, ONE
 # anchored path, ONE anchored exact captured Secret, `condition = "AND"`, no `commits`.
 #
@@ -2671,7 +2669,8 @@ p = pathlib.Path(sys.argv[1]); t = p.read_text(encoding='utf-8')
 i = t.find(sys.argv[2])
 if i < 0:
     sys.exit(3)
-j = t.find('# ── R74-F', i + len(sys.argv[2]))
+j = t.find('\n# ── ', i + len(sys.argv[2]))
+j = j + 1 if j >= 0 else j
 p.write_text(t[:i] + (t[j:] if j >= 0 else ''), encoding='utf-8')
 PYCUT
 }
@@ -2685,7 +2684,8 @@ for r74_row in \
 	# shellcheck disable=SC2086
 	set -- $r74_row
 	n="$1" R74_BLOCK="$2" rule="$3" rel="$4" other="$5"
-	marker="# ── R74-$R74_BLOCK ·"
+	# The block's header names its rule and its path, as .gitleaks.toml writes it.
+	marker="# ── $rule · $rel:"
 	bad=""
 
 	# a · the exact capture on its exact path -> CLEAN
@@ -2805,7 +2805,7 @@ PYDIR
 	fi
 done
 
-# ── R107 · three HEAD generic-api-key fixtures (CI 34743156449). Same AND shape as R74:
+# ── R107 · three HEAD generic-api-key fixtures. Same AND shape as R74:
 # exact capture on its path is CLEAN; a last-byte change, an unrelated value, the capture
 # on another path, and a private-key on the same path stay findings.
 r107_line() {
@@ -2843,7 +2843,7 @@ for r107_row in \
 	# shellcheck disable=SC2086
 	set -- $r107_row
 	n="$1" R107_BLOCK="$2" rule="$3" rel="$4" other="$5"
-	marker="# ── R107-$R107_BLOCK ·"
+	marker="# ── $rule · $rel:"
 	bad=""
 
 	d="$(new_repo "r107-$R107_BLOCK-exact")" || exit 2
@@ -2984,7 +2984,7 @@ fi
 
 # ══ 77 · per-commit HEAD admission vs explicit all-refs (r116, 2026-09-14) ═══
 #
-# Exact CI symptom: mainline-ci run 34854565361 secrets step
+# Exact CI symptom: a history scan's secrets step
 # "gitleaks (sweep over every ref, charges only what HEAD reaches)" ran
 # 14:28:23Z–15:48:23Z and died on the inner 80m clock. Charging was already
 # HEAD-reachable only. This case is the finite discriminator for selecting the

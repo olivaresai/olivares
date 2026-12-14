@@ -20,7 +20,8 @@ import (
 // A session launched in a registered folder reads it, and writes it unless the
 // folder is mounted read-only: the launch asks the same trustee rights the file
 // routes ask for those actions, so a folder a person cannot write is not one a
-// session of theirs can write.
+// session of theirs can write. A folder they may not read is not theirs to see: the
+// launch is answered as one in a folder never registered.
 func TestWorkspaceLaunchFolderRights(t *testing.T) {
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
 	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
@@ -45,11 +46,11 @@ func TestWorkspaceLaunchFolderRights(t *testing.T) {
 		{"rw with every right", mountRW, "", http.StatusCreated},
 		{"rw without canonical Write", mountRW, "resource:write", http.StatusForbidden},
 		{"rw without module Write", mountRW, "sessions:workspace:write", http.StatusForbidden},
-		{"rw without canonical Read", mountRW, "resource:read", http.StatusForbidden},
+		{"rw without canonical Read", mountRW, "resource:read", http.StatusBadRequest},
 		{"no_delete without canonical Write", mountNoDelete, "resource:write", http.StatusForbidden},
 		{"ro needs no Write", mountRO, "resource:write", http.StatusCreated},
-		{"ro without canonical Read", mountRO, "resource:read", http.StatusForbidden},
-		{"ro without module Read", mountRO, "sessions:workspace:read", http.StatusForbidden},
+		{"ro without canonical Read", mountRO, "resource:read", http.StatusBadRequest},
+		{"ro without module Read", mountRO, "sessions:workspace:read", http.StatusBadRequest},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ws := mkWorkspace(t, f.m, tenant, CreateWorkspaceParams{RootPath: t.TempDir(), MountMode: tc.mount})
@@ -148,8 +149,8 @@ func TestWorkspaceResumeFolderRights(t *testing.T) {
 	}
 }
 
-// A person granted a folder to read starts a session in it Read only (COURSE J4: folders are
-// granted «to read or to work»): that session takes the folder's reading alone and the operating
+// A person granted a folder to read starts a session in it Read only (folders are granted to
+// read or to work): that session takes the folder's reading alone and the operating
 // system confines it to reading. A session that would change the folder is refused with what to
 // do instead, and a Read only session is not resumed into changing it.
 func TestAFolderGrantedToReadStartsAReadOnlySessionAndNoOther(t *testing.T) {

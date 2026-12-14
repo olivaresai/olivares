@@ -74,7 +74,7 @@ func TestAuthenticateAnswersAStoreOutageAsUnavailable(t *testing.T) {
 
 	t.Run("gRPC", func(t *testing.T) {
 		ctx := metadata.NewIncomingContext(t.Context(), metadata.Pairs("authorization", bearer))
-		_, err := s.grpcAuthenticate(ctx)
+		_, _, err := s.grpcAuthenticate(ctx)
 		if status.Code(err) != codes.Unavailable {
 			t.Fatalf("code = %v (%v), want Unavailable", status.Code(err), err)
 		}

@@ -108,3 +108,61 @@ func TestRegisterAloneGivesTheStoreTheHoldPolicy(t *testing.T) {
 		t.Errorf("the refusal in a build without the hold routes = %#v, want one that names no hold to read", err)
 	}
 }
+
+func TestEvalHoldsBatchReadsSingleSnapshot(t *testing.T) {
+	ctx := context.Background()
+	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, Register)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	var tenant model.TenantID
+	if err := st.System(ctx, func(sys store.SystemScope) error {
+		org, err := sys.EnsureSystemTenant(ctx)
+		tenant = model.TenantID(org.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		holds, err := sc.Ext(LegalHoldKind)
+		if err != nil {
+			return err
+		}
+		_, err = holds.Create(ctx, model.Record{
+			ColLHMatterRef: "matter-agent",
+			ColLHScopeKind: HoldScopeSubject,
+			ColSubjectKind: SubjectKindAgent,
+			ColSubjectRef:  "agent-1",
+			ColLHReason:    "preserve agent",
+			ColStatus:      HoldStatusActive,
+			ColLHCreatedBy: "dpo",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var decs []HoldDecision
+	if err := st.View(ctx, tenant, func(sc store.Scope) error {
+		var verr error
+		decs, verr = EvalHoldsBatch(ctx, sc, []HoldSubject{
+			{Kind: "session", Ref: "sess-1", DataClass: "session.timeline"},
+			{Kind: SubjectKindAgent, Ref: "agent-1", DataClass: "session.timeline"},
+			{Kind: "user", Ref: "user-1", DataClass: "session.timeline"},
+		})
+		return verr
+	}); err != nil {
+		t.Fatalf("EvalHoldsBatch: %v", err)
+	}
+	if len(decs) != 3 {
+		t.Fatalf("got %d decisions, want 3", len(decs))
+	}
+	if decs[0].Held || !decs[1].Held || decs[2].Held {
+		t.Fatalf("unexpected batch decisions: %+v", decs)
+	}
+	if len(decs[1].Holds) != 1 || decs[1].Holds[0].MatterRef != "matter-agent" {
+		t.Fatalf("unexpected matching hold refs: %+v", decs[1].Holds)
+	}
+}

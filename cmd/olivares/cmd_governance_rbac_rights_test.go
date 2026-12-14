@@ -202,3 +202,83 @@ func TestGovernanceRBACRightsStripsControlCharactersFromTheAnswer(t *testing.T) 
 		t.Fatalf("terminal escape reached the output: %q", out)
 	}
 }
+
+func TestGovernanceRBACGrantsAddAndRemove(t *testing.T) {
+	const (
+		deptID      = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b13"
+		groupID     = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b14"
+		userID      = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b15"
+		folderResID = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b20"
+		grantID     = "0190f3a2-7c1e-7b7a-9a52-3f6d1c0e8b30"
+	)
+	var created []map[string]any
+	var deleted []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/v1/m/sessions/workspaces":
+			_, _ = w.Write([]byte(`{"items":[{"workspace_ref":"ws-1","resource_id":"` + folderResID + `","name":"Finance reports","state":"active"}],"has_more":false}`))
+		case r.Method == http.MethodPost && r.URL.Path == "/v1/m/governance/rbac/grants":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			created = append(created, body)
+			body["id"] = grantID
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(body)
+		case r.Method == http.MethodDelete && r.URL.Path == "/v1/m/governance/rbac/grants/"+grantID:
+			deleted = append(deleted, r.URL.Path)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	base := []string{"--server", srv.URL, "--token", "stub-token", "--tenant", "tenant-a"}
+
+	// Department folder grant resolved by folder name
+	out, stderr, err := execRoot(t, append([]string{"governance", "rbac", "grants", "add", "--department", deptID, "--folder", "Finance reports", "--role", "editor"}, base...)...)
+	if err != nil {
+		t.Fatalf("grants add --department --folder: %v stderr=%q", err, stderr)
+	}
+	if !strings.Contains(out, grantID) {
+		t.Errorf("grants add text output = %q, want grant id %s", out, grantID)
+	}
+	if len(created) != 1 || created[0]["subject_kind"] != "department" || created[0]["subject_ref"] != deptID ||
+		created[0]["scope_tree"] != "folder" || created[0]["scope_ref"] != folderResID || created[0]["role"] != "editor" {
+		t.Fatalf("department grant payload = %+v", created)
+	}
+
+	// Group folder grant by folder resource id, JSON output
+	out, stderr, err = execRoot(t, append([]string{"governance", "rbac", "grants", "add", "--group", groupID, "--folder", folderResID, "--role", "viewer", "-o", "json"}, base...)...)
+	if err != nil {
+		t.Fatalf("grants add --group -o json: %v stderr=%q", err, stderr)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(out), &got); err != nil || got["id"] != grantID || got["subject_kind"] != "group" {
+		t.Fatalf("grants add JSON = %q (err=%v)", out, err)
+	}
+
+	// User folder grant
+	_, stderr, err = execRoot(t, append([]string{"governance", "rbac", "grants", "add", "--user", userID, "--folder", folderResID, "--role", "viewer"}, base...)...)
+	if err != nil {
+		t.Fatalf("grants add --user: %v stderr=%q", err, stderr)
+	}
+	if len(created) != 3 || created[2]["subject_kind"] != "user" || created[2]["subject_ref"] != userID {
+		t.Fatalf("user grant payload = %+v", created[2])
+	}
+
+	// Revoke grant
+	out, stderr, err = execRoot(t, append([]string{"governance", "rbac", "grants", "rm", grantID}, base...)...)
+	if err != nil {
+		t.Fatalf("grants rm: %v stderr=%q", err, stderr)
+	}
+	if len(deleted) != 1 || !strings.Contains(out, grantID) {
+		t.Fatalf("grants rm: deleted=%v out=%q", deleted, out)
+	}
+
+	// Mutually exclusive subject flags refused with exitcode.Usage
+	_, _, err = execRoot(t, append([]string{"governance", "rbac", "grants", "add", "--user", userID, "--department", deptID, "--folder", folderResID, "--role", "viewer"}, base...)...)
+	if exitcode.From(err) != exitcode.Usage {
+		t.Errorf("multiple subjects: err=%v (exit %d), want exit %d", err, exitcode.From(err), exitcode.Usage)
+	}
+}

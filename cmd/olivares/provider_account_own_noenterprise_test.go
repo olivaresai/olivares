@@ -12,9 +12,9 @@ import (
 	"testing"
 )
 
-// EDITIONS P1 and P2: in Olivares AI Community a person makes their own provider account,
+// In Olivares AI Community a person makes their own provider account,
 // finds it in the list and reads it, and it is theirs alone. A shared provider, an account
-// nobody owns (EDITIONS P5), is Engineer's. This test runs on every tree, and it is the one
+// nobody owns, is Engineer's. This test runs on every tree, and it is the one
 // that holds the Community export (the community-functional job): there the own-account
 // routes are served only if Community places their code, because the export withholds what
 // is placed above Community and the debt no longer names it.
@@ -86,7 +86,7 @@ func TestCommunityServesAPersonTheirOwnProviderAccount(t *testing.T) {
 	}
 }
 
-// EDITIONS P2: in Olivares AI Community a person adds a second profile of Claude Code and of
+// In Olivares AI Community a person adds a second profile of Claude Code and of
 // Codex, each their own with its own home. It is not a shared provider (P5), so the
 // Community route gate lets it through.
 func TestCommunityServesAPersonAnotherProfileOfTheirOwn(t *testing.T) {

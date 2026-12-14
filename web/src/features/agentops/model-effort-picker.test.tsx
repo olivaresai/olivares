@@ -30,6 +30,7 @@ vi.mock('@/lib/api/sessions/api', async (orig) => ({
 import { preferenceStorageKey } from '@/features/sessions/session-pins'
 import { preferenceStorage } from '@/lib/preference-storage'
 import { agentOpsApi } from '@/lib/api/sessions/api'
+import { ApiError } from '@/lib/api/errors'
 import { ModelEffortFields } from './model-effort-picker'
 import { encodePreferences } from './model-preferences'
 import type {
@@ -519,6 +520,43 @@ describe('a tool that cannot list its models', () => {
     await user.type(screen.getByPlaceholderText('Search models'), 'typed')
     await user.click(await screen.findByText('Use “typed”'))
     expect(last.model).toBe('typed')
+  })
+
+  // Round 4, R3: a session's start keeps the tool's home busy, so the engine answers 503 with
+  // Retry-After. That is a moment's wait, not a tool that did not answer: the picker says it
+  // waits, asks again after Retry-After and lists the models, with no reload.
+  it("waits while a session's start keeps the tool's home busy, then lists the models", async () => {
+    vi.mocked(agentOpsApi.profileModels)
+      .mockRejectedValueOnce(
+        new ApiError(
+          503,
+          'module_error',
+          'the server is busy starting sessions; try again in a moment',
+          undefined,
+          {},
+          undefined,
+          '1',
+        ),
+      )
+      .mockResolvedValue(catalog(MODELS))
+    const user = userEvent.setup()
+    wrap()
+    await openModels(user)
+    expect(
+      await screen.findByText(
+        'The server is busy starting sessions: waiting, then reading the models again…',
+      ),
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'The tool did not answer, so there is no list. Type a model, or keep the default.',
+      ),
+    ).toBeNull()
+    await waitFor(
+      () => expect(screen.getByText('Claude Opus 5.5')).toBeInTheDocument(),
+      { timeout: 5000 },
+    )
+    expect(agentOpsApi.profileModels).toHaveBeenCalledTimes(2)
   })
 
   it('reads nothing without a profile', async () => {

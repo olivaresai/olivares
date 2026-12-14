@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -35,28 +36,52 @@ var openCodeConfigEntries = []string{"package.json", "package-lock.json", "node_
 // openCodeDirOwned reports whether a directory belongs to the engine's user (a test seam).
 var openCodeDirOwned = dirOwnedByEngineUser
 
-// errOpenCodeConfigFolder is a configuration folder that is a link, not a folder, or
-// another user's: nothing is written into it.
-var errOpenCodeConfigFolder = errors.New("opencode configuration folder is not this engine's own folder")
+// The refusals of a configuration folder, each for one check; nothing is written into a
+// folder that fails one.
+var (
+	errOpenCodeConfigLink    = errors.New("it is a symbolic link")
+	errOpenCodeConfigNotDir  = errors.New("it is not a directory")
+	errOpenCodeConfigForeign = errors.New("another user owns it")
+	errOpenCodeConfigMoved   = errors.New("it was replaced while it was being prepared")
+)
 
 // prepareOpenCodeConfigHomes gives each configuration folder OpenCode reads for this
 // profile, when it is fresh, the entries its dependency check reads as installed, before
 // the tool starts. A folder with any of package.json, package-lock.json, node_modules or
 // plugins is not touched, so a person's own plugins and dependencies install as OpenCode
-// always installs them.
+// always installs them. The error names the folder and the exact cause, for the server's
+// log; openCodeHomeRefusal is what the person is told.
 func prepareOpenCodeConfigHomes(home *ProviderHomeSnapshot) error {
 	if home == nil || home.ConfigHome == "" {
 		return nil
 	}
-	err := prepareOpenCodeConfigFolder(home.ConfigHome)
-	if err == nil && home.UserHome != "" && filepath.Join(home.UserHome, ".config", "opencode") != filepath.Clean(home.ConfigHome) {
-		err = prepareOpenCodeUserConfig(home.UserHome)
+	if err := prepareOpenCodeConfigFolder(home.ConfigHome); err != nil {
+		return fmt.Errorf("OpenCode configuration folder %s: %w", home.ConfigHome, err)
 	}
-	if err != nil {
-		return conflictErr("the OpenCode configuration folder of this profile's home is a link, not a folder, or another user's, " +
-			"or could not be prepared, so the session did not start")
+	if home.UserHome != "" && filepath.Join(home.UserHome, ".config", "opencode") != filepath.Clean(home.ConfigHome) {
+		if err := prepareOpenCodeUserConfig(home.UserHome); err != nil {
+			return fmt.Errorf("OpenCode configuration folder %s: %w", filepath.Join(home.UserHome, ".config", "opencode"), err)
+		}
 	}
 	return nil
+}
+
+// openCodeHomeRefusal is the refusal of a session whose configuration folder could not be
+// prepared (prepareOpenCodeConfigHomes): it says which check refused it, and for any other
+// failure that the cause is in the server's log.
+func openCodeHomeRefusal(err error) *runErr {
+	const folder = "the OpenCode configuration folder of this profile's home "
+	switch {
+	case errors.Is(err, errOpenCodeConfigLink):
+		return conflictErr(folder + "is a link, not a folder, so the session did not start")
+	case errors.Is(err, errOpenCodeConfigNotDir):
+		return conflictErr(folder + "is not a folder, so the session did not start")
+	case errors.Is(err, errOpenCodeConfigForeign):
+		return conflictErr(folder + "belongs to another user, so the session did not start")
+	case errors.Is(err, errOpenCodeConfigMoved):
+		return conflictErr(folder + "was replaced while it was being prepared, so the session did not start")
+	}
+	return conflictErr(folder + "could not be prepared, so the session did not start; an administrator finds the cause in the server's log")
 }
 
 // prepareOpenCodeConfigFolder prepares the profile's configuration home, which exists
@@ -78,8 +103,11 @@ func prepareOpenCodeConfigFolder(dir string) error {
 	}
 	defer func() { _ = root.Close() }()
 	opened, err := root.Stat(".")
-	if err != nil || !os.SameFile(info, opened) {
-		return errOpenCodeConfigFolder
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return errOpenCodeConfigMoved
 	}
 	return stubOpenCodeConfig(root)
 }
@@ -103,8 +131,12 @@ func prepareOpenCodeUserConfig(userHome string) error {
 		return err
 	}
 	defer func() { _ = root.Close() }()
-	if opened, err := root.Stat("."); err != nil || !os.SameFile(info, opened) {
-		return errOpenCodeConfigFolder
+	opened, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !os.SameFile(info, opened) {
+		return errOpenCodeConfigMoved
 	}
 	for _, rel := range []string{".config", filepath.Join(".config", "opencode")} {
 		if err := ensureOwnFolder(root, rel); err != nil {
@@ -138,11 +170,14 @@ func ensureOwnFolder(root *os.Root, rel string) error {
 
 // ownFolder accepts a directory that is not a link and that this engine's user owns.
 func ownFolder(info fs.FileInfo) error {
-	if !info.IsDir() || info.Mode()&fs.ModeSymlink != 0 {
-		return errOpenCodeConfigFolder
+	switch {
+	case info.Mode()&fs.ModeSymlink != 0:
+		return errOpenCodeConfigLink
+	case !info.IsDir():
+		return errOpenCodeConfigNotDir
 	}
 	if owned, known := openCodeDirOwned(info); known && !owned {
-		return errOpenCodeConfigFolder
+		return errOpenCodeConfigForeign
 	}
 	return nil
 }

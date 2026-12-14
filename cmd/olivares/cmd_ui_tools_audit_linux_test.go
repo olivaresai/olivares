@@ -122,8 +122,11 @@ func vendorStandIn(t *testing.T) {
 		}
 		return dialer.DialContext(ctx, network, addr)
 	}
-	http.DefaultTransport = standIn
-	t.Cleanup(func() { http.DefaultTransport = original; standIn.CloseIdleConnections() })
+	prevProbe := newProviderProbe
+	newProviderProbe = func() providerProbe {
+		return providerProbe{client: &http.Client{Transport: standIn, Timeout: providerProbeTimeout}}
+	}
+	t.Cleanup(func() { newProviderProbe = prevProbe; standIn.CloseIdleConnections() })
 }
 
 // auditEvents is every event in the ledgers of the system and of the tenant, in

@@ -122,6 +122,9 @@ var sessionsResourceRoutePolicy = map[string]sessionResourcePolicyKind{
 	"POST /runs/{ref}/terminals/{tid}/input":        resRunOwnTerminal,
 	"POST /runs/{ref}/terminals/{tid}/size":         resRunOwnTerminal,
 	"DELETE /runs/{ref}/terminals/{tid}":            resRunOwnTerminal,
+	"GET /runs/{ref}/git-trust":                     resRunOwnTerminal,
+	"POST /runs/{ref}/git-trust":                    resRunOwnTerminal,
+	"DELETE /runs/{ref}/git-trust":                  resRunOwnTerminal,
 
 	// Live observation and stream routes.
 	"GET /live":                           resLiveCollection,
@@ -157,6 +160,9 @@ var sessionsResourceRoutePolicy = map[string]sessionResourcePolicyKind{
 	"POST /workspaces/{ref}/terminals/{tid}/input":  resWsTerminal,
 	"POST /workspaces/{ref}/terminals/{tid}/size":   resWsTerminal,
 	"DELETE /workspaces/{ref}/terminals/{tid}":      resWsTerminal,
+	"GET /workspaces/{ref}/git-trust":               resWsTerminal,
+	"POST /workspaces/{ref}/git-trust":              resWsTerminal,
+	"DELETE /workspaces/{ref}/git-trust":            resWsTerminal,
 	"PATCH /workspaces/{ref}":                       resWsAdmin,
 	"DELETE /workspaces/{ref}":                      resWsAdmin,
 	"PUT /workspaces/{ref}/setup-command":           resWsAdmin,

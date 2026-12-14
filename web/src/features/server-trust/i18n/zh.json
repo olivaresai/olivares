@@ -172,7 +172,7 @@
     "howto": "如何安装",
     "passwordShort": "请至少使用 8 个字符。",
     "hostTitle": "创建你的主机账户",
-    "hostBody": "此账户用于登录 {{url}} 上的 Cockpit(管理这台机器)和 SSH。它可以用 sudo 成为 root。只在现在创建一次;创建后设置令牌即失效。",
+    "hostBody": "此账户用于通过 SSH 登录，以及通过 SSH 隧道或绑定到 olivares-management 防火墙区域的网络登录 {{url}} 上的 Cockpit 来管理这台机器。它可以用 sudo 成为 root。只在现在创建一次;创建后设置令牌即失效。",
     "hostAccount": "账户名",
     "hostAccountHelp": "小写字母、数字、_ 和 -;不能是 root 等系统账户。",
     "hostAccountInvalid": "请使用小写字母、数字、_ 和 -,以字母开头,且不要使用系统账户的名称。",
@@ -182,7 +182,7 @@
     "hostConfirm": "再次输入密码",
     "hostMismatch": "两次输入的密码不同。",
     "hostCreate": "创建主机账户",
-    "hostDone": "已创建主机账户 {{account}}。请通过 {{url}} 上的 Cockpit 或 SSH 登录。",
+    "hostDone": "已创建主机账户 {{account}}。请通过 SSH 登录，或经由 SSH 隧道或 olivares-management 防火墙区域访问 {{url}} 上的 Cockpit。",
     "hostAlready": "这台机器已有主机管理员:请用它登录 Cockpit 或 SSH。",
     "hostFailed": "主机账户未创建。在机器的控制台上,journalctl -u olivares-host-admin 会说明原因。"
   },

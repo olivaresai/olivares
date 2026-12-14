@@ -70,6 +70,41 @@ operator-supplied certificate as well as the first-boot one. **Docker qualificat
 remains unmeasured until the dispatch workflow succeeds** for this commit, so the
 workflow's presence alone is not a recorded hosted-Docker result.
 
+## Olivares AI Engineer or Olivares AI Business
+
+The stack runs the public Olivares AI Community image, and it stays that image. To run a paid
+edition, activate the license in the running engine, from any folder:
+
+```sh
+docker exec -it olivares olivares activate
+```
+
+Paste the activation key from your license email when it asks. The command activates the key,
+downloads the licensed build of the image's version, verifies it with the key that the image
+carries, keeps it in the `olivares-data` volume (`ota/`) and restarts the engine on it. The
+container keeps its ID, its data and its configuration. A later `pull` and `up -d`, a `restart` or a
+recreate keeps the licensed build; with a newer image, the engine first downloads the licensed build
+of that version, and runs the one it has while that version is not available.
+
+`olivares` is the `container_name` of this file. If you changed it, use your name or the ID from
+`docker ps`. To activate at the first start with no prompt, give the key as a Compose secret and point
+`OLIVARES_ACTIVATION_KEY_FILE` at it in an override file of your own:
+
+```yaml
+services:
+  olivares:
+    environment:
+      OLIVARES_ACTIVATION_KEY_FILE: /run/secrets/olivares_activation_key
+    secrets:
+      - olivares_activation_key
+secrets:
+  olivares_activation_key:
+    file: ./activation-key.txt
+```
+
+[Install a license](../../docs-site/src/content/docs/how-to/install-a-license.md#docker-and-compose)
+says what each refusal means.
+
 ## Reach the engine from another machine
 
 The first-boot certificate names what the engine can see from inside the container:

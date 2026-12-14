@@ -302,6 +302,10 @@ Feldes `reason`:
 | `seq-gap` | Löschung **oder** eine Restore-Inkonsistenz | gegen den off-box Checkpoint vergleichen, bevor Sie Manipulation rufen |
 | `event-sig-missing` | möglicherweise Alt-Datensätze von vor Aktivierung der Signierung | mit `--from` an der Aktivierungsgrenze eingrenzen; ein Fehlen vor der Grenze ist erwartet |
 
+Ein Schnitt am Ende des Ledgers meldet `tail-truncated`, bis der nächste Eintrag
+geschrieben wird; danach meldet er `seq-gap` beim ersten fehlenden Eintrag, und ein
+Neustart beseitigt das nicht.
+
 Ein wiederhergestelltes Backup, das einen naiven Walk besteht, aber Ihrem gepinnten
 off-box Checkpoint widerspricht, ist der Restore-Anomalie-Fall — genau dieser Vergleich
 ist der Grund, warum der Pin existiert.

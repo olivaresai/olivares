@@ -213,7 +213,10 @@ export function NotificationBell() {
   const canReadAudit = can('audit:read')
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['notifications', activeTenant, boundary],
-    queryFn: () => auditApi.recent({ limit: RECENT_READ }),
+    // The engine leaves out its supporting records in its own scan: read after the
+    // fact here, a busy server's last positions held nothing else and the bell was empty.
+    queryFn: () =>
+      auditApi.recent({ limit: RECENT_READ, exclude_internal: true }),
     refetchInterval: REFETCH_INTERVAL,
     // Read while the bell is open: the dot no longer comes from the ledger. The bell lives
     // in the topbar, outside the routed TenantGate: the read is tenant-scoped, and with no

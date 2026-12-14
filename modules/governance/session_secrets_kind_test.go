@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-// A secret is of one of two kinds (COURSE.md journey 9), and a secret registered here is
+// A secret is of one of two kinds, and a secret registered here is
 // the one agents use: every answer that names one says so with the value the secret list
 // uses (api.SecretKindAgentsUse), to the administrator who registers and grants it and to
 // the person it was granted to.

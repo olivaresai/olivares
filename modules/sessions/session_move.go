@@ -118,7 +118,7 @@ func (m *Module) moveRun(ctx context.Context, tenant model.TenantID, runRef, tar
 	}
 	// The session stays its launcher's: on a shared target profile it moves into the
 	// launcher's own home for it (shared_profile_home.go).
-	if dst, err = m.sessionHomes(tenant, target, dst, runHomeOwner(rec)); err != nil {
+	if dst, err = m.sessionHomes(ctx, tenant, target, dst, runHomeOwner(rec)); err != nil {
 		return runDTO{}, err
 	}
 
@@ -173,6 +173,12 @@ func (m *Module) refuseSecretBearing(ctx context.Context, tenant model.TenantID,
 	if err := refuseGivenSecrets(rec, did); err != nil {
 		return err
 	}
+	// A session that ran in a home of its own was handed a value of its own, whatever the
+	// row still names of it (shared_profile_home_session.go).
+	if ranInSessionHome(tenant, rec) {
+		return conflictErr("this session was handed a value of its own and kept its tool's state in a home of its own; " +
+			"what it printed cannot be proven free of that value, so it is not " + did + " to another account or tool")
+	}
 	if m.usedRegistryTokens(ctx, tenant, rec) {
 		return conflictErr("this session used a package registry token; " +
 			"what it printed cannot be proven free of it, so it is not " + did + " to another account or tool")
@@ -212,13 +218,17 @@ func (m *Module) provenSourceHome(ctx context.Context, tenant model.TenantID, re
 	if src.EnvironmentRef != env {
 		return &runErr{http.StatusConflict, "the session ran in another execution environment; its conversation is not on this node"}
 	}
-	profile, err := m.GetProfile(ctx, tenant, src.ProfileID)
+	// Provider profiles are tenant-scoped (no workspace_id); once the caller's access to
+	// rec has been verified on the request context, read the profile metadata with the
+	// detached launch-config context so a workspace-confined editor can read their own
+	// saved conversation and activity.
+	profile, err := m.GetProfile(launchConfig(ctx), tenant, src.ProfileID)
 	if err != nil {
 		return err
 	}
 	// The profile's own homes, or on a shared profile the run's launcher's own for it
 	// (shared_profile_home.go); a run stored on a shared profile's one home is not read.
-	if err := m.provenRunHomes(tenant, profile, src, runHomeOwner(rec)); errors.Is(err, errUnprovenRunHome) {
+	if err := m.provenRunHomes(tenant, profile, src, runHomeOwner(rec), rec.String(colRunRef)); errors.Is(err, errUnprovenRunHome) {
 		return &runErr{http.StatusConflict, "the run's persisted home does not match its profile; refusing to read from an unproven home"}
 	} else if err != nil {
 		return err

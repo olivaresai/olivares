@@ -75,9 +75,22 @@ func restoreAsRootOver(t *testing.T) map[string][2]int {
 			given[filepath.Join(root.Name(), name)] = [2]int{uid, gid}
 			return nil
 		},
+		// A file written in place is given while it is still staged under ".<name>.tmp-*",
+		// before it takes its name: it is recorded under the name it takes.
+		GiveFile: func(f *os.File, uid, gid int) error {
+			dir, base := filepath.Split(f.Name())
+			if staged := stagedName.FindStringSubmatch(base); staged != nil {
+				base = staged[1]
+			}
+			given[filepath.Join(dir, base)] = [2]int{uid, gid}
+			return nil
+		},
 	}))
 	return given
 }
+
+// stagedName is the name writeAtomicGiven stages a file under before it renames it.
+var stagedName = regexp.MustCompile(`^\.(.+)\.tmp-[0-9]+$`)
 
 func init() { postgresRestoreAsRoot = restoreAsRootKeepingModes }
 

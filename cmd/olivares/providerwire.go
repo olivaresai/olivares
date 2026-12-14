@@ -11,16 +11,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
 	"github.com/olivaresai/olivares/connectors/local"
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/egress"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk"
@@ -89,6 +93,23 @@ func (v providerSecretVault) Open(ctx context.Context, tenant model.TenantID, lo
 	return v.store.ResolveFor(ctx, tenant, locator, auth.SecretUseFrom(ctx, auth.SecretUseEngine))
 }
 
+// ChangedAt is when the stored secret's value last changed: the sessions module masks a dead
+// engine's run of a secret it attached only while the store's value is still the one the session
+// was given.
+func (v providerSecretVault) ChangedAt(ctx context.Context, tenant model.TenantID, locator string) (time.Time, error) {
+	if v.store == nil {
+		return time.Time{}, errors.New("provider vault: no secret store")
+	}
+	view, ok, err := v.store.Get(ctx, tenant, locator)
+	switch {
+	case err != nil:
+		return time.Time{}, err
+	case !ok:
+		return time.Time{}, auth.ErrSecretNotFound
+	}
+	return view.UpdatedAt.Time(), nil
+}
+
 // RefuseUse records a use the sessions module refused at a launch (no grant covers it).
 func (v providerSecretVault) RefuseUse(ctx context.Context, tenant model.TenantID, locator string, use auth.SecretUse, reason string) error {
 	if v.store == nil {
@@ -146,7 +167,11 @@ const anthropicVersionHeader = "2023-06-01"
 //
 // Ordinary probes send no completion. Deep explicitly adds three bounded requests
 // for a selected self-hosted OpenAI-compatible model.
-type providerProbe struct{ client *http.Client }
+type providerProbe struct {
+	// client, when set, is used as it is (a test's fake transport); otherwise every test
+	// connects through a client made for its record's reach (newProviderClient).
+	client *http.Client
+}
 
 type providerProbeModel struct {
 	ID            string          `json:"id"`
@@ -154,7 +179,23 @@ type providerProbeModel struct {
 	ContextLength json.RawMessage `json:"context_length"`
 }
 
-func newProviderProbe() providerProbe {
+var newProviderProbe = func() providerProbe { return providerProbe{} }
+
+// clientFor is the client one connection test uses.
+func (p providerProbe) clientFor(reach sessions.ProviderReach) *http.Client {
+	if p.client != nil {
+		return p.client
+	}
+	return newProviderClient(providerProbeTimeout, providerDialRule{reach: reach})
+}
+
+// newProviderClient is the client the engine reaches a provider record's endpoint with: the
+// connection test and a model call on the record's key alike. It follows at most
+// providerProbeMaxHops redirects, never to another host and never from HTTPS down, and it
+// connects only to the addresses rule allows, decided on the concrete address of every
+// connection when it is dialed. It keeps no connection between requests: a pooled connection
+// is not dialed again, so its address would not be decided again.
+func newProviderClient(timeout time.Duration, rule providerDialRule) *http.Client {
 	// cli-transport-exempt: this is not the CLI talking to a control plane. `cliTransport`
 	// carries the OPERATOR's --ca-cert, --pin-sha256 and --insecure for the one host they
 	// chose to trust as their engine; this is the ENGINE reaching a THIRD PARTY the tenant
@@ -162,9 +203,11 @@ func newProviderProbe() providerProbe {
 	// operator's pins for it would mean a pin set for their control plane silently decides
 	// whether a provider's certificate is acceptable — two different trust questions
 	// answered by one anchor. The hardening this path does need is here and not there:
-	// a bounded timeout, a redirect cap, and a refusal to follow a hop to another host.
-	return providerProbe{client: &http.Client{
-		Timeout: providerProbeTimeout,
+	// a bounded timeout, a redirect cap, a refusal to follow a hop to another host, and the
+	// address rule at every dial.
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: newProviderTransport(rule),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= providerProbeMaxHops {
 				return errors.New("too many redirects")
@@ -181,7 +224,142 @@ func newProviderProbe() providerProbe {
 			}
 			return nil
 		},
+	}
+}
+
+// providerDialRule is what one connection to a provider record's endpoint may reach.
+type providerDialRule struct {
+	reach sessions.ProviderReach
+	// local is a call priced as a model server on the organization's own network, at zero:
+	// it may reach only a loopback or private address.
+	local bool
+}
+
+// providerDialRefusal is a connection the rule refused. Its sentence names the rule; it never
+// names the address.
+type providerDialRefusal struct{ rule string }
+
+func (e *providerDialRefusal) Error() string { return e.rule }
+
+// The rules a connection can be refused by.
+const (
+	providerDialOwned  = "a person's own provider record may connect to public addresses only"
+	providerDialVendor = "this provider record may connect to public addresses only: an internal address is for an administrator's record of a model server on the organization's own network"
+	providerDialLocal  = "this record is priced as a model server on the organization's own network, at no cost, but its address is not on that network"
+)
+
+// check decides one concrete address.
+func (r providerDialRule) check(ip netip.Addr) error {
+	ip = ip.Unmap()
+	if r.local && !ip.IsLoopback() && !ip.IsPrivate() {
+		return &providerDialRefusal{providerDialLocal}
+	}
+	if r.reach.Internal || !internalAddress(ip) {
+		return nil
+	}
+	if r.reach.Owned {
+		return &providerDialRefusal{providerDialOwned}
+	}
+	return &providerDialRefusal{providerDialVendor}
+}
+
+// internalAddress reports an address that is not on the public internet: loopback, private,
+// link-local, multicast, unspecified, the reserved ranges egress classifies, and this
+// server's own addresses.
+func internalAddress(ip netip.Addr) bool {
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
+		ip.IsInterfaceLocalMulticast() || ip.IsMulticast() || ip.IsUnspecified() {
+		return true
+	}
+	return egress.ReservedAddress(net.IP(ip.AsSlice())) || serverAddress(ip)
+}
+
+// serverAddress reports an address of this server's own interfaces. A server whose
+// interfaces cannot be read counts every address as its own: refused, not allowed.
+var serverAddress = func(ip netip.Addr) bool {
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return true
+	}
+	for _, a := range addrs {
+		if n, ok := a.(*net.IPNet); ok {
+			if own, ok := netip.AddrFromSlice(n.IP); ok && own.Unmap() == ip {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// viaProxy marks a request the transport sends through the environment's proxy: its dial is
+// to the proxy, and the endpoint's own addresses were decided before it.
+type viaProxy struct{}
+
+// providerTransport applies a dial rule to every connection of a provider call.
+type providerTransport struct {
+	base *http.Transport
+	rule providerDialRule
+}
+
+func newProviderTransport(rule providerDialRule) providerTransport {
+	base := http.DefaultTransport.(*http.Transport).Clone()
+	base.DisableKeepAlives = true
+	guarded := &net.Dialer{Timeout: 10 * time.Second, Control: func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return &providerDialRefusal{"the provider's address could not be read"}
+		}
+		ip, err := netip.ParseAddr(host)
+		if err != nil {
+			return &providerDialRefusal{"the provider's address could not be read"}
+		}
+		return rule.check(ip)
 	}}
+	plain := &net.Dialer{Timeout: 10 * time.Second}
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if ctx.Value(viaProxy{}) != nil {
+			return plain.DialContext(ctx, network, addr)
+		}
+		return guarded.DialContext(ctx, network, addr)
+	}
+	return providerTransport{base: base, rule: rule}
+}
+
+// RoundTrip sends req. Through a proxy the proxy resolves the endpoint, so every address the
+// endpoint's name has here is decided first; directly, the dial decides the one it connects to.
+func (t providerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	proxy, err := t.base.Proxy(req)
+	if err != nil {
+		return nil, err
+	}
+	if proxy != nil {
+		ips, err := lookupProviderHost(req.Context(), req.URL.Hostname())
+		if err != nil {
+			return nil, err
+		}
+		for _, ip := range ips {
+			if err := t.rule.check(ip); err != nil {
+				return nil, err
+			}
+		}
+		req = req.WithContext(context.WithValue(req.Context(), viaProxy{}, true))
+	}
+	return t.base.RoundTrip(req)
+}
+
+// lookupProviderHost is every address host has here.
+func lookupProviderHost(ctx context.Context, host string) ([]netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return []netip.Addr{ip}, nil
+	}
+	ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil {
+		return nil, err
+	}
+	if len(ips) == 0 {
+		return nil, &providerDialRefusal{"the provider's address could not be resolved"}
+	}
+	return ips, nil
 }
 
 // modelsURL builds the model-list URL of one kind. Each uses the
@@ -267,13 +445,16 @@ func (p providerProbe) ProbeService(ctx context.Context, req sessions.ProviderPr
 	ctx, cancel := context.WithTimeout(ctx, providerProbeTimeout)
 	defer cancel()
 	if req.Kind == sessions.ProviderKindOllama {
-		source := local.NewWithClient(providerMetadataClient(p))
+		source := local.NewWithClient(providerMetadataClient{client: p.clientFor(req.Reach)})
 		if err := source.Open(ctx, sdk.Config{Settings: map[string]string{"ollama_url": req.BaseURL, "vllm_url": ""}}); err != nil {
 			return sessions.ProviderProbeResult{}, err
 		}
 		defer source.Close(ctx)
 		catalog, err := source.Snapshot(ctx)
 		if err != nil {
+			if refused := (*providerDialRefusal)(nil); errors.As(err, &refused) {
+				return sessions.ProviderProbeResult{}, refused
+			}
 			return sessions.ProviderProbeResult{}, fmt.Errorf("the local model endpoint could not be read")
 		}
 		models := make([]string, 0, len(catalog.Models))
@@ -290,7 +471,7 @@ func (p providerProbe) ProbeService(ctx context.Context, req sessions.ProviderPr
 	if err != nil {
 		return sessions.ProviderProbeResult{}, err
 	}
-	client := *p.client
+	client := *p.clientFor(req.Reach)
 	if service != "" {
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
@@ -308,7 +489,10 @@ func (p providerProbe) ProbeService(ctx context.Context, req sessions.ProviderPr
 		if err != nil {
 			// The transport error can embed the URL. It cannot embed the key — the key
 			// is a header, never a query parameter, which is why modelsURL builds a path
-			// and nothing else.
+			// and nothing else. A refusal of the record's address rule says its rule.
+			if refused := (*providerDialRefusal)(nil); errors.As(err, &refused) {
+				return sessions.ProviderProbeResult{}, refused
+			}
 			return sessions.ProviderProbeResult{}, fmt.Errorf("the provider endpoint could not be reached")
 		}
 		switch {
@@ -391,6 +575,9 @@ func (p providerProbe) ProbeService(ctx context.Context, req sessions.ProviderPr
 				check.Header.Set("User-Agent", providerProbeUserData+"/"+version)
 				answer, err := client.Do(check)
 				if err != nil {
+					if refused := (*providerDialRefusal)(nil); errors.As(err, &refused) {
+						return sessions.ProviderProbeResult{}, refused
+					}
 					return sessions.ProviderProbeResult{}, errors.New("the provider key endpoint could not be reached")
 				}
 				_ = answer.Body.Close()

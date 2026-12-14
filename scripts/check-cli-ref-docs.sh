@@ -90,8 +90,8 @@ if [ "$MODE" = "--self-test" ]; then
 	rc=$?
 	[ "$rc" -eq 126 ] || [ "$rc" -eq 127 ] && {
 		echo "check-cli-ref-docs: CANNOT LOOK — built the gate under TMPDIR=${TMPDIR:-/tmp} but the" >&2
-		echo "  shell could not execute it (exit $rc). /tmp is mounted noexec in this container; set" >&2
-		echo "  TMPDIR=/workspace/.olivares-tmptest and run again." >&2
+		echo "  shell could not execute it (exit $rc). /tmp may be mounted noexec on this host; set" >&2
+		echo "  TMPDIR to a directory that allows execution and run again." >&2
 		exit 2
 	}
 	[ "$rc" -eq 0 ] || exit "$rc"
@@ -185,8 +185,8 @@ rc=$?
 # "permission denied" on a file whose exec bit is set.
 if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
 	echo "check-cli-ref-docs: CANNOT LOOK — built the gate under TMPDIR=${TMPDIR:-/tmp} but the shell" >&2
-	echo "  could not execute it (exit $rc). /tmp is mounted noexec in this container; set" >&2
-	echo "  TMPDIR=/workspace/.olivares-tmptest and run again." >&2
+	echo "  could not execute it (exit $rc). /tmp may be mounted noexec on this host; set" >&2
+	echo "  TMPDIR to a directory that allows execution and run again." >&2
 	exit 2
 fi
 exit "$rc"

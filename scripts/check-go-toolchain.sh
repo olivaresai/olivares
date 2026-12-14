@@ -303,6 +303,45 @@ done <<EOF
 $BUILD_FILES
 EOF
 
+# --- RULE 4b: the other pins a Go bump must move ------------------------------------------------
+#
+# Added 2026-12-11, with the move to 1.26.12 for five standard-library advisories. Rule 4 reads
+# Dockerfiles, the devcontainer and workflows; three more places pin the version and were moved by
+# memory alone: the root go.work's own `toolchain` line, a second workspace (appliance/go.work, for
+# building the appliance module from its directory) and a shell script that runs a Go container by
+# a literal image (scripts/dr-offsite-targets.sh: `local image=golang:X.Y.Z@sha256:...`). Each is
+# compared with go.work's go line here, so the next bump that forgets one is a finding.
+OTHER_PINS=0
+ws_tc=$(grep -m1 -E '^toolchain[[:space:]]' go.work | awk '{print $2}')
+if [ -n "$ws_tc" ]; then
+	OTHER_PINS=$((OTHER_PINS + 1))
+	if [ "${ws_tc#go}" != "$WS_GO" ]; then
+		FINDINGS=$((FINDINGS + 1))
+		say "check-go-toolchain: BUILDER PINNED OFF THE WORKSPACE — go.work pins toolchain $ws_tc while its" >&2
+		say "  go line says $WS_GO. repair: set both to the same release." >&2
+	fi
+fi
+OTHER_FILES=$(printf '%s\n' "$CENSUS_ALL" | grep -E '(^|/)go\.work$|\.sh$' | grep -vx 'go.work' || true)
+while IFS= read -r of; do
+	[ -n "$of" ] && [ -f "$of" ] || continue
+	while IFS='|' read -r kind pin; do
+		[ -n "$pin" ] || continue
+		OTHER_PINS=$((OTHER_PINS + 1))
+		[ "$pin" = "$WS_GO" ] && continue
+		FINDINGS=$((FINDINGS + 1))
+		say "check-go-toolchain: BUILDER PINNED OFF THE WORKSPACE — $of pins $pin via $kind while" >&2
+		say "  go.work pins $WS_GO. repair: set it to $WS_GO in the same commit as go.work." >&2
+	done <<INNER
+$(case "$of" in
+	*go.work) sed -nE 's/^go[[:space:]]+([0-9][0-9.]*)[[:space:]]*$/go.work go line|\1/p;
+	                   s/^toolchain[[:space:]]+go([0-9][0-9.]*)[[:space:]]*$/go.work toolchain line|\1/p' "$of" ;;
+	*) sed -nE 's/^[[:space:]]*(local[[:space:]]+|export[[:space:]]+|readonly[[:space:]]+)?[A-Za-z_][A-Za-z0-9_]*=["'"'"']?golang:([0-9]+\.[0-9]+\.[0-9]+).*/image literal in a script|\2/p' "$of" ;;
+esac)
+INNER
+done <<EOF
+$OTHER_FILES
+EOF
+
 # Fail-closed on the extraction, not on the tree. A repository with no Dockerfile is legitimate; a
 # repository WITH Dockerfiles where the FROM pattern matches nothing means the pattern stopped
 # working — a base image renamed, a build arg introduced — and that reads as clean, which is the
@@ -325,5 +364,6 @@ say "check-go-toolchain: CLEAN — $N workspace module(s), none carrying a redun
 say "  none asking for a go version above the workspace's $WS_GO; and $OUTSIDE module(s) outside the"
 say "  workspace (census via $CENSUS_SRC), none pinned below it;"
 say "  and $ALONE workspace module(s) the vulnerability gate scans alone, none below it; and $BUILD_PINS builder pin(s)"
-say "  (Dockerfile FROM, devcontainer feature, workflow literal) all equal to $WS_GO."
+say "  (Dockerfile FROM, devcontainer feature, workflow literal) all equal to $WS_GO;"
+say "  and $OTHER_PINS other pin(s) (go.work toolchain, other go.work files, script image literals) equal to it."
 exit 0

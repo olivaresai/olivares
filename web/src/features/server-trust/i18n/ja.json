@@ -172,7 +172,7 @@
     "howto": "インストール方法",
     "passwordShort": "8 文字以上にしてください。",
     "hostTitle": "ホストアカウントを作成",
-    "hostBody": "このアカウントで {{url}} の Cockpit (マシンの管理) と SSH にサインインします。sudo で root になれます。作成は今の一度だけで、作成されるとセットアップトークンは使用済みになります。",
+    "hostBody": "このアカウントで SSH および {{url}} の Cockpit (SSH トンネル経由、または olivares-management ファイアウォールゾーンに割り当てられたネットワークから) にサインインし、マシンを管理します。sudo で root になれます。作成は今の一度だけで、作成されるとセットアップトークンは使用済みになります。",
     "hostAccount": "アカウント名",
     "hostAccountHelp": "小文字、数字、_ と -。root などのシステムアカウントは使えません。",
     "hostAccountInvalid": "小文字、数字、_ と - を使い、英字で始め、システムアカウントの名前は避けてください。",
@@ -182,7 +182,7 @@
     "hostConfirm": "パスワードをもう一度",
     "hostMismatch": "パスワードが一致しません。",
     "hostCreate": "ホストアカウントを作成",
-    "hostDone": "ホストアカウント {{account}} を作成しました。{{url}} の Cockpit か SSH でサインインしてください。",
+    "hostDone": "ホストアカウント {{account}} を作成しました。SSH でサインインするか、SSH トンネルまたは olivares-management ファイアウォールゾーンから {{url}} の Cockpit に接続してください。",
     "hostAlready": "このマシンには既にホスト管理者がいます。そのアカウントで Cockpit か SSH にサインインしてください。",
     "hostFailed": "ホストアカウントは作成されませんでした。マシンのコンソールで journalctl -u olivares-host-admin が理由を示します。"
   },

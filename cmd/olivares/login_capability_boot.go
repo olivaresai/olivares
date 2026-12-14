@@ -116,16 +116,23 @@ func (b *loginCapabilityBoot) observeFollower(ctx context.Context, st store.Stor
 	})
 }
 
-// refusesStartup reports whether an absent artifact must refuse: this deployment is known
-// to have carried the component AND a global/default demand is configured.
+// signInAdministratorsOnly reports whether an absent artifact serves sign-in to administrators
+// only: this deployment is known to have carried the component AND a global/default demand
+// is configured. The stored posture is a refusal this build cannot evaluate, so it keeps it
+// closed to everyone but the administrators (auth guardNewLoginSession), who sign in to lift
+// it (olivares governance restrictions lift login-posture) or install Olivares AI Business.
+// The start does not refuse: an administrator must always be able to sign in to lift it.
 //
 // Both halves are required. Pristine Community staging configures a posture with no
-// capability history, and refusing it would break a supported first-run path: the posture
-// was never enforced there, so nothing was lost. An unobserved snapshot never refuses,
-// because "I did not look" is not "there is nothing there".
-func (b loginCapabilityBoot) refusesStartup() bool {
+// capability history: the posture was never enforced there, so nothing was lost. An
+// unobserved snapshot never reports it, because "I did not look" is not "there is nothing
+// there"; the sign-in guard reads the store itself on every new session either way.
+func (b loginCapabilityBoot) signInAdministratorsOnly() bool {
 	return b.state == auth.LoginComponentAbsent && b.snapshotTaken && b.observedPresent && b.demand
 }
+
+// loginPostureAdministratorsOnlyWarning is the start's line for signInAdministratorsOnly.
+const loginPostureAdministratorsOnlyWarning = "login enforcement: this server stores a login posture (single sign-on or a network allow-list) that this build cannot enforce; sign-in is open only to administrators until an administrator lifts it (olivares governance restrictions lift login-posture) or Olivares AI Business is installed"
 
 // recordAtPromotion runs in the promotion callback, in its own AuthMutate, after the
 // EnsureSystemTenant system transaction has completed.
@@ -135,15 +142,15 @@ func (b loginCapabilityBoot) refusesStartup() bool {
 // only be appended after it.
 //
 //   - Wired records an observation for the actual artifact version.
-//   - Absent re-checks known history plus demand under the lock and refuses if both hold.
+//   - Absent records nothing: a stored posture keeps sign-in open only to administrators
+//     (signInAdministratorsOnly), it does not refuse the promotion.
 //   - DisabledByOperator appends the durable recovery record and takes no observation: a
 //     disabled artifact must not create a capability observation.
 //
 // Every failure propagates. A refusal here is a promotion refusal, not a store close.
 func (b loginCapabilityBoot) recordAtPromotion(ctx context.Context, st store.Store) error {
 	return st.AuthMutate(ctx, func(as store.AuthScope) error {
-		obs, err := as.LoginCapability().Lock(ctx)
-		if err != nil {
+		if _, err := as.LoginCapability().Lock(ctx); err != nil {
 			return err
 		}
 		switch b.state {
@@ -153,13 +160,6 @@ func (b loginCapabilityBoot) recordAtPromotion(ctx context.Context, st store.Sto
 			}
 			return nil
 		case auth.LoginComponentAbsent:
-			demand, err := auth.GlobalDefaultLoginDemand(ctx, as)
-			if err != nil {
-				return err
-			}
-			if obs.Present && demand {
-				return fmt.Errorf("%w: this deployment recorded the login-enforcement component and a global/default posture is configured, but this artifact does not link it; install an artifact that carries it or clear the posture", errLoginCapabilityRefused)
-			}
 			return nil
 		case auth.LoginComponentDisabledByOperator:
 			ev, err := as.Audit().Append(ctx, model.AuditDraft{
@@ -197,7 +197,6 @@ func (b loginCapabilityBoot) installAndAssert(authn *auth.Authenticator, fed *au
 }
 
 var (
-	errLoginCapabilityRefused    = errors.New("login enforcement: refusing to start")
 	errLoginCapabilityAudit      = errors.New("login enforcement: the operator recovery record was not durable")
 	errLoginCapabilityUndeclared = errors.New("login enforcement: the component state was never declared")
 )

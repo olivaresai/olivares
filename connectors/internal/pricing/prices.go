@@ -15,7 +15,7 @@ import (
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 )
 
-// Embedded list prices (issue #202). The genai-prices Go package (MIT) compiles the
+// Embedded list prices (issue). The genai-prices Go package (MIT) compiles the
 // pydantic/genai-prices dataset into the binary at release time, so an appliance
 // with no network still prices every model the dataset covers, and the numbers are
 // maintained upstream instead of in per-connector hand tables. It replaces the hand

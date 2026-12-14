@@ -105,6 +105,7 @@ func (m *Module) withOwnLogins(ctx context.Context, spec *LaunchSpec, tenant mod
 			spec.Env = append(spec.Env, EnvVar{Name: name, Value: value})
 			if spec.Confinement != nil {
 				spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, a.ConfigHome)
+				spec.ConfinementJudgedHomes = append(spec.ConfinementJudgedHomes, judgedHomeDir(a.ConfigHome))
 			}
 			continue
 		}
@@ -126,6 +127,7 @@ func (m *Module) withOwnLogins(ctx context.Context, spec *LaunchSpec, tenant mod
 		launchers[facts.Program] = terminalLauncher(a, facts.ConfigHomeEnv, program)
 		if spec.Confinement != nil {
 			spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, a.UserHome, a.ConfigHome)
+			spec.ConfinementJudgedHomes = append(spec.ConfinementJudgedHomes, judgedHomeDir(a.UserHome), judgedHomeDir(a.ConfigHome))
 		}
 	}
 	if dir, ok := m.writeTerminalLaunchers(tenant, user, launchers); ok {

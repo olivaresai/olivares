@@ -58,7 +58,7 @@ func TestEngineLaunchApprovalNamesTheLauncherAndKeepsSeparationOfDuty(t *testing
 	}
 }
 
-// The person who launched a session decides its own tool requests (COURSE journey 7): an
+// The person who launched a session decides its own tool requests: an
 // editor without governance:approval:admin sees may_decide and approves the request their own
 // session opened, while a colleague, also an editor, may not decide it.
 func TestLauncherDecidesTheirOwnSessionsToolRequest(t *testing.T) {

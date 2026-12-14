@@ -364,7 +364,7 @@ func (m *Module) handleCreateProfile(w http.ResponseWriter, r *http.Request, mc 
 		writeRunErr(w, r, err)
 		return
 	}
-	// On the caller's own key the profile is theirs (EDITIONS P1): the tool question is the
+	// On the caller's own key the profile is theirs: the tool question is the
 	// one their own account asks (requireOwnTool), not an organization login's assignment.
 	// requireRecordShare below keeps a key another person added from anyone else.
 	toolAccess := m.requireNamedTool
@@ -437,62 +437,15 @@ type resolvePreviewResponse struct {
 
 // handlePreviewProfile answers what a new session of a driver would run on, without creating anything: the tool's own login when it is signed in, otherwise the key or local model from Providers that the resolve rule picks, or the sentence that says what to add.
 func (m *Module) handlePreviewProfile(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-	// What a launch would run on is the organization's launch configuration, read with the
-	// engine's authority (launchConfig) and told only where the caller's assignments admit
-	// it: the console's Start of a person confined to a department asks it.
+	// The one launch decision (decideLaunch) the resolve and the launch ask, without its write:
+	// it reads the organization's launch configuration with the engine's authority
+	// (launchConfig) and tells it only where the caller's assignments admit it, and for a
+	// caller who may not set accounts up it answers only what they can start on now.
 	read := launchConfig(r.Context())
-	driver := r.URL.Query().Get("driver")
-	var got ResolvedProfile
-	var err error
-	if nerr := m.requireNamedTool(read, mc, driver); nerr != nil {
-		// The organization's login is not the caller's; a key they added still runs the tool,
-		// unless the tool itself is withdrawn from them or cannot run here (resolveProfileForCaller
-		// answers alike). A refusal of another kind, or a read that failed, is said as it is.
-		if !errors.Is(nerr, ErrProfileNotAssigned) {
-			writeRunErr(w, r, nerr)
-			return
-		}
-		own, ok, oerr := m.ownKeyOf(r.Context(), mc, driver)
-		if oerr == nil && !ok {
-			oerr = nerr
-		}
-		if oerr == nil {
-			oerr = m.requireOwnTool(read, mc, driver)
-		}
-		if oerr == nil {
-			oerr = m.ownKeyRunsHere(read, mc, driver)
-		}
-		if oerr != nil {
-			writeRunErr(w, r, oerr)
-			return
-		}
-		got = own
-	} else {
-		got, err = m.PreviewProfile(read, mc.Tenant, driver)
-	}
-	if nothingToRunOn(err) {
-		// The tenant's rule has nothing of its own; a key the caller added still runs the tool.
-		if own, ok, oerr := m.ownKeyOf(r.Context(), mc, r.URL.Query().Get("driver")); oerr != nil {
-			err = oerr
-		} else if ok {
-			got, err = own, nil
-		}
-	}
+	got, err := m.decideLaunch(r.Context(), mc, r.URL.Query().Get("driver"), launchPreview)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
-	}
-	if got.Profile.Ref != "" {
-		if err := m.askProfileAccess(read, mc.Tenant, mc.Principal)(got.Profile); err != nil {
-			writeRunErr(w, r, err)
-			return
-		}
-	}
-	if got.Provider != nil {
-		if err := m.requireRecordAccess(read, mc, got.Provider.Ref); err != nil {
-			writeRunErr(w, r, err)
-			return
-		}
 	}
 	terms, _ := m.LaunchTermsFor(strings.ToLower(strings.TrimSpace(r.URL.Query().Get("driver"))))
 	out := resolvePreviewResponse{Reason: got.Reason, Provider: resolveSourceOf(got.Provider),
@@ -529,17 +482,17 @@ func (m *Module) handleToolsReadiness(w http.ResponseWriter, r *http.Request, mc
 	// with the engine's authority, as a person confined to a department may not read them,
 	// and the filters below still decide for the caller (mc).
 	read := api.DetachRequestContext(r.Context())
-	tools, err := m.ToolsReadiness(read, mc.Tenant)
+	tools, err := m.ToolsReadinessFor(read, mc)
 	if err != nil {
 		writeRunErr(w, r, err)
 		return
 	}
 	tools, err = m.visibleOrOwnKey(read, r.Context(), mc, tools)
 	if err == nil {
-		tools, err = m.withUsableKey(read, mc, tools)
+		tools, err = m.withOwnKeys(r.Context(), mc, tools)
 	}
 	if err == nil {
-		tools, err = m.withOwnKeys(r.Context(), mc, tools)
+		tools, err = m.withUsableKey(read, mc, tools)
 	}
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -580,7 +533,7 @@ func (m *Module) handleResolveProfile(w http.ResponseWriter, r *http.Request, mc
 			})
 		}
 	} else {
-		got, err = m.resolveProfileForCaller(r.Context(), mc, body.Driver)
+		got, err = m.decideLaunch(r.Context(), mc, body.Driver, launchResolve)
 	}
 	if err != nil {
 		writeRunErr(w, r, err)
@@ -731,7 +684,7 @@ func (m *Module) handleProfileConfiguration(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if prof.OwnerRef != "" {
-		// A person's own profile (key-backed or own-login) is theirs alone (EDITIONS P2, S6):
+		// A person's own profile (key-backed or own-login) is theirs alone:
 		// its owner reads its configuration under profile:read, and anyone else — a profile
 		// administrator or superadmin included — is told it does not exist.
 		if auth.PersonRefOf(mc.Principal).User != prof.OwnerRef {

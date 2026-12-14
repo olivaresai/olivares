@@ -17,7 +17,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Orchestration (EDITIONS R31: a session that drives other sessions' work under an operator's
+// Orchestration (a session that drives other sessions' work under an operator's
 // grant) is part of Olivares AI Business. A build without it mints no orchestration credential and
 // confines no work scope for one: a launch that names a session work grant is refused naming
 // Business, a renewal keeps the worker's own credential, and every work route refuses an

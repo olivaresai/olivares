@@ -22,16 +22,21 @@ import (
 // caller cannot reach another tenant's data through it. It implements
 // store.Scope.
 type tenantScope struct {
-	dispositionFault error
-	lineageWriter    *lineageWriteTracker
-	s                *sqlStore
-	tx               *sql.Tx
-	tenant           model.TenantID
-	readOnly         bool                   // true in a View scope
-	audit            *auditLog              // one chain head per transaction
-	directoryWriter  *directoryWriteTracker // shared by all protected repositories
-	bindingPoison    error                  // binding failures terminate View and prevent Mutate commit
-	authorityLocked  bool                   // prevents late SYSTEM locks after tenant authority
+	dispositionFault       error
+	dispositionGateHeld    *dispositionGate
+	dispositionRetryNeeded bool
+	// dispositionWaitOutside is set on a Mutate's scope: on PostgreSQL a disposition lock held
+	// elsewhere then ends the attempt (dispositionRetryNeeded) instead of waiting inside it.
+	dispositionWaitOutside bool
+	lineageWriter          *lineageWriteTracker
+	s                      *sqlStore
+	tx                     *sql.Tx
+	tenant                 model.TenantID
+	readOnly               bool                   // true in a View scope
+	audit                  *auditLog              // one chain head per transaction
+	directoryWriter        *directoryWriteTracker // shared by all protected repositories
+	bindingPoison          error                  // binding failures terminate View and prevent Mutate commit
+	authorityLocked        bool                   // prevents late SYSTEM locks after tenant authority
 
 	// directoryFactLocked records that this transaction locked the tenant's
 	// directory fact (applyAuthoritySnapshot); the write seam reads it for the
@@ -135,6 +140,33 @@ func (sc *tenantScope) LockTransaction(ctx context.Context, key string) error {
 	}
 	switch sc.s.dia.Name() {
 	case store.EnginePostgres:
+		if sc.dispositionWaitOutside && key == dispositionLockKey(sc.tenant) {
+			// A Mutate never waits for the tenant's disposition lock after its other locks:
+			// it already holds the tenant's lineage lock, which a write that a disposition
+			// barrier's destruction makes would wait for. It tries the lock, and when a barrier
+			// or another transaction holds it, Mutate rolls back and runs the callback again in
+			// a transaction that waits for the lock first (Mutate). On this node the tenant's
+			// gate comes first, so a write never barges ahead of those waiting in its line.
+			if sc.dispositionGateHeld == nil {
+				gate := sc.s.dispositionGate(sc.tenant)
+				if !gate.tryLock() {
+					sc.dispositionRetryNeeded = true
+					return errRetryWithDispositionLock
+				}
+				sc.dispositionGateHeld = gate
+			}
+			var got bool
+			if err := sc.tx.QueryRowContext(ctx,
+				`SELECT pg_catalog.pg_try_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`,
+				key).Scan(&got); err != nil {
+				return fmt.Errorf("sqlstore: lock transaction: %w", wrapUnavailableErr(err))
+			}
+			if got {
+				return nil
+			}
+			sc.dispositionRetryNeeded = true
+			return errRetryWithDispositionLock
+		}
 		if _, err := sc.tx.ExecContext(ctx,
 			`SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended($1, 0))`,
 			key); err != nil {
@@ -655,5 +687,37 @@ func (sc *tenantScope) Ext(kind model.Kind) (store.GenericRepo, error) {
 // PostgreSQL mutations use READ COMMITTED, so each policy query after the
 // advisory lock observes the preceding holder's committed state.
 func (sc *tenantScope) lockDisposition(ctx context.Context) error {
-	return sc.LockTransaction(ctx, "disposition:"+sc.tenant.String())
+	return sc.LockTransaction(ctx, dispositionLockKey(sc.tenant))
+}
+
+// lockDispositionAuthority acquires the tenant disposition lock for a
+// PreservationAuthority write (legal hold create, update or release). On
+// PostgreSQL it uses the same transaction advisory lock as lockDisposition; on
+// SQLite it also acquires the per-tenant disposition gate so external-store
+// disposition barriers serialize with hold commits without holding SQLite's
+// single connection across waits.
+func (sc *tenantScope) lockDispositionAuthority(ctx context.Context) error {
+	if sc.readOnly {
+		return store.ErrReadOnly
+	}
+	switch sc.s.dia.Name() {
+	case store.EnginePostgres:
+		return sc.lockDisposition(ctx)
+	case store.EngineSQLite:
+		if err := sc.guardScopeWrite(scopeRowLock, originOrdinary, "core.transaction_lock", model.ID(dispositionLockKey(sc.tenant))); err != nil {
+			return err
+		}
+		if sc.dispositionGateHeld != nil {
+			return nil
+		}
+		gate := sc.s.dispositionGate(sc.tenant)
+		if gate.tryLock() {
+			sc.dispositionGateHeld = gate
+			return nil
+		}
+		sc.dispositionRetryNeeded = true
+		return errRetryWithDispositionLock
+	default:
+		return fmt.Errorf("sqlstore: lock disposition authority: unsupported engine %q", sc.s.dia.Name())
+	}
 }

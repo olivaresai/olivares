@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/stripe/smokescreen/pkg/smokescreen"
 )
 
 // testEgressAddress is what every name a session test's proxy looks up resolves to: a public
@@ -23,9 +25,17 @@ var testEgressAddress = net.ParseIP("93.184.216.34")
 // is itself, localhost is loopback, a name under a reserved top-level domain (RFC 2606, RFC
 // 6761) does not exist, as on the real network, and any other name has testEgressAddress. A
 // test of the real network (OLIVARES_TEST_REAL_EGRESS_HOSTS) clears it to resolve through the host.
+// Every module built in this package's tests gets its own (init below): a harness that called
+// New directly (journeyModule, the steering fixture) resolved platform.claude.com through the
+// host, and a hosted runner whose DNS did not answer failed
+// TestDeleteRun_EditorDeletesOwnStoppedSession with 502.
 type testEgressResolver struct {
 	mu    sync.Mutex
 	asked []string
+}
+
+func init() {
+	testEgressResolverFor = func() smokescreen.Resolver { return &testEgressResolver{} }
 }
 
 func (r *testEgressResolver) LookupIP(_ context.Context, _ string, host string) ([]net.IP, error) {

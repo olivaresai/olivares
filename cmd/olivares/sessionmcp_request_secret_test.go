@@ -350,7 +350,7 @@ func TestSessionRequestSecretSealsSecretRefAndNeverLeaksValue(t *testing.T) {
 		t.Fatalf("declined secret request = %s, want secret_request_declined", declineOut.raw)
 	}
 
-	// 6. Confined session file staging + session-exit cleanup (EDITIONS.md X1):
+	// 6. Confined session file staging + session-exit cleanup:
 	// When fileDir is empty and the live session has a private TMPDIR inside its mount
 	// namespace, delivery="file" stages inside <runTmp>/olivares-sreq/ with 0400 perms,
 	// and CleanupRun wipes both the file and unconsumed SecretStore/vault entries.

@@ -282,10 +282,42 @@ func TestProcRunnerNetworkBoundaryRejectsFailedExec(t *testing.T) {
 
 // A container whose seccomp profile (fork/exec: operation not permitted) or AppArmor
 // profile (permission denied) refuses the session namespaces fails when the boundary
-// helper starts; a helper that cannot start for any reason takes the same path. The
-// reason names the Docker options that allow them, so the console and CLI show the
-// exact change to make.
+// helper starts. Where the host does not give the engine those namespaces or Landlock
+// (egress.HostBoundaryMissing), the reason names the Docker options that allow them, so
+// the console and CLI show the exact change to make.
 func TestProcRunnerNetworkBoundaryStartFailureNamesTheDockerOption(t *testing.T) {
+	was := hostBoundaryMissing
+	hostBoundaryMissing = func() string { return "unprivileged user and network namespaces: fork/exec: operation not permitted" }
+	t.Cleanup(func() { hostBoundaryMissing = was })
+	err := launchWithAMissingDirectory(t)
+	for _, want := range []string{"unprivileged user and network namespaces and Landlock", "--security-opt seccomp=olivares-sessions.json", "--security-opt apparmor=olivares-sessions", "/usr/share/olivares/", "fork/exec: operation not permitted"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("boundary failure %q does not name %q", err, want)
+		}
+	}
+}
+
+// A boundary helper that cannot start on a host that gives the engine user and network
+// namespaces and Landlock failed for its own reason: the refusal says that reason and never
+// asks to enable what the host has (before, every such start named the namespaces and Docker).
+func TestProcRunnerNetworkBoundaryStartFailureOnAHostThatHasThemNamesItsCause(t *testing.T) {
+	was := hostBoundaryMissing
+	hostBoundaryMissing = func() string { return "" }
+	t.Cleanup(func() { hostBoundaryMissing = was })
+	err := launchWithAMissingDirectory(t)
+	msg := err.Error()
+	if !strings.Contains(msg, "no such file or directory") || !strings.Contains(msg, egress.HostBoundaryPresentRemedy) {
+		t.Fatalf("boundary failure %q does not say its cause and that the host has the namespaces", msg)
+	}
+	for _, wrong := range []string{"must allow unprivileged", "enable unprivileged", "--security-opt"} {
+		if strings.Contains(msg, wrong) {
+			t.Fatalf("boundary failure %q asks for %q on a host that has it", msg, wrong)
+		}
+	}
+}
+
+func launchWithAMissingDirectory(t *testing.T) error {
+	t.Helper()
 	folder := t.TempDir()
 	_, err := NewProcRunner().Launch(context.Background(), LaunchSpec{
 		Program: "/bin/true", Dir: filepath.Join(folder, "missing"),
@@ -295,11 +327,7 @@ func TestProcRunnerNetworkBoundaryStartFailureNamesTheDockerOption(t *testing.T)
 	if err == nil {
 		t.Fatal("a helper that cannot start was reported launched")
 	}
-	for _, want := range []string{"unprivileged user and network namespaces and Landlock", "--security-opt seccomp=olivares-sessions.json", "--security-opt apparmor=olivares-sessions", "/usr/share/olivares/"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Fatalf("boundary failure %q does not name %q", err, want)
-		}
-	}
+	return err
 }
 
 func TestProcRunnerNetworkSupervisorPreservesSignalExit(t *testing.T) {

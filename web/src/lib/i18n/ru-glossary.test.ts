@@ -124,7 +124,7 @@ const LATIN_OK = new Set([
     ? ['nav:items.agentArtifacts', 'nav:aliases.agentArtifacts']
     : []),
   'agent-artifacts:title',
-  // A Business family is a product name, English in every language (EDITIONS.md, the price text).
+  // A Business family is a product name, English in every language (the price text).
   'settings:edition.families.compliance-packs',
   // GLM Agent, the ACP Registry agent's own product name.
   'first-hour:tools.glm-agent',

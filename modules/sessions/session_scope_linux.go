@@ -9,10 +9,12 @@ package sessions
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -93,12 +95,13 @@ func sessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) (state
 	case !filepath.IsAbs(cmd.Path) || strings.Contains(cmd.Path, "="):
 		return missing("its program path cannot be given to env")
 	}
-	self, err := os.Executable()
+	// systemd-run executes the stage itself, from the session's user namespace: through a
+	// descriptor of the engine's own image it gets among its files (confine.OwnImage), and the
+	// stage then starts the guard from its own image (confine.SelfImage).
+	image, err := confine.OwnImage()
 	if err != nil {
-		return missing("the engine's program cannot be found for the scope's environment stage: " + err.Error())
+		return missing("the engine's program cannot be opened for the scope's environment stage: " + err.Error())
 	}
-	// A binary upgraded in place runs from a deleted file; its path is the new one.
-	self = strings.TrimSuffix(self, " (deleted)")
 	scope := []string{systemdRun}
 	if os.Geteuid() != 0 {
 		scope = append(scope, "--user")
@@ -164,6 +167,8 @@ func sessionScope(cmd *exec.Cmd, memoryMax, tasksMax string, hidden bool) (state
 	}
 	restore = append(restore, assigned...)
 	cmd.Env = append(first, "XDG_RUNTIME_DIR="+runtimeDir)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, image)
+	self := "/proc/self/fd/" + strconv.Itoa(2+len(cmd.ExtraFiles))
 	argv := append(scope, "--", self, confine.HelperArg, scopeEnvArg)
 	argv = append(argv, restore...)
 	argv = append(argv, "--", cmd.Path)
@@ -245,6 +250,35 @@ func isSteeringEnv(kv string) bool {
 // (runScopeEnv).
 const scopeEnvArg = "--scope-env-v1"
 
+// parseScopeEnvArgs reads the scope's environment stage's arguments: its flag, "-u NAME" for each
+// variable it removes and "NAME=VALUE" for each it sets, "--", then the program's absolute path
+// and its arguments (argv).
+func parseScopeEnvArgs(args []string) (env []scopeEnvChange, argv []string, err error) {
+	args = args[1:]
+	for len(args) > 0 && args[0] != "--" {
+		switch name, value, assign := strings.Cut(args[0], "="); {
+		case args[0] == "-u" && len(args) > 1:
+			env = append(env, scopeEnvChange{unset: true, name: args[1]})
+			args = args[2:]
+		case assign && name != "":
+			env = append(env, scopeEnvChange{name: name, value: value})
+			args = args[1:]
+		default:
+			return nil, nil, fmt.Errorf(": unexpected argument %q", args[0])
+		}
+	}
+	if len(args) < 2 || !filepath.IsAbs(args[1]) {
+		return nil, nil, errors.New("names no program to run")
+	}
+	return env, args[1:], nil
+}
+
+// scopeEnvChange is one change the scope's environment stage makes, in the order it is given.
+type scopeEnvChange struct {
+	unset       bool
+	name, value string
+}
+
 // handlesScopeEnv reports whether args select the scope's environment stage.
 func handlesScopeEnv(args []string) bool { return len(args) > 0 && args[0] == scopeEnvArg }
 
@@ -255,25 +289,24 @@ func handlesScopeEnv(args []string) bool { return len(args) > 0 && args[0] == sc
 // Olivares SELinux policy the chain keeps the engine's domain up to the guard. A return means
 // the program did not run.
 func runScopeEnv(args []string) int {
-	args = args[1:]
-	for len(args) > 0 && args[0] != "--" {
-		switch name, value, assign := strings.Cut(args[0], "="); {
-		case args[0] == "-u" && len(args) > 1:
-			_ = os.Unsetenv(args[1])
-			args = args[2:]
-		case assign && name != "":
-			_ = os.Setenv(name, value)
-			args = args[1:]
-		default:
-			fmt.Fprintf(os.Stderr, "olivares: the session scope's environment stage: unexpected argument %q\n", args[0])
-			return 126
-		}
+	// The descriptor systemd-run executed this stage through (sessionScope) goes no further.
+	if fd, ok := confine.ImageDescriptor(os.Args[0]); ok {
+		syscall.CloseOnExec(fd)
 	}
-	if len(args) < 2 || !filepath.IsAbs(args[1]) {
-		fmt.Fprintln(os.Stderr, "olivares: the session scope's environment stage names no program to run")
+	env, argv, err := parseScopeEnvArgs(args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "olivares: the session scope's environment stage", err)
 		return 126
 	}
-	err := syscall.Exec(args[1], args[1:], os.Environ()) // #nosec G204 -- the guard the engine built the chain for
+	for _, v := range env {
+		if v.unset {
+			_ = os.Unsetenv(v.name)
+		} else {
+			_ = os.Setenv(v.name, v.value)
+		}
+	}
+	args = append([]string{""}, argv...)
+	err = syscall.Exec(args[1], args[1:], os.Environ()) // #nosec G204 -- the guard the engine built the chain for
 	fmt.Fprintf(os.Stderr, "olivares: the session scope's environment stage could not run %s: %v\n", args[1], err)
 	return 126
 }

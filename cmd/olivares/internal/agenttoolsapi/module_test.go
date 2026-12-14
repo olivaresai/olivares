@@ -61,6 +61,33 @@ func (*registrar) HandleEntity(string, string, auth.Permission, api.EntityRef, a
 func (r *registrar) HandleSystem(method, pattern string, h api.ModuleHandler) {
 	r.routes = append(r.routes, route{method: method, pattern: pattern, handler: h})
 }
+
+// pollRegistrar also offers the polled system door, as the server's registrar does.
+type pollRegistrar struct {
+	registrar
+	polled []string
+}
+
+func (r *pollRegistrar) HandleSystemPoll(pattern string, h api.ModuleHandler) {
+	r.polled = append(r.polled, pattern)
+	r.routes = append(r.routes, route{method: "GET", pattern: pattern, handler: h})
+}
+
+// The console polls the provider snapshots; only that read takes the polled door, whose
+// allowed admission records no decision. Every other route keeps the ordinary door.
+func TestTheProviderSnapshotsAreThePolledSystemRead(t *testing.T) {
+	m, err := New(context.Background(), toolinstall.NewEngine(toolinstall.NewCatalog(), toolinstall.EngineOptions{}), filepath.Join(t.TempDir(), "tools"), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	r := &pollRegistrar{}
+	m.APIRoutes(r)
+	if fmt.Sprint(r.polled) != "[/providers]" || len(r.routes) != 24 {
+		t.Fatalf("polled %v of %d routes, want [/providers] of 24", r.polled, len(r.routes))
+	}
+}
+
 func TestEveryRouteRequiresSystemAdministrator(t *testing.T) {
 	m, err := New(context.Background(), toolinstall.NewEngine(toolinstall.NewCatalog(), toolinstall.EngineOptions{}), filepath.Join(t.TempDir(), "tools"), false)
 	if err != nil {

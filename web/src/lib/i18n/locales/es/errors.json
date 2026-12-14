@@ -27,6 +27,13 @@
     "grantedByOwner": "Un propietario de esta organización puede concederlo.",
     "grantedByAnotherOwner": "Otro propietario de esta organización puede revisar tu acceso."
   },
+  "selinuxFolder": {
+    "title": "SELinux bloquea el acceso a esta carpeta",
+    "descriptionAdd": "SELinux en este servidor impide que Olivares acceda a {{folder}} porque su etiqueta actual es {{selinuxType}} en lugar de {{requiredType}}. Etiquétala en el servidor y vuelve a intentarlo.",
+    "descriptionOpen": "SELinux en este servidor impide que Olivares abra {{folder}} porque su etiqueta actual es {{selinuxType}} en lugar de {{requiredType}}. Etiquétala en el servidor y vuelve a intentarlo.",
+    "descriptionGeneric": "SELinux en este servidor impide que Olivares acceda a esta carpeta. Etiquétala en el servidor y vuelve a intentarlo.",
+    "commandLabel": "Ejecutar en el servidor"
+  },
   "systemAdminOnly": "Esto se define para toda la instalación. Pida a un administrador del sistema que lo vea o lo cambie.",
   "serverError": {
     "title": "Algo ha salido mal",
@@ -109,6 +116,10 @@
     "domain_claimed": "Elige el único proveedor de identidad o directorio con el que las personas inician sesión con este dominio; el mensaje indica cuál lo tiene ahora.",
     "edition_required": "Añade una licencia en Ajustes > Edición, o consulta https://olivares.ai/pricing",
     "folder_target": "Cambia en su lugar el remoto de la carpeta: su destino de publicación lo sigue.",
+    "git_file_hard_linked": "En el servidor, fuera de Olivares AI, dé a cada archivo que nombra el mensaje una copia propia (cp -p archivo copia && mv copia archivo) y vuelva a iniciar la sesión.",
+    "git_repository_cannot_be_accepted": "Copie lo que contiene el archivo incluido en la configuración propia del repositorio, quite la inclusión y vuelva a leer el repositorio.",
+    "git_repository_changed": "Vuelva a leer el repositorio, compruebe lo que contiene ahora y acepte eso.",
+    "git_trust_person_only": "Inicie sesión en la consola o en la CLI con su propia cuenta y acepte allí el repositorio.",
     "global_idp_must_be_default": "Usa el alias \"default\" para el proveedor de identidad de toda la instalación.",
     "group_cycle": "Elige un grupo padre que no esté dentro de este grupo.",
     "host_account_name_invalid": "Elige otro nombre de cuenta: letras minúsculas, dígitos, _ y -, y que no sea una cuenta del sistema.",
@@ -140,12 +151,14 @@
     "recording_consent_required": "Acepta el aviso de grabación y vuelve a intentarlo.",
     "request_body_too_large": "Envía un cuerpo de solicitud más pequeño.",
     "role_ceiling": "Pide a alguien con un rol al menos igual al que estás otorgando que haga este cambio.",
+    "role_ceiling_person_above": "Pide a alguien con un rol al menos igual al de esa persona que haga este cambio.",
     "scope_active_idp_exists": "Desactiva primero el proveedor de identidad actual.",
     "secret_store_key_mismatch": "Inicia este servidor con la clave del almacén que usan los demás servidores del almacén (OLIVARES_SECRET_STORE_KEY o secret-store.key del directorio de datos); `olivares doctor` indica qué clave lee este servidor.",
     "setup_complete": "Este motor ya está configurado: inicia sesión con una de sus cuentas.",
     "setup_required": "Termina primero la configuración: abre la consola e introduce el token de configuración de un solo uso que el motor mostró en su primer arranque.",
     "sso_account": "Esta persona inicia sesión con el inicio de sesión único de la organización, que guarda su contraseña: añádela sin contraseña y restablécela allí.",
     "sso_required": "Usa el botón «Iniciar sesión con» de tu proveedor de identidad en la página de inicio de sesión de la consola.",
+    "stored_restriction": "Un administrador consulta lo almacenado con olivares governance restrictions show y después lo levanta o instala la edición que lo aplica.",
     "totp_code_refused": "Introduce el código que muestra ahora tu app de autenticación, o un código de recuperación sin usar.",
     "totp_not_enrolled": "Configura una app de autenticación en Ajustes › Inicio de sesión.",
     "totp_required": "Vuelve a iniciar sesión y completa el paso de autenticación: introduce su código, o configúrala cuando se te pida.",
@@ -158,5 +171,17 @@
     "workspace_cycle": "Elige un padre que no esté dentro de este departamento."
   },
   "tenantMoved": "Esta acción era para {{asked}}; has cambiado a {{current}}; no se ha enviado nada.",
-  "tenantMovedNone": "ninguna organización"
+  "tenantMovedNone": "ninguna organización",
+  "roleCeiling": {
+    "grant": "No puedes otorgar un rol superior al tuyo.",
+    "personAbove": "El rol de esta persona es superior al tuyo, así que tu rol no puede hacer este cambio."
+  },
+  "sourceBindingRefused": {
+    "model": "Tu organización no te permite usar aquí el modelo {{ref}}. Elige otro modelo o pide a un administrador que cambie su vínculo de origen.",
+    "provider": "Tu organización no te permite usar aquí el proveedor {{ref}}. Elige otro proveedor o pide a un administrador que cambie su vínculo de origen.",
+    "mcp": "Tu organización no te permite usar aquí el servidor MCP {{ref}}. Elige otro servidor MCP o pide a un administrador que cambie su vínculo de origen.",
+    "profile": "Tu organización no te permite usar aquí el perfil de proveedor {{ref}}. Elige otro perfil de proveedor o pide a un administrador que cambie su vínculo de origen.",
+    "tool": "Tu organización no te permite usar aquí la herramienta de IA {{ref}}. Elige otra herramienta de IA o pide a un administrador que cambie su vínculo de origen.",
+    "other": "Tu organización no te permite usar aquí {{ref}}. Elige otro origen o pide a un administrador que cambie su vínculo de origen."
+  }
 }

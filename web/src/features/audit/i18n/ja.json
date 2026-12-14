@@ -29,8 +29,8 @@
     "cliHint": "イベント署名を含む完全なオフライン検証には、次を実行してください："
   },
   "notice": {
-    "signedAt": "チェーン検証済み · 最終エントリの署名 {{time}}",
-    "pending": "チェーン検証済み · 署名済みのエントリはまだありません",
+    "signedAt": "チェーン検証済み · {{time}} のチェックポイントでエントリ {{seq}} まで証明済み",
+    "pending": "チェーン検証済み · 署名済みのチェックポイントはまだありません",
     "attested": "チェーン検証済み · エントリ {{seq}} まで証明済み"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "共有ボールトのシークレットからワンタイムコードを生成",
     "sessions_egress_grant": "セッションにネットワークアクセスを許可",
     "sessions_connection_used": "セッションが接続を使用",
+    "sessions_source_refused": "ソース紐付けによりセッションのソース使用を拒否",
     "sessions_git_attribution_changed": "Git の作成者表記を変更",
+    "sessions_git_trust_accept": "Git リポジトリを承認",
+    "sessions_git_trust_undo": "Git リポジトリの承認を取り消し",
     "sessions_limit_resume_settings_changed": "上限後の再開設定を変更",
     "sessions_personal_folders_changed": "個人フォルダーを変更",
     "sessions_provider_account_adopt": "プロバイダーアカウントを引き継ぎ",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "ターミナルを閉じた",
     "sessions_terminal_command": "ターミナルでコマンドを実行",
     "sessions_terminal_start": "ターミナルを開いた",
+    "sessions_tool_file_mask_given_up": "セッションのツールファイルマスキングを放棄",
     "sessions_tool_version_pinned": "ツールのバージョンを固定",
     "sessions_tool_version_unpinned": "ツールのバージョン固定を解除",
     "sessions_workspace_agent": "エージェントがフォルダー内のファイルを読み取り",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "監視中のプルリクエストでセッションを起動",
     "gitpublish_pr_watch_cleaned_deleted_run": "セッション削除後にプルリクエストの監視を削除",
     "session_request_secret": "セッションがシークレットを要求",
-    "sessions_skills_degraded": "非対応のスキルをセッションでスキップ"
+    "sessions_skills_degraded": "非対応のスキルをセッションでスキップ",
+    "auth_login_policy_lifted": "保存されているログイン設定を解除",
+    "governance_access_lifted": "フォルダーの制限を解除",
+    "sessions_providers_assigned": "プロバイダーの割り当てルールを記録",
+    "sessions_providers_lifted": "プロバイダーの割り当てルールを解除",
+    "sessions_restrictions_lifted": "保存されている制御を解除"
   },
   "targets": {
     "core_policy": "ポリシー"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "内部記録を表示",
     "hide": "内部記録を非表示",
-    "allHidden": "これまでに読み込んだものはすべて内部記録です。"
+    "noneShown": "内部記録を非表示にしている間は、表示するものがありません。"
   },
   "ledger": {
     "query": "台帳クエリ",

@@ -381,6 +381,7 @@ describe('the Ledger query', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         since: '2026-10-19T00:00:00.000Z',
         until: '2026-10-21T00:00:00.000Z',
       }),
@@ -422,6 +423,7 @@ describe('the Ledger query', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         since: '2026-10-13T16:42:00.000Z',
       }),
     )
@@ -444,6 +446,7 @@ describe('the Ledger query', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         actor: MARC,
       }),
     )
@@ -459,6 +462,7 @@ describe('the Ledger query', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         tool: 'codex',
         folder: '/srv/app',
       }),
@@ -821,6 +825,7 @@ describe('the Ledger histogram', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         since: `2026-10-20T${c.since}:00.000Z`,
         until: `2026-10-20T${c.until}:00.000Z`,
       }),
@@ -1094,6 +1099,7 @@ describe('the Ledger entry', () => {
         from: 0,
         order: 'desc',
         limit: 100,
+        exclude_internal: true,
         actor: MARC,
       }),
     )
@@ -1142,26 +1148,45 @@ describe('the Ledger entry, newest', () => {
 })
 
 describe('the Ledger, when a read fails', () => {
-  it('drops the failed head read once a filter no longer asks for it', async () => {
-    api.recent.mockRejectedValue(new Error('engine down'))
+  it('drops the failed read once a filter no longer asks for it', async () => {
+    // The default read (internal records left out) fails; the filtered one answers.
+    api.list.mockImplementation(async (params?: { actor?: string }) => {
+      if (!params?.actor) throw new Error('engine down')
+      return { items: MATCHING, has_more: false }
+    })
     wrap(<AuditView />)
     const user = userEvent.setup()
     await screen.findByRole('button', { name: /retry/i })
     const query = await screen.findByRole('textbox', { name: 'Ledger query' })
     await user.type(query, 'person:marc{Enter}')
-    // The filtered list loaded; the head the filter no longer reads says nothing.
+    // The filtered list loaded; the read the filter no longer makes says nothing.
     expect(
       await screen.findAllByRole('button', { name: /Session started/ }),
     ).not.toHaveLength(0)
     expect(screen.queryByRole('button', { name: /retry/i })).toBeNull()
   })
 
-  it('retries the read that failed, the head included', async () => {
+  it('retries a failed head read of the whole ledger, internal records shown', async () => {
     api.recent.mockRejectedValueOnce(new Error('engine down'))
+    api.recent.mockResolvedValue({ items: [], head_seq: 44 })
+    wrap(<AuditView />)
+    const user = userEvent.setup()
+    await user.click(
+      await screen.findByRole('button', { name: 'Show internal records' }),
+    )
+    await user.click(await screen.findByRole('button', { name: /retry/i }))
+    await waitFor(() => expect(api.recent).toHaveBeenCalledTimes(2))
+    expect(
+      await screen.findAllByRole('button', { name: /Session started/ }),
+    ).not.toHaveLength(0)
+  })
+
+  it('retries the read that failed', async () => {
+    api.list.mockRejectedValueOnce(new Error('engine down'))
     wrap(<AuditView />)
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: /retry/i }))
-    await waitFor(() => expect(api.recent).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(api.list).toHaveBeenCalledTimes(2))
     expect(
       await screen.findAllByRole('button', { name: /Session started/ }),
     ).not.toHaveLength(0)
@@ -1178,11 +1203,14 @@ describe('the ledger reads as a person reads it', () => {
   })
 
   it('shows no internal counter, a plain search and rows of actor, action, target and time', async () => {
-    api.list.mockResolvedValue({
-      items: [internal, ...MATCHING],
-      has_more: true,
-      next_from: 40,
-    })
+    // The engine leaves internal records out when the console asks it to.
+    api.list.mockImplementation(
+      async (params?: { exclude_internal?: boolean }) => ({
+        items: params?.exclude_internal ? MATCHING : [internal, ...MATCHING],
+        has_more: true,
+        next_from: 40,
+      }),
+    )
     wrap(<AuditView />)
     const list = await screen.findByRole('list', { name: 'Ledger entries' })
     await waitFor(() =>

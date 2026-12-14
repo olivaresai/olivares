@@ -6,6 +6,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
@@ -19,6 +20,7 @@ import (
 	"runtime"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/olivaresai/olivares/core/release"
 )
@@ -50,7 +52,9 @@ import (
 // proof from forming. The data directory is read from the arguments, as the commands read it, not
 // from the parsed command. Code running in the container as the engine's uid can also write the
 // stamp, and is run by commands until the container is recreated; another user's stamp is not
-// read. Upgrade trigger: a store the engine's own uid cannot write (a read-only mount, or the key
+// read. While the volume also holds a live activation of a licensed edition, a licensed release
+// recorded there runs even when it is older than the image (keepsLicensedBuild): that writer can
+// then also pick an older validly signed licensed release. Upgrade trigger: a store the engine's own uid cannot write (a read-only mount, or the key
 // held outside the volume).
 //
 // <data-dir>/ota/olivares              the applied binary (derived from the artifact; healed on start)
@@ -81,6 +85,11 @@ type appliedEvidence struct {
 	Manifest     []byte `json:"manifest"`
 	Signature    []byte `json:"signature"`
 	BinarySHA256 string `json:"binary_sha256"`
+	// Edition is the licensed edition the release was installed for (engineer, business or
+	// enterprise), "" for a Community release. The channel manifest does not say it, so the
+	// installer records what it asked the entitled channel for. It only decides whether an applied
+	// release older than the image still runs on a live activation (keepLicensedBuild).
+	Edition string `json:"edition,omitempty"`
 }
 
 // appliedStamp is what a full verification leaves in the container's temporary directory.
@@ -97,6 +106,17 @@ type appliedStamp struct {
 var inContainer = func() bool {
 	return runningInContainer() && os.Getenv("KUBERNETES_SERVICE_HOST") == ""
 }
+
+// inPod reports a Kubernetes pod. Its image is as read-only as a container's, and its data volume
+// (the PersistentVolumeClaim) is likewise where a licensed build persists across restarts and
+// rollouts, so the applied release lives there too. A variable so a test can stand either answer in.
+var inPod = func() bool {
+	return os.Getenv("KUBERNETES_SERVICE_HOST") != "" && runningInContainer()
+}
+
+// holdsAppliedRelease reports an installation whose program comes from an image and whose data
+// volume holds the applied release: Docker, Podman or a Kubernetes pod.
+func holdsAppliedRelease() bool { return inContainer() || inPod() }
 
 func appliedBinaryPath(dataDir string) string {
 	return filepath.Join(dataDir, appliedDirName, binaryName)
@@ -137,6 +157,13 @@ var afterSlotHash = func() {}
 // identity returned is that descriptor's, never whatever the path names a moment later. A slot that
 // fails any of it is rewritten from the verified artifact, never run as it is. The binary is
 // streamed through the hash, not loaded.
+// slotProofRetries and slotProofRetryWait bound how long a start waits for a slot that another
+// start of the same image is writing at the same moment.
+const (
+	slotProofRetries   = 5
+	slotProofRetryWait = 200 * time.Millisecond
+)
+
 func slotProof(slot, want string) (identity string, ok bool) {
 	f, err := openRegular(slot)
 	if err != nil {
@@ -167,17 +194,29 @@ func slotProof(slot, want string) (identity string, ok bool) {
 // release is at least as new as the image's, else the image's own file. The slot is never run
 // before that: it sits in a volume the engine can write, so only a verified file is executed.
 func appliedProbeTarget(dataDir string, pub ed25519.PublicKey, image string) string {
-	m, bin, err := verifyAppliedRelease(dataDir, pub)
+	return appliedProbeTargetWithVerify(dataDir, func(d string) (release.Manifest, string, error) {
+		return verifyAppliedRelease(d, pub)
+	}, image)
+}
+
+func appliedProbeTargetWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey, image string) string {
+	return appliedProbeTargetWithVerify(dataDir, func(d string) (release.Manifest, string, error) {
+		return verifyAppliedReleaseWithKeys(d, stablePub, nightlyPub)
+	}, image)
+}
+
+func appliedProbeTargetWithVerify(dataDir string, verifyFn func(string) (release.Manifest, string, error), image string) string {
+	m, binSHA, err := verifyFn(dataDir)
 	if err != nil {
 		return image
 	}
 	slot := appliedBinaryPath(dataDir)
-	if _, ok := slotProof(slot, sha256hex(bin)); !ok {
+	if _, ok := slotProof(slot, binSHA); !ok {
 		return image
 	}
 	// The hand-over ignores the volume in an image that carries no version; so does this.
-	applied, err := release.ParseVersion(m.Version)
-	if err != nil || release.IsUnstamped(version) {
+	applied, err := release.ParseBuildVersion(m.Version)
+	if err != nil || release.IsUnstamped(m.Version) || release.IsUnstamped(version) {
 		return image
 	}
 	self, err := release.ParseBuildVersion(version)
@@ -212,21 +251,40 @@ func ensureAppliedDir(dir string) error {
 	return nil
 }
 
-// recordAppliedRelease stores the evidence the next start re-verifies. The artifact goes first,
-// under a name that carries its digest, and release.json is replaced in one rename, so a crash
-// or a full disk leaves the previous release intact. It runs after the swap: a failure leaves
-// the volume without evidence for the new binary, which the next start ignores, so the caller
-// must report it rather than call the upgrade done.
-func recordAppliedRelease(dataDir string, manifest, sig, artifact, binary []byte) error {
+// recordAppliedArtifact stores the evidence the next start re-verifies. The artifact goes first,
+// moved from the upgrade's download (copied when it sits on another file system: it is never held
+// in memory) under a name that carries its digest, and release.json is replaced in one rename, so a
+// crash or a full disk leaves the previous release intact. It runs after the swap: a failure leaves
+// the volume without evidence for the new binary, which the next start ignores, so the caller must
+// report it rather than call the upgrade done.
+func recordAppliedArtifact(dataDir string, manifest, sig []byte, stage *upgradeStage, binarySHA string) error {
+	return recordAppliedArtifactAs(dataDir, manifest, sig, stage, binarySHA, "")
+}
+
+// recordAppliedArtifactAs is recordAppliedArtifact for a release of the licensed edition edition
+// ("" for Community).
+func recordAppliedArtifactAs(dataDir string, manifest, sig []byte, stage *upgradeStage, binarySHA, edition string) error {
 	dir := filepath.Join(dataDir, appliedDirName)
 	if err := ensureAppliedDir(dir); err != nil {
 		return err
 	}
-	keep := appliedArtifactPfx + sha256hex(artifact)
-	if err := writeAtomicMode(filepath.Join(dir, keep), artifact, 0o600); err != nil {
+	keep := appliedArtifactPfx + stage.artifactSHA
+	dst := filepath.Join(dir, keep)
+	if err := os.Chmod(stage.artifact, 0o600); err != nil {
 		return err
 	}
-	raw, err := json.Marshal(appliedEvidence{Manifest: manifest, Signature: sig, BinarySHA256: sha256hex(binary)})
+	if err := os.Rename(stage.artifact, dst); err != nil {
+		if err := copyFilePreserve(stage.artifact, dst); err != nil {
+			return err
+		}
+	} else {
+		stage.takeArtifact()
+	}
+	return writeAppliedEvidenceAs(dir, keep, manifest, sig, binarySHA, edition)
+}
+
+func writeAppliedEvidenceAs(dir, keep string, manifest, sig []byte, binarySHA, edition string) error {
+	raw, err := json.Marshal(appliedEvidence{Manifest: manifest, Signature: sig, BinarySHA256: binarySHA, Edition: edition})
 	if err != nil {
 		return err
 	}
@@ -272,7 +330,7 @@ func appliedNote(pub, embedded ed25519.PublicKey, imageVersion, appliedVersion, 
 		if err != nil || release.IsUnstamped(imageVersion) {
 			return "note: this image carries no version to order the release against, so recreating the container runs the image\n"
 		}
-		if applied, _ := release.ParseVersion(appliedVersion); release.Compare(applied, image) < 0 {
+		if applied, err := release.ParseBuildVersion(appliedVersion); err != nil || release.IsUnstamped(appliedVersion) || release.Compare(applied, image) < 0 {
 			return fmt.Sprintf("note: this release is older than the image (%s), so recreating the container runs the image\n", imageVersion)
 		}
 	}
@@ -285,27 +343,44 @@ func appliedNote(pub, embedded ed25519.PublicKey, imageVersion, appliedVersion, 
 // The managed Claude Code hook never hands over: it runs inside a session's container, which
 // is not the engine's, and its $HOME is a provider account's.
 func handOverIfApplied() {
-	if !canReexec || filepath.Base(os.Args[0]) == probeArg0 || (len(os.Args) > 1 && os.Args[1] == "claude-hook") || !inContainer() {
+	if !canReexec || filepath.Base(os.Args[0]) == probeArg0 || (len(os.Args) > 1 && os.Args[1] == "claude-hook") || !holdsAppliedRelease() {
 		return
 	}
 	self, err := runningBinary()
 	if err != nil {
 		return
 	}
-	if code := handOver(os.Args, self, release.EmbeddedKey(), os.Stderr, execApplied); code != 0 {
+	// The image's binary names itself to whatever it hands over to, so a release running from the
+	// volume restarts through the image (reexecSelf) and knows the version it should match.
+	if dataDir := dataDirFromArgs(os.Args[1:]); dataDir != "" && !insideDir(self, filepath.Join(dataDir, appliedDirName)) {
+		_ = os.Setenv(envHandedOverFrom, self)
+		_ = os.Setenv(envImageVersion, version)
+		if len(os.Args) > 1 && os.Args[1] == "serve" {
+			prepareLicensedBuild(context.Background(), dataDir, self, os.Stderr)
+		}
+	}
+	if code := handOverWithKeys(os.Args, self, release.EmbeddedKey(), release.EmbeddedNightlyKey(), os.Stderr, execApplied); code != 0 {
 		os.Exit(code)
 	}
 }
 
-// handOver is handOverIfApplied with its inputs given. It returns the exit status the process
-// must end with: 0 to carry on as the image binary (which also covers every ignored release).
-// The engine must not start as something else than the release the operator applied, so a verified
-// release that cannot be started stops `serve` (1); any other command still runs, so `upgrade` or
-// removing ota/ can repair the volume. A data directory whose engine record this user cannot read
-// (root in the container, the engine's user owns it) stops every command (1): the image binary would
-// answer about another release and report no engine. `release install-trust` reads no data directory
-// and is neither stopped nor handed over (installsTrust).
+// handOver is handOverIfApplied with a single explicit verification key given (used by tests).
 func handOver(args []string, self string, pub ed25519.PublicKey, stderr io.Writer, exec func(path string) error) int {
+	return handOverWithReader(args, self, func(dataDir string) (release.Manifest, appliedEvidence, error) {
+		return readAppliedEvidence(dataDir, pub)
+	}, stderr, exec)
+}
+
+// handOverWithKeys is handOverIfApplied with domain-separated stable and nightly keys:
+// stable/security/lts manifests verify ONLY under stablePub, and nightly manifests verify
+// ONLY under nightlyPub.
+func handOverWithKeys(args []string, self string, stablePub, nightlyPub ed25519.PublicKey, stderr io.Writer, exec func(path string) error) int {
+	return handOverWithReader(args, self, func(dataDir string) (release.Manifest, appliedEvidence, error) {
+		return readAppliedEvidenceWithKeys(dataDir, stablePub, nightlyPub)
+	}, stderr, exec)
+}
+
+func handOverWithReader(args []string, self string, readEvidence func(string) (release.Manifest, appliedEvidence, error), stderr io.Writer, exec func(path string) error) int {
 	if len(args) == 0 || installsTrust(args, self) {
 		return 0
 	}
@@ -326,7 +401,7 @@ func handOver(args []string, self string, pub ed25519.PublicKey, stderr io.Write
 	if serve {
 		notice = stderr
 	}
-	if err := handOverToApplied(dataDir, self, pub, notice, stderr, exec); err != nil {
+	if err := handOverToAppliedKeeping(dataDir, self, readEvidence, keepsLicensedBuild(args, dataDir), notice, stderr, exec); err != nil {
 		fmt.Fprintf(stderr, "olivares: %v\n", err)
 		if serve {
 			fmt.Fprintf(stderr, "olivares: to run the image's binary instead, remove %s\n", filepath.Join(dataDir, appliedDirName))
@@ -410,80 +485,132 @@ func readAppliedEvidence(dataDir string, pub ed25519.PublicKey) (release.Manifes
 	return m, ev, err
 }
 
-// readArtifact loads the artifact file of the volume only once a stream through the hash has shown it
-// to be the one the manifest signs: a file of any size that merely carries the right name must not
-// cost the memory of its size.
-func readArtifact(path, wantSHA256 string) ([]byte, error) {
-	f, err := openRegular(path)
+// readAppliedEvidenceWithKeys reads release.json and verifies the manifest's signature under
+// domain-separated channel keys: stablePub verifies only stable/security/lts manifests, and
+// nightlyPub verifies only ChannelNightly manifests. Signatures are checked before trusting
+// any parsed field.
+func readAppliedEvidenceWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey) (release.Manifest, appliedEvidence, error) {
+	var ev appliedEvidence
+	raw, err := readVolumeFile(filepath.Join(dataDir, appliedDirName, appliedReleaseName), maxEvidenceBytes)
 	if err != nil {
-		return nil, err
+		return release.Manifest{}, ev, err
 	}
-	defer func() { _ = f.Close() }()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
+	if err := json.Unmarshal(raw, &ev); err != nil {
+		return release.Manifest{}, ev, fmt.Errorf("%s is not readable: %w", appliedReleaseName, err)
 	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file", path)
+	if stablePub == nil && nightlyPub == nil {
+		return release.Manifest{}, ev, errors.New("this build embeds no OTA key to verify it with")
 	}
-	if fi.Size() > maxArtifactBytes {
-		return nil, fmt.Errorf("%s is larger than the %d bytes it may hold", path, int64(maxArtifactBytes))
+	var lastErr error
+	if stablePub != nil {
+		m, verr := release.VerifyManifest(ev.Manifest, ev.Signature, stablePub)
+		if verr == nil {
+			if m.Channel != release.ChannelNightly {
+				return m, ev, nil
+			}
+			lastErr = release.ErrBadSignature
+		} else {
+			lastErr = verr
+		}
 	}
-	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(f, fi.Size())); err != nil {
-		return nil, err
+	if nightlyPub != nil {
+		m, verr := release.VerifyManifest(ev.Manifest, ev.Signature, nightlyPub)
+		if verr == nil {
+			if m.Channel == release.ChannelNightly {
+				return m, ev, nil
+			}
+			lastErr = release.ErrBadSignature
+		} else if lastErr == nil {
+			lastErr = verr
+		}
 	}
-	if hex.EncodeToString(h.Sum(nil)) != wantSHA256 {
-		return nil, errors.New("the artifact's SHA-256 is not the one the signed manifest names")
+	if lastErr == nil {
+		lastErr = release.ErrBadSignature
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return nil, err
-	}
-	buf := make([]byte, fi.Size())
-	if _, err := io.ReadFull(f, buf); err != nil {
-		return nil, err
-	}
-	return buf, nil
+	return release.Manifest{}, ev, lastErr
 }
 
-// verifyAppliedArtifact unpacks the artifact the verified manifest signs: its digest is checked
-// against the manifest, then the binary inside is extracted. The digest recorded in the evidence
-// must be that binary's, or the evidence is not what the upgrade stored.
-func verifyAppliedArtifact(dataDir string, m release.Manifest, ev appliedEvidence) ([]byte, error) {
+// openArtifact opens the artifact file of the volume and checks, as a stream through the hash, that
+// it is the one the manifest signs: a file of any size that merely carries the right name costs
+// neither memory nor a write. The caller unpacks from the descriptor it returns, never by name
+// again, and extractVerifiedBinary checks the bytes it unpacks once more: the volume is writable.
+func openArtifact(path, wantSHA256 string) (*os.File, int64, error) {
+	f, err := openRegular(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err == nil && !fi.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not a regular file", path)
+	}
+	if err == nil && fi.Size() > maxArtifactBytes {
+		err = fmt.Errorf("%s is larger than the %d bytes it may hold", path, maxArtifactBytes)
+	}
+	if err == nil {
+		h := sha256.New()
+		if _, err = io.Copy(h, io.NewSectionReader(f, 0, fi.Size())); err == nil &&
+			release.VerifySHA256Hex(hex.EncodeToString(h.Sum(nil)), wantSHA256) != nil {
+			err = errArtifactNotSigned
+		}
+	}
+	if err != nil {
+		_ = f.Close()
+		return nil, 0, err
+	}
+	return f, fi.Size(), nil
+}
+
+var errArtifactNotSigned = errors.New("the artifact's SHA-256 is not the one the signed manifest names")
+
+// verifyAppliedArtifact unpacks the binary inside the artifact the verified manifest signs into w,
+// as a stream. The digest recorded in the evidence must be that binary's, or the evidence is not
+// what the upgrade stored; it returns that digest.
+func verifyAppliedArtifact(dataDir string, m release.Manifest, ev appliedEvidence, w io.Writer) (string, error) {
 	art, ok := m.ArtifactFor(runtime.GOOS, runtime.GOARCH)
 	if !ok {
-		return nil, fmt.Errorf("its manifest has no %s/%s artifact", runtime.GOOS, runtime.GOARCH)
+		return "", fmt.Errorf("its manifest has no %s/%s artifact", runtime.GOOS, runtime.GOARCH)
 	}
-	archive, err := readArtifact(filepath.Join(dataDir, appliedDirName, appliedArtifactPfx+art.SHA256), art.SHA256)
+	f, size, err := openArtifact(filepath.Join(dataDir, appliedDirName, appliedArtifactPfx+art.SHA256), art.SHA256)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	if err := release.VerifyArtifactSHA256(archive, art.SHA256); err != nil {
-		return nil, err
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if err := extractVerifiedBinary(f, size, art.SHA256, binaryName, io.MultiWriter(w, h)); err != nil {
+		return "", err
 	}
-	bin, err := extractBinary(archive, binaryName)
-	if err != nil {
-		return nil, err
+	binSHA := hex.EncodeToString(h.Sum(nil))
+	if binSHA != ev.BinarySHA256 {
+		return "", fmt.Errorf("the binary digest recorded in %s is not the artifact's", appliedReleaseName)
 	}
-	if sha256hex(bin) != ev.BinarySHA256 {
-		return nil, fmt.Errorf("the binary digest recorded in %s is not the artifact's", appliedReleaseName)
-	}
-	return bin, nil
+	return binSHA, nil
 }
 
 // verifyAppliedRelease re-verifies all of the evidence in dataDir/ota: the manifest signature, the
 // artifact digest the manifest signs, and the binary inside the artifact. It returns the verified
-// manifest and binary; fs.ErrNotExist (wrapped) means nothing is applied.
-func verifyAppliedRelease(dataDir string, pub ed25519.PublicKey) (release.Manifest, []byte, error) {
+// manifest and the binary's SHA-256; fs.ErrNotExist (wrapped) means nothing is applied.
+func verifyAppliedRelease(dataDir string, pub ed25519.PublicKey) (release.Manifest, string, error) {
 	m, ev, err := readAppliedEvidence(dataDir, pub)
 	if err != nil {
-		return release.Manifest{}, nil, err
+		return release.Manifest{}, "", err
 	}
-	bin, err := verifyAppliedArtifact(dataDir, m, ev)
+	binSHA, err := verifyAppliedArtifact(dataDir, m, ev, io.Discard)
 	if err != nil {
-		return release.Manifest{}, nil, err
+		return release.Manifest{}, "", err
 	}
-	return m, bin, nil
+	return m, binSHA, nil
+}
+
+func verifyAppliedReleaseWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey) (release.Manifest, string, error) {
+	m, ev, err := readAppliedEvidenceWithKeys(dataDir, stablePub, nightlyPub)
+	if err != nil {
+		return release.Manifest{}, "", err
+	}
+	binSHA, err := verifyAppliedArtifact(dataDir, m, ev, io.Discard)
+	if err != nil {
+		return release.Manifest{}, "", err
+	}
+	return m, binSHA, nil
 }
 
 // handOverToApplied verifies the applied release in dataDir and, when it should run instead of
@@ -497,6 +624,19 @@ func verifyAppliedRelease(dataDir string, pub ed25519.PublicKey) (release.Manife
 // against the digest an earlier proof stamped when the stamp still fits, and proved by unpacking the
 // artifact when not.
 func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn io.Writer, exec func(path string) error) error {
+	return handOverToAppliedWithReader(dataDir, self, func(d string) (release.Manifest, appliedEvidence, error) {
+		return readAppliedEvidence(d, pub)
+	}, notice, warn, exec)
+}
+
+func handOverToAppliedWithReader(dataDir, self string, readEvidence func(string) (release.Manifest, appliedEvidence, error), notice, warn io.Writer, exec func(path string) error) error {
+	return handOverToAppliedKeeping(dataDir, self, readEvidence, false, notice, warn, exec)
+}
+
+// handOverToAppliedKeeping is handOverToAppliedWithReader where keepLicensed says the data volume
+// holds a live activation of a licensed edition: a licensed release applied there then runs even
+// when this image is newer, rather than this image's build (see keepsLicensedBuild).
+func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (release.Manifest, appliedEvidence, error), keepLicensed bool, notice, warn io.Writer, exec func(path string) error) error {
 	slot := appliedBinaryPath(dataDir)
 	if insideDir(self, filepath.Dir(slot)) {
 		// The applied binary asking itself, or a file the upgrade is probing or has backed up
@@ -507,7 +647,7 @@ func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn
 		fmt.Fprintf(warn, "olivares: ignoring the applied release in %s: %s\n", filepath.Join(dataDir, appliedDirName), fmt.Sprintf(format, a...))
 		return nil
 	}
-	m, ev, err := readAppliedEvidence(dataDir, pub)
+	m, ev, err := readEvidence(dataDir)
 	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
 		return nil // nothing applied
 	}
@@ -518,14 +658,23 @@ func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn
 	if err != nil || release.IsUnstamped(version) {
 		return ignore("this binary carries no version to order it against")
 	}
-	appliedVer, err := release.ParseVersion(m.Version)
-	if err != nil {
+	appliedVer, err := release.ParseBuildVersion(m.Version)
+	if err != nil || release.IsUnstamped(m.Version) {
 		return ignore("its manifest version %q: %v", m.Version, err)
 	}
 	c := release.Compare(appliedVer, selfVer)
 	if c < 0 {
-		fmt.Fprintf(notice, "olivares: this image (%s) is newer than the applied release %s; running the image. Run `olivares upgrade` to apply a newer one.\n", version, m.Version)
-		return nil
+		if !keepLicensed || !isLicensedEdition(ev.Edition) || thisEdition.name != "community" {
+			fmt.Fprintf(notice, "olivares: this image (%s) is newer than the applied release %s; running the image. Run `olivares upgrade` to apply a newer one.\n", version, m.Version)
+			return nil
+		}
+		// A live activation, and the licensed build of this image's version is not in the volume
+		// (no network, or not yet in the channel on a release day). The licensed build already
+		// applied keeps running: the image's Community build would stop the paid capabilities and
+		// could carry the store forward to a schema that build cannot read.
+		fmt.Fprintf(warn, "olivares: this image is Olivares AI Community %s and its licensed build is not in the data volume yet; "+
+			"running the licensed build %s (%s) from the data volume until %s is available (it is fetched by itself when the license service offers it)\n",
+			version, m.Version, editionTitle(ev.Edition), version)
 	}
 	selfSHA := ""
 	isImage := func(digest string) bool { // the same version, and the very build this image holds
@@ -541,13 +690,16 @@ func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn
 		return nil // only ever a reason to run the image: no read of the artifact
 	}
 	binSHA, healthy := rememberedBinary(dataDir, ev.Manifest, slot)
-	var bin []byte
-	proved := "" // the identity of the applied binary, when this call proved it
+	verified := false // this call unpacked the artifact and proved the binary
+	proved := ""      // the identity of the applied binary, when this call proved it
 	if !healthy {
-		if bin, err = verifyAppliedArtifact(dataDir, m, ev); err != nil {
+		// Unpacked as a stream into nothing but the hash: a release's binary is never held in
+		// memory, at a start no more than in an upgrade, and a slot that is already the verified
+		// binary costs no write (the volume may be read-only).
+		if binSHA, err = verifyAppliedArtifact(dataDir, m, ev, io.Discard); err != nil {
 			return ignore("%v", err)
 		}
-		binSHA = sha256hex(bin)
+		verified = true
 		proved, healthy = slotProof(slot, binSHA)
 	}
 	if isImage(binSHA) {
@@ -556,15 +708,32 @@ func handOverToApplied(dataDir, self string, pub ed25519.PublicKey, notice, warn
 	// The volume copy is derived from the verified artifact, never trusted: heal it. The release
 	// is verified and newer, so failing to prepare it is an error like failing to start it.
 	if !healthy {
-		if err := writeAtomicMode(slot, bin, 0o755); err != nil {
+		var verr error
+		err := writeAtomicFrom(slot, 0o755, func(w io.Writer) error {
+			_, verr = verifyAppliedArtifact(dataDir, m, ev, w)
+			return verr
+		})
+		if verr != nil {
+			return ignore("%v", verr)
+		}
+		if err != nil {
 			return fmt.Errorf("the applied release %s verified but its binary could not be written to %s: %w", m.Version, slot, err)
 		}
-		// The file just written is proved as the file it is: another can replace it at once.
-		if proved, healthy = slotProof(slot, binSHA); !healthy {
-			return ignore("the applied binary changed while it was being verified")
+		// The file just written is proved as the file it is: another can replace it at once. Another
+		// start of the same image (its health check, a `docker exec`) may heal the slot at the same
+		// moment from the same verified artifact, and its rename replaces this one: what the path
+		// names is proved again, hash and all, before it is given up on.
+		for try := 0; ; try++ {
+			if proved, healthy = slotProof(slot, binSHA); healthy {
+				break
+			}
+			if try == slotProofRetries {
+				return ignore("the applied binary changed while it was being verified")
+			}
+			time.Sleep(slotProofRetryWait)
 		}
 	}
-	if bin != nil {
+	if verified {
 		if err := rememberApplied(dataDir, ev.Manifest, binSHA, proved); err != nil {
 			fmt.Fprintf(warn, "olivares: cannot remember this verification, so every command verifies in full: %v\n", err)
 		}

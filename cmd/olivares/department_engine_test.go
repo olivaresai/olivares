@@ -29,7 +29,19 @@ const departmentPassword = "fixture-password-2026!"
 
 func newDepartmentEngine(t *testing.T) departmentEngine {
 	t.Helper()
-	s := bootStubSessionEngine(t, false, "sourcescope")
+	return newDepartmentEngineAs(t, false)
+}
+
+// newDepartmentEngineAs is newDepartmentEngine booted as serve boots when serve is true.
+func newDepartmentEngineAs(t *testing.T, serve bool) departmentEngine {
+	t.Helper()
+	return newDepartmentEngineOn(t, store.Config{Engine: store.EngineSQLite}, serve)
+}
+
+// newDepartmentEngineOn is newDepartmentEngineAs on the store db names (bootStubSessionEngineOn).
+func newDepartmentEngineOn(t *testing.T, db store.Config, serve bool) departmentEngine {
+	t.Helper()
+	s := bootStubSessionEngineOn(t, db, serve, false, "sourcescope")
 	return departmentEngine{t: t, s: s, tenant: model.TenantID(s.tenant)}
 }
 

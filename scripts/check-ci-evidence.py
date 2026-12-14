@@ -4,6 +4,7 @@
 """Check artifact consumers before allowing evidence uploads to be non-blocking."""
 
 import fnmatch
+import json
 from pathlib import Path
 import re
 import sys
@@ -14,16 +15,9 @@ import yaml
 DELIVERABLES = {
     ('appliance-image.yml', 'appliance-image-artifacts-${{ github.run_id }}-${{ github.run_attempt }}'),
     ('security-feed.yml', 'security-feed'),
-    # The producer receipt that candidate-upgrade.sh and the install gate authenticate in a LATER run.
-    ('release-candidate.yml', 'community-inventory-${{ needs.build.outputs.tag }}'),
-    # The battery's record: which commit every shard checked and how each ended, read after the run without trusting its
-    # title; a battery without it has no proof, so its upload blocks.
-    ('merge-gate-check.yml', 'battery-record-${{ github.run_attempt }}'),
     # The verified rows of a race run, which race-ledger.yml reads in a LATER run a person dispatches to append them
     # to the race ledger: without the upload nothing can reach the ledger, so it blocks.
     ('race-full.yml', 'race-rows-${{ github.run_id }}-${{ github.run_attempt }}'),
-    # The scrubber built from one commit, which the operator downloads by that commit for a later sync of it.
-    ('export-scrubber.yml', 'export-scrubber-${{ github.sha }}'),
 }
 # Downloaded in the same job by the planted-failure leg only, to prove the uploaded copy holds none of the
 # secrets file's values; that leg fails by itself when the upload is missing, so the upload stays evidence.
@@ -32,22 +26,25 @@ READ_BACK_BY_THE_PLANTED_FAILURE = {
 }
 # Restored by later jobs through needs.<job>.outputs.attempt, which is this run's attempt, so the
 # consumer's download name never matches the upload name text: the restore is a gate input.
-RESTORED_BY_NEEDS = {
-    ('merge-gate-check.yml', 'community-tree-${{ github.run_id }}-${{ github.run_attempt }}'),
-    ('merge-gate-check.yml', 'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
-    ('pr-check.yml', 'dev-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
-    ('pr-check.yml', 'community-test-binaries-${{ github.run_id }}-${{ github.run_attempt }}'),
-}
+RESTORED_BY_NEEDS: set[tuple[str, str]] = set()
 # Restored by a reusable workflow this run calls: the release train's draft assets, which every leg of
 # installer-matrix.yml (called by release-train.yml's qualify job) installs; without them nothing is qualified.
 RESTORED_BY_A_CALLED_WORKFLOW = {
     ('release-train.yml', 'release-train-draft-${{ needs.train.outputs.version }}'),
 }
 PRESERVE = './.github/actions/ci-evidence'
-# What restores an artifact in a later job: the pinned action itself, or the composite that calls it once per runner host
-# with the same name and path inputs.
-DOWNLOADERS = ('actions/download-artifact@', './.github/actions/download-artifact-cached')
+# What restores an artifact in a later job: the pinned action itself, plus any withheld composite listed below.
+DOWNLOADERS: tuple[str, ...] = ('actions/download-artifact@',)
 VEHICLE = 'python3 ci-evidence-vehicle/.github/actions/ci-evidence/preserve.py'
+
+# Rows for workflows the Community export withholds live in a file it withholds too; the public tree has neither.
+# export-closure: absent-by-design .github/ci/ci-evidence-private.json — development-only CI evidence rows; the export withholds it and the read below is guarded by file existence
+_PRIVATE_ROWS = Path(__file__).resolve().parent.parent / '.github' / 'ci' / 'ci-evidence-private.json'
+if _PRIVATE_ROWS.is_file():
+    _rows = json.loads(_PRIVATE_ROWS.read_text(encoding='utf-8'))
+    DELIVERABLES |= {tuple(r) for r in _rows.get('deliverables', [])}
+    RESTORED_BY_NEEDS |= {tuple(r) for r in _rows.get('restored_by_needs', [])}
+    DOWNLOADERS += tuple(_rows.get('downloaders', []))
 
 
 def required_upload(workflow: dict, filename: str, name: str) -> bool:

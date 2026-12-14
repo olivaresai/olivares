@@ -966,7 +966,7 @@ export function Secrets() {
     makeRepo(withScreen, { inventory: inventoryFor([...filler(20), ...DEBT]) }), 1,
     /governance:session-secret:read now has a console surface[\s\S]*remove it from CONSOLE_DEBT/, { args: [] })
 }
-// EDITIONS (the console's paid views). The engine inventory is the Community build's; a paid module's permission, read by
+// Editions (the console's paid views). The engine inventory is the Community build's; a paid module's permission, read by
 // a view the manifest (.github/ci/edition-paths.tsv) places at or above that edition, is declared in the paid build and is not
 // «undeclared». Editions are an ORDER, community < engineer < business: a read is fine only when the file that writes the
 // permission string is at or above the permission's edition; a lower file is `paid-ungated`. A file paid in the manifest

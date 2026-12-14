@@ -30,6 +30,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -43,6 +44,16 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 
+	if len(os.Args) > 2 && os.Args[1] == "__container_drop_caps_exec" {
+		if err := coreconfine.DropCapabilities(true); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(126)
+		}
+		if args := os.Args[2:]; Handles(args) {
+			os.Exit(RunHelper(args, confine.RunHelperWithReady))
+		}
+		os.Exit(126)
+	}
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
 		// The reexec stages sessions.RunConfinementHelper dispatches in the engine.
 		if args := os.Args[2:]; Handles(args) {

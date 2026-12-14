@@ -1,0 +1,84 @@
+{
+  "folders": {
+    "inForce": "Le cartelle restano limitate come con Olivares AI Engineer: a ciascuna si accede solo tramite i suoi permessi, e senza quella licenza nessun permesso può essere aggiunto o modificato.",
+    "lifted": "Un amministratore ha rimosso la limitazione delle cartelle: a ogni cartella si accede in base al ruolo. Installare la licenza di Olivares AI Engineer la ripristina."
+  },
+  "providers": {
+    "inForce": "I provider restano assegnati come con Olivares AI Business: ogni persona accede solo ai provider che le sono stati assegnati, e senza quella licenza nessuna assegnazione può essere aggiunta o modificata.",
+    "lifted": "Un amministratore ha rimosso l'assegnazione dei provider: ai provider dell'organizzazione si accede come senza Olivares AI Business. Installare la sua licenza la ripristina."
+  },
+  "waysOut": "Due vie d'uscita: installare la licenza, oppure rimuovere la limitazione per l'organizzazione.",
+  "liftAction": "Rimuovi…",
+  "dialogTitle": {
+    "folders": "Rimuovi la limitazione delle cartelle",
+    "providers": "Rimuovi l'assegnazione dei provider"
+  },
+  "dialogDescription": {
+    "folders": "A ogni cartella si accederà di nuovo in base al ruolo: gli editor ci lavorano e i lettori la leggono. I permessi restano salvati ed elencati.",
+    "providers": "Ai provider dell'organizzazione si accederà come senza Olivares AI Business: una chiave condivisa da un amministratore è di tutti."
+  },
+  "oneWay": "Senza la licenza non si può annullare: solo installarla ripristina la limitazione.",
+  "opensTitle": "Cosa si apre, e a chi",
+  "opensNothing": "Nessuno ottiene accesso ora, ma le cartelle o i provider aggiunti in seguito non saranno limitati.",
+  "access": {
+    "work": "lavorare",
+    "read": "leggere",
+    "use": "usare"
+  },
+  "kind": {
+    "folder": "Cartella",
+    "provider_profile": "Provider",
+    "provider_key": "Chiave del provider"
+  },
+  "confirm": "Rimuovi per l'organizzazione",
+  "lifted_toast": "La limitazione è rimossa. Il registro di audit lo registra.",
+  "controls": {
+    "waysOut": "Due vie d'uscita: installare Olivares AI Business, oppure rimuoverlo su questo server.",
+    "liftAction": "Rimuovi…",
+    "confirm": "Rimuovi",
+    "storedTitle": "Che cosa è memorizzato",
+    "loginPostureOneWay": "Il registro di audit registra la rimozione e il contenuto della politica. La politica di accesso memorizzata viene cancellata, quindi installare Olivares AI Business non la ripristina: impostala di nuovo lì se serve.",
+    "oneWay": "Il registro di audit registra la rimozione. Pone fine al rifiuto di ciò che è memorizzato ora: se cambia, o se viene installato Olivares AI Business, si applica di nuovo. Nulla di memorizzato viene eliminato.",
+    "liftedToast": "Rimosso. Il registro di audit lo registra.",
+    "login-posture": {
+      "inForce": "L'accesso è aperto solo agli amministratori: questo server memorizza una politica di accesso (single sign-on o un elenco di reti consentite) che questa build non può applicare.",
+      "title": "Rimuovi la politica di accesso memorizzata",
+      "lift": "Il single sign-on non è più obbligatorio e l'elenco di reti consentite viene svuotato: tutti accedono di nuovo con la password, da qualsiasi indirizzo."
+    },
+    "managed-scim": {
+      "inForce": "La rimozione di un membro è rifiutata: questa organizzazione memorizza una destinazione SCIM gestita a cui questa build non può inviare nulla, e l'accesso della persona lì resterebbe attivo.",
+      "title": "Rimuovi la destinazione SCIM gestita",
+      "lift": "I membri possono di nuovo essere rimossi. La destinazione non viene informata: rimuovi tu ogni persona lì."
+    },
+    "tool-pins": {
+      "inForce": "Uno strumento la cui definizione non corrisponde più a quella fissata da questa organizzazione è rifiutato: questa build non può esaminarlo né fissarlo di nuovo.",
+      "title": "Rimuovi gli strumenti fissati",
+      "lift": "Gli strumenti vengono chiamati qualunque sia la loro definizione, senza il controllo del fissaggio."
+    },
+    "department-policies": {
+      "inForce": "Alle persone a cui è stata assegnata una politica di approvazione o un insieme di regole DLP (per reparto, gruppo, ruolo o persona) viene rifiutato ciò che regola: questa build non può selezionarla.",
+      "title": "Rimuovi le politiche assegnate",
+      "lift": "Quelle persone ricevono le politiche di tutta l'organizzazione, come tutti gli altri."
+    },
+    "recording": {
+      "inForce": "Sulle superfici che questa organizzazione richiede di registrare tutti tranne gli amministratori sono rifiutati: questa build non può registrare.",
+      "title": "Rimuovi la registrazione obbligatoria",
+      "lift": "Quelle superfici si aprono a tutti, e nulla viene registrato."
+    },
+    "decoys": {
+      "inForce": "Questo server è configurato con credenziali esca (OLIVARES_DECOY_CREDENTIALS_CONFIG), e questa build non ne colloca nessuna e non ne sorveglia nessuna.",
+      "title": "Rimuovi le credenziali esca",
+      "lift": "Il server smette di avvisare che funziona senza le sue esche. Nessuna viene collocata o sorvegliata."
+    }
+  },
+  "storedKind": {
+    "require_sso": "Single sign-on obbligatorio",
+    "network_allow_cidr": "Rete consentita",
+    "managed_scim_target": "Destinazione SCIM",
+    "tool_pin": "Strumento fissato",
+    "approval-policy": "Politica di approvazione",
+    "dlp-ruleset": "Insieme di regole DLP",
+    "recorded_namespace": "Superficie registrata",
+    "decoy_config": "File delle esche"
+  }
+}

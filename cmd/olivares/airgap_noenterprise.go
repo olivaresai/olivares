@@ -16,7 +16,7 @@ import (
 )
 
 // newDDILCmd is the Community build's `olivares ddil`. Transfer between disconnected
-// sites is Business (EDITIONS A12) and this build links none of it (cmd_ddil.go and
+// sites is Business and this build links none of it (cmd_ddil.go and
 // cmd_ddil_import.go are the licensed build's). The group and its four verbs keep their
 // names, help, flags and usage rules, so `--help`, the CLI reference and a script's
 // usage errors are the same in every build; every verb refuses with the sentence other

@@ -53,7 +53,7 @@
     "reason": {
       "ok": "Verificato",
       "unreadable": "Nessuna prova installata, o non leggibile",
-      "trust_unavailable": "Questa installazione non ha un'identità di rilascio fornita",
+      "trust_unavailable": "Nessun pin locale di fiducia della release è installato su questo host",
       "invalid_record": "Il record non è valido",
       "incomplete_evidence": "La prova è incompleta",
       "unsupported": "Il formato del record non è supportato",
@@ -61,6 +61,9 @@
       "identity_mismatch": "Il record riguarda un altro rilascio o componente",
       "subject_mismatch": "L'eseguibile non è quello firmato dal record",
       "document_mismatch": "Un documento non corrisponde al suo record"
+    },
+    "nextStep": {
+      "trust_unavailable": "Verifica il binario installato rispetto ai checksum firmati della release in Catena di fornitura oppure installa un pin locale di fiducia."
     }
   },
   "live": {

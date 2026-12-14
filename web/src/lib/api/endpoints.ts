@@ -303,6 +303,12 @@ export interface AuditListParams {
    * the alternative fix for a bell drowning in its own reads was to stop recording
    * them, which would have bought a quiet notification by destroying evidence. */
   exclude_action?: string[]
+  /** `true` leaves out the engine's supporting records (authorization and policy
+   * evidence `*.record`, reads `*.read`, a session being watched). The engine skips
+   * them in its own scan, so a page and its `next_from` count only what a person did:
+   * an open console writes these records all the time, and a page of them alone used
+   * to hold nothing to show. They stay in the ledger. */
+  exclude_internal?: boolean
 }
 
 /** Filtered list requests expose scan progress because a sparse match page may
@@ -396,7 +402,7 @@ export const auditApi = {
     }),
   /** The newest events, newest first, without the ledger's own reads. The engine does not
    * record this read, so the notification bell can poll it. */
-  recent: (params?: { limit?: number }) =>
+  recent: (params?: { limit?: number; exclude_internal?: boolean }) =>
     http.get<AuditRecentResponse>('/v1/audit/recent', {
       query: { ...params },
     }),

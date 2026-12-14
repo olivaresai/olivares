@@ -93,7 +93,7 @@ func TestColleagueCannotReplayOrSampleAnotherPersonsSession(t *testing.T) {
 		return string(raw)
 	}
 
-	// A Community binary carries neither door (EDITIONS R16, R17): no request to
+	// A Community binary carries neither door: no request to
 	// either reads Ana's session, the administrator's included. The licensed build asks the
 	// owner rule below.
 	if !carriesWithheldModules() {

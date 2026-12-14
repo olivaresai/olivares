@@ -20,6 +20,9 @@ const (
 	// systemd scope, in the grammar of systemd's MemoryMax= and TasksMax=.
 	envSessionMemoryMax = "OLIVARES_SESSION_MEMORY_MAX"
 	envSessionTasksMax  = "OLIVARES_SESSION_TASKS_MAX"
+	// envSessionStartsAtOnce is how many session tools may initialize at once on this
+	// server; unset or 0, the host decides (one per processor, one per GiB of memory).
+	envSessionStartsAtOnce = "OLIVARES_SESSION_STARTS_AT_ONCE"
 
 	// The defaults leave room for builds and test runs: half of the host's memory is
 	// far above any session that works and far below the whole host, and 16384 tasks
@@ -53,4 +56,20 @@ func sessionLimitsOption(getenv func(string) string, log *slog.Logger) sessions.
 		log.Info("session runtime: session limits", "max_per_user", limits.MaxPerUser, "memory_max", limits.MemoryMax, "tasks_max", limits.TasksMax)
 	}
 	return sessions.WithSessionLimits(limits)
+}
+
+// sessionStartsOption reads how many session tools may initialize at once. A value that
+// does not read as a whole number of one or more is reported and the host's width kept.
+func sessionStartsOption(getenv func(string) string, log *slog.Logger) sessions.Option {
+	n, err := envconfig.Reader{Source: getenv}.Int(envSessionStartsAtOnce, 0)
+	if err == nil && n < 0 {
+		err = errors.New(envSessionStartsAtOnce + ": a width is zero (the host decides) or more")
+	}
+	if err != nil {
+		if log != nil {
+			log.Error("session runtime: the session start width is not applied; the host's own is kept", "error", err.Error())
+		}
+		n = 0
+	}
+	return sessions.WithStartsAtOnce(n)
 }

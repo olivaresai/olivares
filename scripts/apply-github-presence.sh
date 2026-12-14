@@ -26,9 +26,9 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 LABELS_FILE="$ROOT/.github/labels.json"
 
 # Canonical visitor-facing copy: docs/launch/GITHUB-ABOUT.md (keep in lockstep).
-DESCRIPTION="Every AI tool. One server. Any browser. Olivares AI runs the official AI tools (Claude Code, Codex, Antigravity, Grok Build, OpenCode and more) and local models on a Linux server you own, for one builder, a team or every department: confined sessions, sealed keys, a signed audit ledger. AGPL-3.0, unlimited users."
+DESCRIPTION="Every AI tool. One server. Any browser. Run Claude Code, Antigravity, Codex, OpenCode, seven agents from the ACP Registry and local models on a Linux server you own, with a terminal, files and Git beside each session. Sessions are confined by the kernel, keys stay on the server, and a signed record shows what ran. AGPL-3.0, no limit on people."
 HOMEPAGE="https://olivares.ai"
-TOPICS="ai-governance ai-agents agentic-ai mcp model-context-protocol claude grok llm self-hosted open-core least-privilege drift-detection audit observability finops security golang kubernetes"
+TOPICS="self-hosted linux ai-agents coding-agent claude-code antigravity codex opencode acp mcp model-context-protocol ollama local-llm llm audit-log security agpl open-core"
 
 echo "==> ${REPO}: description + homepage"
 gh api -X PATCH "repos/${REPO}" \

@@ -34,6 +34,7 @@ import {
   sessionTools,
   setEngineTools,
   toolName,
+  toolOffered,
   type EngineTool,
 } from '@/lib/api/sessions/engine-tools'
 
@@ -77,6 +78,20 @@ describe("the engine's tool table", () => {
       'glm-agent',
       'github-copilot',
     ])
+  })
+
+  // One list: the console offers a tool only where the engine says the release offers it.
+  it('offers no tool the engine says this release offers no more', async () => {
+    expect(toolOffered('gemini-cli')).toBe(false)
+    expect(toolOffered('antigravity')).toBe(true)
+    const get = vi.spyOn(http, 'get')
+    get.mockResolvedValueOnce({
+      tools: [{ ...NEW_TOOL, not_offered: 'Its vendor withdrew it.' }],
+    })
+    await createTestQueryClient().fetchQuery(engineToolsQuery('tnt-a'))
+    expect(toolOffered('hermes')).toBe(false)
+    get.mockRestore()
+    setEngineTools(engineTools.tools as EngineTool[])
   })
 
   it('is read from the engine, and an answer that is not a tool list is refused', async () => {

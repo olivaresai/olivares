@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -40,9 +41,12 @@ const folderIndexReadTimeout = 10 * time.Second
 
 // registeredFolder is one registered folder as the overlap check sees it.
 type registeredFolder struct {
-	tenant      model.TenantID
-	id          model.ID
-	root, owner string
+	tenant          model.TenantID
+	id              model.ID
+	root, owner     string
+	personal        bool
+	state           string
+	readOnlyFolders []string
 }
 
 // folderIndex is every registered folder, as read at one moment.
@@ -77,23 +81,15 @@ func (m *Module) registeredFolders(tenant model.TenantID, fresh bool) ([]registe
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	now := m.now()
-	if last := c.last; !fresh && last != nil && now.Sub(last.at) < folderIndexTTL && !now.Before(last.at) && slices.Contains(last.tenants, tenant) {
+	if last := c.last; !fresh && last != nil && now.Sub(last.at) < folderIndexTTL && !now.Before(last.at) && (tenant.IsZero() || slices.Contains(last.tenants, tenant)) {
 		return last.folders, nil
 	}
 	// The engine's own reading: a request's context would confine it to the caller's tenant.
 	ctx, cancel := context.WithTimeout(context.Background(), folderIndexReadTimeout)
 	defer cancel()
-	tenants := []model.TenantID{tenant}
-	if m.Dependencies != nil && m.RegisteredFolderTenants != nil {
-		named, err := m.RegisteredFolderTenants(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, t := range named {
-			if !slices.Contains(tenants, t) {
-				tenants = append(tenants, t)
-			}
-		}
+	tenants, err := m.allProfileTenants(ctx, tenant)
+	if err != nil {
+		return nil, err
 	}
 	var folders []registeredFolder
 	for _, t := range tenants {
@@ -138,7 +134,9 @@ func (m *Module) tenantRegisteredFolders(ctx context.Context, tenant model.Tenan
 				case !errors.Is(err, store.ErrNotFound):
 					return err
 				}
-				out = append(out, registeredFolder{tenant: tenant, id: id, root: root, owner: owner})
+				roFolders, _ := decodeWorkspaceReadOnlyFolders(row)
+				personal := owner != "" || row.String(colWsPersonalRoot) != ""
+				out = append(out, registeredFolder{tenant: tenant, id: id, root: root, owner: owner, personal: personal, state: row.String(colWsState), readOnlyFolders: roFolders})
 			}
 			if !page.HasMore || page.Cursor == "" {
 				return nil
@@ -154,7 +152,8 @@ func (m *Module) tenantRegisteredFolders(ctx context.Context, tenant model.Tenan
 
 // folderOverlap is how root, the canonical root of a folder of tenant with owner (id is the
 // folder's own registration, zero for a new one), touches a folder another organization or
-// another person registered; none when it touches none.
+// another person registered (either its root or one of its read-only folders); none when it
+// touches none.
 func folderOverlap(folders []registeredFolder, tenant model.TenantID, id model.ID, owner, root string) folderTouch {
 	for _, f := range folders {
 		if f.tenant == tenant && f.id == id && !id.IsZero() {
@@ -163,16 +162,50 @@ func folderOverlap(folders []registeredFolder, tenant model.TenantID, id model.I
 		if f.tenant == tenant && f.owner == owner {
 			continue // the same organization's folder of the same owner (or of none)
 		}
-		switch {
-		case f.root == root:
-			return folderTouch{how: touchIs, kind: touchOtherFolder}
-		case within(root, f.root):
-			return folderTouch{how: touchContains, kind: touchOtherFolder}
-		case within(f.root, root):
-			return folderTouch{how: touchInside, kind: touchOtherFolder}
+		if t := folderPathTouch(root, f.root); t.touches() {
+			return t
+		}
+		for _, ro := range f.readOnlyFolders {
+			if t := folderPathTouch(root, ro); t.touches() {
+				return t
+			}
 		}
 	}
 	return folderTouch{}
+}
+
+// readOnlyFolderOverlap is how roPath, a canonical read-only folder of a workspace of tenant
+// with owner (id is the workspace's own registration, zero for a new one), touches a folder
+// another organization or another person registered as a workspace root; none when it touches
+// none. Two organizations or people may share an external read-only directory (such as a
+// toolchain or dependency cache), so read-only folders are compared against registered roots.
+func readOnlyFolderOverlap(folders []registeredFolder, tenant model.TenantID, id model.ID, owner, roPath string) folderTouch {
+	for _, f := range folders {
+		if f.tenant == tenant && f.id == id && !id.IsZero() {
+			continue
+		}
+		if f.tenant == tenant && f.owner == owner {
+			continue // the same organization's folder of the same owner (or of none)
+		}
+		if t := folderPathTouch(roPath, f.root); t.touches() {
+			return t
+		}
+	}
+	return folderTouch{}
+}
+
+func folderPathTouch(path, other string) folderTouch {
+	path, other = filepath.Clean(path), filepath.Clean(other)
+	switch {
+	case other == path:
+		return folderTouch{how: touchIs, kind: touchOtherFolder}
+	case within(path, other):
+		return folderTouch{how: touchContains, kind: touchOtherFolder}
+	case within(other, path):
+		return folderTouch{how: touchInside, kind: touchOtherFolder}
+	default:
+		return folderTouch{}
+	}
 }
 
 // folderOwner is the owner of the registered folder id of tenant among folders.

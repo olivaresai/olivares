@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/driverfacts"
@@ -129,9 +130,19 @@ func TestOpenCodeUsedConfigFolderIsLeftAlone(t *testing.T) {
 	}
 }
 
-// A configuration folder that is a link, or another user's, is refused as the other
-// profile-home checks refuse, and nothing is written through it.
+// A configuration folder that is a link, not a folder, or another user's is refused, the
+// refusal says which, and nothing is written through it.
 func TestOpenCodeConfigFolderLinkOrForeignIsRefused(t *testing.T) {
+	refused := func(t *testing.T, err, cause error, says string) {
+		t.Helper()
+		if !errors.Is(err, cause) {
+			t.Fatalf("refused with %v, want the cause %v", err, cause)
+		}
+		re := openCodeHomeRefusal(err)
+		if re.status != 409 || !strings.Contains(re.msg, says) {
+			t.Fatalf("the refusal is %d %q, want 409 saying %q", re.status, re.msg, says)
+		}
+	}
 	t.Run("linked user config", func(t *testing.T) {
 		home := openCodeTestHome(t)
 		target := t.TempDir()
@@ -141,11 +152,7 @@ func TestOpenCodeConfigFolderLinkOrForeignIsRefused(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(home.UserHome, ".config", "opencode")); err != nil {
 			t.Fatal(err)
 		}
-		err := prepareOpenCodeConfigHomes(home)
-		var re *runErr
-		if !errors.As(err, &re) || re.status != 409 {
-			t.Fatalf("a linked folder was accepted: %v", err)
-		}
+		refused(t, prepareOpenCodeConfigHomes(home), errOpenCodeConfigLink, "is a link")
 		if entries, _ := os.ReadDir(target); len(entries) != 0 {
 			t.Fatalf("written through the link: %v", entries)
 		}
@@ -158,25 +165,54 @@ func TestOpenCodeConfigFolderLinkOrForeignIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		home.ConfigHome = link
-		if err := prepareOpenCodeConfigHomes(home); err == nil {
-			t.Fatal("a linked configuration home was accepted")
-		}
+		refused(t, prepareOpenCodeConfigHomes(home), errOpenCodeConfigLink, "is a link")
 		if entries, _ := os.ReadDir(target); len(entries) != 0 {
 			t.Fatalf("written through the link: %v", entries)
 		}
+	})
+	t.Run("not a folder", func(t *testing.T) {
+		home := openCodeTestHome(t)
+		file := filepath.Join(home.UserHome, "plain")
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		home.ConfigHome = file
+		refused(t, prepareOpenCodeConfigHomes(home), errOpenCodeConfigNotDir, "is not a folder")
 	})
 	t.Run("foreign", func(t *testing.T) {
 		home := openCodeTestHome(t)
 		owned := openCodeDirOwned
 		openCodeDirOwned = func(fs.FileInfo) (bool, bool) { return false, true }
 		t.Cleanup(func() { openCodeDirOwned = owned })
-		if err := prepareOpenCodeConfigHomes(home); err == nil {
-			t.Fatal("another user's folder was accepted")
-		}
+		refused(t, prepareOpenCodeConfigHomes(home), errOpenCodeConfigForeign, "belongs to another user")
 		if entries, _ := os.ReadDir(home.ConfigHome); len(entries) != 0 {
 			t.Fatalf("written into another user's folder: %v", entries)
 		}
 	})
+}
+
+// A folder the engine may not write in (as SELinux refused it on an enforcing host, where
+// the folder had a type the engine creates no file in) refuses the session with a message
+// for a person, and the error the server logs names the folder and the system's own cause.
+func TestOpenCodeConfigFolderTheEngineCannotWriteNamesItsCause(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes in a read-only folder; the refusal cannot be made here")
+	}
+	home := openCodeTestHome(t)
+	if err := os.Chmod(home.ConfigHome, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(home.ConfigHome, 0o700) })
+	err := prepareOpenCodeConfigHomes(home)
+	if !errors.Is(err, fs.ErrPermission) || !strings.Contains(err.Error(), home.ConfigHome) ||
+		!strings.Contains(err.Error(), "package-lock.json") {
+		t.Fatalf("the logged cause is %v, want the folder %s, the file and permission denied", err, home.ConfigHome)
+	}
+	re := openCodeHomeRefusal(err)
+	if re.status != 409 || !strings.Contains(re.msg, "could not be prepared") || !strings.Contains(re.msg, "server's log") ||
+		strings.Contains(re.msg, home.ConfigHome) {
+		t.Fatalf("the refusal is %d %q", re.status, re.msg)
+	}
 }
 
 // openCodeFolderSnapshot is every path under root with its mode and contents.

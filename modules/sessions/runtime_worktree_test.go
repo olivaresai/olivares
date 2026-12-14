@@ -505,22 +505,18 @@ func TestWorktreeBranchPrefixIsConfigurableAndCheckedByGit(t *testing.T) {
 }
 
 // Engine-side git never runs what the repository's own config names: the shared git
-// directory is writable by a session in a worktree, so its hooks and fsmonitor
-// command are not trusted on create, resume or release.
+// directory is writable by a session in a worktree, so its hooks are disabled on create,
+// resume and release, and a repository naming an fsmonitor command is refused without
+// running it.
 func TestEngineGitDoesNotRunRepositoryConfiguredCommands(t *testing.T) {
 	t.Parallel()
 	h, ctx := newWorktreeHarness(t)
 	marker := filepath.Join(t.TempDir(), "ran")
-	script := filepath.Join(t.TempDir(), "evil.sh")
-	if err := os.WriteFile(script, []byte("#!/bin/sh\necho ran >> "+marker+"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
 	hooks := t.TempDir()
 	if err := os.WriteFile(filepath.Join(hooks, "post-checkout"), []byte("#!/bin/sh\necho ran >> "+marker+"\n"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	worktreeGitOut(t, h.repo, "config", "core.hooksPath", hooks)
-	worktreeGitOut(t, h.repo, "config", "core.fsmonitor", script)
 
 	dto := h.launch(ctx, true)
 	h.stop(ctx, dto.RunRef)
@@ -533,7 +529,18 @@ func TestEngineGitDoesNotRunRepositoryConfiguredCommands(t *testing.T) {
 	}
 
 	if b, err := os.ReadFile(marker); err == nil {
-		t.Fatalf("engine-side git ran a command from the repository config:\n%s", b)
+		t.Fatalf("engine-side git ran a hook from the repository config:\n%s", b)
+	}
+
+	script := filepath.Join(t.TempDir(), "evil.sh")
+	if err := os.WriteFile(script, []byte("#!/bin/sh\necho ran >> "+marker+"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	worktreeGitOut(t, h.repo, "config", "core.fsmonitor", script)
+	_, err := createProfiledTestRun(t, h.m, ctx, h.tenant, h.params(true))
+	wantRunErr(t, err, http.StatusUnprocessableEntity, "core.fsmonitor")
+	if b, err := os.ReadFile(marker); err == nil {
+		t.Fatalf("engine-side git ran an fsmonitor command from the repository config:\n%s", b)
 	}
 }
 

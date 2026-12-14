@@ -110,6 +110,9 @@ func (a *Authenticator) elevateSessionAt(ctx context.Context, actor Principal, m
 		if s.UserID != actor.UserID || s.Revoked || s.DeletedAt != nil || !now.Before(s.ExpiresAt) {
 			return ErrUnauthenticated
 		}
+		if _, err := a.principalFromSession(ctx, as, s); err != nil {
+			return err
+		}
 		if authenticatedAt.Time().After(now.Time()) || !now.Before(exp) ||
 			(s.AALAuthenticatedAt != nil && authenticatedAt.Before(*s.AALAuthenticatedAt)) {
 			return ErrStepUpRequired

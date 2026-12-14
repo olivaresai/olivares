@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
 	"github.com/olivaresai/olivares/core/auth"
@@ -37,6 +38,8 @@ type fakeVault struct {
 	actors  []string
 	sealErr error
 	openErr error
+	// changed is when a value was last changed, by tenant|name; a value not there never was.
+	changed map[string]time.Time
 }
 
 func newFakeVault() *fakeVault { return &fakeVault{values: map[string]string{}} }
@@ -71,6 +74,16 @@ func (v *fakeVault) Revoke(_ context.Context, _ auth.Principal, tenant model.Ten
 	defer v.mu.Unlock()
 	delete(v.values, tenant.String()+"|"+locator)
 	return nil
+}
+
+// ChangedAt is when the value was last changed, as the real store's row says (UpdatedAt).
+func (v *fakeVault) ChangedAt(_ context.Context, tenant model.TenantID, locator string) (time.Time, error) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if _, ok := v.values[tenant.String()+"|"+locator]; !ok {
+		return time.Time{}, fmt.Errorf("fake vault: %w", auth.ErrSecretNotFound)
+	}
+	return v.changed[tenant.String()+"|"+locator], nil
 }
 
 func (v *fakeVault) count() int {

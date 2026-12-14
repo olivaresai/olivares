@@ -38,7 +38,7 @@ func TestDatasetAsOfMatchesLinkedModule(t *testing.T) {
 
 // TestClaudePricingForEmbeddedDataset is the red test of the embedded-price switch:
 // the shared Claude lookup answers from the genai-prices dataset embedded at release
-// time (issue #202), so it resolves models the hand table never declared and stamps
+// time (issue), so it resolves models the hand table never declared and stamps
 // every dataset answer with the single dataset snapshot date.
 func TestClaudePricingForEmbeddedDataset(t *testing.T) {
 	// claude-opus-4-8 was never in the hand table; the dataset prices it (and its

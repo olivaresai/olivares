@@ -88,7 +88,7 @@ function observe(line: string) {
 }
 
 // A defect found in the browser is reported to the HARNESS rather than thrown, so that
-// every defect in this lane is numbered once, in one table, with one owner — and so that
+// every defect in this suite is numbered once, in one table, with one owner — and so that
 // finding one does not abort the legs after it.
 function defect(owner: string, what: string, evidence: string) {
   result.defects.push({ owner, what, evidence })
@@ -621,7 +621,7 @@ test.describe('the golden path, in the console', () => {
     await shot(page, '07-rail-1600')
 
     // ⛔ THE JOIN IS NOT STRING EQUALITY ON THE ROW KEY, and believing it was produced a
-    //    false finding in this lane's first run. `provenance.ts` keys a row `live:<ref>`
+    //    false finding in this suite's first run. `provenance.ts` keys a row `live:<ref>`
     //    the moment the plane proves a managed row for it, so the run the CLI launched
     //    STOPS being keyed by its run_ref exactly when it starts working. What an
     //    operator is owed is that the run they hold a reference to OPENS — so that is

@@ -143,7 +143,7 @@ func seedUsageRuns(t *testing.T, h *harness, tenant model.TenantID, recs []model
 func usageOfOthersLicensed() error { return nil }
 
 // costOfOthersLicensed is the seam under a license that covers the cost of other people's
-// usage (Business, EDITIONS.md O2).
+// usage (Business).
 func costOfOthersLicensed() error { return nil }
 
 type workSessionCredentialSpy struct {

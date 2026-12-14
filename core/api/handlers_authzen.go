@@ -573,8 +573,8 @@ func (s *Server) authzenDecide(ctx context.Context, caller auth.Principal, tenan
 // so AuthZEN batches, searches and access reviews do not overflow the request buffer.
 func (s *Server) authorizeAndRetain(ctx context.Context, req auth.Request) auth.Decision {
 	d := s.authz.Authorize(ctx, req)
-	if flush, ok := ctx.Value(authorizationRecordingKey{}).(func()); ok {
-		flush()
+	if recording, ok := ctx.Value(authorizationRecordingKey{}).(authorizationRecording); ok {
+		recording.flush()
 	}
 	return d
 }

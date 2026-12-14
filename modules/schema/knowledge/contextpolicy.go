@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
-// Package knowledge holds what Community code reads of modules/knowledge (Engineer,
-// EDITIONS R11-R13) without importing the module: the query and the answer of
+// Package knowledge holds what Community code reads of modules/knowledge (Engineer)
+// without importing the module: the query and the answer of
 // an effective context policy, which session governance, the governed model text and the
 // inline inference proxy ask through a narrow resolver the composition wires. The module
 // keeps these names as aliases.

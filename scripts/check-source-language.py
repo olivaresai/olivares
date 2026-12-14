@@ -6,7 +6,9 @@
 Explicit paths and the default tracked-file scan check full files. --base checks
 added lines since an ancestor; --compare accepts unrelated published histories.
 Both modes allow existing text to be translated without allowing new Spanish text.
---public-docs scans shipped Markdown and docs-site/public text without Git metadata.
+--public-docs scans shipped Markdown, docs-site/public text, JSONC configuration, Astro components and every other text
+file the export carries that is not source (policies, templates, units, lists, baselines, dotfiles), without Git
+metadata.
 --public-tooling checks existing contributor-facing tooling prose in the curated file set.
 --ratchet FILE runs the full-file scan of every tracked source file and compares its count with the ceiling
 recorded in FILE: a count above it fails; a count at or below it passes and asks nothing of the record, which a
@@ -62,6 +64,19 @@ DOC_SPANISH = re.compile(r"\b(?:" + WORD_DATA + "|" + DOC_WORD_DATA + "|"
                          + PHRASE_DATA + "|" + DOC_PHRASE_DATA + r")\b", re.IGNORECASE)
 BINARY_ASSETS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2",
                  ".ttf", ".pdf", ".mp4", ".webm", ".zip", ".gz"}
+# What --public-docs does not read among the exported files that are neither source nor documentation, each for its
+# reason. Every other suffix is read as public text, so a new text type is read from the day it ships, and a new binary
+# type makes the leg answer "could not look" until it is listed here.
+PUBLIC_TEXT_EXCLUDED = {
+    ".mod": "Go module requirements, written by the go command",
+    ".sum": "Go module checksums, written by the go command",
+    ".asc": "armored OpenPGP keys and signatures",
+    ".pem": "certificates and keys",
+    ".onnx": "model weights, binary",
+    ".bin": "binary fixtures",
+    ".mcpb": "MCP bundles, zip archives",
+    ".bz2": "compressed fixtures",
+}
 LITERAL = r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\''
 QUOTED = re.compile(LITERAL + r"|`[^`]*`")
 DATA_MARKER = re.compile(r"(?:#|//)\s*language-data:\s+\S")
@@ -104,6 +119,19 @@ def data_block_lines(name, lines):
     return inside
 
 
+# export-closure: absent-by-design .github/ci/source-language-private.json — development-only recorded-fixture prefixes; withheld from the Community export
+PRIVATE_CONFIG = ".github/ci/source-language-private.json"
+
+
+@functools.lru_cache(maxsize=1)
+def _private_record_prefixes():
+    cfg = Path(PRIVATE_CONFIG)
+    if not cfg.is_file():
+        return ()
+    data = json.loads(cfg.read_text(encoding="utf-8"))
+    return tuple(data.get("record_prefixes", ()))
+
+
 def is_source(path):
     # Locale JSON and generated locale bundles are data; check authored source instead.
     path = os.path.relpath(path)
@@ -115,8 +143,10 @@ def is_source(path):
     # translations of email/locales/*.json; its source, email/templates.mjs, is checked.
     if path == "core/emailtemplate/templates.generated.json":
         return False
-    # Recorded vendor responses (Dodo sandbox records) are data captured byte for byte, not authored text.
-    if path.startswith("commercial/dodo-sandbox/") and any(p.startswith("records") for p in Path(path).parts):
+    # Recorded vendor responses are data captured byte for byte, not authored text.
+    if any(path.startswith(prefix) for prefix in _private_record_prefixes()) and any(
+        p.startswith("records") for p in Path(path).parts
+    ):
         return False
     source = Path(path)
     if (source.suffix in SOURCE_SUFFIXES or source.name == "Makefile"
@@ -331,8 +361,13 @@ def public_docs(root):
             if markdown and any(name.endswith(f".{locale}{path.suffix}") for locale in locales):
                 continue
             static = parts[:2] == ("docs-site", "public")
-            if not markdown and not (static and path.suffix not in BINARY_ASSETS):
-                continue
+            # A shipped JSONC configuration (the documentation site's Wrangler file) and an Astro component of the
+            # site carry their notes as comments, which no source check reads: they are public text like the
+            # documentation. Translated strings in a component are marked as language-data blocks.
+            config = path.suffix in {".jsonc", ".astro"}
+            if not markdown and not config and not (static and path.suffix not in BINARY_ASSETS):
+                if not other_public_text(path, relative):
+                    continue
             if path.is_symlink() or any(parent.is_symlink() for parent in path.parents):
                 raise ValueError("cannot check public documentation through a symlink")
             paths.append(str(relative))
@@ -342,6 +377,22 @@ def public_docs(root):
     if not paths:
         raise ValueError("no public documentation inputs were selected")
     return paths
+
+
+def other_public_text(path, relative):
+    """An exported file of a type no source leg reads (its suffix is not a source suffix, or it has none) that is
+    not binary: policies, templates, units, lists, baselines, dotfiles. A script with a shebang is source; locale
+    data and the generated console bundle are translations and build output."""
+    suffix = relative.suffix
+    if (suffix in SOURCE_SUFFIXES or suffix in BINARY_ASSETS or suffix in PUBLIC_TEXT_EXCLUDED
+            or suffix in {".md", ".mdx"} or relative.name == "Makefile" or relative.name.startswith("Dockerfile")):
+        return False
+    if {"i18n", "locales"}.intersection(relative.parts) or relative.parts[:3] == ("core", "internal", "webui"):
+        return False
+    if path.is_symlink():
+        return True  # selected, so the caller refuses to read through it
+    with path.open("rb") as stream:
+        return stream.read(2) != b"#!"
 
 
 def public_tooling(root):

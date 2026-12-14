@@ -10,7 +10,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -56,8 +55,11 @@ import (
 // plus a zero-downtime service handover (SO_REUSEPORT drain, or rolling HA) — never
 // "hot patching" of the running process (docs/UPGRADE-AND-ROLLBACK.md).
 
-// maxArtifactBytes bounds a download so a hostile endpoint cannot exhaust disk.
-const maxArtifactBytes = 512 << 20
+// maxArtifactBytes bounds a download, and each file unpacked from it, so a hostile endpoint cannot
+// exhaust disk. The upgrade streams to disk and never holds an artifact in memory, so this is a disk
+// bound only: 2 GiB, four times the 1.0.0 Business binary (518,504,574 bytes), which the former
+// 512 MiB had left a few percent of room.
+const maxArtifactBytes int64 = 2 << 30
 
 // Default manifest/artifact hosts. Community pulls from the PUBLIC REPOSITORY'S GITHUB
 // RELEASES; enterprise from the licensed download worker (gate contract).
@@ -158,7 +160,7 @@ func newUpgradeCmd() *cobra.Command {
 	// narrower validator than the one that runs. What it must NOT do is read as an offer:
 	// no lts line is produced (PRICING-CANON.md:665-670 — general_backports: false), so a
 	// build that follows it would ask for a manifest nobody publishes.
-	f.StringVar(&o.channel, "channel", release.ChannelStable, "release channel: stable | security (lts is accepted by the validator, but no lts line is published)")
+	f.StringVar(&o.channel, "channel", release.ChannelStable, "release channel: nightly | stable | security (default stable; lts is accepted by the validator, but no lts line is published)")
 	f.StringVar(&o.pubkey, "pubkey", "", "base64 or @file Ed25519 OTA key to verify against (default: the key embedded in this build)")
 	f.StringVar(&o.dataDir, "data-dir", "", "data directory (license + install-id) (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares)")
 	f.StringVar(&o.license, "license", "", "explicit license file path (Olivares AI Business; highest precedence)")
@@ -200,9 +202,12 @@ func newUpgradeRollbackCmd() *cobra.Command {
 		Short:       "On Olivares AI Server: return the product to its data and packages before the last update",
 		Long: "rollback starts the appliance's olivares-appliance-rollback.service and waits for it: it restores the\n" +
 			"read-only snapshot of /var/lib/olivares that the last product update took, reinstalls the packages that\n" +
-			"update replaced, and starts the product. Data written since the update is lost. It refuses, before it stops\n" +
-			"anything, when the last package transaction took no snapshot or kept no packages. Run it as root. Only\n" +
-			"Olivares AI Server keeps these restore points (docs/UPGRADE-AND-ROLLBACK.md).",
+			"update replaced, and starts the product. Data written since the update is lost, except this server's\n" +
+			"current license activation (refresh token, license.key, channel credential and instance fingerprint),\n" +
+			"which is kept so a newer activation is never replaced by an older token from the snapshot (those files\n" +
+			"are restored from the snapshot only when this server holds none). It refuses, before it stops anything,\n" +
+			"when the last package transaction took no snapshot or kept no packages. Run it as root. Only Olivares AI\n" +
+			"Server keeps these restore points (docs/UPGRADE-AND-ROLLBACK.md).",
 		Example:      "  sudo olivares upgrade rollback",
 		Args:         cobra.NoArgs,
 		SilenceUsage: true,
@@ -214,7 +219,7 @@ func newUpgradeRollbackCmd() *cobra.Command {
 			if err := startUnit(cmd.Context(), unit); err != nil {
 				return fmt.Errorf("the rollback did not complete (%v); journalctl -u %s says why", err, unit)
 			}
-			fmt.Fprintln(cmd.OutOrStdout(), "The product runs with its data and packages from before the last update.")
+			fmt.Fprintln(cmd.OutOrStdout(), "The product runs with its data and packages from before the last update; this server's current license activation was kept.")
 			return nil
 		},
 	}
@@ -427,8 +432,8 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	defer func() { err = handover.Finish(func(line string) { fmt.Fprintln(cmd.ErrOrStderr(), line) }, err) }()
 	preferConnectedToken(o)
 
-	// 1) Offline verification key (explicit --pubkey else embedded). Fail-closed.
-	pub, keySrc, err := resolveReleaseKey(o.pubkey)
+	// 1) Offline verification key (explicit --pubkey else channel-bound embedded key). Fail-closed.
+	pub, keySrc, err := resolveReleaseKeyForChannel(o.pubkey, o.channel)
 	if err != nil {
 		return err
 	}
@@ -457,9 +462,13 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	// upgrade installs into the volume, where the next start of the image binary finds it
 	// (appliedbinary.go), and its ordering guards are decided about the newer of the two files.
 	image, applied := target, ""
-	if targetIsSelf && inContainer() {
+	if targetIsSelf && upgradesTheVolume(o.dataDir) {
 		applied = appliedBinaryPath(o.dataDir)
-		target = appliedProbeTarget(o.dataDir, pub, image)
+		if strings.TrimSpace(o.pubkey) != "" {
+			target = appliedProbeTarget(o.dataDir, pub, image)
+		} else {
+			target = appliedProbeTargetWithKeys(o.dataDir, release.EmbeddedKey(), release.EmbeddedNightlyKey(), image)
+		}
 		targetIsSelf = target == image
 	}
 	// THE PACKAGE MANAGER OWNS THIS FILE. On a package install (deb,
@@ -469,11 +478,14 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	// Refuse BEFORE any download, with the route that keeps the database true.
 	// Ownership is the package manager's answer (packageowner.go), never the path: the
 	// archive install puts the binary at /usr/bin/olivares too, and nobody owns it there.
-	// Three runs stay out: --check swaps nothing and must still show the plan; a container
-	// swaps the data volume, never the image's file; an explicit --target (targetIsSelf is
-	// false exactly then) names a path and owns that choice.
-	if targetIsSelf && !inContainer() && !o.check {
-		if err := refuseReplacingPackageFile(target, o); err != nil {
+	// An explicit --target a package owns is refused the same way: the swapped file is the
+	// package's, and the next routine package update (unattended-upgrades, dnf upgrade) puts
+	// that package's build back over it, so a paid build swapped in would silently become
+	// Community again. On a package host the edition switch is a package switch.
+	// Two runs stay out: --check swaps nothing and must still show the plan; a container
+	// (or a pod whose volume holds a licensed build) swaps the data volume, never the image's file.
+	if !upgradesTheVolume(o.dataDir) && !o.check {
+		if err := refuseReplacingPackageFile(target, o, targetIsSelf); err != nil {
 			return err
 		}
 	}
@@ -586,11 +598,16 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	if err := checkWritable(target); err != nil {
 		return err
 	}
-	unlock, err := lockUpgradeTarget(target)
+	unlock, previous, err := lockUpgradeTargetNoting(target)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	// A run that died (killed for memory, a power loss) released the lock with its process; say so
+	// once, and remove the download and candidate it left beside the target.
+	if left := removeStageLeftovers(target); previous != "" || left > 0 {
+		fmt.Fprintln(cmd.ErrOrStderr(), staleUpgradeNote(target, previous, left))
+	}
 	if !o.assumeYes {
 		verb := "Upgrade"
 		if plan.IsRollback() {
@@ -605,9 +622,15 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 		}
 	}
 
-	// 8) Download, bind to the signed digest, extract, swap.
+	// 8) Download, bind to the signed digest, extract, swap. The artifact goes to a file beside the
+	// target, hashed as it arrives, and the binary is unpacked from that file entry by entry into
+	// the candidate: memory stays bounded whatever the size of the release (the 495 MiB Business
+	// binary, held whole three times over, was killed on a 3 GiB host).
+	stage := newUpgradeStage(target)
+	defer stage.discard()
+	fetch := func(w io.Writer) error { return src.fetchArtifact(ctx, m, plan.Artifact, w) }
 	fmt.Fprintf(out, "downloading %s %s/%s ...\n", m.Version, o.goos, o.goarch)
-	data, err := src.fetchArtifact(ctx, m, plan.Artifact)
+	err = stage.download(fetch)
 	if errors.Is(err, errFreshVerifiedManifest) {
 		fresh, ok := takeRefreshedVerifiedManifest(src)
 		if !ok {
@@ -624,18 +647,17 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 			return err
 		}
 		fmt.Fprintf(out, "downloading %s %s/%s ...\n", m.Version, o.goos, o.goarch)
-		data, err = src.fetchArtifact(ctx, m, plan.Artifact)
+		err = stage.download(fetch)
 	}
 	if err != nil {
 		return fmt.Errorf("download artifact: %w", err)
 	}
-	if err := release.VerifyArtifactSHA256(data, plan.Artifact.SHA256); err != nil {
+	if err := release.VerifySHA256Hex(stage.artifactSHA, plan.Artifact.SHA256); err != nil {
 		return fmt.Errorf("REFUSING to upgrade: %w", err)
 	}
-	sum := sha256.Sum256(data)
-	fmt.Fprintf(out, "artifact: %s verified (sha256 %s…)\n", plan.Artifact.Filename, hex.EncodeToString(sum[:])[:12])
+	fmt.Fprintf(out, "artifact: %s verified (sha256 %s…)\n", plan.Artifact.Filename, stage.artifactSHA[:12])
 
-	bin, err := extractBinary(data, binaryName)
+	binSHA, err := stage.extract(binaryName, plan.Artifact.SHA256)
 	if err != nil {
 		return fmt.Errorf("extract binary: %w", err)
 	}
@@ -659,21 +681,21 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 	if err := refuseIfTargetMoved(target, before); err != nil {
 		return err
 	}
-	backup, newVer, err := atomicSwap(target, bin)
+	backup, newVer, err := atomicSwapStaged(target, stage.takeBinary())
 	if err != nil {
 		return err
 	}
 	var evidenceErr error
 	if applied != "" {
-		if evidenceErr = recordAppliedRelease(o.dataDir, mb, sig, data, bin); evidenceErr == nil {
+		if evidenceErr = recordAppliedArtifactAs(o.dataDir, mb, sig, stage, binSHA, appliedEditionOf(o)); evidenceErr == nil {
 			// What the next start reads must verify now: "kept" below promises it.
 			_, _, evidenceErr = verifyAppliedRelease(o.dataDir, pub)
 		}
 		if evidenceErr == nil {
 			// The proof just made, kept for the commands that follow; only their speed depends on it.
 			// The binary is proved as the file it is: the slot may have been swapped since the upgrade.
-			if id, ok := slotProof(applied, sha256hex(bin)); ok {
-				_ = rememberApplied(o.dataDir, mb, sha256hex(bin), id)
+			if id, ok := slotProof(applied, binSHA); ok {
+				_ = rememberApplied(o.dataDir, mb, binSHA, id)
 			}
 		}
 		// A backup in the volume is no rollback: the next start rebuilds the slot from the evidence,
@@ -717,7 +739,7 @@ func runUpgrade(cmd *cobra.Command, o *upgradeOptions) (err error) {
 				imageVer = ""
 			}
 			fmt.Fprintf(w, "rollback: remove %s to return to the image's binary\n", filepath.Dir(applied))
-			fmt.Fprint(w, appliedNote(pub, release.EmbeddedKey(), imageVer, m.Version, target, keySrc))
+			fmt.Fprint(w, appliedNote(pub, release.EmbeddedKeyForChannel(m.Channel), imageVer, m.Version, target, keySrc))
 		} else {
 			// The swap backs up the binary only. The restart migrates the store, which the previous
 			// binary then refuses, so "restore it" alone leaves an engine that does not start.
@@ -774,6 +796,15 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 		if strings.TrimSpace(o.token) == "" {
 			o.token = strings.TrimSpace(osGetenv("OLIVARES_UPGRADE_TOKEN"))
 		}
+		if strings.TrimSpace(o.token) == "" && !o.connect && hasV2ChannelCredential(o.dataDir) {
+			gated := newUpgradeClient(o.timeout)
+			gated.CheckRedirect = refuseGatedRedirect
+			src, err := buildV2DownloadSource(o.dataDir, o.channel, o.edition, o.endpoint, claims, gated)
+			if err != nil {
+				return nil, nil, err
+			}
+			return src, nil, nil
+		}
 		if strings.TrimSpace(o.token) == "" {
 			return nil, nil, fmt.Errorf("the licensed download needs a token: set OLIVARES_UPGRADE_TOKEN or pass --token (get it at https://licenses.olivares.ai/portal/downloads or in your license email; it travels in the Authorization header, never the command line), " +
 				"or connect this installation once with `olivares license connect start` and this command needs nothing else")
@@ -822,13 +853,15 @@ func buildUpdateSource(o *upgradeOptions, pub ed25519.PublicKey) (updateSource, 
 	return src, nil, nil
 }
 
-// refuseReplacingPackageFile refuses the in-place swap of a binary a system package owns, with
-// the package route for the build asked for, and of one whose owner could not be asked. A binary
-// no package owns is the owner's file, wherever it sits: nil.
-func refuseReplacingPackageFile(target string, o *upgradeOptions) error {
+// refuseReplacingPackageFile refuses the in-place swap of a binary a system package owns, named
+// by --target or not, with the package route for the build asked for. A binary whose owner could
+// not be asked is refused only when it is this executable: a --target names a path the operator
+// knows no package owns (the refusal says to name it so). A binary no package owns is the
+// owner's file, wherever it sits: nil.
+func refuseReplacingPackageFile(target string, o *upgradeOptions, self bool) error {
 	own := packageOwnerOf(target)
 	switch {
-	case own.Unknown != "" && !own.Owned():
+	case own.Unknown != "" && !own.Owned() && self:
 		return exitcode.New(exitcode.Usage, fmt.Errorf(
 			"refusing to replace %s in place: the package manager could not be asked whether a package owns it (%s); "+
 				"if no package owns it, pass --target %s to replace it — `olivares upgrade --check` still shows the plan", target, own.Unknown, target))
@@ -836,6 +869,15 @@ func refuseReplacingPackageFile(target string, o *upgradeOptions) error {
 		return nil
 	}
 	owner := fmt.Sprintf("the %s package %s owns it", own.Manager, own.Package)
+	if self && own.Package == "olivares" && thisEdition.name != "community" {
+		// The licensed build runs from the Community package's file (an earlier --target swap): the next
+		// package update would put Community back. The package switch takes this server out of that state.
+		return exitcode.New(exitcode.Usage, fmt.Errorf(
+			"refusing to replace %s in place: %s, and this licensed build runs from that Community package's file, so the "+
+				"next package update would put Olivares AI Community back over it. Run: %s — it installs olivares-business "+
+				"through the package manager, which keeps this server licensed across package updates; your data and "+
+				"configuration stay. `olivares upgrade --check` still shows the plan", target, owner, packageSwitchCommand))
+	}
 	if !o.enterprise {
 		return exitcode.New(exitcode.Usage, fmt.Errorf(
 			"refusing to replace %s in place: %s; "+packageManagerRoute+" — `olivares upgrade --check` still shows the plan", target, owner))
@@ -852,6 +894,11 @@ func refuseReplacingPackageFile(target string, o *upgradeOptions) error {
 		to = license.EditionBusiness
 	}
 	step := withEdition(editionSwitchBase(installPackage), to)
+	if step.Command == "" { // no licensed package for this package manager: the step says where the build runs from
+		return exitcode.New(exitcode.Usage, fmt.Errorf(
+			"refusing to replace %s in place: %s. For %s: %s `olivares upgrade --check` still shows the plan",
+			target, owner, name, step.Then))
+	}
 	return exitcode.New(exitcode.Usage, fmt.Errorf(
 		"refusing to replace %s in place: %s. For %s run: %s — %s `olivares upgrade --check` still shows the plan",
 		target, owner, name, step.Command, step.Then))
@@ -1115,7 +1162,7 @@ func bindVerifiedRelease(out io.Writer, o *upgradeOptions, src updateSource, m r
 	// simply does not carry the fix, and nothing in the output would look wrong.
 	//
 	// It is not hypothetical mischief: the gate that selects the channel is one query
-	// parameter (commercial/license-worker/src/download/gate.ts), a mirror is one
+	// parameter (the license worker's download gate), a mirror is one
 	// redirect, and an air-gapped bundle is one file copied into the wrong directory.
 	// Three ordinary mistakes and one hostile one all land here.
 	//
@@ -1472,7 +1519,7 @@ func requireValidLicense(explicitPath, dataDir string) (license.Verified, error)
 }
 
 // resolveReleaseKey returns the verification key: an explicit --pubkey (base64 or
-// @file) when given, else the key embedded in this build. Absent both fails closed.
+// @file) when given, else the stable OTA key embedded in this build. Absent both fails closed.
 func resolveReleaseKey(flag string) (ed25519.PublicKey, string, error) {
 	flag = strings.TrimSpace(flag)
 	if flag == "" {
@@ -1495,6 +1542,29 @@ func resolveReleaseKey(flag string) (ed25519.PublicKey, string, error) {
 		return nil, "", err
 	}
 	return pub, "--pubkey", nil
+}
+
+// resolveReleaseKeyForChannel returns the channel-bound verification key: an explicit
+// --pubkey when given, else EmbeddedNightlyKey() for ChannelNightly and EmbeddedKey()
+// for stable, security, and lts. Domain separation ensures a nightly key is never used
+// to verify stable/security/lts channels, and nightly fails closed when no nightly key
+// is embedded.
+func resolveReleaseKeyForChannel(flag, channel string) (ed25519.PublicKey, string, error) {
+	if strings.TrimSpace(flag) != "" {
+		return resolveReleaseKey(flag)
+	}
+	ch := strings.TrimSpace(channel)
+	if ch == "" {
+		ch = release.ChannelStable
+	}
+	if ch == release.ChannelNightly {
+		pub := release.EmbeddedNightlyKey()
+		if pub == nil {
+			return nil, "", fmt.Errorf("%w (nightly channel requires an embedded nightly OTA key or --pubkey)", release.ErrNoKey)
+		}
+		return pub, "embedded-nightly", nil
+	}
+	return resolveReleaseKey("")
 }
 
 // Download protocols the engine speaks to the licensed worker.
@@ -1575,6 +1645,25 @@ func refuseGatedRedirect(req *http.Request, via []*http.Request) error {
 	return newUpgradeRedirectRefusal(fromRaw, toRaw)
 }
 
+// staleUpgradeNote is the one sentence a run says when the previous upgrade of target ended
+// before it finished: previous names its process ("pid N", or "" when an older release held the
+// lock), left counts the files of it this run removed. Its lock needs no clearing: the kernel
+// released it with the process.
+func staleUpgradeNote(target, previous string, left int) string {
+	who := "an earlier upgrade of " + target
+	if previous != "" {
+		who += " (" + previous + ")"
+	}
+	files := "it left no file behind"
+	switch {
+	case left == 1:
+		files = "this run removed the file it left beside the binary"
+	case left > 1:
+		files = fmt.Sprintf("this run removed the %d files it left beside the binary", left)
+	}
+	return fmt.Sprintf("olivares: %s ended before it finished; its lock ended with it, and %s.", who, files)
+}
+
 // gatedGet performs ONE authenticated GET against the licensed worker. The download token
 // travels in the Authorization header, NEVER the query string, argv or a redirect: a bearer in
 // the query lands in access logs, `/proc/<pid>/cmdline` and referers (C03-17), and a redirect
@@ -1587,14 +1676,33 @@ func gatedGet(
 	endpoint, token, path string,
 	q url.Values,
 ) ([]byte, http.Header, int, error) {
+	var buf bytes.Buffer
+	hdr, status, err := gatedGetTo(ctx, client, endpoint, token, path, q, func(http.Header) (io.Writer, error) { return &buf, nil })
+	if err != nil || status != http.StatusOK {
+		return nil, hdr, status, err
+	}
+	return buf.Bytes(), hdr, status, nil
+}
+
+// gatedGetTo is gatedGet streaming a 200 body into the writer accept returns. accept sees the
+// response headers first and may refuse the answer before a byte of its body is read; any other
+// status is answered with its headers and no body. The body is bounded by maxArtifactBytes: a
+// longer one is an error, never a silently shortened copy.
+func gatedGetTo(
+	ctx context.Context,
+	client *http.Client,
+	endpoint, token, path string,
+	q url.Values,
+	accept func(http.Header) (io.Writer, error),
+) (http.Header, int, error) {
 	base, err := url.Parse(strings.TrimRight(endpoint, "/") + path)
 	if err != nil {
-		return nil, nil, 0, wrapUpgradeTransport(endpoint, err)
+		return nil, 0, wrapUpgradeTransport(endpoint, err)
 	}
 	base.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base.String(), nil)
 	if err != nil {
-		return nil, nil, 0, wrapUpgradeTransport(endpoint, err)
+		return nil, 0, wrapUpgradeTransport(endpoint, err)
 	}
 	req.Header.Set("User-Agent", "olivares-upgrade")
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -1605,18 +1713,69 @@ func gatedGet(
 	gated.CheckRedirect = refuseGatedRedirect
 	resp, err := gated.Do(req)
 	if err != nil {
-		return nil, nil, 0, wrapUpgradeTransport(endpoint, err)
+		return nil, 0, wrapUpgradeTransport(endpoint, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
-		return nil, resp.Header, resp.StatusCode, nil
+		return resp.Header, resp.StatusCode, nil
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxArtifactBytes))
+	w, err := accept(resp.Header)
 	if err != nil {
-		return nil, nil, 0, wrapUpgradeTransport(endpoint, err)
+		return resp.Header, resp.StatusCode, err
 	}
-	return body, resp.Header, resp.StatusCode, nil
+	if err := copyBounded(w, resp.Body, maxArtifactBytes); err != nil {
+		return nil, 0, wrapDownloadCopy(endpoint, err)
+	}
+	return resp.Header, resp.StatusCode, nil
+}
+
+// copyBounded copies r to w and refuses a stream longer than limit bytes, after limit bytes, so
+// neither memory nor disk is spent beyond it. A write that fails (a full disk) and a stream over
+// the limit come back as localCopyError, which is not the network's to answer for; any other
+// error is the reader's.
+func copyBounded(w io.Writer, r io.Reader, limit int64) error {
+	lw := &writeRecorder{w: w}
+	n, err := io.Copy(lw, io.LimitReader(r, limit+1))
+	if lw.err != nil {
+		return localCopyError{fmt.Errorf("write the download: %w", lw.err)}
+	}
+	if err != nil {
+		return err
+	}
+	if n > limit {
+		return localCopyError{fmt.Errorf("the response is larger than the %d bytes a release may hold", limit)}
+	}
+	return nil
+}
+
+// localCopyError is an error of copyBounded that happened on this host, said as it is.
+type localCopyError struct{ error }
+
+func (e localCopyError) Unwrap() error { return e.error }
+
+// writeRecorder keeps the error of the writer, so a copy can tell its own failure from the reader's.
+type writeRecorder struct {
+	w   io.Writer
+	err error
+}
+
+func (r *writeRecorder) Write(p []byte) (int, error) {
+	n, err := r.w.Write(p)
+	if err != nil {
+		r.err = err
+	}
+	return n, err
+}
+
+// wrapDownloadCopy is wrapUpgradeTransport for the error of copying a response body: a failure on
+// this host is said as it is, only the network's is redacted as a transport error.
+func wrapDownloadCopy(rawURL string, err error) error {
+	var local localCopyError
+	if errors.As(err, &local) {
+		return local.error
+	}
+	return wrapUpgradeTransport(rawURL, err)
 }
 
 // downloadGated fetches one gated object from the licensed worker's LEGACY /download route (gate contract): kind "" is the binary; "manifest"/"manifest.sig" the signed channel manifest
@@ -1624,6 +1783,15 @@ func gatedGet(
 // so the worker keys the artifact to the version the client just authenticated, never a mutable
 // "latest". The token is in Authorization, not the query (recovered from f32329a38d5).
 func downloadGated(ctx context.Context, client *http.Client, o *upgradeOptions, kind, version string) ([]byte, error) {
+	var buf bytes.Buffer
+	if err := downloadGatedTo(ctx, client, o, kind, version, &buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// downloadGatedTo is downloadGated streaming the object into w.
+func downloadGatedTo(ctx context.Context, client *http.Client, o *upgradeOptions, kind, version string, w io.Writer) error {
 	q := url.Values{}
 	q.Set("os", o.goos)
 	q.Set("arch", o.goarch)
@@ -1634,18 +1802,18 @@ func downloadGated(ctx context.Context, client *http.Client, o *upgradeOptions, 
 		q.Set("kind", kind)
 	} else {
 		if version == "" {
-			return nil, fmt.Errorf("signed manifest did not name a release version")
+			return fmt.Errorf("signed manifest did not name a release version")
 		}
 		q.Set("version", version)
 	}
-	body, _, status, err := gatedGet(ctx, client, o.endpoint, o.token, "/download", q)
+	_, status, err := gatedGetTo(ctx, client, o.endpoint, o.token, "/download", q, func(http.Header) (io.Writer, error) { return w, nil })
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if status != http.StatusOK {
-		return nil, &httpStatusError{status: status, url: displayEndpoint(o.endpoint)}
+		return &httpStatusError{status: status, url: displayEndpoint(o.endpoint)}
 	}
-	return body, nil
+	return nil
 }
 
 // v1Tuple is the {set, digests, version} the release-v1 manifest resolution answers and the
@@ -1672,7 +1840,7 @@ func (e *releaseV1Refusal) Error() string {
 	return fmt.Sprintf("release-v1 endpoint returned %d (%s)", e.status, displayV1RefusalCode(e.code))
 }
 
-// The worker's conflict names (commercial/license-worker/src/download/release-v1.ts).
+// The license worker's conflict names (its release-v1 download route).
 const (
 	v1ErrTokenVersionStale = "release_token_version_stale"
 	v1ErrSetChanged        = "entitlement_set_changed"
@@ -1806,6 +1974,25 @@ func downloadReleaseV1(
 	kind string,
 	t *v1Tuple,
 ) ([]byte, http.Header, error) {
+	var buf bytes.Buffer
+	hdr, err := downloadReleaseV1To(ctx, client, o, kind, t, func(http.Header) (io.Writer, error) { return &buf, nil })
+	if err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), hdr, nil
+}
+
+// downloadReleaseV1To is downloadReleaseV1 streaming the 200 body into the writer accept returns,
+// after the release-v1 marker is checked and accept has seen the headers: an unmarked or
+// mis-described answer is refused before a byte of its body is read.
+func downloadReleaseV1To(
+	ctx context.Context,
+	client *http.Client,
+	o *upgradeOptions,
+	kind string,
+	t *v1Tuple,
+	accept func(http.Header) (io.Writer, error),
+) (http.Header, error) {
 	q := url.Values{}
 	if o.channel != "" {
 		q.Set("channel", o.channel)
@@ -1818,19 +2005,25 @@ func downloadReleaseV1(
 	}
 	if kind == "manifest.sig" || kind == "" {
 		if t == nil {
-			return nil, nil, fmt.Errorf("release-v1 %q request needs the resolved tuple", kind)
+			return nil, fmt.Errorf("release-v1 %q request needs the resolved tuple", kind)
 		}
 		q.Set("expected_set", t.set)
 		q.Set("manifest_sha256", t.manifestSHA256)
 		q.Set("signature_sha256", t.signatureSHA256)
 	}
-	body, hdr, status, err := gatedGet(ctx, client, o.endpoint, o.token, releaseV1Path, q)
+	errUnmarked200 := fmt.Errorf("the gateway answered 200 without the %s marker; refusing to treat it as a release-v1 response", hdrDownloadProtocol)
+	hdr, status, err := gatedGetTo(ctx, client, o.endpoint, o.token, releaseV1Path, q, func(h http.Header) (io.Writer, error) {
+		if h.Get(hdrDownloadProtocol) != releaseV1Marker {
+			return nil, errUnmarked200
+		}
+		return accept(h)
+	})
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 	marker := hdr.Get(hdrDownloadProtocol)
 	if status == http.StatusNotFound && marker != releaseV1Marker {
-		return nil, nil, fmt.Errorf(
+		return nil, fmt.Errorf(
 			"this endpoint does not speak the release-v1 download protocol (404 with no %s marker); "+
 				"re-run with --download-protocol=legacy for a custom or older gateway", hdrDownloadProtocol)
 	}
@@ -1839,15 +2032,12 @@ func downloadReleaseV1(
 		// caller branches on it (a same-version conflict may be re-resolved once; a version
 		// conflict never). An UNMARKED non-200 is not a release-v1 answer at all.
 		if marker == releaseV1Marker {
-			return nil, nil, &releaseV1Refusal{status: status, code: hdr.Get(hdrDownloadError)}
+			return nil, &releaseV1Refusal{status: status, code: hdr.Get(hdrDownloadError)}
 		}
-		return nil, nil, fmt.Errorf("the gateway answered %d without the %s marker; not a release-v1 response",
+		return nil, fmt.Errorf("the gateway answered %d without the %s marker; not a release-v1 response",
 			status, hdrDownloadProtocol)
 	}
-	if marker != releaseV1Marker {
-		return nil, nil, fmt.Errorf("the gateway answered 200 without the %s marker; refusing to treat it as a release-v1 response", hdrDownloadProtocol)
-	}
-	return body, hdr, nil
+	return hdr, nil
 }
 
 // resolveTargetBinary resolves the binary path to replace: an explicit --target,
@@ -1888,35 +2078,23 @@ func checkWritable(target string) error {
 	return nil
 }
 
-// atomicSwap installs newBytes at target atomically, keeping a timestamped backup
-// for rollback. It NEVER replaces the binary until the candidate exec-probes OK, and
-// reverts to the backup if the post-swap probe fails. Returns the backup path and
-// the new binary's `version` line. (reused verbatim.)
-func atomicSwap(target string, newBytes []byte) (string, string, error) {
+// atomicSwapStaged installs the candidate tmpName, written beside target (the upgrade unpacks it
+// there from the artifact, never through memory), atomically, keeping a timestamped backup for
+// rollback. It NEVER replaces the binary until the candidate exec-probes OK, and reverts to the
+// backup if the post-swap probe fails. The candidate is renamed into place, or removed when the
+// swap does not happen. Returns the backup path and the new binary's `version` line.
+func atomicSwapStaged(target, tmpName string) (string, string, error) {
 	// The exec-probes are LOCAL operations with their own short timeout; they must
 	// NOT inherit the (possibly exhausted) network-download deadline, or a slow
 	// download would spuriously fail the post-swap probe and roll back a valid
 	// upgrade. Use a fresh background context for the probes.
 	probeCtx := context.Background()
-	dir := filepath.Dir(target)
-	tmp, err := os.CreateTemp(dir, ".olivares-upgrade-new-*")
-	if err != nil {
-		return "", "", err
-	}
-	tmpName := tmp.Name()
 	cleanupTmp := true
 	defer func() {
 		if cleanupTmp {
 			_ = os.Remove(tmpName)
 		}
 	}()
-	if _, err := tmp.Write(newBytes); err != nil {
-		_ = tmp.Close()
-		return "", "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", "", err
-	}
 	if err := os.Chmod(tmpName, 0o755); err != nil {
 		return "", "", err
 	}
@@ -2050,4 +2228,31 @@ func confirm(cmd *cobra.Command, prompt string) bool {
 		return true
 	}
 	return false
+}
+
+// appliedEditionOf is the licensed edition an upgrade into the data volume installs, as the applied
+// release records it ("" for the public Community build).
+func appliedEditionOf(o *upgradeOptions) string {
+	if !deliversLicensedBuild(o) {
+		return ""
+	}
+	if ed := strings.ToLower(strings.TrimSpace(o.edition)); isLicensedEdition(ed) {
+		return ed
+	}
+	return license.EditionBusiness
+}
+
+// upgradesTheVolume reports an upgrade that installs into the data volume rather than over the
+// running file: always in a Docker or Podman container, and in a Kubernetes pod only once its
+// volume holds an applied release (a licensed build the pod already runs from there). A pod
+// without one is rolled by its manifest, and the upgrade keeps replacing the file it runs from.
+func upgradesTheVolume(dataDir string) bool {
+	if inContainer() {
+		return true
+	}
+	if !inPod() {
+		return false
+	}
+	_, err := os.Lstat(appliedBinaryPath(dataDir))
+	return err == nil
 }

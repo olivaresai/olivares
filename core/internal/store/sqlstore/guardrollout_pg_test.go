@@ -544,7 +544,7 @@ func TestPostgresBulkProjectionReturnsOneRowPerTarget(t *testing.T) {
 // TestPostgresGuardPreflightIgnoresTheRolloutControlRelations pins the permitted-predecessor
 // rule against a real database.
 //
-// The two relations #448 creates are present on EVERY database that reaches this preflight,
+// The two relations creates are present on EVERY database that reaches this preflight,
 // including a completely fresh one — so a preflight that treated any pre-existing Olivares
 // relation as evidence of a partial C4 bootstrap would refuse every boot. The property is
 // asserted where it can actually be wrong: after a real boot, with those relations present and

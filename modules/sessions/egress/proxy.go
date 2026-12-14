@@ -24,8 +24,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/stripe/goproxy"
 	"github.com/stripe/smokescreen/pkg/smokescreen"
 	acl "github.com/stripe/smokescreen/pkg/smokescreen/acl/v1"
 	"github.com/stripe/smokescreen/pkg/smokescreen/conntrack"
@@ -83,6 +85,12 @@ type Policy struct {
 	// server's network, and never refused as this server's own address. Only the engine
 	// names them, never a child.
 	Tunnels []string `json:",omitempty"`
+	// ManagedToolsRoot is the configured root directory owning Olivares-managed tool
+	// installations. Container exec stages unwrap managed launchers only under this root.
+	ManagedToolsRoot string `json:",omitempty"`
+	// RefuseLauncherMismatch makes container exec stages refuse launch with an actionable
+	// error when an Olivares launcher points to an unrecognized vendor script.
+	RefuseLauncherMismatch bool `json:",omitempty"`
 	// LoopbackPorts are ports on 127.0.0.1, in the session's own network, that the
 	// tool reaches directly: the proxy environment's NO_PROXY names exactly them. A
 	// tool that calls its own local server (OpenCode's ACP mode) needs one.
@@ -161,6 +169,11 @@ type Policy struct {
 	// headers without reading response bodies or credentials. It stays in memory in the
 	// engine and never crosses into the helper's JSON.
 	OnResponseHeaders func(host string, headers http.Header) `json:"-"`
+	// UseModel, when set, is asked for each request to a provider with the model the
+	// request names ("" when it names none the proxy can read), and a refusal is answered
+	// to the session instead of the provider (model_use.go): the organization's source
+	// bindings decide each request, not only the launch. It stays in the engine.
+	UseModel func(ctx context.Context, model string) error `json:"-"`
 }
 
 // OriginHeader is the header a session's proxy stamps with its run's Origin on a request to
@@ -189,6 +202,7 @@ type destination struct {
 	host, port string
 	scheme     string // http, https, or ssh and tunnel: a raw TCP tunnel, never decrypted
 	control    bool
+	provider   bool // declared in Policy.Providers (never receives a granted secret)
 	public     bool
 	listed     bool // an administrator-listed host (Policy.PublicProviders)
 	keyed      bool // only the session's own key is forwarded here
@@ -240,7 +254,7 @@ func destinations(p Policy) ([]destination, error) {
 			if err != nil || n < 1 || n > 65535 {
 				return nil, errors.New("session egress endpoint port is invalid")
 			}
-			d := destination{host: host, port: strconv.Itoa(n), scheme: u.Scheme, control: group.control, public: group.public, listed: group.listed,
+			d := destination{host: host, port: strconv.Itoa(n), scheme: u.Scheme, control: group.control, provider: group.bound, public: group.public, listed: group.listed,
 				keyed: group.bound && i == 0 && p.CredentialSHA256 != ([sha256.Size]byte{})}
 			if group.control {
 				// The owned PEP listener is plaintext loopback; opening TLS CONNECT
@@ -270,6 +284,7 @@ func destinations(p Policy) ([]destination, error) {
 					out[i].paths[path] = true
 				}
 				out[i].keyed = out[i].keyed || d.keyed
+				out[i].provider = out[i].provider || d.provider
 				merged = true
 			}
 			if !merged {
@@ -398,7 +413,9 @@ type proxy struct {
 	// origin is stamped on the requests this proxy carries to a control (Policy.Origin).
 	origin            string
 	onResponseHeaders func(host string, headers http.Header)
-	guard             *credentialGuard
+	// useModel decides the model of each request to a provider (Policy.UseModel).
+	useModel func(ctx context.Context, model string) error
+	guard    *credentialGuard
 	// openDial reaches a destination the policy does not list (proxy_open.go); openRT is the
 	// transport of the plain requests sent there.
 	openDial func(ctx context.Context, network, address string) (net.Conn, error)
@@ -495,16 +512,71 @@ func withOpenNetwork(open bool) proxyOption {
 // runtimeBase is where a session's proxy keeps its working directory (its sockets, its relay key,
 // its route): the engine's own runtime directory, which systemd creates for its unit
 // (RuntimeDirectory=olivares, $RUNTIME_DIRECTORY) and no age cleaner reaches. Under /tmp,
-// systemd-tmpfiles-clean removes a directory a long-lived session still uses. Where no systemd unit
-// runs the engine (its container image, which runs no cleaner), it is $TMPDIR, as before. A unit
-// with more than one runtime directory names them all; the engine's is the one called olivares.
+// systemd-tmpfiles-clean removes a directory a long-lived session still uses. A unit with more than
+// one runtime directory names them all; the engine's is the one called olivares. Where no unit runs
+// the engine (its container image), it is the root the composition root names (UseRuntimeRoot,
+// in the data directory), else $TMPDIR, as before. "" is $TMPDIR (os.MkdirTemp).
 func runtimeBase() string {
 	for _, dir := range filepath.SplitList(os.Getenv("RUNTIME_DIRECTORY")) {
 		if filepath.Base(dir) == "olivares" && filepath.IsAbs(dir) {
 			return dir
 		}
 	}
+	if root := runtimeRoot.Load(); root != nil {
+		return *root
+	}
 	return ""
+}
+
+// runtimeRoot is the directory the composition root names for the proxies' working directories
+// where the engine has no runtime directory of its own (UseRuntimeRoot).
+var runtimeRoot atomic.Pointer[string]
+
+// UseRuntimeRoot names root, which must exist, as the directory every session proxy of this process
+// keeps its working directory in when the engine has no runtime directory of its own (its container
+// image). A session's process init shows the session its own TMPDIR at /tmp, which hides whatever
+// of the host's /tmp the launch does not hand it: the session's network helper, which reaches its
+// proxy by the path of that working directory, must find it outside /tmp. The release it returns
+// puts back the root it replaced, unless a later call has set another one since.
+func UseRuntimeRoot(root string) (release func()) {
+	mine := &root
+	before := runtimeRoot.Swap(mine)
+	return func() { runtimeRoot.CompareAndSwap(mine, before) }
+}
+
+// SweepRuntimeRoot removes the proxies' working directories (eg-*) a previous engine left in the root
+// UseRuntimeRoot names, when that root is where this process's proxies go: an engine that ended
+// without closing its proxies leaves their sockets and relay keys there, where no age cleaner
+// reaches. The engine calls it before it starts any session, while it holds the data directory.
+func SweepRuntimeRoot() error {
+	root := runtimeRoot.Load()
+	if root == nil || runtimeBase() != *root {
+		return nil
+	}
+	entries, err := os.ReadDir(*root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), "eg-") { // ReadDir's type is the entry's own: a link is no directory
+			errs = append(errs, os.RemoveAll(filepath.Join(*root, e.Name())))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// RuntimeRoot is the directory a session proxy this process starts now keeps its working directory
+// in (runtimeBase, else $TMPDIR). A launch in a network boundary keeps it in its view (sessions'
+// privateTemp), since its network helper dials its proxy there by path.
+func RuntimeRoot() string {
+	if base := runtimeBase(); base != "" {
+		return base
+	}
+	return os.TempDir()
 }
 
 func startProxy(ctx context.Context, ds []destination, opts ...proxyOption) (*proxy, error) {
@@ -516,6 +588,9 @@ func startProxy(ctx context.Context, ds []destination, opts ...proxyOption) (*pr
 func startPolicyProxy(ctx context.Context, policy Policy, ds []destination, opts ...proxyOption) (*proxy, error) {
 	if policy.OnResponseHeaders != nil {
 		opts = append(opts, withResponseHeaders(policy.OnResponseHeaders))
+	}
+	if policy.UseModel != nil {
+		opts = append(opts, func(p *proxy) { p.useModel = policy.UseModel })
 	}
 	if policy.Resolver != nil {
 		return startProxyWithResolver(ctx, ds, policy.Resolver, opts...)
@@ -621,7 +696,15 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 	}
 	ds = kept
-	dir, err := os.MkdirTemp(runtimeBase(), "eg-")
+	base := runtimeBase()
+	if base != "" {
+		// The root UseRuntimeRoot names is made by the first proxy that needs it: a command that
+		// boots the engine and starts none leaves nothing in the data directory.
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			return nil, err
+		}
+	}
+	dir, err := os.MkdirTemp(base, "eg-")
 	if err != nil {
 		return nil, err
 	}
@@ -769,6 +852,17 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		return nil, last
 	}
 	upstream.Logger = log.New(io.Discard, "", 0)
+	// goproxy copies an answer's body and drops the copy's error (it only logs it): an
+	// answer the endpoint's side broke off mid-stream would reach the session as a whole
+	// one. Each body records how its reading ended (upstreamRead), for serve to tell.
+	upstream.OnResponse().DoFunc(func(resp *http.Response, ctx *goproxy.ProxyCtx) *http.Response {
+		if resp != nil && resp.Body != nil && ctx != nil && ctx.Req != nil {
+			if read, ok := ctx.Req.Context().Value(upstreamReadKey{}).(*upstreamRead); ok {
+				resp.Body = &recordedBody{ReadCloser: resp.Body, read: read}
+			}
+		}
+		return resp
+	})
 	upstream.Tr.Proxy = nil
 	upstream.ConnectDial = nil
 	upstream.Tr.TLSClientConfig = &tls.Config{MinVersion: tls.VersionTLS12}
@@ -800,6 +894,26 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		if !allowed {
 			if decrypted {
 				http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+				return
+			}
+			// A client that tunnels plaintext http:// traffic to a declared
+			// destination via HTTP CONNECT (RFC 9110 §9.3.6, e.g. Node.js undici
+			// ProxyAgent) is terminated here and every inner HTTP/1.1 request is
+			// inspected through serve(..., true). This keeps path, method, bearer,
+			// origin-stamping, held-key swapping, and scrubbing invariants intact
+			// without opening a raw TCP tunnel or falling through to serveOpen.
+			if target, ok := plainHTTPConnectDestination(r, ds); ok {
+				if p.passThrough && target.control {
+					http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+					return
+				}
+				if r.Header.Get("Upgrade") != "" {
+					http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+					return
+				}
+				p.serveHTTPConnect(w, r, http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
+					serve(w, inner, true)
+				}))
 				return
 			}
 			if p.passThrough {
@@ -840,12 +954,17 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 		// A secret that agents use: its stand-in is replaced by the value at the secret's
 		// own address after the grant was asked, and refused anywhere else.
-		if p.guard != nil && p.serveSecret(w, r, d, upstream) {
+		if p.guard != nil && p.serveSecret(w, r, d, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			serveUpstream(upstream, w, r)
+		})) {
 			return
 		}
 		// A provider accepts any key; only the session's own is forwarded to it, and
 		// a session token is replaced by the key the server holds, there and only
 		// there. The decrypted request of a CONNECT tunnel passes through here too.
+		if !d.control && p.useModel != nil && !p.modelAllowed(w, r) {
+			return
+		}
 		respWriter := w
 		if !d.control && p.onResponseHeaders != nil {
 			respWriter = p.observeResponseHeaders(w, d.host)
@@ -875,7 +994,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				r.Header.Del("If-Range")
 				r.Header.Del("Accept-Encoding")
 				answer := &keyAnswerWriter{streamingWriter: streamingWriter{respWriter}, scrub: newAnswerScrubber(answerForms(key, token))}
-				upstream.ServeHTTP(answer, r)
+				serveUpstream(upstream, answer, r)
 				answer.finish()
 				return
 			}
@@ -886,7 +1005,7 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 				return
 			}
 		}
-		upstream.ServeHTTP(streamingWriter{respWriter}, r)
+		serveUpstream(upstream, streamingWriter{respWriter}, r)
 	}
 	p.server = &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: log.New(io.Discard, "", 0),
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -909,6 +1028,55 @@ func startProxyWithDialer(ctx context.Context, ds []destination, resolver smokes
 		}
 	}()
 	return p, nil
+}
+
+// upstreamReadKey carries, in the request a session sent, the record of how reading the
+// endpoint's answer to it ended (upstreamRead).
+type upstreamReadKey struct{}
+
+// upstreamRead is the first error reading an answer's body met, other than its end.
+type upstreamRead struct {
+	mu  sync.Mutex
+	err error
+}
+
+func (u *upstreamRead) failed() error {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.err
+}
+
+// recordedBody is an answer's body that records the first error its reading meets.
+type recordedBody struct {
+	io.ReadCloser
+	read *upstreamRead
+}
+
+func (b *recordedBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.read.mu.Lock()
+		if b.read.err == nil {
+			b.read.err = err
+		}
+		b.read.mu.Unlock()
+	}
+	return n, err
+}
+
+// serveUpstream carries r to its endpoint and its answer to w. When reading the answer broke
+// off before its end, the session's answer is aborted (net/http's ErrAbortHandler: the
+// connection closes without the end of the body), so the session sees an answer that was cut,
+// never a shorter one that looks whole. A caller that holds the end of the answer back
+// (keyAnswerWriter.finish, secretAnswerWriter.finish) never reaches it then. Every answer the
+// proxy carries through goproxy goes through here: a provider's, with or without its key, and
+// a secret's address's.
+func serveUpstream(upstream http.Handler, w http.ResponseWriter, r *http.Request) {
+	read := &upstreamRead{}
+	upstream.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), upstreamReadKey{}, read)))
+	if read.failed() != nil {
+		panic(http.ErrAbortHandler)
+	}
 }
 
 // goproxy copies HTTP response bodies without flushing; model and MCP event
@@ -1097,6 +1265,28 @@ func allowedDestination(r *http.Request, ds []destination) (destination, bool) {
 	return destination{}, false
 }
 
+// plainHTTPConnectDestination reports whether a CONNECT request names a declared
+// plaintext HTTP destination (an engine control endpoint such as /session/mcp, or a
+// declared http:// provider).
+func plainHTTPConnectDestination(r *http.Request, ds []destination) (destination, bool) {
+	if r.Method != http.MethodConnect {
+		return destination{}, false
+	}
+	host, port, err := net.SplitHostPort(r.Host)
+	if err != nil || host == "" || port == "" {
+		return destination{}, false
+	}
+	if r.URL != nil && r.URL.Host != "" && !strings.EqualFold(r.URL.Host, r.Host) {
+		return destination{}, false
+	}
+	for _, d := range ds {
+		if d.scheme == "http" && strings.EqualFold(host, d.host) && port == d.port {
+			return d, true
+		}
+	}
+	return destination{}, false
+}
+
 // serveTunnel carries an admitted CONNECT to a declared ssh host, or to one of the
 // policy's Tunnels, as raw bytes. Nothing is decrypted: the host, its port and the
 // address pinned at launch are the whole policy.
@@ -1176,3 +1366,8 @@ func listenUnix(ctx context.Context, socket, purpose string) (*net.UnixListener,
 	l.SetUnlinkOnClose(route == socket)
 	return l, done, nil
 }
+
+// HostBoundaryPresentRemedy is the remedy of a boundary that failed on a host that gives the engine
+// unprivileged user and network namespaces and Landlock: the reason before it is the cause.
+const HostBoundaryPresentRemedy = "this host gives the engine user and network namespaces and Landlock, so they are not the cause; " +
+	"the engine's log says more: sudo journalctl -u olivares"

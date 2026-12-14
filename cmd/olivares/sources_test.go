@@ -130,7 +130,7 @@ func TestBuildInProcSourceA2A(t *testing.T) {
 	}
 }
 
-// TestBuildInProcSourceCloudManagementPlane pins the S165 wiring: the two
+// TestBuildInProcSourceCloudManagementPlane pins the cloud management-plane wiring: the two
 // org/tenant management-plane observers resolve to their in-process
 // SourceConnector with the expected Descriptor.Name, so the composition root
 // actually wires them — completing the tri-cloud management-plane parity with the

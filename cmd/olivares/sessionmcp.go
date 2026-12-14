@@ -36,6 +36,26 @@ const (
 	maxSessionPeerKeyChars = 256
 )
 
+// supportedSessionMCPRevision reports whether an MCP-Protocol-Version header
+// names a handshake-era MCP revision this session endpoint speaks; empty is
+// allowed for clients that negotiate the revision in initialize first.
+func supportedSessionMCPRevision(revision string) bool {
+	return revision == "" || mcpc.HandshakeRevision(revision) == revision
+}
+
+// negotiateSessionMCPRevision selects the protocolVersion answered by
+// initialize: the requested handshake-era revision when supported, else
+// sessionMCPRevision (2025-11-25), per the MCP lifecycle specification.
+func negotiateSessionMCPRevision(params json.RawMessage) string {
+	var init struct {
+		ProtocolVersion string `json:"protocolVersion"`
+	}
+	if len(params) > 0 {
+		_ = json.Unmarshal(params, &init)
+	}
+	return mcpc.HandshakeRevision(strings.TrimSpace(init.ProtocolVersion))
+}
+
 // buildVersion returns the stamped release version for MCP serverInfo, falling back to
 // "1.0.0" in un-stamped development or test binaries.
 func buildVersion() string {
@@ -220,7 +240,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if stream {
-		if revision := r.Header.Get("MCP-Protocol-Version"); revision != "" && revision != sessionMCPRevision {
+		if !supportedSessionMCPRevision(r.Header.Get("MCP-Protocol-Version")) {
 			http.Error(w, "unsupported session MCP revision", http.StatusBadRequest)
 			return
 		}
@@ -232,7 +252,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnsupportedMediaType)
 		return
 	}
-	if revision := r.Header.Get("MCP-Protocol-Version"); revision != "" && revision != sessionMCPRevision {
+	if !supportedSessionMCPRevision(r.Header.Get("MCP-Protocol-Version")) {
 		http.Error(w, "unsupported session MCP revision", http.StatusBadRequest)
 		return
 	}
@@ -259,7 +279,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch in.Method {
 	case "initialize":
-		sessionRPCResult(w, in.ID, map[string]any{"protocolVersion": sessionMCPRevision, "serverInfo": map[string]any{"name": "olivares-session-tools", "version": buildVersion()}, "capabilities": map[string]any{"tools": h.toolsCapability()}, "instructions": "Use this session's credential. Tools are filtered by each server's policy and retain approval and audit. Local servers run in this session's folder with its runner. Their actual process confinement is reported with the tools; MCP does not restrict network egress."})
+		sessionRPCResult(w, in.ID, map[string]any{"protocolVersion": negotiateSessionMCPRevision(in.Params), "serverInfo": map[string]any{"name": "olivares-session-tools", "version": buildVersion()}, "capabilities": map[string]any{"tools": h.toolsCapability()}, "instructions": "Use this session's credential. Tools are filtered by each server's policy and retain approval and audit. Local servers run in this session's folder with its runner. Their actual process confinement is reported with the tools; MCP does not restrict network egress."})
 	case "ping":
 		sessionRPCResult(w, in.ID, map[string]any{})
 	case "tools/list":
@@ -479,7 +499,7 @@ func sessionToolResult(w http.ResponseWriter, id json.RawMessage, status int, ra
 		body = map[string]any{"code": "invalid_api_response"}
 	}
 	out := map[string]any{"http_status": status, "body": body}
-	for _, name := range []string{"ETag", "Idempotency-Replayed"} {
+	for _, name := range []string{"ETag", "Idempotency-Replayed", "Retry-After"} {
 		if value := headers.Get(name); value != "" {
 			out[strings.ToLower(name)] = value
 		}

@@ -495,7 +495,12 @@ func (m *Module) stopForHandoff(ctx context.Context, mc api.ModuleContext, runRe
 func afterStop(err error) error {
 	var re *runErr
 	if errors.As(err, &re) {
-		return &runErr{re.status, re.msg + "; the session was stopped and can be resumed"}
+		stopped := &runErr{re.status, re.msg + "; the session was stopped and can be resumed"}
+		if IsToolHomeBusy(err) {
+			// Still the busy home's refusal: 503 with Retry-After.
+			return &toolHomeBusyErr{stopped}
+		}
+		return stopped
 	}
 	return err
 }
@@ -578,7 +583,7 @@ func (m *Module) handoffRun(ctx context.Context, mc api.ModuleContext, runRef st
 	}
 	launcherCredential, _ := auth.QueuedCredentialFrom(mc.Principal)
 	owner := ownerOf(mc.Principal.Actor(), mc.Principal.ActorKind(), mc.Principal.AgentIdentity, launcherCredential)
-	if dst, err = m.sessionHomes(tenant, target, dst, owner); err != nil {
+	if dst, err = m.sessionHomes(ctx, tenant, target, dst, owner); err != nil {
 		return handoffResultDTO{}, err
 	}
 	// The name is refused here too, before the source is stopped; createRun checks it again.

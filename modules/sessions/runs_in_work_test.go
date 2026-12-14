@@ -54,7 +54,7 @@ func refsOf(attention map[string]string) []string {
 }
 
 // The cockpit shows a person's own sessions in work and nobody else's, whatever their role
-// (COURSE.md: every journey carries its refusal). Ana, an editor, sees
+// (every journey carries its refusal). Ana, an editor, sees
 // her working, idle and waiting runs with their attention and counts, never her ended run,
 // her colleague's runs or a run nobody launched. Marta, the administrator, sees only her
 // own: in Community, and under Business oversight too, because the view of everyone's

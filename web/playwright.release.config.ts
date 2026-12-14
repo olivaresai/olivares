@@ -31,7 +31,7 @@ export default defineConfig({
     ignoreHTTPSErrors: true,
     locale: 'en-US',
     actionTimeout: READY_MS,
-    navigationTimeout: 15_000,
+    navigationTimeout: READY_MS,
     screenshot: 'only-on-failure',
     video: 'on',
     // Traces and action reports can contain plaintext setup credentials.

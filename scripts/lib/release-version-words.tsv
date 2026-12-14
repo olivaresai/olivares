@@ -8,6 +8,7 @@
 # next-release value is the sentence start the selftest plants in that locale's README. The checker
 # refuses the file whole (exit 2) when it cannot be read, a line is not name<TAB>value, a name
 # repeats, a value does not compile or matches the empty string, or a name it reads is missing.
+# language-data-begin: the words localized documents write around a version, in each documentation language
 release-context	olivares|release|version|versión|tag|stable|veröffentlichung|lanzamiento|publica(?:ci[oó]n|tion)|релиз|верси|выпуск|тег|リリース|バージョン|タグ|版|发布|發布|标签
 release-claim-samples	Das ist Version 1.5.|La versión 1.5 es la actual.|Olivares バージョン 1.5 が最新です。|Olivares 版本 1.5 是当前版本。|Текущая версия 1.5.|Текущий релиз 1.5.|1.5 リリース
 release-word-samples	versión 1.5|Veröffentlichung 1.5|lanzamiento 1.5|publicación 1.5|publicacion 1.5|релиз 1.5|версия 1.5|выпуск 1.5|тег 1.5|リリース 1.5|バージョン 1.5|タグ 1.5|版 1.5|发布 1.5|發布 1.5|标签 1.5
@@ -34,3 +35,4 @@ next-release-fr	La prochaine version est
 next-release-ja	次のリリースは
 next-release-zh	下一个版本是
 next-release-ru	Следующий выпуск —
+# language-data-end

@@ -98,7 +98,7 @@ func newAcctAPI(m *Module, st store.Store, tenant model.TenantID, drivers ...str
 }
 
 // assignSeatToOperator assigns the subscription seat ref to the operator newAcctAPI acts as. A
-// seat nobody owns runs for, and is listed to, the one person it is assigned to (EDITIONS P5);
+// seat nobody owns runs for, and is listed to, the one person it is assigned to;
 // the operator is no administrator here, so an unassigned seat is not theirs to read.
 func assignSeatToOperator(t *testing.T, m *Module, ref string) {
 	t.Helper()

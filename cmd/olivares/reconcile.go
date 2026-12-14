@@ -35,7 +35,7 @@ import (
 // superadmin+AAL3 endpoints, and the SIGHUP handler and boot call it directly.
 //
 // Construction mirrors the boot wireSources path EXACTLY (the three wiring paths,
-// the secret-reference resolution, the S142 external-plugin admission), so a
+// the secret-reference resolution, the external-plugin admission), so a
 // source wired live is identical to one wired at boot. Every operation is
 // deny-closed (a source that cannot be built/validated is rejected with a reason,
 // the others untouched) and honest (a persisted change whose live apply is

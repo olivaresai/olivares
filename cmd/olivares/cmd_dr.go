@@ -18,9 +18,11 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/spf13/cobra"
 
 	"github.com/olivaresai/olivares/core/envconfig"
@@ -225,6 +227,7 @@ func drBoot(ctx context.Context, f drFlags) (*engine, error) {
 		// to the tenant chain after the manifest tip was read (or before the verify
 		// read), so the bundle never verified.
 		NoIngest: true,
+		DRVerify: true,
 	})
 }
 
@@ -393,6 +396,14 @@ func drBackupCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The license of this server, sealed beside the keys (dr_license.go).
+			licenseSealed, licenseCustody, licenseLeft, err := sealLicenseCustody(dataDir, cipher, osGetenv)
+			if err != nil {
+				return err
+			}
+			for file, blob := range licenseSealed {
+				sealed[file] = blob
+			}
 			if missing := unprobedSealers(probes); len(missing) > 0 {
 				fmt.Fprintf(human, "note: no valid sealer key in effect for %s, so the bundle cannot vouch for it and a restore will name it: run dr backup with the OLIVARES_*_KEY variables serve uses\n",
 					strings.Join(missing, ", "))
@@ -499,6 +510,13 @@ func drBackupCmd() *cobra.Command {
 				return err
 			}
 			left = append(left, homesLeft...)
+			// The tools' files whose mask is unproven, as information, on stderr with the other
+			// notes: stdout is the command's published form.
+			if note, err := unprovenToolFilesNote(dataDir); err != nil {
+				return fmt.Errorf("backup refused, nothing was written: %w", err)
+			} else if note != "" {
+				drNote(cmd, note)
+			}
 			// Sealed beside the bundle, where there is room for it, not in the temp dir; the
 			// accounts tree, persons' homes included, in a child of its own (dr_tree_child.go).
 			packed, missing, err := dr.CollectTreesWith(cipher, sources, filepath.Dir(out), drPackTree)
@@ -517,9 +535,10 @@ func drBackupCmd() *cobra.Command {
 				return err
 			}
 			m.Masking = &masking
+			m.License = licenseCustody
 			bundleInput := dr.BundleInput{
 				Manifest: m, KEK: cipher.Params(), SnapshotPath: snapshotPath, SealedKeys: sealed,
-				Trees: packed, NotIncluded: append(append(left, missing...), linkedTLSFiles(dataDir)...),
+				Trees: packed, NotIncluded: licenseCustody.DropCarried(append(append(append(left, missing...), linkedTLSFiles(dataDir)...), licenseLeft...)),
 			}
 			if err := dr.WriteAuthenticatedBundle(f, bundleInput, cipher); err != nil {
 				abort()
@@ -540,6 +559,9 @@ func drBackupCmd() *cobra.Command {
 			}
 			// On stderr: the text stdout of this command is a published form.
 			if line := m.NotIncludedLine(); line != "" {
+				drNote(cmd, line)
+			}
+			if line := drLicenseBackupLine(m.License); line != "" {
 				drNote(cmd, line)
 			}
 			// Built from the SAME values the line above formats, at the same point in
@@ -984,6 +1006,15 @@ func drRestoreCmd() *cobra.Command {
 			if w := m.UnsealedSnapshotWarning(); w != "" {
 				drNote(cmd, "warning: "+w)
 			}
+			// What becomes of the license (dr_license.go), said once every check has passed and before
+			// anything is written, so a restore refused by a check never promised it.
+			licensePlan := planLicenseRestore(m, sf.dataDir)
+			licenseLast := func() {
+				wrote, _, failed := licensePlan.apply(work, sf.dataDir, cipher)
+				if line := licensePlan.after(sf.dataDir, wrote, failed, thisEdition.name != "community", osGetenv); line != "" {
+					drNote(cmd, line)
+				}
+			}
 			// Authentication is necessary, but it does not make operational
 			// coordination restorable data. Even the legacy exception passes this
 			// classifier before preservation, custody installation or import.
@@ -997,6 +1028,45 @@ func drRestoreCmd() *cobra.Command {
 			if err := payload.unchanged(); err != nil {
 				return err
 			}
+			// The files the bundle carries are placed before anything is written: a
+			// destination that already holds files is refused here, not after the store
+			// has been replaced.
+			// What the restore needs outside the data directory is settled here too: a folder
+			// this account cannot make, a label it cannot give (dr_restore_plan.go). Both are
+			// settled before the identity check below reads the store, so a refusal here leaves the
+			// data directory as it found it.
+			treeTargets, err := dr.PlanTreeRestore(m, sf.dataDir, filesRoot, force, inPlace)
+			var unwritable *dr.UnwritableFoldersError
+			if err != nil && !errors.As(err, &unwritable) {
+				return err
+			}
+			// This run's name for what it sets aside, *.pre-restore-<ts>. A file it replaces in a
+			// folder is kept beside it the same way until the restore completes, so a restore that
+			// fails part way puts it back (dr_restore_undo.go); the room check counts it.
+			ts := time.Now().UTC().Format("20060102-150405")
+			for i := range treeTargets {
+				treeTargets[i].Keep = ".pre-restore-" + ts
+			}
+			// A missing mount first: a folder that cannot be made there would otherwise be named
+			// with the commands that make it on the disk underneath.
+			if err := planRestoreWrites(sf, m, treeTargets, inPlace, force, func(line string) { drNote(cmd, line) }); err != nil {
+				return err
+			}
+			if err := planRestoreOutside(sf.dataDir, treeTargets, unwritable); err != nil {
+				return err
+			}
+			// The data directory as this restore finds it, taken before anything here opens
+			// its store: a SQLite restore that fails once it has written puts it back.
+			var before restoreBefore
+			if store.Engine(sf.engineKind) == store.EngineSQLite {
+				storeFile := sf.dsn
+				if inPlace {
+					storeFile = ""
+				}
+				if before, err = takeRestoreBefore(sf.dataDir, storeFile); err != nil {
+					return err
+				}
+			}
 			// The identity of the server that took the backup, asked before anything is
 			// written, so that a refusal changes nothing (dr_environment.go).
 			bundleEnv, err := drBundleEnvironment(work, m, cipher)
@@ -1009,14 +1079,8 @@ func drRestoreCmd() *cobra.Command {
 			if err := checkRestoreAuditKey(m); err != nil {
 				return err
 			}
+			drRestorePlanned()
 
-			// The files the bundle carries are placed before anything is written: a
-			// destination that already holds files is refused here, not after the store
-			// has been replaced.
-			treeTargets, err := dr.PlanTreeRestore(m, sf.dataDir, filesRoot, force, inPlace)
-			if err != nil {
-				return err
-			}
 			// Every tree restored inside the data directory gives the entries the engine
 			// owned where the backup was taken to the account, whatever its numeric ids on
 			// this machine; the entries the backup recorded as root's stay root's.
@@ -1027,14 +1091,18 @@ func drRestoreCmd() *cobra.Command {
 					}
 				}
 			}
-			for _, target := range treeTargets {
-				if !dataowner.Inside(target.Dest, sf.dataDir) {
-					restoredOutside = append(restoredOutside, target.Dest)
-				}
-			}
+			var restoredTrees dr.TreeRestoreReport
 			restoreFiles := func(ts string) error {
-				rootOwned, err := restoreTreeFiles(cmd, cipher, work, treeTargets, inPlace, ts)
-				handover.Keep(rootOwned...)
+				var err error
+				restoredTrees, err = restoreTreeFiles(cmd, cipher, work, treeTargets, inPlace, ts)
+				handover.Keep(restoredTrees.RootOwned...)
+				for _, target := range treeTargets {
+					if !dataowner.Inside(target.Dest, sf.dataDir) {
+						if _, statErr := os.Stat(target.Dest); statErr == nil {
+							restoredOutside = append(restoredOutside, target.Dest)
+						}
+					}
+				}
 				return err
 			}
 
@@ -1054,8 +1122,12 @@ func drRestoreCmd() *cobra.Command {
 					return err
 				}
 				if err := coreengine.CheckPostgresInventoryRestoreAuthority(cmd.Context(), store.Config{Engine: store.EnginePostgres, DSN: sf.dsn, OwnerDSN: sf.ownerDSN}, inventoryDSN); err != nil {
-					return fmt.Errorf("check inventory restore authority: %w", err)
+					return superuserDSNRefusal(sf.dsn, err)
 				}
+			}
+
+			if line := licensePlan.before(); line != "" {
+				drNote(cmd, line)
 			}
 
 			// --in-place: replace a LIVE data dir SAFELY. Stage the restore, verify the
@@ -1069,19 +1141,28 @@ func drRestoreCmd() *cobra.Command {
 				if m.Store.Method == dr.MethodPITR {
 					return fmt.Errorf("--in-place does not apply to a PITR companion bundle")
 				}
-				ts := time.Now().UTC().Format("20060102-150405")
+				putBack := func(cause error) error {
+					changed, uerr := before.putBack(ts, restoredTrees)
+					if !changed && uerr == nil {
+						return cause
+					}
+					restoredOutside = nil
+					return restoreUndone(cause, uerr, sf.dataDir, ts)
+				}
 				if err := restoreInPlaceSQLite(cmd.Context(), cmd, work, sf.dataDir, m, cipher, ts,
 					declaredRestore{required: replaces, decl: decl, bundle: in, verdict: why}, payload, treeTargets...); err != nil {
-					return err
+					return putBack(err)
 				}
 				if err := restoreFiles(ts); err != nil {
-					return err
+					return putBack(err)
 				}
 				if err := markRestoredHomes(sf.dataDir, treeTargets); err != nil {
-					return fmt.Errorf("the store and files were restored but the record that moves the sessions' homes to this data directory could not be written: %w", err)
+					return putBack(fmt.Errorf("the store and files were restored but the record that moves the sessions' homes to this data directory could not be written: %w", err))
 				}
+				commitRestoredTrees(cmd, restoredTrees, ts)
 				drNotIncludedNote(cmd, m)
 				drEnvironmentNote(cmd, bundleEnv)
+				licenseLast()
 				return nil
 			}
 
@@ -1102,6 +1183,9 @@ func drRestoreCmd() *cobra.Command {
 			// is what tells the source's own sealer keys from another installation's.
 			// The safety copy of a database about to be replaced is taken BEFORE the keys
 			// are touched, so a failure here leaves the data dir exactly as it was.
+			// What the restore writes in the data directory before its store is in place, noted before
+			// the first write: a restore that stops before then takes it back (dr_restore_undo.go).
+			writes := noteRestoreWrites(sf.dataDir, m, restoreStorePath(sf.engineKind, sf.dsn, sf.dataDir))
 			replaceDB := dbOccupied && m.Store.Method != dr.MethodPITR
 			var safety string
 			if replaceDB {
@@ -1112,14 +1196,31 @@ func drRestoreCmd() *cobra.Command {
 				}
 			}
 			same := dr.SameInstallation(sf.dataDir, m)
+			// A SQLite restore that fails once it has written puts the state before it back.
+			// A PostgreSQL store is replaced in one transaction by pg_restore, and its safety
+			// copy is the pg_dump named above: what follows a failure there is unchanged.
+			sqlite := store.Engine(sf.engineKind) == store.EngineSQLite
+			closeEng := func() {}
+			putBack := func(cause error) error {
+				if !sqlite {
+					return cause
+				}
+				closeEng()
+				changed, uerr := before.putBack(ts, restoredTrees)
+				if !changed && uerr == nil {
+					return cause
+				}
+				// The folders it wrote are given back, not labeled for the engine.
+				restoredOutside = nil
+				return restoreUndone(cause, uerr, sf.dataDir, ts)
+			}
 			var preserved map[string]string
 			if replaces && force {
-				ts := time.Now().UTC().Format("20060102-150405")
 				var perr error
 				preserved, perr = preserveCurrent(sf.dataDir, m, ts)
 				if perr != nil {
 					rollbackPreserved(sf.dataDir, preserved)
-					return fmt.Errorf("preserve the state this restore would overwrite: %w", perr)
+					return putBack(fmt.Errorf("preserve the state this restore would overwrite: %w", perr))
 				}
 				if len(preserved) > 0 {
 					drNote(cmd, preservedNote(sf.dataDir, ts, movedAside(preserved)))
@@ -1127,7 +1228,8 @@ func drRestoreCmd() *cobra.Command {
 			}
 
 			// undoIfTheStoreWasNeverTouched puts the preserved custody back. It is only
-			// ever called BEFORE the store bytes are written, which is what makes it
+			// ever called BEFORE the store is in place (a copy a full disk cut short is
+			// not the store: the previous one is still aside), which is what makes it
 			// safe: rolling keys back after the store was replaced would leave custody
 			// that does not match the estate, which is worse than either end state.
 			//
@@ -1137,15 +1239,60 @@ func drRestoreCmd() *cobra.Command {
 			// the BUNDLE's signing keys, with no rollback and no sealed record. The
 			// database was untouched and the custody was silently replaced (the
 			// contrast's B-03).
+			//
+			// What this restore wrote before the store (the keys, the markers, the data directory's VCS
+			// exclusion, a store copy a full disk cut short) is taken back first, so a refused restore
+			// leaves the target as it found it.
 			undoIfTheStoreWasNeverTouched := func(err error) error {
+				err = restoreDiskFull(sf.dataDir, m, err)
+				if sqlite {
+					return putBack(err)
+				}
+				tookBack := writes.takeBack()
 				if len(preserved) == 0 {
+					if tookBack {
+						return fmt.Errorf("%w; nothing was restored: what this restore had written was taken back, and the data directory is as it was", err)
+					}
 					return err
 				}
 				rollbackPreserved(sf.dataDir, preserved)
 				return fmt.Errorf("%w; the store was NOT touched, so the previous signing keys were put back", err)
 			}
 
-			// 1) Restore the signing keys under custody (fail-closed on overwrite).
+			// The store's destination is checked BEFORE the first key or marker is written:
+			// a restore without --force into a data directory that already holds a database
+			// used to install the bundle's keys and its markers there and only then refuse,
+			// leaving the refused target changed.
+			sqliteDest := ""
+			switch store.Engine(sf.engineKind) {
+			case store.EngineSQLite:
+				if m.Store.Method == dr.MethodPITR {
+					return undoIfTheStoreWasNeverTouched(fmt.Errorf("PITR companion bundle is for the Postgres engine, not sqlite"))
+				}
+				sqliteDest = sf.dsn
+				if sqliteDest == "" {
+					sqliteDest = filepath.Join(sf.dataDir, "olivares.db")
+				}
+				if _, err := os.Stat(sqliteDest); err == nil && !force {
+					return undoIfTheStoreWasNeverTouched(fmt.Errorf("%s already exists; restore into an empty data dir or pass --force", sqliteDest))
+				}
+				// A write-ahead log or shared memory left beside the destination belongs
+				// to another database, and SQLite replays it into the restored one at
+				// the next open. --force moves the data directory's aside with its
+				// database (preserveCurrent); any other is refused before the write.
+				for _, side := range []string{"-wal", "-shm", "-journal"} {
+					if _, err := os.Lstat(sqliteDest + side); err == nil {
+						return undoIfTheStoreWasNeverTouched(fmt.Errorf("%s%s is beside where the restore writes the database: it belongs to another database and would be replayed into the restored one; stop the engine that wrote it and move it away (or restore with --force into the data directory, which keeps it aside as *.pre-restore-*), then run this command again; the store was not written", sqliteDest, side))
+					}
+				}
+			case store.EnginePostgres:
+				if sf.dsn == "" {
+					return undoIfTheStoreWasNeverTouched(fmt.Errorf("--dsn is required for a Postgres restore"))
+				}
+			}
+
+			// 1) Restore the signing keys under custody (fail-closed on overwrite; every
+			// destination is checked before the first one is written).
 			if err := restoreKeys(work, sf.dataDir, m, cipher, force); err != nil {
 				return undoIfTheStoreWasNeverTouched(err)
 			}
@@ -1169,32 +1316,12 @@ func drRestoreCmd() *cobra.Command {
 			}
 			switch store.Engine(sf.engineKind) {
 			case store.EngineSQLite:
-				if m.Store.Method == dr.MethodPITR {
-					return fmt.Errorf("PITR companion bundle is for the Postgres engine, not sqlite")
-				}
-				dest := sf.dsn
-				if dest == "" {
-					dest = filepath.Join(sf.dataDir, "olivares.db")
-				}
-				if _, err := os.Stat(dest); err == nil && !force {
-					return undoIfTheStoreWasNeverTouched(fmt.Errorf("%s already exists; restore into an empty data dir or pass --force", dest))
-				}
-				// A write-ahead log or shared memory left beside the destination belongs
-				// to another database, and SQLite replays it into the restored one at
-				// the next open. --force moves the data directory's aside with its
-				// database (preserveCurrent); any other is refused before the write.
-				for _, side := range []string{"-wal", "-shm", "-journal"} {
-					if _, err := os.Lstat(dest + side); err == nil {
-						return undoIfTheStoreWasNeverTouched(fmt.Errorf("%s%s is beside where the restore writes the database: it belongs to another database and would be replayed into the restored one; stop the engine that wrote it and move it away (or restore with --force into the data directory, which keeps it aside as *.pre-restore-*), then run this command again; the store was not written", dest, side))
-					}
-				}
-				if err := dr.CopyFile(filepath.Join(work, m.Store.File), dest); err != nil {
-					return err
+				before.storeWritten = true
+				if err := dr.CopyFile(filepath.Join(work, m.Store.File), sqliteDest); err != nil {
+					// The previous store, if any, is still aside: the copy is not the store yet.
+					return undoIfTheStoreWasNeverTouched(restoreDiskFull(filepath.Dir(sqliteDest), m, err))
 				}
 			case store.EnginePostgres:
-				if sf.dsn == "" {
-					return undoIfTheStoreWasNeverTouched(fmt.Errorf("--dsn is required for a Postgres restore"))
-				}
 				if m.Store.Method != dr.MethodPITR {
 					// THE OWNER RUNS THE RESTORE WHEN THERE IS ONE, and this line used
 					// to be sf.dsn unconditionally. Two things follow from the change,
@@ -1266,22 +1393,24 @@ func drRestoreCmd() *cobra.Command {
 			// 3) Boot the restored store and PROVE continuity before returning.
 			eng, err := drBoot(cmd.Context(), sf)
 			if err != nil {
-				return fmt.Errorf("boot restored store: %w", err)
+				return putBack(fmt.Errorf("boot restored store: %w", err))
 			}
-			defer func() { _ = eng.Close() }()
+			var closeOnce sync.Once
+			closeEng = func() { closeOnce.Do(func() { _ = eng.Close() }) }
+			defer closeEng()
 			cpv, err := eng.signer.CheckpointVerifier(cmd.Context())
 			if err != nil {
-				return err
+				return putBack(err)
 			}
 			rep, err := dr.RestoreVerify(cmd.Context(), eng.store, m, eng.signer.PublicKey(), cpv)
 			if err != nil {
-				return err
+				return putBack(err)
 			}
 			if err := printReport(cmd, rep); err != nil {
-				return err
+				return putBack(err)
 			}
 			if !rep.OK {
-				return fmt.Errorf("restore is NOT ledger-continuity-safe: %s", strings.Join(rep.Problems, "; "))
+				return putBack(fmt.Errorf("restore is NOT ledger-continuity-safe: %s", strings.Join(rep.Problems, "; ")))
 			}
 			// After the continuity verification, which compares the tip with the
 			// manifest, and before the declaration, which is sealed into what this
@@ -1289,17 +1418,17 @@ func drRestoreCmd() *cobra.Command {
 			if err := replayErasures(cmd.Context(), eng.erasureRecords, sf.dataDir, func(line string) {
 				drNote(cmd, line)
 			}); err != nil {
-				return err
+				return putBack(err)
 			}
 			// Setup is what the backed-up server had: a store with an administrator retires
 			// the token the replacement machine minted at its own first start.
 			holdsAccount, err := restoredStoreHoldsAccount(cmd.Context(), eng.store)
 			if err != nil {
-				return fmt.Errorf("read the restored store's accounts: %w", err)
+				return putBack(fmt.Errorf("read the restored store's accounts: %w", err))
 			}
 			setupToken, err := restoreSetupToken(sf.dataDir, holdsAccount, true)
 			if err != nil {
-				return err
+				return putBack(err)
 			}
 			drNote(cmd, setupTokenNote(setupToken, sf.dataDir))
 			// Seal the declaration into the estate that now exists. It goes AFTER the
@@ -1312,6 +1441,9 @@ func drRestoreCmd() *cobra.Command {
 					engine: sf.engineKind, bundle: filepath.Base(in), takenAt: m.CreatedAt,
 					targetVerdict: why, preservedAs: movedAside(preserved), setupToken: setupToken,
 				}); err != nil {
+					if sqlite {
+						return putBack(err)
+					}
 					if len(preserved) > 0 {
 						return fmt.Errorf("%w. The state this replaced is still on disk as *.pre-restore-* in %s, "+
 							"so this is recoverable — do not delete those files until the record exists", err, sf.dataDir)
@@ -1320,18 +1452,20 @@ func drRestoreCmd() *cobra.Command {
 				}
 			}
 			if err := restoreFiles(""); err != nil {
-				return err
+				return putBack(err)
 			}
 			if err := relocateRestoredActivation(cmd.Context(), newProductSettings(eng.store, sf.dataDir), treeTargets); err != nil {
-				return fmt.Errorf("the store and files were restored but their activation could not be refreshed: %w", err)
+				return putBack(fmt.Errorf("the store and files were restored but their activation could not be refreshed: %w", err))
 			}
 			if err := markRestoredHomes(sf.dataDir, treeTargets); err != nil {
-				return fmt.Errorf("the store and files were restored but the record that moves the sessions' homes to this data directory could not be written: %w", err)
+				return putBack(fmt.Errorf("the store and files were restored but the record that moves the sessions' homes to this data directory could not be written: %w", err))
 			}
+			commitRestoredTrees(cmd, restoredTrees, ts)
 			drNote(cmd, restoreCustodyNote("restore verified", m, sf.dataDir, same))
 			drTLSNote(cmd, m, sf.dataDir)
 			drNotIncludedNote(cmd, m)
 			drEnvironmentNote(cmd, bundleEnv)
+			licenseLast()
 			return nil
 		},
 	}
@@ -1601,6 +1735,18 @@ func resolveDataDir(d string) (string, error) {
 		return "", err
 	}
 	return resolveExistingDataDir(d)
+}
+
+// superuserDSNRefusal is the refusal of a --superuser-dsn that cannot restore the
+// bundle's directory inventory: a role that is not a superuser, or a connection to
+// another database than the one the restore writes. It says what the connection must
+// be; err, the check's own words, follows as the cause.
+func superuserDSNRefusal(appDSN string, err error) error {
+	c, perr := pgx.ParseConfig(appDSN)
+	if perr != nil || c.Database == "" {
+		return fmt.Errorf("--superuser-dsn must connect as a PostgreSQL superuser to the database --dsn names, and the restore run again (%v); nothing was restored", err)
+	}
+	return fmt.Errorf("--superuser-dsn must connect as a PostgreSQL superuser to database %q, the one --dsn names: give it the superuser connection of setup with /%s in place of /postgres, and run the restore again (%v); nothing was restored", c.Database, c.Database, err)
 }
 
 // signingKeyFiles returns installation custody carried by the encrypted bundle.
@@ -2270,11 +2416,27 @@ func restoreKeys(work, dataDir string, m *dr.Manifest, cipher *dr.KeyCipher, for
 	// VCS exclusion. A restore that fails after this point — or an --in-place
 	// promotion, which moves the keys but not the marker — used to leave that key
 	// material with nothing excluding it (found by the sol-max contrast).
-	if err := secure.EnsureDataDir(dataDir); err != nil {
-		return err
-	}
 	keys, _, err := decryptAllKeys(work, m, cipher)
 	if err != nil {
+		return err
+	}
+	// Every destination is checked before the data directory is made or the first key
+	// is written: a refusal used to come after the keys that sorted before it in the map
+	// were already written, so a refused restore left part of the bundle's custody behind.
+	if !force {
+		names := make([]string, 0, len(keys))
+		for name := range keys {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		for _, name := range names {
+			dest := filepath.Join(dataDir, name)
+			if _, err := os.Stat(dest); err == nil {
+				return fmt.Errorf("%s already exists; restore into an empty data dir or pass --force", dest)
+			}
+		}
+	}
+	if err := secure.EnsureDataDir(dataDir); err != nil {
 		return err
 	}
 	// The server's TLS files come back whole: the machine's own (a clean install's authority,

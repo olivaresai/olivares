@@ -91,7 +91,7 @@ type Dependencies struct {
 	RecordQuotaHeaders func(driver, configDir string, headers http.Header, now time.Time)
 	// OnRunEnded is called once a supervised session process exits and finalizes, before
 	// finalizedCh closes, so ephemeral session resources (such as one-use request_secret
-	// entries and 0400 files) are wiped immediately when the session ends (EDITIONS.md X1).
+	// entries and 0400 files) are wiped immediately when the session ends.
 	OnRunEnded                func(ctx context.Context, tenant model.TenantID, runRef string)
 	WorkSessionCreds          WorkSessionCredentialSource
 	CommunicationSessionCreds CommunicationSessionCredentialSource
@@ -126,6 +126,11 @@ type Dependencies struct {
 	// mail. Nil mails nothing: email is opt-in.
 	EmailAllowed  func(context.Context, model.TenantID, string, string) (bool, error)
 	ProviderVault ProviderSecretVault
+	// MaskSealer is the secret store's sealer: a launch keeps the values it hands its session
+	// sealed with it in its run's own account (tool_files_kept.go), so the mask of the tool's files
+	// knows the very values the session was given, after a crash and in a backup. Nil: a launch keeps
+	// none, and what it forwarded cannot be known again after a crash.
+	MaskSealer auth.SecretSealer
 	// FolderRemoteHook keeps the publication path in step with a registered folder's own
 	// remote (workspace_remote.go). Nil: a remote is stored and nothing publishes to it.
 	FolderRemoteHook FolderRemoteHook
@@ -171,31 +176,38 @@ type Dependencies struct {
 	WorkItems func() error
 
 	// SecretAttach is the edition's answer to a launch or a resume that attaches secrets of
-	// the tenant's store (secret_env, after the grants took theirs; EDITIONS X4, Engineer),
+	// the tenant's store (secret_env, after the grants took theirs, Engineer),
 	// asked on each such launch. An error refuses the launch with it: the composition root
 	// binds the route gate's answer for the capability's writes, so a Community build
 	// answers 403 edition_required naming Engineer. Nil asks nothing: the module attaches.
 	SecretAttach func() error
 
 	// OrganizationKeys is the edition's answer to a key nobody owns, added and shared by an
-	// administrator or helpdesk for the organization (EDITIONS P5, Olivares AI Engineer; assigned in
+	// administrator or helpdesk for the organization (Olivares AI Engineer; assigned in
 	// Business, P12), asked when one is added or shared. An error (a build or a license
 	// that does not hold it) refuses both, and that refusal is the answer: Community has no
 	// organization keys, and every key a person adds is their own (P1). Nil asks nothing.
 	OrganizationKeys func() error
 
+	// ProviderInference is the edition's answer to an engine-internal model call on a provider
+	// record's key: a routing policy run and an Ask Olivares turn (Olivares AI
+	// Engineer), asked each time a key is opened for one (OpenProviderKey). Unlike the other
+	// edition answers, nil refuses: it would open a key, and a build that does not say it holds
+	// the capability does not.
+	ProviderInference func() error
+
 	// PreparedAccounts is the edition's answer to preparing a person's own provider sign-in on
-	// their behalf so its owner confirms it once in their private home (EDITIONS P11, Olivares AI
+	// their behalf so its owner confirms it once in their private home (Olivares AI
 	// Business). An error refuses POST /provider-accounts with owner_id; nil asks nothing.
 	PreparedAccounts func() error
 
 	// UsageOfOthers is the Engineer edition's, Business included: it lets GET /usage total the
 	// runs of other people the caller may read, asked on each call. Nil, or an error (a license
-	// that does not cover it), keeps the read to the caller's own runs (ruling 50;
-	// runtime_usage_read.go).
+	// that does not cover it), keeps the read to the caller's own runs
+	// (runtime_usage_read.go).
 	UsageOfOthers func() error
 
-	// CostOfOthers is the Business edition's (EDITIONS.md U4b): with it, a total over other
+	// CostOfOthers is the Business edition's: with it, a total over other
 	// people's runs carries their cost. Nil, or an error, leaves the cost out of every total
 	// that holds other people's runs, the caller's own runs in it included: an Engineer
 	// administrator sees each person's and the organization's runs and tokens and no cost. A
@@ -204,17 +216,17 @@ type Dependencies struct {
 
 	// SecretUsesOf lists what the store counted of the secrets opened for one person in one
 	// scope: per secret and consumer, the uses, the first and the latest (core/auth
-	// PersonUseCounts; EDITIONS.md X5). GET /usage/secrets reads the caller's own through it,
+	// PersonUseCounts). GET /usage/secrets reads the caller's own through it,
 	// never another person's and never a value. Nil is a node with no sealed store: that read
 	// answers 503.
 	SecretUsesOf func(ctx context.Context, scope model.TenantID, person model.ID) ([]auth.SecretUseCount, error)
 
-	// PersonLimits is the store of the limits the server sets per person (EDITIONS.md U3):
+	// PersonLimits is the store of the limits the server sets per person:
 	// the spend limits of the apps gateway's admin API, read, set and removed on GET, PUT and
 	// DELETE /usage/limits (usage_limits.go). Nil answers 503 there.
 	PersonLimits PersonLimits
 
-	// SpendLimitsForOthers is the Business edition's (EDITIONS.md U5): setting a limit for
+	// SpendLimitsForOthers is the Business edition's: setting a limit for
 	// another person on PUT /usage/limits. Nil, or an error, refuses it with 403
 	// edition_required naming Business; a person's own limit does not ask it.
 	SpendLimitsForOthers func() error
@@ -230,17 +242,46 @@ type Dependencies struct {
 	// module built without one, as the sessions tests build it, retires nothing.
 	SeatAssignments SeatAssignmentRetirer
 
-	// ProvidersGranted is the Business rule for the organization's providers (EDITIONS P11,
-	// P12): asked at each decision, true when a provider no person owns (a key, a shared
+	// ProvidersGranted is the Business rule for the organization's providers: asked at each
+	// decision, true when a provider no person owns (a key, a shared
 	// account, the organization's login of a tool) reaches only the administrators of profiles
 	// and the people it was assigned to, on its profile or on the key it runs on
 	// (grantedProvider). Nil, or false, keeps the rule below Business: a key and a shared
-	// account nobody was assigned stay open to whoever holds the route's permission.
+	// account nobody was assigned stay open to whoever holds the route's permission. A tenant
+	// the rule applied to keeps it from the store in every license state
+	// (provider_assignment_fact.go), until an administrator lifts it below the edition.
 	ProvidersGranted func() bool
+
+	// ProvidersEdition reports whether the edition that assigns providers is in force: the
+	// live license covers Business. Under it the tenant's stored assignment is written, and a
+	// lift is refused. Nil takes ProvidersGranted.
+	ProvidersEdition func() bool
+
+	// ProviderGrantsStored reports whether a tenant holds a provider grant (an allow on a
+	// provider profile, a provider key or an AI tool), so an existing store gets the stored
+	// assignment at start (recordProviderAssignment). Nil records it only under the edition.
+	ProviderGrantsStored func(context.Context, model.TenantID) (bool, error)
+
+	// TenantPeople lists a tenant's people, so a lift of a stored restriction says before it
+	// runs whom it opens to (restriction_lift.go). Nil: the preview names no one and the lift
+	// is refused, 503.
+	TenantPeople func(context.Context, model.TenantID) ([]auth.Person, error)
+
+	// AssignedProviderRecords lists the organization provider key references (prv_...) in a
+	// tenant that currently carry at least one enabled allow assignment, so startup
+	// reconciliation and tool installation can prepare canonical profiles on those keys for
+	// installed compatible tools. Optional: nil skips automatic profile preparation.
+	AssignedProviderRecords func(context.Context, model.TenantID) ([]string, error)
 
 	// ModelAccess decides who may run which model (provider_model_access.go). Optional: a
 	// build without the models module launches on any model, exactly as before.
 	ModelAccess ModelAccess
+
+	// SourceAccess decides the organization's source bindings (Olivares AI Engineer) on the
+	// model, provider and MCP servers a session uses (source_use.go): at launch, at resume and
+	// at each request to its provider. Optional: a build without source bindings has none to
+	// decide.
+	SourceAccess SourceAccess
 
 	// Standards answers which department a caller belongs to and which session templates are
 	// assigned to a department as its instructions and its default template
@@ -391,6 +432,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"VersionProgramResolver", d.VersionProgramResolver, "pinned tool resolution", false},
 		{"ApprovalGate", configuredDependency(d.ApprovalGate), "provider approvals", true},
 		{"ProviderVault", d.ProviderVault, "provider credential custody", false},
+		{"MaskSealer", d.MaskSealer, "finishing a tool file's mask after its session", false},
 		{"FolderRemoteHook", d.FolderRemoteHook, "publication to a folder's own remote", false},
 		{"SecretGrants", d.SecretGrants, "secrets granted to people, groups and departments", false},
 		{"ProviderProbe", d.ProviderProbe, "provider connection probes", false},
@@ -406,6 +448,7 @@ func (m *Module) dependencyChecks() []dependencyCheck {
 		{"ProfileAccess", d.ProfileAccess, "provider profile and tool assignments", true},
 		{"SeatAssignments", d.SeatAssignments, "the upgrade of a subscription seat shared between people", false},
 		{"ModelAccess", d.ModelAccess, "model assignments", false},
+		{"SourceAccess", d.SourceAccess, "source bindings on a session's model, provider and MCP servers", false},
 		{"Standards", d.Standards, "department instructions and default templates", false},
 	}
 	if d.ManagedStopAuthority != nil {

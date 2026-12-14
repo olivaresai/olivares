@@ -14,6 +14,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/olivaresai/olivares/core/dr"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -511,5 +512,54 @@ func TestDRRestoreInPlaceRequiresAndRecordsTheDeclaration(t *testing.T) {
 		if !strings.Contains(out, filepath.Base(p)) {
 			t.Errorf("the in-place restore moved %s aside without naming it:\n%s", filepath.Base(p), out)
 		}
+	}
+}
+
+// TestDRRestoreRefusedWithoutForceWritesNothing: a restore without --force into a data
+// directory that already holds a database, or one of the bundle's keys, is refused, and the
+// refusal leaves the target as it found it. It used to install the bundle's keys (all of them
+// before the store's refusal, the ones that came first in a map's order before a key's) and
+// the restore's markers, and only then refuse.
+func TestDRRestoreRefusedWithoutForceWritesNothing(t *testing.T) {
+	pf := drLicenseSetup(t)
+	onServer(t, drSourceServer)
+	src := t.TempDir()
+	seedDataDir(t, src)
+	bundle := filepath.Join(t.TempDir(), "estate.drbundle")
+	if out, err := runDR(t, "backup", "--data-dir", src, "--engine", "sqlite", "--out", bundle, "--passphrase-file", pf); err != nil {
+		t.Fatalf("backup: %v\n%s", err, out)
+	}
+	bundled := []string{"audit-signing.key", "catalog-signing.key"}
+	for _, name := range bundled {
+		if _, err := os.Stat(filepath.Join(src, name)); err != nil {
+			t.Fatalf("the fixture's estate has no %s to bundle: %v", name, err)
+		}
+	}
+	for _, held := range []string{"olivares.db", "catalog-signing.key"} {
+		t.Run("the target holds "+held, func(t *testing.T) {
+			dst := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dst, held), []byte("held"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			out, err := runDR(t, "restore", "--in", bundle, "--data-dir", dst, "--engine", "sqlite",
+				"--passphrase-file", pf, "--operator", "alice@x.io", "--reason", "INC-42")
+			if err == nil {
+				t.Fatalf("a restore without --force over %s was not refused:\n%s", held, out)
+			}
+			if !strings.Contains(err.Error(), "already exists; restore into an empty data dir or pass --force") {
+				t.Fatalf("the refusal changed: %v", err)
+			}
+			for _, name := range append(bundled, dr.ErasureReplayMarker, dr.RestoredSessionsMarker) {
+				if name == held {
+					continue
+				}
+				if _, err := os.Lstat(filepath.Join(dst, name)); err == nil {
+					t.Errorf("the refused restore wrote %s into the target", name)
+				}
+			}
+			if got := readOrEmpty(t, filepath.Join(dst, held)); got != "held" {
+				t.Errorf("the refused restore changed %s: %q", held, got)
+			}
+		})
 	}
 }

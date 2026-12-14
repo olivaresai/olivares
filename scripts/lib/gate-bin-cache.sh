@@ -10,13 +10,13 @@
 # could not be built — whoever calls it translates that into their own «could not look».
 olivares_cached_gate_bin() {
 	local srcdir="$1" name="$2"
-	local base="${TMPDIR:-/workspace/.olivares-tmptest}/olivares-gate-bin"
+	local base="${TMPDIR:-/tmp}/olivares-gate-bin"
 
 	# Without sha256sum there is no possible key: it is built into a temporary and returned. The
 	# saving is lost; correctness is not.
 	if ! command -v sha256sum >/dev/null 2>&1 || ! mkdir -p "$base" 2>/dev/null; then
 		local fallback
-		fallback="$(mktemp "${TMPDIR:-/workspace/.olivares-tmptest}/${name}.XXXXXX")" || return 1  # mktemp-keep: fallback a library: returned to the caller as the binary to run (only without sha256sum)
+		fallback="$(mktemp "${TMPDIR:-/tmp}/${name}.XXXXXX")" || return 1  # mktemp-keep: fallback a library: returned to the caller as the binary to run (only without sha256sum)
 		(cd "$srcdir" || exit 1; GOWORK=off go build -o "$fallback" .) || { rm -f "$fallback"; return 1; }
 		printf '%s\n' "$fallback"
 		return 0

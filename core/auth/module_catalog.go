@@ -301,7 +301,7 @@ var tenantGrantablePerms = map[Permission]struct{}{
 	PermAuthenticatorWrite: {}, "audit:read": {}, "authz:read": {}, "accessgraph:read": {},
 	// The organization's member directory (GET /v1/members and the people pickers), for a
 	// person who supports the others without administering them: the helpdesk finds whom
-	// it resets, prepares a vendor sign-in for or stops a session of (EDITIONS P5, P11).
+	// it resets, prepares a vendor sign-in for or stops a session of.
 	// Read only: no IAM write becomes grantable with it.
 	"user:read": {},
 }

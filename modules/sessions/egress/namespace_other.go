@@ -29,3 +29,7 @@ func PrepareContainer(context.Context, Policy, []string) ([]string, string, func
 
 // RouteAvailable reports no route stack: a session's route to the network requires Linux.
 func RouteAvailable() (string, bool) { return "", false }
+
+// HostBoundaryMissing names what a session's boundary needs that this system lacks: it is built
+// from Linux namespaces and Landlock.
+func HostBoundaryMissing() string { return "Linux user and network namespaces and Landlock" }

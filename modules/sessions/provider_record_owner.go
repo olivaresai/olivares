@@ -17,7 +17,7 @@ import (
 
 // A PERSON'S OWN RECORD. Two kinds of record are a person's own, and nobody else of the
 // tenant, an administrator included, lists it, reads it, tests it, binds a profile to it, is
-// resolved onto it or launches on it (EDITIONS P1, P2, S6):
+// resolved onto it or launches on it:
 //   - a key a person adds on a server that does not share providers (OwnerRef, the person):
 //     their own profiles run on it, and only theirs;
 //   - a record adopted from the engine's environment (engine_key_offer.go, OwnerAccountRef):
@@ -223,7 +223,7 @@ func (m *Module) mayAdministerRecord(ctx context.Context, mc api.ModuleContext, 
 	})
 }
 
-// errOwnKeyNotShared refuses to share a key a person added: it is theirs alone (EDITIONS P1).
+// errOwnKeyNotShared refuses to share a key a person added: it is theirs alone.
 var errOwnKeyNotShared = conflictErr("a person's own key is never shared; an administrator adds an organization key to share one")
 
 // errKeyNeedsAPerson refuses a key that is neither a person's own nor named an organization key.
@@ -233,7 +233,7 @@ var errKeyNeedsAPerson = forbiddenErr("a key is its adder's own, and this caller
 var errOrganizationKeyAdministrators = forbiddenErr("adding or sharing an organization key needs " + string(permProviderAdmin))
 
 // keyOwnerFor is who a key principal adds belongs to. A person adds a key for themselves: it
-// is their own, in every edition, an administrator's included (EDITIONS P1, P2). An
+// is their own, in every edition, an administrator's included. An
 // organization key is the explicit choice of an administrator of keys where the edition holds
 // it (P5 from Engineer, assigned in Business): it belongs to nobody, and only the
 // administrators reach it until it is shared or assigned (requireRecordAccess).
@@ -269,7 +269,7 @@ func (m *Module) mayHoldOrganizationKeys(ctx context.Context, mc api.ModuleConte
 // owns that nobody gave them. Where the edition holds no organization keys (Olivares AI
 // Community), such a key is its administrators' and there is nothing to ask for: the refusal
 // is the edition's, naming Olivares AI Engineer, which shares one key with everyone, and it
-// says to add their own provider (EDITIONS P1, P5). Where it holds them, an administrator
+// says to add their own provider. Where it holds them, an administrator
 // shares or assigns the key: ErrProfileNotAssigned.
 func (m *Module) ownerlessKeyRefusal() error {
 	if m.rt.OrganizationKeys == nil {
@@ -426,9 +426,16 @@ func (m *Module) ownKeyForCaller(ctx context.Context, mc api.ModuleContext, driv
 	return out, true, nil
 }
 
-// nothingToRunOn reports whether a resolve or preview error says the tenant's rule found
-// nothing to run the tool on, where the caller's own key may still answer.
-func nothingToRunOn(err error) bool {
-	var coded *codedRunErr
-	return errors.Is(err, ErrProfileNotFound) || (errors.As(err, &coded) && coded.code == resolveCodeNothingToRunOn)
+// ownKeyPreview is ownKeyForCaller without its write: the caller's key that runs driver and
+// their profile on it when they have one (Ref "" when the launch would make it). read checks
+// that the tool runs on this node; own reads the caller's keys as theirs.
+func (m *Module) ownKeyPreview(read, own context.Context, mc api.ModuleContext, driverIn string) (ResolvedProfile, bool, error) {
+	out, ok, err := m.ownKeyOf(own, mc, driverIn)
+	if err != nil || !ok {
+		return out, ok, err
+	}
+	if err := m.ownKeyRunsHere(read, mc, driverIn); err != nil {
+		return ResolvedProfile{}, false, err
+	}
+	return out, true, nil
 }

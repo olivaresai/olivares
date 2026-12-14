@@ -25,9 +25,9 @@ import (
 // every edition, and what other people's sessions did, never what they cost.
 //
 // What their own sessions cost is the read of a person who holds the provider accounts'
-// read (permAccountRead: a viewer, an editor, an administrator, an owner; EDITIONS.md U1).
-// A member holds no provider account and works in a portal that shows no money (COURSE.md
-// J6, EDITIONS.md I10): without the money permission, no answer of theirs carries a cost
+// read (permAccountRead: a viewer, an editor, an administrator, an owner).
+// A member holds no provider account and works in a portal that shows no money: without the
+// money permission, no answer of theirs carries a cost
 // field, their own sessions included.
 const permSpendRead auth.Permission = "finops:spend:read"
 
@@ -51,9 +51,13 @@ func (r moneyRoutes) HandleEntity(method, pattern string, perm auth.Permission, 
 
 func (m *Module) withoutMoneyUnlessAdmitted(next api.ModuleHandler) api.ModuleHandler {
 	return func(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
-		if !mc.Admits(r.Context(), permSpendRead, auth.ResourceFor(permSpendRead)) {
+		probeCtx := r.Context()
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			probeCtx = auth.WithAuthorizationRecording(probeCtx, nil)
+		}
+		if !mc.Admits(probeCtx, permSpendRead, auth.ResourceFor(permSpendRead)) {
 			var own *ownRunSet // nil: no cost field at all, their own sessions' included
-			if mc.Admits(r.Context(), permAccountRead, auth.ResourceFor(permAccountRead)) {
+			if mc.Admits(probeCtx, permAccountRead, auth.ResourceFor(permAccountRead)) {
 				own = m.ownRunsAsker(r.Context(), mc)
 			}
 			w = moneylessWriter{ResponseWriter: w, own: own}

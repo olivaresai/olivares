@@ -42,7 +42,16 @@
       "identity-binding": "Привязка агента к идентичности",
       "guardian-rules": "Автоматическое сдерживание правилами-стражами",
       "identity-inventory": "Пересинхронизировать реестр",
-      "agentcore-export": "Экспорт в AgentCore"
+      "agentcore-export": "Экспорт в AgentCore",
+      "provider-assignment": "Назначение провайдеров людям, группам и отделам",
+      "tool-assignment": "Назначение ИИ-инструментов людям, группам и отделам",
+      "instructions-assignment": "Назначение инструкций отделам и группам",
+      "template-assignment": "Назначение шаблонов сессий отделам и группам",
+      "approval-policy-assignment": "Назначение политик утверждения отделам и группам",
+      "dlp-ruleset-assignment": "Назначение наборов правил DLP отделам и группам",
+      "binding-end-dates": "Дата окончания привязки источника",
+      "access-requests": "Запросы доступа",
+      "siem-push": "Отправка в SIEM"
     }
   },
   "errors": {

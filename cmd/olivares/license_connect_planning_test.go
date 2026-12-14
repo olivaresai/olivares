@@ -23,7 +23,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-type connectBFixture struct {
+type connectPlanningFixture struct {
 	Signer struct {
 		PublicKeyB64 string `json:"public_key_b64"`
 		KeyID        string `json:"key_id"`
@@ -50,17 +50,19 @@ func mustRFC3339(t *testing.T, s string) time.Time {
 	return v
 }
 
-// TestConnectRefreshPlanningFollowsTheShortestActiveSignedLineOfBCredentials verifies every credential
-// connect-v1 B derived in its workerd paid mixed-renewal journey (B 174ceb1, receipt 09; public signer
-// only) at the instant B issued it, and plans its refresh. B's own recorded per-line facts are the
-// oracle: a line's boundary is its lease while provisional, else its paid_through. The unsigned
-// summary B answered is the base line's boundary, and on the mixed credentials it is later.
-func TestConnectRefreshPlanningFollowsTheShortestActiveSignedLineOfBCredentials(t *testing.T) {
-	data, err := os.ReadFile("testdata/connect-b-mixed-renewal-174ceb1.json")
+// TestConnectRefreshPlanningFollowsTheShortestActiveSignedLine verifies every credential the license
+// issuer derived for a connected deployment across a paid mixed renewal (testdata/connect-mixed-renewal.json,
+// written by the license worker's paid mixed-renewal journey test with
+// OLIVARES_WRITE_CONNECT_PLANNING_FIXTURE=1; test signer, synthetic provider ids) at the instant it was
+// issued, and plans its refresh. The issuer's recorded per-line facts are the oracle: a line's boundary
+// is its lease while provisional, else its paid_through. The unsigned summary the issuer answered is the
+// base line's boundary, and on the mixed credentials it is later.
+func TestConnectRefreshPlanningFollowsTheShortestActiveSignedLine(t *testing.T) {
+	data, err := os.ReadFile("testdata/connect-mixed-renewal.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f connectBFixture
+	var f connectPlanningFixture
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +78,7 @@ func TestConnectRefreshPlanningFollowsTheShortestActiveSignedLineOfBCredentials(
 		t.Fatal(err)
 	}
 	if len(f.Effects) != 5 {
-		t.Fatalf("%d fixture credentials, want the five B derived", len(f.Effects))
+		t.Fatalf("%d fixture credentials, want the five the issuer derived", len(f.Effects))
 	}
 	laterSummaries := 0
 	for _, e := range f.Effects {
@@ -111,25 +113,39 @@ func TestConnectRefreshPlanningFollowsTheShortestActiveSignedLineOfBCredentials(
 			laterSummaries++
 		}
 		if n := len(v.Credential.ActiveGrants(now)); n != len(e.Lines) {
-			t.Fatalf("%s: %d active lines at issue, B recorded %d", e.Label, n, len(e.Lines))
+			t.Fatalf("%s: %d active lines at issue, the issuer recorded %d", e.Label, n, len(e.Lines))
 		}
 	}
-	// Three of B's five: the mixed refresh and the two progression steps. At bind every line shares one
+	// Three of the five: the mixed refresh and the two progression steps. At bind every line shares one
 	// lease, and after the minimum hold every line is term to the same paid_through, so there the
 	// summary equals the plan.
 	if laterSummaries != 3 {
 		t.Fatalf("%d credentials answered a summary later than the planning boundary, want 3", laterSummaries)
 	}
 
-	// Independent line rights on B's mixed refresh: at the add-on's own boundary that line stops, the
-	// base and the renewed add-on keep theirs, and the plan moves to the next active boundary.
+	// Independent line rights on the mixed refresh: at the add-on's own boundary that line stops, the
+	// base and the renewed add-on keep theirs, and the plan moves to the next active boundary. The
+	// add-on's lease is the one the issuer recorded for its only refund-window line.
 	var mixed string
+	var lease time.Time
 	for _, e := range f.Effects {
-		if e.Label == "mixed refresh" {
-			mixed = e.Credential
+		if e.Label != "mixed refresh" {
+			continue
+		}
+		mixed = e.Credential
+		for key, l := range e.Lines {
+			if l.Phase == "refund_window" {
+				if !lease.IsZero() || l.LeaseUntil == nil {
+					t.Fatalf("mixed refresh: want one leased refund-window line, %s breaks that", key)
+				}
+				lease = mustRFC3339(t, *l.LeaseUntil)
+			}
 		}
 	}
-	lease, term := mustRFC3339(t, "2026-09-03T10:00:00Z"), mustRFC3339(t, "2026-09-30T10:00:00Z")
+	if mixed == "" || lease.IsZero() {
+		t.Fatal("the fixture has no mixed refresh with a leased refund-window line")
+	}
+	term := mustRFC3339(t, "2026-09-30T10:00:00Z")
 	v, err := kr.Verify(mixed, lease)
 	if err != nil {
 		t.Fatal(err)

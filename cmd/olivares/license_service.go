@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"log/slog"
-	"os"
 	"strings"
 	"sync"
 	"time"
@@ -56,6 +55,8 @@ type licenseService struct {
 	// lastLicensed is the edition the license entitled at the last swap; afterApply is told
 	// only when it changes, so an administrator's later choice is not undone by a renewal.
 	lastLicensed string
+	// restart asks a serving engine to drain and re-exec itself after a binary/container OTA switch.
+	restart func(reason string) error
 }
 
 func newLicenseService(holder *licenseHolder, authr *auth.Authenticator, dataDir, explicitPath string, getenv func(string) string, edition string, log *slog.Logger) *licenseService {
@@ -82,6 +83,7 @@ func (s *licenseService) LicenseDisplay() api.LicenseDisplayInfo {
 	info := api.LicenseDisplayInfo{Status: d.status, Licensee: d.licensee, LicensedEdition: d.edition()}
 	if d.verified {
 		info = api.VerifiedLicenseDisplay(d.lic, d.status)
+		keyActivationTerm(keyActivationOf(d.lic, d.source, s.dataDir), d.status, &info.ExpiresAt, &info.PaidThrough)
 		info.RenewedBy = licenseRenewedBy(d.lic, d.status, d.source, s.dataDir)
 	}
 	return info
@@ -105,21 +107,62 @@ func licenseActivation(lic license.Verified, status, dataDir string) string {
 	return "not_activated"
 }
 
-// licenseRenewal is the renewal state of the instance lease of the valid license lic on the
-// server whose data directory is dataDir, its warning sentence and when the lease ends (nil when
-// no lease runs and none ended): all empty when there is no state to report.
-func licenseRenewal(lic license.Verified, status, dataDir string) (state, warning string, until *time.Time) {
-	if status != string(license.StatusValid) || thisEdition.licenseRenewal == nil {
-		return "", "", nil
+// leaseRenewalPort is the build's lease renewal report: licenseLeaseRenewal when it is filled,
+// else licenseRenewal with no endedAt, else nil.
+func leaseRenewalPort() func(license.Verified, string) (string, time.Time, string, time.Time) {
+	if renewal := thisEdition.licenseLeaseRenewal; renewal != nil {
+		return renewal
 	}
-	state, end, reason := thisEdition.licenseRenewal(lic, dataDir)
+	renewal := thisEdition.licenseRenewal
+	if renewal == nil {
+		return nil
+	}
+	return func(lic license.Verified, dataDir string) (string, time.Time, string, time.Time) {
+		state, end, reason := renewal(lic, dataDir)
+		return state, end, reason, time.Time{}
+	}
+}
+
+// licenseRenewalDetail is licenseRenewal plus endedAt, the instant a refusal stopped covering
+// this server (zero when no refusal ended the lease or the record does not say).
+func licenseRenewalDetail(lic license.Verified, status, dataDir string) (state, warning string, until *time.Time, endedAt time.Time) {
+	renewal := leaseRenewalPort()
+	if (status != string(license.StatusValid) && status != string(license.StatusGrace)) || renewal == nil {
+		return "", "", nil, time.Time{}
+	}
+	state, end, reason, endedAt := renewal(lic, dataDir)
 	if state == "" {
-		return "", "", nil
+		return "", "", nil, time.Time{}
 	}
 	if !end.IsZero() {
 		until = &end
 	}
-	return state, license.RenewalWarning(state, time.Until(end), reason), until
+	warning = license.RenewalWarning(state, time.Until(end), reason)
+	if state == license.RenewalRefused && until == nil {
+		warning += "; "
+		if !endedAt.IsZero() {
+			warning += "since " + endedAt.UTC().Format(time.RFC3339) + " "
+		}
+		warning += license.LeaseEndedNext
+	}
+	return state, warning, until, endedAt
+}
+
+// licenseRenewal is the renewal state of the instance lease of the valid or grace license lic on
+// the server whose data directory is dataDir, its warning sentence and when the lease ends (nil
+// when no lease runs and none ended): all empty when there is no state to report.
+func licenseRenewal(lic license.Verified, status, dataDir string) (state, warning string, until *time.Time) {
+	state, warning, until, _ = licenseRenewalDetail(lic, status, dataDir)
+	return state, warning, until
+}
+
+// leaseEnded reports whether the instance lease of the valid license lic ended on the server whose
+// data directory is dataDir: the license service refused its renewal and ended it, or it ran out
+// unrenewed. The license then no longer covers this server, whatever its own term says, so nothing
+// says it renews by itself.
+func leaseEnded(lic license.Verified, status, dataDir string) bool {
+	state, _, until := licenseRenewal(lic, status, dataDir)
+	return state == license.RenewalNotRenewed || (state == license.RenewalRefused && until == nil)
 }
 
 // licenseAddonFamilies are the business capability families the verified license holds as add-on
@@ -153,11 +196,12 @@ const addonProductPrefix = "self_hosted.business.addons."
 // licenseRenewedBy is how the next paid term of the license lic, at lifecycle status status and
 // read from src, reaches the server whose data directory is dataDir:
 //
-//   - license.RenewedByService when this server renews it itself. Only the commercial build
-//     renews, and exactly what its credential renewal worker renews: a v3 credential installed
-//     at <dataDir>/license.key whose deployment the directory's connect binding holds active
-//     (cmd-overlay/olivares/credential_renewal_enterprise.go, renewCredential and
-//     renewsDeployment). An activated instance-lease license is one of them.
+//   - license.RenewedByService when this server renews it itself: the license a running key
+//     activation installed (`olivares activate`; the engine's refresh loop renews it, in every
+//     build), or, in the commercial build, a v3 credential installed at <dataDir>/license.key
+//     whose deployment the directory's connect binding holds active (its credential renewal
+//     worker, renewCredential and renewsDeployment). An activated instance-lease license is one
+//     of them.
 //   - license.RenewedByFile when nothing on this server renews it: the installed file ends at its
 //     own end and the next term is a new license file, installed before then.
 //   - "" when there is nothing true to say: no valid or grace term with an end, an instance-lease
@@ -170,8 +214,11 @@ func licenseRenewedBy(lic license.Verified, status string, src licenseSource, da
 	if status != string(license.StatusValid) && status != string(license.StatusGrace) {
 		return ""
 	}
-	if lic.Term().IsZero() {
+	if lic.Term().IsZero() || leaseEnded(lic, status, dataDir) {
 		return ""
+	}
+	if keyActivationOf(lic, src, dataDir) != nil {
+		return license.RenewedByService
 	}
 	if thisEdition.name != "community" && lic.IsCredentialV3() && dataDir != "" &&
 		src.Kind == licenseSourceDataDir && src.Path == licenseDataDirPath(dataDir) {
@@ -192,15 +239,15 @@ func licenseRenewedBy(lic license.Verified, status string, src licenseSource, da
 // licenseActiveHere reports whether an instance lease of the valid license lic runs on the server
 // whose data directory is dataDir: false when the edition has no lease holder, none runs, or the
 // lease ended unrenewed (renewal being license.RenewalNotRenewed). A license is active on one
-// server at a time, and nothing here counts servers (EDITIONS.md rule 6, F8).
+// server at a time, and nothing here counts servers.
 func licenseActiveHere(lic license.Verified, status, renewal, dataDir string) bool {
-	if status != string(license.StatusValid) || renewal == license.RenewalNotRenewed || thisEdition.licenseActiveHere == nil {
+	if (status != string(license.StatusValid) && status != string(license.StatusGrace)) || renewal == license.RenewalNotRenewed || thisEdition.licenseActiveHere == nil {
 		return false
 	}
 	return thisEdition.licenseActiveHere(lic, dataDir)
 }
 
-// LicenseStatus renders the live edition/license view. It counts no people (EDITIONS.md rule 6).
+// LicenseStatus renders the live edition/license view. It counts no people.
 func (s *licenseService) LicenseStatus(ctx context.Context) (api.LicenseStatus, error) {
 	return s.statusFor(ctx, s.holder.display())
 }
@@ -225,6 +272,7 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 		// The attested fields are populated ONLY when the signature verified — an
 		// unverifiable (invalid) blob has UNKNOWN entitlements, never a concrete 0 the
 		// UI would render as "unlimited" (docs/SECURITY-HARDENING.md: unknown is never reported as off).
+		out.LicenseEdition = d.lic.NamedEdition()
 		out.Licensee = d.lic.Licensee()
 		out.Plan = d.lic.Plan()
 		out.SupportTier = d.lic.SupportTier()
@@ -241,6 +289,7 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 		facts := api.VerifiedLicenseDisplay(d.lic, d.status)
 		out.ExpiresAt, out.PaidThrough = facts.ExpiresAt, facts.PaidThrough
 		out.LeaseUntil, out.GraceUntil = facts.LeaseUntil, facts.GraceUntil
+		keyActivationTerm(keyActivationOf(d.lic, d.source, s.dataDir), d.status, &out.ExpiresAt, &out.PaidThrough)
 		if out.Activation = licenseActivation(d.lic, d.status, s.dataDir); out.Activation != "" {
 			out.ActivationCommand = license.ActivationCommand
 		}
@@ -248,8 +297,11 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 		if out.RenewedBy = licenseRenewedBy(d.lic, d.status, d.source, s.dataDir); out.RenewedBy != "" {
 			out.RenewalNote = license.RenewedByNote(out.RenewedBy, d.lic.Term())
 		}
-		out.ActiveOnThisServer = licenseActiveHere(d.lic, d.status, out.Renewal, s.dataDir)
+		if out.Renewal != license.RenewalRefused || out.InstanceLeaseUntil != nil {
+			out.ActiveOnThisServer = licenseActiveHere(d.lic, d.status, out.Renewal, s.dataDir)
+		}
 	}
+	s.populateStage2ActivationStatus(&out)
 	return out, nil
 }
 
@@ -258,8 +310,13 @@ func (s *licenseService) statusFor(ctx context.Context, d licenseDisplay) (api.L
 // boot override is active. The acknowledge flag is accepted and inert (checkDowngrade):
 // no license can reduce the accounts a deployment may run.
 func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknowledge bool) (api.LicenseStatus, error) {
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
+	// Release the request lock before taking reconcileMu (and any enterprise instance-lease
+	// lock Reconcile takes), keeping a strict lock order across dev and enterprise.
+	release, err := holdLicenseChange(ctx, s.dataDir, s.logWaiting)
+	if err != nil {
+		return api.LicenseStatus{}, fmt.Errorf("write the installed license: %w", err)
+	}
+	defer release()
 
 	blob = strings.TrimSpace(blob)
 	if kind, detail, present := licenseOverridePresent(s.explicitPath, s.getenv); present {
@@ -293,6 +350,9 @@ func (s *licenseService) InstallLicense(ctx context.Context, blob string, acknow
 	if err := s.writeLicenseFile(blob); err != nil {
 		return api.LicenseStatus{}, err
 	}
+	release()
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
 	return s.reconcileLocked(ctx)
 }
 
@@ -322,8 +382,11 @@ func (e *licenseRefusal) ClientMessage() string { return e.public }
 // accounts (B10 removed the drop to the community cap), so the acknowledge flag is
 // accepted and inert; existing accounts and data are untouched either way.
 func (s *licenseService) UninstallLicense(ctx context.Context, acknowledge bool) (api.LicenseStatus, error) {
-	s.reconcileMu.Lock()
-	defer s.reconcileMu.Unlock()
+	release, err := holdLicenseChange(ctx, s.dataDir, s.logWaiting)
+	if err != nil {
+		return api.LicenseStatus{}, fmt.Errorf("remove the installed license: %w", err)
+	}
+	defer release()
 
 	if kind, detail, present := licenseOverridePresent(s.explicitPath, s.getenv); present {
 		return api.LicenseStatus{}, auth.ClientErrorf(api.ErrLicenseManagedExternally, "a %s license override (%s) is active; edit that source instead", kind, detail)
@@ -332,13 +395,15 @@ func (s *licenseService) UninstallLicense(ctx context.Context, acknowledge bool)
 	if err := s.checkDowngrade(ctx, license.Claims{}, false, acknowledge); err != nil {
 		return api.LicenseStatus{}, err
 	}
-	path := licenseDataDirPath(s.dataDir)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return api.LicenseStatus{}, fmt.Errorf("remove license %q: %w", path, err)
+	if err := writeInstalledLicense(s.dataDir, ""); err != nil {
+		return api.LicenseStatus{}, fmt.Errorf("remove the installed license: %w", err)
 	}
 	if err := notifyLicenseChanged(s.dataDir); err != nil {
 		return api.LicenseStatus{}, err
 	}
+	release()
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
 	return s.reconcileLocked(ctx)
 }
 
@@ -411,11 +476,19 @@ func (s *licenseService) reconcileLocked(ctx context.Context) (api.LicenseStatus
 
 // writeLicenseFile persists the blob to the canonical data-dir path with 0600 (a
 // license is public, but a tight mode matches the other data-dir artifacts and keeps
-// the file owner-only). A trailing newline keeps the file shell-friendly.
+// the file owner-only), atomically and under the activation's lock; the caller holds
+// holdLicenseChange. A trailing newline keeps the file shell-friendly.
 func (s *licenseService) writeLicenseFile(blob string) error {
-	path := licenseDataDirPath(s.dataDir)
-	if err := os.WriteFile(path, []byte(blob+"\n"), 0o600); err != nil {
-		return fmt.Errorf("write license %q: %w", path, err)
+	if err := writeInstalledLicense(s.dataDir, blob); err != nil {
+		return fmt.Errorf("write the installed license: %w", err)
 	}
 	return notifyLicenseChanged(s.dataDir)
+}
+
+// logWaiting records in the engine's journal that a license change waits for an activation or a
+// renewal of this server's license.
+func (s *licenseService) logWaiting() {
+	if s.log != nil {
+		s.log.Info("license: another activation or renewal of this server's license is in progress; this license change waits for it to finish")
+	}
 }

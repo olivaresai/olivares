@@ -137,6 +137,16 @@ type checkpointTurn struct {
 	Checkpoint string `json:"checkpoint,omitempty"`
 	// Reason says why a failed turn has no checkpoint: fixed text, never a path.
 	Reason string `json:"reason,omitempty"`
+	// Left is the folder as the turn left it, taken when the tool said the turn ended
+	// (keepTurnLeft), and LeftAt when. End is where the next turn starts, which an idle
+	// session reaches only later: what changed between Left and the next Start was not
+	// this session's turn (run_ship_own.go). Empty for a turn that did not end while the
+	// session ran, and for every turn kept before 1.0.2.
+	Left   string `json:"left,omitempty"`
+	LeftAt string `json:"left_at,omitempty"`
+	// StartedAt is when the engine began the turn's checkpoint, before the tool was handed
+	// the message: At to the nanosecond, which a ship compares with other sessions' turns.
+	StartedAt string `json:"started_at,omitempty"`
 }
 
 type runCheckpointDTO struct {
@@ -468,6 +478,8 @@ func checkpointState(t checkpointTurn) string {
 // why, and the conversation says so for a stop and for a delay.
 func (m *Module) beginCheckpoint(ctx context.Context, tenant model.TenantID, runRef, text, inputID string, rec model.Record) func(keepOutcome) {
 	nothing := func(keepOutcome) {}
+	// Before the folder is read and the tool is handed the message: the turn's work starts after it.
+	began := m.now()
 	dir, err := m.checkpointRunDir(tenant, runRef)
 	if err != nil || rec.String(colRunWorkspacePath) == "" || m.queueHold(rec) == queueHoldTurn || m.turnEndUnread(tenant, runRef) {
 		return nothing
@@ -516,7 +528,7 @@ func (m *Module) beginCheckpoint(ctx context.Context, tenant model.TenantID, run
 		if err == nil {
 			got = m.snapshotMessage(snap, dir, held, wentOn)
 		}
-		got.err = withCause(snap, got.err)
+		got.err, got.began = withCause(snap, got.err), began
 		if wentOn.CompareAndSwap(0, -1) {
 			release()
 			taken <- got
@@ -556,7 +568,7 @@ func (m *Module) beginCheckpoint(ctx context.Context, tenant model.TenantID, run
 		seq := 0
 		switch outcome {
 		case keepTaken:
-			seq = m.keepDelayedTurn(context.WithoutCancel(ctx), lr, dir, text, inputID)
+			seq = m.keepDelayedTurn(context.WithoutCancel(ctx), lr, dir, text, inputID, began)
 		case keepUnknown:
 			m.keepFailedTurn(context.WithoutCancel(ctx), tenant, runRef, dir, text, inputID, errDeliveryUnknown)
 		}
@@ -600,6 +612,8 @@ var errDeliveryUnknown = errors.New("it is not known whether the tool took the m
 type messageSnapshot struct {
 	tree string
 	err  error
+	// began is when the engine began the message's checkpoint.
+	began time.Time
 }
 
 // snapshotMessage takes a message's snapshot of the held folder, under the repository's
@@ -611,7 +625,7 @@ func (m *Module) snapshotMessage(ctx context.Context, dir string, held *resolved
 		return messageSnapshot{err: err}
 	}
 	tree, err := watchedSnapshot(ctx, repo, held, true, &snapshotWatch{wentOn: wentOn, step: m.rt.checkpointStep})
-	return messageSnapshot{tree, err}
+	return messageSnapshot{tree: tree, err: err}
 }
 
 // withCause names what ended ctx (a control, or the session's end) in err, a failure that
@@ -636,7 +650,7 @@ func (m *Module) keepTaken(ctx context.Context, tenant model.TenantID, runRef, d
 			m.keepFailedTurn(context.WithoutCancel(ctx), tenant, runRef, dir, text, inputID, errDeliveryUnknown)
 			return
 		}
-		if err := m.appendCheckpoint(context.WithoutCancel(ctx), tenant, runRef, dir, got.tree, text, inputID); err != nil {
+		if err := m.appendCheckpointAt(context.WithoutCancel(ctx), tenant, runRef, dir, got.tree, text, inputID, got.began); err != nil {
 			m.warnf("session checkpoint not kept", "run_ref", runRef, "error", err)
 		}
 	}
@@ -667,9 +681,9 @@ func (m *Module) keepFailedTurn(ctx context.Context, tenant model.TenantID, runR
 
 // keepDelayedTurn keeps the turn of a message that went on without its snapshot, as delayed,
 // and returns its number; 0 when it could not be kept.
-func (m *Module) keepDelayedTurn(ctx context.Context, lr *liveRun, dir, text, inputID string) int {
+func (m *Module) keepDelayedTurn(ctx context.Context, lr *liveRun, dir, text, inputID string, began time.Time) int {
 	turn, work := m.newCheckpointTurn(text, inputID), &lr.checkpoints
-	turn.Checkpoint = checkpointDelayed
+	turn.Checkpoint, turn.StartedAt = checkpointDelayed, began.UTC().Format(time.RFC3339Nano)
 	if err := lr.context.Err(); err != nil {
 		// The session ended, and its snapshot with it.
 		turn.Checkpoint, turn.Reason, work = checkpointFailed, checkpointFailure(err), nil
@@ -795,6 +809,11 @@ func (m *Module) nextCheckpointTurn(dir string, tenant model.TenantID, runRef st
 	if n := len(turns); n > 0 {
 		turn.Seq = turns[n-1].Seq + 1
 	}
+	// The live session's turn now runs as this one: its end is kept as this turn's
+	// (keepTurnLeft).
+	if lr, ok := m.rt.getLive(tenant, runRef); ok {
+		lr.checkpoints.began(turn.Seq)
+	}
 	return append(turns, *turn), nil
 }
 
@@ -817,6 +836,25 @@ type checkpointWork struct {
 	// number, the delayed turns whose snapshot still runs.
 	late    int
 	delayed map[int]bool
+	// turn is the number of the turn kept for the tool's turn that runs, until its end
+	// takes it (ended); 0 when none is.
+	turn int
+}
+
+// began says the tool's turn that runs is kept as turn seq.
+func (w *checkpointWork) began(seq int) {
+	w.mu.Lock()
+	w.turn = seq
+	w.mu.Unlock()
+}
+
+// ended takes the number of the turn whose end the tool just said, 0 when none was kept.
+func (w *checkpointWork) ended() int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	seq := w.turn
+	w.turn = 0
+	return seq
 }
 
 // warmCheckpoint starts the background pass: when the session
@@ -1020,6 +1058,11 @@ func (m *Module) snapshotRun(ctx context.Context, tenant model.TenantID, runRef,
 
 // appendCheckpoint keeps the turn that starts at tree, closing the one before it there.
 func (m *Module) appendCheckpoint(ctx context.Context, tenant model.TenantID, runRef, dir, tree, prompt, inputID string) error {
+	return m.appendCheckpointAt(ctx, tenant, runRef, dir, tree, prompt, inputID, m.now())
+}
+
+// appendCheckpointAt is appendCheckpoint for a turn whose checkpoint began at began.
+func (m *Module) appendCheckpointAt(ctx context.Context, tenant model.TenantID, runRef, dir, tree, prompt, inputID string, began time.Time) error {
 	release, err := m.rt.lockRunContext(ctx, checkpointLockKey(tenant, runRef))
 	if err != nil {
 		return err
@@ -1031,7 +1074,7 @@ func (m *Module) appendCheckpoint(ctx context.Context, tenant model.TenantID, ru
 	}
 	defer releaseTurns()
 	turn := m.newCheckpointTurn(prompt, inputID)
-	turn.Start = tree
+	turn.Start, turn.StartedAt = tree, began.UTC().Format(time.RFC3339Nano)
 	turns, err := m.nextCheckpointTurn(dir, tenant, runRef, &turn)
 	if err != nil {
 		return err
@@ -1353,7 +1396,11 @@ func (m *Module) rewind(ctx context.Context, mc api.ModuleContext, rec model.Rec
 	if truncated {
 		return runRewindDTO{}, &runErr{http.StatusUnprocessableEntity, "too many files differ to rewind here"}
 	}
-	if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "rewind", map[string]any{"seq": seq, "to": to}, nil); err != nil {
+	restored := make([]string, 0, len(files))
+	for _, f := range files {
+		restored = append(restored, f.Path)
+	}
+	if err := m.beginRunGitWrite(ctx, mc.Tenant, rec, g, mc.Principal, "rewind", map[string]any{"seq": seq, "to": to}, nil, restored...); err != nil {
 		return runRewindDTO{}, err
 	}
 	if err := restoreCheckpoint(ctx, dir, repo, held.root, target, files); err != nil {

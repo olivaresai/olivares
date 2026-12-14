@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// Sign-in with an organization's identity provider is Business (EDITIONS I4). The Community
+// Sign-in with an organization's identity provider is Business. The Community
 // build does not carry the save and test handlers: each answers the route gate's own 403
 // edition_required.
 var ssoConfigWriteRefusal = placedRouteRefusal("sso")

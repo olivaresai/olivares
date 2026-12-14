@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 )
 
 // The FIXTURE EXECUTABLE PEER.
@@ -76,6 +77,8 @@ type codexFixture struct {
 	RequiresAuth bool   `json:"requires_auth"`
 	// FailResume answers thread/resume with a protocol error.
 	FailResume bool `json:"fail_resume"`
+	// FailResumeMessage is that error's message ("" = "conversation unavailable").
+	FailResumeMessage string `json:"fail_resume_message"`
 	// RecordPath is where the peer writes what it saw. Never a secret VALUE.
 	RecordPath string `json:"record_path"`
 	// HoldStartPath makes the peer wait for that file before answering
@@ -192,6 +195,13 @@ var codexFixturePresence = []string{
 // changed its argv would stop reaching its own peer, and every row of its suite
 // would say so.
 func TestMain(m *testing.M) {
+	// The engine's git runs this binary as the guard (gitCommand), as the engine's does.
+	if gitguard.Invoked(os.Args) {
+		os.Exit(gitguard.Main(os.Args))
+	}
+	if len(os.Args) == 2 && os.Args[1] == PersonHomeRetireHelperArg {
+		os.Exit(RunPersonHomeRetireHelper(os.Stdin, os.Stderr))
+	}
 	args := os.Args[1:]
 	for len(args) >= 2 && args[0] == "-c" {
 		args = args[2:]
@@ -266,7 +276,15 @@ func TestMain(m *testing.M) {
 	if confine.ProcessViewUnavailable() != nil {
 		UseServerPeople(func(context.Context, int) (int, bool, error) { return 1, false, nil })
 	}
-	os.Exit(m.Run())
+	// A module composed with no tools directory keeps its terminals' Git guard here.
+	if dir, err := os.MkdirTemp("", "olivares-sessions-git-guard-"); err == nil {
+		gitGuardTestRoot = dir
+	}
+	code := m.Run()
+	if gitGuardTestRoot != "" {
+		_ = os.RemoveAll(gitGuardTestRoot)
+	}
+	os.Exit(code)
 }
 
 // execGuardWithRaceGuardEnv restarts the session guard with raceGuardEnv. Under
@@ -475,7 +493,11 @@ func (p *codexFixturePeer) handle(frame map[string]json.RawMessage) {
 		p.rec.ServiceTiers = append(p.rec.ServiceTiers, tier)
 		p.flush()
 		if p.cfg.FailResume {
-			p.replyError(id, -32000, "conversation unavailable")
+			msg := "conversation unavailable"
+			if p.cfg.FailResumeMessage != "" {
+				msg = p.cfg.FailResumeMessage
+			}
+			p.replyError(id, -32000, msg)
 			return
 		}
 		requested := ""

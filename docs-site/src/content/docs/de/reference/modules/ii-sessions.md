@@ -16,7 +16,7 @@ Estate materialisiert, hält Modul II ein **Live-Betriebs-Overlay** pro Session
 über demselben Beobachtungsstrom — und zeigt nur, was dieser Strom ehrlich
 trägt.
 
-Olivares AI <!-- release -->1.0.1<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
+Olivares AI <!-- release -->1.0.2<!-- /release --> **startet** auch offizielle Anbieter-CLIs als eigene Kinder unter einem
 [Anbieterprofil](/how-to/operate-provider-sessions/). Dieser verwaltete Pfad
 ist dasselbe Modul. Er ersetzt das Overlay nicht und führt zwei Homes, die
 dieselbe Anbieter-Session-ID bekanntgeben, nicht zusammen.
@@ -68,6 +68,16 @@ zurückziehen leben unter `/v1/m/sessions/provider-profiles`. Pfade erscheinen
 nur auf dem Admin-`configuration`-Read. Ein Start nennt `provider_profile_ref`;
 der Server löst die Homes auf und speichert vor dem Spawn einen nicht-geheimen
 Snapshot auf dem Run (`web/src/features/agentops/types.ts`).
+
+Unter der SELinux-Richtlinie (`olivares-selinux`, erzwingend) braucht ein `user_home`, das ein Administrator
+benennt, einen Typ, einmal als root gesetzt. Das HOME eines Profils, das die Organisation teilt, erhält die
+Labels eines Ordners unter dem Datenverzeichnis:
+`sudo semanage fcontext -a -e /var/lib/olivares/named-homes /srv/named-oc && sudo restorecon -RF /srv/named-oc`.
+Das HOME eines eigenen Profils einer Person erhält den Typ eines Konto-Homes:
+`sudo semanage fcontext -a -t olivares_tool_home_t '/srv/named-own(/.*)?' && sudo restorecon -RF /srv/named-own`.
+Ein mit `mkdir` angelegter Ordner behält den Typ seines Pfads, und SELinux verweigert jede Sitzung des Profils.
+Unter `/var/lib/olivares` braucht ein Profil, das die Organisation teilt, keinen Schritt. `olivares doctor` nennt
+jedes solche HOME mit seinem Befehl (Prüfung `selinux-named-homes`).
 
 Eine Beobachtung fällt in die Live-Zeile ihres **Kanals**, den der Server aus
 der host-gestempelten Quellenregistrierung berechnet:

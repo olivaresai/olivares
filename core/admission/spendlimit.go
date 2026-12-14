@@ -18,7 +18,7 @@ import (
 
 // The spend-limit contract of the apps gateway's admin API: its wire types, its id, its
 // refusals and the validation of its pages, which every build answers with. The FinOps
-// module (Olivares AI Business, EDITIONS U5) stores and resolves the limits; a build
+// module (Olivares AI Business) stores and resolves the limits; a build
 // without it answers the same contract over no stored limit.
 
 // ErrNotInEdition is the stable refusal of spend-limit authoring in a build or edition

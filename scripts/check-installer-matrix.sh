@@ -15,6 +15,9 @@ blind() { printf 'UNVERIFIED: %s\n' "$*" >&2; exit 2; }
 for tool in bash grep python3; do
 	command -v "$tool" >/dev/null 2>&1 || blind "required tool is unavailable: $tool"
 done
+# The workflow is read as YAML, not as lines: its set of jobs and every expression that reads an input are facts of
+# the parsed document, whatever the spelling, quoting or layout.
+python3 -c 'import yaml' >/dev/null 2>&1 || blind "PyYAML is unavailable (pip install --require-hashes -r .github/requirements-pyyaml.txt)"
 
 for path in \
 	.github/workflows/installer-matrix.yml \
@@ -29,10 +32,28 @@ for path in scripts/installer-matrix-lib.sh scripts/installer-matrix-ci.sh \
 	bash -n "$root/$path" || fail "$path does not parse as bash"
 done
 
-python3 - "$root" <<'PY' || fail "installer matrix workflow/task/document contract is broken"
+python3 - "$root" "${BASH_SOURCE[0]}" <<'PY' || fail "installer matrix workflow/task/document contract is broken"
 import pathlib
 import re
 import sys
+import traceback
+
+import yaml
+
+# A refusal names its line of this script: the program comes from its heredoc, so a traceback would say only
+# `<stdin>`, and an assertion without a message would say nothing at all.
+def refusal(kind, value, tb):
+    frames = [frame for frame in traceback.extract_tb(tb) if frame.filename == "<stdin>"]
+    if not issubclass(kind, AssertionError) or not frames:
+        return sys.__excepthook__(kind, value, tb)
+    script = pathlib.Path(sys.argv[2])
+    text = script.read_text(encoding="utf-8").splitlines()
+    first = next(number for number, line in enumerate(text, 1) if line.startswith('python3 - "$root"'))
+    at = first + frames[-1].lineno
+    print(f"FAIL: {script.name}:{at}: {str(value) or text[at - 1].strip()}", file=sys.stderr)
+    sys.exit(1)
+
+sys.excepthook = refusal
 
 root = pathlib.Path(sys.argv[1])
 workflow = (root / ".github/workflows/installer-matrix.yml").read_text(encoding="utf-8")
@@ -43,6 +64,96 @@ test = (root / "scripts/test-installer-matrix.sh").read_text(encoding="utf-8")
 taskfile = (root / "Taskfile.yml").read_text(encoding="utf-8")
 pages = ["docs/RELEASE-INSTALLER.md", "docs-site/src/content/docs/how-to/install-from-packages.md"]
 docs = "\n".join((root / p).read_text(encoding="utf-8") for p in pages)
+
+# THE PARSED WORKFLOW. A mapping with a repeated key is refused (YAML keeps only the last one, so the lines read and
+# the document run would differ).
+class Loader(yaml.SafeLoader):
+    pass
+
+def unique_mapping(loader, node, deep=False):
+    seen = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        assert key not in seen, f"installer-matrix.yml repeats the key {key!r} (line {key_node.start_mark.line + 1})"
+        seen.add(key)
+    return loader.construct_mapping(node, deep=deep)
+
+Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, unique_mapping)
+document = yaml.load(workflow, Loader=Loader)
+assert isinstance(document, dict), "installer-matrix.yml is not a mapping"
+LEGS = ("linux-installer", "macos-installer")
+# Exactly the two legs, in this order: a third job (its own checkout, or a reusable workflow handed the release or
+# its commit) would run outside the proof below, and a missing leg would leave a platform unqualified.
+jobs = document.get("jobs")
+assert isinstance(jobs, dict) and tuple(jobs) == LEGS, (
+    f"the workflow's jobs are {list(jobs) if isinstance(jobs, dict) else jobs!r}, not exactly {list(LEGS)}")
+for leg in LEGS:
+    assert isinstance(jobs[leg], dict) and "uses" not in jobs[leg], f"{leg} calls a reusable workflow"
+    assert isinstance(jobs[leg].get("steps"), list) and jobs[leg]["steps"], f"{leg} has no steps"
+    steps = jobs[leg]["steps"]
+    assert (len(steps) > 1 and isinstance(steps[0], dict) and str(steps[0].get("uses", "")).startswith("actions/checkout@")
+            and isinstance(steps[1], dict) and steps[1].get("name") == "the draft legs run the release's own commit"), (
+        f"{leg}: a step runs before the checkout and its proof (they must be its first two steps)")
+# A refused proof ends its leg: a step runs only when every step before it succeeded. A status function in a step's
+# `if:` takes that away. always(), failure() and cancelled() run the step after the proof refused, with the release
+# name it was handed and never proven; so does success(), because GitHub adds its implicit success() only to an
+# expression that calls no status function (`!success()` and `success() || true` run after a failure).
+STATUS = re.compile(r"\b(?:always|failure|cancelled|success)\s*\(", re.I)
+for leg in LEGS:
+    for index, step in enumerate(jobs[leg]["steps"]):
+        condition = step.get("if") if isinstance(step, dict) else None
+        assert not (isinstance(condition, str) and STATUS.search(condition)), (
+            f"{leg} step {index} would run after a refused proof (a status function in its if: {condition})")
+# No checkout or action anywhere takes a `ref` (flow mappings included, which the line rule above cannot see).
+def keys(node, path=()):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield path, key
+            yield from keys(value, path + (key,))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from keys(value, path + (index,))
+
+refs = [path for path, key in keys(jobs) if isinstance(key, str) and key.lower() == "ref"]
+assert not refs, f"a step takes a handed ref: {refs}"
+# Every expression of the document: each ${{ … }} in a key or a value, and each `if:` written without one (an
+# implicit expression). GitHub reads context and property names in any case, so the names are compared folded.
+def expressions(node, path=()):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield from expressions(key, path)
+            if key == "if" and isinstance(value, str) and "${{" not in value:
+                yield path + (key,), value
+            else:
+                yield from expressions(value, path + (key,))
+    elif isinstance(node, list):
+        for index, value in enumerate(node):
+            yield from expressions(value, path + (index,))
+    elif isinstance(node, str):
+        for found in re.finditer(r"\$\{\{(.*?)\}\}", node, re.S):
+            yield path, found.group(1)
+
+INPUTS = re.compile(r"(?<![\w.-])inputs(?![\w-])", re.I)
+MEMBER = re.compile(r"\s*\.\s*[A-Za-z_][\w-]*(?![\w-])")
+DRAFT_COMMIT = re.compile(r"(?<![\w-])draft_commit(?![\w-])", re.I)
+reads = []
+for path, expression in expressions(document):
+    for found in INPUTS.finditer(expression):
+        # The inputs are read one by name: a read of the whole context (toJSON(inputs)) or by index
+        # (inputs['draft_commit'], inputs[format(…)]) could hand the commit on under any spelling.
+        assert MEMBER.match(expression, found.end()), (
+            f"{'.'.join(map(str, path))} reads the inputs context whole or by index: ${{{{{expression}}}}}")
+    reads += [path] * len(DRAFT_COMMIT.findall(expression))
+# draft_commit, whatever its spelling or quoting, appears three times: its declaration and the two proving steps'
+# env, and nowhere else (no other step, job, `with:` or context such as github.event.inputs reads it).
+triggers = document.get("on", document.get(True))
+assert isinstance(triggers, dict), "installer-matrix.yml has no `on` mapping"
+declared = [event for event, spec in triggers.items() if isinstance(spec, dict) and isinstance(spec.get("inputs"), dict)
+            for name in spec["inputs"] if isinstance(name, str) and name.lower() == "draft_commit"]
+assert declared == ["workflow_call"], f"draft_commit is declared by {declared}, not by workflow_call alone"
+proving = [("jobs", leg, "steps", 1, "env", "DRAFT_COMMIT") for leg in LEGS]
+assert reads == proving, f"inputs.draft_commit is read outside the proving steps' env: {reads}"
+assert len(declared) + len(reads) == 3
 
 for token in ("workflow_dispatch:", "pull_request:", "permissions:\n  contents: read"):
     assert token in workflow
@@ -56,6 +167,13 @@ assert "--security-opt systempaths=unconfined" in family_run
 # systempaths=unconfined lifts Docker's read-only /proc/sys: the container always runs under the session AppArmor
 # profile, which refuses those writes, and its first step proves a write to core_pattern is refused.
 assert 'apparmor=(--security-opt apparmor=olivares-sessions)' in ci
+assert 'AppArmor profile olivares-sessions is not loaded on this host' in ci
+assert 'unable to apply apparmor profile' in ci
+assert 'install -m 0755 "$candidate" "$installed"' not in ci
+assert 'grep -Fq "$release_version"' not in ci
+assert 'bash "$lib" version "$work/release-version.log" "$release_version"' in ci
+assert '[[ "$out" == *"$version"* ]]' not in lib
+assert 'exact_version_ok' in lib
 assert "if (printf '%s\\n' \"$core_pattern\" >/proc/sys/kernel/core_pattern) 2>/dev/null; then" in ci
 # Docker refuses a profile the host has not loaded, and a GitHub-hosted runner has not loaded this one (every
 # Linux leg of the public repository failed there): one step loads it on such a runner, right before the leg,
@@ -71,9 +189,86 @@ load_step = (
 assert workflow.count(load_step) == 1
 assert workflow.count("sudo apparmor_parser") == 1
 assert ci.index("/proc/sys/kernel/core_pattern") > ci.index('if [[ "$inside" -eq 1 ]]; then')
-# The release train's draft qualification checks out the draft's tag; with draft_release null (every other event)
-# the expression is the pull request's head or the ref, as before.
-assert workflow.count("ref: ${{ inputs.draft_release && format('refs/tags/{0}', inputs.draft_release) || github.event.pull_request.head.sha || github.ref }}") == 2
+# Checkout: pull requests test refs/pull/<N>/merge and a dispatch or a release tests the workflow's own commit.
+# No checkout takes a handed ref: the release train's draft qualification is called from the default branch with
+# the release (MAJOR.MINOR.PATCH) and its commit (40 hex). Both legs check out the workflow's own commit, with the
+# tags only for a draft qualification, and the very next step proves the commit is this repository's tag of that
+# release before it moves there (a detached checkout of exactly that commit) and asserts HEAD is it. Nothing of the
+# release runs before the proof, and no other step moves the checkout. Never a tag name, never a pull request's
+# head, and no non-PR Go cache write.
+assert "format('refs/tags/{0}', inputs.draft_release)" not in workflow
+assert "github.event.pull_request.head.sha" not in workflow
+assert not re.search(r"^\s+ref:", workflow, re.M), "a checkout takes a handed ref"
+assert workflow.count("fetch-tags:") == 2
+draft_checkout = (
+    "      - uses: actions/checkout@[0-9a-f]{40} # v[0-9][^\\s]*\n"
+    "        timeout-minutes: 3\n"
+    "        with:\n"
+    "(?:          #.*\n)+"
+    + re.escape(
+        "          fetch-tags: ${{ inputs.draft_release != '' }}\n"
+        "          persist-credentials: false\n"
+        "      - name: the draft legs run the release's own commit\n"
+        "        if: inputs.draft_release != ''\n"
+        "        timeout-minutes: 1\n"
+        "        shell: bash\n"
+        "        env:\n"
+        "          DRAFT_COMMIT: ${{ inputs.draft_commit }}\n"
+        "          DRAFT_RELEASE: ${{ inputs.draft_release }}\n"
+        "        run: |\n"
+        "          set -euo pipefail\n"
+        "          if [[ ! \"$DRAFT_COMMIT\" =~ ^[0-9a-f]{40}$ ]]; then\n"
+        "            echo \"::error::a draft qualification needs the release's commit as 40 hex characters; got '${DRAFT_COMMIT}'\"\n"
+        "            exit 1\n"
+        "          fi\n"
+        "          if [[ ! \"$DRAFT_RELEASE\" =~ ^[0-9]+\\.[0-9]+\\.[0-9]+$ ]]; then\n"
+        "            echo \"::error::a draft qualification needs the release as MAJOR.MINOR.PATCH; got '${DRAFT_RELEASE}'\"\n"
+        "            exit 1\n"
+        "          fi\n"
+        "          tagged=\"$(git rev-parse -q --verify \"refs/tags/${DRAFT_RELEASE}^{commit}\" || true)\"\n"
+        "          if [[ \"$tagged\" != \"$DRAFT_COMMIT\" ]]; then\n"
+        "            echo \"::error::${DRAFT_COMMIT} is not the commit of this repository's tag ${DRAFT_RELEASE} (${tagged:-no such tag})\"\n"
+        "            exit 1\n"
+        "          fi\n"
+        "          git checkout --quiet --detach \"$DRAFT_COMMIT\"\n"
+        "          head=\"$(git rev-parse HEAD)\"\n"
+        "          if [[ \"$head\" != \"$DRAFT_COMMIT\" ]]; then\n"
+        "            echo \"::error::the checkout is ${head}, not the release's commit ${DRAFT_COMMIT}\"\n"
+        "            exit 1\n"
+        "          fi\n"
+        "      - "
+    )
+)
+assert len(re.findall(draft_checkout, workflow)) == 2, "the draft legs' checkout and proof are not the pinned steps"
+# Each leg's first checkout is that pinned pair, and nothing else in the workflow moves the checkout.
+for job in (workflow.split("linux-installer:\n", 1)[1].split("macos-installer:\n", 1)[0],
+            workflow.split("macos-installer:\n", 1)[1]):
+    steps = job.split("    steps:\n", 1)[1]
+    assert re.match(draft_checkout, steps), "a step runs before the checkout and its proof"
+    assert steps.count("actions/checkout@") == 1
+# A git command that moves, fetches or clones is one of the two pinned moves: with or without git's own options before
+# it (git -c k=v, a quoted value with a space, git -C dir, git --git-dir=d, git --work-tree d), its name quoted
+# ("git"), or the command split over a line continuation.
+joined = re.sub(r"\\\n\s*", " ", workflow)
+git_options = (r"(?:\s+(?:-[cC]\s+(?:'[^']*'|\"[^\"]*\"|\S+)|--(?:git-dir|work-tree|namespace|exec-path|config-env)"
+               r"(?:=\S+|\s+\S+)|-[\w-]+))*")
+git_moves = re.findall(r"\bgit\b[\"']?" + git_options + r"\s+(?:checkout|switch|reset|restore|worktree|fetch|pull|clone)\b",
+                       joined)
+assert len(git_moves) == 2, f"the workflow moves its checkout outside the proof: {git_moves}"
+assert workflow.count('git checkout --quiet --detach "$DRAFT_COMMIT"') == 2
+draft_commit_input = (
+    "      draft_commit:\n"
+    "        description: \"The draft release's own commit (40 hex), as the train resolved it: the draft legs check out and run exactly this commit\"\n"
+    "        required: true\n"
+    "        type: string\n"
+)
+assert workflow.count(draft_commit_input) == 1
+train = (root / ".github/workflows/release-train.yml").read_text(encoding="utf-8")
+qualify_job = train.split("\n  qualify:\n", 1)[1].split("\n  publication:\n", 1)[0]
+assert "    uses: ./.github/workflows/installer-matrix.yml\n" in qualify_job
+assert "      draft_release: ${{ needs.train.outputs.version }}\n" in qualify_job
+assert "      draft_commit: ${{ needs.train.outputs.commit }}\n" in qualify_job
+assert "cache: ${{ github.event_name == 'pull_request' && runner.environment == 'github-hosted' }}" in workflow
 assert workflow.count("- name: package this PR head's installer archive") == 2
 assert workflow.count('tar -czf "$RUNNER_TEMP/installer-candidate.tar.gz"') == 2
 assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
@@ -81,15 +276,27 @@ assert workflow.count('--candidate-archive "$MATRIX_CANDIDATE_ARCHIVE"') == 2
 archive_selection = "MATRIX_CANDIDATE_ARCHIVE: ${{ github.event_name == 'pull_request' && format('{0}/installer-candidate.tar.gz', runner.temp) || '' }}"
 assert workflow.count(archive_selection) == 1
 assert workflow.count("MATRIX_CANDIDATE_ARCHIVE: ${{") == 2
-assert workflow.count("github.event.release.tag_name || inputs.release_version") == 2
+assert workflow.count("github.event.release.tag_name || inputs.release_version") == 4
+assert "run-name: installer-matrix (${{ github.event.release.tag_name || inputs.release_version || inputs.draft_release }}${{ github.event.repository.private && inputs.candidate && ' candidate' || '' }})\n" in workflow
+assert "  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n" in workflow
+assert workflow.count('if [[ "$GITHUB_REF_TYPE" == tag && -z "$MATRIX_CANDIDATE_ARCHIVE" && "$MATRIX_RELEASE_VERSION" != "$GITHUB_REF_NAME" ]]; then') == 2
 assert 'if [[ -n "$candidate_archive" ]]; then' in ci
 assert 'bash "$lib" payload "$candidate" "$candidate_archive"' in ci
 assert 'service_root="$work/archive"' in ci
 assert 'qualify-published-installer:\n    needs: [publish-ota-manifest]' in release
 publication_job = release.split('  qualify-published-installer:\n', 1)[1]
+assert 'ref: refs/tags/${{ inputs.release_tag }}' not in publication_job
+assert '[ "${GITHUB_REF}" = "refs/tags/${MATRIX_RELEASE_TAG}" ]' in publication_job
+assert '[ "${GITHUB_SHA}" = "${RELEASE_COMMIT}" ]' in publication_job
 assert '      actions: write' in publication_job
+assert '    timeout-minutes: 105' in publication_job
+assert 'scripts/release-train.py published-installer-plan' in publication_job
+assert 'if [ "$action" = dispatch ]; then' in publication_job
 assert 'gh workflow run installer-matrix.yml --repo "$GITHUB_REPOSITORY"' in publication_job
 assert '--ref "refs/tags/$MATRIX_RELEASE_TAG" -f "release_version=$MATRIX_RELEASE_TAG"' in publication_job
+assert 'scripts/release-train.py published-installer' in publication_job
+assert '--after-run-id "$after_id"' in publication_job
+assert '--wait --timeout 5700' in publication_job
 # The Linux leg: the repository guard, never a pull request in the private repository,
 # and a dispatch there without the preprod variable; public contributor PRs need no label.
 guard = ("if: (!github.event.repository.private || github.event_name != 'pull_request')"
@@ -262,8 +469,10 @@ assert linux_runner in workflow
 # is the repository's CI_RUNNER_MACOS. The hosted label is only the public branch of the private
 # split, and the only pool the job can read is CI_RUNNER_MACOS: unset, the job does not start,
 # and it never falls back to CI_RUNNER, a Linux pool that cannot qualify a macOS installer.
-macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-14' || vars.CI_RUNNER_MACOS }}"
+macos_runner = "runs-on: ${{ !github.event.repository.private && 'macos-15' || vars.CI_RUNNER_MACOS }}"
 assert workflow.count("macos-installer:") == 1
+assert "    name: linux-installer (${{ matrix.family }})\n" in workflow
+assert "    name: macos-installer\n" in workflow
 assert macos_runner in workflow.split("macos-installer:")[1]
 assert workflow.count("macOS leg skipped while the repository is private") == 1
 macos_job = workflow.split("macos-installer:")[1]

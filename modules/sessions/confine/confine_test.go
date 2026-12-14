@@ -66,6 +66,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 1 && os.Args[1] == HelperArg {
 		os.Exit(RunHelper(os.Args[2:]))
 	}
+	if len(os.Args) > 1 && os.Args[1] == replacedEngineStage {
+		os.Exit(runReplacedEngine())
+	}
 	os.Exit(m.Run())
 }
 

@@ -25,6 +25,7 @@ var errorEdition = map[string]string{
 	"multi_idp_requires_enterprise": license.EditionBusiness,
 	"organizations_unavailable":     license.EditionEnterprise,
 	"posture_export_unavailable":    license.EditionBusiness,
+	"role_unavailable":              license.EditionBusiness,
 }
 
 // ErrorBody constructs the documented REST error envelope. The message must

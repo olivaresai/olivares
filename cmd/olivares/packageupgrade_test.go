@@ -15,10 +15,12 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	coreengine "github.com/olivaresai/olivares/core/engine"
 	"github.com/olivaresai/olivares/core/store"
 )
 
@@ -404,5 +406,293 @@ func TestPackageUpgradeSnapshotHasNoDeadline(t *testing.T) {
 	}
 	if got := packageSnapshots(t, dir); len(got) != 1 {
 		t.Fatalf("snapshots = %v, want one", got)
+	}
+}
+
+func TestPackageUpgradeSnapshotPrunesOldestKeepingNewest(t *testing.T) {
+	dir, request, cfg := packageSnapshotFixture(t)
+	parent := filepath.Join(dir, "backups", "pre-upgrade")
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// An operator file or foreign staging directory must never be touched by pruning.
+	sentinel := filepath.Join(parent, "README.txt")
+	if err := os.WriteFile(sentinel, []byte("keep\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := make([]string, 0, 5)
+	baseTime := time.Now().Add(-10 * time.Hour)
+	for i := 1; i <= 5; i++ {
+		if err := os.WriteFile(request, []byte(fmt.Sprintf("upgrade-snapshot.tx%d\n", i)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		key, err := snapshotPackageUpgrade(context.Background(), request, dir, cfg)
+		if err != nil {
+			t.Fatalf("tx%d snapshot: %v", i, err)
+		}
+		keys = append(keys, key)
+		// Assign deterministic monotonic timestamps to transactions 1..4, and set
+		// transaction 5's mtime in the past (clock skew) before a retry to verify the
+		// current snapshot key is always kept.
+		ts := baseTime.Add(time.Duration(i) * time.Hour)
+		if err := os.Chtimes(filepath.Join(parent, key), ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	files := packageSnapshots(t, dir)
+	if len(files) != maxPreUpgradeSnapshots {
+		t.Fatalf("kept %d snapshots, want %d: %v", len(files), maxPreUpgradeSnapshots, files)
+	}
+	kept := map[string]bool{}
+	for _, f := range files {
+		kept[filepath.Base(filepath.Dir(f))] = true
+	}
+	for _, dropped := range keys[:2] {
+		if kept[dropped] {
+			t.Errorf("oldest snapshot %s was not pruned", dropped)
+		}
+	}
+	for _, want := range keys[2:] {
+		if !kept[want] {
+			t.Errorf("recent snapshot %s was pruned", want)
+		}
+	}
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("non-snapshot file was removed by pruning: %v", err)
+	}
+
+	// Clock-skew protection: even if the current snapshot has an older mtime than
+	// more than maxPreUpgradeSnapshots-1 peers, pruning must still keep it.
+	extraKey := strings.Repeat("a", 64)
+	if err := os.MkdirAll(filepath.Join(parent, extraKey), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	future := time.Now().Add(2 * time.Hour)
+	if err := os.Chtimes(filepath.Join(parent, extraKey), future, future); err != nil {
+		t.Fatal(err)
+	}
+	past := baseTime.Add(-24 * time.Hour)
+	if err := os.Chtimes(filepath.Join(parent, keys[4]), past, past); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshotPackageUpgrade(context.Background(), request, dir, cfg); err != nil {
+		t.Fatalf("retry newest under clock skew: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(parent, keys[4], "olivares.db")); err != nil {
+		t.Fatalf("current snapshot %s was deleted under clock skew: %v", keys[4], err)
+	}
+}
+
+func TestPackageUpgradeSnapshotDiskFullRefusesBeforeMigration(t *testing.T) {
+	dir, request, cfg := packageSnapshotFixture(t)
+	// Seed a prior completed snapshot to verify disk-full failure does not harm it.
+	if err := os.WriteFile(request, []byte("upgrade-snapshot.prior\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	priorKey, err := snapshotPackageUpgrade(context.Background(), request, dir, cfg)
+	if err != nil {
+		t.Fatalf("prior snapshot: %v", err)
+	}
+
+	if err := os.WriteFile(request, []byte("upgrade-snapshot.full\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prev := packageSnapshotSQLite
+	t.Cleanup(func() { packageSnapshotSQLite = prev })
+	packageSnapshotSQLite = func(_ context.Context, _ string, dst string) error {
+		_ = os.WriteFile(dst, []byte("partial"), 0o600)
+		return &os.PathError{Op: "write", Path: dst, Err: syscall.ENOSPC}
+	}
+
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir: dir, Engine: "sqlite", DSN: cfg.DSN,
+		Version: "test", ServeMode: true, upgradeSnapshotRequest: request,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	})
+	if eng != nil {
+		_ = eng.Close()
+	}
+	if err == nil {
+		t.Fatal("boot succeeded when pre-upgrade snapshot hit ENOSPC")
+	}
+	if !errors.Is(err, syscall.ENOSPC) {
+		t.Fatalf("disk-full error lost ENOSPC cause: %v", err)
+	}
+	for _, want := range []string{"no space left on disk", "backups/pre-upgrade", "no migrations were applied", "restart olivares"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("disk-full refusal missing %q: %v", want, err)
+		}
+	}
+
+	// Verify zero migrations ran on the source database.
+	db, err := sql.Open("sqlite", cfg.DSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	var count int
+	if err := db.QueryRow("SELECT count(*) FROM sqlite_schema WHERE name='orgs'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("ENOSPC snapshot allowed migration: orgs=%d err=%v", count, err)
+	}
+
+	// Verify staging directory was cleaned up and the prior snapshot survived intact.
+	parent := filepath.Join(dir, "backups", "pre-upgrade")
+	entries, err := os.ReadDir(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != priorKey {
+		t.Fatalf("expected only prior snapshot %s after ENOSPC cleanup, got %v", priorKey, entries)
+	}
+}
+
+func TestPackageUpgradeSnapshotIfNeededSkipsWhenAlreadyCurrent(t *testing.T) {
+	dir := t.TempDir()
+	dsn := filepath.Join(dir, "olivares.db")
+	request := filepath.Join(t.TempDir(), "upgrade-snapshot")
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	// First boot creates and migrates the store to this binary's exact schema.
+	eng, err := boot(context.Background(), bootConfig{
+		DataDir: dir, Engine: "sqlite", DSN: dsn,
+		Version: "test", ServeMode: true, Logger: quiet,
+	})
+	if err != nil {
+		t.Fatalf("initial boot: %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("initial close: %v", err)
+	}
+
+	// A conditional reinstall request against the already-current store must skip
+	// the snapshot cleanly (and mark the request consumed).
+	if err := os.WriteFile(request, []byte("upgrade-snapshot.if-needed.reinstall1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eng, err = boot(context.Background(), bootConfig{
+		DataDir: dir, Engine: "sqlite", DSN: dsn,
+		Version: "test", ServeMode: true, upgradeSnapshotRequest: request, Logger: quiet,
+	})
+	if err != nil {
+		t.Fatalf("reinstall boot refused: %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("reinstall close: %v", err)
+	}
+	if files := packageSnapshots(t, dir); len(files) != 0 {
+		t.Fatalf("reinstall of same version took unnecessary snapshots: %v", files)
+	}
+
+	// An unmigrated store facing an if-needed request (for example, an upgrade or
+	// edition swap after removing the prior package) must still capture a snapshot
+	// before any migration runs.
+	unmigratedDir, unmigratedReq, unmigratedCfg := packageSnapshotFixture(t)
+	if err := os.WriteFile(unmigratedReq, []byte("upgrade-snapshot.if-needed.swap1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	eng, err = boot(context.Background(), bootConfig{
+		DataDir: unmigratedDir, Engine: "sqlite", DSN: unmigratedCfg.DSN,
+		Version: "test", ServeMode: true, upgradeSnapshotRequest: unmigratedReq, Logger: quiet,
+	})
+	if err != nil {
+		t.Fatalf("swap boot failed: %v", err)
+	}
+	if err := eng.Close(); err != nil {
+		t.Fatalf("swap close: %v", err)
+	}
+	if files := packageSnapshots(t, unmigratedDir); len(files) != 1 {
+		t.Fatalf("if-needed request on unmigrated store published %d snapshots, want 1", len(files))
+	}
+}
+
+// A PostgreSQL host set up as the docs say for a server without a cross-tenant admin role: the roles provisioned,
+// the directory inventory routine installed (olivares db init --install-directory-inventory), and the service started
+// with --dsn and --owner-dsn only. A reinstall of the same version (an if-needed snapshot request) finds the store
+// current, so it needs neither --admin-dsn nor pg_dump: it takes no snapshot and starts. The same store one migration
+// behind is not current: the start refuses without --admin-dsn, before any migration runs.
+func TestPackageUpgradeSnapshotIfNeededPostgresReinstallNeedsNoAdminDSN(t *testing.T) {
+	source := newPGSplitFixture(t, "pgreinstall", true)
+	dir := t.TempDir()
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+
+	// Setup: the first start migrates the database, then the inventory routine is installed.
+	source.seed(t, dir)
+	super := strings.TrimSpace(os.Getenv(pgProbeDSN))
+	if _, err := coreengine.ProvisionPostgres(t.Context(), super, store.PgProvisionSpec{
+		Database: source.db, App: store.PgRole{Name: source.appRole}, Owner: store.PgRole{Name: source.ownerRole},
+		InstallDirectoryInventory: true,
+	}, true); err != nil {
+		t.Fatalf("install the directory inventory routine: %v", err)
+	}
+	serve := func(request string) error {
+		t.Helper()
+		eng, err := boot(t.Context(), bootConfig{
+			DataDir: dir, Engine: "postgres", DSN: source.appDSN, OwnerDSN: source.ownerDSN,
+			Version: "test", ServeMode: true, upgradeSnapshotRequest: request, Logger: quiet,
+		})
+		if err != nil {
+			return err
+		}
+		return eng.Close()
+	}
+	// The service as it runs on that host, with no admin DSN and no snapshot request.
+	if err := serve(""); err != nil {
+		t.Fatalf("start without --admin-dsn on a host with the inventory routine: %v", err)
+	}
+	snapshots := func() []string {
+		t.Helper()
+		files, err := filepath.Glob(filepath.Join(dir, "backups", "pre-upgrade", "*", "dump.pgcustom"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return files
+	}
+
+	// The reinstall: no --admin-dsn, and no pg_dump anywhere on PATH.
+	t.Setenv("PATH", t.TempDir())
+	request := filepath.Join(t.TempDir(), "upgrade-snapshot")
+	if err := os.WriteFile(request, []byte("upgrade-snapshot.if-needed.pgreinstall1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := serve(request); err != nil {
+		t.Fatalf("same-version reinstall without --admin-dsn and pg_dump was refused: %v", err)
+	}
+	if files := snapshots(); len(files) != 0 {
+		t.Fatalf("same-version reinstall took a snapshot: %v", files)
+	}
+
+	// The converse: the same store one migration behind this binary.
+	owner, err := sql.Open("pgx", source.ownerDSN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = owner.Close() }()
+	var latest int
+	if err := owner.QueryRowContext(t.Context(), "SELECT max(version) FROM schema_migrations_core").Scan(&latest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.ExecContext(t.Context(), "DELETE FROM schema_migrations_core WHERE version = $1", latest); err != nil {
+		t.Fatalf("set the store one migration behind: %v", err)
+	}
+	// NeedsMigration answers that a migration is needed, so the start asks for the snapshot, which needs --admin-dsn.
+	behind := filepath.Join(t.TempDir(), "upgrade-snapshot")
+	if err := os.WriteFile(behind, []byte("upgrade-snapshot.if-needed.pgbehind1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = serve(behind)
+	if err == nil || !strings.Contains(err.Error(), "--admin-dsn") {
+		t.Fatalf("a start one migration behind without --admin-dsn: err = %v, want the refusal naming --admin-dsn", err)
+	}
+	if files := snapshots(); len(files) != 0 {
+		t.Fatalf("the refused start left a snapshot: %v", files)
+	}
+	var still int
+	if err := owner.QueryRowContext(t.Context(), "SELECT count(*) FROM schema_migrations_core WHERE version = $1", latest).Scan(&still); err != nil {
+		t.Fatal(err)
+	}
+	if still != 0 {
+		t.Fatalf("the refused start ran migration %d before its snapshot", latest)
 	}
 }

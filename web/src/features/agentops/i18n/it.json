@@ -52,7 +52,8 @@
     "ended": "Terminata",
     "failed": "Non riuscita",
     "paused": "In pausa",
-    "cleaned": "Ripulita"
+    "cleaned": "Ripulita",
+    "queued": "In coda"
   },
   "transport": {
     "stream-json": "Governato (stream-json)",
@@ -209,6 +210,7 @@
     "search": "Cerca modelli",
     "none": "Nessun modello corrisponde.",
     "loading": "Lettura dei modelli offerti da questo strumento…",
+    "waiting": "Il server è occupato ad avviare sessioni: in attesa, poi i modelli vengono letti di nuovo…",
     "failed": "Lo strumento non ha risposto, quindi non c'è un elenco. Digita un modello o mantieni il predefinito.",
     "unsupported": "Questo strumento non elenca i suoi modelli. Digitane uno o mantieni il predefinito.",
     "unavailable": "L'elenco dei modelli non è disponibile qui. Digita un modello o mantieni il predefinito.",
@@ -399,6 +401,7 @@
     "deleteBody": "Rimuove solo la registrazione: non tocca mai i file sull'host. Le sessioni che vi puntano non si avvieranno.",
     "deleteConfirm": "Annulla registrazione",
     "deleted": "Registrazione del workspace annullata",
+    "ownerLeft": "Ha lasciato l’organizzazione. Elencata per annullarne la registrazione; i file restano suoi.",
     "open": "Sfoglia i file",
     "readOnly": {
       "title": "Cartelle di sola lettura",
@@ -1188,5 +1191,9 @@
     "noFolder": "Non ci sono ancora cartelle in cui cercare.",
     "addFolder": "Aggiungi una cartella",
     "close": "chiudi"
+  },
+  "start_queue": {
+    "server": "In attesa di avvio, numero {{position}} tra le sessioni in attesa della stessa persona: il server è occupato ad avviare sessioni.",
+    "tool_home": "In attesa di avvio, numero {{position}} tra le sessioni in attesa della stessa persona: un'altra di esse si sta avviando nella stessa cartella dello strumento."
   }
 }

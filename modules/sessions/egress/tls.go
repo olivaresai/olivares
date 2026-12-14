@@ -17,6 +17,7 @@ import (
 	"math/big"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -116,6 +117,71 @@ func (p *proxy) serveConnect(w http.ResponseWriter, r *http.Request, forward htt
 			}
 			if !inner.URL.IsAbs() {
 				inner.URL.Scheme, inner.URL.Host = "https", r.Host
+			}
+			forward.ServeHTTP(w, inner)
+		}),
+	}
+	defer server.Close()
+	_ = server.Serve(listener)
+}
+
+// sameAuthority reports whether raw names the same host and port as want,
+// substituting defaultPort when either side omits an explicit port.
+func sameAuthority(raw, want, defaultPort string) bool {
+	parse := func(v string) (string, string, bool) {
+		u := &url.URL{Scheme: "http", Host: v}
+		h := u.Hostname()
+		if h == "" {
+			return "", "", false
+		}
+		port := u.Port()
+		if port == "" {
+			port = defaultPort
+		}
+		return h, port, true
+	}
+	h1, p1, ok1 := parse(raw)
+	h2, p2, ok2 := parse(want)
+	return ok1 && ok2 && strings.EqualFold(h1, h2) && p1 == p2
+}
+
+// serveHTTPConnect terminates a CONNECT tunnel to a declared plaintext http://
+// destination and inspects every inner HTTP/1.1 request through forward. Unlike
+// serveTunnel it never forwards raw bytes: every inner request is parsed and
+// checked for path, method, bearer, origin stamping, held-key swapping, and
+// authority pinning.
+func (p *proxy) serveHTTPConnect(w http.ResponseWriter, r *http.Request, forward http.Handler) {
+	raw, buffered, err := http.NewResponseController(w).Hijack()
+	if err != nil {
+		return
+	}
+	defer raw.Close()
+	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil {
+		return
+	}
+	if err := buffered.Flush(); err != nil {
+		return
+	}
+	conn := &bufferedConn{Conn: raw, reader: buffered.Reader}
+	listener := &connectListener{Conn: conn, done: make(chan struct{})}
+	defer listener.Close()
+	server := &http.Server{ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ErrorLog: p.server.ErrorLog,
+		ConnState: func(_ net.Conn, state http.ConnState) {
+			if state == http.StateClosed {
+				_ = listener.Close()
+			}
+		},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, inner *http.Request) {
+			if inner.Method == http.MethodConnect || (inner.URL.IsAbs() && !strings.EqualFold(inner.URL.Scheme, "http")) {
+				http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+				return
+			}
+			if !sameAuthority(inner.Host, r.Host, "80") || (inner.URL.IsAbs() && !sameAuthority(inner.URL.Host, r.Host, "80")) {
+				http.Error(w, destinationDeniedMessage, http.StatusForbidden)
+				return
+			}
+			if !inner.URL.IsAbs() {
+				inner.URL.Scheme, inner.URL.Host = "http", r.Host
 			}
 			forward.ServeHTTP(w, inner)
 		}),

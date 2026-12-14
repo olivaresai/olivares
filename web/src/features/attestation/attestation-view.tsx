@@ -127,7 +127,7 @@ export function AttestationView() {
               Its first clause ("no releases exist yet") is the one claim on this page
               that a release-stamped binary refutes, and until 2026-08-14 it was shown
               unconditionally next to a live badge saying Published: two mutually
-              exclusive propositions on one screen (Codex sol max contrast, PR #730).
+              exclusive propositions on one screen (Codex sol max contrast, PR).
 
               Gating beats splitting HERE because splitting needs a new string in all
               seven locales, which CLAUDE.md routes through Codex sol max (a

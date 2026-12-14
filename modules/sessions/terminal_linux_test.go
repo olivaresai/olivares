@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,25 +52,68 @@ func startTestTerminal(t *testing.T, m *Module, tenant model.TenantID, ref strin
 	return term
 }
 
-// readUntil reads the terminal's output until it holds want, or fails at the deadline.
+// readUntil reads the terminal's output until its text holds want, or fails at the deadline.
 func readUntil(t *testing.T, term *terminal, want string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), testHangBound)
 	defer cancel()
 	var seen []byte
 	var pos uint64
-	for !bytes.Contains(seen, []byte(want)) {
+	for !bytes.Contains(shellText(seen), []byte(want)) {
 		chunk, err := term.read(ctx, pos)
 		if err != nil {
 			t.Fatalf("waiting for %q, saw %q: %v", want, seen, err)
 		}
 		seen = append(seen, chunk.Data...)
 		pos = chunk.Offset + uint64(len(chunk.Data))
-		if chunk.Exited && !bytes.Contains(seen, []byte(want)) {
+		if chunk.Exited && !bytes.Contains(shellText(seen), []byte(want)) {
 			t.Fatalf("the shell ended before %q, saw %q", want, seen)
 		}
 	}
 	return string(seen)
+}
+
+// osCommand is an operating system command a shell writes for the terminal emulator, ended by BEL or
+// ST, or not ended yet at the end of what was read. A login shell on a host whose systemd ships its
+// shell-context profile script writes one (OSC 3008) at every prompt. Its identifiers are hex and
+// UUIDs, which can hold the marker a test waits for ("bootid=…-42f1-…" holds "-42"), and it is
+// not text the shell printed.
+var osCommand = regexp.MustCompile("\x1b\\][^\x07\x1b]*(?:\x07|\x1b\\\\|\x1b?$)")
+
+// shellText is the terminal's output without its operating system commands.
+func shellText(seen []byte) []byte {
+	return osCommand.ReplaceAll(seen, nil)
+}
+
+// TestATerminalsTextLeavesOutItsShellContext: the output of a shell on a host whose profile
+// announces the shell's context (OSC 3008), as a hosted Ubuntu 26.04 runner's does, holds the
+// marker "-42" in its boot id before the shell has answered. The text a test waits in has no
+// such sequence, ended or still arriving, and keeps everything the shell printed.
+func TestATerminalsTextLeavesOutItsShellContext(t *testing.T) {
+	echo := "if [ -t 0 ]; then echo on-a-terminal-$((6*7)); else echo on-none-$((6*7)); fi\r\n"
+	shellContext := "\x1b]3008;start=f3c7c98e-2fd2-428a-936b-d8f251950637;type=shell;user=runner;" +
+		"bootid=0c7afcfa-f2b8-42f1-8897-a9d1db4b49d1;pid=20;cwd=/tmp/005"
+	for _, end := range []string{"\x1b\\", "\x07"} {
+		raw := []byte(echo + shellContext + end)
+		if !bytes.Contains(raw, []byte("-42")) {
+			t.Fatal("the fixture no longer holds the marker in its shell context")
+		}
+		if got := string(shellText(raw)); got != echo {
+			t.Fatalf("shellText(%q) = %q, want the echoed line alone", raw, got)
+		}
+		answered := append(raw, "on-a-terminal-42\r\n$ "...)
+		if got := string(shellText(answered)); got != echo+"on-a-terminal-42\r\n$ " {
+			t.Fatalf("shellText(%q) = %q, want the echo and the answer", answered, got)
+		}
+	}
+	for _, partial := range []string{shellContext, shellContext + "\x1b"} {
+		if got := string(shellText([]byte(echo + partial))); got != echo {
+			t.Fatalf("a shell context still arriving is text: shellText(%q) = %q", echo+partial, got)
+		}
+	}
+	if got := string(shellText([]byte("on-none-42\r\n"))); got != "on-none-42\r\n" {
+		t.Fatalf("plain text changed: %q", got)
+	}
 }
 
 func auditActions(t *testing.T, st store.Store, tenant model.TenantID) map[string][][]byte {

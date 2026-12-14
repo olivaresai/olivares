@@ -24,7 +24,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// The Community build does not carry single sign-on (EDITIONS I4, rule 5). Every SSO route
+// The Community build does not carry single sign-on. Every SSO route
 // answers 403 edition_required naming Olivares AI Business: reading and removing a stored
 // configuration, saving and testing one, and the sign-in start, callback and SAML metadata.
 // Never 501 sso_not_configured, which would tell a Community administrator to configure what

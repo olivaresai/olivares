@@ -246,6 +246,43 @@ func (a *Authenticator) TenantPrincipals(ctx context.Context, tenant model.Tenan
 	return out, nil
 }
 
+// Person is one of a tenant's people as an administrator is shown them: the principal their
+// decisions are asked for, and the address they sign in with.
+type Person struct {
+	Principal Principal
+	Email     string
+}
+
+// TenantPeople is the people of TenantPrincipals: its users, each once, with their email. An
+// API token is not a person; its owner is listed as a user.
+func (a *Authenticator) TenantPeople(ctx context.Context, tenant model.TenantID, assurance int) ([]Person, error) {
+	all, err := a.TenantPrincipals(ctx, tenant, assurance)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	var out []Person
+	err = a.st.AuthView(ctx, func(as store.AuthScope) error {
+		for _, p := range all {
+			if p.Kind != KindUser || p.UserID.IsZero() {
+				continue
+			}
+			u, e := as.Users().Get(ctx, p.UserID)
+			if errors.Is(e, store.ErrNotFound) {
+				continue
+			}
+			if e != nil {
+				return e
+			}
+			out = append(out, Person{Principal: p, Email: u.Email})
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // principalFromToken builds the principal for a stored token exactly as authToken
 // does (minus the secret check — the caller is enumerating, not authenticating) and
 // reports whether the token can authorize anything at all: a revoked, expired or

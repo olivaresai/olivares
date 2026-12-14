@@ -244,7 +244,7 @@ func WithProviderDriver(d ProviderDriver) Option {
 // WithOpenCodeSearchDir names the folder of the ripgrep that installing OpenCode
 // placed. OpenCode's glob and grep run the rg on its PATH, else one they
 // download from github.com, which a confined session cannot reach; an OpenCode
-// launch puts this folder first on PATH (prepareOpenCodeSearch) while its rg
+// launch puts this folder first on PATH (prepareToolSearch) while its rg
 // still has the pinned sha256.
 func WithOpenCodeSearchDir(dir, ripgrepSHA256 string) Option {
 	return func(m *Module) { m.rt.openCodeSearchDir, m.rt.openCodeRipgrepSHA256 = dir, ripgrepSHA256 }

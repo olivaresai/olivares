@@ -384,7 +384,7 @@ func TestAMessageBeforeTheInterruptedTurnsEndKeepsNoTurn(t *testing.T) {
 	}
 }
 
-// «Edit from here» on a session in its own worktree (ruling 45): a fork at its second
+// «Edit from here» on a session in its own worktree: a fork at its second
 // message starts in a new worktree that holds the files of that moment, the source's
 // checkpoint before that message, not the registered folder's checkout. Only the source's
 // launcher forks it; anyone else, like a missing session or turn, gets 404.

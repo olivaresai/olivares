@@ -43,6 +43,12 @@ import {
   LicenseRenewedNotice,
 } from './license-renewal-notice'
 import { LicenseActivationNotice } from './license-activation-notice'
+import { LicenseChannelNotice } from './license-channel-notice'
+import {
+  LicenseKeyActivation,
+  LicenseKeyActivationState,
+  offersKeyField,
+} from './license-key-activation'
 import { EDITION_SLOTS } from '../edition-slots'
 
 // The Business family activation is the LicenseActivation slot's (license-tab.tsx fills it from
@@ -186,6 +192,8 @@ export function LicenseTab() {
           <LicenseRenewalNotice license={licenseRead.license} />
           {/* A renewal this server made itself: said once, with the new paid term. */}
           <LicenseRenewedNotice license={licenseRead.license} />
+          {/* The Server's entitled package channel, when it cannot be read or renewed: since when and the command. */}
+          <LicenseChannelNotice license={licenseRead.license} />
           {/* Managed-externally note: the data-dir install is shadowed by an override. */}
           {licenseRead.license.managed_externally && (
             <p className="flex items-start gap-2 rounded-lg border border-line-strong bg-muted px-4 py-3 text-body text-text">
@@ -195,6 +203,19 @@ export function LicenseTab() {
               })}
             </p>
           )}
+          {licenseRead.license.key_activation ? (
+            <LicenseKeyActivationState
+              activation={licenseRead.license.key_activation}
+              switchStatus={licenseRead.license.edition_switch_status}
+            />
+          ) : null}
+          {offersKeyField(licenseRead.license) &&
+          !licenseRead.license.managed_externally ? (
+            <LicenseKeyActivation
+              switchAvailable={licenseRead.license.edition_switch_available}
+              initialSwitchStatus={licenseRead.license.edition_switch_status}
+            />
+          ) : null}
           <LicenseFacts license={licenseRead.license} actions={actions} />
           <IncludedModulesOff license={licenseRead.license} />
           {/* What runs here above the running edition: kept, readable, one summary. */}
@@ -211,10 +232,10 @@ export function LicenseTab() {
         </div>
       )}
 
-      {/*enterprise activation — per-add-on state + enable a preset. Shown
+      {/* Enterprise activation — per-add-on state + enable a preset. Shown
           only for the enterprise build (the community build 501s the endpoint). */}
-      {/* The activation families are Olivares AI Business (EDITIONS.md: its four families are
-          included in every Business licence), so they are drawn where a Business or Enterprise
+      {/* The activation families are Olivares AI Business (its four families are included in
+          every Business licence), so they are drawn where a Business or Enterprise
           licence is in effect, and never to an Engineer licence as «not included». */}
       {knownLicense?.edition &&
         !isCommunityEdition(knownLicense.edition) &&
@@ -404,7 +425,7 @@ const IN_EFFECT = ['valid', 'grace', 'perpetual']
  * The modules the licence in effect includes that are off on this server. While off, their
  * pages are in no navigation, so this is where an administrator learns of them, with the
  * way to Settings › Modules, where each turns on. Which edition holds a module is the module
- * spec's (MODULE_EDITIONS, from EDITIONS.md), never this page's. Nothing is read or said on
+ * spec's (MODULE_EDITIONS), never this page's. Nothing is read or said on
  * Community, under a licence not in effect, or to a reader the engine refuses the list.
  */
 function IncludedModulesOff({ license }: { license: LicenseStatusDTO }) {

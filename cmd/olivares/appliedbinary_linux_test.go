@@ -470,3 +470,38 @@ func TestHandOverDoesNotLoadAnArtifactItHasNotHashed(t *testing.T) {
 		t.Fatalf("a %d MiB file that is not the artifact cost %d MiB of allocation", size>>20, grown>>20)
 	}
 }
+
+// Two starts of one image (the server and its health check) can heal the slot at the same moment
+// from the same verified artifact. The other's rename replaces the file this start just wrote with
+// the same bytes under a new inode: the start proves what the path names again and runs it,
+// instead of giving up on the licensed build and running the image.
+func TestHandOverRunsTheSlotAnotherStartHealedAtTheSameMoment(t *testing.T) {
+	f := newStampFixture(t)
+	if err := os.WriteFile(f.slot(), []byte("not the release"), 0o755); err != nil { // a slot to heal
+		t.Fatal(err)
+	}
+	swapped := false
+	old := afterSlotHash
+	afterSlotHash = func() {
+		if got, _ := os.ReadFile(f.slot()); swapped || !bytes.Equal(got, f.rel.bin) {
+			return // only once this start has written the release's binary
+		}
+		swapped = true
+		stage := f.slot() + ".other-start"
+		if err := os.WriteFile(stage, f.rel.bin, 0o755); err != nil {
+			t.Error(err)
+			return
+		}
+		if err := os.Rename(stage, f.slot()); err != nil {
+			t.Error(err)
+		}
+	}
+	t.Cleanup(func() { afterSlotHash = old })
+	r := f.run(t)
+	if !swapped {
+		t.Fatal("the other start never healed the slot: the test did not race")
+	}
+	if r.execed != f.slot() {
+		t.Fatalf("exec = %q warned = %q, want the slot both starts healed", r.execed, r.warned)
+	}
+}

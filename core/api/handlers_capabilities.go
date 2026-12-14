@@ -431,6 +431,14 @@ func (s *Server) projectOperation(
 		// trusted concealment policy, including for target-only scan failures.
 		return unknownProjection(capabilityCodeEvidenceUnavailable)
 	}
+	if ref.HiddenFrom != nil {
+		// A row the route hides from this caller is projected as the route answers it:
+		// absent.
+		resource, row, lineageErr = hideEntityRow(r.Context(), p, tenant, descriptor.perm, *ref, id, resource, row)
+		if lineageErr != nil {
+			return unknownProjection(capabilityCodeEvidenceUnavailable)
+		}
+	}
 	resource.ID = id
 	if row == nil {
 		if ref.ConcealDeniedAsNotFound {

@@ -611,7 +611,7 @@ describe('the model in the New session dialog', () => {
     )
   })
 
-  // (srv17): the advanced launch opened on "Select a profile" while this form already
+  // The advanced launch opened on "Select a profile" while this form already
   // showed the sign-in it would use. It opens on the same sign-in, model and effort.
   it('hands the advanced launch the sign-in, model and effort the form shows', async () => {
     const user = userEvent.setup()

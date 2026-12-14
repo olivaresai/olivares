@@ -39,7 +39,7 @@ func signRelease(t *testing.T, priv ed25519.PrivateKey, ver string, bin []byte) 
 }
 
 // tarGzWithoutBinary is a real release archive that carries a LICENSE and no executable. Bytes
-// that are not a tar would not do: extractBinary takes those for a bare executable.
+// that are not a tar would not do: extractBinaryTo takes those for a bare executable.
 func tarGzWithoutBinary(t *testing.T) []byte {
 	t.Helper()
 	var buf bytes.Buffer
@@ -94,6 +94,25 @@ type handOverRun struct {
 	execed         string
 	notice, warned string
 	err            error
+}
+
+// recordAppliedRelease records an applied release whose artifact the test holds in memory, the
+// way an upgrade does: from a downloaded file (recordAppliedArtifact).
+func recordAppliedRelease(dataDir string, manifest, sig, artifact, binary []byte) error {
+	f, err := os.CreateTemp("", "olivares-test-artifact-*")
+	if err != nil {
+		return err
+	}
+	stage := &upgradeStage{dir: filepath.Dir(f.Name()), base: "olivares", artifact: f.Name(), artifactSHA: sha256hex(artifact)}
+	defer stage.discard()
+	_, err = f.Write(artifact)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	return recordAppliedArtifact(dataDir, manifest, sig, stage, sha256hex(binary))
 }
 
 // isolateTemp gives the test its own temporary directory, where hand-overs keep their stamps:
@@ -386,8 +405,8 @@ func TestHandOverToApplied(t *testing.T) {
 		if len(names) != 1 {
 			t.Fatalf("artifacts = %v, want only the newest", names)
 		}
-		if _, bin, err := verifyAppliedRelease(dataDir, third.pub); err != nil || !bytes.Equal(bin, third.bin) {
-			t.Fatalf("verify the second release: bin=%q err=%v", bin, err)
+		if _, binSHA, err := verifyAppliedRelease(dataDir, third.pub); err != nil || binSHA != sha256hex(third.bin) {
+			t.Fatalf("verify the second release: binary sha256 %s err=%v", binSHA, err)
 		}
 	})
 
@@ -413,8 +432,8 @@ func TestHandOverToApplied(t *testing.T) {
 			t.Fatal(err)
 		}
 		// The previous artifact is still there: only a successful record prunes it.
-		if _, bin, err := verifyAppliedRelease(dataDir, newer.pub); err != nil || !bytes.Equal(bin, newer.bin) {
-			t.Fatalf("the previous release no longer verifies: bin=%q err=%v", bin, err)
+		if _, binSHA, err := verifyAppliedRelease(dataDir, newer.pub); err != nil || binSHA != sha256hex(newer.bin) {
+			t.Fatalf("the previous release no longer verifies: binary sha256 %s err=%v", binSHA, err)
 		}
 	})
 
@@ -958,5 +977,144 @@ func TestHandOverSymlinkedDataDirDoesNotLoop(t *testing.T) {
 	})
 	if code != 0 || out.Len() != 0 {
 		t.Fatalf("code = %d stderr = %q", code, out.String())
+	}
+}
+
+func signChannelRelease(t *testing.T, priv ed25519.PrivateKey, channel, ver string, bin []byte) appliedRelease {
+	t.Helper()
+	archive := tarGzBinary(t, bin)
+	m := release.Manifest{
+		SchemaVersion: release.ManifestSchemaVersion,
+		Channel:       channel,
+		Version:       ver,
+		ReleasedAt:    time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC),
+		Artifacts: []release.Artifact{{
+			OS: runtime.GOOS, Arch: runtime.GOARCH,
+			Filename: "olivares_" + ver + "_" + runtime.GOOS + "_" + runtime.GOARCH + ".tar.gz",
+			SHA256:   hex.EncodeToString(sha256hash(archive)),
+			Size:     int64(len(archive)),
+		}},
+	}
+	mb, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig := base64.StdEncoding.EncodeToString(release.SignManifest(mb, priv))
+	return appliedRelease{
+		manifest: mb,
+		sig:      []byte(sig),
+		archive:  archive,
+		bin:      bin,
+		pub:      priv.Public().(ed25519.PublicKey),
+	}
+}
+
+func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T) {
+	stablePriv := newSigningKey(t)
+	stablePub := stablePriv.Public().(ed25519.PublicKey)
+	nightlyPriv := newSigningKey(t)
+	nightlyPub := nightlyPriv.Public().(ed25519.PublicKey)
+
+	nightly1 := signChannelRelease(t, nightlyPriv, release.ChannelNightly, "1.0.1-nightly.20261207.1", []byte("nightly-bin-1"))
+	nightly2 := signChannelRelease(t, nightlyPriv, release.ChannelNightly, "1.0.1-nightly.20261207.2", []byte("nightly-bin-2"))
+
+	// 1. appliedNote orders nightly versions properly (above 1.0.0, below 1.0.1).
+	noteKeep := appliedNote(nightlyPub, nightlyPub, "1.0.0", "1.0.1-nightly.20261207.1", "/data/ota/olivares", "embedded-nightly")
+	if !strings.Contains(noteKeep, "kept: /data/ota/olivares") {
+		t.Fatalf("appliedNote(1.0.0 -> nightly) = %q, want kept", noteKeep)
+	}
+	noteOlder := appliedNote(nightlyPub, nightlyPub, "1.0.1", "1.0.1-nightly.20261207.1", "/data/ota/olivares", "embedded-nightly")
+	if !strings.Contains(noteOlder, "older than the image") {
+		t.Fatalf("appliedNote(1.0.1 -> nightly) = %q, want older than the image", noteOlder)
+	}
+
+	// 2. appliedProbeTarget and handOverWithKeys honor an applied nightly release over a 1.0.0 image.
+	setupApplied := func(t *testing.T, rel appliedRelease) (dataDir, image, slot string) {
+		t.Helper()
+		isolateTemp(t)
+		dataDir = t.TempDir()
+		image = filepath.Join(t.TempDir(), "olivares")
+		if err := os.WriteFile(image, []byte("image-binary"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := recordAppliedRelease(dataDir, rel.manifest, rel.sig, rel.archive, rel.bin); err != nil {
+			t.Fatal(err)
+		}
+		slot = appliedBinaryPath(dataDir)
+		if err := os.WriteFile(slot, rel.bin, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dataDir, image, slot
+	}
+
+	dataDir, image, slot := setupApplied(t, nightly1)
+	oldVer := version
+	version = "1.0.0"
+	t.Cleanup(func() { version = oldVer })
+
+	if got := appliedProbeTargetWithKeys(dataDir, stablePub, nightlyPub, image); got != slot {
+		t.Fatalf("appliedProbeTargetWithKeys(1.0.0 image, nightly.1 applied) = %q, want %q", got, slot)
+	}
+
+	var stderr bytes.Buffer
+	var execed string
+	code := handOverWithKeys([]string{image, "serve", "--data-dir", dataDir}, image, stablePub, nightlyPub, &stderr, func(p string) error {
+		execed = p
+		return nil
+	})
+	if code != 0 || execed != slot {
+		t.Fatalf("handOverWithKeys(1.0.0 -> nightly.1) code=%d execed=%q stderr=%q", code, execed, stderr.String())
+	}
+
+	// 3. Newer nightly (1.0.1-nightly.20261207.2) hands over from an older nightly image (.1).
+	dataDir2, image2, slot2 := setupApplied(t, nightly2)
+	version = "1.0.1-nightly.20261207.1"
+	execed = ""
+	stderr.Reset()
+	code = handOverWithKeys([]string{image2, "serve", "--data-dir", dataDir2}, image2, stablePub, nightlyPub, &stderr, func(p string) error {
+		execed = p
+		return nil
+	})
+	if code != 0 || execed != slot2 {
+		t.Fatalf("handOverWithKeys(nightly.1 -> nightly.2) code=%d execed=%q stderr=%q", code, execed, stderr.String())
+	}
+
+	// 4. Image 1.0.1 is newer than 1.0.1-nightly.20261207.2, so image runs instead of slot.
+	version = "1.0.1"
+	execed = ""
+	stderr.Reset()
+	code = handOverWithKeys([]string{image2, "serve", "--data-dir", dataDir2}, image2, stablePub, nightlyPub, &stderr, func(p string) error {
+		execed = p
+		return nil
+	})
+	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "is newer than the applied release") {
+		t.Fatalf("handOverWithKeys(1.0.1 -> nightly.2) must run image: code=%d execed=%q stderr=%q", code, execed, stderr.String())
+	}
+
+	// 5. Domain separation: stable manifest signed by nightly key MUST be rejected,
+	//    and nightly manifest signed by stable key MUST be rejected.
+	version = "1.0.0"
+	forgedStable := signChannelRelease(t, nightlyPriv, release.ChannelStable, "1.0.1", []byte("forged-stable"))
+	badDir, badImg, _ := setupApplied(t, forgedStable)
+	execed = ""
+	stderr.Reset()
+	code = handOverWithKeys([]string{badImg, "serve", "--data-dir", badDir}, badImg, stablePub, nightlyPub, &stderr, func(p string) error {
+		execed = p
+		return nil
+	})
+	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "ignoring the applied release") {
+		t.Fatalf("stable manifest signed by nightly key MUST be ignored: code=%d execed=%q stderr=%q", code, execed, stderr.String())
+	}
+
+	wrongKeyNightly := signChannelRelease(t, stablePriv, release.ChannelNightly, "1.0.1-nightly.20261207.2", []byte("wrong-key-nightly"))
+	badDir2, badImg2, _ := setupApplied(t, wrongKeyNightly)
+	execed = ""
+	stderr.Reset()
+	code = handOverWithKeys([]string{badImg2, "serve", "--data-dir", badDir2}, badImg2, stablePub, nightlyPub, &stderr, func(p string) error {
+		execed = p
+		return nil
+	})
+	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "ignoring the applied release") {
+		t.Fatalf("nightly manifest signed by stable key MUST be ignored: code=%d execed=%q stderr=%q", code, execed, stderr.String())
 	}
 }

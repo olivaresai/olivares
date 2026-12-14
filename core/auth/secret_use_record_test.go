@@ -52,7 +52,7 @@ func useEntries(t *testing.T, st store.Store, action string) []useEntry {
 }
 
 // recordingSecretStore is the store as the composition root wires it where the running
-// edition holds session-secrets (Olivares AI Engineer and Business, EDITIONS.md X5): uses
+// edition holds session-secrets (Olivares AI Engineer and Business): uses
 // go in the record.
 func recordingSecretStore(st store.Store, sealer auth.SecretSealer) *auth.SecretStore {
 	s := auth.NewSecretStore(st, sealer)

@@ -158,10 +158,12 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	// Governed connections: a database, an SSH host or a service a session reaches
 	// through the engine. Business implementation; Community keeps the 501 routes.
 	m.registerConnectionRoutes(reg)
-	// Sharing a session with guests, and a folder by link: Olivares AI Business (EDITIONS K4).
+	// Sharing a session with guests, and a folder by link: Olivares AI Business.
 	// Community registers every sharing route to refuse it naming Business, never a 404.
 	m.shareRoutes(reg)
 	m.workspaceRoutes(reg)
+	// A stored restriction below its edition, and the administrator's lift (restriction_lift.go).
+	m.restrictionRoutes(reg)
 	m.templateRoutes(reg)
 	m.providerProfileRoutes(reg)
 	m.workRoutes(reg)
@@ -212,7 +214,7 @@ func (m *Module) handleListLive(w http.ResponseWriter, r *http.Request, mc api.M
 		q.Filters = append(q.Filters, eq(colSessionRef, v))
 	}
 	out := listResponse[liveDTO]{Items: []liveDTO{}}
-	own, ownOnly := m.sessionsListed(r.Context(), mc)
+	own, ownOnly := m.sessionsListed(auth.WithAuthorizationRecording(r.Context(), nil), mc)
 	err := mc.Data.View(r.Context(), func(sc store.Scope) error {
 		repo, err := sc.Ext(liveKind)
 		if err != nil {

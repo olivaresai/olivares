@@ -68,6 +68,10 @@ func TestToolsReadIsTheDriverTable(t *testing.T) {
 			row["vendor"] != f.Vendor || row["monogram"] != f.Monogram || row["color"] != f.Color {
 			t.Fatalf("row %d = %v, want %s %q stem %q session %v vendor %q mark %q %q", i, row, f.Key, f.Name, f.NameStem(), f.Session, f.Vendor, f.Monogram, f.Color)
 		}
+		// Every list of tools offers a tool only where the release offers it.
+		if got, listed := row["not_offered"]; (f.NotOffered == "" && listed) || (f.NotOffered != "" && got != f.NotOffered) {
+			t.Fatalf("%s: not_offered = %v, want %q (absent when empty)", f.Key, got, f.NotOffered)
+		}
 		// The console asks a tool's sign-in routes only when the engine runs its login.
 		if got, listed := row["sign_in"]; (f.SignIn == "" && listed) || (f.SignIn != "" && got != f.SignIn) {
 			t.Fatalf("%s: sign_in = %v, want %q (absent when empty)", f.Key, got, f.SignIn)

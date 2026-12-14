@@ -22,18 +22,15 @@ func readContainerAs(t *testing.T, ref string, read bool) {
 // CONTAINER-NEXT-STEP: the step after `license install` in a container printed `docker compose exec`,
 // which exits 1 on a `docker run` container and from the root of the repository clone, where the
 // Compose file is deploy/compose/docker-compose.yml. The step names the container with docker exec,
-// which runs as written in both, and gives the Compose form on a line of its own that says where
-// it runs.
+// which runs as written in both, and is the activation itself: the server restarts on its own.
 func TestTheContainerStepRunsAsWrittenForDockerRunAndCompose(t *testing.T) {
 	readContainerAs(t, "3f2a9c1b7d4e", true)
 	note := editionSwitchNote(withEdition(editionSwitchStep(installContainer, false), "engineer"))
 	want := []string{
 		"This license is for Olivares AI Engineer and this installation runs Olivares AI Community.",
-		"Next step: docker exec -i -e OLIVARES_UPGRADE_TOKEN 3f2a9c1b7d4e olivares upgrade --edition engineer --yes",
-		"Then restart the container: docker restart 3f2a9c1b7d4e. The licensed build is kept in the data volume and survives a recreate.",
-		"With Docker Compose, the same from the clone of the repository you started it from: " +
-			"docker compose -f deploy/compose/docker-compose.yml exec -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition engineer --yes, " +
-			"then docker compose -f deploy/compose/docker-compose.yml restart olivares.",
+		"Next step: docker exec -it 3f2a9c1b7d4e olivares activate",
+		"Enter the activation key from your license email: the server in this container restarts by itself on the licensed build of the same version, " +
+			"kept in the data volume across a restart, a recreate and a pull of a newer image.",
 	}
 	if got := strings.Split(note, "\n"); strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("note:\n%s\nwant:\n%s", note, strings.Join(want, "\n"))
@@ -42,22 +39,18 @@ func TestTheContainerStepRunsAsWrittenForDockerRunAndCompose(t *testing.T) {
 	// A container whose ID cannot be read is named as both documented ways name it, and the step says so.
 	readContainerAs(t, "olivares", false)
 	step := editionSwitchStep(installContainer, false)
-	if step.Command != "docker exec -i -e OLIVARES_UPGRADE_TOKEN olivares olivares upgrade --edition business --yes" ||
-		!strings.HasPrefix(step.Then, "Then restart the container: docker restart olivares. olivares is the container's name in the documented docker run and Compose files; if yours has another, use that name or the ID that docker ps shows.") {
+	if step.Command != "docker exec -it olivares olivares activate" ||
+		!strings.HasSuffix(step.Then, " olivares is the container's name in the documented docker run and Compose files; if yours has another, use that name or the ID that docker ps shows.") {
 		t.Fatalf("step = %+v", step)
 	}
 }
 
-// Without a download token the connect command runs in the container too, and the Compose form
-// stays the last line.
-func TestTheContainerConnectCommandNamesTheContainer(t *testing.T) {
+// Without a download token the step is the same: the activation key is the only credential.
+func TestTheContainerStepNeedsNoDownloadToken(t *testing.T) {
 	readContainerAs(t, "3f2a9c1b7d4e", true)
-	step := editionSwitchStep(installContainer, true)
-	lines := strings.Split(step.Then, "\n")
-	if len(lines) != 2 || step.ConsoleAction ||
-		!strings.Contains(lines[0], "or connect this installation once with `docker exec -i 3f2a9c1b7d4e olivares license connect start --data-dir /var/lib/olivares --business-id <id> --holder-id <id> --license-id <id>`") ||
-		!strings.HasPrefix(lines[1], "With Docker Compose, the same from the clone of the repository you started it from: ") {
-		t.Fatalf("step = %+v", step)
+	with, without := editionSwitchStep(installContainer, true), editionSwitchStep(installContainer, false)
+	if with != without || with.ConsoleAction || strings.Contains(with.Then, "OLIVARES_UPGRADE_TOKEN") || strings.Contains(with.Then, "license connect") {
+		t.Fatalf("step with no token = %+v, without = %+v", with, without)
 	}
 }
 

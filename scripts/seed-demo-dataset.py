@@ -1664,7 +1664,7 @@ def step_backup(api, ctx):
 
 # ------------------------------------------------------------------------------ vault and access map
 SECRETS = "/v1/console/secrets?scope=tenant"
-# The administrator's personal vault (EDITIONS X3, every edition): (label, kind, description, fields). Each value
+# The administrator's personal vault (every edition): (label, kind, description, fields). Each value
 # is made here at seed time, so nothing secret-shaped lives in this file, and it is never printed. The labels
 # and descriptions are what the Vault list shows; the values stay sealed (core/auth/vault_item.go).
 VAULT_ITEMS = (

@@ -13,8 +13,8 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-// A license is active on one server at a time, and nothing counts servers (EDITIONS.md rule 6,
-// F8). While an instance lease of a valid license runs on this server, LicenseStatus says so
+// A license is active on one server at a time, and nothing counts servers. While an instance
+// lease of a valid license runs on this server, LicenseStatus says so
 // (active_on_this_server) and the license card says «Active on this server». It carries no count
 // of servers or instances in any case: no instances object, and no number of either.
 func TestLicenseStatusSaysActiveOnThisServerOnlyWhileALeaseRuns(t *testing.T) {
@@ -83,8 +83,8 @@ func TestLicenseStatusSaysActiveOnThisServerOnlyWhileALeaseRuns(t *testing.T) {
 	})
 	t.Run("a lease that ended unrenewed: absent", func(t *testing.T) {
 		thisEdition.licenseActiveHere = answer(true)
-		thisEdition.licenseRenewal = func(license.Verified, string) (string, time.Time, string) {
-			return license.RenewalNotRenewed, now.Add(-time.Hour), ""
+		thisEdition.licenseLeaseRenewal = func(license.Verified, string) (string, time.Time, string, time.Time) {
+			return license.RenewalNotRenewed, now.Add(-time.Hour), "", time.Time{}
 		}
 		if got, wire := statusOf(t); got || wire["active_on_this_server"] != nil {
 			t.Fatalf("active_on_this_server = %v; want absent once the lease ended", got)

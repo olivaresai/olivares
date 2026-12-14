@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// NO HARDCODED SENTENCE IN THE CONSOLE'S JSX (COURSE journey 6: a member in their own language).
+// NO HARDCODED SENTENCE IN THE CONSOLE'S JSX (a member reads the console in their own language).
 //
 // Every word a person reads goes through `t()`, so it is translated, reviewed and held by the
 // parity and English-copy gates. `eslint-rules/no-hardcoded-text.js` flags the JSX text and the

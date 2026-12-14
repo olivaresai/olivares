@@ -17,7 +17,7 @@ const (
 	claudePrompt = `Opening browser to sign in...\nIf the browser did not open, visit: https://claude.com/cai/oauth/authorize?code=true&state=stub\nPaste code here if prompted > `
 )
 
-// #470 (clean-host audit, O1): Codex could not reach its sign-in service, printed
+// Codex could not reach its sign-in service, printed
 // why and exited 1, and the page said only "The sign-in did not complete". The
 // failed sign-in now carries the tool's own last line, its exit status and one
 // next step, and never a secret, a URL path or query, or the one-time code.
@@ -36,7 +36,7 @@ func TestAFailedSignInSaysTheToolsOwnReason(t *testing.T) {
 		last: `Error logging in with device code: device code request failed with status 403 Forbidden`,
 		want: "Codex stopped (exit status 1): Error logging in with device code: device code request failed with status 403 Forbidden. Fix that, then start the sign-in again.",
 	}, {
-		// An unreachable service (#470's host): Codex prints this one line before
+		// An unreachable service: Codex prints this one line before
 		// any link or code; its URL is not a link that ends the reason.
 		name: "unreachable before any link", driver: "codex",
 		last: `Error logging in with device code: error sending request for url (https://auth.openai.com/api/accounts/deviceauth/usercode)`,
@@ -129,7 +129,7 @@ func TestASignInReasonCarriesNoSecret(t *testing.T) {
 		{line: `{"error":"authorization_pending","error_description":"The user has not yet approved"}`, want: `{"error":"authorization_pending","error_description":"The user has not yet approved"}`},
 		{line: "Paste code here if prompted > Invalid code", want: "Paste code here if prompted > Invalid code"},
 		{line: "authorization: failed because the token expired", want: "authorization: failed because the token expired"},
-		// Shapes the #546 review measured leaking.
+		// Shapes measured leaking.
 		{line: "Code: K7M2QX9P expired", want: "Code: [REDACTED] expired"},
 		{line: "error: code Z9Y8X7W6 expired", code: "K7M2QX9P", want: "error: code [REDACTED] expired"},
 		{line: "invalid grant code=SplxlOBeZQQYbYS6WxSbIA", want: "invalid grant code=[REDACTED]"},
@@ -214,7 +214,7 @@ func TestAFailedSignInWithoutAToolErrorKeepsThePlainSentence(t *testing.T) {
 		"killed":              {"codex", "#!/bin/sh\necho 'Waiting for the device code'\nkill -9 $$\n"},
 		"exit 1 after prompt": {"codex", "#!/bin/sh\nprintf '" + codexPrompt + "'\nsleep 1\nexit 1\n"},
 		// Grok's prompt ends with its waiting line, Claude's with its paste prompt
-		// (no newline, read at EOF): neither is a reason (#546 review).
+		// (no newline, read at EOF): neither is a reason.
 		"grok: exit 1 after prompt":          {"grok", "#!/bin/sh\nprintf '" + grokPrompt + "'\nsleep 1\nexit 1\n"},
 		"claude: exit 1 after prompt":        {"claude", "#!/bin/sh\nprintf '" + claudePrompt + "'\nsleep 1\nexit 1\n"},
 		"grok: an error, then waiting again": {"grok", "#!/bin/sh\nprintf '" + grokPrompt + "error: slow down\\nWaiting for approval…\\n'\nsleep 1\nexit 1\n"},

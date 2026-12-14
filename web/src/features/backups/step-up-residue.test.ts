@@ -68,6 +68,10 @@ const SUJETOS = [
     : []),
 ]
 
+// A role decision reads `isForbidden` (any 403) or `isRoleRefusal` (the 403 that refuses the
+// role, by its code: lib/api/errors.ts); either swallows a step-up request it reaches first.
+const ROL = '(?:isForbidden|isRoleRefusal)'
+
 const leer = (rel: string) =>
   sinComentarios(readFileSync(join(FEATURES, rel), 'utf8'))
 /**
@@ -120,7 +124,7 @@ describe('the ceremony residue: the accusation never goes without the way out in
     const ALCANCE = 15
     for (const rel of SUJETOS) {
       const l = leer(rel)
-      const roles = todas(l, 'isForbidden', false)
+      const roles = todas(l, ROL, false)
       const ceremonias = todas(l, 'isStepUpRequired')
       expect(
         roles.length,
@@ -237,7 +241,7 @@ describe('the ceremony residue: the accusation never goes without the way out in
     for (const rel of SUJETOS) {
       const l = leer(rel)
       expect(l.length, `${rel} empty`).toBeGreaterThan(50)
-      expect(primera(l, 'isForbidden'), `${rel} no decide el rol`).not.toBe(
+      expect(primera(l, ROL), `${rel} no decide el rol`).not.toBe(
         Number.POSITIVE_INFINITY,
       )
     }

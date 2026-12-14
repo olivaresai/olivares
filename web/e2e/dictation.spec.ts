@@ -143,7 +143,7 @@ test('dictation fills the composer from the microphone and never leaves the engi
           init?.method ?? (input instanceof Request ? input.method : 'GET')
         ).toUpperCase()
         const path = new URL(url, window.location.href).pathname
-        // Dictation is Engineer's (EDITIONS): the demo engine is a Community build, so
+        // Dictation is Engineer's: the demo engine is a Community build, so
         // the stand-in names an Engineer license on the commercial build.
         if (path === '/v1/server-info') {
           const info = await (await real(input, init)).json()

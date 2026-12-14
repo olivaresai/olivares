@@ -71,8 +71,10 @@ func TestACPDriverRunsTheCourseRegistryAgents(t *testing.T) {
 		args          []string
 		env           []EnvVar
 	}{
-		"muse-code":      {"muse", "XDG_DATA_HOME", []string{"acp"}, []EnvVar{{Name: "MUSE_EXPERIMENTAL_ACP", Value: "on"}}},
-		"qwen-code":      {"qwen", "QWEN_HOME", []string{"--acp", "--experimental-skills"}, nil},
+		"muse-code": {"muse", "XDG_DATA_HOME", []string{"acp"}, []EnvVar{{Name: "MUSE_EXPERIMENTAL_ACP", Value: "on"}}},
+		// Qwen Code runs in the process the engine started: its relaunch re-executes Node.js,
+		// which the operating system's confinement refuses a tool in its own domain.
+		"qwen-code":      {"qwen", "QWEN_HOME", []string{"--acp", "--experimental-skills"}, []EnvVar{{Name: "QWEN_CODE_NO_RELAUNCH", Value: "true"}}},
 		"kimi-code":      {"kimi", "KIMI_CODE_HOME", []string{"acp"}, nil},
 		"glm-agent":      {"glm-acp-agent", "XDG_CONFIG_HOME", nil, nil},
 		"github-copilot": {"copilot", "COPILOT_HOME", []string{"--acp"}, nil},

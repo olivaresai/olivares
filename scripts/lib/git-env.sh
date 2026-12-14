@@ -29,8 +29,8 @@
 #     user.name  REAL -> t          user.email  real@… -> t@example.invalid
 #     core.bare  false -> true      tags        (none) -> base
 #     refs       +refs/heads/sidelane +refs/tags/base
-#     the linked worktree's HEAD    feature/real-lane -> sidelane
-#   In production this left the branch of PR #526 pointing at a fixture commit.
+#     the linked worktree's HEAD    feature/real-work -> sidelane
+#   In production this left the branch of a pull request pointing at a fixture commit.
 #   The same run WITHOUT GIT_DIR exported leaves the repo untouched: the variable
 #   is the whole vector.
 #

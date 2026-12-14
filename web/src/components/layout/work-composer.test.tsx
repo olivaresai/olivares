@@ -809,7 +809,7 @@ const conversationSource = Object.values(
 )[0]!
 
 describe('WorkComposer layout and disclosure', () => {
-  // Area 4949 V15, «≤ 760 px: thread full width, composer pinned». A proof test, expected to pass at its
+  // «≤ 760 px: thread full width, composer pinned». A proof test, expected to pass at its
   // own commit: the composer's dock does not shrink, so a long thread scrolls above it and it stays at the
   // foot; the 780 px column is a cap that only binds above 760 px, below it the column takes the whole
   // width. jsdom has no layout; the 390 px measure is the browser walk of every route (the phone spec).

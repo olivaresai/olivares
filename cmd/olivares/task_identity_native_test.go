@@ -34,7 +34,7 @@ type nativeWorkRefusal struct {
 	Capability string `json:"capability"`
 }
 
-// Run locally through heavy-job: this starts the production native runner with
+// It runs on a build host: this starts the production native runner with
 // a provider-protocol fixture. The credential reaches the test only through a FIFO in
 // the session's own folder, a channel its confinement keeps (a confined session runs
 // behind its own network boundary, so a loopback server of this test is out of its
@@ -117,7 +117,7 @@ func TestTaskIdentityNativeMCPAndInference(t *testing.T) {
 			}
 			tenant = createOrganizationFixture(t, eng.store, "Native task identity", "native-task-identity").TenantID.String()
 			policy := map[string]any{"record_mandatory": true, "gate_model_access": false, "gate_budget": false, "gate_residency": false, "gate_context_window": false, "gate_dlp_request": false, "gate_dlp_response": false}
-			// The inference proxy is Olivares AI Engineer's (EDITIONS.md P10): the Messages half
+			// The inference proxy is Olivares AI Engineer's: the Messages half
 			// of the task runs where the build carries the proxy, and the MCP half everywhere.
 			proxied := thisEdition.name != "community"
 			if proxied {

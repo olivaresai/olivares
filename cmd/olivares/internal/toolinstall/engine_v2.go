@@ -43,23 +43,34 @@ func (e *Engine) PlanV2(ctx context.Context, req RequestV2) (*PlanV2, error) {
 // An engine that places helpers (EngineOptions.PlaceHelpers) also places the programs a
 // tool runs beside it: the pinned Node.js before an ACP Registry npm agent (its probe and
 // its launcher run it, so a host needs no Node.js of its own), and the pinned ripgrep
-// OpenCode's glob and grep run (ensureRipgrep), after the release is placed or
-// found in place. Installing again gives an earlier install its helper.
+// the tools that search with rg run (ensureRipgrep: OpenCode, Qwen Code), after the
+// release is placed or found in place. Installing again gives an earlier install its helper.
 func (e *Engine) InstallV2(ctx context.Context, req RequestV2, approved *PlanV2, progress io.Writer) (*ReceiptV2, *PlanV2, error) {
 	if progress == nil {
 		progress = io.Discard
 	}
 	helpers := e.placeHelpers && req.Declaration == nil
 	rec, plan, err := e.installV2(ctx, req, approved, progress)
-	if err != nil || !helpers || req.Driver != DriverOpenCode {
+	if err != nil || !helpers || !searchesWithRipgrep(req.Driver) {
 		return rec, plan, err
 	}
-	p, perr := e.requestV2Provider(req)
-	archive, ok := p.(*ReleaseArchive)
-	if perr != nil || !ok {
+	var fetch fetcher
+	switch p, _ := e.requestV2Provider(req); p := p.(type) {
+	case *ReleaseArchive:
+		fetch = p.fetch
+	case *RegistryArchive:
+		fetch = p.fetch
+	default:
 		return rec, plan, err
 	}
-	return rec, plan, ensureRipgrep(ctx, archive.fetch, req.DestRoot, req.Platform.Arch, progress)
+	err = ensureRipgrep(ctx, fetch, req.DestRoot, req.Platform.Arch, progress)
+	if err != nil && req.Driver != DriverOpenCode {
+		// Qwen Code searches without it (its own search, or the rg its package bundles where
+		// nothing refuses it), so a host that cannot fetch it still installs Qwen Code.
+		fmt.Fprintf(progress, "the pinned ripgrep was not placed (%v); %s searches without it\n", err, req.Driver)
+		return rec, plan, nil
+	}
+	return rec, plan, err
 }
 
 func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2, progress io.Writer) (*ReceiptV2, *PlanV2, error) {
@@ -103,12 +114,19 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 			return nil, plan, err
 		}
 	}
-	// The pinned Node.js an npm agent's probe and launcher run is placed before the agent (its
-	// launcher names it), and only for a valid request whose plan is the approved one: a
-	// refused install downloads nothing. ensureNode takes the root's lock itself.
-	if reg, ok := p.(*RegistryArchive); ok && e.placeHelpers && req.Declaration == nil && registryNPMDriver(req.Driver) {
-		if err := ensureNode(ctx, reg.fetch, req.DestRoot, plan.Selection.Platform, progress); err != nil {
-			return nil, plan, err
+	// The pinned Node.js an npm agent's or Gemini CLI's probe and launcher run is placed
+	// before the agent (its launcher names it), and only for a valid request whose plan is
+	// the approved one: a refused install downloads nothing. ensureNode takes the root's lock
+	// itself.
+	if e.placeHelpers && req.Declaration == nil {
+		if reg, ok := p.(*RegistryArchive); ok && registryNPMDriver(req.Driver) {
+			if err := ensureNode(ctx, reg.fetch, req.DestRoot, plan.Selection.Platform, progress); err != nil {
+				return nil, plan, err
+			}
+		} else if ra, ok := p.(*ReleaseArchive); ok && req.Driver == DriverGemini {
+			if err := ensureNode(ctx, ra.fetch, req.DestRoot, plan.Selection.Platform, progress); err != nil {
+				return nil, plan, err
+			}
 		}
 	}
 	root, err := openRoot(req.DestRoot, true)
@@ -243,7 +261,7 @@ func (e *Engine) installV2(ctx context.Context, req RequestV2, approved *PlanV2,
 	if err := e.refuseUnconfinedUnsigned(plan.Selection.Driver); err != nil {
 		return nil, plan, err
 	}
-	probe, err := p.Probe(e.probeContext(ctx), exeAbs, filepath.Join(req.DestRoot, scratch), plan.Selection.Version)
+	probe, err := p.Probe(e.probeContext(ctx, req.DestRoot), exeAbs, filepath.Join(req.DestRoot, scratch), plan.Selection.Version)
 	if err != nil {
 		return nil, plan, err
 	}

@@ -25,11 +25,13 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	coreconfine "github.com/olivaresai/olivares/core/runtime/confine"
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/core/serverhandover"
 	"github.com/olivaresai/olivares/core/webaddr"
 	"github.com/olivaresai/olivares/core/webui"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	sessionegress "github.com/olivaresai/olivares/modules/sessions/egress"
 )
 
 // serveOptions are the resolved knobs for running the engine. Both `serve` and
@@ -294,7 +296,8 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	ctx, cancelServe := context.WithCancel(ctx)
 	defer cancelServe()
 	restart := &selfRestart{cancel: cancelServe, log: log}
-	eng, err := boot(ctx, bootConfig{
+	serviceStatus("Starting: opening the store; the console answers once it is prepared.")
+	eng, err := boot(withServiceStatus(ctx), bootConfig{
 		Restart:                restart,
 		upgradeSnapshotRequest: upgradeSnapshotRequest,
 		DataDir:                opts.dataDir, Engine: opts.engine, DSN: opts.dsn, AdminDSN: opts.adminDSN, OwnerDSN: opts.ownerDSN, LicenseFile: opts.lic, TLSKey: opts.tlsKey,
@@ -334,11 +337,19 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 		log.Warn("sessions: another engine serves this data directory; its sessions' temporary directories were left in place, and this engine holds the folder once that engine exits")
 	} else if err != nil {
 		log.Warn("sessions: the start-up sweep of the confined children's temporary directories did not complete; folders a previous engine left stay until a start-up sweep completes", "err", err)
+	} else if err := sessionegress.SweepRuntimeRoot(); err != nil {
+		// Held by this engine: the session proxies' working directories a previous engine left in the data directory.
+		log.Warn("sessions: the start-up sweep of the session proxies' directories did not complete; what a previous engine left stays until a start-up sweep completes", "err", err)
 	}
 	// Before any listener starts: this node's activation and module profile must
 	// match the deployment settings record, or the engine restarts once to build
 	// its modules from the record (productsettings.go, moduleprofile_settings.go).
+	serviceStatus("Starting: the store is prepared; starting the modules and the listeners.")
 	if err := reconcileBeforeServing(ctx, eng, log); err != nil {
+		var again *selfRestartError
+		if errors.As(err, &again) {
+			serviceStatus("Restarting before serving (" + again.reason + "); the console answers after the next start.")
+		}
 		return err
 	}
 
@@ -348,6 +359,8 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	cp := startCheckpointer(eng.signer, eng.store, opts.checkpointInterval, log, eng.metrics)
 	if opts.checkpointInterval > 0 {
 		eng.jobsNotRunning.coverageJob(eng.estateEnumerable, api.JobAuditCheckpoints, log)
+		eng.api.SetAfterSetupTenant(cp.anchorSetup)
+		cp.trigger()
 	}
 	defer func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), finalCheckpointBound)
@@ -691,6 +704,7 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if tcp, ok := owned.listeners[0].Addr().(*net.TCPAddr); ok {
 		servedPort = tcp.Port
 	}
+	serviceStatus(fmt.Sprintf("Serving: the console listens on port %d.", servedPort))
 	if portPlan.image && portPlan.followsPort && portError == "" {
 		moved, err := eng.authr.ConfirmImageConsolePort(ctx, portPlan.saved, servedPort, listenPortOf(portPlan.deployment))
 		if err != nil {
@@ -740,7 +754,13 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	if eng.managedPublicAddr.Origin != "" {
 		declared = eng.managedPublicAddr
 	}
-	consoleAddr = resolveConsoleAddress(declared, opts.listen, opts.insecure)
+	// A bind to port 0 serves the port the kernel gave it: the banner and console.json name that
+	// port, so whoever started the engine on a free port can find it without racing for one.
+	browseListen := opts.listen
+	if _, port, err := net.SplitHostPort(opts.listen); err == nil && port == "0" && servedPort != 0 {
+		browseListen = withListenPort(opts.listen, servedPort)
+	}
+	consoleAddr = resolveConsoleAddress(declared, browseListen, opts.insecure)
 	resolved := consoleAddr.withPlan(eng.webAuthn)
 	if err := runAnnouncement(ctx, out, eng, resolved, announce); err != nil {
 		return withCloseErrors(err, owned.closeAll())
@@ -751,6 +771,21 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// container, with no shell and no credential (consolestate.go). A failure here
 	// is logged and never fatal: the engine is up and the banner was delivered.
 	state := newConsoleState(resolved, opts.listen, opts.grpcListen, opts.insecure)
+	// An engine that SELinux should confine and does not says so at every start, in the banner's stream and the log.
+	selfSELinux := probeEngineSELinux()
+	state.SELinux, state.SELinuxUnconfined = selfSELinux.Context, selfSELinux.Unconfined
+	if selfSELinux.Unconfined {
+		writeSELinuxUnconfined(out, selfSELinux.Context)
+		log.Warn("SELinux does not confine the engine", "context", selfSELinux.Context, "advice", selinuxUnconfinedAdvice(selfSELinux.Context))
+	}
+	// An engine SELinux confines under an older policy package than it needs says so at every start too: its sessions
+	// are refused until the policy package of its release is installed (olivares doctor names it as well).
+	if found, behind := selinuxPolicyBehindSelf(selfSELinux); behind {
+		advice := coreconfine.SELinuxPolicyBehindAdvice(found)
+		fmt.Fprintf(out, "\n=== SELINUX POLICY OLDER THAN THIS ENGINE ===\n%s.\n=============================================\n\n", advice)
+		log.Warn("the SELinux policy package is older than this engine needs; no session starts", "found", found,
+			"needed", coreconfine.SELinuxPolicyFloor, "advice", advice)
+	}
 	publicURL := ""
 	if state.Declared {
 		publicURL = state.Browse
@@ -811,6 +846,16 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// the moment it expires (the degradation half is observability; the seat policy
 	// already enforces the expiry per call). OFF the shutdown path.
 	go watchLicenseExpiry(ctx, eng, log)
+	// Unified 12h activation refresh loop inside the running engine
+	// (replaces the legacy root systemd timer; silent no-op unless activation-refresh.json exists).
+	go watchActivationRefresh(ctx, eng, log)
+	// A container or a pod restarts itself onto the licensed build of its image's version once the
+	// data volume holds it (after `olivares activate`, or when the license service offers it).
+	var onActivated func(context.Context)
+	if eng.licenseService != nil {
+		onActivated = eng.licenseService.Reconcile
+	}
+	go watchLicensedBuildWithReload(ctx, eng.dataDir, restart, onActivated, log)
 
 	// V269 / COCKPIT-03 §3: auxiliary listeners this edition serves (the cockpit's
 	// bootstrap and agent listeners). Built here, after the TLS certificate exists.
@@ -829,6 +874,11 @@ func runEngine(ctx context.Context, out io.Writer, opts serveOptions, announce f
 	// entered still holds its listener. It runs before the checkpointer and store
 	// close. Closed sockets are not a goroutine join.
 	shutdownErr := waitAndShutdownFrom(ctx, httpSrv, grpcSrv, hitlSrv, voiceWebhookSrv, gatewaySrv, hookPEPSrv, codexPEPSrv, grokPEPSrv, proxySrv, errCh, log, onDrain)
+	// What a request left to record after its answer (api.RecordAfterAnswer) is kept
+	// before the store closes.
+	recordedCtx, recordedDone := context.WithTimeout(context.Background(), 3*time.Second)
+	eng.api.WaitRecordedAfterAnswer(recordedCtx)
+	recordedDone()
 	stopReload()
 	stopLedger()
 	waitServeLoops(drainDeadline, log, serveLoop{"the SIGHUP reload", reloadDone},
@@ -898,6 +948,9 @@ func watchReloadSignal(ctx context.Context, eng *engine, log *slog.Logger) {
 			// logs any status transition). A file-installed license applies here.
 			if eng.licenseService != nil {
 				eng.licenseService.Reconcile(rctx)
+				// `olivares activate` reloads the engine after it stored an activation: a renewal it
+				// held for this server's clock is installed at its start by the refresh loop.
+				wakeActivationRefresh()
 			}
 			// hot-reconcile EXTERNAL output destinations — re-read the operator
 			// config and atomically add/reload/remove third-party output binaries whose

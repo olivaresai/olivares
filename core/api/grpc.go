@@ -96,11 +96,16 @@ func (s *Server) grpcAbandonedStreamInterceptor(srv any, ss grpc.ServerStream, _
 // the principal in the context. A present-but-invalid token is rejected; an absent
 // one leaves the request anonymous (GetServerInfo allows it).
 func (s *Server) grpcAuthInterceptor(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	ctx, err := s.grpcAuthenticate(ctx)
+	ctx, stop, err := s.grpcAuthenticate(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return handler(ctx, req)
+	defer stop()
+	resp, err := handler(ctx, req)
+	if why := standingEnded(ctx); why != nil {
+		return nil, grpcStandingEnded(why)
+	}
+	return resp, err
 }
 
 // grpcStreamAuthInterceptor authenticates a streaming RPC's bearer token (the
@@ -109,28 +114,70 @@ func (s *Server) grpcAuthInterceptor(ctx context.Context, req any, _ *grpc.Unary
 // then denies it). The authenticated principal is threaded to the handler through
 // a context-replacing stream wrapper.
 func (s *Server) grpcStreamAuthInterceptor(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-	ctx, err := s.grpcAuthenticate(ss.Context())
+	ctx, stop, err := s.grpcAuthenticate(ss.Context())
 	if err != nil {
 		return err
 	}
-	return handler(srv, &wrappedServerStream{ServerStream: ss, ctx: ctx})
+	defer stop()
+	err = handler(srv, &standingWatchedStream{wrappedServerStream{ServerStream: ss, ctx: ctx}})
+	if why := standingEnded(ctx); why != nil {
+		return grpcStandingEnded(why)
+	}
+	return err
+}
+
+// standingWatchedStream ends a stream whose person lost their access while it was open
+// (standing_watch.go): a message received or sent after that is refused, and the call ends
+// Unauthenticated, as their next call would.
+type standingWatchedStream struct {
+	wrappedServerStream
+}
+
+func (w *standingWatchedStream) RecvMsg(m any) error {
+	if why := standingEnded(w.ctx); why != nil {
+		return grpcStandingEnded(why)
+	}
+	if err := w.ServerStream.RecvMsg(m); err != nil {
+		return err
+	}
+	if why := standingEnded(w.ctx); why != nil {
+		return grpcStandingEnded(why)
+	}
+	return nil
+}
+
+func (w *standingWatchedStream) SendMsg(m any) error {
+	if why := standingEnded(w.ctx); why != nil {
+		return grpcStandingEnded(why)
+	}
+	return w.ServerStream.SendMsg(m)
+}
+
+// grpcStandingEnded is the status of a call the standing watch ended: Unauthenticated for a
+// lost access (the answer of the person's next call), Unavailable for standing that could
+// not be proven.
+func grpcStandingEnded(why error) error {
+	if errors.Is(why, ErrStandingLost) {
+		return grpcError(auth.ErrUnauthenticated)
+	}
+	return status.Error(codes.Unavailable, "the caller's standing could not be proven; retry")
 }
 
 // grpcAuthenticate applies the same header normalization as the HTTP transport.
 // Empty values leave the caller anonymous; nonempty invalid credentials fail.
-func (s *Server) grpcAuthenticate(ctx context.Context) (context.Context, error) {
+func (s *Server) grpcAuthenticate(ctx context.Context) (context.Context, func(), error) {
 	md, _ := metadata.FromIncomingContext(ctx)
 	vals := md.Get("authorization")
 	if len(vals) == 0 {
-		return ctx, nil
+		return ctx, func() {}, nil
 	}
 	header := strings.TrimSpace(vals[0])
 	if header == "" {
-		return ctx, nil
+		return ctx, func() {}, nil
 	}
 	token, hasPrefix := strings.CutPrefix(header, "Bearer ")
 	if !hasPrefix {
-		return nil, grpcError(auth.ErrUnauthenticated)
+		return nil, nil, grpcError(auth.ErrUnauthenticated)
 	}
 	p, err := s.authr.Authenticate(ctx, strings.TrimSpace(token))
 	if err != nil && !errors.Is(err, auth.ErrUnauthenticated) && !auth.DecisionAbandoned(ctx) {
@@ -140,15 +187,18 @@ func (s *Server) grpcAuthenticate(ctx context.Context) (context.Context, error) 
 		// as writeError does for REST; the client sees the curated text.
 		err = uncheckableCredential(err)
 		s.log.Error("api: store unavailable", "code", "store_unavailable", "transport", "grpc", "err", err)
-		return nil, grpcErrorFor(ctx, err)
+		return nil, nil, grpcErrorFor(ctx, err)
 	}
 	if err != nil {
-		return nil, grpcError(auth.ErrUnauthenticated)
+		return nil, nil, grpcError(auth.ErrUnauthenticated)
 	}
 	if err := auth.RequireOwnPassword(p); err != nil { // no gRPC method changes a password
-		return nil, grpcErrorFor(ctx, err)
+		return nil, nil, grpcErrorFor(ctx, err)
 	}
-	return s.withStepUpPolicy(withPrincipal(ctx, p)), nil
+	// The call is watched while it is served, as a REST request is (standing_watch.go); the
+	// organizations it acts in are noted as its messages name them (grpcAuthorizeResource).
+	ctx, stop := s.watchStanding(ctx, p, strings.TrimSpace(token), "")
+	return s.withStepUpPolicy(withPrincipal(ctx, p)), stop, nil
 }
 
 // grpcLeaderGateExempt reports whether a full gRPC method name is operational —
@@ -235,6 +285,7 @@ func (s *Server) grpcAuthorizeResource(ctx context.Context, perm auth.Permission
 	if err != nil {
 		return auth.Principal{}, "", err
 	}
+	noteStandingTenant(ctx, tenant)
 	// rate-limit the gRPC ControlPlane surface with the SAME limiter, identity
 	// and class keying as REST, so a tenant cannot escape per-tenant quotas by moving
 	// from /v1 to gRPC (CreateAgent et al. reach the same store + audit hash-chain).

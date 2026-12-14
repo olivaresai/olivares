@@ -29,26 +29,72 @@ import (
 
 const selfSignedValidity = 825 * 24 * time.Hour
 
+// isDockerCustomBridge reports whether name is a Docker user-defined bridge (br-<12 hex digits>).
+func isDockerCustomBridge(name string) bool {
+	if len(name) != 15 || !strings.HasPrefix(name, "br-") {
+		return false
+	}
+	for _, r := range name[3:] {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// isContainerOrVirtualInterface reports whether name is loopback or a container/hypervisor
+// bridge interface whose addresses must not enter the local CA name constraints or TLS SANs.
+func isContainerOrVirtualInterface(name string) bool {
+	if name == "" || name == "lo" || isDockerCustomBridge(name) {
+		return true
+	}
+	for _, prefix := range []string{"docker", "veth", "podman", "cni", "virbr", "flannel", "cali", "cilium", "lxc"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+type localNetInterface struct {
+	name  string
+	up    bool
+	addrs []net.Addr
+}
+
 // LocalLANAddresses returns this host's usable non-loopback interface addresses,
 // IPv4 before IPv6, sorted and deduplicated. Both the console panel and generated
-// TLS certificates use this list. Down interfaces, link-local and multicast
-// addresses cannot supply a usable console URL. Enumeration failure is best effort.
+// TLS certificates use this list. Down interfaces, container/virtual bridges,
+// link-local and multicast addresses cannot supply a usable console URL.
+// Enumeration failure is best effort.
 func LocalLANAddresses() []netip.Addr {
 	ifaces, err := net.Interfaces()
 	if err != nil {
 		return nil
 	}
+	items := make([]localNetInterface, 0, len(ifaces))
+	for _, iface := range ifaces {
+		up := iface.Flags&net.FlagUp != 0
+		var addrs []net.Addr
+		if up {
+			addrs, err = iface.Addrs()
+			if err != nil {
+				continue
+			}
+		}
+		items = append(items, localNetInterface{name: iface.Name, up: up, addrs: addrs})
+	}
+	return localLANAddressesFromInterfaces(items)
+}
+
+func localLANAddressesFromInterfaces(ifaces []localNetInterface) []netip.Addr {
 	seen := map[netip.Addr]bool{}
 	var ips []netip.Addr
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 {
+		if !iface.up || isContainerOrVirtualInterface(iface.name) {
 			continue
 		}
-		addrs, err := iface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, address := range addrs {
+		for _, address := range iface.addrs {
 			ipnet, ok := address.(*net.IPNet)
 			if !ok {
 				continue

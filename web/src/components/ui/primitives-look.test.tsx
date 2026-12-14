@@ -691,7 +691,7 @@ describe('the v26.10 look of the page primitives', () => {
     expect(alert.closest('[data-slot="field"]')).toHaveClass('gap-[7px]')
   })
 
-  // Area 4949 V8, WCAG 3.3.1 and 3.3.3: the error says what is wrong and, under it, what to do. Both are
+  // WCAG 3.3.1 and 3.3.3: the error says what is wrong and, under it, what to do. Both are
   // one alert, so a screen reader reads them together; the fix is plain text in the second tone.
   it('Field: the fix under the error, in the same alert', () => {
     render(

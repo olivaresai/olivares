@@ -5,40 +5,34 @@
 #
 # check-release-anchor-identity.sh — the anchors in EFFECT must be the anchors we REVIEWED.
 #
-# ⛔ WHY THIS EXISTS, and it is not a hypothetical: measured 2026-08-28.
+# WHY THIS EXISTS: a well-formed anchor is not necessarily the reviewed anchor. When the anchors in
+# the tree are rotated, the release repository's variables must follow; if they do not, the release
+# pipeline bakes the previous anchors and nothing else goes red:
 #
-# Commit 9354dd555 (2026-08-23) rotated both production public anchors "after a traced command
-# exposed the private halves". The rotation landed in the tree. It never landed in the GitHub
-# repository variables of olivaresai/olivares, whose `updated_at` still read 2026-07-27 — four
-# weeks EARLIER. For five days the release pipeline was configured to bake the anchors whose
-# private halves were known to be exposed, and NOTHING went red:
-#
-#   · scripts/check-release-pubkey.sh validates FORM — base64-std, 32 bytes, the two distinct.
-#     A compromised anchor is perfectly well-formed, so it passes.
+#   · scripts/check-release-pubkey.sh validates FORM: base64-std, 32 bytes, the two distinct.
+#     A superseded anchor is perfectly well-formed, so it passes.
 #   · scripts/release-preflight.sh §C.4.8 computes a fingerprint and PRINTS it. Printing a
-#     fingerprint is not comparing it. Measured with the pre-rotation OTA anchor injected:
-#     `release-preflight: OK — production profile validated`, rc=0. The mutant SURVIVED.
+#     fingerprint is not comparing it: with a superseded OTA anchor injected it answers
+#     `release-preflight: OK — production profile validated`, rc=0.
 #
-# ⇒ Form was gated, identity was not, and the pair (tree, variables) had no reader at all. This
-# script is that reader. It answers exactly one question: does the anchor that will be BUILT IN
-# equal the anchor that was reviewed and committed?
+# Form is gated there; identity is gated here. This script answers exactly one question: does the
+# anchor that will be BUILT IN equal the anchor that was reviewed and committed?
 #
-# ⛔ AND IT LIVES IN THE HUB ON PURPOSE. `design/` does NOT travel to the exported tree (measured:
-# `export-public.sh --manifest` lists 0 paths under `design/`), so the public repo cannot read
-# `an internal design note (not shipped)*.pub` and cannot check its own anchors against them. A control over the
-# pair has to run where BOTH halves are visible, and that is here.
+# It runs in the development tree on purpose: the ceremony record under `design/` is not exported
+# (`export-public.sh --manifest` lists no path under `design/`), so the exported tree can compare
+# only against the published table. A control over the pair has to run where both halves are visible.
 #
 # Modes:
 #   (default)  compare $OLIVARES_LICENSE_PUBKEY / $OLIVARES_OTA_PUBKEY against the tree.
 #              This is the form a release job can call.
 #   --live     fetch the two variables from the release repository with `gh` and compare those.
-#              This is the form that catches configuration drift, which is what actually happened.
+#              This is the form that catches configuration drift.
 #   --worker [URL]
 #              read the licence public key id the production Worker publishes on `GET /`
 #              (`license_key_id`) and compare it with the reviewed LICENSE
 #              anchor. URL defaults to $OLIVARES_LICENSE_WORKER_URL, then
 #              https://licenses.olivares.ai. Read-only, needs no credential and no sale: it is
-#              the check that the deployed LICENSE_SIGNING_KEY is the key the releases trust,
+#              the check that the Worker's deployed signing key is the key the releases trust,
 #              which until then only the first real purchase could show. Production profile
 #              only; the OTA anchor is not the Worker's and is not consulted.
 #   --selftest run the battery in scripts/test-release-anchor-identity.sh.
@@ -132,7 +126,7 @@ trim() { tr -d ' \t\r\n'; }
 # The reviewed anchor has TWO homes and the gate must work in both trees:
 #   · docs/RELEASE-VERIFICATION.md — the PUBLISHED contract. It travels to the exported tree, so
 #     this is the half release-preflight.sh can read when it runs from the public checkout.
-#   · an internal design note (not shipped)*.pub — the ceremony record. Hub only; `design/` is not exported.
+#   · an internal design note (not shipped)*.pub — the ceremony record. Development tree only; `design/` is not exported.
 # When BOTH are readable they must agree: two homes that disagree is itself the defect, and
 # silently preferring one would hide it.
 TABLE="${OLIVARES_ANCHOR_TABLE:-$ROOT/docs/RELEASE-VERIFICATION.md}"
@@ -220,7 +214,7 @@ elif isinstance(v, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", v):
 			|| fail2 "$url publishes no well-formed license_key_id for the license Worker: an older deployment, another service, or a malformed document. Nothing was compared."
 		if [ "$published" = null ]; then
 			echo "check-release-anchor-identity: ⛔ LICENSE the Worker at $url reports NO usable signing key (license_key_id: null)." >&2
-			echo "    LICENSE_SIGNING_KEY is unset or unreadable there, so it cannot issue a licence the releases trust." >&2
+			echo "    Its signing key is unset or unreadable there, so it cannot issue a licence the releases trust." >&2
 			rc=1
 			continue
 		fi
@@ -231,7 +225,7 @@ elif isinstance(v, str) and re.fullmatch(r"sha256:[0-9a-f]{64}", v):
 			echo "    published by $url:  $published" >&2
 			echo "    reviewed  ($src):   $want_kid" >&2
 			echo "    A buyer would be refused with 'the license does not verify against this deployment's license trust'." >&2
-			echo "    Fix the Worker's LICENSE_SIGNING_KEY secret (and redeploy it), not this gate." >&2
+			echo "    Fix the Worker's signing key (and redeploy it), not this gate." >&2
 			rc=1
 		fi
 		continue

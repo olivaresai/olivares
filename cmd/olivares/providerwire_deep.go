@@ -50,7 +50,7 @@ func (p providerProbe) deepProviderProbe(ctx context.Context, req sessions.Provi
 	}
 	endpoint = strings.TrimSuffix(endpoint, "/models") + "/chat/completions"
 	// No redirects or retries for requests that can generate tokens.
-	client := *p.client
+	client := *p.clientFor(req.Reach)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	for _, check := range []string{"tools", "streaming", "usage"} {
 		request := map[string]any{

@@ -68,14 +68,11 @@ func (p Platform) String() string {
 }
 
 // HostPlatform reports the platform this process runs on. On Linux the libc is
-// decided by the presence of a musl dynamic loader, which needs no execution.
+// decided from the dynamic loaders on disk (hostLibc), which needs no execution.
 func HostPlatform() Platform {
 	p := Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
 	if p.OS == "linux" {
-		p.Libc = "glibc"
-		if muslLoaderPresent() {
-			p.Libc = "musl"
-		}
+		p.Libc = hostLibc()
 	}
 	return p
 }

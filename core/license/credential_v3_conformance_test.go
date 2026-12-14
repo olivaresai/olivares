@@ -6,7 +6,7 @@
 // writes and proves this verifier accepts it.
 //
 // WHY IT EXISTS. There are two implementations of one wire format —
-// commercial/license-worker/src/license/credential-v3.ts writes it, credential_v3.go reads it —
+// the license worker's credential-v3 issuer writes it, credential_v3.go reads it —
 // and two implementations that were never compared are two wire formats. The Dodo adapter
 // already learned this the expensive way: its signature verifier and the Go one agree only
 // because dodo-conformance.run.ts asserts it, and before that check existed the two derivations
@@ -39,7 +39,7 @@ func TestV3VectorFromTheTypeScriptIssuerIsAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the cross-language vector is missing (%v).\n"+
 			"Regenerate it from the issuer:\n"+
-			"  cd commercial/license-worker && OLIVARES_WRITE_V3_VECTOR=1 node --test test/credential-v3.test.ts", err)
+			"  regenerate it with the license worker's vector test (OLIVARES_WRITE_V3_VECTOR=1)", err)
 	}
 
 	c, err := ParseCredentialV3(payload)

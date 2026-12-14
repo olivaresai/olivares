@@ -64,6 +64,9 @@ type fakeSessionEngine struct {
 	launchRefusalStatus int
 	// launchRefusalCode is the refusal's error code; empty is "unsupported_permission".
 	launchRefusalCode string
+	// heldNames are names the sessions of other people hold: a new run under one is
+	// refused with 409, as the engine does, and the runs list does not show them.
+	heldNames map[string]bool
 	// cleanupRefusal, when set, answers a release (POST …/cleanup) with 409 and this
 	// sentence, as the engine does for a worktree it will not remove unconfirmed.
 	cleanupRefusal string
@@ -115,6 +118,7 @@ type fakeSessionEngine struct {
 	shipTargets []map[string]any
 	shipStatus  int
 	shipAnswer  map[string]any
+	shipPreview map[string]any
 	// approvals are the governance approvals GET …/approvals/{id} answers. While one is
 	// pending the attach stream holds the turn's reply until a decision arrives or
 	// approvalDeadline passes, as the engine holds a tool call for its human review.
@@ -290,6 +294,8 @@ func (f *fakeSessionEngine) serve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(404, map[string]any{"error": map[string]any{"code": "not_found", "message": "profile not found"}})
 	case r.Method == "GET" && path == "/v1/m/gitpublish/targets":
 		writeJSON(200, map[string]any{"items": f.shipTargets})
+	case r.Method == "GET" && strings.HasPrefix(path, "/v1/m/sessions/runs/") && strings.HasSuffix(path, "/git") && f.shipPreview != nil:
+		writeJSON(200, f.shipPreview)
 	case r.Method == "POST" && strings.HasPrefix(path, "/v1/m/gitpublish/targets/") && strings.HasSuffix(path, "/ships"):
 		writeJSON(f.shipStatus, f.shipAnswer)
 	case r.Method == "POST" && strings.HasSuffix(path, "/move") && f.moveRefusal != "":
@@ -361,6 +367,9 @@ func (f *fakeSessionEngine) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(404, map[string]any{"error": map[string]any{"code": "not_found", "message": "no such session"}})
+	case r.Method == "POST" && path == sessionRunsPath && f.heldNames[str(body, "name")]:
+		writeJSON(409, map[string]any{"error": map[string]any{"code": "module_error",
+			"message": fmt.Sprintf("Another session is already named %q. Choose another name, or rename that session first.", str(body, "name"))}})
 	case r.Method == "POST" && path == sessionRunsPath && f.launchRefusal != "":
 		status := http.StatusUnprocessableEntity
 		if f.launchRefusalStatus != 0 {
@@ -1132,5 +1141,25 @@ func TestSessionListRegisteredFolderLabelKeepsJSON(t *testing.T) {
 	}
 	if strings.TrimSpace(raw) != string(want) {
 		t.Fatalf("JSON changed: got %s; want %s", raw, want)
+	}
+}
+
+// A waiting session's place is among the waiting sessions of the same person (the engine
+// counts nobody else's starts), and its reason names the server or that person's own start
+// in the same tool home.
+func TestStartQueueSentenceSaysThePlaceAmongTheSamePersonsSessions(t *testing.T) {
+	for _, tc := range []struct {
+		waiting, want string
+	}{
+		{"server", "waiting to start, number 2 among the waiting sessions of the same person: the server is busy starting sessions"},
+		{"tool_home", "waiting to start, number 2 among the waiting sessions of the same person: another of them is starting in the same tool home"},
+	} {
+		run := map[string]any{"start_queue": map[string]any{"position": float64(2), "waiting_for": tc.waiting, "since": "2026-12-11T00:00:00Z"}}
+		if got := startQueueSentence(run); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.waiting, got, tc.want)
+		}
+	}
+	if got := startQueueSentence(map[string]any{"state": "running"}); got != "" {
+		t.Errorf("a session that does not wait reads %q", got)
 	}
 }

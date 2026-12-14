@@ -76,12 +76,8 @@ func (m *Module) handleSourceItem(w http.ResponseWriter, r *http.Request, mc api
 			"no Git-host custody is wired on this node, so an issue or pull request cannot be read"})
 		return
 	}
-	rec, err := m.loadWorkspaceRec(r.Context(), mc.Tenant, r.URL.Query().Get("workspace_ref"))
+	rec, err := m.seenFolder(r.Context(), mc.Tenant, mc.Principal, r.URL.Query().Get("workspace_ref"))
 	if err != nil {
-		var re *runErr
-		if errors.As(err, &re) && re.status == http.StatusNotFound {
-			err = badRequest("workspace_ref is not a registered workspace")
-		}
 		writeRunErr(w, r, err)
 		return
 	}

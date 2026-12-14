@@ -24,6 +24,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/olivaresai/olivares/cmd/olivares/internal/stepup"
 )
 
 // J1.4 (B4 step 2): IT uploads the company's certificate in Settings › Server address and the
@@ -63,15 +65,10 @@ func TestUploadedPairServedWithoutRestart(t *testing.T) {
 		if bearer != "" {
 			req.Header.Set("Authorization", "Bearer "+bearer)
 		}
-		resp, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("%s %s: %v", method, path, err)
-		}
-		defer resp.Body.Close()
-		raw, _ := io.ReadAll(resp.Body)
+		code, raw := stepup.Send(t, client, req)
 		out := map[string]any{}
 		_ = json.Unmarshal(raw, &out)
-		return resp.StatusCode, out, string(raw)
+		return code, out, string(raw)
 	}
 	serve := func(during func()) error {
 		ctx, cancel := context.WithCancel(context.Background())

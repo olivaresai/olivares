@@ -10,9 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"regexp"
@@ -178,17 +176,19 @@ func TestLoginCapabilityFollowerPristineStagingStarts(t *testing.T) {
 	if !b.demand {
 		t.Fatal("the configured require-SSO posture was not read as a demand")
 	}
-	if b.refusesStartup() {
-		t.Fatal("pristine Community staging with a configured posture was refused; the posture was never enforced there, so nothing was lost")
+	if b.signInAdministratorsOnly() {
+		t.Fatal("pristine Community staging with a configured posture closed sign-in; the posture was never enforced there, so nothing was lost")
 	}
 	if err := b.recordAtPromotion(context.Background(), st); err != nil {
 		t.Fatalf("promotion refused pristine staging: %v", err)
 	}
 }
 
-// TestLoginCapabilityFollowerKnownHistoryAndDemandRefuses is the downgrade: this
-// deployment recorded the component and a demand is configured.
-func TestLoginCapabilityFollowerKnownHistoryAndDemandRefuses(t *testing.T) {
+// TestLoginCapabilityFollowerKnownHistoryAndDemandAdmitsAdministratorsOnly is the downgrade:
+// this deployment recorded the component and a demand is configured. The server starts and
+// is promoted, so an administrator can sign in to lift the posture; sign-in is open to
+// administrators only (core/auth TestLoginComponentAbsent_AdministratorsKeepSigningIn).
+func TestLoginCapabilityFollowerKnownHistoryAndDemandAdmitsAdministratorsOnly(t *testing.T) {
 	t.Parallel()
 	requireAbsentBuild(t)
 	st := loginCapStore(t)
@@ -202,11 +202,11 @@ func TestLoginCapabilityFollowerKnownHistoryAndDemandRefuses(t *testing.T) {
 	if !b.observedPresent || !b.demand {
 		t.Fatalf("the snapshot missed a half: present=%t demand=%t", b.observedPresent, b.demand)
 	}
-	if !b.refusesStartup() {
-		t.Fatal("known history plus a configured demand did not refuse")
+	if !b.signInAdministratorsOnly() {
+		t.Fatal("known history plus a configured demand did not close sign-in to administrators")
 	}
-	if err := b.recordAtPromotion(context.Background(), st); !errors.Is(err, errLoginCapabilityRefused) {
-		t.Fatalf("promotion accepted a downgrade: %v", err)
+	if err := b.recordAtPromotion(context.Background(), st); err != nil {
+		t.Fatalf("promotion refused: %v; an administrator must be able to sign in to lift the posture", err)
 	}
 }
 
@@ -225,8 +225,8 @@ func TestLoginCapabilityFollowerHistoryWithoutDemandStarts(t *testing.T) {
 	if !b.observedPresent {
 		t.Fatal("the seeded capability history was not read back")
 	}
-	if b.refusesStartup() {
-		t.Fatal("a recorded component with no configured posture refused; there is no demand to fail")
+	if b.signInAdministratorsOnly() {
+		t.Fatal("a recorded component with no configured posture closed sign-in; there is no demand to fail")
 	}
 	if err := b.recordAtPromotion(context.Background(), st); err != nil {
 		t.Fatalf("promotion refused without a demand: %v", err)
@@ -245,7 +245,7 @@ func TestLoginCapabilitySnapshotErrorPropagates(t *testing.T) {
 	if err := b.observeFollower(context.Background(), st); err == nil {
 		t.Fatal("a failed snapshot was reported as success")
 	}
-	if b.snapshotTaken || b.refusesStartup() {
+	if b.snapshotTaken || b.signInAdministratorsOnly() {
 		t.Fatalf("a failed read left an observation: %+v", b)
 	}
 }
@@ -607,10 +607,11 @@ func TestLoginCapabilityBootRecordsTheLinkedArtifact(t *testing.T) {
 	}
 }
 
-// TestLoginCapabilityLaterPromotionRefusalKeepsTheFollowerServing drives the exact
-// callback boot registered. A refusal there rejects one acquisition; it must not close
-// the store, because the elector will call it again and the node keeps following.
-func TestLoginCapabilityLaterPromotionRefusalKeepsTheFollowerServing(t *testing.T) {
+// TestLoginCapabilityLaterPromotionOverAStoredPostureKeepsServing drives the exact callback
+// boot registered: an active peer that carries the component recorded it while this node
+// followed, and an operator configured the demand. The promotion is not refused: sign-in
+// on this node is open to administrators only, so one of them can lift the posture.
+func TestLoginCapabilityLaterPromotionOverAStoredPostureKeepsServing(t *testing.T) {
 	requireAbsentBuild(t)
 	if isolateBootCaller(t) {
 		return
@@ -619,40 +620,31 @@ func TestLoginCapabilityLaterPromotionRefusalKeepsTheFollowerServing(t *testing.
 	ctx := context.Background()
 	_, st, promote := bootLoginCapability(t, t.TempDir())
 
-	// An active peer that carries the component records it while this node follows,
-	// and an operator configures the demand.
 	recordPresentComponent(t, st, "v-peer")
 	setGlobalDemand(t, st, true)
 
-	err := promote(ctx)
-	if !errors.Is(err, errLoginCapabilityRefused) {
-		t.Fatalf("later promotion = %v, want the capability refusal", err)
-	}
-	if err := st.System(ctx, func(store.SystemScope) error { return nil }); err != nil {
-		t.Fatalf("a refused later promotion closed the follower store: %v", err)
+	if err := promote(ctx); err != nil {
+		t.Fatalf("later promotion = %v, want promoted: an administrator must be able to sign in to lift the posture", err)
 	}
 	if err := st.AuthView(ctx, func(store.AuthScope) error { return nil }); err != nil {
-		t.Fatalf("a refused later promotion left the follower unable to read: %v", err)
+		t.Fatalf("the promoted node cannot read: %v", err)
 	}
 }
 
-// TestLoginCapabilityStartupRejectionBindsNoListener: when the follower snapshot
-// refuses, runEngine returns the refusal before any serve listener is acquired and
-// before the console announcement, so a refused node never serves.
-func TestLoginCapabilityStartupRejectionBindsNoListener(t *testing.T) {
+// TestLoginCapabilityStoredPostureStartsAndSaysWhoSignsIn: a downgraded deployment (the
+// component recorded, a posture configured) starts, and its start says that sign-in is open
+// only to administrators and the two ways out. It used to refuse the start, which left no
+// administrator able to sign in to lift the posture.
+func TestLoginCapabilityStoredPostureStartsAndSaysWhoSignsIn(t *testing.T) {
 	requireAbsentBuild(t)
-	// This case boots TWICE by design: once to seed the durable facts and once through
-	// runEngine. Both stay inside the one delegated process, because the second boot
-	// refuses at the pre-election follower gate and never reaches the seat seam that
-	// installs the process-scoped sources.
 	if isolateBootCaller(t) {
 		return
 	}
 	t.Setenv(envLoginEnforcement, "")
 	dataDir := t.TempDir()
 
-	// Seed the same durable facts a downgraded deployment holds, through the
-	// production promotion path, then shut that engine down.
+	// Seed the same durable facts a downgraded deployment holds, through the production
+	// promotion path, then shut that engine down.
 	eng, st, _ := bootLoginCapability(t, dataDir)
 	recordPresentComponent(t, st, "v-peer")
 	setGlobalDemand(t, st, true)
@@ -660,27 +652,17 @@ func TestLoginCapabilityStartupRejectionBindsNoListener(t *testing.T) {
 		t.Fatalf("close the seeding engine: %v", err)
 	}
 
-	opts := bindAnnounceInsecureOpts(dataDir, bindAnnounceFreeAddr(t), bindAnnounceFreeAddr(t))
-	binds, announcements := 0, 0
-	opts.bindListener = func(ctx context.Context, addr string, reuse bool) (net.Listener, error) {
-		binds++
-		return bindServeListener(ctx, addr, reuse)
-	}
-	err := runEngine(context.Background(), io.Discard, opts, func(context.Context, io.Writer, *engine, consoleAddress) error {
-		announcements++
-		return nil
+	var logs syncBuffer
+	again, err := boot(context.Background(), bootConfig{
+		DataDir: dataDir, Engine: "sqlite", Version: "v-boot", ServeMode: true,
+		Logger: slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
-	if err == nil {
-		t.Fatal("a downgraded deployment started")
+	if err != nil || again == nil {
+		t.Fatalf("a deployment with a stored login posture did not start: engine:%v err:%v", again, err)
 	}
-	if !strings.Contains(err.Error(), "login enforcement") {
-		t.Fatalf("startup error = %v, want the login-enforcement refusal", err)
-	}
-	if binds != 0 {
-		t.Errorf("%d serve listeners were acquired on a refused startup, want none", binds)
-	}
-	if announcements != 0 {
-		t.Errorf("%d console announcements ran on a refused startup, want none", announcements)
+	t.Cleanup(func() { _ = again.Close() })
+	if !strings.Contains(logs.String(), loginPostureAdministratorsOnlyWarning) {
+		t.Fatalf("the start did not say that sign-in is open only to administrators; log:\n%s", logs.String())
 	}
 }
 

@@ -24,3 +24,41 @@ func TestSessionViewShowsApprovalNoticeBeforeInterruptedTurn(t *testing.T) {
 		t.Fatalf("missing or misplaced notice: %q", text)
 	}
 }
+
+func TestSessionViewShowsTurnInterruptedNoticeSentence(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		frame string
+		want  string
+	}{
+		{
+			name:  "agent notice with fallback message",
+			frame: `{"type":"olivares_notice","code":"turn_interrupted","actor_kind":"agent","actor":"session:s1","message":"Turn interrupted by another session."}`,
+			want:  "Turn interrupted by another session.",
+		},
+		{
+			name:  "system notice with fallback message",
+			frame: `{"type":"olivares_notice","code":"turn_interrupted","actor_kind":"system","actor":"system:engine","message":"Turn interrupted by the system."}`,
+			want:  "Turn interrupted by the system.",
+		},
+		{
+			name:  "agent notice without message field",
+			frame: `{"type":"olivares_notice","code":"turn_interrupted","actor_kind":"agent","actor":"session:s1"}`,
+			want:  "Turn interrupted by another session.",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			v := newSessionView(&out)
+			if v.render(tc.frame) {
+				t.Fatal("notice ended turn")
+			}
+			if !v.interrupted {
+				t.Error("turn_interrupted notice did not mark view interrupted")
+			}
+			if got := strings.TrimSpace(out.String()); !strings.Contains(got, tc.want) {
+				t.Errorf("rendered = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

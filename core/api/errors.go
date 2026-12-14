@@ -140,6 +140,9 @@ type errorBody struct {
 		Edition    string `json:"edition,omitempty"`
 		Capability string `json:"capability,omitempty"` // the add-on of addon_requires_license
 	} `json:"error"`
+	// remedyCase is the key of the refusal's own remedy (errorRemedyCase), for a code that
+	// tells cases apart; empty serves the code's.
+	remedyCase string
 }
 
 // MarshalJSON writes the envelope with the code's remedy from errorRemedy and its stable key
@@ -151,6 +154,9 @@ func (b errorBody) MarshalJSON() ([]byte, error) {
 	w := wire(b)
 	w.Error.Remedy = errorRemedy[w.Error.Code]
 	w.Error.RemedyKey = remedyKey(w.Error.Code)
+	if c, ok := errorRemedyCase[b.remedyCase]; ok && c.Code == w.Error.Code {
+		w.Error.Remedy, w.Error.RemedyKey = c.Remedy, b.remedyCase
+	}
 	if w.Error.Edition == "" {
 		w.Error.Edition = errorEdition[w.Error.Code]
 	}
@@ -462,10 +468,17 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 		// allow-list (a deny-closed perimeter control over the login surface). 403 +
 		// distinct code; the body never reveals the allow-list (no recon oracle).
 		return http.StatusForbidden, "network_not_allowed"
+	case errors.Is(err, auth.ErrStoredRestriction):
+		// Rule 5: a control an administrator stored under Business that this build cannot
+		// enforce refuses what it governs until an administrator lifts it or the edition is
+		// installed. Its message (StoredRestrictionError.ClientMessage) says what is stored,
+		// why, and the two ways out.
+		return http.StatusForbidden, "stored_restriction"
 	case errors.Is(err, auth.ErrLoginEnforcementComponentAbsent):
 		// R5: the deployment recorded an enforcing build and has global/default login
 		// enforcement configured, and THIS build cannot enforce it, so a new session is
-		// refused deny-closed. It is a deployment state the operator changes (an enforcing
+		// refused deny-closed to everyone but an administrator (rule 5: the administrators
+		// sign in to lift it). It is a deployment state the operator changes (an enforcing
 		// build, a reduced posture, or host break-glass), never an edition or payment
 		// prompt: 503 with a stable code and no posture detail. Invalid credentials still
 		// answer 401 above, before any session is attempted.
@@ -643,7 +656,7 @@ func statusForRequest(ctx context.Context, err error) (int, string) {
 	case errors.Is(err, auth.ErrSetupComplete):
 		return http.StatusConflict, "setup_complete"
 	case errors.Is(err, secure.ErrSetupTokenUnreadable):
-		// #530: not the caller's wrong token (403 forbidden) but a token file the
+		//: not the caller's wrong token (403 forbidden) but a token file the
 		// engine's account cannot read. Refused deny-closed until the operator fixes
 		// the file, and setup accepts the token again with no restart: 503.
 		return http.StatusServiceUnavailable, "setup_token_unreadable"
@@ -791,7 +804,7 @@ var honestSeamMessage = map[string]string{
 	"sso_group_reconcile_failed":       "Sign-in was refused because the groups your identity provider sent could not be saved. Try again; if it keeps failing, ask an administrator to check the engine log.",
 	"sso_builder_unavailable":          "This build can store SSO configuration but has no provider builder to activate it.",
 	"sso_unavailable":                  "SSO is unavailable: no secret sealer is wired, so an SSO secret cannot be sealed or opened.",
-	"login_enforcement_unavailable":    "Login is unavailable: this deployment has login enforcement configured, and this build cannot enforce it.",
+	"login_enforcement_unavailable":    "Sign-in is open only to administrators: this server stores a login posture (single sign-on or a network allow-list) that this build cannot enforce. Install Olivares AI Business, or an administrator lifts the stored posture (olivares governance restrictions lift login-posture).",
 	"secret_store_key_mismatch":        "This server's secret store key does not match the key in effect for this store, so nothing was sealed. Restart it with the key the store's other servers use; `olivares doctor` says which key it reads.",
 	"secret_store_unavailable":         "The runtime secret store is not wired on this deployment.",
 	"source_roster_unavailable":        "The durable source roster is not wired on this deployment.",
@@ -805,7 +818,7 @@ var honestSeamMessage = map[string]string{
 	"license_unavailable":              "License operations are not wired on this deployment.",
 	"activation_unavailable":           "Activation is not wired on this deployment.",
 	"organizations_unavailable":        "Managing several organizations requires an Olivares AI Enterprise contract. Stored data stays available for export.",
-	"role_unavailable":                 "This server does not give that role. A role already given keeps applying.",
+	"role_unavailable":                 "The member role is part of Olivares AI Business. A role already given keeps applying.",
 	"departments_unavailable":          "Local groups, departments, filing a group in a workspace and nesting groups are in the Olivares AI Business edition. What is already stored stays readable and keeps applying.",
 	"recording_unavailable":            "Session recording is not wired on this deployment.",
 	"entity_authorization_unavailable": "Entity authorization evidence is temporarily unavailable.",
@@ -828,7 +841,7 @@ var honestSeamMessage = map[string]string{
 	// what may be true (the change may be durable) and what not to do.
 	"commit_outcome_unknown": "Whether this change was applied is unknown: the outcome of the commit was not confirmed. It may be durable, so do not re-send automatically; repeat the operation under the same authority.",
 	"audit_spool_full":       "The audit spool is full; the ledger is refusing writes deny-closed rather than dropping evidence.",
-	// #530: the person at the setup screen needs the remedy, the operator needs the file
+	//: the person at the setup screen needs the remedy, the operator needs the file
 	// and the errno. The sentence carries no path (it is served before anyone signs in);
 	// the log line writeError writes for it carries both.
 	"setup_token_unreadable": "The engine cannot read its setup token file. Run `olivares first-boot --data-dir <data directory> --new-token` as root or as the engine's account to replace it, then use the new token; the engine log names the file and the reason.",
@@ -1128,6 +1141,7 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 	var body errorBody
 	body.Error.Code = code
 	body.Error.Message = msg
+	body.remedyCase = remedyCaseOf(err, code)
 	if edition, addon, _, ok := addonRefusal(err); ok && code == "addon_requires_license" {
 		// The edition that includes the refused add-on, and the add-on (StoreErrorBody's).
 		body.Error.Edition, body.Error.Capability = edition, addon

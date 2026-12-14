@@ -20,8 +20,7 @@ import (
 
 // NO CONSOLE SOURCE THE COMMUNITY EXPORT SHIPS CALLS A ROUTE PLACED ABOVE COMMUNITY.
 //
-// The owner, 2026-11-13: nothing an internal design note (not shipped) places in Engineer or Business reaches the
-// Community export. The Community gate refuses such a route (403 edition_required), or lets it
+// Nothing placed in Engineer or Business reaches the Community export. The Community gate refuses such a route (403 edition_required), or lets it
 // through to a Community build that holds nothing behind it and answers only its refusal stub
 // (the gate's communityUndescribed rows: 501, or 403 edition_required). Either way a shipped
 // caller runs nothing paid, but it still carries the paid control and its client code. A paid caller lives in a folder the export withholds, reached through the edition
@@ -38,7 +37,7 @@ import (
 //
 // consolePaidCallerDebt names, per shipped source, each placed capability it still calls and
 // what removes it. It may only shrink: a call it does not name fails, and so does a name no
-// call needs any more. #798 is done when it is empty.
+// call needs any more. is done when it is empty.
 var consolePaidCallerDebt = map[string]map[string]string{}
 
 func TestShippedConsoleCallsNoRoutePlacedAboveCommunity(t *testing.T) {
@@ -113,8 +112,9 @@ func TestShippedConsoleCallsNoRoutePlacedAboveCommunity(t *testing.T) {
 	}
 }
 
-// TestShippedConsoleCallsNoGuardianRoute: guardian loops ride the R27 add-on (EDITIONS R27,
-// Business), so a Community build serves none of them (it answers each with the refusal), and no console source it ships
+// TestShippedConsoleCallsNoGuardianRoute: guardian loops ride an add-on (Business), so a
+// Community build serves none of them (it answers each with the refusal), and no console source
+// it ships
 // calls one. The guardian screen is the licensed console's (the enterprise console overlay).
 // The census reads the same parse and the same export selection as the paid-caller census;
 // the guardian routes have no placement row (their add-on carries them), so they are named here.

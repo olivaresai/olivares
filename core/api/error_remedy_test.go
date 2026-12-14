@@ -110,8 +110,8 @@ func TestErrorRemedyNamesTheNextStep(t *testing.T) {
 // The remedy is fixed text chosen by the code alone. A refusal whose own text carries
 // a secret, a path, a host name or identifiers puts none of it in error.remedy; a code
 // with nothing to do next, or an unknown one, carries no remedy at all.
-// Olivares AI Business includes its four families and none of them is sold separately
-// (EDITIONS.md F7). The add-on refusal sent a person to «Add this add-on to your license»,
+// Olivares AI Business includes its four families and none of them is sold separately. The
+// add-on refusal sent a person to «Add this add-on to your license»,
 // which offers something nobody can buy; its next step is Olivares AI Business, the edition its
 // body names, in the words the Business refusal already uses.
 func TestTheAddOnRefusalSendsAPersonToOlivaresAIBusiness(t *testing.T) {
@@ -231,7 +231,7 @@ func exportSelection(t *testing.T, root string) (ships func(string) bool, export
 // list every code of every edition, so the exported tree finds exactly these many rows in them
 // that its own table does not hold. The development tree computes the number from the export's
 // selection and fails when it changes.
-const exportedWithheldRemedyRows = 23
+const exportedWithheldRemedyRows = 24
 
 // remedyRowsDeclaredIn reads the core/api files keep admits for the rows of errorRemedy: the
 // keys of its map literal and every errorRemedy["code"] = … assignment, each with its file.

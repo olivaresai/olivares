@@ -64,16 +64,23 @@ func localEngine() (origin, caCert, serverName string) {
 // be another account, as when an administrator signs in on the host of an engine that
 // runs as its own user.
 func localEngineFor() (origin, caCert, serverName string) {
+	engine := localServedEngineFor()
+	return engine.origin, engine.caCert, engine.serverName
+}
+
+// localServedEngineFor is localEngineFor's engine, whole: what a caller that checks an address
+// against it (localEngineTrust) needs as well.
+func localServedEngineFor() servedEngine {
 	dir, err := engineDataDir()
 	if err != nil {
-		return "", "", ""
+		return servedEngine{}
 	}
-	if origin, caCert, serverName = localEngineAt(dir, func(name string) ([]byte, error) {
+	if engine := servedEngineAt(dir, func(name string) ([]byte, error) {
 		return readDataDirFile(dir, name, accountFileNotWritable, anyDirOwner)
-	}); origin != "" {
-		return origin, caCert, serverName
+	}); engine.origin != "" {
+		return engine
 	}
-	return packagedRuntimeEngine()
+	return packagedRuntimeServedEngine()
 }
 
 // localEngineAt is the engine the data directory dir recorded (servedEngineAt).
@@ -100,6 +107,8 @@ type servedEngine struct {
 	// names are the names and addresses the served certificate lists by name, not by
 	// wildcard: the name it is checked as is one of them when nothing was declared.
 	names []string
+	// leaf is the served certificate, or nil: what localEngineTrust checks an address against.
+	leaf *x509.Certificate
 }
 
 // servedEngineAt is the engine the data directory dir recorded. A nil read takes the
@@ -154,6 +163,7 @@ func servedEngineAt(dir string, read func(name string) ([]byte, error)) servedEn
 	if leaf == nil {
 		return engine
 	}
+	engine.leaf = leaf
 	for _, name := range leaf.DNSNames {
 		if !strings.Contains(name, "*") {
 			engine.names = append(engine.names, name)
@@ -213,22 +223,28 @@ var packagedRuntimeDir = "/run/olivares"
 // directory (never a symlink) owned by that exact same account and unwritable by
 // anyone else. Never used for localOperatorEngine.
 func packagedRuntimeEngine() (origin, caCert, serverName string) {
+	engine := packagedRuntimeServedEngine()
+	return engine.origin, engine.caCert, engine.serverName
+}
+
+// packagedRuntimeServedEngine is packagedRuntimeEngine's engine, whole.
+func packagedRuntimeServedEngine() servedEngine {
 	if envconfig.Get("OLIVARES_DATA_DIR") != "" {
-		return "", "", ""
+		return servedEngine{}
 	}
 	pkgInfo, err := os.Lstat(packagedDataDir)
 	if err != nil || !pkgInfo.IsDir() || pkgInfo.Mode().Perm()&accountFileNotWritable != 0 {
-		return "", "", ""
+		return servedEngine{}
 	}
 	pkgOwner, known := infoOwner(pkgInfo)
 	if !known {
-		return "", "", ""
+		return servedEngine{}
 	}
 	rtInfo, err := os.Lstat(packagedRuntimeDir)
 	if err != nil || !rtInfo.IsDir() {
-		return "", "", ""
+		return servedEngine{}
 	}
-	return localEngineAt(packagedRuntimeDir, func(name string) ([]byte, error) {
+	return servedEngineAt(packagedRuntimeDir, func(name string) ([]byte, error) {
 		return readDataDirFile(packagedRuntimeDir, name, accountFileNotWritable, pkgOwner)
 	})
 }

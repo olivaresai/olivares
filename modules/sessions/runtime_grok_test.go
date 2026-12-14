@@ -78,6 +78,18 @@ func grokLaunch(t *testing.T, m *Module, tenant model.TenantID, prof ProviderPro
 	})
 }
 
+// grokPlainLaunch is grokLaunch with no variable forwarded: on a key-backed profile the
+// session runs in its launcher's own home, where a test puts the fixture beforehand. A launch
+// that forwards a variable runs in a home of its own (shared_profile_home_session.go).
+func grokPlainLaunch(t *testing.T, m *Module, tenant model.TenantID, prof ProviderProfile) (runDTO, error) {
+	t.Helper()
+	return createProfiledTestRun(t, m, context.Background(), tenant, CreateRunParams{
+		Transport: TransportStreamJSON, Isolation: IsolationNative,
+		Actor: "user:u1", ActorKind: model.ActorUser,
+		ProviderProfileRef: prof.Ref,
+	})
+}
+
 // grokHTTPHarness is the black-box half: the same production wiring behind the
 // REAL api.Server, which is what a client actually speaks to.
 type grokHTTPFixture struct {
@@ -1067,12 +1079,12 @@ func TestGrokRuntimeRefusesAnUnadvertisedCapabilityRequest(t *testing.T) {
 // --- row 8: authentication sources, with no fallback between them -------------
 
 func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *testing.T) {
-	// Each fixture is written where a child of grokLaunch's launcher would run: their own home
+	// Each fixture is written where a child of grokPlainLaunch's launcher runs: their own home
 	// on the key-backed profile.
 	// (a) No governed adapter for this driver at all.
 	m, _, tenant, prof := grokHarness(t, AuthSourceManagedInjection)
 	record := setGrokFixture(t, launcherHomes(t, m, tenant, prof, "user:u1"), grokFixture{SessionID: "conv-managed"})
-	_, err := grokLaunch(t, m, tenant, prof)
+	_, err := grokPlainLaunch(t, m, tenant, prof)
 	if err == nil {
 		t.Fatal("a managed launch with no configured adapter must be denied")
 	}
@@ -1090,7 +1102,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 				return ProviderCredential{}, errors.New("mint refused")
 			})))
 	record2 := setGrokFixture(t, launcherHomes(t, m2, tenant2, prof2, "user:u1"), grokFixture{SessionID: "conv-managed"})
-	if _, err := grokLaunch(t, m2, tenant2, prof2); err == nil {
+	if _, err := grokPlainLaunch(t, m2, tenant2, prof2); err == nil {
 		t.Fatal("a managed mint failure must deny the launch")
 	}
 	if _, ok := tryReadGrokFixtureRecord(record2); ok {
@@ -1112,7 +1124,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 				}, nil
 			})))
 	record3 := setGrokFixture(t, launcherHomes(t, m3, tenant3, prof3, "user:u1"), grokFixture{SessionID: "conv-managed"})
-	dto, err := grokLaunch(t, m3, tenant3, prof3)
+	dto, err := grokPlainLaunch(t, m3, tenant3, prof3)
 	if err != nil {
 		t.Fatalf("an authorized managed launch must succeed: %v", err)
 	}
@@ -1141,7 +1153,7 @@ func TestGrokRuntimeManagedInjectionDeniesAndNeverFallsBackToTheAccountHome(t *t
 				}, nil
 			})))
 	setGrokFixture(t, launcherHomes(t, m4, tenant4, prof4, "user:u1"), grokFixture{SessionID: "conv-managed"})
-	if _, err := grokLaunch(t, m4, tenant4, prof4); err == nil {
+	if _, err := grokPlainLaunch(t, m4, tenant4, prof4); err == nil {
 		t.Fatal("an adapter that names the profile's home must be refused")
 	}
 }

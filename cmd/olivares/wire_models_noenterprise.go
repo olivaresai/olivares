@@ -31,8 +31,8 @@ import (
 type modelsModulePort = any
 
 // modelsWiring holds no live models module in a Community build: the modelsStandIn
-// registers the module's schema and retirement step, serves GET /keys (EDITIONS.md P7
-// governed provider-key references in every edition), and lets the server refuse every
+// registers the module's schema and retirement step, serves GET /keys (governed
+// provider-key references, in every edition), and lets the server refuse every
 // other route under /v1/m/models with 403 edition_required naming Engineer.
 type modelsWiring struct{}
 
@@ -71,7 +71,7 @@ func (modelsWiring) bindAvailability(*bootState)                {}
 func (modelsWiring) bindSessionModelAccess(*bootState)          {}
 
 // modelsStandIn holds the models namespace in a Community build. The module is
-// Engineer's (an internal design note (not shipped) P7) and the Community export withholds it, while
+// Engineer's and the Community export withholds it, while
 // reading masked provider-key governance references (GET /v1/m/models/keys) stays in
 // every edition. The stand-in registers the module's full table schema and account
 // retirement step (modules/schema/models), serves GET /keys under models:keys:read,

@@ -612,7 +612,7 @@ expected_id() {
     scripts/*)                         echo "AGPL-3.0-only" ;;
     # ⛔ `test/` ENTERS THE MAP, and it is not an exception: it is the same AGPL as the rest of the open
     # tree. Added on 2026-08-30 when integrating batch 2-f, when two new fixtures
-    # (`test/fixtures/git-env/*.sh`, of the git-env lane) came out ORPHAN («source file outside
+    # (`test/fixtures/git-env/*.sh`, of the git-env isolation work) came out ORPHAN («source file outside
     # core/modules/web/sdk/connectors») despite already declaring `AGPL-3.0-only` in their header.
     # An ORPHAN does not say «bad license»: it says «I do not know which tree this file is for», and the
     # answer here is the same as for `scripts/`. The commercial part stays bounded by its own

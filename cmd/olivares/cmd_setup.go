@@ -372,7 +372,7 @@ func askTLSPair(p *prompter, plan *installPlan) {
 }
 
 // askResidency offers data residency only where the engine holds it: the build whose
-// residency registry accepts a home region (the licensed build, EDITIONS A11). The Community
+// residency registry accepts a home region (the licensed build). The Community
 // engine refuses any region at boot, so the question would be a dead end and is not asked.
 func askResidency(p *prompter, plan *installPlan) {
 	if _, err := residency.NewRegistry("eu", nil); err != nil {

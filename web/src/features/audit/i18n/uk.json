@@ -29,8 +29,8 @@
     "cliHint": "Для повної автономної перевірки, включно з підписами подій, виконайте:"
   },
   "notice": {
-    "signedAt": "Ланцюжок перевірено · останній запис підписано {{time}}",
-    "pending": "Ланцюжок перевірено · підписаних записів ще немає",
+    "signedAt": "Ланцюжок перевірено · засвідчено до запису {{seq}} контрольною точкою від {{time}}",
+    "pending": "Ланцюжок перевірено · підписаних контрольних точок ще немає",
     "attested": "Ланцюжок перевірено · засвідчено до запису {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Одноразовий код створено із секрету спільного сховища",
     "sessions_egress_grant": "Сесії надано доступ до мережі",
     "sessions_connection_used": "Сесія використала підключення",
+    "sessions_source_refused": "Прив’язка джерела заборонила сесії джерело",
     "sessions_git_attribution_changed": "Зазначення автора Git змінено",
+    "sessions_git_trust_accept": "Репозиторій Git прийнято",
+    "sessions_git_trust_undo": "Прийняття репозиторію Git скасовано",
     "sessions_limit_resume_settings_changed": "Налаштування відновлення після ліміту змінено",
     "sessions_personal_folders_changed": "Особисті теки змінено",
     "sessions_provider_account_adopt": "Обліковий запис постачальника прийнято",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Термінал закрито",
     "sessions_terminal_command": "Виконано команду в терміналі",
     "sessions_terminal_start": "Термінал відкрито",
+    "sessions_tool_file_mask_given_up": "Маскування файлів інструмента сесії припинено",
     "sessions_tool_version_pinned": "Версію інструмента закріплено",
     "sessions_tool_version_unpinned": "Закріплення версії інструмента знято",
     "sessions_workspace_agent": "Файл у теці прочитано агентом",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Сесію розбуджено відстежуваним запитом на злиття",
     "gitpublish_pr_watch_cleaned_deleted_run": "Відстеження запиту на злиття вилучено після видалення сесії",
     "session_request_secret": "Сесія запросила секрет",
-    "sessions_skills_degraded": "Непідтримувані навички пропущено для сесії"
+    "sessions_skills_degraded": "Непідтримувані навички пропущено для сесії",
+    "auth_login_policy_lifted": "Збережену політику входу знято",
+    "governance_access_lifted": "Обмеження тек знято",
+    "sessions_providers_assigned": "Правило призначення постачальників записано",
+    "sessions_providers_lifted": "Правило призначення постачальників знято",
+    "sessions_restrictions_lifted": "Збережене обмеження знято"
   },
   "targets": {
     "core_policy": "Політика"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Показати внутрішні записи",
     "hide": "Приховати внутрішні записи",
-    "allHidden": "Усе, що завантажено досі, — внутрішні записи."
+    "noneShown": "Поки внутрішні записи приховано, показувати нічого."
   },
   "ledger": {
     "query": "Запит до реєстру",

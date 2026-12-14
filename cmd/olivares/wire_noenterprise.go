@@ -50,7 +50,6 @@ func editionPortsForBuild() editionPorts {
 		durableBus:                 communityDurableBus,
 		moduleRegistrars:           communityModuleRegistrars,
 		circuitBreakerDeclarations: communityCircuitBreakerDeclarations,
-		sessionDecoys:              communitySessionDecoys,
 		withoutSingleSignOn:        endSingleSignOnAtStart,
 	}
 }
@@ -62,7 +61,7 @@ func init() {
 	api.RefuseReadsBelow("work-items", "channels", "routine-policies", "ent:custom-rbac", "scoped-grants", "session-templates")
 }
 
-// Nor does it carry single sign-on (EDITIONS I4, rule 5): every SSO route answers 403
+// Nor does it carry single sign-on: every SSO route answers 403
 // edition_required naming Business, and what was stored stays in the store.
 func init() { api.RefuseSingleSignOn() }
 
@@ -79,18 +78,6 @@ func communityDurableBus(getenv func(string) string, _ map[event.Type]natsbus.Pa
 		"(at-least-once + dedup over NATS JetStream) is an Olivares AI Business capability (Identity & Scale) — run the Olivares AI Business "+
 		"edition, or remove %s from the environment and from the activation manifest to use the open in-proc / Core-NATS bridge backend",
 		envDurableBusConfig, envDurableBusConfig)
-}
-
-const envDecoyCredentialsConfig = "OLIVARES_DECOY_CREDENTIALS_CONFIG"
-
-// communitySessionDecoys plants nothing: decoy credentials are a Business capability. A
-// set key is named at boot rather than dropped in silence. It stays accepted, so boot is
-// otherwise unchanged.
-func communitySessionDecoys(getenv func(string) string, _ sessionDecoyDeps, log *slog.Logger) sessionDecoyEngine {
-	if strings.TrimSpace(getenv(envDecoyCredentialsConfig)) != "" {
-		log.Warn("decoy credentials are an Olivares AI Business capability, so the key is ignored in this edition", "key", envDecoyCredentialsConfig, "edition", "community")
-	}
-	return nil
 }
 
 // communityModuleRegistrars registers the AGPL availability descriptor. It declares

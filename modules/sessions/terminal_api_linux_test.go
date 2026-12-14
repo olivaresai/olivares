@@ -41,6 +41,7 @@ type terminalAPI struct {
 	tenant model.TenantID
 	admin  string
 	ref    string
+	root   string // the folder's root
 }
 
 func newTerminalAPI(t *testing.T, opts ...Option) *terminalAPI {
@@ -49,13 +50,14 @@ func newTerminalAPI(t *testing.T, opts ...Option) *terminalAPI {
 	h.m.UseAccountsRoot(t.TempDir()) // where each person's terminal HOME is kept, as the engine wires it
 	admin := h.adminLogin()
 	tenant := h.createOrg(admin, "terminals")
-	folder := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": t.TempDir()}, tenantHdr(tenant))
+	root := t.TempDir()
+	folder := h.doJSON(http.MethodPost, "/v1/m/sessions/workspaces", admin, map[string]any{"root_path": root}, tenantHdr(tenant))
 	if folder.code != http.StatusCreated {
 		t.Fatalf("register folder = %d %s", folder.code, folder.raw)
 	}
 	srv := httptest.NewServer(h.srv.Handler())
 	t.Cleanup(srv.Close)
-	return &terminalAPI{h: h, srv: srv, tenant: tenant, admin: admin, ref: folder.body["workspace_ref"].(string)}
+	return &terminalAPI{h: h, srv: srv, tenant: tenant, admin: admin, ref: folder.body["workspace_ref"].(string), root: root}
 }
 
 func (a *terminalAPI) path(suffix string) string {
@@ -195,7 +197,7 @@ func (a *terminalAPI) startTyped(t *testing.T) string {
 	return id
 }
 
-// A terminal's history survives a restart and its shell does not (Supervisor ruling 43): the
+// A terminal's history survives a restart and its shell does not: the
 // person finds the terminal ended, reads what it printed, and is told the server restarted.
 func TestTerminalAPIHistorySurvivesARestart(t *testing.T) {
 	root := t.TempDir()
@@ -638,8 +640,9 @@ func TestTerminalDetachedShellEndsWhenItsPersonLosesStanding(t *testing.T) {
 				t.Fatalf("logout = %d %s", got.code, got.raw)
 			}
 		}},
-		// The core answers "evidence unavailable" for a removed member: the shell ends when that persists.
-		{"membership removed", "access_unverified", func(t *testing.T, token, _ string) {
+		// A membership that is gone is a proven loss (auth.TenantAccessLost): the shell ends at
+		// once, not after the grace for evidence that cannot be read.
+		{"membership removed", "access_revoked", func(t *testing.T, token, _ string) {
 			p, err := f.authr.Authenticate(ctx, token)
 			if err != nil {
 				t.Fatal(err)
@@ -657,6 +660,27 @@ func TestTerminalDetachedShellEndsWhenItsPersonLosesStanding(t *testing.T) {
 				return fmt.Errorf("no membership of %s in the tenant", p.UserID)
 			}); err != nil {
 				t.Fatal(err)
+			}
+		}},
+		// Removed by an administrator from this organization, while another one keeps them:
+		// their credential still signs in there, and the shell here ends at once.
+		{"removed, still in another organization", "access_revoked", func(t *testing.T, token, _ string) {
+			p, err := f.authr.Authenticate(ctx, token)
+			if err != nil {
+				t.Fatal(err)
+			}
+			other := f.createOrg(admin, "terminal-standing-other")
+			if err := f.st.AuthMutate(ctx, func(as store.AuthScope) error {
+				_, err := as.Memberships().Create(ctx, model.Membership{UserID: p.UserID, TargetTenantID: other, Role: auth.RoleEditor})
+				return err
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got := f.do("DELETE", "/v1/members/"+p.UserID.String(), admin, tenantHdr(tenant)); got.code != http.StatusNoContent {
+				t.Fatalf("remove the person = %d %s", got.code, got.raw)
+			}
+			if got := f.do("GET", "/v1/auth/whoami", token, nil); got.code != http.StatusOK {
+				t.Fatalf("the person's credential no longer signs in to the other organization: %d %s", got.code, got.raw)
 			}
 		}},
 		// The person stays a member but is demoted to a role that holds no right in the folder.

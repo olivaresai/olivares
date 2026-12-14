@@ -552,6 +552,7 @@ PY
 # The units earlier releases rendered are kept byte for byte so the installer can tell
 # an unedited install from an edited one; any change strands the installs it recognizes.
 for pin in \
+  'packaging/service/systemd-1.0.service 422ca02ffa4b9725cc7839246fa78462462944db46acea791bca000011f06445' \
   'packaging/service/systemd-0.9.service a7ead1c4a24fc59dd1b922af6f662322a3cf2680503e09ef637fb01f89415413' \
   'packaging/service/systemd-0.5.service 8266f91154a45d6ca2b9758a1449804f9610453aa9a24eca875850eed231ebae' \
   'packaging/service/systemd-0.2.service f668c047c263b6c62d3bac8f69f639e06c6b3d826431a134955b107e2b135723' \
@@ -581,8 +582,14 @@ for unit in packaging/service/systemd.service packaging/systemd/olivares.service
   # syscall that guard degrades to "hooks and configuration stay writable". On a
   # server of two or more people a session also starts in a PID and an IPC
   # namespace, where it sees only its own processes; without them it is refused.
-  grep -Fqx 'RestrictNamespaces=user net mnt pid ipc' "$root/$unit" ||
-    fail "$unit denies a namespace a session starts in (user, net, mnt, pid, ipc)"
+  # pasta, the session's route to the network, also puts its daemon in a UTS namespace
+  # and needs /dev/net/tun back inside PrivateDevices=true plus pivot_root and umount2.
+  grep -Fqx 'RestrictNamespaces=user net mnt pid ipc uts' "$root/$unit" ||
+    fail "$unit denies a namespace a session starts in (user, net, mnt, pid, ipc) or its route's pasta needs (uts)"
+  grep -Fqx 'BindPaths=-/dev/net/tun' "$root/$unit" ||
+    fail "$unit hides /dev/net/tun from a session's network route"
+  grep -Fqx 'DeviceAllow=/dev/net/tun rw' "$root/$unit" ||
+    fail "$unit denies /dev/net/tun rw to a session's network route"
   # A session mounts a /proc of its own there, and the kernel refuses that mount
   # while an entry of the engine's /proc is covered: these two lines cover some.
   if grep -Eq '^ProtectKernel(Tunables|Logs)=(true|yes|1|on)$' "$root/$unit"; then
@@ -594,8 +601,10 @@ for unit in packaging/service/systemd.service packaging/systemd/olivares.service
   # group such as ~@resources names no call). mount: the read-only bind
   # mounts above. setpriority: the helper raises a tool's nice value (+10) before
   # it executes the tool (core/runtime/confine/limits_linux.go); seccomp kills the
-  # helper with SIGSYS otherwise, so no installed tool starts.
-  for call in 'mount:read-only bind mounts' 'setpriority:lower scheduling priority'; do
+  # helper with SIGSYS otherwise, so no installed tool starts. pivot_root and
+  # umount2: pasta jails its own daemon in an empty filesystem inside its mount
+  # namespace.
+  for call in 'mount:read-only bind mounts' 'setpriority:lower scheduling priority' 'pivot_root umount2:pasta daemon jail'; do
     awk -v call="${call%%:*}" '
       /^SystemCallFilter=~@privileged @resources$/ { deny = NR }
       $0 == "SystemCallFilter=" call { allow = NR }

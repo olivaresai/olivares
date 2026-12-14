@@ -26,6 +26,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
@@ -139,6 +140,8 @@ type terminal struct {
 	who       terminalWho
 	// session is the session the terminal was opened from, whose network it has; "" for none.
 	session string
+	// folder is the folder's root as it was judged, where the terminal's activity is kept.
+	folder string
 
 	started time.Time
 	shell   string // the shell's name, such as bash
@@ -427,12 +430,21 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 		m.withOwnLogins(ctx, &spec, tenant, who, tools)
 	}
 	spec.Person = terminalPerson(tenant, who)
+	if err := terminalHomeLaunchRefusal(spec, home); err != nil {
+		ws.close()
+		return nil, err
+	}
+	// Every git the shell runs is the guard (git_guard.go).
+	if err := m.withGitGuard(ctx, &spec, ws, tenant, auth.PersonRefFromActor(who.Actor).User); err != nil {
+		ws.close()
+		return nil, err
+	}
 	// The boundary it is wrapped in below; its socket filter lets the shell make no unix socket
 	// (procRunner.command).
 	spec.NetworkPolicy = network
 	pr := &procRunner{lineCap: maxOutputLine}
 	runCtx, cancel := context.WithCancel(context.Background())
-	cmd, env, state, release, err := pr.command(runCtx, &spec)
+	cmd, env, state, release, err := m.confinedCommand(runCtx, pr, &spec)
 	if err == nil {
 		if state, env, err = withPrivateProcesses(ctx, cmd, spec, env, state); err != nil {
 			release()
@@ -475,7 +487,7 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 		return nil, &runErr{http.StatusBadGateway, "the terminal could not start: " + redactErr(err)}
 	}
 	t := &terminal{
-		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, who: who, session: runRef,
+		m: m, id: id, tenant: tenant, folderID: ws.id, folderRef: ref, folder: ws.rootReal, who: who, session: runRef,
 		confinement: state, master: master, cmd: cmd, cancel: cancel,
 		release: func() { release(); ws.close() },
 		doneCh:  make(chan struct{}), changed: make(chan struct{}), started: time.Now(),
@@ -493,7 +505,15 @@ func (m *Module) startTerminalIn(ctx context.Context, tenant model.TenantID, ws 
 	}
 	rows, cols = clampTerminalSize(rows, cols)
 	_ = setTerminalSize(master, rows, cols)
+	// The terminal is the folder's activity from its start (folder_activity.go): what it
+	// writes is not seen, so a ship leaves what changed meanwhile out.
+	if err := m.recordFolderActivity(ctx, tenant, folderActivity{Folder: t.folder, Actor: who.Actor, User: opener, Source: "terminal:" + t.id, Started: m.now()}); err != nil {
+		m.terminals.remove(t)
+		t.discard()
+		return nil, &runErr{http.StatusServiceUnavailable, "the terminal was not started because its activity in the folder could not be recorded"}
+	}
 	if err := m.sealTerminal(ctx, t, "start", terminalLineInput{}, map[string]any{"rows": rows, "cols": cols, "confinement": string(state.Mode), "confinement_reason": state.Reason, "session": runRef, "network": terminalNetworkName(network)}); err != nil {
+		_ = m.endFolderActivity(context.WithoutCancel(ctx), tenant, "terminal:"+t.id)
 		m.terminals.remove(t)
 		t.discard()
 		return nil, &runErr{http.StatusServiceUnavailable, "the terminal was not started because the audit ledger could not record it"}
@@ -530,6 +550,7 @@ func (m *Module) terminalSpec(ws *resolvedWorkspace, home string) LaunchSpec {
 	}
 	if spec.Confinement != nil {
 		spec.Confinement.ReadWrite = append(spec.Confinement.ReadWrite, home)
+		spec.ConfinementJudgedHomes = append(spec.ConfinementJudgedHomes, judgedHomeDir(home))
 	}
 	return spec
 }
@@ -700,6 +721,9 @@ func (t *terminal) run() {
 	if t.sealed {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
+		if err := t.m.endFolderActivity(ctx, t.tenant, "terminal:"+t.id); err != nil {
+			t.m.warnf("sessions: the end of a terminal's activity in its folder was not recorded", "terminal", t.id, "err", redactErr(err))
+		}
 		if err := t.m.sealTerminal(ctx, t, "close", terminalLineInput{}, closed); err != nil {
 			t.m.warnf("sessions: a terminal close could not be recorded", "terminal", t.id, "err", redactErr(err))
 		}

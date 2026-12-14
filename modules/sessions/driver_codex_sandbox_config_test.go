@@ -41,3 +41,28 @@ func TestCodexLaunchTurnsCodexSandboxOffInItsConfigOnlyWhenConfined(t *testing.T
 		}
 	}
 }
+
+// Where Olivares confines the session, the commands Codex runs are confined apart from
+// Codex and may not read Codex's home, so the shell snapshot Codex writes there could only
+// be refused (SELinux logged a denial for every command): Codex is launched with its
+// snapshot off. A Codex that keeps its own sandbox keeps its snapshot.
+func TestCodexLaunchTurnsItsShellSnapshotOffOnlyWhenConfined(t *testing.T) {
+	const off = "features.shell_snapshot=false"
+	launch := DriverLaunch{WorkDir: "/w"}
+	confined, err := NewCodexDriverWithPolicy(CodexPolicy{Sandbox: CodexSandboxDangerFull})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if args := confined.LaunchArgs(launch); !slices.Contains(args, off) {
+		t.Fatalf("confined launch = %q, want %q", args, off)
+	}
+	for _, sandbox := range []string{CodexSandboxWorkspaceWrite, CodexSandboxReadOnly, ""} {
+		d, err := NewCodexDriverWithPolicy(CodexPolicy{Sandbox: sandbox})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if args := d.LaunchArgs(launch); slices.Contains(args, off) {
+			t.Fatalf("sandbox %q: launch turns the snapshot off: %q", sandbox, args)
+		}
+	}
+}

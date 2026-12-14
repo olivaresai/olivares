@@ -103,7 +103,7 @@ test('fresh install opens its only workspace overview without a selection step',
     }
   }
 
-  // #475: a fresh install runs without the inventory module, and /inventory then shows only
+  //: a fresh install runs without the inventory module, and /inventory then shows only
   // "is not enabled on this installation". Every link the overview offers opens a page
   // that works.
   const info = await (await page.request.get('/v1/server-info')).json()

@@ -15,6 +15,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/engine"
+	"github.com/olivaresai/olivares/core/engine/enginetest"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/secret"
 	"github.com/olivaresai/olivares/core/store"
@@ -179,7 +180,48 @@ func stopModuleAtCleanup(t *testing.T, m *Module) {
 // real SQLite store + a business tenant (the live_test newSess pattern + options).
 func newRuntimeHarness(t *testing.T, opts ...Option) (*Module, store.Store, model.TenantID, *testClock) {
 	t.Helper()
-	return newRuntimeHarnessAt(t, ":memory:", opts...)
+	return newRuntimeHarnessOn(t, storeConfigFor(t), opts...)
+}
+
+// postgresLegs names the tests bothStores runs on PostgreSQL (by their full name).
+var postgresLegs sync.Map
+
+// bothStores runs test on SQLite and, when the lab gives a PostgreSQL server
+// (OLIVARES_TEST_POSTGRES_SUPERUSER_DSN), on PostgreSQL, as the repository's both-store suites
+// do (profileBackends): there every harness the test opens (newRuntimeHarness, newHarness) opens
+// a PostgreSQL database of its own. Without a server the PostgreSQL leg is logged as not
+// exercised, never dropped in silence.
+func bothStores(t *testing.T, test func(t *testing.T)) {
+	t.Helper()
+	t.Run("sqlite", test)
+	if !enginetest.PostgresAvailable(t) {
+		t.Logf("%s unset: PostgreSQL NOT exercised (SQLite only this run)", enginetest.EnvSuperuserDSN)
+		return
+	}
+	t.Run("postgres", func(t *testing.T) {
+		postgresLegs.Store(t.Name(), true)
+		t.Cleanup(func() { postgresLegs.Delete(t.Name()) })
+		test(t)
+	})
+}
+
+// storeConfigFor is the store a harness of t opens: SQLite in memory, or a PostgreSQL database
+// of its own when t (or a test above it) runs in bothStores' PostgreSQL leg.
+func storeConfigFor(t testing.TB) store.Config {
+	t.Helper()
+	if harnessOnPostgres {
+		return store.Config{Engine: store.EnginePostgres, DSN: enginetest.IsolatedPostgres(t).App, Debug: true}
+	}
+	for name := t.Name(); ; {
+		if _, pg := postgresLegs.Load(name); pg {
+			return store.Config{Engine: store.EnginePostgres, DSN: enginetest.IsolatedPostgres(t).App, Debug: true}
+		}
+		i := strings.LastIndex(name, "/")
+		if i < 0 {
+			return store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}
+		}
+		name = name[:i]
+	}
 }
 
 // confinedAsBoot confines every child as the product's boot confines it (cmd/olivares
@@ -194,9 +236,45 @@ func confinedAsBoot(t *testing.T) Option {
 	return WithConfinement([]string{t.TempDir()}, false)
 }
 
+// harnessOnPostgres is set while onBothStores runs its PostgreSQL leg: each store a harness opens
+// in memory is then a PostgreSQL database of its own. Only a sequential test sets it, and a
+// parallel test runs once every sequential one has ended.
+var harnessOnPostgres bool
+
+// harnessStoreConfig is the store a harness opens: the SQLite database at dsn, or, on the
+// PostgreSQL leg, an isolated PostgreSQL database in place of an in-memory one.
+func harnessStoreConfig(t *testing.T, dsn string) store.Config {
+	t.Helper()
+	if harnessOnPostgres && dsn == ":memory:" {
+		return store.Config{Engine: store.EnginePostgres, DSN: enginetest.IsolatedPostgres(t).App, Debug: true}
+	}
+	return store.Config{Engine: store.EngineSQLite, DSN: dsn, Debug: true}
+}
+
+// onBothStores runs fn on SQLite, then on PostgreSQL when the lab provides one; without one the
+// PostgreSQL leg is skipped and says it was not exercised.
+func onBothStores(t *testing.T, fn func(t *testing.T)) {
+	t.Helper()
+	t.Run("sqlite", fn)
+	t.Run("postgresql", func(t *testing.T) {
+		if !enginetest.PostgresAvailable(t) {
+			t.Skipf("%s unset: PostgreSQL NOT exercised", enginetest.EnvSuperuserDSN)
+		}
+		harnessOnPostgres = true
+		t.Cleanup(func() { harnessOnPostgres = false })
+		fn(t)
+	})
+}
+
 // newRuntimeHarnessAt is newRuntimeHarness over the SQLite database at dsn: a file, for a
 // test that reads afterwards what the engine left on disk.
 func newRuntimeHarnessAt(t *testing.T, dsn string, opts ...Option) (*Module, store.Store, model.TenantID, *testClock) {
+	t.Helper()
+	return newRuntimeHarnessOn(t, harnessStoreConfig(t, dsn), opts...)
+}
+
+// newRuntimeHarnessOn is newRuntimeHarness over the store cfg names.
+func newRuntimeHarnessOn(t *testing.T, cfg store.Config, opts ...Option) (*Module, store.Store, model.TenantID, *testClock) {
 	t.Helper()
 	clk := &testClock{now: baseTime}
 	// every harnessed module gets a session-workspace root, because a run
@@ -206,10 +284,8 @@ func newRuntimeHarnessAt(t *testing.T, dsn string, opts ...Option) (*Module, sto
 	// clear it and prove the refusal) still wins with its own option.
 	base := []Option{WithClock(clk), WithSessionWorkspaceRoot(t.TempDir()), confinedAsBoot(t)}
 	m := New(append(base, opts...)...)
-	// No session test resolves a real name: its proxy pins its destinations here.
-	m.egressResolver = &testEgressResolver{}
 	ctx := context.Background()
-	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: dsn, Debug: true}, m.RegisterSchema)
+	st, err := engine.Open(ctx, cfg, m.RegisterSchema)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -254,6 +330,20 @@ func ensureRuntimeTestProfileRef(t *testing.T, m *Module, tenant model.TenantID)
 	}
 	return mustCreateProfile(t, m, tenant, CreateProfileInput{
 		Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: name,
+	}).Ref
+}
+
+// ownRuntimeTestProfileRef is another profile like ensureRuntimeTestProfileRef's, with homes
+// of its own. The tool's sign-in lives in such a home, so the sessions running in it are all
+// handed the same values (shared_profile_home_session.go): a test that runs sessions handed
+// different values side by side gives each of them its own profile.
+func ownRuntimeTestProfileRef(t *testing.T, m *Module, tenant model.TenantID) string {
+	t.Helper()
+	if m.rt.environmentRef == "" {
+		m.UseExecutionEnvironmentRef(testEnvRef)
+	}
+	return mustCreateProfile(t, m, tenant, CreateProfileInput{
+		Driver: "claude", ConfigHome: t.TempDir(), UserHome: t.TempDir(), DisplayName: "Runtime test profile " + model.NewID().String(),
 	}).Ref
 }
 

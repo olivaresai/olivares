@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { ApiError, isApiError } from '@/lib/api/errors'
+import i18n from 'i18next'
+import { ApiError, isApiError, sourceRefusalText } from '@/lib/api/errors'
 import { InvariantError } from '@/lib/api/invariant-error'
 import type { paths } from '@/lib/api/openapi.gen'
 import type { Transport } from './types'
@@ -176,7 +177,9 @@ export function launchFailureMessage(
 ): string {
   const reason = stoppedAtStartReason(err)
   if (reason !== null && stoppedAtStart) return stoppedAtStart(reason)
-  if (err instanceof ApiError) return err.message
+  if (err instanceof ApiError) {
+    return sourceRefusalText(err, i18n.t.bind(i18n)) ?? err.message
+  }
   // An invariant's message is a code: the person reads the fallback instead.
   if (err instanceof InvariantError) return fallback
   if (err instanceof Error) return err.message

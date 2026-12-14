@@ -493,7 +493,7 @@ func mapMCPGateStatus(neutral string) mcpc.GateStatus {
 // treated as long-lived session spend: definitive block/throttle caps deny the handle
 // before the client learns it, and a ledger that cannot be read denies it too, like the
 // other budget adapters. A task names no person, so only pooled budgets bind it, and they
-// are in force while FinOps runs on this node (EDITIONS.md U5; runs follows the live module
+// are in force while FinOps runs on this node (runs follows the live module
 // profile, nil means it runs): while it does not, a task is created without asking it.
 type mcpTaskGate struct {
 	fin    budgetChecker

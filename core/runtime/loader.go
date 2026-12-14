@@ -48,7 +48,7 @@ func (r *Runtime) LoadSourcePluginNamed(name, path string, cfg sdk.Config, tenan
 }
 
 // LoadSourcePluginVerified launches an EXTERNAL (third-party) source-connector
-// plugin with its sha256 pinned at exec time — the S142 external-plugin path.
+// plugin with its sha256 pinned at exec time — the external-plugin path.
 // sha256Hex is the operator-pinned artifact digest (lowercase hex, normalized by
 // the admission gate); it is decoded into a go-plugin SecureConfig, which makes
 // go-plugin RE-HASH the binary on disk immediately before exec and refuse to
@@ -236,7 +236,7 @@ func (r *Runtime) UntrackOutputPlugin(conn sdk.OutputConnector, client *goplugin
 
 // dispense starts a plugin process and returns the dispensed implementation plus
 // its client (so the caller can Kill it on failure or track it for Stop). secure,
-// when non-nil, is the S142 exec-time integrity pin for EXTERNAL binaries:
+// when non-nil, is the exec-time integrity pin for EXTERNAL binaries:
 // go-plugin's checksum check hashes the original path before launching it and refuses to start on
 // a checksum mismatch (goplugin.ErrChecksumsDoNotMatch). First-party callers pass
 // nil (embedded binaries — see LoadSourcePlugin).
@@ -281,7 +281,7 @@ func (r *Runtime) dispense(path string, plugins goplugin.PluginSet, name string,
 		// boundary (sdk/plugin/handshake.go). docs/SECURITY-HARDENING.md, §6.
 		AutoMTLS: true,
 		// SecureConfig (nil for first-party): checksum-pins the executable at exec
-		// time (S142). The decision of WHAT digest to pin — and whether the binary's
+		// time. The decision of WHAT digest to pin — and whether the binary's
 		// attestation verifies — was made by the composition root before this point.
 		SecureConfig: secure,
 	})

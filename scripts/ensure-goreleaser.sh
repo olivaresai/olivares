@@ -7,8 +7,8 @@
 #
 # WHY. scripts/test-nfpm-openrc.sh builds fixture .deb/.rpm/.apk with goreleaser. Until
 # 2026-09-07 it reached goreleaser through an absolute path inside ONE developer workspace, so
-# mainline-ci run 34131797918 (job control-plane) died with «goreleaser is not executable:
-# /workspace/…» after five green mutants. The gate now discovers `goreleaser` on PATH or takes an
+# a development CI run (job control-plane) died with «goreleaser is not executable:
+# <that path>» after five green mutants. The gate now discovers `goreleaser` on PATH or takes an
 # explicit OLIVARES_GORELEASER; THIS script is how a CI job (or a box) obtains that binary: exactly
 # one version, verified against the digests the release itself publishes, or nothing at all.
 # Same shape as ensure-shellcheck.sh: a candidate is accepted ONLY if its digest matches.

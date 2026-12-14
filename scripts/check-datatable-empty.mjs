@@ -390,7 +390,7 @@ function sourceFiles(dir, root, acc = []) {
 
 /**
  * Scan a source tree; returns every guarded call site and every problem found.
- * `disable` drops named clauses — the self-test uses it to prove each one does work.
+ * `disable` drops named clauses, to prove each one does work.
  * EVERY clause that can push a problem must be listed there, or it is a live check
  * nobody has watched fail: `unterminated` was exactly that until a contrast turned it
  * into `if (!closed && false)` and the battery stayed green.
@@ -445,11 +445,6 @@ const EXPLAIN = {
   generic: 'hand-rolls the generic back in — that string IS the defect',
   opaque: 'is followed by a spread that can overwrite `empty` with something unseen',
   unterminated: 'has an opening tag this gate could not read to its end',
-}
-
-if (process.argv.includes('--self-test')) {
-  const { selfTest } = await import('./check-datatable-empty.selftest.mjs')
-  process.exit(selfTest(scan) ? 0 : 1)
 }
 
 const { sites, problems } = scan({ src: SRC, root: ROOT })

@@ -44,9 +44,12 @@ func invisibleInName(r rune) bool {
 // A name is held by every session that is not cleaned and carries it: a name
 // picks one session, the rule `session start` and `session rename` always kept
 // in the CLI. A cleaned session holds nothing, so its name is free again, as the
-// CLI's freeSessionName allows. The check reads through the caller's own scope,
+// CLI's freeSessionNames allows. The check reads through the caller's own scope,
 // so a workspace-confined writer holds names within its workspace only: probing
 // the whole tenant from a confined context would tell it names it cannot see.
+// A member lists only their own sessions, so a name held by another person's
+// session is refused although the member never saw it: the CLI takes that
+// refusal as a taken name and offers the next one.
 
 // refuseHeldRunName refuses a launch or a handoff under a name a session holds,
 // before anything is started or stopped. The write paths repeat the check under

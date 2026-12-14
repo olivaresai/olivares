@@ -144,7 +144,7 @@ async function expectFlowMatches(
 }
 
 /**
- * The access map is Engineer's (EDITIONS M1). A build that does not serve it (a Community build
+ * The access map is Engineer's. A build that does not serve it (a Community build
  * without an Engineer license) refuses it with 403 edition_required, which «every capability
  * answers as its edition places it» asserts on that build; the graph's own cases then have
  * nothing to draw there, and say so.
@@ -162,7 +162,7 @@ async function requireAccessMap(
     ).toBe('edition_required')
     test.skip(
       true,
-      'the access map is Olivares AI Engineer’s (EDITIONS M1): this build refuses it, as the edition-placement case asserts',
+      'the access map is Olivares AI Engineer’s: this build refuses it, as the edition-placement case asserts',
     )
   }
   expect(graph.status(), await graph.text()).toBe(200)

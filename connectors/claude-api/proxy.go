@@ -119,6 +119,9 @@ type ProxyBatchDecision struct {
 	Allow     bool
 	Status    int    // HTTP status on a deny (the denying entry's mapped status)
 	ErrorType string // Anthropic-style error type on a deny
+	// ErrorCode is an optional machine-readable error code emitted alongside type (e.g.
+	// "source_binding_refused") when non-empty.
+	ErrorCode string
 	Reason    string // short, non-sensitive (names the denied entry index/custom_id, not policy internals)
 	// Headers are optional response headers emitted on a deny. The shell does not
 	// interpret them; governed deciders use this for protocol-alignment hints.
@@ -168,6 +171,9 @@ type ProxyDecision struct {
 	// ErrorType is the Anthropic-style error type returned on a deny (e.g.
 	// "permission_error", "rate_limit_error"); "" picks a default for the status.
 	ErrorType string
+	// ErrorCode is an optional machine-readable error code emitted alongside type (e.g.
+	// "source_binding_refused") when non-empty.
+	ErrorCode string
 	// Reason is a short, non-sensitive explanation (never enumerates policy internals).
 	Reason string
 	// Headers are optional response headers emitted on a deny. The shell stays
@@ -350,7 +356,7 @@ func (p *MessagesProxy) serveMessages(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 		}
 		p.audit(r.Context(), ProxyAuditEvent{Decision: "deny", Reason: dec.Reason, Model: req.Model, ReqBytes: reqBytes})
-		p.writeDecisionError(w, status, dec.ErrorType, firstNonEmpty(dec.Reason, "request denied by Olivares governance policy"), dec.Headers)
+		p.writeDecisionError(w, status, dec.ErrorType, dec.ErrorCode, firstNonEmpty(dec.Reason, "request denied by Olivares governance policy"), dec.Headers)
 		return
 	}
 	// A governed request that carries an accepted MCP binding (a declaration or its absence)
@@ -451,7 +457,7 @@ func (p *MessagesProxy) serveBatch(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusForbidden
 		}
 		p.audit(r.Context(), ProxyAuditEvent{Decision: "deny", Reason: dec.Reason, ReqBytes: reqBytes})
-		p.writeDecisionError(w, status, dec.ErrorType, firstNonEmpty(dec.Reason, "batch denied by Olivares governance policy"), dec.Headers)
+		p.writeDecisionError(w, status, dec.ErrorType, dec.ErrorCode, firstNonEmpty(dec.Reason, "batch denied by Olivares governance policy"), dec.Headers)
 		return
 	}
 	if dec.Prepared.IsZero() && batchBound(dec.Requests) {
@@ -848,10 +854,10 @@ func (p *MessagesProxy) beginSSE(w http.ResponseWriter) {
 // writeError renders an Anthropic-style error response. The message is non-sensitive
 // (never the raw error / policy internals).
 func (p *MessagesProxy) writeError(w http.ResponseWriter, status int, errType, message string) {
-	p.writeDecisionError(w, status, errType, message, nil)
+	p.writeDecisionError(w, status, errType, "", message, nil)
 }
 
-func (p *MessagesProxy) writeDecisionError(w http.ResponseWriter, status int, errType, message string, headers map[string]string) {
+func (p *MessagesProxy) writeDecisionError(w http.ResponseWriter, status int, errType, errCode, message string, headers map[string]string) {
 	if errType == "" {
 		errType = defaultErrorType(status)
 	}
@@ -862,9 +868,13 @@ func (p *MessagesProxy) writeDecisionError(w http.ResponseWriter, status int, er
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
+	errObj := map[string]string{"type": errType, "message": message}
+	if errCode != "" {
+		errObj["code"] = errCode
+	}
 	_ = json.NewEncoder(w).Encode(map[string]any{
 		"type":  "error",
-		"error": map[string]string{"type": errType, "message": message},
+		"error": errObj,
 	})
 }
 

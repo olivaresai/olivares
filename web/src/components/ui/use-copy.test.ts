@@ -105,7 +105,7 @@ describe('useBriefFlag', () => {
   })
 
   // The flake this closes: the timer of a copy outlived its component and fired into React after the test
-  // file's document was gone («window is not defined», main-suite run 43883289034).
+  // file's document was gone («window is not defined», a measured CI run).
   it('leaves no timer behind when its component unmounts before the time is up', () => {
     vi.useFakeTimers()
     const { result, unmount } = renderHook(() => useBriefFlag(1200))

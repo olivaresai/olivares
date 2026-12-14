@@ -132,7 +132,7 @@ func (a *Authenticator) RevokeSessionsInTenant(ctx context.Context, actor Princi
 		if target.IsSuperadmin {
 			ceiling = RoleOwner
 		}
-		if err := checkRoleCeiling(actor, tenant, ceiling); err != nil {
+		if err := checkPersonCeiling(actor, tenant, ceiling, actEndSignIns); err != nil {
 			return err
 		}
 		// A tenant ends only the sessions it governs: scoped rows are revoked and

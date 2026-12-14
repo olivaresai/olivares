@@ -2,10 +2,13 @@
   "title": "Pubblicazione Git",
   "subtitle": "Esegui push dei commit, apri pull request e fai merge attraverso destinazioni di pubblicazione approvate.",
   "notice": "Ogni richiesta viene controllata rispetto ai binding approvati della destinazione e alla tua autorità nel momento in cui la invii. Un esito incerto sull’host non viene mai reinviato: riconcilialo per leggere l’host.",
+  "sources": {
+    "folderRemote": "Il Remoto di una cartella crea la sua destinazione: in File apri la cartella, scegli Remoto e inserisci l'indirizzo del repository, il tipo di server, il branch in cui vanno le pull request e un token. Può impostarlo chi ha aggiunto la cartella o un amministratore delle cartelle.",
+    "openFiles": "Apri File"
+  },
   "actions": {
     "refresh": "Aggiorna",
     "newTarget": "Nuova destinazione",
-    "newTargetNeedsWorkspace": "Scegli uno spazio di lavoro nel menu dell’organizzazione per aggiungergli una destinazione.",
     "open": "Apri",
     "edit": "Modifica",
     "delete": "Elimina",
@@ -30,8 +33,8 @@
     "title": "Destinazioni di pubblicazione",
     "description": "Ogni destinazione lega una credenziale approvata e un repository a un prefisso di push e ai branch in cui può fare merge.",
     "empty": "Nessuna destinazione di pubblicazione",
-    "emptyAdmin": "Seleziona un workspace e crea una destinazione a partire da un binding di credenziale e da un binding di repository approvati.",
-    "emptyReader": "Le destinazioni le crea un amministratore delle destinazioni. Qui sono elencate quelle che puoi leggere.",
+    "emptyAdmin": "Nessuna cartella ha ancora un Remoto. Impostane uno in File, oppure crea una destinazione da un binding di credenziali e un binding di repository approvati con Nuova destinazione.",
+    "emptyReader": "Una destinazione compare qui quando il Remoto di una cartella viene impostato in File, da chi ha aggiunto la cartella o da un amministratore delle cartelle. Qui sono elencate le destinazioni che puoi leggere.",
     "open": "Apri la destinazione {{id}}"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Aggiungi / alla fine, per esempio task/.",
     "basesHint": "I branch che pull request e merge possono avere come destinazione, uno per riga. Al massimo 16.",
     "create": "Crea destinazione",
-    "save": "Salva modifiche"
+    "save": "Salva modifiche",
+    "chooseWorkspace": "Scegli uno spazio di lavoro"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "La cartella della sessione non è su alcun branch. Passa a un branch, poi consegna di nuovo.",
     "no_commit": "Il branch della sessione non ha ancora alcun commit.",
     "nothing_to_ship": "Il commit della sessione non aggiunge nulla al branch in cui verrebbe unito.",
-    "commit_refused": "La cartella della sessione ha rifiutato il commit: è di sola lettura, sta ancora lavorando oppure il tuo profilo non ha nome ed e-mail.",
+    "commit_refused": "La cartella della sessione ha rifiutato il commit.",
     "approval_denied": "Una persona non ha approvato questo push, oppure la sua approvazione è terminata. Consegna di nuovo per chiedere una nuova revisione.",
     "approval_unavailable": "Il servizio di approvazione non ha potuto rispondere. Consegna di nuovo tra un momento.",
     "folder_target": "Questa destinazione è il remoto proprio di una cartella: chi ha registrato la cartella lo imposta sulla cartella (File › Remoto) e nessun amministratore di destinazioni lo scrive, modifica o elimina.",
     "session_required": "Una pubblicazione sul remoto proprio di una cartella viene da una sessione: indica l'esecuzione della sessione che pubblica.",
     "invalid_pull_request_url": "Il link non è l'indirizzo di una pull request di un repository approvato.",
     "pull_request_not_found": "L'host non ha questa pull request, oppure la credenziale approvata non può vederla."
+  },
+  "commitRefused": {
+    "read_only": "La cartella della sessione è di sola lettura, o il tuo accesso è limitato, quindi il commit non può essere scritto lì.",
+    "still_working": "Un lavoro affidato a questa sessione occupa ancora la sua cartella. Attendi che finisca o fermalo, poi esegui di nuovo Ship.",
+    "no_identity": "Il tuo profilo non ha nome ed e-mail, che servono a un commit. Aggiungili al profilo, poi esegui di nuovo Ship.",
+    "message": "Il messaggio del commit è stato rifiutato: è vuoto, supera 8192 byte o contiene un Signed-off-by, riservato a chi invia.",
+    "nested_repository": "La cartella della sessione contiene un proprio repository Git, che non viene pubblicato. Spostalo fuori dalla cartella, rimuovilo o fai il commit al suo interno.",
+    "git": "Git ha rifiutato il commit. Cosa ha detto Git:",
+    "session": "Il Git della sessione non può essere usato ora. Cosa ha detto il motore:"
   },
   "intents": {
     "title": "Intent",
@@ -334,10 +347,10 @@
     "button": "Consegna",
     "shipTo": "Consegna a {{prefix}}",
     "title": "Consegna questa sessione",
-    "description": "Esegue il commit delle modifiche della sessione a tuo nome, le invia a un branch sotto {{prefix}} e apre una pull request, in una sola azione.",
+    "description": "Esegue il commit delle modifiche di questa sessione a tuo nome, le invia a un branch sotto {{prefix}} e apre una pull request in un’unica azione. Le modifiche nella cartella non create da questa sessione restano dov’erano, senza commit. Una modifica effettuata fuori da Olivares (ad esempio in un editor esterno o nel tuo terminale) durante un turno, o appena prima che lo snapshot di fine turno finisca di leggere, conta come modifica di quel turno.",
     "submit": "Consegna",
     "message": "Messaggio del commit",
-    "messageHint": "Usato solo se la cartella della sessione ha modifiche. Per impostazione predefinita, il titolo.",
+    "messageHint": "Usato solo quando questa sessione ha modifiche da committare. Per impostazione predefinita, il titolo.",
     "shipped": "Consegnato: <branch /> è stato inviato.",
     "shippedToast": "Consegnato.",
     "pullRequest": "Pull request n. {{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "La consegna non è terminata",
     "incompletePush": "Il push di <branch /> non è stato applicato ({{state}}). Controlla gli intent di questa destinazione, poi consegna di nuovo.",
     "incompletePullRequest": "<branch /> è stato inviato, ma la pull request non è stata aperta ({{code}}). Consegna di nuovo per riprovare.",
-    "pullRequests": "Pull request"
+    "pullRequests": "Pull request",
+    "commitsTitle": "Modifiche di questa sessione, incluse nel commit",
+    "commitsNone": "Questa sessione non ha più modifiche da committare.",
+    "leftTitle": "Lasciate nella cartella, senza commit",
+    "leftYourSession": "la tua sessione {{name}}",
+    "leftTruncated": "Sono escluse più modifiche di quante ne mostri questo elenco.",
+    "changesLoading": "Lettura delle modifiche di questa sessione…",
+    "changesUnread": "Non è stato possibile leggere qui le modifiche di questa sessione. La consegna committa comunque solo le modifiche di questa sessione.",
+    "leftReason": {
+      "outside_session": "modificato fuori da questa sessione",
+      "other_session": "modificato fuori da questa sessione, mentre un’altra sessione di questa cartella lavorava",
+      "unknown": "modificato fuori da questa sessione, oppure il motore non può stabilirlo",
+      "other_person": "un’altra persona stava lavorando in questa cartella in quel momento"
+    },
+    "commitsNoneAhead": "Nulla di questa sessione da confermare; il branch è avanti e i suoi commit verranno inviati.",
+    "pushTitle": "Cosa verrà inviato",
+    "pushCommitOnly": "Il commit di questa pubblicazione.",
+    "pushCommitAndOwn": "Il commit di questa pubblicazione più {{ahead}} commit precedente/i di questa sessione.",
+    "pushCommitAndOther": "Il commit di questa pubblicazione più {{ahead}} commit già sul branch ({{other}} non creati da questa sessione).",
+    "pushAheadOnly": "{{ahead}} commit già sul branch ({{other}} non creati da questa sessione).",
+    "pushCommitThisSession": "questa sessione",
+    "pushCommitYours": "tuo: {{author}}",
+    "pushTruncated": "Sul branch ci sono più commit di quanti ne mostri questo elenco."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "Non resta nulla di modificato da questa sessione da committare. Le altre modifiche della cartella non sono state fatte da questa sessione e restano senza commit."
   }
 }

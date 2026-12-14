@@ -7,8 +7,8 @@
 #
 # GitHub documented `queue:` under `concurrency:` on 2026-05-07 (concurrency queues). Every
 # actionlint release this repo can pin — through v1.7.12, 2026-03-30 — predates the field and
-# rejects it as an unknown key (rhysd/actionlint#657; fix #654 unreleased), so `task lint:actions`
-# was red on main over workflows GitHub accepts (issue #792; reproduced on main b0e8a9e0 and
+# rejects it as an unknown key (rhysd/actionlint#657; fix rhysd/actionlint#654 unreleased), so `task lint:actions`
+# was red on main over workflows GitHub accepts (issue; reproduced on main b0e8a9e0 and
 # 67ce5c22 with the pinned v1.7.7 and the pinned shellcheck on PATH). The guard now hands
 # actionlint one -ignore scoped to that exact message, and this battery holds its scope:
 #

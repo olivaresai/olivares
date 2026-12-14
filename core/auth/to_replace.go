@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/core/model"
 )
 
-// WHAT TO REPLACE WHEN A PERSON LEAVES (COURSE.md journey 9, Business step 12).
+// WHAT TO REPLACE WHEN A PERSON LEAVES.
 //
 // A person who could read a password still knows it after they leave, so the product says
 // which ones to replace and does not pretend otherwise. What they could read is only known

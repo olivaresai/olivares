@@ -27,7 +27,7 @@ const workspacesPath = "/v1/workspaces"
 // The read verbs are thin clients over the tenant-scoped routes
 // (core/api/server.go:835): `ls` reads GET /v1/workspaces, and `get` reads
 // GET /v1/workspaces/{id} plus its summary, the published form of the
-// workspace's one contents read (store.ReadWorkspaceContents, #216) — the
+// workspace's one contents read (store.ReadWorkspaceContents,) — the
 // counts come from the engine's confined scope, including the rows without a
 // workspace that belong to the default one, so the CLI never stitches a
 // contents answer of its own. The organization tree verbs — `tree`,

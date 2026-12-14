@@ -439,13 +439,11 @@ it at first boot. It needs a CPU with x86-64-v3 (in a virtual machine, give the 
 CPU), 2 vCPUs, 2 GiB of memory, 12 GiB of disk and a network during the install: the installer
 downloads its packages.
 
-**1. Download and verify the image.** Download the ISO, `SHA256SUMS-server`,
-`SHA256SUMS-server.sig` and `SHA256SUMS-server.pem` of one release from [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (the newest is marked «latest») into one folder, for
+**1. Download and check the image.** Download the ISO and `SHA256SUMS-server` of one release from [downloads.olivares.ai/server](https://downloads.olivares.ai/server/) (the newest is marked «latest») into one folder, for
 example `C:\iso`. The release's page in the [Server releases](https://github.com/olivaresai/olivares-server/releases) on GitHub carries the
-same checksum files, the release notes and a link to each image. Run the verification block of
+same checksum file, the release notes and a link to each image. Run the checksum block of
 [verify a release](/how-to/verify-a-release/#verifying-a-server-image) in a
-[WSL 2](#wsl-2-step-by-step) shell in that folder (`cd /mnt/c/iso`), with `cosign` installed there. Continue only if the signature check
-succeeds and the ISO reports `OK`.
+[WSL 2](#wsl-2-step-by-step) shell in that folder (`cd /mnt/c/iso`). Continue only if the ISO reports `OK`.
 
 **2a. Hyper-V.** Needs Windows 11 Pro, Enterprise or Education with the Hyper-V feature on, and an
 external virtual switch (Hyper-V Manager, Virtual Switch Manager) so that the LAN reaches the VM. In

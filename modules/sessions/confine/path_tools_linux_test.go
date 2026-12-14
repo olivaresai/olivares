@@ -221,3 +221,66 @@ func TestPathToolsRefuseAHomeReachedThroughALinkAndItsSecrets(t *testing.T) {
 		}
 	}
 }
+
+func TestPathToolsRefuseRestrictedRoots(t *testing.T) {
+	home := toolHome(t)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	restricted := filepath.Join(root, "restricted-parent", "persons-root")
+	restrictedChild := filepath.Join(restricted, "tenant-a", "user-1", "bin")
+	restrictedRustup := filepath.Join(restricted, "rustup")
+	legitBin := filepath.Join(root, "legit-tools", "bin")
+	for _, dir := range []string{
+		restrictedChild,
+		filepath.Join(restrictedRustup, "toolchains", "stable"),
+		legitBin,
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(restrictedRustup, "settings.toml"), []byte("default_toolchain = \"stable\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(legitBin, "tool"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symToRestricted := filepath.Join(root, "sym-to-restricted")
+	if err := os.Symlink(restrictedChild, symToRestricted); err != nil {
+		t.Fatal(err)
+	}
+	path := strings.Join([]string{
+		restricted,
+		restrictedChild,
+		filepath.Dir(restricted),
+		symToRestricted,
+		filepath.Join(home, ".cargo/bin"),
+		legitBin,
+	}, ":")
+	rustupEnv := func(name string) string {
+		if name == "RUSTUP_HOME" {
+			return restrictedRustup
+		}
+		return ""
+	}
+	tools := PathToolsFor(path, rustupEnv, Policy{ReadWrite: []string{t.TempDir()}}, nil, restricted)
+	granted := grantedPaths(tools)
+	for _, g := range granted {
+		if contains(restricted, g) || contains(g, restricted) {
+			t.Errorf("restricted path %s leaked into PathTools grants: %s", restricted, g)
+		}
+	}
+	if tools.RustupHome != "" {
+		t.Errorf("RustupHome = %q, want empty when RUSTUP_HOME lies in a restricted root", tools.RustupHome)
+	}
+	if !slices.Contains(granted, legitBin) {
+		t.Errorf("legitimate toolchain dir %s was not granted: %v", legitBin, granted)
+	}
+	for _, line := range tools.Refused {
+		if strings.Contains(line, restricted) && !strings.HasPrefix(line, restricted) && !strings.Contains(line, "(for "+restricted) {
+			t.Errorf("refusal text disclosed restricted root path: %q", line)
+		}
+	}
+}

@@ -41,9 +41,9 @@ const KIND_ROOTS = new Set(['core', 'olivares'])
 const GENERIC = [/\.(create|update|delete)$/, /^[a-z0-9_]+\.approval\.(allow|ask|deny)$/]
 
 /**
- * Features of a community module or of core/ that EDITIONS.md places in a higher edition. A module cannot
+ * Features of a community module or of core/ that are placed in a higher edition. A module cannot
  * be skipped whole when its package also holds a community feature, so these files and action names are
- * skipped by feature, each with its EDITIONS.md row. Listed in the output; nothing else is skipped.
+ * skipped by feature, each with its placement. Listed in the output; nothing else is skipped.
  */
 export const FILE_EXCLUDES = [
   [/^modules\/sessions\/(communication_|workflow_communication|retirement\.go)/, 'K3 channels, inbox and handoffs (engineer)'],

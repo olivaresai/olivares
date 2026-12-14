@@ -5,14 +5,12 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 
@@ -95,12 +93,6 @@ type agentExecResult struct {
 	status int
 	raw    []byte
 }
-
-// jsonValue is the value every -o json rendering in this lot passes to
-// renderOut: the engine's OWN bytes. A DTO the CLI models would silently drop
-// every field it does not know about, and this plane adds fields faster than a
-// client can track them.
-func (r agentExecResult) jsonValue() json.RawMessage { return json.RawMessage(r.raw) }
 
 func (r agentExecResult) decode(into any) error {
 	if len(bytes.TrimSpace(r.raw)) == 0 {
@@ -189,7 +181,9 @@ func (c agentExecCall) do(cmd *cobra.Command) (agentExecResult, error) {
 		if (status == http.StatusNotImplemented &&
 			(c.module == redteamModule || c.module == deployModule ||
 				(c.module == recordingModule && code == "business_required"))) ||
-			(status == http.StatusForbidden && c.module == recordingModule && code == "edition_required") {
+			(status == http.StatusForbidden &&
+				(c.module == recordingModule || c.module == deployModule || c.module == redteamModule) &&
+				code == "edition_required") {
 			return notInEdition()
 		}
 		return agentExecHTTPError(status, body)
@@ -360,91 +354,6 @@ func agentExecDenialMessage(body []byte) (string, bool) {
 	return b.String(), true
 }
 
-// reportAgentExecPending renders a 202 and returns Degraded (exit 7).
-//
-// THIS IS THE CENTRAL EXIT-CODE DECISION OF THE LOT. A 202 on this plane means
-// an approval was REQUESTED and the effect did not happen: no schedule fired
-// (schedules.go:1266), no workflow ran, no deployment applied or retired
-// (lifecycle.go:297,503), no voice session opened (policies.go:344). Exiting 0
-// would tell a pipeline the deployment shipped. Exiting 1 would say it failed,
-// which is also false — the request was recorded and the approval is pending.
-// Degraded is documented as "succeeded but reports a degraded condition"
-// (exitcode.go:27) and that is exactly this state.
-//
-// A body this cannot parse is STILL a 202: the decode error is reported and the
-// Degraded code kept, so a malformed envelope can never quietly become exit 1.
-func reportAgentExecPending(cmd *cobra.Command, res agentExecResult, what string) error {
-	var env agentExecOpEnvelope
-	decodeErr := res.decode(&env)
-	rerr := renderOut(cmd, func(out io.Writer) error {
-		if _, err := fmt.Fprintf(out, "%s: NOT DONE — waiting on a governance approval\n", what); err != nil {
-			return err
-		}
-		if env.ApprovalRef != "" {
-			if _, err := fmt.Fprintf(out, "approval_ref: %s\n", safeCLIValue(env.ApprovalRef, "")); err != nil {
-				return err
-			}
-		}
-		if env.GateStatus != "" {
-			if _, err := fmt.Fprintf(out, "gate_status: %s\n", safeCLIValue(env.GateStatus, "")); err != nil {
-				return err
-			}
-		}
-		if env.PlanHash != "" {
-			if _, err := fmt.Fprintf(out, "plan_hash: %s\n", safeCLIValue(env.PlanHash, "")); err != nil {
-				return err
-			}
-		}
-		if d := strings.TrimSpace(env.Detail); d != "" {
-			if _, err := fmt.Fprintf(out, "detail: %s\n", safeCLIValue(d, "")); err != nil {
-				return err
-			}
-		}
-		if decodeErr != nil {
-			if _, err := fmt.Fprintf(out, "note: the 202 body could not be parsed (%v); the raw body is above only in -o json\n", decodeErr); err != nil {
-				return err
-			}
-		}
-		_, err := fmt.Fprintf(out, "re-run the same command with --approval-ref %s once it is approved\n",
-			firstNonEmptyCLI(safeCLIValue(env.ApprovalRef, ""), "<ref>"))
-		return err
-	}, json.RawMessage(res.raw))
-	if rerr != nil {
-		return rerr
-	}
-	return exitcode.New(exitcode.Degraded, fmt.Errorf(
-		"%s did not happen: a governance approval is pending", what))
-}
-
-// ---- pagination ---------------------------------------------------------------
-
-// agentExecPageFlags is the cursor+limit pair. It is attached ONLY to the lists
-// whose engine handler calls listQuery(r); see the header note.
-type agentExecPageFlags struct {
-	limit  int
-	cursor string
-}
-
-func (p *agentExecPageFlags) add(cmd *cobra.Command) {
-	cmd.Flags().IntVar(&p.limit, "limit", 0, "page size (left out: the engine's default)")
-	cmd.Flags().StringVar(&p.cursor, "cursor", "", "continue from the cursor a previous page reported")
-}
-
-// apply writes the page parameters into q, rejecting a negative limit as the
-// usage error it is rather than letting the engine silently ignore it.
-func (p *agentExecPageFlags) apply(q url.Values) error {
-	if p.limit < 0 {
-		return exitcode.New(exitcode.Usage, fmt.Errorf("--limit must be zero or positive, got %d", p.limit))
-	}
-	if p.limit > 0 {
-		q.Set("limit", fmt.Sprintf("%d", p.limit))
-	}
-	if p.cursor != "" {
-		q.Set("cursor", p.cursor)
-	}
-	return nil
-}
-
 // agentExecListBody is the module list envelope (core/api/listresponse.go:56).
 // Items stay as raw messages so -o json returns the engine's own bytes and a
 // field this CLI does not model still reaches the caller.
@@ -545,23 +454,6 @@ func renderAgentExecObject(cmd *cobra.Command, client *authClientFlags, res agen
 	return renderFieldsOut(cmd, block, json.RawMessage(res.raw))
 }
 
-// renderAgentExecDeleted renders a successful delete. The engine answers 204 with
-// NO BODY, so there is nothing to echo back — and a command that printed nothing
-// at all would be indistinguishable from one that did nothing (the defect
-// renderListOut exists to fix, render.go:176). It says what went, on stdout, and
-// -o json gets a stable object a script can parse rather than zero bytes.
-func renderAgentExecDeleted(cmd *cobra.Command, res agentExecResult, what string) error {
-	if len(bytes.TrimSpace(res.raw)) > 0 {
-		// The engine chose to answer with a body; show it rather than replacing
-		// it with this command's summary.
-		return renderAgentExecObject(cmd, nil, res, nil)
-	}
-	return renderOut(cmd, func(out io.Writer) error {
-		_, err := fmt.Fprintf(out, "deleted %s\n", what)
-		return err
-	}, map[string]any{"deleted": what, "status": res.status})
-}
-
 // agentExecFields decodes one JSON object with UseNumber so an int64 id or a
 // version number is never reformatted through float64 (1099511627776 must not
 // print as 1.099511627776e+12).
@@ -615,217 +507,7 @@ func agentExecCell(fields map[string]any, key string, client *authClientFlags) s
 	}
 }
 
-// ---- partial update -----------------------------------------------------------
-//
-// The three helpers below are the lot's answer to "how is a partial update
-// expressed". They key off cobra's Changed, i.e. whether the operator TYPED the
-// flag, never off the value: `--grace-factor 0` and an omitted --grace-factor
-// are different requests, and only the first may reach the engine.
-
-func patchString(cmd *cobra.Command, body map[string]any, flag, key, value string) {
-	if cmd.Flags().Changed(flag) {
-		body[key] = value
-	}
-}
-
-func patchInt64(cmd *cobra.Command, body map[string]any, flag, key string, value int64) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_orchestration.go
-	if cmd.Flags().Changed(flag) {
-		body[key] = value
-	}
-}
-
-func patchBool(cmd *cobra.Command, body map[string]any, flag, key string, value bool) { //nolint:unused // used by enterprise overlay cmd-overlay/olivares/cmd_orchestration.go
-	if cmd.Flags().Changed(flag) {
-		body[key] = value
-	}
-}
-
-// ---- operator-supplied documents ----------------------------------------------
-
-// maxAgentExecDocumentSize bounds a spec/policy document read from disk or
-// stdin. These are configuration files; a hundredth of this would do.
-const maxAgentExecDocumentSize = 4 << 20
-
-// readAgentExecDocument reads an operator-supplied document from a path, or from
-// stdin when the path is "-". It is deliberately NOT readSecretValue: these are
-// specs and policies, not credentials, and trimming their trailing newline (which
-// readSecretValue does, correctly, for a secret) would change the bytes the
-// engine hashes into a spec_hash.
-func readAgentExecDocument(cmd *cobra.Command, path string) ([]byte, error) {
-	if path == "" {
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("no document given"))
-	}
-	var (
-		raw []byte
-		err error
-	)
-	if path == "-" {
-		raw, err = io.ReadAll(io.LimitReader(cmd.InOrStdin(), maxAgentExecDocumentSize+1))
-	} else {
-		raw, err = readAgentExecFile(path)
-	}
-	if err != nil {
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("read %s: %w", path, err))
-	}
-	if len(raw) > maxAgentExecDocumentSize {
-		return nil, exitcode.New(exitcode.Usage,
-			fmt.Errorf("%s exceeds %d bytes", path, maxAgentExecDocumentSize))
-	}
-	return raw, nil
-}
-
-// readAgentExecJSONDocument reads a document and refuses it if it is not valid
-// JSON, so a typo is a usage error the caller sees BEFORE anything is sent —
-// rather than a 400 the engine has to explain.
-func readAgentExecJSONDocument(cmd *cobra.Command, path string) (json.RawMessage, error) {
-	raw, err := readAgentExecDocument(cmd, path)
-	if err != nil {
-		return nil, err
-	}
-	if !json.Valid(raw) {
-		return nil, exitcode.New(exitcode.Usage, fmt.Errorf("%s is not valid JSON", path))
-	}
-	return json.RawMessage(raw), nil
-}
-
-// readAgentExecJSONArray reads a document that must be a JSON ARRAY (a step
-// graph, a mock list). The shape check is here rather than at each call site
-// because "steps" and "mocks" are the same mistake in four commands.
-func readAgentExecJSONArray(cmd *cobra.Command, path, what string) ([]json.RawMessage, error) {
-	raw, err := readAgentExecDocument(cmd, path)
-	if err != nil {
-		return nil, err
-	}
-	var items []json.RawMessage
-	if err := json.Unmarshal(raw, &items); err != nil {
-		return nil, exitcode.New(exitcode.Usage,
-			fmt.Errorf("%s must be a JSON array of %s objects: %w", path, what, err))
-	}
-	return items, nil
-}
-
-// readAgentExecFile is os.ReadFile with the bound applied by the caller. It is a
-// separate function only so the gosec exemption sits on the one line that needs
-// it rather than on the whole reader.
-func readAgentExecFile(path string) ([]byte, error) {
-	f, err := os.Open(path) //nolint:gosec // operator-selected spec/policy document
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	return io.ReadAll(io.LimitReader(f, maxAgentExecDocumentSize+1))
-}
-
-// ---- server-sent event streams ------------------------------------------------
-
-// streamAgentExecEvents follows an SSE endpoint and prints ONE NDJSON OBJECT PER
-// EVENT to stdout: {"event":"relation","data":{…}}. Keep-alive comments and
-// stream notices go to stderr.
-//
-// NDJSON rather than the raw SSE frames is the script contract: `olivares
-// orchestration stream | jq -r 'select(.event=="relation") | .data.worker_ref'`
-// works, and nothing on stdout is a protocol artifact. It follows `agent session
-// attach` (cmd_agent.go:411) for the transport — Unbounded, because a live
-// stream must outlive the request timeout, and the caller's Ctrl-C ends it.
-func streamAgentExecEvents(cmd *cobra.Command, flags *authClientFlags, module, path string, query url.Values) error {
-	opts, err := flags.resolutionOptions(cmd)
-	if err != nil {
-		return err
-	}
-	resolved, err := resolveCLIConfig(opts)
-	if err != nil {
-		return redactCoded(err, flags.token)
-	}
-	switch {
-	case resolved.Server == "":
-		return missingCLIValueError("server", "--server", "OLIVARES_SERVER_URL", resolved)
-	case resolved.Token == "":
-		return missingCLIValueError("token", "--token", "OLIVARES_TOKEN", resolved)
-	case resolved.Tenant == "":
-		return missingCLIValueError("tenant", "--tenant", "OLIVARES_TENANT", resolved)
-	}
-	client, headers, err := cliTransport(cliTransportOptions{
-		Resolved:       resolved,
-		Insecure:       flags.insecure,
-		AllowCleartext: flags.allowCleartext,
-		Unbounded:      true,
-		Stderr:         cmd.ErrOrStderr(),
-	})
-	if err != nil {
-		return exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	target := resolved.Server + agentExecBase + module + path
-	if len(query) > 0 {
-		target += "?" + query.Encode()
-	}
-	req, err := http.NewRequestWithContext(cmd.Context(), http.MethodGet, target, nil)
-	if err != nil {
-		return exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	req.Header = headers.Clone()
-	req.Header.Set("Accept", "text/event-stream")
-	resp, err := cliDo(client, req)
-	if err != nil {
-		return exitcode.Or(exitcode.Server, redactCoded(err, resolved.Token))
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		raw, readErr := readCLIResponse(resp, req, maxAgentExecBodySize, false)
-		return guardCLIRefusalError(agentExecHTTPError(resp.StatusCode, raw), resp.StatusCode, cliRequestSecrets(req), readErr)
-	}
-	out := cmd.OutOrStdout()
-	errOut := cmd.ErrOrStderr()
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 0, 64*1024), maxAgentExecDocumentSize)
-	event := "message"
-	for sc.Scan() {
-		line := sc.Text()
-		switch {
-		case strings.HasPrefix(line, ":"):
-			// A keep-alive comment. It proves the stream is alive, which an
-			// operator watching an idle plane needs, so it is not dropped —
-			// but it is not data, so it never touches stdout.
-			fmt.Fprintln(errOut, "[stream] "+safeCLIValue(strings.TrimSpace(line), flags.token))
-		case strings.HasPrefix(line, "event: "):
-			event = strings.TrimSpace(strings.TrimPrefix(line, "event: "))
-		case strings.HasPrefix(line, "data: "):
-			data := strings.TrimPrefix(line, "data: ")
-			payload := json.RawMessage(data)
-			if !json.Valid(payload) {
-				// Never fabricate structure the server did not send: report the
-				// unparseable frame as a string on stderr and keep following.
-				fmt.Fprintln(errOut, "[stream] unparseable data frame dropped")
-				continue
-			}
-			encoded, merr := json.Marshal(struct {
-				Event string          `json:"event"`
-				Data  json.RawMessage `json:"data"`
-			}{Event: event, Data: payload})
-			if merr != nil {
-				return exitcode.New(exitcode.Server, merr)
-			}
-			if _, werr := fmt.Fprintln(out, string(encoded)); werr != nil {
-				return werr
-			}
-			event = "message"
-		}
-	}
-	if serr := sc.Err(); serr != nil {
-		return exitcode.New(exitcode.Server, fmt.Errorf("stream ended: %w", serr))
-	}
-	return nil
-}
-
 // agentExecPathID escapes a caller-supplied identifier for use in a path
 // segment. Without it, `olivares deploy definitions get ../../system/orgs`
 // would address a route the operator never named.
 func agentExecPathID(id string) string { return url.PathEscape(id) }
-
-// setQuery writes k=v into q only when v is non-empty, so an unset filter is
-// absent from the URL rather than present and empty (which several handlers
-// treat as a real filter value).
-func setQuery(q url.Values, k, v string) {
-	if v != "" {
-		q.Set(k, v)
-	}
-}

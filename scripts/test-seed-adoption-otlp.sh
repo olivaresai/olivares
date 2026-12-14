@@ -708,7 +708,7 @@ fi
 cat > "$TRABAJO/doble.py" <<'PY2'
 import http.server, json, os, subprocess, sys, threading
 
-AJENO, AJENO_N = "team-of-another-lane", 99
+AJENO, AJENO_N = "team-of-another-seed", 99
 vistas = {}          # equipo -> set de session.id
 
 
@@ -1078,7 +1078,7 @@ import http.server, json, os, subprocess, sys, threading
 
 POR_EQUIPO = 8
 MIOS = ["platform", "billing", "growth", "sre", "data", "mobile"]
-AJENO = "team-of-another-lane"
+AJENO = "team-of-another-seed"
 
 
 class H(http.server.BaseHTTPRequestHandler):

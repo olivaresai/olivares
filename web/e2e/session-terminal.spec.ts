@@ -24,6 +24,24 @@ test.use({ screenshot: 'off', trace: 'off', video: 'off' })
 
 const screen = (page: Page) => page.getByTestId('terminal-screen')
 
+// The terminal a person opens comes where they look: its box meets the viewport. The spec never
+// scrolls to it; the console must bring it there.
+const onScreen = (page: Page) =>
+  screen(page).evaluate((el) => {
+    const r = el.getBoundingClientRect()
+    return (
+      r.width > 0 &&
+      r.height > 0 &&
+      r.bottom > 0 &&
+      r.right > 0 &&
+      r.top < window.innerHeight &&
+      r.left < window.innerWidth
+    )
+  })
+
+// typeLine does not wait: the screen shows the typed line at once, before the shell runs it. So
+// the text a wait looks for after it must not be in the line itself, or the wait passes on the
+// echo; a command builds such text with printf.
 async function typeLine(page: Page, line: string) {
   await page.locator('.xterm-helper-textarea').focus()
   await page.keyboard.type(line)
@@ -104,7 +122,9 @@ const sizeOf = async (page: Page, mark: string) => {
 // a resize, and the screen it gives back.
 async function realPrograms(page: Page, folder: string) {
   // A prompt that waits: it is on the screen before anything is typed, and a paste answers it.
-  await typeLine(page, `read -r -p 'Name? ' n; echo "hello, $n"`)
+  // Every text a step waits for is built by the program, never typed verbatim: the echo of the
+  // typed line would otherwise satisfy the wait before the program has run.
+  await typeLine(page, `read -r -p "$(printf '%s? ' Name)" n; echo "hello, $n"`)
   await expect(screen(page)).toContainText('Name? ', { timeout: 20_000 })
   await page.locator('.xterm-helper-textarea').evaluate((el) => {
     const data = new DataTransfer()
@@ -153,7 +173,7 @@ async function realPrograms(page: Page, folder: string) {
   // does, then the summary goes under it. The row shows the last state only.
   await typeLine(
     page,
-    `clear; for i in $(seq 1 50); do printf '\\rinstalling %d/50' $i; sleep 0.1; done; printf '\\nadded 50 packages\\n'`,
+    `clear; for i in $(seq 1 50); do printf '\\rinstalling %d/50' $i; sleep 0.1; done; printf '\\nadded %d packages\\n' 50`,
   )
   await expect(rows(page)).toContainText('added 50 packages', {
     timeout: 30_000,
@@ -420,6 +440,7 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
 
   // Open, and run git status in the folder.
   await page.getByRole('button', { name: 'Open terminal' }).click()
+  await expect.poll(() => onScreen(page)).toBe(true)
   await expect(screen(page)).toContainText(folder, { timeout: 30_000 })
   expect(starts).toHaveLength(1)
   await typeLine(page, 'git status')
@@ -483,7 +504,7 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
   await expect(screen(page)).toContainText('id=xterm-256color,truecolor', {
     timeout: 20_000,
   })
-  await typeLine(page, 'seq 1 5000; echo seqdone')
+  await typeLine(page, "seq 1 5000; printf '%s%s\\n' seq done")
   await expect(screen(page)).toContainText('seqdone', { timeout: 30_000 })
   await page.reload()
   await page.getByRole('tab', { name: 'Terminal', exact: true }).click()
@@ -545,6 +566,9 @@ test('a terminal in a folder: git status, confined, recorded, resumed, closed, r
   const small = await phone.newPage()
   await openFolderTerminal(small)
   await small.getByRole('button', { name: 'Open terminal' }).click()
+  // At 390 px the terminal is placed below the fold, and xterm draws nothing while it is off screen:
+  // the console brings the one a person opened into view, and its prompt shows with no scroll here.
+  await expect.poll(() => onScreen(small)).toBe(true)
   await expect(screen(small)).toContainText(folder.slice(-12), {
     timeout: 30_000,
   })

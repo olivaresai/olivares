@@ -98,7 +98,7 @@ scan() {
 				#    A VAR=$VAR marks VAR as assigned and swallows the read on the SAME line,
 				#    which is exactly the one that blows up if the variable does not exist. Measured on 2026-09-02:
 				#    with that defect reintroduced, this leg came out CLEAN rc 0 — and that defect
-				#    took down the overlay enterprise-ci after fifteen green cases.
+				#    took down a downstream CI after fifteen green cases.
 				#    It goes BEFORE registering the assignment, or the order covers it up again.
 				for (k in V) {
 					# IMMEDIATELY after the =, or it matches TEXT: my first version flagged a
@@ -232,7 +232,7 @@ if [ "${1:-}" = "--selftest" ]; then
 	fi
 
 	# ⛔ CASE 7: THE DEFECT THIS LEG DID NOT SEE. It reintroduces `TMPDIR="$TMPDIR"` under `set -u`,
-	#    which is what took down the overlay enterprise-ci on 2026-09-02 while this leg, without the
+	#    which is what took down a downstream CI on 2026-09-02 while this leg, without the
 	#    rule above, said CLEAN rc 0.
 	selfref_dir="$(mktemp -d "${TMPDIR:-/tmp}/unbound-selfref.XXXXXX")"
 	trap 'rm -rf "$work" "$scope_dir" "$selfref_dir"' EXIT

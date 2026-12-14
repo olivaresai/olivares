@@ -186,7 +186,7 @@ func wantEditionRefusal(t *testing.T, r resp, edition, capability string) {
 }
 
 // A person reads their own limits, with what they spent; another person's are the
-// administrator's read, and their spend so far is their cost, Business's (EDITIONS U3, U4b).
+// administrator's read, and their spend so far is their cost, Business's.
 func TestPersonLimits_OwnForEveryoneOthersForTheAdministratorAndTheirSpendAtBusiness(t *testing.T) {
 	m, h, tenant, limits, martaID, marta, ivanID, ivan := personLimitHarness(t)
 	limits.put(coreadmission.SpendLimitScope{Type: "user", UserID: "user:" + ivanID}, "monthly", cents("5000"))
@@ -246,8 +246,8 @@ func TestPersonLimits_OwnForEveryoneOthersForTheAdministratorAndTheirSpendAtBusi
 	}
 }
 
-// Setting a limit is the administrator's: their own at Engineer, another person's at Business
-// (EDITIONS U5), refused by the edition with its name.
+// Setting a limit is the administrator's: their own at Engineer, another person's at Business,
+// refused by the edition with its name.
 func TestPersonLimits_SetOwnAtEngineerAndAnothersAtBusiness(t *testing.T) {
 	m, h, tenant, limits, martaID, marta, ivanID, ivan := personLimitHarness(t)
 	hdr := tenantHdr(tenant)
@@ -300,7 +300,7 @@ func TestPersonLimits_SetOwnAtEngineerAndAnothersAtBusiness(t *testing.T) {
 	}
 }
 
-// Removing a person's limit is the administrator's, at Engineer (EDITIONS U3); a group's or the
+// Removing a person's limit is the administrator's, at Engineer; a group's or the
 // organization's limit is not a person's, so this API does not find it.
 func TestPersonLimits_TheAdministratorRemovesAPersonsLimit(t *testing.T) {
 	_, h, tenant, limits, _, marta, ivanID, ivan := personLimitHarness(t)
@@ -357,7 +357,7 @@ func (notInEditionLimits) SpendLimitUpsert(context.Context, model.TenantID, core
 	return coreadmission.SpendLimit{}, false, coreadmission.ErrNotInEdition
 }
 
-// Every verb of the limits is Olivares AI Engineer (EDITIONS U3, key usage): below it the route
+// Every verb of the limits is Olivares AI Engineer (key usage): below it the route
 // gate refuses each with the edition's name.
 func TestPersonLimits_EveryVerbIsEngineer(t *testing.T) {
 	for _, op := range [][2]string{{http.MethodGet, "/v1/m/sessions/usage/limits"}, {http.MethodPut, "/v1/m/sessions/usage/limits"}, {http.MethodDelete, "/v1/m/sessions/usage/limits/{id}"}} {

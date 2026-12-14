@@ -88,35 +88,24 @@ func guardAdmissionVerifyInventoryChain(ctx context.Context, q dialect.Querier, 
 }
 
 func guardAdmissionVerifyActivations(manifest guardManifest, activations []inventoryEvent) error {
-	lineages, err := guardAdmissionLineagesFor(manifest)
+	graph, err := guardAdmissionGraphFor(manifest)
 	if err != nil {
 		return err
 	}
-	var differences []string
-	var causes []error
-	for _, lineage := range lineages {
-		expected := guardAdmissionActivations(lineage)
-		if xerr := verifyGuardActivationExpectations(expected, activations); xerr == nil {
-			return nil
-		} else { //nolint:revive // indent-error-flow: migration code: the migration-immutability gate hashes its AST
-			differences = append(differences, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-			causes = append(causes, xerr)
-		}
+	matches, err := newGuardInventoryMatcher(graph, true, activations).matchEndingAt(manifest.CodeEpoch)
+	if err != nil {
+		return err
 	}
-	summary := fmt.Errorf("%w: the inventory is not any complete compiled lineage ending at epoch %d (%s)",
-		ErrGuardInventoryUnsupported, manifest.CodeEpoch, strings.Join(differences, "; "))
-	if len(causes) == 0 {
+	if len(matches) > 0 {
+		return nil
+	}
+	exactErr := verifyGuardActivationsExact(manifest, activations)
+	summary := fmt.Errorf("%w: the inventory is not any complete compiled lineage ending at epoch %d (current: %v)",
+		ErrGuardInventoryUnsupported, manifest.CodeEpoch, exactErr)
+	if exactErr == nil {
 		return summary
 	}
-	return errors.Join(append([]error{summary}, causes...)...)
-}
-
-func guardAdmissionLineagesFor(manifest guardManifest) ([]guardEditionLineage, error) {
-	graph, err := guardAdmissionGraphFor(manifest)
-	if err != nil {
-		return nil, err
-	}
-	return guardAdmissionLineagesEndingAt(graph, manifest.CodeEpoch)
+	return errors.Join(summary, exactErr)
 }
 
 func guardAdmissionActivations(lineage guardEditionLineage) []guardActivationExpectation {
@@ -185,37 +174,36 @@ func guardAdmissionClassifyInventory(
 		return guardEditionInventorySelection{}, currentErr
 	}
 
+	if inventory.err != nil {
+		summary := fmt.Errorf("%w: inventory chain failed verification: %v",
+			ErrGuardInventoryUnsupported, inventory.err)
+		return guardEditionInventorySelection{}, errors.Join(summary, inventory.err)
+	}
+
 	type candidate struct {
 		selection guardEditionInventorySelection
 		lineage   guardEditionLineage
 	}
-	var predecessorErrs, mixedErrs []string
-	var causes []error
 	var matches []candidate
+	matcher := newGuardInventoryMatcher(graph, true, inventory.activations)
 
 	for _, parent := range parents {
-		lineages, lerr := guardAdmissionLineagesEndingAt(graph, parent)
+		lineages, lerr := matcher.matchEndingAt(parent)
 		if lerr != nil {
 			return guardEditionInventorySelection{}, lerr
 		}
 		for _, lineage := range lineages {
-			xerr := inventory.expect(guardAdmissionActivations(lineage))
-			if xerr == nil {
-				if lineage.path() != path {
-					mismatchedPath = lineage.path()
-					continue
-				}
-				matches = append(matches, candidate{guardEditionInventorySelection{
-					State: guardEditionInventoryPredecessor, Path: lineage.path(),
-					ParentEpoch: parent, Revision: inventory.revision, Retained: inventory.retained,
-				}, lineage})
+			if lineage.path() != path {
+				mismatchedPath = lineage.path()
 				continue
 			}
-			predecessorErrs = append(predecessorErrs, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-			causes = append(causes, xerr)
+			matches = append(matches, candidate{guardEditionInventorySelection{
+				State: guardEditionInventoryPredecessor, Path: lineage.path(),
+				ParentEpoch: parent, Revision: inventory.revision, Retained: inventory.retained,
+			}, lineage})
 		}
 	}
-	lineages, lerr := guardAdmissionLineagesEndingAt(graph, current.CodeEpoch)
+	lineages, lerr := matcher.matchEndingAt(current.CodeEpoch)
 	if lerr != nil {
 		return guardEditionInventorySelection{}, lerr
 	}
@@ -223,20 +211,14 @@ func guardAdmissionClassifyInventory(
 		if len(lineage.Edges) == 0 {
 			continue // the trivial lineage is the exact-current case tried above
 		}
-		xerr := inventory.expect(guardAdmissionActivations(lineage))
-		if xerr == nil {
-			if lineage.path() != path {
-				mismatchedPath = lineage.path()
-				continue
-			}
-			matches = append(matches, candidate{guardEditionInventorySelection{
-				State: guardEditionInventoryMixed, Path: lineage.path(),
-				ParentEpoch: lineage.Nodes[len(lineage.Nodes)-2].Epoch, Revision: inventory.revision, Retained: inventory.retained,
-			}, lineage})
+		if lineage.path() != path {
+			mismatchedPath = lineage.path()
 			continue
 		}
-		mixedErrs = append(mixedErrs, fmt.Sprintf("path %s: %v", lineage.path(), xerr))
-		causes = append(causes, xerr)
+		matches = append(matches, candidate{guardEditionInventorySelection{
+			State: guardEditionInventoryMixed, Path: lineage.path(),
+			ParentEpoch: lineage.Nodes[len(lineage.Nodes)-2].Epoch, Revision: inventory.revision, Retained: inventory.retained,
+		}, lineage})
 	}
 
 	switch len(matches) {
@@ -258,9 +240,16 @@ func guardAdmissionClassifyInventory(
 			ErrGuardManifestNoEdge, len(matches), strings.Join(paths, ", "))
 	}
 
-	summary := fmt.Errorf("%w: inventory is neither current, a complete predecessor lineage, nor its authorized carry-forward (current: %v; predecessor: %s; carry-forward: %s)",
-		ErrGuardInventoryUnsupported, currentErr,
-		strings.Join(predecessorErrs, "; "), strings.Join(mixedErrs, "; "))
+	var details []string
+	var causes []error
+	if pathLineage, ok, perr := guardCompiledLineageForPath(graph, path, true); perr == nil && ok {
+		if xerr := inventory.expect(guardAdmissionActivations(pathLineage)); xerr != nil {
+			details = append(details, fmt.Sprintf("path %s: %v", path, xerr))
+			causes = append(causes, xerr)
+		}
+	}
+	summary := fmt.Errorf("%w: inventory is neither current, a complete predecessor lineage, nor its authorized carry-forward (current: %v; selected: %s)",
+		ErrGuardInventoryUnsupported, currentErr, strings.Join(details, "; "))
 	if currentErr != nil {
 		causes = append(causes, currentErr)
 	}
@@ -415,34 +404,22 @@ func guardAdmissionVerifyHistoricalGates(
 	retained [32]byte,
 	transitioned bool,
 ) error {
-	lineages, err := guardAdmissionLineagesEndingAt(graph, standingOn)
+	lineage, ok, err := guardCompiledLineageForPath(graph, path, true)
 	if err != nil {
 		return err
 	}
 	var selected *guardEditionLineage
-	for i := range lineages {
-		if lineages[i].path() == path {
-			selected = &lineages[i]
-			break
-		}
-	}
-	if selected == nil {
-		currentLineages, cerr := guardAdmissionLineagesEndingAt(graph, graph.Current)
-		if cerr != nil {
-			return cerr
-		}
-		for i := range currentLineages {
-			if currentLineages[i].path() != path || len(currentLineages[i].Edges) == 0 {
-				continue
-			}
+	if ok {
+		if lineage.end().Epoch == standingOn {
+			selected = &lineage
+		} else if lineage.end().Epoch == graph.Current && len(lineage.Edges) > 0 {
 			prefix := guardEditionLineage{
-				Nodes: currentLineages[i].Nodes[:len(currentLineages[i].Nodes)-1],
-				Edges: currentLineages[i].Edges[:len(currentLineages[i].Edges)-1],
+				Nodes: lineage.Nodes[:len(lineage.Nodes)-1],
+				Edges: lineage.Edges[:len(lineage.Edges)-1],
 			}
 			if prefix.end().Epoch == standingOn {
 				selected = &prefix
 			}
-			break
 		}
 	}
 	if selected == nil {

@@ -50,8 +50,23 @@ func newVaultCmd() *cobra.Command {
 	flags.addPersistent(cmd)
 	cmd.AddCommand(newVaultListCmd(flags), newVaultPutCmd(flags), newVaultGetCmd(flags),
 		newVaultRemoveCmd(flags), newVaultTOTPCmd(flags), newVaultGenerateCmd(),
-		newVaultImportCmd(flags), newVaultExportCmd(flags))
+		newVaultImportCmd(flags), newVaultExportCmd(flags), newVaultSharedCmd(flags))
 	return cmd
+}
+
+// addSharedVaultFlag gives an item command --vault: the shared vault it works in instead of
+// the caller's own (Olivares AI Business).
+func addSharedVaultFlag(cmd *cobra.Command) {
+	cmd.Flags().String("vault", "", "a shared vault, by name or id, instead of your own (Olivares AI Business)")
+}
+
+// itemPrefix is the vault/<id>/ prefix the command works in: the shared vault --vault names,
+// or the caller's own.
+func itemPrefix(cmd *cobra.Command, cfg agentClientConfig, flags *authClientFlags) (string, error) {
+	if shared, _ := cmd.Flags().GetString("vault"); shared != "" {
+		return sharedVaultPrefix(cmd, cfg, shared)
+	}
+	return vaultPrefix(cmd, cfg, flags)
 }
 
 // vaultPrefix is the caller's own vault/<user-id>/ prefix, asked of the engine.
@@ -67,7 +82,7 @@ func vaultPrefix(cmd *cobra.Command, cfg agentClientConfig, flags *authClientFla
 }
 
 // vaultItemName is the full entry name of a label: the person's own vault/<user-id>/ prefix,
-// unless the caller already spelled it out.
+// or the shared vault's with --vault, unless the caller already spelled it out.
 func vaultItemName(cmd *cobra.Command, cfg agentClientConfig, flags *authClientFlags, arg string) (string, error) {
 	if strings.HasPrefix(arg, auth.PersonalVaultPrefix) {
 		return arg, nil
@@ -75,7 +90,7 @@ func vaultItemName(cmd *cobra.Command, cfg agentClientConfig, flags *authClientF
 	if msg := auth.ValidateSecretName(arg); msg != "" {
 		return "", sentence(exitcode.Usage, "%s. Name the item by its label, e.g. bank.", msg)
 	}
-	prefix, err := vaultPrefix(cmd, cfg, flags)
+	prefix, err := itemPrefix(cmd, cfg, flags)
 	if err != nil {
 		return "", err
 	}
@@ -195,7 +210,7 @@ type vaultListRow struct {
 }
 
 func newVaultListCmd(flags *authClientFlags) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "ls",
 		Aliases:     []string{"list"},
@@ -210,13 +225,19 @@ func newVaultListCmd(flags *authClientFlags) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			prefix := auth.PersonalVaultPrefix
+			if shared, _ := cmd.Flags().GetString("vault"); shared != "" {
+				if prefix, err = sharedVaultPrefix(cmd, cfg, shared); err != nil {
+					return err
+				}
+			}
 			entries, err := vaultEntries(cmd, cfg)
 			if err != nil {
 				return err
 			}
 			rows := make([]vaultListRow, 0, len(entries))
 			for _, s := range entries {
-				if !strings.HasPrefix(s.Name, auth.PersonalVaultPrefix) {
+				if !strings.HasPrefix(s.Name, prefix) {
 					continue
 				}
 				kind, hasCode := vaultKindOf(s.Hint)
@@ -242,6 +263,8 @@ func newVaultListCmd(flags *authClientFlags) *cobra.Command {
 			}, rows)
 		},
 	}
+	addSharedVaultFlag(cmd)
+	return cmd
 }
 
 // --- put --------------------------------------------------------------------------
@@ -342,6 +365,7 @@ func newVaultPutCmd(flags *authClientFlags) *cobra.Command {
 	cmd.Flags().StringVar(&totpFile, "totp-file", "", "read the authenticator key (base32 or otpauth:// link) from a file, or - for stdin")
 	cmd.Flags().StringVar(&noteFile, "note-file", "", "read the note from a file, or - for stdin")
 	cmd.Flags().StringVar(&description, "description", "", "a non-secret description shown in the list")
+	addSharedVaultFlag(cmd)
 	return cmd
 }
 
@@ -502,6 +526,7 @@ func newVaultGetCmd(flags *authClientFlags) *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&field, "field", "", "the part to print: username, password, url, note or totp (default: the password, note or key)")
+	addSharedVaultFlag(cmd)
 	return cmd
 }
 
@@ -552,6 +577,7 @@ func newVaultRemoveCmd(flags *authClientFlags) *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVarP(&yes, "yes", "y", false, "do not ask for confirmation")
+	addSharedVaultFlag(cmd)
 	return cmd
 }
 
@@ -566,7 +592,7 @@ type vaultCodeResult struct {
 }
 
 func newVaultTOTPCmd(flags *authClientFlags) *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "totp <item>",
 		Short:       "Print the current authenticator code of an item",
@@ -603,6 +629,8 @@ func newVaultTOTPCmd(flags *authClientFlags) *cobra.Command {
 			}, res)
 		},
 	}
+	addSharedVaultFlag(cmd)
+	return cmd
 }
 
 // --- generate ---------------------------------------------------------------------

@@ -105,7 +105,7 @@ export const serverInfo = {
   version: '0.1.0-dev',
   engine: 'olivares',
   // The suite shoots every view, and many are placed above Community. It runs in the licensed
-  // source tree only (console-browser.yml is withheld from the Community export), so the server
+  // source tree only (the console browser workflow is withheld from the Community export), so the server
   // is the licensed build (`edition`, a build fact) with a Business license in effect
   // (`licensed_edition` and a valid status), as the console reads them
   // (features/console/commercial-edition.ts): without them every Engineer and Business view is
@@ -1414,13 +1414,7 @@ export const attestationRunning = {
     },
   },
   pipeline: {
-    workflows: [
-      'release.yml',
-      'release-chart.yml',
-      'release-provider.yml',
-      'scorecard.yml',
-      'patch-velocity.yml',
-    ],
+    workflows: ['release.yml', 'scorecard.yml', 'patch-velocity.yml'],
     status: 'declared',
     note: 'release pipeline exists in the source tree and runs only on a pushed v* tag. The running process cannot observe repository or CI state, so it cannot say whether that has ever happened.',
   },

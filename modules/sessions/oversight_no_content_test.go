@@ -17,7 +17,7 @@ import (
 	"github.com/olivaresai/olivares/modules/governance/testsupport"
 )
 
-// COURSE: «person A cannot read or use B's … session, transcript …», tried from the portal and
+// «person A cannot read or use B's … session, transcript …», tried from the portal and
 // the API; journey 8 gives the Business administrator «who used what: sessions, tools, folders,
 // connections and cost». An owner under Business oversight lists a Developer's session, live
 // and once it has exited, and reads what it is, and none of its words: not the title cut from

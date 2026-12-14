@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -550,5 +551,79 @@ waitLoop:
 	}
 	if code, err := aftermath.Wait(); code != 0 || err != nil || strings.TrimSpace(aftermathOut.String()) != "engine-ok" {
 		t.Fatalf("follow-up session after runaway OOM: exit=%d err=%v out=%q", code, err, aftermathOut.String())
+	}
+}
+
+// systemd-run runs from the session's user namespace, where the kernel refuses it the engine's
+// /proc/<pid>/exe (another user namespace may not read that link): it executes the scope's
+// environment stage through a descriptor of the engine's own image it holds itself
+// (confine.OwnImage), and the stage closes that descriptor before the program, which never holds
+// it. Measured on a host with a user manager: given /proc/<engine pid>/exe, systemd-run answered
+// «Failed to find executable …: Permission denied» and no session started.
+func TestSessionScopeChainRunsTheEnginesImageFromTheSessionsUserNamespace(t *testing.T) {
+	dir := t.TempDir()
+	stub := "#!/bin/sh\nwhile [ \"$1\" != -- ]; do shift; done; shift\n[ -x \"$1\" ] || { echo \"stub: cannot execute $1\" >&2; exit 1; }\nINVOCATION_ID=scope exec \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "systemd-run"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("XDG_RUNTIME_DIR", runtimeDirWithBus(t))
+
+	held, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	cmd := exec.Command("/bin/sh", "-c", `for fd in 4 5 6; do [ -e /proc/self/fd/$fd ] && printf 'holds %s -> %s|' $fd "$(readlink /proc/self/fd/$fd)"; done; [ -e /proc/self/fd/3 ] && printf 'held'`)
+	cmd.Env = []string{"PATH=" + os.Getenv("PATH")}
+	cmd.ExtraFiles = []*os.File{held}
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		Cloneflags:  syscall.CLONE_NEWUSER,
+		UidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getuid(), HostID: os.Getuid(), Size: 1}},
+		GidMappings: []syscall.SysProcIDMap{{ContainerID: os.Getgid(), HostID: os.Getgid(), Size: 1}},
+	}
+	reason, scoped := applySessionScopeState(cmd, "1G", "512", true)
+	if strings.Contains(reason, "user namespace") || strings.Contains(reason, "operation not permitted") {
+		t.Skipf("this host gives no user namespace: %s", reason)
+	}
+	if reason != "" || !scoped {
+		t.Fatalf("the scope did not apply: reason %q, scoped %v", reason, scoped)
+	}
+	image := cmd.ExtraFiles[len(cmd.ExtraFiles)-1]
+	want := "/proc/self/fd/" + strconv.Itoa(2+len(cmd.ExtraFiles))
+	if i := slices.Index(cmd.Args, "--"); i < 0 || i+1 >= len(cmd.Args) || cmd.Args[i+1] != want {
+		t.Fatalf("systemd-run is not given the engine's image descriptor %s: %q", want, cmd.Args)
+	}
+	own, err := os.Stat("/proc/self/exe")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := image.Stat(); err != nil || !os.SameFile(got, own) {
+		t.Fatalf("the descriptor handed to systemd-run is not the engine's own image (%v)", err)
+	}
+	var out, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &out, &stderr
+	if err := startSession(cmd, scoped); err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatalf("the scoped program from the session's user namespace: %v: %s", err, stderr.String())
+	}
+	if got := out.String(); got != "held" {
+		t.Fatalf("the program saw %q, want only the descriptor the engine handed it (held)", got)
+	}
+}
+
+// A stage reads the descriptor it was executed through from its argv0, and nothing else.
+func TestTheImageDescriptorIsReadOnlyFromAProcSelfFdArgv0(t *testing.T) {
+	for argv0, want := range map[string]int{"/proc/self/fd/7": 7, "/proc/self/fd/12": 12} {
+		if fd, ok := confine.ImageDescriptor(argv0); !ok || fd != want {
+			t.Errorf("ImageDescriptor(%q) = %d, %v, want %d", argv0, fd, ok, want)
+		}
+	}
+	for _, argv0 := range []string{"/usr/bin/olivares", "/proc/self/exe", "/proc/self/fd/2", "/proc/self/fd/07", "/proc/self/fd/x", "/proc/1/fd/7"} {
+		if fd, ok := confine.ImageDescriptor(argv0); ok {
+			t.Errorf("ImageDescriptor(%q) = %d, want none", argv0, fd)
+		}
 	}
 }

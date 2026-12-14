@@ -69,8 +69,8 @@ rc=$?
 
 if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then
 	echo "check-error-mappers: CANNOT LOOK — built the gate under TMPDIR=${TMPDIR:-/tmp} but the shell" >&2
-	echo "  could not execute it (exit $rc). /tmp is mounted noexec in this container; set" >&2
-	echo "  TMPDIR=/workspace/.olivares-tmptest and run again." >&2
+	echo "  could not execute it (exit $rc). /tmp may be mounted noexec on this host; set" >&2
+	echo "  TMPDIR to a directory that allows execution and run again." >&2
 	exit 2
 fi
 exit "$rc"

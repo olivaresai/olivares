@@ -22,7 +22,7 @@ import (
 // connectors (managedsettings, claude) — the legal arrow module→connector — to reuse
 // the VERIFIED render/drift/validation logic; it never re-implements it.
 //
-// EDITIONS R7: the console is Olivares AI Engineer; publish, the revision history, the signed
+// The console is Olivares AI Engineer; publish, the revision history, the signed
 // pull, the attested check-in and the drift view are Business. This file is the console's
 // shell, kept in every build so the composition root, the registry and the licensed overlay
 // construct it alike; its routes and validators are claudepolicy.go's, which the Community
@@ -42,7 +42,7 @@ import (
 type PolicyConsole struct {
 	// routelessPolicyConsole mounts no route; claudepolicy.go declares PolicyConsole's own
 	// APIRoutes, which shadows it where the build carries that file (see routelessPolicyConsole).
-	routelessPolicyConsole //nolint:unused // the routes where claudepolicy.go is withheld (the Community export, EDITIONS R7)
+	routelessPolicyConsole //nolint:unused // the routes where claudepolicy.go is withheld (the Community export)
 
 	log         *slog.Logger
 	data        api.ModuleData
@@ -173,36 +173,20 @@ func (c *PolicyConsole) Permissions() []auth.Permission {
 }
 
 // routelessPolicyConsole is the console's routes in a build without claudepolicy.go: none. The
-// Community export withholds that file (EDITIONS R7, Olivares AI Engineer), so there the console
+// Community export withholds that file (Olivares AI Engineer), so there the console
 // mounts no route, and the route gate answers every call under /v1/m/claude-policy with the edition
 // refusal naming Engineer (core/api editionNamespace), as it does for a withheld module's
 // placeholder. Where the build carries the file, PolicyConsole's own APIRoutes shadows this one.
-type routelessPolicyConsole struct{} //nolint:unused // the routes where claudepolicy.go is withheld (the Community export, EDITIONS R7)
+type routelessPolicyConsole struct{} //nolint:unused // the routes where claudepolicy.go is withheld (the Community export)
 
 // APIRoutes mounts nothing.
-func (routelessPolicyConsole) APIRoutes(api.RouteRegistrar) {} //nolint:unused // the routes where claudepolicy.go is withheld (the Community export, EDITIONS R7)
+func (routelessPolicyConsole) APIRoutes(api.RouteRegistrar) {} //nolint:unused // the routes where claudepolicy.go is withheld (the Community export)
 
 // validSurface reports whether s is a managed-* authoring surface of the
 // revision store's registry: a base surface, or a per-department one.
 func validSurface(s string) bool {
 	e, _, ok := surfaces.resolve(s)
 	return ok && e.family == surfaceFamilyManaged
-}
-
-// ManagedSurface reports whether name is a managed-* surface of the claude-policy console: a
-// base surface, or a per-department one such as managed-instructions@<department>. The CLI asks
-// it so a typo costs a usage error and no request, with the engine's own rule.
-func ManagedSurface(name string) bool { return validSurface(name) }
-
-// managedSurfaceNames lists the managed-* authoring surfaces in registry order.
-func managedSurfaceNames() []string {
-	var names []string
-	for _, e := range surfaces.entries {
-		if e.family == surfaceFamilyManaged {
-			names = append(names, e.name)
-		}
-	}
-	return names
 }
 
 // managedSurfaceBase selects the native file format, retaining the full surface as its audience.

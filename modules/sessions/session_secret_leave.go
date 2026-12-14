@@ -12,7 +12,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// A PERSON WHO LEAVES WHAT A GRANT CAME THROUGH (COURSE.md journey 2).
+// A PERSON WHO LEAVES WHAT A GRANT CAME THROUGH.
 //
 // A grant on a secret that agents use may be made to a group or a department, and a grant may
 // reach its end date. Removing the grant stops the sessions started under it at once

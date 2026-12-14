@@ -914,9 +914,9 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 		Fields: []model.FieldSpec{
 			// A workstation id can carry a person's login or name, so it is scanned like any text.
 			{Name: colObsScope, Kind: model.KindText, Indexed: true, Principal: model.Scan(model.ClassEvidence)},
-			{Name: colToolDriver, Kind: model.KindText, Principal: model.None("a provider driver key of lowercase letters, digits and - _ . only: workstation_inventory.go:19-20")},
-			{Name: colToolVersion, Kind: model.KindText, Nullable: true, Principal: model.None("a version string of at most 64 letters, digits and . + _ ~ - only, shown only: workstation_inventory.go:21-22")},
-			{Name: colToolState, Kind: model.KindText, Principal: model.None("a closed sign-in state set: workstation_inventory.go:25-26")},
+			{Name: colToolDriver, Kind: model.KindText, Principal: model.None("a provider driver key of lowercase letters, digits and - _ . only: modules/governance/workstation_inventory.go:18-19")},
+			{Name: colToolVersion, Kind: model.KindText, Nullable: true, Principal: model.None("a version string of at most 64 letters, digits and . + _ ~ - only, shown only: modules/governance/workstation_inventory.go:20-21")},
+			{Name: colToolState, Kind: model.KindText, Principal: model.None("a closed sign-in state set: modules/governance/workstation_inventory.go:24-25")},
 			{Name: colObsCheckedInAt, Kind: model.KindTimestamp},
 		},
 		Indexes: []model.IndexSpec{{

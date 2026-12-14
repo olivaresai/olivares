@@ -16,7 +16,11 @@ const DIR = 'src/features/console/i18n'
 const LOCALES = LANGUAGE_CODES
 
 type LocaleFile = {
-  license: { helpBody: string; communityNote: string }
+  license: {
+    helpBody: string
+    communityNote: string
+    key: { label: string; description: string; submitAndSwitch: string }
+  }
 }
 
 function load(locale: string): LocaleFile {
@@ -75,6 +79,26 @@ describe('license copy honesty (CLC-R2)', () => {
           `${locale} helpBody asserts a shown verified license`,
         ).not.toMatch(leftover)
       }
+    })
+  }
+})
+
+// The form takes an activation key, and Activate and switch is what changes the build. A buyer
+// holds a license file and an activation key; a label that names neither, or a note that says no
+// license changes this build beside the button that does, sends them to the wrong one.
+describe('activation key copy', () => {
+  for (const locale of LOCALES) {
+    it(`${locale}: the key field is named as its description names what to paste`, () => {
+      const { key } = load(locale).license
+      expect(key.description.toLocaleLowerCase(locale)).toContain(
+        key.label.toLocaleLowerCase(locale),
+      )
+    })
+
+    it(`${locale}: the Community note and the apply help name the action that switches the build`, () => {
+      const { communityNote, helpBody, key } = load(locale).license
+      expect(communityNote).toContain(key.submitAndSwitch)
+      expect(helpBody).toContain(key.submitAndSwitch)
     })
   }
 })

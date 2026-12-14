@@ -42,7 +42,16 @@
       "identity-binding": "Прив'язка агента до ідентичності",
       "guardian-rules": "Автоматичне стримування правилами стража",
       "identity-inventory": "Повторно синхронізувати список",
-      "agentcore-export": "Експорт до AgentCore"
+      "agentcore-export": "Експорт до AgentCore",
+      "provider-assignment": "Призначення постачальників людям, групам і відділам",
+      "tool-assignment": "Призначення інструментів ШІ людям, групам і відділам",
+      "instructions-assignment": "Призначення інструкцій відділам і групам",
+      "template-assignment": "Призначення шаблонів сесій відділам і групам",
+      "approval-policy-assignment": "Призначення політик затвердження відділам і групам",
+      "dlp-ruleset-assignment": "Призначення наборів правил DLP відділам і групам",
+      "binding-end-dates": "Дата завершення прив'язки джерела",
+      "access-requests": "Запити на доступ",
+      "siem-push": "Надсилання в SIEM"
     }
   },
   "errors": {

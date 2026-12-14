@@ -37,6 +37,7 @@ export type { GraphCanvasProps, SigmaGraphProps }
 
 export {
   createSSEParser,
+  streamRefused,
   subscribeStream,
   useLiveStream,
   type SSEMessage,

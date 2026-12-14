@@ -243,8 +243,8 @@ func TestWhoamiSetNarrowsTheCoreReconReadsForAConfinedPrincipal(t *testing.T) {
 		}
 	}
 	for p := range openPerms {
-		if !confPerms[p] && !auth.IsAccessGraphReconPerm(auth.Permission(p)) {
-			t.Errorf("confinement removed %q, which is not an access-matrix recon read", p)
+		if !confPerms[p] && !auth.ConfinementRemoves(auth.Permission(p)) {
+			t.Errorf("confinement removed %q, which confinement does not refuse whatever the target", p)
 		}
 	}
 }

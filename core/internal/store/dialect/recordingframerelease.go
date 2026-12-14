@@ -7,7 +7,7 @@ package dialect
 import "fmt"
 
 // recordingframerelease.go renders the database half of the recording retention purge
-// (EDITIONS.md row O3, retention of the record): the append-only RELEASE relation, the
+// (retention of the record): the append-only RELEASE relation, the
 // recording frame's own guard, and on PostgreSQL the one routine that may write a release.
 //
 // THE RULE, on both engines. A recorded frame is never updated. It may be deleted only when

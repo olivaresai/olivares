@@ -50,6 +50,24 @@ func TestGuardsPreserveRolloutStater(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s: the guard swallowed store.SelectiveMutator", name)
 		}
+		barrier, ok := st.(store.DispositionBarrier)
+		if !ok {
+			t.Fatalf("%s: the guard swallowed store.DispositionBarrier", name)
+		}
+		barrierCheckRan, barrierDestroyRan := false, false
+		if err := barrier.WithDispositionBarrier(context.Background(), tenant,
+			func(sc store.Scope) error {
+				barrierCheckRan = true
+				_, err := sc.Org(context.Background())
+				return err
+			},
+			func(context.Context) error {
+				barrierDestroyRan = true
+				return nil
+			},
+		); err != nil || !barrierCheckRan || !barrierDestroyRan {
+			t.Fatalf("%s: forwarded disposition barrier check=%t destroy=%t err=%v", name, barrierCheckRan, barrierDestroyRan, err)
+		}
 		ran := false
 		if err := selective.MutateCoordination(context.Background(), tenant, plan, func(store.CoordinationMutationScope) error {
 			ran = true
@@ -94,6 +112,9 @@ func TestGuardsDoNotFabricateRolloutStater(t *testing.T) {
 		if _, ok := st.(store.SelectiveMutator); ok {
 			t.Fatalf("%s: the guard fabricated store.SelectiveMutator over a store that has none", name)
 		}
+		if _, ok := st.(store.DispositionBarrier); ok {
+			t.Fatalf("%s: the guard fabricated store.DispositionBarrier over a store that has none", name)
+		}
 		status, supported, err := st.(store.DirectoryStatuser).DirectoryStatus(context.Background())
 		if err != nil || supported || status != (store.DirectoryStatus{}) {
 			t.Fatalf("%s fabricated directory support: status=%+v supported=%t err=%v",
@@ -106,22 +127,27 @@ func TestGuardsPreserveOptionalCapabilityTruthTable(t *testing.T) {
 	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
 	cases := []struct {
-		name                    string
-		inner                   store.Store
-		wantRollout, wantNarrow bool
+		name                                 string
+		inner                                store.Store
+		wantRollout, wantNarrow, wantBarrier bool
 	}{
-		{name: "neither", inner: storeWithoutRollout{}},
+		{name: "none", inner: storeWithoutRollout{}},
 		{name: "rollout", inner: rolloutOnlyStore{storeWithoutRollout{}}, wantRollout: true},
 		{name: "selective", inner: selectiveOnlyStore{storeWithoutRollout{}}, wantNarrow: true},
-		{name: "both", inner: rolloutSelectiveStore{selectiveOnlyStore{storeWithoutRollout{}}}, wantRollout: true, wantNarrow: true},
+		{name: "barrier", inner: barrierOnlyStore{storeWithoutRollout{}}, wantBarrier: true},
+		{name: "rollout+selective", inner: rolloutSelectiveStore{selectiveOnlyStore{storeWithoutRollout{}}}, wantRollout: true, wantNarrow: true},
+		{name: "rollout+barrier", inner: rolloutBarrierStore{rolloutOnlyStore{storeWithoutRollout{}}}, wantRollout: true, wantBarrier: true},
+		{name: "selective+barrier", inner: selectiveBarrierStore{selectiveOnlyStore{storeWithoutRollout{}}}, wantNarrow: true, wantBarrier: true},
+		{name: "all", inner: allCapabilitiesStore{rolloutSelectiveStore{selectiveOnlyStore{storeWithoutRollout{}}}}, wantRollout: true, wantNarrow: true, wantBarrier: true},
 	}
 	for _, tc := range cases {
 		for order, wrapped := range guardStacks(t, tc.inner, log) {
 			_, gotRollout := wrapped.(store.RolloutStater)
 			_, gotNarrow := wrapped.(store.SelectiveMutator)
-			if gotRollout != tc.wantRollout || gotNarrow != tc.wantNarrow {
-				t.Errorf("%s/%s capabilities rollout=%t selective=%t, want %t/%t",
-					tc.name, order, gotRollout, gotNarrow, tc.wantRollout, tc.wantNarrow)
+			_, gotBarrier := wrapped.(store.DispositionBarrier)
+			if gotRollout != tc.wantRollout || gotNarrow != tc.wantNarrow || gotBarrier != tc.wantBarrier {
+				t.Errorf("%s/%s capabilities rollout=%t selective=%t barrier=%t, want %t/%t/%t",
+					tc.name, order, gotRollout, gotNarrow, gotBarrier, tc.wantRollout, tc.wantNarrow, tc.wantBarrier)
 			}
 		}
 	}
@@ -169,6 +195,30 @@ func (rolloutSelectiveStore) RolloutHistory(context.Context, string) ([]store.Ro
 	panic("not called")
 }
 func (rolloutSelectiveStore) SetRolloutMode(context.Context, store.RolloutTransition) (store.RolloutState, error) {
+	panic("not called")
+}
+
+type barrierOnlyStore struct{ storeWithoutRollout }
+
+func (barrierOnlyStore) WithDispositionBarrier(context.Context, model.TenantID, func(store.Scope) error, func(context.Context) error) error {
+	panic("not called")
+}
+
+type rolloutBarrierStore struct{ rolloutOnlyStore }
+
+func (rolloutBarrierStore) WithDispositionBarrier(context.Context, model.TenantID, func(store.Scope) error, func(context.Context) error) error {
+	panic("not called")
+}
+
+type selectiveBarrierStore struct{ selectiveOnlyStore }
+
+func (selectiveBarrierStore) WithDispositionBarrier(context.Context, model.TenantID, func(store.Scope) error, func(context.Context) error) error {
+	panic("not called")
+}
+
+type allCapabilitiesStore struct{ rolloutSelectiveStore }
+
+func (allCapabilitiesStore) WithDispositionBarrier(context.Context, model.TenantID, func(store.Scope) error, func(context.Context) error) error {
 	panic("not called")
 }
 

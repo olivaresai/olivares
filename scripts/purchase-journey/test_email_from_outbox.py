@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPT = os.path.join(HERE, "email-from-outbox.py")
 CF_TOKEN = "wwwwwwwwwwwwwwww"
 ACCOUNT = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+DATABASE = "00000000-0000-4000-8000-0000000000d1"  # synthetic
 DL_TOKEN = "xxxxxxxxxxxxxxxxxx"
 KEY_TEXT = "yyyyyyyyyyyyyyyyyyy\nsecond line\n"
 BUYER = "Buyer.One+t1@Example.Test"
@@ -79,6 +80,7 @@ class OutboxEmail(unittest.TestCase):
         self.tmp = tempfile.mkdtemp(prefix="email-from-outbox-test-")
         self.token_file = self.write("cf-token", CF_TOKEN + "\n")
         self.account_file = self.write("cf-account", ACCOUNT + "\n")
+        self.database_file = self.write("cf-database", DATABASE + "\n")
         self.email_out = os.path.join(self.tmp, "out", "license-email.txt")
         self.key_out = os.path.join(self.tmp, "out", "olivares-license.key")
         os.makedirs(os.path.dirname(self.email_out))
@@ -100,6 +102,7 @@ class OutboxEmail(unittest.TestCase):
         env = {"JOURNEY_BUYER_EMAIL": BUYER, "JOURNEY_SINCE": "2026-11-15T21:30:00Z",
                "JOURNEY_EMAIL_OUT": self.email_out, "JOURNEY_KEY_OUT": self.key_out,
                "CLOUDFLARE_API_TOKEN_FILE": self.token_file, "CLOUDFLARE_ACCOUNT_ID_FILE": self.account_file,
+               "CLOUDFLARE_D1_DATABASE_ID_FILE": self.database_file,
                "JOURNEY_D1_BASE_URL": f"http://127.0.0.1:{self.port}"}
         env.update(over)
         return {k: v for k, v in env.items() if v is not None}
@@ -156,7 +159,7 @@ class OutboxEmail(unittest.TestCase):
         self.assertEqual(len(Stub.seen), 1)
         seen = Stub.seen[0]
         self.assertEqual(seen["auth"], "Bearer " + CF_TOKEN)
-        self.assertTrue(seen["path"].startswith(f"/client/v4/accounts/{ACCOUNT}/d1/database/ddd450ba-1d43-48c1-9557-0ac6b0f298dc/query"), seen["path"])
+        self.assertTrue(seen["path"].startswith(f"/client/v4/accounts/{ACCOUNT}/d1/database/{DATABASE}/query"), seen["path"])
         sql = seen["body"]["sql"]
         self.assertTrue(sql.lstrip().upper().startswith("SELECT"))
         self.assertIn("dodo_delivery_outbox", sql)
@@ -220,6 +223,8 @@ class OutboxEmail(unittest.TestCase):
             "token file missing": {"CLOUDFLARE_API_TOKEN_FILE": os.path.join(self.tmp, "absent")},
             "token file empty": {"CLOUDFLARE_API_TOKEN_FILE": self.write("empty", "\n")},
             "account id malformed": {"CLOUDFLARE_ACCOUNT_ID_FILE": self.write("badacct", "short\n")},
+            "no database file variable": {"CLOUDFLARE_D1_DATABASE_ID_FILE": None},
+            "database id malformed": {"CLOUDFLARE_D1_DATABASE_ID_FILE": self.write("baddb", "olivares-licenses\n")},
             "the base URL is not loopback": {"JOURNEY_D1_BASE_URL": "https://api.example.test"},
         }
         for name, over in cases.items():

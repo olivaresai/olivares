@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"crypto/ed25519"
+	"fmt"
 	"log/slog"
 
 	"github.com/spf13/cobra"
@@ -54,7 +55,27 @@ func (e *auditReadEngine) Close() error {
 // never mints a key and never writes the store. A Community build refuses a Business
 // custody posture (byok, hyok, an off-box signer, CMEK) with the edition code before
 // it reads a key; in the Business build both checks pass.
+//
+// On a package install it reads the ledger the service keeps, with the key the service
+// signs with: the server's configuration (useServerConfiguration) and, when no store is
+// named, the PostgreSQL store the service runs on (serverPostgresStore). Without that,
+// `sudo -u olivares olivares audit verify --data-dir /var/lib/olivares --tenant <id>`, as
+// the guides write it, verified the SQLite file the first start left in the data
+// directory of a postgres-prod server and called the server's healthy ledger corrupt
+// (exit 1, "no-events"), and with the store named it checked the events against the
+// data directory's key instead of the server's.
 func auditVerifyBoot(cmd *cobra.Command, dataDir, engineName, dsn, ownerDSN string) (*auditReadEngine, error) {
+	if dir, err := resolveExistingDataDir(dataDir); err == nil {
+		if err := useServerConfiguration(cmd, dir); err != nil {
+			return nil, err
+		}
+		if dsn == "" && !cmd.Flags().Changed("engine") {
+			if config, serverDSN, ok := serverPostgresStore(dir); ok {
+				engineName, dsn = string(store.EnginePostgres), serverDSN
+				drNote(cmd, fmt.Sprintf("the service of this installation runs on PostgreSQL (%s): verifying that store", config))
+			}
+		}
+	}
 	if err := refuseBusinessCustodyInCommunity(); err != nil {
 		return nil, err
 	}

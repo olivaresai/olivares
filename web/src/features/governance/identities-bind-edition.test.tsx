@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// BINDING AN AGENT TO AN IDENTITY IS FROM ENGINEER (an internal design note (not shipped) row M4, dev row 1).
+// BINDING AN AGENT TO AN IDENTITY IS FROM ENGINEER.
 // Reading the inventory and removing a binding are every edition. Below Engineer the Bindings
 // tab says, in place of the bind button, the one line that names Olivares AI Engineer, read
 // from the engine's placement in server-info (capability `identity-binding`), never a copy.

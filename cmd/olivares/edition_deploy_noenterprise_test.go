@@ -163,7 +163,7 @@ func TestCommunityCatalogActivationStopsAtTheBusinessRefusal(t *testing.T) {
 
 // TestCommunityCatalogActivationCommandExplainsEditionRefusal: the CLI turns the same
 // 501 into the Business sentence and exit 9, not a server failure. A build that withholds
-// the catalog command (EDITIONS R29, Business) refuses it first, with the catalog's own
+// the catalog command (Business) refuses it first, with the catalog's own
 // Business sentence and exit 9, and sends nothing to the server.
 func TestCommunityCatalogActivationCommandExplainsEditionRefusal(t *testing.T) {
 	var requests atomic.Int32

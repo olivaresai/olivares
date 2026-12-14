@@ -98,6 +98,7 @@ import { LaunchPreflight } from '@/features/agentops/launch-identity'
 import type { ProviderKind } from '@/features/providers/types'
 import { useAuth } from '@/lib/auth/context'
 import { ApiError } from '@/lib/api/errors'
+import { isRefusal } from '@/lib/api/query'
 import type { RequestOptions } from '@/lib/api/client'
 import { chordHint, resolveBinding } from '@/lib/keybindings/model'
 import { useKeyName } from '@/lib/keybindings/key-names'
@@ -149,6 +150,7 @@ import {
   toolName,
   firstHourKeys,
   installLatest,
+  isAccountSignInStatusKey,
   isUnsettled,
   lastFolder,
   signInApi,
@@ -272,6 +274,9 @@ export function useReadyTools(enabled = true) {
   const { t } = useTranslation('firstHour')
   const of = (driver: SessionTool) =>
     answer.data?.tools.find((tool) => tool.driver === driver)
+  const reported = orderedSessionTools().filter(
+    (driver) => of(driver) !== undefined,
+  )
   const ready = orderedSessionTools().filter(
     (driver) => of(driver)?.ready === true,
   )
@@ -307,6 +312,7 @@ export function useReadyTools(enabled = true) {
   return {
     ready,
     installed,
+    reported,
     refusal,
     boundKey,
     isLoading: answer.isPending && !answer.isFetched,
@@ -352,6 +358,12 @@ export function ToolCard({
         // AI tools lists the installs: a finished install shows there at once, not as
         // "installed on this server, not by Olivares" until a reload.
         qc.invalidateQueries({ queryKey: agentToolsKeys.all }),
+        // Account sign-in rows under Your accounts and tool profiles cache `installed`
+        // under their own boundary-scoped keys; invalidate both segments too.
+        qc.invalidateQueries({
+          queryKey: agentOpsKeys.all(tenant),
+          predicate: (query) => isAccountSignInStatusKey(query.queryKey),
+        }),
       ]),
   })
   const answer = useToolReadiness(driver)
@@ -667,9 +679,11 @@ export function SignIn({
           setLostTouch(false)
         }
       } catch (err) {
+        // A refusal settles the sign-in (a 404: it is no longer running; a 403: it is not
+        // this person's to follow); it is never asked again by itself. Only a transport
+        // failure or a 5xx keeps the poll, as touch lost for a moment.
         if (
-          err instanceof ApiError &&
-          err.isNotFound &&
+          isRefusal(err) &&
           !controller.signal.aborted &&
           !options?.signal?.aborted
         )
@@ -1135,8 +1149,12 @@ function StartSessionChoices({
   const { t } = useTranslation('firstHour')
   const navigate = useNavigate()
   const opensAtEdition = useOpensAtEdition()
-  const { ready, installed, refusal, boundKey, isLoading } = useReadyTools()
-  const { can } = useAuth()
+  const { ready, installed, reported, refusal, boundKey, isLoading } =
+    useReadyTools()
+  const { can, confinedWorkspace } = useAuth()
+  // Setting an account up is a write that names no folder: the engine refuses it to a person
+  // without the profile write, and to anyone confined to a department.
+  const maySetUpAccount = can('sessions:profile:write') && !confinedWorkspace
   const tenant = useTenantStore((s) => s.activeTenant)
   const boundary = useAuthBoundary()
   const { epoch } = boundary
@@ -1145,7 +1163,7 @@ function StartSessionChoices({
   const keyName = useKeyName()
   const profileList = useProfileList()
   const ownChoice = useState<SessionTool | null>(
-    sessionTools().find((d) => d === initialDraft?.tool) ?? null,
+    orderedSessionTools().find((d) => d === initialDraft?.tool) ?? null,
   )
   const [driver, setDriver] = toolChoice ?? ownChoice
   const defaultScope = JSON.stringify([
@@ -1161,7 +1179,7 @@ function StartSessionChoices({
     defaults.tool ||
     profileList.data?.accounts.find((a) => a.account_ref === defaults.account)
       ?.driver
-  const defaultTool = sessionTools().find(
+  const defaultTool = orderedSessionTools().find(
     (d) =>
       d === preferredTool &&
       (ready.includes(d) ||
@@ -1175,6 +1193,8 @@ function StartSessionChoices({
     (unusableDefault === defaultScope ? undefined : defaultTool) ??
     ready[0] ??
     installed[0] ??
+    reported[0] ??
+    orderedSessionTools()[0] ??
     sessionTools()[0]
   const defaultAccount =
     !defaults.tool || tool === defaults.tool ? defaults.account : ''
@@ -1653,9 +1673,10 @@ function StartSessionChoices({
               : {}),
             ...(speed?.serviceTier ? { serviceTier: speed.serviceTier } : {}),
             ...(profileRef ? { profileRef } : {}),
-            // A person whose role may not set an account up (a member) starts on the profile
-            // the engine already has for them, and never asks it for a new one.
-            ...(can('sessions:profile:write') ? {} : { reusesProfile: true }),
+            // A person who may not set an account up (a member, or anyone confined to a
+            // department, where the engine refuses a set-up that names no folder) starts on
+            // what the engine's launch decision names for them, and never asks for a new one.
+            ...(maySetUpAccount ? {} : { reusesProfile: true }),
           },
           message: documentsMessage(prompt, paths),
         },
@@ -1850,7 +1871,7 @@ function StartSessionChoices({
       {start.isError ? (
         isSignInRequired(start.error) ? (
           // No account of their own signed in to run on: the single state, one button.
-          <SignInFirst onGo={onStarted} />
+          <SignInFirst onGo={onStarted} orAsk={!maySetUpAccount} />
         ) : needsApproval(start.error) ? (
           <p className="text-body text-danger" role="alert">
             {t('errors.needsApproval')}{' '}
@@ -1985,7 +2006,12 @@ function StartSessionChoices({
         ) : null}
         {documentAttachments}
         <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <ToolPill tool={tool} onTool={setDriver} profiles={profiles} />
+          <ToolPill
+            tool={tool}
+            onTool={setDriver}
+            profiles={profiles}
+            tools={!canOpenTools && reported.length > 0 ? reported : undefined}
+          />
           {current ? (
             <FolderPill
               label={folderText}
@@ -2170,6 +2196,7 @@ function StartSessionChoices({
             tool={tool}
             onTool={setDriver}
             labelledBy={field['aria-labelledby']}
+            tools={!canOpenTools && reported.length > 0 ? reported : undefined}
           />
         )}
       </Field>

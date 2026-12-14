@@ -73,7 +73,9 @@ export function BulkActionBar({
       toast.success(summary)
     } else if (
       failures.every(
-        (error) => error instanceof ApiError && error.isForbiddenOrEdition,
+        (error) =>
+          error instanceof ApiError &&
+          (error.isRoleRefusal || error.isEditionRefusal),
       )
     ) {
       // Refused, every one: the edition line once for an edition refusal; a role refusal

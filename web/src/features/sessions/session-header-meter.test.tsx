@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// #427: the session header shows this session's usage; its mode is a fact of the Context pane
+//: the session header shows this session's usage; its mode is a fact of the Context pane
 // (tokens and cost) beside the plan window of the tool login it spends.
 import { clientAtEdition, HOLDS_EDITION_FOLDERS } from '@/test/edition-tree'
 import { screen, waitFor, within } from '@testing-library/react'
@@ -231,7 +231,7 @@ describe('session header — the tool’s own mode', () => {
     expect(mode.textContent).toBe(
       'Full: runs without asking, confined by Olivares policy',
     )
-    // The policy is linked where its page opens (features/claude-policy, EDITIONS R7):
+    // The policy is linked where its page opens (features/claude-policy):
     // a tree without that page names it in the same words, unlinked.
     if (HOLDS_EDITION_FOLDERS)
       expect(

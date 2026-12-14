@@ -19,20 +19,20 @@
 // 301 KB — the Cyrillic, Greek and Vietnamese cuts of all three families — to render latin text.
 // Without it the browser honours each face's unicode-range and fetches only what the page needs.
 //
-// ⛔ LA FRASE QUE SEGUIA AQUI ERA FALSA EN PRODUCCION Y SE CORRIGE (2026-09-01). Decia:
-// «CLS stays at 0 either way, because the thing that fixes it is optimizedFallbacks». La tabla de
-// abajo es real, pero se tomo EN LOCAL con las fuentes llegando a ~275 ms — o sea ANTES del
-// pintado, que es el unico regimen en el que el salto no puede ocurrir. Detras del CDN llegan
-// DESPUES, y el mismo diseno da **CLS 0,1552 reproducible** en /start/quickstart/.
+// CORRECTION (2026-09-01): this note used to say «CLS stays at 0 either way, because the thing
+// that fixes it is optimizedFallbacks». The table below is real, but it was measured locally with
+// the faces arriving at ~275 ms, before first paint, the only regime in which the shift cannot
+// happen. Behind the CDN they arrive after first paint, and the same setup gives a reproducible
+// CLS of 0.1552 on /start/quickstart/.
 //
-// `optimizedFallbacks` esta puesto y NO basta. Lo que lo arregla, medido en cuatro rutas con el
-// regimen fijado, es `display: 'optional'` en las tres familias (`astro.config.mjs`, con la tabla
-// del experimento). El `preload` que esta nota descarta sigue descartado, y ahora por DOS motivos:
-// los 301 KB de mas que ya media, y que **tampoco arregla el CLS**.
+// `optimizedFallbacks` is set and is not enough. What fixes it, measured on four routes in that
+// regime, is `display: 'optional'` on all three families (`astro.config.mjs`, with the measurements).
+// The `preload` this note rules out stays ruled out, now for two reasons: the extra 301 KB, and that
+// it does not fix the CLS either.
 //
-// La tabla original se conserva entera porque es una medicion honesta de lo que midio; lo que
-// caduco es la conclusion, no el dato. Todas sobre cache FRIA en /start/quickstart/ a 1440x900 —
-// LCP es una sola muestra en una maquina cargada y es la columna ruidosa:
+// The original table is kept whole because it measured what it says; what expired is the
+// conclusion, not the data. All runs on a cold cache on /start/quickstart/ at 1440x900; LCP is a
+// single sample on a loaded machine and is the noisy column:
 //
 //   origin/main, no fonts at all ............. CLS 0       0 woff2            LCP 448 ms
 //   fontsource CSS imported directly ......... CLS 0.2943  3 woff2 · 106 KB   LCP 248 ms
@@ -45,89 +45,85 @@ import Default from '@astrojs/starlight/components/Head.astro'
 import { Font } from 'astro:assets'
 import { ARCHIVED_SLUGS, LOCALES, OG_CLASS_CARDS, PUBLISHED_LOCALES } from '../site-locales.mjs'
 
-// Las raices de locale (`/es/`, `/ja/`…) son 'home' tambien: no llevan miga.
+// The locale roots (`/es/`, `/ja/`…) are home pages too: they carry no breadcrumb.
 const DOCS_LOCALE_ROOTS = new Set(PUBLISHED_LOCALES.map((l) => `/${l}/`))
 
-// ⛔ EL ARCHIVO NO COMPITE CON LA VERSION VIVA. Anadido el 2026-09-01.
+// THE ARCHIVE DOES NOT COMPETE WITH THE LIVE VERSION (added 2026-09-01).
 //
-// `starlight-versions` publica un snapshot fechado (`/2026-06/`) y lo publica COMO SI FUERA
-// contenido nuevo: cada pagina archivada se declara canonica de si misma, no lleva `noindex` y
-// entra en el sitemap. Medido el 2026-09-01 sobre el sitemap servido: de las 2.156 URLs del sitio,
-// **553 cuelgan de `/2026-06/`**, con una similitud de texto mediana de 0,958 frente a su
-// homologa viva. Es decir: enviamos nosotros mismos a indexar 553 casi-duplicados de nuestro
-// propio contenido, en la propiedad que menos autoridad tiene de las dos.
+// `starlight-versions` publishes a dated snapshot (`/2026-06/`) as if it were new content: every
+// archived page declares itself canonical, carries no `noindex` and is listed in the sitemap.
+// Measured on 2026-09-01 on the served sitemap: of the site's 2,156 URLs, 553 were under
+// `/2026-06/`, with a median text similarity of 0.958 to their live counterpart. The site itself
+// was asking search engines to index 553 near-duplicates of its own content.
 //
-// ⛔ Y HAY UN SEGUNDO DEFECTO, PEOR QUE LA DUPLICACION: el plugin replica el snapshot INGLES bajo
-// los seis locales traducidos. Medido en produccion sobre `/es/2026-06/reference/configuration/`:
-// `<html lang="es">`, `hreflang="es"`, y un cuerpo con **0,99 de similitud con el ingles**. Son
-// **474 URLs** (79 paginas x 6 locales) declarando un idioma que no sirven.
+// A SECOND DEFECT, WORSE THAN THE DUPLICATION: the plugin copies the English snapshot under the six
+// translated locales. Measured in production on `/es/2026-06/reference/configuration/`:
+// `<html lang="es">`, `hreflang="es"`, and a body 0.99 similar to the English page. That is 474 URLs
+// (79 pages x 6 locales) declaring a language they do not serve.
 //
-// SE ELIGE `noindex, follow` Y NO UN CANONICAL A LA VERSION VIVA, y la eleccion tiene razon
-// medida: la similitud NO es uniforme —mediana 0,958, pero **0,113 en `reference/cli` y 0,382 en
-// `reference/configuration`**—, asi que un canonical masivo afirmaria una equivalencia que en las
-// paginas mas grandes es falsa. `noindex` dice lo que de verdad queremos decir: el snapshot sigue
-// disponible para quien lo necesite, y no compite en Search. El `follow` conserva el valor de sus
-// enlaces hacia la version viva.
+// `noindex, follow` IS CHOSEN OVER A CANONICAL TO THE LIVE VERSION, for a measured reason: the
+// similarity is not uniform (median 0.958, but 0.113 on `reference/cli` and 0.382 on
+// `reference/configuration`), so a blanket canonical would claim an equivalence that is false on the
+// largest pages. `noindex` says what is meant: the snapshot stays available to whoever needs it and
+// does not compete in search. `follow` keeps the value of its links to the live version.
 //
-// ⛔ Y NO SE BLOQUEA EN `robots.txt`, a proposito: un rastreador que no puede DESCARGAR la pagina
-// no puede leer su `noindex`. Ese error exacto ya se pago en el sitio principal —cuatro URLs
-// indexadas sin contenido, con la serie subiendo— y esta escrito en su propio `robots.txt`.
+// NOT BLOCKED IN `robots.txt`, on purpose: a crawler that cannot fetch the page cannot read its
+// `noindex`. The main site paid for exactly that mistake (four URLs indexed without content, and the
+// count rising), and its own `robots.txt` says so.
 const path = Astro.url.pathname
 const isArchived = ARCHIVED_SLUGS.some(
   (slug) => path.startsWith(`/${slug}/`) || path.includes(`/${slug}/`),
 )
+const isBetaApiOp = path.startsWith('/reference/api-beta/operations/')
 
-// ⛔ DATOS ESTRUCTURADOS: este sitio no emitia NINGUNO. Anadido el 2026-09-01.
+// STRUCTURED DATA: this site emitted none (added 2026-09-01).
 //
-// Medido antes de escribirlo: **cero** bloques `application/ld+json` en la home y en las paginas
-// profundas, sobre las 2.156 URLs que publica. El sitio principal, en cambio, emite un grafo
-// cuidado con su propia puerta sobre el artefacto. ⇒ Para un motor, **las dos propiedades no son
-// la misma organizacion**: nada aqui decia de quien es esto.
+// Measured before writing it: zero `application/ld+json` blocks on the home page and on deep pages,
+// across the 2,156 URLs the site publishes. The main site emits a careful graph checked on the built
+// artifact. To a search engine, the two properties were therefore not the same organization:
+// nothing here said who this belongs to.
 //
-// LO QUE SE EMITE, Y LO QUE NO — las dos mitades son decisiones, no descuidos:
+// WHAT IS EMITTED AND WHAT IS NOT; both halves are decisions:
 //
-//   ✅ `WebSite` propio de docs.olivares.ai, cuyo `publisher` REFERENCIA la Organization del sitio
-//      principal por su `@id` estable. Es lo que ata las dos propiedades sin inventar nada.
-//   ⛔ NO se republica una `Organization` aqui. Dos nodos con datos distintos para la misma
-//      entidad es peor que uno solo: el sitio principal ya la publica, con su gate verificandola
-//      sobre el artefacto, y una segunda copia envejeceria por separado.
-//   ⛔ NO se emite `TechArticle`. Es schema.org valido, pero Google **no documenta ningun
-//      resultado enriquecido** para ese tipo: emitirlo no compra nada y prometerlo seria un claim
-//      sin fuente.
-//   ✅ `BreadcrumbList`, que SI tiene funcion documentada.
+//   ✅ A `WebSite` of its own for docs.olivares.ai, whose `publisher` REFERENCES the main site's
+//      Organization by its stable `@id`. That ties the two properties without inventing anything.
+//   ⛔ No `Organization` is republished here. Two nodes with different data for the same entity are
+//      worse than one: the main site already publishes it, checked on its build, and a second copy
+//      would age separately.
+//   ⛔ No `TechArticle`. It is valid schema.org, but Google documents no rich result for that type:
+//      emitting it buys nothing, and promising one would be a claim without a source.
+//   ✅ `BreadcrumbList`, which does have a documented use.
 //
-// ⚠ Y LA MIGA TIENE SOLO DOS ESLABONES A PROPOSITO. Lo natural seria
-// `Inicio > how-to > troubleshooting`, pero **`/how-to/`, `/start/`, `/tutorials/` y
-// `/reference/modules/` responden 404 hoy** aunque cuelguen 41, 5, 5 y 36 paginas de ellos. Una
-// miga que enlaza un 404 es peor que una miga corta: promete una jerarquia navegable que no
-// existe. Los eslabones intermedios entran cuando existan esos indices, no antes.
-// ⛔ TARJETA SOCIAL POR CLASE, no por pagina — y no por comodidad, sino porque es lo que se
-// sostiene. Medido: hoy las 2.156 paginas comparten UNA sola imagen. Generar una por pagina son
-// 2.157 PNG y exige traer aqui la maquinaria de marca del repo web (plantilla SVG parametrica,
-// fuentes embebidas en base64, Playwright), que este sitio no tiene como dependencia.
+// THE BREADCRUMB HAS ONLY TWO LINKS ON PURPOSE. The natural one would be
+// `Home > how-to > troubleshooting`, but `/how-to/`, `/start/`, `/tutorials/` and
+// `/reference/modules/` answer 404 today although 41, 5, 5 and 36 pages sit under them. A breadcrumb
+// that links a 404 is worse than a short one: it promises a navigable hierarchy that does not exist.
+// The intermediate links come when those index pages exist.
 //
-// Por CLASE de Diataxis son SEIS imagenes y capturan casi todo el valor: quien comparte un enlace
-// ve «guia practica» o «referencia» en vez de la misma tarjeta generica. Es lo que el contraste
-// adversarial propuso, y ademas es honesto — una tarjeta que anuncia la clase no promete nada que
-// la pagina no cumpla.
+// SOCIAL CARD PER CLASS, NOT PER PAGE. Measured: the 2,156 pages share a single image. One per page
+// would be 2,157 PNG files and would need a parametric SVG template, embedded fonts and a headless
+// browser, none of which this site depends on.
 //
-// ⚠ EL REPARTO ES EL MISMO QUE CON EL PUENTE: aqui va el CABLEADO; **las imagenes las produce el
-// carril de marca**, que es quien tiene la plantilla y decide como se ve. Por eso esto NO referencia
-// ficheros que no existen: si el PNG de la clase no esta en `public/og/`, se usa la tarjeta general
-// de siempre. El dia que aterricen, se encienden solas y sin tocar este fichero.
-const OG_CLASES = /** @type {const} */ ([
+// One per Diataxis class is six images and captures nearly all of the value: someone who shares a
+// link sees «how-to guide» or «reference» instead of the same generic card. It is also honest: a
+// card that announces the class promises nothing the page does not deliver.
+//
+// This file only wires the cards; the images are designed and added separately. It therefore
+// references no file that does not exist: when a class has no PNG in `public/og/`, the general card
+// is used, and a class card takes effect as soon as its PNG is added, without touching this file.
+const OG_CLASSES = /** @type {const} */ ([
   ['/start/', 'start'],
   ['/tutorials/', 'tutorials'],
   ['/how-to/', 'how-to'],
   ['/reference/', 'reference'],
   ['/explanation/', 'explanation'],
 ])
-/** Ruta -> clase, ignorando el prefijo de locale y el de version archivada. */
-function claseDe(pathname) {
+/** Path -> class, ignoring the locale prefix and the archived version prefix. */
+function classOf(pathname) {
   let p = pathname
   for (const l of PUBLISHED_LOCALES) if (p.startsWith(`/${l}/`)) { p = p.slice(l.length + 1); break }
   for (const v of ARCHIVED_SLUGS) if (p.startsWith(`/${v}/`)) { p = p.slice(v.length + 1); break }
-  for (const [prefijo, clase] of OG_CLASES) if (p.startsWith(prefijo)) return clase
+  for (const [prefix, pageClass] of OG_CLASSES) if (p.startsWith(prefix)) return pageClass
   return null
 }
 
@@ -143,7 +139,7 @@ const graph: Record<string, unknown>[] = [
     '@id': `${SITE}/#website`,
     url: `${SITE}/`,
     name: 'Olivares AI docs',
-    // Los siete locales que este sitio publica de verdad — no los trece del sitio principal.
+    // The seven locales this site actually publishes, not the main site's thirteen.
     inLanguage: Object.values(LOCALES).map((l) => l.lang),
     publisher: { '@id': APEX_ORG },
   },
@@ -160,26 +156,27 @@ if (!isHome && pageTitle) {
 }
 const jsonLd = JSON.stringify({ '@context': 'https://schema.org', '@graph': graph })
 
-// ⛔ LA PRIMERA VERSION DE ESTO SONDEABA EL DISCO Y NO FUNCIONABA. Probaba
-// `existsSync(new URL('../../public/og/…', import.meta.url))`, y con el PNG presente la tarjeta de
-// clase NO salia: en un componente compilado `import.meta.url` no apunta a la fuente. Fallaba en
-// SILENCIO y hacia lo correcto por accidente —la reserva—, que es la peor forma de estar roto.
+// THE FIRST VERSION OF THIS PROBED THE DISK AND DID NOT WORK. It tested
+// `existsSync(new URL('../../public/og/…', import.meta.url))`, and with the PNG present the class card
+// did not appear: in a compiled component `import.meta.url` does not point at the source. It failed
+// silently and did the right thing by accident (the fallback), which is the worst way to be broken.
 //
-// La declaracion vive en `site-locales.mjs`, que es el modulo unico que ya comparten la puerta y la
-// configuracion. Ver alli el porque y como se anade una clase.
+// The declaration lives in `site-locales.mjs`, the one module the structured-data check and the
+// configuration already share. It explains why, and how to add a class.
 const CARDS = new Set(OG_CLASS_CARDS)
-const clase = claseDe(path)
-const ogClase = clase && CARDS.has(clase) ? `${SITE}/og/${clase}.png` : null
+const pageClass = classOf(path)
+const classCard = pageClass && CARDS.has(pageClass) ? `${SITE}/og/${pageClass}.png` : null
 ---
 
 <Default><slot /></Default>
-{isArchived && <meta name="robots" content="noindex, follow" />}
-{/* El archivo va `noindex`: no se le pone grafo, que seria pedir que se lea lo que se excluye. */}
-{!isArchived && <script type="application/ld+json" set:html={jsonLd} />}
-{/* Sustituye a la tarjeta general SOLO donde exista la de la clase. Las etiquetas repetidas de OG
-    las resuelve el consumidor quedandose con la ULTIMA, y esta va despues del <Default>. */}
-{ogClase && <meta property="og:image" content={ogClase} />}
-{ogClase && <meta name="twitter:image" content={ogClase} />}
+<link rel="alternate" type="text/markdown" href="/llms.txt" title="LLMs overview" />
+{(isArchived || isBetaApiOp) && <meta name="robots" content="noindex, follow" />}
+{/* The archive and beta API operations are `noindex`: they get no graph, which would ask engines to read what is excluded. */}
+{!isArchived && !isBetaApiOp && <script type="application/ld+json" set:html={jsonLd} />}
+{/* Replaces the general card ONLY where the class has one. Consumers resolve repeated OG tags by
+    keeping the LAST one, and this one comes after <Default>. */}
+{classCard && <meta property="og:image" content={classCard} />}
+{classCard && <meta name="twitter:image" content={classCard} />}
 <Font cssVariable="--olv-font-sans" />
 <Font cssVariable="--olv-font-mono" />
 <Font cssVariable="--olv-font-display" />

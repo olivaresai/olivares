@@ -83,8 +83,9 @@ be broken-glass into.
 
 ### Checkpoint
 
-A signed anchor over a tenant's ledger chain, written on an interval
-(default 1h). An **off-box** copy of the checkpoint and the public key is
+A signed anchor over a tenant's ledger chain, written when first-start setup
+completes, each time the engine starts, on an interval (default 1h) and at a clean
+shutdown. An **off-box** copy of the checkpoint and the public key is
 what makes verification attacker-resistant after a host compromise.
 
 ### Collector
@@ -185,7 +186,7 @@ process to an agent. See [eBPF/Tetragon](/how-to/connectors/ebpf-tetragon/).
 
 ### live_ref
 
-The server-assigned identity of **one** live session row. Olivares AI <!-- release -->1.0.1<!-- /release --> keys
+The server-assigned identity of **one** live session row. Olivares AI <!-- release -->1.0.2<!-- /release --> keys
 observation by `(observation scope, external id)` so two provider homes that
 announce the same session id stay two rows. Console and API reads that mean
 “this row” use `live_ref`, not the bare provider id. Bare external-id routes

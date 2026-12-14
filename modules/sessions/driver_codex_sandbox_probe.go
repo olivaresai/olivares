@@ -33,6 +33,12 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	if !native {
 		return nil
 	}
+	if selinuxEnforcing() && selinuxEngineConfined() {
+		// Under the Olivares SELinux policy Codex runs in olivares_tool_t, which may not run its own program again
+		// (N-TOOL-PROGRAM-RUN): its native sandbox, which is Codex re-running itself, cannot start there. The answer is
+		// known, so the engine does not ask: a probe would only log that refusal at every session.
+		return codexNativeSandboxUnavailable(ctx, p, spec, confine.Probe(), true)
+	}
 	probe := *spec
 	probe.NetworkPolicy = withoutHeldKey(spec.NetworkPolicy) // the check holds no session token
 	probe.Args = []string{"-c", "check_for_update_on_startup=false", "-c", `sandbox_mode="read-only"`, "sandbox", "--", "/bin/true"}
@@ -45,15 +51,69 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 		}
 	}
 	probe.WaitDelay = time.Second
+	// The wall between people's homes refuses now what it would refuse at the probe's launch:
+	// a Codex start it refuses is told at once, not after waiting for its turn in the home.
+	if spec.RunOn == "" {
+		if err := m.wallRefusal(ctx, probe); err != nil {
+			return err
+		}
+	}
+	// The check runs Codex in the session's home before the session's start is admitted:
+	// never while another start initializes that home (start_admission.go). It waits for the
+	// home as its start would (waitHomeAsItsStart): a start is never refused because a tool's
+	// home is busy.
+	var code int
+	var proc Process
+	var err error
+	checkErr := m.waitHomeAsItsStart(ctx, providerDriverCodex, *spec, func() error {
+		code, proc, err = m.runCodexSandboxProbe(ctx, runner, probe)
+		return err
+	})
+	if checkErr != nil {
+		return checkErr
+	}
+	if code == 0 {
+		return nil
+	}
+	if code < 0 {
+		return &runErr{http.StatusBadGateway, "Codex sandbox check was interrupted; the session was not started"}
+	}
+	state, known := confinementOf(proc)
+	return codexNativeSandboxUnavailable(ctx, p, spec, state, known)
+}
+
+// codexNativeSandboxUnavailable decides a launch whose Codex native sandbox cannot start: it falls back to the
+// engine's own confinement where the host enforces it (Landlock, as state says) and the launch carries a policy,
+// and refuses otherwise, and always for the read-only preset, which the fallback would widen.
+func codexNativeSandboxUnavailable(ctx context.Context, p *CreateRunParams, spec *LaunchSpec, state confine.State, known bool) error {
+	if !known || state.Mode != confine.ModeLandlock || spec.Confinement == nil {
+		return &runErr{http.StatusBadGateway, "Codex's native sandbox is unavailable and this server cannot enforce session confinement"}
+	}
+	if launchPreset(*p) == PresetReadOnly {
+		return &runErr{http.StatusBadGateway, "Codex's native read-only sandbox is unavailable; the session was not started"}
+	}
+	// A positive native failure may fall back only while OS confinement is
+	// required. Preserve the preset and live approval policy at the driver seam.
+	p.codexSandboxFallback = true
+	spec.ConfinementRequired = true
+	spec.Args = append(codexConfinedArgs(), spec.Args...)
+	// The fallback changes an effective pin; a required host sandbox policy
+	// must still agree before the session process can start.
+	return checkCodexBoundProviderConfig(ctx, spec)
+}
+
+// runCodexSandboxProbe runs the probe once in the home its caller holds and answers its exit
+// code and process, or the refusal of a probe that could not run or end cleanly.
+func (m *Module) runCodexSandboxProbe(ctx context.Context, runner *procRunner, probe LaunchSpec) (int, Process, error) {
 	probeCtx, cancel := context.WithTimeout(ctx, codexSandboxProbeLimit)
 	defer cancel()
 	started := time.Now()
-	proc, err := runner.Launch(probeCtx, probe)
+	proc, err := m.launch(probeCtx, runner, probe)
 	if proc == nil {
 		if limited := codexSandboxLimitError(ctx, probeCtx, probe.NetworkPolicy != nil, err, 0); limited != nil {
-			return limited
+			return 0, proc, limited
 		}
-		return launchFailedErr("Codex sandbox check", err)
+		return 0, proc, launchFailedErr("Codex sandbox check", err)
 	}
 	ready := time.Since(started)
 	drained := make(chan struct{})
@@ -69,35 +129,15 @@ func (m *Module) prepareCodexSandbox(ctx context.Context, p *CreateRunParams, sp
 	stopCancel()
 	<-drained
 	if err := codexSandboxStopError(proc, waitErr, stopErr); err != nil {
-		return err
+		return code, proc, err
 	}
 	if limited := codexSandboxLimitError(ctx, probeCtx, probe.NetworkPolicy != nil, err, ready); limited != nil {
-		return limited
+		return code, proc, limited
 	}
 	if err := codexSandboxReadinessError(probeCtx, err, waitErr, stopErr); err != nil {
-		return err
+		return code, proc, err
 	}
-	if code == 0 {
-		return nil
-	}
-	if code < 0 {
-		return &runErr{http.StatusBadGateway, "Codex sandbox check was interrupted; the session was not started"}
-	}
-	state, known := confinementOf(proc)
-	if !known || state.Mode != confine.ModeLandlock || spec.Confinement == nil {
-		return &runErr{http.StatusBadGateway, "Codex's native sandbox is unavailable and this server cannot enforce session confinement"}
-	}
-	if launchPreset(*p) == PresetReadOnly {
-		return &runErr{http.StatusBadGateway, "Codex's native read-only sandbox is unavailable; the session was not started"}
-	}
-	// A positive native failure may fall back only while OS confinement is
-	// required. Preserve the preset and live approval policy at the driver seam.
-	p.codexSandboxFallback = true
-	spec.ConfinementRequired = true
-	spec.Args = append([]string{"-c", `sandbox_mode="danger-full-access"`}, spec.Args...)
-	// The fallback changes an effective pin; a required host sandbox policy
-	// must still agree before the session process can start.
-	return checkCodexBoundProviderConfig(ctx, spec)
+	return code, proc, nil
 }
 
 // codexSandboxProbeLimit bounds the whole sandbox check: its network boundary, then the tool's own run. Measured

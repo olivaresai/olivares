@@ -66,7 +66,8 @@ push sink 与离线验证（`olivares audit verify`）形式暴露。
 
 ### Checkpoint（检查点）
 
-按间隔（默认 1h）写入的、覆盖某 tenant 台账链的已签名锚点。检查点与公钥的一份**离箱**副本，正是
+在初始设置完成时、引擎每次启动时、按间隔（默认 1h）以及正常停止时写入的、覆盖某 tenant 台账链的
+已签名锚点。检查点与公钥的一份**离箱**副本，正是
 在 host 被攻陷后使验证抗攻击的依据。
 
 ### Collector（采集器）
@@ -145,7 +146,7 @@ agent identity）。名册来自身份 source (Olivares AI Business)；将它们
 
 ### live_ref
 
-服务器为 **一行** 实时会话分配的身份。Olivares AI <!-- release -->1.0.1<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
+服务器为 **一行** 实时会话分配的身份。Olivares AI <!-- release -->1.0.2<!-- /release --> 按 `(观察范围, 外部 id)` 为观察
 编制键，使两个宣布同一会话 id 的提供商主目录仍是两行。表示「这一行」的控制台
 和 API 读取使用 `live_ref`，而不是裸提供商 id。裸外部 id 路由是遗留的，只回答
 遗留行。见

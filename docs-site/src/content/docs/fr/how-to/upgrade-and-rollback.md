@@ -26,10 +26,10 @@ Il existe cinq façons de faire avancer le binaire, et elles aboutissent au mêm
 
 | Votre installation | Voie |
 |---|---|
-| Un paquet deb, rpm, apk ou AUR | Le gestionnaire de paquets. [Installer depuis un paquet](/fr/how-to/install-from-packages/) |
+| Un paquet deb, rpm, apk ou AUR | Le gestionnaire de paquets. Sur les hôtes deb et rpm avec systemd, mises à jour et changements d'édition prennent un instantané local avant migration sous `/var/lib/olivares/backups/pre-upgrade/` (les 3 derniers sont gardés ; un hôte PostgreSQL a besoin de `--admin-dsn` dans `/etc/olivares/olivares.env` et de `pg_dump` ; une réinstallation de la même version n'en a pas besoin). [Installer depuis un paquet](/fr/how-to/install-from-packages/) |
 | Un binaire sur un hôte, systemd (ne venant pas d'un paquet) | `olivares upgrade` — cette page |
-| Une build d'Olivares AI Engineer ou d'Olivares AI Business | `olivares upgrade --edition engineer` ou `--edition business`, avec une licence valide et, sur une installation par paquet, la liaison du serveur à l'achat (le canal de paquets autorisé). Engineer et Business sont une seule build sous licence. Une build sous licence lit un simple `olivares upgrade` de la même façon : elle n'installe jamais depuis le canal public, qui ne porte que Community, car l'échange ferait perdre l'édition. [Installer une licence](/fr/how-to/install-a-license/) |
-| Un conteneur Docker ou Podman | `docker compose exec olivares olivares upgrade`, puis recréez le conteneur. L'image ne peut pas changer : la version est donc conservée dans le volume de données (`ota/` sous le répertoire de données), et chaque démarrage du binaire de l'image la lance tant qu'elle est plus récente que l'image ou de même version construite autrement. Supprimer `ota/` ramène le conteneur au binaire de son image. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) donne les commandes. |
+| Une build d'Olivares AI Engineer ou d'Olivares AI Business | Sur une installation deb ou rpm, le gestionnaire de paquets, depuis le canal de paquets sous licence que l'activation maintient renouvelé ([Passer à une version ultérieure](/fr/how-to/install-a-license/#passer-à-une-version-ultérieure)) ; `olivares upgrade` y refuse. Sur une installation par binaire ou par conteneur, `olivares upgrade --edition engineer` ou `--edition business`, avec une licence valide. Engineer et Business sont une seule build sous licence. Une build sous licence lit un simple `olivares upgrade` de la même façon : elle n'installe jamais depuis le canal public, qui ne porte que Community, car l'échange ferait perdre l'édition. [Installer une licence](/fr/how-to/install-a-license/) |
+| Un conteneur Docker ou Podman | Récupérez l'image de la nouvelle version et recréez le conteneur sur le même volume de données. Un conteneur activé pour Olivares AI Engineer ou Olivares AI Business télécharge le build sous licence de la nouvelle version dans son volume de données (`ota/` sous le répertoire de données) avant de servir ; tant que ce build n'est pas disponible, il exécute le build sous licence qu'il a déjà. `olivares upgrade` dans le conteneur installe aussi une version plus récente dans `ota/`, et chaque démarrage du binaire de l'image la lance tant qu'elle est plus récente que l'image ou de même version construite autrement. Supprimer `ota/` ramène le conteneur au binaire de son image. [Docker et Compose](/fr/how-to/install-a-license/#docker-et-compose) |
 | Kubernetes / Helm (Olivares AI Business) | Définissez l'image et laissez l'opérateur effectuer le rolling update. N'exécutez pas `olivares upgrade` dans un pod : le déploiement est déclaratif et la prochaine réconciliation annulerait le changement. |
 
 ## Avant toute chose : lisez le plan
@@ -52,21 +52,20 @@ minimale portent *sur* cette version installée ; aucune ne peut donc être éva
 refuse de deviner. Déclarez la version que vous savez installée et les protections resteront
 actives :
 
-<!-- release -->
 ```sh
-olivares upgrade --check --current-version 1.0.1
+olivares upgrade --check --current-version <installed-version>
 ```
-<!-- /release -->
 
 ## Canaux de publication
 
 <!-- BEGIN GENERATED olivares-upgrade-channels: regenerate with `bash scripts/check-guide-docs.sh --write`; do not edit by hand -->
 
-`olivares upgrade` suit un **canal** de publication. Il y en a **3**, déclarés dans
+`olivares upgrade` suit un **canal** de publication. Il y en a **4**, déclarés dans
 `core/release/manifest.go` par ordre de stabilité croissante :
 
 | Valeur de `--channel` | Déclarée comme |
 |---|---|
+| `nightly` | `release.ChannelNightly` |
 | `stable` | `release.ChannelStable` |
 | `security` | `release.ChannelSecurity` |
 | `lts` | `release.ChannelLTS` |
@@ -120,7 +119,10 @@ Voici ce que fait la commande, dans l'ordre, et la raison de chaque étape :
    aucune voie non vérifiée n'existe.
 2. **Elle refuse de revenir en arrière.** L'installation d'une version antérieure à celle en
    cours est bloquée sauf si vous passez `--force-rollback`, ce qui inscrit une entrée d'audit.
-3. **Elle lie l'artefact au SHA-256 signé du manifeste** avant que les octets ne soient exécutés.
+3. **Elle lie l'artefact au SHA-256 signé du manifeste** avant que les octets ne soient exécutés. L'artefact est écrit dans un fichier à côté du binaire au fil de son arrivée, et le nouveau
+   binaire est extrait de ce fichier : la mémoire qu'utilise une mise à niveau ne croît pas avec la
+   taille de la version. Ce répertoire doit avoir la place du téléchargement, du nouveau binaire et
+   de la sauvegarde.
 4. **Elle sonde le candidat**, puis le remplace atomiquement en conservant une sauvegarde
    horodatée du binaire remplacé. Si le nouveau binaire ne démarre pas, la commande rétablit
    elle-même cette sauvegarde.
@@ -276,6 +278,9 @@ retour, puis le retour automatique de la perdante restaurait *l'autre* binaire t
 annonçant un succès. Juste avant le remplacement, la commande relit également les octets de
 la cible et refuse de continuer s'ils diffèrent de ceux sur lesquels le plan a été établi,
 car les verdicts anti-retour et de version minimale portent sur un fichier installé précis.
+Une exécution interrompue avant sa fin (tuée, ou coupure de courant) ne retient rien : le noyau a
+libéré son verrou avec elle, et l'exécution suivante le signale en une ligne et supprime les
+fichiers laissés à côté du binaire.
 
 Pour tout autre problème, [Résolution des problèmes](/fr/how-to/troubleshooting/) est la voie
 générale, et l'écran **Logs** de la console (`/logs`) diffuse le log du moteur.

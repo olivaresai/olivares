@@ -141,3 +141,163 @@ func readFolderIntegrity(ctx context.Context, dataDir string) ([]string, error) 
 	}
 	return findings, err
 }
+
+// sharedHomesRemedy is the step for a shared provider profile whose HOME lies in a folder people
+// work in: its HOME cannot be changed, so it is retired (its people's homes then move to the data
+// directory) and added again with a HOME outside the folders.
+const sharedHomesRemedy = "on a server of several people a session, terminal or other program given that folder is not started; an administrator retires each named profile (its people's homes then move to this server's data directory) and, if it is still needed, adds it again with a HOME outside the folders people work in"
+
+// doctorSharedHomesInFolders names every stored shared provider profile (one nobody owns, on a
+// key, whose HOME an administrator named) whose HOME lies inside a registered folder or holds
+// one, so an administrator learns it before a person meets the refusal. It reads the store the
+// way the folder integrity check does, and changes nothing.
+func doctorSharedHomesInFolders(ctx context.Context, dataDir string) doctorCheck {
+	check := doctorCheck{Name: "shared-profile-homes"}
+	if !fileExistsAt(filepath.Join(dataDir, coreStoreFile)) && !dirExistsAt(filepath.Join(dataDir, "postgres")) {
+		check.Status, check.Detail = "not_applicable", "this data directory has no configured store to inspect"
+		return check
+	}
+	found, err := readSharedHomesInFolders(ctx, dataDir)
+	switch {
+	case len(found) > 0:
+		var named []string
+		for _, f := range found {
+			named = append(named, fmt.Sprintf("provider profile %q (%s, organization %s): HOME %s, folder %s", f.Name, f.Profile, f.Tenant, f.Home, f.Folder))
+		}
+		check.Status, check.Detail = "warn", strings.Join(named, "; ")
+		check.Remediation = sharedHomesRemedy
+		if err != nil {
+			check.Detail += ". The remaining profiles could not be checked"
+			check.Remediation += "; then " + folderRegistryUnreadRemedy
+		}
+	case err != nil:
+		check.Status, check.Detail = "unknown", "the provider profiles and folders could not be checked"
+		check.Remediation = folderRegistryUnreadRemedy
+	default:
+		check.Status, check.Detail = "pass", "no shared provider profile keeps its people's homes in a folder people work in"
+	}
+	return check
+}
+
+func readSharedHomesInFolders(ctx context.Context, dataDir string) ([]sessions.SharedHomeInFolder, error) {
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	cfg, dir, err := offlineStoreConfig(cmd, dataDir, "sqlite", "", "")
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Engine == store.EnginePostgres {
+		adminFile := filepath.Join(dir, "postgres", "admin.dsn")
+		if fileExistsAt(adminFile) {
+			cfg.AdminDSN, err = resolveDSNRef(ctx, "--admin-dsn", "file:"+adminFile, osGetenv)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	folders, err := coreengine.OpenExtensionReader(ctx, cfg, sessions.FolderAllocationProjection())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = folders.Close() }()
+	profiles, err := coreengine.OpenExtensionReader(ctx, cfg, sessions.SharedProfileHomesProjection())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = profiles.Close() }()
+	orgs, complete, err := folders.ListOrgsVisible(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tenants, err := servedTenantsFromInventory(ctx, folders, orgs, complete)
+	if err != nil {
+		return nil, err
+	}
+	m := sessions.New(sessions.WithFolderHome(filepath.Join(dir, folderHomeDirName)))
+	m.UseProfileHomesRoot(filepath.Join(dir, "profile-homes"))
+	if err := m.UsePersonalFilesRoot(filepath.Join(dir, personalFilesDirName)); err != nil {
+		return nil, err
+	}
+	found, err := m.SharedHomesInFolders(ctx, tenants, folders.View, profiles.View)
+	if err == nil && !complete {
+		err = store.ErrEnumerationNotAuthoritative
+	}
+	return found, err
+}
+
+// overlapHomesRemedy is the step for a stored provider profile whose home lies in, or holds,
+// another person's homes: its homes cannot be changed, so it is retired and added again.
+const overlapHomesRemedy = "a session on a named profile whose home lies in, or holds, other people's homes is refused at launch; a shared profile whose HOME lies inside, or holds, another's keeps working, each HOME covered whole; an administrator retires each named profile and, if it is still needed, adds it again with a home of its own that holds no other person's home and lies in none"
+
+// doctorHomesOverPeoplesHomes names every stored provider profile whose home lies inside, or
+// holds, where this server keeps other people's homes (a profile an earlier release saved), so an
+// administrator learns it before a person meets the refusal at launch. It reads the store the way
+// the folder integrity check does, and changes nothing.
+func doctorHomesOverPeoplesHomes(ctx context.Context, dataDir string) doctorCheck {
+	check := doctorCheck{Name: "profile-homes-overlap"}
+	if !fileExistsAt(filepath.Join(dataDir, coreStoreFile)) && !dirExistsAt(filepath.Join(dataDir, "postgres")) {
+		check.Status, check.Detail = "not_applicable", "this data directory has no configured store to inspect"
+		return check
+	}
+	found, err := readHomesOverPeoplesHomes(ctx, dataDir)
+	switch {
+	case len(found) > 0:
+		var named []string
+		for _, f := range found {
+			named = append(named, fmt.Sprintf("provider profile %q (%s, organization %s): %s %s %s", f.Name, f.Profile, f.Tenant, f.Field, f.Home, f.Clause))
+		}
+		check.Status, check.Detail = "warn", strings.Join(named, "; ")
+		check.Remediation = overlapHomesRemedy
+		if err != nil {
+			check.Detail += ". The remaining profiles could not be checked"
+			check.Remediation += "; then " + folderRegistryUnreadRemedy
+		}
+	case err != nil:
+		check.Status, check.Detail = "unknown", "the provider profiles could not be checked"
+		check.Remediation = folderRegistryUnreadRemedy
+	default:
+		check.Status, check.Detail = "pass", "no provider profile's home lies in, or holds, another person's homes"
+	}
+	return check
+}
+
+func readHomesOverPeoplesHomes(ctx context.Context, dataDir string) ([]sessions.HomeOverPeoplesHomes, error) {
+	cmd := &cobra.Command{}
+	cmd.SetContext(ctx)
+	cfg, dir, err := offlineStoreConfig(cmd, dataDir, "sqlite", "", "")
+	if err != nil {
+		return nil, err
+	}
+	if cfg.Engine == store.EnginePostgres {
+		adminFile := filepath.Join(dir, "postgres", "admin.dsn")
+		if fileExistsAt(adminFile) {
+			cfg.AdminDSN, err = resolveDSNRef(ctx, "--admin-dsn", "file:"+adminFile, osGetenv)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	folders, err := coreengine.OpenExtensionReader(ctx, cfg, sessions.FolderAllocationProjection())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = folders.Close() }()
+	profiles, err := coreengine.OpenExtensionReader(ctx, cfg, sessions.SharedProfileHomesProjection())
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = profiles.Close() }()
+	orgs, complete, err := folders.ListOrgsVisible(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tenants, err := servedTenantsFromInventory(ctx, folders, orgs, complete)
+	if err != nil {
+		return nil, err
+	}
+	found, err := sessions.StoredHomesOverPeoplesHomes(ctx, dir, tenants, profiles.View)
+	if err == nil && !complete {
+		err = store.ErrEnumerationNotAuthoritative
+	}
+	return found, err
+}

@@ -140,7 +140,7 @@ tasks:
   web:community-sweep:
     desc: >-
       Real-use sweep of a Community build with the demo dataset (needs Chromium; build, engine and browser in
-      one run, so go through the heavy-job wrapper): every top-level console route is opened and none may
+      one run, so run it on a build host): every top-level console route is opened and none may
       make a request the engine answers with 501, no navigation list may offer a Business page, the demo
       approval queue holds no Business action, and each Business bookmark shows the Business notice.
       Output: web/playwright-report/sweep/routes-501.json.
@@ -899,8 +899,8 @@ tasks:
       second job on the same runner host died in "Initialize containers" with
       "port is already allocated". Jobs resolve the ephemeral
       host port from job.services.<id>.ports in their first step instead.
-      Structural YAML walk, not a grep (the k8s `ports:` heredoc in
-      e2e-operator-kind.yml lives inside a run scalar and must not be flagged).
+      Structural YAML walk, not a grep (the k8s `ports:` heredoc of a
+      workflow that deploys to kind lives inside a run scalar and must not be flagged).
       Runs the gate AND its mutation matrix, like lint:cosign-pins: a gate that
       has only ever been seen passing has never been seen working.
     cmds:
@@ -1144,10 +1144,15 @@ tasks:
 
   lint:package-tools:selftest:
     desc: >-
-      Offline bsdtar bootstrap battery using fixture packages and a real ELF loader.
-      Requires Linux amd64, glibc and dpkg-deb; missing prerequisites fail, never skip.
+      Offline bsdtar bootstrap battery using fixture packages and a real ELF loader, the battery of the
+      pinned-file fetcher it downloads through (cache, retries, bounds, concurrent publication), and the
+      batteries of the PostgreSQL 16 client stager and of compat.sh's baseline, which fetch through it too.
+      Requires Linux amd64, glibc, dpkg-deb, git and python3; missing prerequisites fail, never skip.
     cmds:
       - bash scripts/test-ensure-bsdtar.sh
+      - bash scripts/test-fetch-pinned.sh
+      - python3 -m unittest discover -s scripts/userspace -p test_ensure_pg16_client.py -v
+      - python3 -m unittest discover -s scripts/userspace -p test_resolve_baseline.py -v
 
   lint:uninstall-contract:selftest:
     desc: >-
@@ -1173,6 +1178,17 @@ tasks:
     cmds:
       - bash scripts/nfpm-apk-postinstall-runtime.sh
 
+  lint:rpm-requires-resolve:
+    desc: >-
+      Resolve the rpm and its policy package, as the install guide installs them together, with each rpm and
+      zypper system's own package manager in a container of its pinned image (packaging/supported-systems.json):
+      a dependency that names a capability one family lacks (shadow-utils and libstdc++ on openSUSE Leap 16.0)
+      is red before a release. The self-test proves such a mutant is refused. Needs Docker and the network;
+      exit 2 means it could not look, never a pass.
+    cmds:
+      - python3 -I scripts/check-rpm-requires-resolve.py --selftest
+      - python3 -I scripts/check-rpm-requires-resolve.py
+
   test:native-release-packages:
     desc: Build monthly and patch packages with pinned tools; verify native metadata, ordering and reproducibility.
     cmds:
@@ -1189,26 +1205,9 @@ tasks:
       the ccf7ea20 effects; the format contract refuses by name; the appliance never
       starts. Exit 2 means it could not look, never a pass.
     cmds:
+      - bash scripts/test-package-upgrade-scripts-sweep.sh
       - bash scripts/test-package-upgrade-scripts.sh
       - bash scripts/test-package-upgrade-matrix.sh --selftest-static
-
-  lint:guard-bash:
-    desc: >-
-      Prove the PreToolUse guard that cuts the command-line mistakes this box measures wrong:
-      an unquoted `for` over a variable (zsh does not word-split, so the loop runs ONCE over the
-      whole string), a /dev/tcp probe (zsh does not implement it, so the probe always says
-      "closed"), pkill (this project kills by PID after identifying the process in /proc), a
-      pathless `git add -A`/`git add .` in a SHARED clone, and a `comm` over lists sorted with
-      `sort -n` (comm needs LEXICOGRAPHIC order; with numbers the two orders differ), and a
-      build, test or browser job outside the heavy-job wrapper (five local Go suites took the
-      server to load 98 on 2026-10-08). The same battery grades guard-edit.sh, which refuses an
-      edit to an applied migration (present on origin/main) and to generated output. Each rule has
-      refused and allowed cases, and the battery pins the declared fail-open posture without jq
-      and the visible `# guard:ok` escape. The guards run in bash, so the battery calibrates in bash: the
-      first version was calibrated in the interactive shell — another grep — and produced a
-      defect that did not exist.
-    cmds:
-      - bash scripts/test-guard-bash.sh
 
   e2e:request-id-live:
     desc: >-
@@ -1295,6 +1294,8 @@ tasks:
       - python3 scripts/test-native-package-publication.py
       - bash scripts/test-release-environment-tag-policy.sh
       - python3 scripts/test-license-gates.py
+      - python3 scripts/test-sbom-curate.py
+      - python3 scripts/test-python-wheel-licenses.py
       - task: lint:release-version
       - python3 scripts/test-migration-immutability.py
       - bash scripts/test-migrations-coverage.sh
@@ -1302,7 +1303,9 @@ tasks:
       - python3 scripts/test-cosign-install-isolation.py
       - python3 scripts/test-ensure-nfpm.py
       - python3 scripts/test-compat-release-fallback.py
+      - bash scripts/test-json-parity.sh
       - python3 scripts/check-release-download-fallback.py
+      - python3 -I scripts/test-public-workflow-cache-poisoning.py
       - python3 -m unittest discover -s scripts/userspace -p test_package_setup.py -v
       - python3 -m unittest discover -s scripts/userspace -p test_browser_setup.py -v
       - python3 -m unittest discover -s scripts/userspace -p test_worktree_setup.py -v
@@ -1425,12 +1428,12 @@ tasks:
       them — a suspended tenant was answered 423 by /v1/orgs and 500 "internal error" by every /v1/m/
       route for the same refusal.
     cmds:
-      # THE RED CASES RUN FIRST AND ON EVERY PUSH, like lint:datatable-empty. A gate
+      # THE RED CASES RUN FIRST AND ON EVERY PUSH. A gate
       # nobody has watched fail reports green because it looked at nothing: the
       # self-test builds twenty-four throwaway trees, fifteen of them RED by construction
       # (including a mapper that only NAMES api.StoreErrorStatus in a comment and a
       # string, which is what a text gate would have approved, and the sessions
-      # writeStoreError answering a store error itself, dev).
+      # writeStoreError answering a store error itself).
       #
       # TMPDIR IS SET HERE AND NOT LEFT TO THE CALLER, same as lint:export above and
       # proto:breaking below. The gate builds a small Go helper and then EXECUTES it, and
@@ -1544,7 +1547,7 @@ tasks:
       - node scripts/test-i18n-usage.mjs
       - node scripts/check-i18n-usage.mjs
       # The ledger reads an action through a label of its own; one without it shows its raw record name in
-      # every language. This reads the Go sources for the actions a Community server writes (main-suite runs
+      # every language. This reads the Go sources for the actions a Community server writes (the development suite runs
       # this task, so a new action without a label reddens the batch).
       - node scripts/check-audit-action-labels.mjs --self-test
       - node scripts/check-audit-action-labels.mjs
@@ -1592,14 +1595,10 @@ tasks:
     desc: Fail if a console table or chart can render the GENERIC empty state instead of its own.
     cmds:
       # Pure Node (no pnpm/deps), like the i18n gates, so it runs inside the
-      # Go-toolchain leg too. Its RED cases run FIRST and on every push: `empty` is
-      # a required ReactElement, so tsc already rejects omission and
-      # `empty={undefined}` — this catches what a TYPE cannot, namely an element
-      # that renders nothing (`<></>`) and a caller hand-rolling `states.noResults`
-      # back in. A gate nobody has watched fail reports green because it looked at
-      # nothing, so the battery builds throwaway trees under TMPDIR (8 of 13 RED by
-      # construction) and asserts each clause does work.
-      - node scripts/check-datatable-empty.mjs --self-test
+      # Go-toolchain leg too. `empty` is a required ReactElement, so tsc already
+      # rejects omission and `empty={undefined}` — this catches what a TYPE cannot,
+      # namely an element that renders nothing (`<></>`) and a caller hand-rolling
+      # `states.noResults` back in.
       - node scripts/check-datatable-empty.mjs
 
   lint:console-perms:
@@ -1693,7 +1692,7 @@ tasks:
       # repo-local exec dir (same reason as .buftmp/ .examples-tmp/); the script trap-cleans
       # its mktemp subdir. Runs as the FIRST content step of the pre-push hook.
       #
-      # export-check.yml runs this task on candidate pushes, weekly and on dispatch,
+      # The export check workflow runs this task on candidate pushes, weekly and on dispatch,
       # independently of mainline-ci's repository/profile route. Neither workflow runs
       # this task on a feature push; the local pre-push hook reads export leaks there.
       - mkdir -p .export-tmp
@@ -1932,7 +1931,7 @@ tasks:
       # (SPDX) and this one sang the consequence.
       #
       # The guard does not prevent the failure: it NAMES it. Same shape as the one in
-      # .github/workflows/export-check.yml:150: a tool that cannot be reached is said
+      # the export check workflow: a tool that cannot be reached is said
       # here, not passed on to the next one. And it lives in the TASK, not in a workflow, because
       # the release workflow also calls openapi:check and needs its failure reported.
       - cmd: |

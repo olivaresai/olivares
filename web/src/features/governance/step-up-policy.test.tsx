@@ -97,7 +97,7 @@ const apariciones = (src: string, aguja: string) =>
  */
 describe('governance — la negativa de ROL nunca se decide antes que la de ASEGURAMIENTO', () => {
   // ⛔ EMPTY ON PURPOSE, and the cell below is what forced it. `group-members.tsx` was exempt
-  //    while `#753` had not landed; on composing the queue, `#753` came in, the file stopped being
+  //    while `` had not landed; on composing the queue, `` came in, the file stopped being
   //    guilty and the positive control went red — `expected 96 to be greater than 103` — demanding
   //    that the exemption be deleted instead of letting it outlive its reason. It is the SECOND time that this cell
   //    collects on its promise on the same day: the `knowledge` sibling expired a few hours earlier.

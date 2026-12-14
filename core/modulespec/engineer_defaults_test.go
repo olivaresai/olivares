@@ -9,12 +9,12 @@ import "testing"
 // TestEngineerFirstDayModulesAreNamedByTheEditionNotTheSharedSelection: an Engineer
 // installation opens the access map (and reach, served by the same module), the evaluations,
 // Health and Alerts with their content on its first day, never a «Turn on» page. They are
-// Engineer's (an internal design note (not shipped)), and a module in the selection runs and fills for everyone
+// Engineer's, and a module in the selection runs and fills for everyone
 // whatever its routes refuse, so they are not in the standard selection every edition shares:
 // the commercial build names them for a license that covers Engineer (the freshInstallModules
 // port, cmd/olivares edition_ports.go), and a Community installation does not run them. Each
 // stays independently optional. Observability stays standard: the proof of origin of the
-// running binary (EDITIONS V9) is read through it in every edition.
+// running binary is read through it in every edition.
 func TestEngineerFirstDayModulesAreNamedByTheEditionNotTheSharedSelection(t *testing.T) {
 	want := map[string]bool{"accessmap": false, "evals": false, "health": false, "notify": false, "observability": true}
 	for _, spec := range All() {

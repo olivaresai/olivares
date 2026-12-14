@@ -110,8 +110,14 @@ describe("a member's portal", () => {
     ])
   })
 
-  it('keeps People, Tools and Rules out of the palette', () => {
-    expect(palettePlaces(gate)).toEqual(new Set(['now', 'sessions', 'files']))
+  it('keeps People, Tools and Rules out of the palette, while Vault stays under Settings', () => {
+    expect(palettePlaces(gate)).toEqual(
+      new Set(['now', 'sessions', 'files', 'settings']),
+    )
+    expect(placePages('settings', gate).map((p) => p.id)).toEqual([
+      'settings',
+      'vault',
+    ])
   })
 })
 
@@ -129,6 +135,7 @@ const ENGINE_MEMBER = gateOf('member', [
   'sessions:live:read',
   'sessions:profile:read',
   'governance:session-secret:read',
+  'governance:vault:read',
   // Their own provider accounts: no page of Tools opens on it.
   'sessions:own-account:write',
   'consoleviews:view:read',
@@ -153,8 +160,12 @@ describe("the engine's member role (J6 step 1)", () => {
         [],
       ])
     expect(palettePlaces(ENGINE_MEMBER)).toEqual(
-      new Set(['now', 'sessions', 'files']),
+      new Set(['now', 'sessions', 'files', 'settings']),
     )
+    expect(placePages('settings', ENGINE_MEMBER).map((p) => p.id)).toEqual([
+      'settings',
+      'vault',
+    ])
   })
 })
 

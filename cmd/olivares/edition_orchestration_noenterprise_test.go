@@ -19,7 +19,7 @@ import (
 const orchestrationRefusal = `{"error":"orchestration_unavailable","message":"Orchestration is an Olivares AI Business capability."}`
 
 // TestCommunityOrchestrationRoutesKeepTheirRefusal runs the real composition: the Community
-// build does not carry the orchestration module (EDITIONS R31), and its registry
+// build does not carry the orchestration module, and its registry
 // placeholder answers every published route as the module did, 501 with the same body for a
 // signed-in caller and 401 for a caller who is not signed in.
 func TestCommunityOrchestrationRoutesKeepTheirRefusal(t *testing.T) {

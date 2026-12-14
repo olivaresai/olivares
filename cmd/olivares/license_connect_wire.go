@@ -11,12 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/connectv1"
 )
 
@@ -41,14 +41,6 @@ type connectEndpoint struct {
 	client *http.Client
 }
 
-func isLoopbackHost(h string) bool {
-	if strings.EqualFold(h, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
-}
-
 // newConnectEndpoint accepts an ORIGIN only. Plain http is accepted only for a loopback host,
 // which is how owned local fixtures are reached; a remote service is https.
 func newConnectEndpoint(raw string, timeout time.Duration) (*connectEndpoint, error) {
@@ -59,8 +51,8 @@ func newConnectEndpoint(raw string, timeout time.Duration) (*connectEndpoint, er
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !isLoopbackHost(u.Hostname()) {
-			return nil, fmt.Errorf("the connect endpoint must use https (plain http is accepted only for a loopback test service)")
+		if !license.LoopbackHTTPHost(u.Hostname()) {
+			return nil, fmt.Errorf("the connect endpoint must use https (plain http is accepted only for a loopback address, 127.0.0.0/8 or ::1, never a name)")
 		}
 	default:
 		return nil, fmt.Errorf("the connect endpoint must use https")
@@ -105,7 +97,7 @@ type connectRefusal struct {
 func (e *connectRefusal) Error() string {
 	action := e.code.Action()
 	if e.code == connectv1.ErrLicenseActiveElsewhere && e.activeServer != "" {
-		// An Engineer or Business license is active on one server at a time (EDITIONS.md rule 6, F8).
+		// An Engineer or Business license is active on one server at a time.
 		where := e.activeServer
 		if e.activeSince != "" {
 			where += " since " + e.activeSince
@@ -117,6 +109,12 @@ func (e *connectRefusal) Error() string {
 
 // RefusalStatus is the HTTP status, for aptrefresh.OutcomeOf.
 func (e *connectRefusal) RefusalStatus() int { return e.status }
+
+// endsInstanceLease reports whether this clean connect-v1 refusal means this server is no longer
+// covered and must end its running instance lease (single rule shared by the CLI and engine loop).
+func (e *connectRefusal) endsInstanceLease() bool {
+	return e != nil && connectv1.EndsInstanceLease(e.status, e.code)
+}
 
 // RefusalCode is the code as displayed: one outside the vocabulary is already unknown.
 func (e *connectRefusal) RefusalCode() connectv1.ErrorCode { return e.code }
@@ -199,18 +197,37 @@ func parseConnectRefusal(status int, hdr http.Header, body []byte) error {
 	if status >= 200 && status < 300 {
 		return &connectUnknownError{reason: fmt.Sprintf("unexpected success status %d", status)}
 	}
-	code := connectv1.ErrorCode(hdr.Get(connectv1.HeaderError))
-	reason, server, since := "", "", ""
-	if obj, err := connectv1.ParseStrictObject(body, connectResponseMaxBytes); err == nil {
-		if s, ok := obj["error"].(string); ok && connectv1.ErrorCode(s) != code {
-			code = connectv1.ErrorCodeUnknown
-		}
-		reason = connectv1.RefusalReason(obj)
-		if code == connectv1.ErrLicenseActiveElsewhere {
-			server, since = connectv1.RefusalActiveServer(obj)
-		}
+	headerCode := connectv1.ErrorCode(strings.TrimSpace(hdr.Get(connectv1.HeaderError)))
+	if headerCode == "" {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d without %s header", status, connectv1.HeaderError)}
 	}
-	return &connectRefusal{status: status, code: code.Display(), reason: reason, activeServer: server, activeSince: since}
+	if !headerCode.Known() {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d with unrecognized %s code", status, connectv1.HeaderError)}
+	}
+	if len(bytes.TrimSpace(body)) == 0 {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d refusal with empty body", status)}
+	}
+	obj, err := connectv1.ParseStrictObject(body, connectResponseMaxBytes)
+	if err != nil {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d refusal body is not strict JSON", status), err: err}
+	}
+	rawBodyCode, ok := obj["error"].(string)
+	if !ok || rawBodyCode == "" {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d refusal body omits error code", status)}
+	}
+	bodyCode := connectv1.ErrorCode(rawBodyCode)
+	if !bodyCode.Known() {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d refusal body carries unrecognized error code", status)}
+	}
+	if bodyCode != headerCode {
+		return &connectUnknownError{reason: fmt.Sprintf("HTTP %d refusal body error does not match %s header", status, connectv1.HeaderError)}
+	}
+	reason := connectv1.RefusalReason(obj)
+	server, since := "", ""
+	if headerCode == connectv1.ErrLicenseActiveElsewhere {
+		server, since = connectv1.RefusalActiveServer(obj)
+	}
+	return &connectRefusal{status: status, code: headerCode, reason: reason, activeServer: server, activeSince: since}
 }
 
 type connectChallenge struct {

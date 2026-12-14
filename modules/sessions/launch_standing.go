@@ -18,7 +18,7 @@ import (
 // The standing of a launch and the ports that answer it, which every build carries: the
 // launch path asks them, a run records which instruction templates it was given
 // (standards_refs), and the composition root binds them. What a department carries and imposes
-// on a launch is Olivares AI Business (EDITIONS I8, department_standards.go); a build without it
+// on a launch is Olivares AI Business (department_standards.go); a build without it
 // binds no assignments and answers through edition_department_standards_noenterprise.go.
 
 // DepartmentAssignments answers which departments (workspace slugs) a caller belongs to, and

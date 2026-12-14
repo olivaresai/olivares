@@ -969,6 +969,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/console/license/activate — Activate a paid edition with a license key and optionally switch the server in place.
+   *
+   * Stability: stable.
+   */
+  postV1ConsoleLicenseActivate(body?: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.do("POST", "/v1/console/license/activate", "/v1/console/license/activate", body, opts);
+  }
+
+  /**
    * GET /v1/console/logs/buffer — The engine log's ring-buffer snapshot, newest last, with the match total and whether older matches were left out.
    *
    * Stability: stable.
@@ -2138,6 +2147,33 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/runs/{ref}/git-trust — Shows the Git repository at the query parameter path in the session's own folder as the guard of the caller's git sees it, as a folder's route does.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsRunsByRefGitTrust(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/runs/{ref}/git-trust", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git-trust`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/runs/{ref}/git-trust — Accepts the Git repository at path in the session's own folder for the caller alone, with its configuration and hooks exactly as they are now, as a folder's route does.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsRunsByRefGitTrust(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/runs/{ref}/git-trust", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git-trust`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/runs/{ref}/git-trust — Ends the caller's acceptance of the Git repository at the query parameter path in the session's own folder, as a folder's route does.
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsRunsByRefGitTrust(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/runs/{ref}/git-trust", `/v1/m/sessions/runs/${encodeURIComponent(ref)}/git-trust`, undefined, opts);
+  }
+
+  /**
    * POST /v1/m/sessions/runs/{ref}/git/abort — sessions module route (requires sessions:git:write)
    *
    * Stability: stable.
@@ -2560,7 +2596,7 @@ export class Client extends ClientCore {
   }
 
   /**
-   * GET /v1/m/sessions/workspaces/{ref} — sessions module route (requires sessions:workspace:read)
+   * GET /v1/m/sessions/workspaces/{ref} — Reads one folder the caller may read.
    *
    * Stability: stable.
    */
@@ -2665,6 +2701,33 @@ export class Client extends ClientCore {
    */
   getV1MSessionsWorkspacesByRefFilesStat(ref: string, opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/sessions/workspaces/{ref}/files/stat", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/files/stat`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/workspaces/{ref}/git-trust — Shows the Git repository at the query parameter path (relative to the folder, "." by default) as the guard of a person's git sees it: its configuration's digest, what needs acceptance (keys that can run a program or send credentials elsewhere, and hooks) and whether the caller accepted it as it is now.
+   *
+   * Stability: stable.
+   */
+  getV1MSessionsWorkspacesByRefGitTrust(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/workspaces/{ref}/git-trust", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/git-trust`, undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/workspaces/{ref}/git-trust — Accepts the Git repository at path (relative to the folder) for the caller alone, with its configuration and hooks exactly as they are now: the body gives path and the digest the caller read (GET), and a repository that changed since answers 409 git_repository_changed.
+   *
+   * Stability: stable.
+   */
+  postV1MSessionsWorkspacesByRefGitTrust(ref: string, body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/workspaces/{ref}/git-trust", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/git-trust`, body, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/workspaces/{ref}/git-trust — Ends the caller's acceptance of the Git repository at the query parameter path (relative to the folder).
+   *
+   * Stability: stable.
+   */
+  deleteV1MSessionsWorkspacesByRefGitTrust(ref: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/workspaces/{ref}/git-trust", `/v1/m/sessions/workspaces/${encodeURIComponent(ref)}/git-trust`, undefined, opts);
   }
 
   /**
@@ -4072,6 +4135,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * POST /v1/m/sessions/forwarded-variables/mask — Masks the present values of the named variables of this server's environment in the tool files of the homes where another person's session can run, or with dry_run lists the files it would touch; it needs tenant administration, as forwarding them does.
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsForwardedVariablesMask(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/forwarded-variables/mask", "/v1/m/sessions/forwarded-variables/mask", body, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/git-attribution-settings — Reads or changes the organization's AI-assistance commit trailer.
    *
    * Stability: beta.
@@ -4252,6 +4324,159 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/sessions/restrictions — Lists every stored restriction this administrator lifts, with what is in force: the folders, the providers and the stored controls.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictions(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions", "/v1/m/sessions/restrictions", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/decoys — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsDecoys(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/decoys", "/v1/m/sessions/restrictions/decoys", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/decoys/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsDecoysLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/decoys/lift", "/v1/m/sessions/restrictions/decoys/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/department-policies — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsDepartmentPolicies(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/department-policies", "/v1/m/sessions/restrictions/department-policies", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/department-policies/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsDepartmentPoliciesLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/department-policies/lift", "/v1/m/sessions/restrictions/department-policies/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/folders — Says whether folders stay reached only through their grants below Olivares AI Engineer, and exactly which folders a lift would open, and to whom.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsFolders(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/folders", "/v1/m/sessions/restrictions/folders", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/folders/lift — Lifts the stored folder restriction below Olivares AI Engineer for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsFoldersLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/folders/lift", "/v1/m/sessions/restrictions/folders/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/login-posture — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsLoginPosture(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/login-posture", "/v1/m/sessions/restrictions/login-posture", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/login-posture/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsLoginPostureLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/login-posture/lift", "/v1/m/sessions/restrictions/login-posture/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/managed-scim — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsManagedScim(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/managed-scim", "/v1/m/sessions/restrictions/managed-scim", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/managed-scim/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsManagedScimLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/managed-scim/lift", "/v1/m/sessions/restrictions/managed-scim/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/providers — Says whether the organization's providers stay reached only by the people they were assigned to below Olivares AI Business, and exactly what a lift would open, and to whom.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsProviders(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/providers", "/v1/m/sessions/restrictions/providers", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/providers/lift — Lifts the stored provider assignment below Olivares AI Business for the whole organization, on an explicit confirmation, and records it in the audit log under the administrator.
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsProvidersLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/providers/lift", "/v1/m/sessions/restrictions/providers/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/recording — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsRecording(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/recording", "/v1/m/sessions/restrictions/recording", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/recording/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsRecordingLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/recording/lift", "/v1/m/sessions/restrictions/recording/lift", body, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/restrictions/tool-pins — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsRestrictionsToolPins(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/restrictions/tool-pins", "/v1/m/sessions/restrictions/tool-pins", undefined, opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/restrictions/tool-pins/lift — sessions module route (requires sessions:workspace:admin)
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsRestrictionsToolPinsLift(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/restrictions/tool-pins/lift", "/v1/m/sessions/restrictions/tool-pins/lift", body, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/source-items — Reads the issue or pull request a start names, for a registered workspace, with the approved repository binding that lists it.
    *
    * Stability: beta.
@@ -4267,6 +4492,15 @@ export class Client extends ClientCore {
    */
   getV1MSessionsStream(opts?: RequestOptions): Promise<string> {
     return this.doRaw("GET", "/v1/m/sessions/stream", "/v1/m/sessions/stream", opts);
+  }
+
+  /**
+   * POST /v1/m/sessions/tool-file-masks/give-up — Gives up the mask of a run's tool files (GiveUpRunMask); it needs tenant administration, as the values it was handed do.
+   *
+   * Stability: beta.
+   */
+  postV1MSessionsToolFileMasksGiveUp(body: JsonInput, opts?: RequestOptions): Promise<Json> {
+    return this.doJsonRequired("POST", "/v1/m/sessions/tool-file-masks/give-up", "/v1/m/sessions/tool-file-masks/give-up", body, opts);
   }
 
   /**

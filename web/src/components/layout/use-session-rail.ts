@@ -239,7 +239,7 @@ export function useOfferedHandoffs() {
   // A global administrator is never the recipient of a personal handoff, so the inbox
   // is not asked for that account (the handoffs page says the same). A superadmin with
   // a grant in this tenant is a member and is asked.
-  // Handoffs are Olivares AI Engineer (EDITIONS K3): a build without the feature has no reader.
+  // Handoffs are Olivares AI Engineer: a build without the feature has no reader.
   const reader = offeredHandoffsReader
   const readHandoffs =
     !!reader &&

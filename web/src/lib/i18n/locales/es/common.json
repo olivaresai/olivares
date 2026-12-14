@@ -42,7 +42,16 @@
       "identity-binding": "Vincular un agente a una identidad",
       "guardian-rules": "La contención automática por reglas guardianas",
       "identity-inventory": "Resincronizar censo",
-      "agentcore-export": "Exportación a AgentCore"
+      "agentcore-export": "Exportación a AgentCore",
+      "provider-assignment": "Asignar proveedores a personas, grupos y departamentos",
+      "tool-assignment": "Asignar herramientas de IA a personas, grupos y departamentos",
+      "instructions-assignment": "Asignar instrucciones a departamentos y grupos",
+      "template-assignment": "Asignar plantillas de sesión a departamentos y grupos",
+      "approval-policy-assignment": "Asignar políticas de aprobación a departamentos y grupos",
+      "dlp-ruleset-assignment": "Asignar conjuntos de reglas DLP a departamentos y grupos",
+      "binding-end-dates": "Una fecha de fin en una vinculación de origen",
+      "access-requests": "Solicitudes de acceso",
+      "siem-push": "Envío a SIEM"
     }
   },
   "errors": {

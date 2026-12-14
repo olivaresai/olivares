@@ -11,8 +11,8 @@ import "net/http"
 // nativeWorkProbeStatus and nativeWorkProbeRefusal are what the native task's MCP work probe
 // answers in the Community build: the bearer is admitted, and the work port refuses the list
 // with 403 edition_required naming Engineer and work-items. Work items are placed at Engineer
-// (an internal design note (not shipped) section 3, row K2: Community «-», Engineer «yes»), and the Community build
-// does not carry the code of a capability placed above Community (rule 5): what was stored stays
+// (not in Community, in Engineer), and the Community build does not carry the code of a
+// capability placed above Community: what was stored stays
 // in the store and in `olivares dr backup`, and the same server reads it again with a license.
 // An admission failure would answer forbidden without the edition refusal, so the probe still
 // shows the bearer reached the work port.

@@ -389,7 +389,7 @@ func TestGRPCRESTAuthorizationParity(t *testing.T) {
 	}
 	bound := "Bearer " + r.body["token"].(string)
 	boundID := r.body["id"].(string)
-	// The audit record is an administrator's read (ruling 33): a viewer, an editor and an
+	// The audit record is an administrator's read: a viewer, an editor and an
 	// editor's token are refused it by both transports before Community's 501 answers.
 	allow := [resultCount]int{200, 200, 200, 201, 403, 403}
 	adminAllow := allow

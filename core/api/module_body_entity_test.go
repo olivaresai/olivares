@@ -9,10 +9,12 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -59,6 +61,24 @@ type bodyEntityObservation struct {
 type bodyEntityTestModule struct {
 	mu           sync.Mutex
 	observations []bodyEntityObservation
+	// hideAsks is what HiddenFrom was asked: the label of each row, "" for an absent one.
+	hideAsks []string
+}
+
+// hides is the /hidden/{id} route's module rule: a row labeled "hidden" does not exist for
+// anyone, and a row labeled "unreadable" stands for a fact the module could not read.
+func (m *bodyEntityTestModule) hides(_ context.Context, _ auth.Principal, _ model.TenantID, _ auth.ResourceAttrs, row model.Record) (bool, error) {
+	label := ""
+	if row != nil {
+		label = row.String(bodyEntityLabel)
+	}
+	m.mu.Lock()
+	m.hideAsks = append(m.hideAsks, label)
+	m.mu.Unlock()
+	if label == "unreadable" {
+		return false, errors.New("test: the rule's fact is unavailable")
+	}
+	return label == "hidden", nil
 }
 
 func (*bodyEntityTestModule) APINamespace() string { return "bodyentity" }
@@ -98,6 +118,12 @@ func (m *bodyEntityTestModule) APIRoutes(reg api.RouteRegistrar) {
 	}, m.handle)
 	reg.HandleEntity("POST", "/path/{id}", bodyEntityPermission, pathRef, m.handle)
 	reg.HandleEntity("POST", "/unknown/{id}", bodyEntityPermission, unknownRef, m.handle)
+	hiddenRef := pathRef
+	hiddenRef.HiddenFrom = m.hides
+	reg.HandleEntity("POST", "/hidden/{id}", bodyEntityPermission, hiddenRef, m.handle)
+	roleToldRef := hiddenRef
+	roleToldRef.DeniedRoleDisclosed = true
+	reg.HandleEntity("POST", "/role-told/{id}", bodyEntityPermission, roleToldRef, m.handle)
 	readVisibleRef := pathRef
 	readVisibleRef.DeniedReadPermission = bodyEntityReadPermission
 	reg.HandleEntity("POST", "/read-visible/{id}", bodyEntityPermission, readVisibleRef, m.handle)
@@ -569,6 +595,120 @@ func TestConcealedEntityRouteUnifiesAbsenceForeignAndDenial(t *testing.T) {
 	}
 	if after := len(f.module.snapshot()); after != before {
 		t.Fatalf("concealed requests reached handler: calls %d -> %d", before, after)
+	}
+}
+
+// A row the module hides from the caller is, from the door on, the row that does not exist:
+// the decision is asked about the very resource an unknown id gets, the answer is the same
+// 404 byte for byte, the handler is never reached, the rule is asked of the absent row too,
+// and a rule that cannot read its fact answers 503, never 404. A row it does not hide is
+// served as before.
+func TestAHiddenRowIsAnsweredExactlyAsAnAbsentOne(t *testing.T) {
+	f := newBodyEntityFixture(t)
+	f.gate.configure(f.wsA, false)
+	ids := map[string]model.ID{}
+	if err := f.st.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(bodyEntityKind)
+		if err != nil {
+			return err
+		}
+		for _, label := range []string{"hidden", "unreadable"} {
+			row, err := repo.Create(context.Background(), model.Record{bodyEntityWorkspace: f.wsA.String(), bodyEntityLabel: label})
+			if err != nil {
+				return err
+			}
+			ids[label] = model.ID(row.String(model.ColID))
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	visible := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+f.idA.String(), f.viewer, "")
+	if visible.code != http.StatusOK || visible.body["resource_workspace"] != f.wsA.String() {
+		t.Fatalf("a row the rule does not hide = %d %s, want 200 with its stored lineage", visible.code, visible.raw)
+	}
+
+	before := len(f.module.snapshot())
+	question := func(id string) auth.Request {
+		t.Helper()
+		f.gate.resetRequests()
+		got := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+id, f.viewer, "")
+		if got.code != http.StatusNotFound {
+			t.Fatalf("POST /hidden/%s = %d %s, want 404", id, got.code, got.raw)
+		}
+		asked := f.gate.snapshotRequests()
+		if len(asked) != 1 {
+			t.Fatalf("POST /hidden/%s asked the decision %d times, want once", id, len(asked))
+		}
+		return asked[0]
+	}
+	absentID := model.NewID().String()
+	absentQ := question(absentID)
+	hiddenQ := question(ids["hidden"].String())
+	if hiddenQ.Resource.WorkspaceID != absentQ.Resource.WorkspaceID || hiddenQ.Resource.Kind != absentQ.Resource.Kind || hiddenQ.Resource.ID != ids["hidden"].String() || !hiddenQ.Resource.WorkspaceID.IsZero() {
+		t.Fatalf("the decision about a hidden row (%+v) is not the one about an absent row (%+v)", hiddenQ.Resource, absentQ.Resource)
+	}
+	hidden := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+ids["hidden"].String(), f.viewer, "")
+	absent := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+absentID, f.viewer, "")
+	if hidden.raw != absent.raw || hidden.code != absent.code {
+		t.Fatalf("hidden = %d %q, absent = %d %q, want the same answer", hidden.code, hidden.raw, absent.code, absent.raw)
+	}
+	if after := len(f.module.snapshot()); after != before {
+		t.Fatalf("hidden or absent rows reached the handler: calls %d -> %d", before, after)
+	}
+	f.module.mu.Lock()
+	asks := append([]string(nil), f.module.hideAsks...)
+	f.module.mu.Unlock()
+	if !slices.Contains(asks, "") || !slices.Contains(asks, "hidden") {
+		t.Fatalf("the rule was asked %q, want it asked of the absent row and of the hidden one", asks)
+	}
+
+	unreadable := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+ids["unreadable"].String(), f.viewer, "")
+	errBody, _ := unreadable.body["error"].(map[string]any)
+	if unreadable.code != http.StatusServiceUnavailable || errBody["code"] != "entity_authorization_unavailable" {
+		t.Fatalf("a rule that cannot read its fact = %d %s, want 503 entity_authorization_unavailable", unreadable.code, unreadable.raw)
+	}
+	unauthenticated := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/hidden/"+ids["hidden"].String(), "", "")
+	if unauthenticated.code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated hidden row = %d %s, want 401", unauthenticated.code, unauthenticated.raw)
+	}
+}
+
+// A caller whose role grants the route's permission nowhere is told its refusal as 403 on a
+// route that discloses role denials, alike for an absent, a foreign and a hidden row, so the
+// answer says nothing about any of them; a caller whose role grants it keeps the concealed 404.
+func TestARoleDenialIsToldAlikeForEveryRow(t *testing.T) {
+	f := newBodyEntityFixture(t)
+	f.gate.configure(f.wsA, false)
+	var hiddenID model.ID
+	if err := f.st.Mutate(context.Background(), f.tenant, func(sc store.Scope) error {
+		repo, err := sc.Ext(bodyEntityKind)
+		if err != nil {
+			return err
+		}
+		row, err := repo.Create(context.Background(), model.Record{bodyEntityWorkspace: f.wsA.String(), bodyEntityLabel: "hidden"})
+		hiddenID = model.ID(row.String(model.ColID))
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rows := map[string]string{"absent": model.NewID().String(), "foreign": f.idB.String(), "hidden": hiddenID.String()}
+	var told resp
+	for name, id := range rows {
+		got := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/role-told/"+id, f.viewer, "")
+		if got.code != http.StatusForbidden {
+			t.Fatalf("viewer on the %s row = %d %s, want 403", name, got.code, got.raw)
+		}
+		if told.raw != "" && got.raw != told.raw {
+			t.Fatalf("viewer on the %s row = %q, want the same refusal %q", name, got.raw, told.raw)
+		}
+		told = got
+	}
+	for _, name := range []string{"absent", "foreign"} {
+		if got := f.rawRequest(http.MethodPost, "/v1/m/bodyentity/role-told/"+rows[name], f.owner, ""); got.code != http.StatusNotFound {
+			t.Fatalf("owner on the %s row = %d %s, want the concealed 404", name, got.code, got.raw)
+		}
 	}
 }
 

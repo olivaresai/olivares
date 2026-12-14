@@ -25,7 +25,7 @@ func wantEditionRefusal(t *testing.T, method, path string, code int, raw []byte,
 	}
 }
 
-// The session cockpit starts at Olivares AI Engineer (EDITIONS K1, F5). The Community
+// The session cockpit starts at Olivares AI Engineer. The Community
 // build carries its slot and none of its engine, so no route matches under the namespace;
 // every path there answers 403 edition_required naming Engineer instead of 404.
 func TestCommunityRefusesTheSessionCockpit(t *testing.T) {
@@ -45,12 +45,12 @@ func TestCommunityRefusesTheSessionCockpit(t *testing.T) {
 	}
 }
 
-// Five modules move from Community to Olivares AI Engineer (EDITIONS 3.15: models,
-// security, capabilities, health, observability). Rule 5 of that file: below its edition a
+// Five modules move from Community to Olivares AI Engineer (models, security, capabilities,
+// health, observability). Below its edition a
 // capability refuses new work with 403 edition_required and the edition's name, and what was
 // stored stays readable, exportable and removable; a computed view (local traces) closes.
 // The Community build does not carry models, security, capabilities and health: their
-// namespaces refuse new work and reads alike (EDITIONS 3.15, «Reads below»), and the
+// namespaces refuse new work and reads alike («Reads below»), and the
 // licensed binary serves what they stored. The two floor reads — binary proof of origin
 // (/v1/m/observability/attestation, V9) and masked provider-key governance references
 // (/v1/m/models/keys, P7) — stay open in every edition through their stand-ins.
@@ -122,7 +122,7 @@ func TestCommunityRefusesTheWithheldEngineerNamespacesForEveryVerb(t *testing.T)
 	}
 }
 
-// The Community build does not carry the SIEM forwarder either (EDITIONS A5): its
+// The Community build does not carry the SIEM forwarder either: its
 // namespace mounts no route in any edition, and its placeholder holds it for the route gate, so
 // every verb there answers 403 edition_required naming Business, never 404.
 func TestCommunityRefusesTheWithheldSIEMForwardNamespaceForEveryVerb(t *testing.T) {
@@ -140,9 +140,9 @@ func TestCommunityRefusesTheWithheldSIEMForwardNamespaceForEveryVerb(t *testing.
 	}
 }
 
-// The Community build does not carry privileged-session recording or reporting either
-// (EDITIONS O3 and A9). Their rows keep the refusal clients knew from the modules
-// themselves (EDITIONS 3.15): every verb a signed-in caller sends under either namespace
+// The Community build does not carry privileged-session recording or reporting either. Their
+// rows keep the refusal clients knew from the modules
+// themselves: every verb a signed-in caller sends under either namespace
 // answers 501 business_required, naming Business, never 404 and never edition_required.
 func TestCommunityKeepsTheWithheldBusinessModulesOwnRefusalForEveryVerb(t *testing.T) {
 	h, arm := communityGateHarness(t)

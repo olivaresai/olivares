@@ -222,7 +222,7 @@ class ControlPlaneCase(unittest.TestCase):
 
 class ClientSmokeTest(ControlPlaneCase):
     def test_the_community_client_carries_no_engineer_communication_write(self):
-        # The communication writes are Olivares AI Engineer's (EDITIONS K3). This client is generated from the Community
+        # The communication writes are Olivares AI Engineer's. This client is generated from the Community
         # documents, which leave them out, so the package names none of their bodies or results: a name it imported
         # without its module holding it made the whole package fail to import (2026-11-19).
         for name in ("SessionsCommunicationChannelCreateBody", "SessionsCommunicationChannelUpdateBody",

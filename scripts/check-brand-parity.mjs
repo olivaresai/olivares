@@ -897,7 +897,7 @@ function selftest(root) {
         )
       }
     }
-    // PRE-FLIGHT — and an irony that cost two blocked lanes (2026-08-03). The ambient check
+    // PRE-FLIGHT — and an irony that cost two blocked branches (2026-08-03). The ambient check
     // MUST run WITHOUT the ceiling: the same GIT_CEILING_DIRECTORIES that stops
     // a write from escaping upward also stops it from SEEING the repository that is up there.
     // With the ceiling set the probe found nothing and declared the sandbox clean while

@@ -123,8 +123,8 @@ type Module struct {
 	// finds their programs on the engine's PATH (exec.LookPath unless a test sets it).
 	modelServers modelServers
 	lookPath     func(string) (string, error)
-	// childCommand builds every child this module starts (SetChildCommand).
-	childCommand ChildCommand
+	// childCommand builds every child this module starts (SetChildCommand / SetTrackedChildCommand).
+	childCommand TrackedChildCommand
 	// newest caches each installed tool's newest official release (newest_release.go),
 	// under mu; the inventory read reports it and never fills it. resolveNewest asks a
 	// release channel (resolveNewestOfficial unless a test sets it); newestRefresh admits
@@ -209,7 +209,13 @@ func (m *Module) APIRoutes(reg api.RouteRegistrar) {
 	door.HandleSystem("POST", "/plans", m.handlePlan)
 	door.HandleSystem("POST", "/installs", m.handleInstall)
 	door.HandleSystem("GET", "/jobs/{id}", m.handleJob)
-	door.HandleSystem("GET", "/providers", m.handleProviders)
+	// The console polls the provider snapshots: a read that changes nothing and audits itself
+	// unless it is a background read. Its allowed admission records no decision per poll.
+	if poll, ok := reg.(api.SystemPollRouteRegistrar); ok {
+		poll.HandleSystemPoll("/providers", m.handleProviders)
+	} else {
+		door.HandleSystem("GET", "/providers", m.handleProviders)
+	}
 	door.HandleSystem("GET", "/sign-in", m.handleSignInStatus)
 	door.HandleSystem("POST", "/sign-in", m.handleSignInStart)
 	door.HandleSystem("GET", "/sign-in/{id}", m.handleSignInGet)
@@ -315,6 +321,25 @@ func (m *Module) launchPrograms() (map[string]string, map[string]toolPresence) {
 		}
 	}
 	return programs, presence
+}
+
+// hasInstall reports whether this server already has driver: a managed install
+// the inventory lists as installed, or its program on the engine's PATH. A read that
+// fails answers false, so a tool not offered is not installed on a guess.
+func (m *Module) hasInstall(ctx context.Context, driver string) bool {
+	if _, err := exec.LookPath(m.program(driver)); err == nil {
+		return true
+	}
+	inv, err := m.engine.List(ctx, m.root)
+	if err != nil || inv == nil {
+		return false
+	}
+	for _, it := range inv.Installed {
+		if it.Driver == driver && it.State == "installed" {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *Module) inventory(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
@@ -454,6 +479,12 @@ func (m *Module) plan(w http.ResponseWriter, r *http.Request, mc api.ModuleConte
 			capab = toolinstall.ProviderCapabilityV2
 		}
 	} else {
+		if facts, ok := driverfacts.Lookup(in.Driver); ok && facts.NotOffered != "" && !m.hasInstall(r.Context(), in.Driver) {
+			// Not offered: not installed anew. An install this server already has still
+			// updates, so it keeps getting the fixes of its own release line.
+			fail(w, 400, toolinstall.KindUnsupportedProvider, facts.Name+" is not offered by this release: "+facts.NotOffered)
+			return
+		}
 		capab, err = m.engine.Capability(in.Driver)
 	}
 	if err != nil {

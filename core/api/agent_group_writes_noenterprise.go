@@ -8,7 +8,7 @@ package api
 
 import "net/http"
 
-// Creating and changing an agent group is Business (EDITIONS I9; placedRoutes refuses
+// Creating and changing an agent group is Business (placedRoutes refuses
 // POST, PUT and PATCH under /v1/agent-groups below Business). The Community build does
 // not carry those handlers: each answers the route gate's own 403 edition_required.
 // Listing, reading, deleting a group and taking an agent out of one stay Community

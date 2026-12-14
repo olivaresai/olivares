@@ -6,9 +6,8 @@
 // proof-of-possession (PoP) message, the strict JSON reader, PoP key identity and the closed
 // vocabulary of routes, operations and error codes.
 //
-// The byte encodings are shared with the license Worker's TypeScript implementation
-// (commercial/license-worker/src/connect/{canonical,keys,errors}.ts, protocol commit
-// 16b41ca56de959528557076b92731317872fb6c1) and are proven by cross-language vectors in testdata.
+// The byte encodings are shared with the license Worker's TypeScript implementation and are
+// proven by cross-language vectors in testdata.
 // This package performs no I/O: it never opens a connection, reads a file or fetches a key.
 //
 // A PoP key is a deployment identity key. It is a different trust domain from the license
@@ -178,7 +177,7 @@ const (
 	// ErrSecuritySetUnresolved is apt-refresh's refusal when no allowed security set is proven.
 	ErrSecuritySetUnresolved ErrorCode = "security_set_unresolved"
 	// ErrLicenseActiveElsewhere refuses a second server of an Engineer or Business license, which is
-	// active on one server at a time (EDITIONS.md rule 6, F8).
+	// active on one server at a time.
 	ErrLicenseActiveElsewhere ErrorCode = "license_active_elsewhere"
 	// ErrReleaseNotOffered refuses a bind or refresh of an Olivares AI Engineer license while its
 	// channel publishes no release Engineer is served from (1.0 or later).
@@ -232,4 +231,13 @@ func (c ErrorCode) Action() string {
 		return a
 	}
 	return "the service refused the request with an unrecognized code"
+}
+
+// EndsInstanceLease reports whether a clean connect-v1 refusal with HTTP status and known code
+// means this server is no longer covered by the license and must end its running instance lease
+// immediately. Only HTTP 403 with ErrAuthorityDenied or ErrBindingDenied ends a lease; every
+// other code (including ErrCredentialReissueRequired, 409 conflicts, and anything unknown) leaves
+// an active lease running.
+func EndsInstanceLease(status int, code ErrorCode) bool {
+	return status == 403 && (code == ErrAuthorityDenied || code == ErrBindingDenied)
 }

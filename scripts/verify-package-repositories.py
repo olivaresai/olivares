@@ -25,12 +25,16 @@ from pathlib import Path, PurePosixPath
 
 from package_repository_lib import (
     INVENTORIES,
+    PUBLISHED_CHANNEL_INVENTORIES,
+    PUBLISHED_CHANNEL_RECORD_COUNTS,
     ContractError,
     Package,
     UnmeasurableError,
     digest_file,
     gzip_members,
     load_release_packages,
+    manifest_record_tree_arch,
+    published_record_specs,
     regular_file,
     rpm_tree_arches,
     rpm_tree_packages,
@@ -473,6 +477,7 @@ def verify_rpm_s3(
                 "--fingerprint", pgp.fingerprint, "--public-key", str(openpgp_key),
                 "--shared-repo",
                 *(("--allow-candidate",) if inventory == "candidate" else ()),
+                *(("--allow-community-only",) if inventory == "community-release" else ()),
                 *(argument for name in names for argument in ("--expect-package", name)),
             ],
             stdin=subprocess.DEVNULL,
@@ -668,7 +673,7 @@ def parse_args() -> argparse.Namespace:
         "--inventory",
         choices=sorted(INVENTORIES),
         default="release",
-        help="candidate: a release candidate's amd64 deb and rpm, accepted only under a test key",
+        help="release (Community + Server), community-release (Community only when Server is absent/draft), or candidate (test key only)",
     )
     return parser.parse_args()
 
@@ -730,7 +735,7 @@ def main() -> int:
             keys = value.get("keys")
             if not isinstance(keys, dict) or keys.get("purpose") != KEY_PURPOSE:
                 fail("repository manifest key purpose is not the package-repository domain")
-            if args.inventory != "release" and keys.get("environment") != "test":
+            if args.inventory == "candidate" and keys.get("environment") != "test":
                 fail("the candidate inventory is accepted only from a test-key repository")
             if keys.get("openpgp_fingerprint") != pgp.fingerprint:
                 fail("externally trusted OpenPGP key differs from repository manifest")
@@ -748,16 +753,20 @@ def main() -> int:
             if published_apk.read_bytes() != args.apk_key.read_bytes():
                 fail("repository-published APK key differs from the external trust anchor")
             records = value.get("packages")
-            # One record per served file: x86_64 carries the Server appliance RPMs beside olivares + olivares-selinux.
-            trees = rpm_tree_arches(packages)
-            wanted_records = sum(1 for package in packages if package.format != "rpm") + sum(
-                len(rpm_tree_packages(packages, arch)) for arch in trees
-            )
+            # One record per served file, validated against the shared published shape definition.
+            if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
+                wanted_records = PUBLISHED_CHANNEL_RECORD_COUNTS[args.inventory]
+            else:
+                trees = rpm_tree_arches(packages)
+                wanted_records = sum(1 for package in packages if package.format != "rpm") + sum(
+                    len(rpm_tree_packages(packages, arch)) for arch in trees
+                )
             if not isinstance(records, list) or len(records) != wanted_records:
                 fail(f"repository manifest must contain exactly {wanted_records} {args.inventory} package records")
             by_format: dict[str, list[dict[str, object]]] = {"apt": [], "rpm": [], "apk": []}
             source_format = {"apt": "deb", "rpm": "rpm", "apk": "apk"}
             seen_assets: set[str] = set()
+            seen_matrix_keys: set[tuple[str, str, str]] = set()
             for record in records:
                 if not isinstance(record, dict) or set(record) != {
                     "format",
@@ -778,6 +787,8 @@ def main() -> int:
                 if asset in seen_assets and not (fmt == "rpm" and package.arch == "noarch"):
                     fail(f"repository manifest repeats package: {asset}")
                 seen_assets.add(asset)
+                if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
+                    seen_matrix_keys.add((fmt, asset, manifest_record_tree_arch(args.channel, record)))
                 expected_record_version = (
                     f"{package.version}-{package.release}" if fmt == "rpm" else package.version
                 )
@@ -796,6 +807,13 @@ def main() -> int:
                 by_format[fmt].append(record)
             if seen_assets != set(expected):
                 fail("repository manifest omits an authenticated release package")
+            if args.inventory in PUBLISHED_CHANNEL_INVENTORIES:
+                expected_matrix_keys = {
+                    (spec.format, spec.asset, spec.tree_arch)
+                    for spec in published_record_specs(args.version, args.inventory)
+                }
+                if seen_matrix_keys != expected_matrix_keys:
+                    fail(f"repository manifest matrix does not match published {args.inventory} shape")
             files = {
                 manifest.relative_to(args.repo_root).as_posix(),
                 manifest_sig.relative_to(args.repo_root).as_posix(),

@@ -412,7 +412,9 @@ function architecture(t, counts) {
 
 // ── 03 · how agents work together ────────────────────────────────────────────────────────────
 //
-// export-closure: absent-by-design modules/sessions/runtime_work_launch.go — the source map below names the licensed build's launch for work (EDITIONS K2); the export withholds it, and the diagram reads no file
+// export-closure: absent-by-design modules/sessions/runtime_work_launch.go — the source map
+// below names the licensed build's launch for work; the export withholds it, and the diagram
+// reads no file
 //
 //   work items                 modules/sessions/work_model.go, work_api.go
 //   leases                     modules/sessions/work_lease.go

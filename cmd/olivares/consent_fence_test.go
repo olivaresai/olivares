@@ -223,7 +223,7 @@ func fenceWriters(collector string) []fenceWriter {
 	if editionPortsForBuild().name == "community" {
 		// The grant, the Cedar permit and the managed document are Business; the
 		// source-scope binding, the model-access allow and the subscription are
-		// Engineer (EDITIONS P6, P7, R18). A Community build carries none of them.
+		// Engineer. A Community build carries none of them.
 		writers = nil
 	}
 	return append(writers, append(editionFenceWriters(), append(editionOrchestrationFenceWriters(), businessSpendCapFenceWriters()...)...)...)

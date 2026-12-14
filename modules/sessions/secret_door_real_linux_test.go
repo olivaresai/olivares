@@ -43,8 +43,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/internal/unixsock"
 )
 
-// THE ACCEPTANCE TEST OF THE SECRET DOOR, IN THE LAB'S SHAPE (COURSE.md journey 9,
-// Engineer steps 3, 5 and 7 and refusals E-R1 and E-R3).
+// THE ACCEPTANCE TEST OF THE SECRET DOOR, IN THE LAB'S SHAPE.
 //
 // A service `facturas` runs on ANOTHER host than the server, over HTTPS with a certificate
 // from the lab's own authority, and answers only to its token. An administrator's grant

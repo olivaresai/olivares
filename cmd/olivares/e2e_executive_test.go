@@ -42,8 +42,7 @@ func TestE2E_ExecutiveDashboard_PillarSources(t *testing.T) {
 	}
 
 	// Risk pillar — security anomalies; the access drift that heads it is Engineer
-	// (e2e_accessmap_test.go). A Community binary does not carry the security module
-	// (EDITIONS R4, R5).
+	// (e2e_accessmap_test.go). A Community binary does not carry the security module.
 	if carriesWithheldModules() && len(items(h.getJSON(h.adminToken, h.tenantA, "/v1/m/security/anomalies"))) == 0 {
 		t.Error("risk pillar: no security anomalies despite seeded anti-evasion")
 	}

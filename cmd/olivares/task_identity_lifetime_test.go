@@ -72,7 +72,7 @@ func TestTaskIdentityMCPAndInferenceLifetime(t *testing.T) {
 				t.Fatal(err)
 			}
 			policy := map[string]any{"record_mandatory": true, "gate_model_access": false, "gate_budget": false, "gate_residency": false, "gate_context_window": false, "gate_dlp_request": false, "gate_dlp_response": false}
-			// The inference proxy is Olivares AI Engineer's (EDITIONS.md P10): the Messages half
+			// The inference proxy is Olivares AI Engineer's: the Messages half
 			// of the task runs where the build carries the proxy, and the MCP half everywhere.
 			proxied := thisEdition.name != "community"
 			if code, _, raw := doDemoViewJSON(t, eng.api.Handler(), http.MethodPut, "/v1/m/inferenceproxy/config", ordinary, tenant.String(), policy); proxied && code != http.StatusOK {

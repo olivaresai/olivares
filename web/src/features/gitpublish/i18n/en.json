@@ -2,10 +2,13 @@
   "title": "Git publication",
   "subtitle": "Push commits, open pull requests and merge through approved publication targets.",
   "notice": "Every request is checked against the target’s approved bindings and your authority at the moment you send it. An uncertain outcome on the host is never sent again: reconcile it to read the host.",
+  "sources": {
+    "folderRemote": "A folder's Remote makes its target: in Files, open the folder, choose Remote and enter the repository address, the server kind, the branch pull requests go into and a token. The person who added the folder or an administrator of folders can set it.",
+    "openFiles": "Open Files"
+  },
   "actions": {
     "refresh": "Refresh",
     "newTarget": "New target",
-    "newTargetNeedsWorkspace": "Choose a workspace in the organization menu to add a target to it.",
     "open": "Open",
     "edit": "Edit",
     "delete": "Delete",
@@ -30,8 +33,8 @@
     "title": "Publication targets",
     "description": "Each target binds an approved credential and repository to a push prefix and the branches it may merge into.",
     "empty": "No publication targets",
-    "emptyAdmin": "Select a workspace and create a target from an approved credential binding and repository binding.",
-    "emptyReader": "A target administrator creates targets. Targets you can read are listed here.",
+    "emptyAdmin": "No folder has a Remote yet. Set one in Files, or make a target from an approved credential binding and repository binding with New target.",
+    "emptyReader": "A target appears here when a folder's Remote is set in Files, by the person who added the folder or an administrator of folders. Targets you can read are listed here.",
     "open": "Open target {{id}}"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Add / at the end, for example task/.",
     "basesHint": "The branches pull requests and merges may target, one per line. At most 16.",
     "create": "Create target",
-    "save": "Save changes"
+    "save": "Save changes",
+    "chooseWorkspace": "Choose a workspace"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "The session’s folder is on no branch. Switch it to a branch, then ship again.",
     "no_commit": "The session’s branch has no commit yet.",
     "nothing_to_ship": "The session’s commit adds nothing to the branch it would be merged into.",
-    "commit_refused": "The session’s folder refused the commit: it is read-only, still working, or your profile has no name and email.",
+    "commit_refused": "The session’s folder refused the commit.",
     "approval_denied": "A person did not approve this push, or its approval ended. Ship again to ask for a new review.",
     "approval_unavailable": "The approval service could not answer. Ship again in a moment.",
     "folder_target": "This target is a folder's own remote: its registrar sets it on the folder (Files › Remote), and no target administrator writes, edits or deletes it.",
     "session_required": "A publication to a folder's own remote comes from a session: name the session run it publishes.",
     "invalid_pull_request_url": "The link is not the address of a pull request of an approved repository.",
     "pull_request_not_found": "The host has no such pull request, or the approved credential cannot see it."
+  },
+  "commitRefused": {
+    "read_only": "The session’s folder is read-only, or your access to it is restricted, so the commit cannot be written there.",
+    "still_working": "Work dispatched to this session still holds its folder. Wait for it to finish or stop it, then ship again.",
+    "no_identity": "Your profile has no name and email, which a commit needs. Add them to your profile, then ship again.",
+    "message": "The commit message was refused: it is empty, longer than 8192 bytes, or carries a Signed-off-by, which is kept for the person who submits.",
+    "nested_repository": "The session’s folder holds a Git repository of its own, which is not published. Move it out of the folder, remove it, or commit inside it.",
+    "git": "Git refused the commit. What Git said:",
+    "session": "The session’s Git cannot be used now. What the engine said:"
   },
   "intents": {
     "title": "Intents",
@@ -334,10 +347,10 @@
     "button": "Ship",
     "shipTo": "Ship to {{prefix}}",
     "title": "Ship this session",
-    "description": "Commits the session’s changes as you, pushes them to a branch under {{prefix}} and opens a pull request, in one action.",
+    "description": "Commits this session’s changes as you, pushes them to a branch under {{prefix}} and opens a pull request, in one action. Changes in the folder that this session did not make stay where they are, uncommitted. An edit made outside Olivares (for example in an external editor or your own terminal) while a turn runs, or just before the turn-end snapshot finishes reading, counts as that turn’s change.",
     "submit": "Ship",
     "message": "Commit message",
-    "messageHint": "Used only when the session’s folder has changes. Defaults to the title.",
+    "messageHint": "Used only when this session has changes to commit. Defaults to the title.",
     "shipped": "Shipped: <branch /> is pushed.",
     "shippedToast": "Shipped.",
     "pullRequest": "Pull request #{{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "The ship did not finish",
     "incompletePush": "The push of <branch /> did not apply ({{state}}). Check this target’s intents, then ship again.",
     "incompletePullRequest": "<branch /> is pushed, but the pull request was not opened ({{code}}). Ship again to retry it.",
-    "pullRequests": "Pull requests"
+    "pullRequests": "Pull requests",
+    "commitsTitle": "This session’s changes, committed by the ship",
+    "commitsNone": "This session has no changes left to commit.",
+    "leftTitle": "Left in the folder, uncommitted",
+    "leftYourSession": "your session {{name}}",
+    "leftTruncated": "More changes are left out than this list shows.",
+    "changesLoading": "Reading this session’s changes…",
+    "changesUnread": "This session’s changes could not be read here. The ship still commits only this session’s changes.",
+    "leftReason": {
+      "outside_session": "changed outside this session",
+      "other_session": "changed outside this session, while another session of this folder was working",
+      "unknown": "changed outside this session, or the engine cannot tell",
+      "other_person": "another person was working in this folder at that time"
+    },
+    "commitsNoneAhead": "Nothing of this session to commit; the branch is ahead and its commits will be pushed.",
+    "pushTitle": "What will be pushed",
+    "pushCommitOnly": "This ship’s commit.",
+    "pushCommitAndOwn": "This ship’s commit plus {{ahead}} earlier commit(s) from this session.",
+    "pushCommitAndOther": "This ship’s commit plus {{ahead}} commit(s) already on the branch ({{other}} not made by this session).",
+    "pushAheadOnly": "{{ahead}} commit(s) already on the branch ({{other}} not made by this session).",
+    "pushCommitThisSession": "this session",
+    "pushCommitYours": "yours: {{author}}",
+    "pushTruncated": "More commits are already on the branch than this list shows."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "Nothing this session changed is left to commit. The folder’s other changes were not made by this session and stay uncommitted."
   }
 }

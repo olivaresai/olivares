@@ -178,9 +178,12 @@ func editionIdentityStartup(ctx context.Context, st store.Store) error {
 
 func governanceNHICmd(*authClientFlags) *cobra.Command { return unavailableIdentityCommand("nhi") }
 
+// validateNHIActuatorsConfig refuses the start while OLIVARES_NHI_ACTUATORS_CONFIG binds an
+// organization's credentials to an actuator (Vault, Conjur): this build rotates and disables
+// none of them, and dropping the bindings would leave a compromised key's rotation to nobody.
 func validateNHIActuatorsConfig(cfg nhiActuatorsConfig) error {
 	if len(cfg.Tenants) > 0 {
-		return errIdentityRequiresBusiness
+		return fmt.Errorf("%w: OLIVARES_NHI_ACTUATORS_CONFIG binds %d organization(s) to a credential actuator (Vault or Conjur), and this build rotates and disables none: install Olivares AI Business with Identity & Scale, or remove the bindings from that file", errIdentityRequiresBusiness, len(cfg.Tenants))
 	}
 	return nil
 }

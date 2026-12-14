@@ -18,8 +18,12 @@ import {
   type EditionRefusal,
 } from '@/components/ui/edition-note'
 import { toast } from '@/components/ui/toaster'
-import { ApiError } from '@/lib/api/errors'
-import { remedyText } from '@/lib/api/remedy'
+import {
+  ApiError,
+  formatSELinuxFolderDescription,
+  selinuxFolderRefusal,
+} from '@/lib/api/errors'
+import { remedyText, roleCeilingText } from '@/lib/api/remedy'
 import { useAuth } from '@/lib/auth/context'
 import {
   useStepUpOwner,
@@ -100,8 +104,38 @@ export function useFailedActionReporter(
       }
       // An edition matter is not a role refusal.
       if (reportEditionRefusal(err)) return
-      if (err instanceof ApiError && err.isForbidden) {
+      const selinux = selinuxFolderRefusal(err)
+      if (selinux) {
+        const body = formatSELinuxFolderDescription(selinux, t)
+        const description = selinux.command
+          ? `${body} ${selinux.command}`
+          : body
+        toast.warning(t('errors:selinuxFolder.title'), { description })
+        return
+      }
+      // A role refusal says what it refused (a role above the caller's own, or an act on a
+      // person whose role is above theirs) and who can do it, never that the role lacks it.
+      if (err instanceof ApiError && err.code === 'role_ceiling') {
+        const remedy = remedyText(err, t)
+        toast.warning(
+          roleCeilingText(err, t),
+          remedy ? { description: remedy } : undefined,
+        )
+        return
+      }
+      // The role's sentence only for the role's refusal, told by its code; any other 403 says
+      // the engine's reason and what to do: a folder the engine
+      // cannot write is not a role matter.
+      if (err instanceof ApiError && err.isRoleRefusal) {
         toast.warning(t('common:privileged.notAuthorizedToast'))
+        return
+      }
+      if (err instanceof ApiError && err.isForbidden) {
+        const remedy = remedyText(err, t)
+        toast.warning(
+          failureText(err) ?? t('common:privileged.notAuthorizedToast'),
+          remedy ? { description: remedy } : undefined,
+        )
         return
       }
       // The failure's own words, then what to do next where the engine names it.

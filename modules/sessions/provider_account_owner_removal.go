@@ -19,7 +19,7 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/accounthome"
 )
 
-// Removing a person ends what they reached through Olivares (COURSE.md, journey 2: one
+// Removing a person ends what they reached through Olivares (journey 2: one
 // act of the administrator ends their sessions and everything they reached through it;
 // their work is kept). Every path that removes a person from a tenant (a member removed, an
 // invitation revoked, the directory deprovisioning them) writes the same retirement record,
@@ -403,6 +403,7 @@ func (m *Module) endRemovedPerson(ctx context.Context, req auth.RetirementReques
 		}
 	}
 	who := auth.Principal{Kind: auth.KindUser, UserID: req.User}.Actor()
+	m.sftp.Load().closePerson(req.Tenant, who, "access_revoked")
 	for _, t := range m.terminals.closePerson(req.Tenant, who, "access_revoked") {
 		select {
 		case <-t.done():
@@ -511,9 +512,10 @@ func (m *Module) removeAccountHome(a ProviderAccount) (removed bool, err error) 
 
 // removePersonHomes removes, from under this node's accounts root and through one handle
 // on it, the private home a removed person's terminals ran under in tenant
-// (accounthome.Person: .persons/<tenant>/<person>) and the home of their terminals opened
-// from each of their sessions, with everything in them. A home that is not there is
-// removed already; a node with no accounts root keeps no person's home.
+// (accounthome.Person: .persons/<tenant>/<person>), their accepted Git repositories
+// (.git-trust/<tenant>/<person>), and the home of their terminals opened from each of their
+// sessions, with everything in them. A home that is not there is removed already; a node
+// with no accounts root keeps no person's home.
 func (m *Module) removePersonHomes(tenant model.TenantID, user model.ID, runs []string) error {
 	if m.accountsRoot == "" {
 		return nil
@@ -524,29 +526,15 @@ func (m *Module) removePersonHomes(tenant model.TenantID, user model.ID, runs []
 		return fmt.Errorf("sessions: the removed person's home has no path under the accounts root: %w", err)
 	}
 	dirs := []string{path.Dir(own)}
+	if gt, err := person.GitTrustRelative(); err == nil {
+		dirs = append(dirs, path.Dir(gt))
+	}
 	for _, run := range runs {
 		if rel, err := person.SessionHomeRelative(run); err == nil {
 			dirs = append(dirs, path.Dir(rel))
 		}
 	}
-	root, err := os.OpenRoot(m.accountsRoot)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("sessions: open the accounts root: %w", err)
-	}
-	defer root.Close()
-	var errs []error
-	for _, dir := range dirs {
-		if err := root.RemoveAll(dir); err != nil {
-			errs = append(errs, fmt.Errorf("sessions: remove a home of the removed person: %w", err))
-		}
-	}
-	if err := syncAccountDir(root, path.Dir(dirs[0])); err != nil && !errors.Is(err, os.ErrNotExist) {
-		errs = append(errs, fmt.Errorf("sessions: record the removal of the removed person's homes: %w", err))
-	}
-	return errors.Join(errs...)
+	return retirePersonHomesInDomain(m.accountsRoot, dirs)
 }
 
 // closePerson ends every terminal one person holds in one tenant (the person was removed from

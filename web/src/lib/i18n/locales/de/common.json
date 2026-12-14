@@ -42,7 +42,16 @@
       "identity-binding": "Einen Agenten an eine Identität binden",
       "guardian-rules": "Automatische Eindämmung durch Guardian-Regeln",
       "identity-inventory": "Liste neu abgleichen",
-      "agentcore-export": "AgentCore-Export"
+      "agentcore-export": "AgentCore-Export",
+      "provider-assignment": "Anbieter Personen, Gruppen und Abteilungen zuweisen",
+      "tool-assignment": "KI-Werkzeuge Personen, Gruppen und Abteilungen zuweisen",
+      "instructions-assignment": "Anweisungen Abteilungen und Gruppen zuweisen",
+      "template-assignment": "Sitzungsvorlagen Abteilungen und Gruppen zuweisen",
+      "approval-policy-assignment": "Genehmigungsrichtlinien Abteilungen und Gruppen zuweisen",
+      "dlp-ruleset-assignment": "DLP-Regelsätze Abteilungen und Gruppen zuweisen",
+      "binding-end-dates": "Ein Enddatum für eine Quellbindung",
+      "access-requests": "Zugriffsanfragen",
+      "siem-push": "SIEM-Push"
     }
   },
   "errors": {

@@ -15,7 +15,7 @@ import (
 )
 
 // businessDockerfiles are the images the Business overlay adds at the repository root
-// (deployment-overlay/Dockerfile.fips, .stig). The Community tree does not carry them
+// (Dockerfile.fips and Dockerfile.stig). The Community tree does not carry them
 // since the fleet move; the assembled Business tree does, and holds them to the same
 // contract as the Community images.
 var businessDockerfiles = []string{"Dockerfile.fips", "Dockerfile.stig"}

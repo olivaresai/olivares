@@ -12,7 +12,7 @@
 # was NOT ignored and showed up as untracked. A `git add -A` would then commit a
 # symlink to an absolute path outside the repository: broken for every other clone,
 # and a path that escapes the tree in something we export publicly. Measured here,
-# same class as the credential-shaped rules added in #537.
+# same class as the credential-shaped rules added in.
 /node_modules
 /web/node_modules
 /clients/typescript/node_modules
@@ -30,7 +30,7 @@ __pycache__/
 # On the workspace disk because /tmp is tmpfs+noexec in the dev container and the
 # engine fork/execs the embedded connector plugin from $TMPDIR.
 /.examples-tmp/
-# The engine's LEGACY relative data directory. Until `olivares serve` with no
+# The engine's LEGACY relative data directory. In earlier versions `olivares serve` with no
 # --data-dir created this in whatever directory it was run from, so running the
 # product from a clone dropped an installation into the tree. The default now
 # resolves to a per-user path (cmd/olivares/boot.go defaultDataDir) and every data
@@ -49,7 +49,7 @@ olivares-data/
 /.schema-parity.*/
 # mapper-parity gate scratch (`task lint:error-mappers`): builds its AST helper, and its
 # self-test writes throwaway module trees. /tmp is noexec in the dev container, so a gate
-# that built there would refuse on every push of every lane unless the caller happened to
+# that built there would refuse on every push unless the caller happened to
 # have TMPDIR set — measured: exit 126, "permission denied" on a file whose exec bit is on.
 # Trap-removed, but gitignored so a teardown leftover cannot slip into a commit.
 /.error-mappers-tmp/
@@ -76,18 +76,23 @@ olivares-data/
 # so the build lands here (same reason as .error-mappers-tmp/ above). Trap-cleaned.
 /.config-env-docs-tmp/
 
-#C09-03: the generated CLI-reference gate builds a Go helper, runs a command-tree
+# web/e2e-communications' global setup keeps its journey scratch here (the engine's data and its
+# container storage) when neither K3_E2E_TMP nor TMPDIR is set. A run that is killed leaves lock files
+# behind, and a source check that walks untracked files must not read them as sources.
+/.olivares-tmptest/
+
+# The generated CLI-reference gate builds a Go helper, runs a command-tree
 # walk and executes both. /tmp is noexec in the dev container, so the build lands here
 # (same reason as .config-env-docs-tmp/ above). Trap-cleaned.
 /.cli-ref-docs-tmp/
 
-#C09-05: the guide gate (console reference, gRPC reference, upgrade-guide claims)
+# The guide gate (console reference, gRPC reference, upgrade-guide claims)
 # builds a Go helper and EXECUTES it, and its self-test writes throwaway repository trees.
 # /tmp is noexec in the dev container, so the build lands here (same reason as
 # .config-env-docs-tmp/ above). Trap-cleaned.
 /.guide-docs-tmp/
 
-#C09-04: the published-OpenAPI-description gate builds a Go helper and EXECUTES it,
+# The published-OpenAPI-description gate builds a Go helper and EXECUTES it,
 # and its self-test writes throwaway repository trees. /tmp is noexec in the dev container,
 # so the build lands here (same reason as .config-env-docs-tmp/ above). Trap-cleaned.
 /.openapi-op-descriptions-tmp/
@@ -198,25 +203,21 @@ id_ecdsa.*
 !connectors/mcpb/testdata/root.pem
 
 # Playwright MCP scratch output (console logs + a11y snapshots from a driven browser).
-# two of these were swept into a commit by `git add -A` during a real-run check.
+# Two of these were once swept into a commit by `git add -A` during a real-run check.
 # Verified secret-free before deciding not to rewrite history, but the tool writes them
 # into the repo root on every run, so the fix is to stop them being trackable at all.
 .playwright-mcp/
 
-# ⛔ Estado local de wrangler. NO es higiene: `.wrangler/cache/wrangler-account.json` guarda el ID y
-# el NOMBRE de la cuenta de Cloudflare, y este árbol se exporta a repositorios PÚBLICOS. Lo creó una
-# consulta a D1 del criterio C-10 el 2026-08-17 y **un `git add -A` mío lo dejó en el índice**; lo
-# cazó el gate de exportación al no poder clasificar la ruta —«nothing leaks by default»—, no un
-# repaso a ojo. Medido antes de sacarlo: no contiene ningún correo, pero sí el id de 32 hex y el
-# nombre. En un clon COMPARTIDO, además, lo que no está ignorado es de todos: el `git add -A` del
-# siguiente carril se lo habría llevado igual.
+# Local wrangler state. `.wrangler/cache/wrangler-account.json` holds the Cloudflare account's ID and
+# name, and this tree is exported to public repositories. A `git add -A` once staged it after a D1
+# query; the export refused the unclassified path. Ignored so no checkout can stage it again.
 .wrangler/
 
-# El binario que deja un `go build`/`go test` DENTRO de scripts/guide-docs/. El gate no lo produce
-# —compila a un scratch (`BIN="$SCRATCH/guide-docs"`, check-guide-docs.sh:73)— pero desde que ese
-# paquete tiene tests, correrlos a mano deja 4,2 MB sin trackear en el arbol. Y un artefacto de
-# compilacion sin trackear no es solo desorden: el 2026-08-21, 117 MB de residuo de `lint:export`
-# en `.export-tmp/` hicieron que `lint:guide-docs` acusara al arbol por copias de si mismo.
+# The binary a `go build` or `go test` leaves inside scripts/guide-docs/. The gate does not produce
+# it (it builds into a scratch directory, `BIN="$SCRATCH/guide-docs"`, check-guide-docs.sh:73), but
+# running that package's tests by hand leaves 4.2 MB untracked in the tree, and untracked build
+# output is more than clutter: once, 117 MB of `lint:export` leftovers in `.export-tmp/` made
+# `lint:guide-docs` report the tree for copies of itself.
 /scripts/guide-docs/guide-docs
 /.overlay-fetch-seal
 
@@ -228,10 +229,10 @@ id_ecdsa.*
 *.tfplan
 anchoridt.*
 
-# LT1 · las observaciones terminales por invocacion de scripts/lib/overlay-measurement.sh.
-# Son EVIDENCIA DE ENTREGA: el llamador de publicacion las recoge con su manifiesto SHA256 en
-# su directorio retenido. Aqui se ignoran porque el directorio por defecto vive en el arbol de
-# trabajo y una observacion no es fuente versionada.
+# The terminal observations of each scripts/lib/overlay-measurement.sh run. They are delivery
+# evidence: the publishing caller collects them with their SHA256 manifest in its retained
+# directory. They are ignored here because the default directory is in the working tree and an
+# observation is not versioned source.
 /.overlay-observations/
 
 # The console is built from source in CI and before release builds.
@@ -242,5 +243,5 @@ anchoridt.*
 # Generated edition notices for release packaging.
 /.license-notices/
 
-# integration-check.sh (heavy-job skill) stages each run here: history packs and plans, never committed
+# A local integration check stages each run here: history packs and plans, never committed
 /.integration-check/

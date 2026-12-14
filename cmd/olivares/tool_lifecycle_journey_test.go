@@ -118,7 +118,7 @@ func TestToolLifecycleJourneyStartsReceiptBytesAndAuditsRemoval(t *testing.T) {
 	defer tm.Close()
 	tm.SetSessions(sm)
 	tm.SetProgramResolver(resolve)
-	tm.SetChildCommand(confinedToolCommand(os.Getenv("OLIVARES_DATA_DIR")))
+	tm.SetTrackedChildCommand(confinedToolCommand(os.Getenv("OLIVARES_DATA_DIR")))
 	tm.SetLoginHome(func(ctx context.Context, tenant model.TenantID, driver, account string) (string, string, error) {
 		if account != "" {
 			return sm.ProviderLoginHome(ctx, tenant, driver, account)

@@ -196,6 +196,10 @@ type runDTO struct {
 	// first: a home path and an injected value are not proof of an account.
 	ProviderAuthSource string `json:"provider_auth_source,omitempty"`
 	ProviderAuthState  string `json:"provider_auth_state,omitempty"`
+	// StartQueue is present while the run's start (a create or a resume) waits for its
+	// turn on this server: one tool initializes at a time in a tool home, and only so many
+	// at once on the host (start_admission.go). Additive; absent otherwise.
+	StartQueue *startQueueDTO `json:"start_queue,omitempty"`
 	// ProviderInstance is the AI tools instance (GET /v1/m/agenttools/providers) whose
 	// login this run uses, when it runs on the organization's own login of its tool;
 	// absent for a run on a key or on homes of its own. A name, never a path.
@@ -342,6 +346,8 @@ func (m *Module) toRunDTO(rec model.Record) runDTO {
 	if lr, ok := m.rt.getLive(model.TenantID(rec.String(model.ColTenantID)), out.RunRef); ok {
 		m.addInflightUsage(lr, &out)
 	}
+	// A start waiting for its turn says where it stands (start_admission.go).
+	out.StartQueue = m.rt.starts.position(liveKey(model.TenantID(rec.String(model.ColTenantID)), out.RunRef))
 	if runHasWorkBinding(rec) {
 		out.WorkLeaseState = "unknown"
 	}
@@ -503,6 +509,10 @@ type createRunRequest struct {
 	// handle or authentication source is accepted from a client — the source is an
 	// authorization held by the profile, and a request body cannot grant one.
 	ProviderProfileRef string `json:"provider_profile_ref"`
+	// Driver is the tool of a session that names no profile (claude when empty): the
+	// engine's launch decision for the caller and that tool chooses its profile. It is
+	// refused with a profile, whose own tool runs, and with an import, whose login says it.
+	Driver string `json:"driver"`
 }
 
 // cleanupRunRequest is the optional POST /runs/{ref}/cleanup body; the endpoint has

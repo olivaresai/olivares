@@ -156,7 +156,10 @@ func cancelCallsContext(parent context.Context, calls []*runtimeSessionCall, tur
 	return nil
 }
 
-func (m *Module) finishSessionCalls(lr *liveRun, turn string) {
+// finishSessionCalls ends a turn's session tool calls. On raw Claude Code, the result ended
+// inputs (endClaudeTurns) of the inputs that started turns, and a queued input still pending
+// owns the next turn.
+func (m *Module) finishSessionCalls(lr *liveRun, turn string, inputs int) {
 	// Close raw-Claude admission before the snapshot. A result cannot leave a
 	// window for an unowned call; already authorized queued inputs reopen it below.
 	if err := m.cancelSessionCalls(lr, turn, lr.session == nil); err != nil {
@@ -168,9 +171,7 @@ func (m *Module) finishSessionCalls(lr *liveRun, turn string) {
 			close(lr.claudeTurnDone)
 			lr.claudeTurnDone = nil
 		}
-		if lr.claudePendingTurns > 0 {
-			lr.claudePendingTurns--
-		}
+		lr.claudePendingTurns = max(0, lr.claudePendingTurns-inputs)
 		if lr.claudePendingTurns > 0 && !lr.stopRequested && !lr.finalized && !lr.launchFailed {
 			lr.claudeTurnDone = make(chan struct{})
 			lr.sessionCallsEnded = false
@@ -224,16 +225,6 @@ func (lr *liveRun) setTurnInterrupted(interrupted bool) (previous bool) {
 	return previous
 }
 
-func (lr *liveRun) confirmTurnInterrupted(turn uint64) {
-	lr.mu.Lock()
-	defer lr.mu.Unlock()
-	// The old result can precede the acknowledgement and reopen a previously
-	// accepted queued input. That successor must not inherit the interrupt.
-	if lr.session != nil || lr.claudePendingTurns == 0 || lr.claudeTurnsEnded == turn {
-		lr.turnInterrupted = true
-	}
-}
-
 // setDriverTurnEnded records that a driver's turn ended (true) or that an input is
 // starting the next one (false), and returns the earlier value. The provider names a
 // new turn only when it answers the input, so the person's input, not the provider's
@@ -252,6 +243,77 @@ func (lr *liveRun) noteClaudeOutput() {
 	lr.mu.Lock()
 	lr.claudeOutputOpen = true
 	lr.mu.Unlock()
+}
+
+// noteClaudeInputRead records Claude's replay of an input it read: the next result ends
+// it, with the turn it started or joined. The tool reads its next input only once the
+// turn an interrupt ended is over, so no result is owed for that turn any more.
+func (lr *liveRun) noteClaudeInputRead() {
+	lr.mu.Lock()
+	lr.claudeTurnReplays++
+	lr.claudeResultOwed, lr.claudeOwedTurnKey = false, ""
+	lr.mu.Unlock()
+}
+
+// endClaudeTurns is what a Claude Code result ends: every input the tool read since its
+// last result (a steered input joins the running turn and has no result of its own), or
+// one when it read none (a turn no input started, such as a background task finishing).
+// It answers how many inputs end and takes their turn rows, oldest first, so the rows
+// (finishRunTurn) and the pending count (finishSessionCalls) settle in step: a row left
+// open would report the idle session's last turn as running, take the next turn's
+// outcome, and be cut at a clean stop. The result of a turn a confirmed interrupt already
+// ended (interruptClaudeTurns) ends nothing: it answers no inputs and no rows, and the
+// key of the turn it closes.
+func (lr *liveRun) endClaudeTurns() (inputs int, ended []model.ID, key string) {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	if lr.claudeResultOwed {
+		key = lr.claudeOwedTurnKey
+		lr.claudeResultOwed, lr.claudeOwedTurnKey = false, ""
+		return 0, nil, key
+	}
+	inputs, ended = lr.takeClaudeTurnsLocked()
+	if n := len(ended); n > 0 {
+		key = string(ended[n-1])
+	}
+	return inputs, ended, key
+}
+
+// takeClaudeTurnsLocked takes what the running Claude turn ends: the inputs it read since
+// the last result, at least one, and their turn rows, oldest first.
+func (lr *liveRun) takeClaudeTurnsLocked() (int, []model.ID) {
+	inputs := max(1, lr.claudeTurnReplays)
+	lr.claudeTurnReplays = 0
+	n := min(inputs, len(lr.durableTurns))
+	ended := slices.Clone(lr.durableTurns[:n])
+	lr.durableTurns = lr.durableTurns[n:]
+	return inputs, ended
+}
+
+// interruptClaudeTurns is the tool's confirmation of an interrupt sent while turn results
+// had ended: when no result has ended that turn since, the interrupt ends it now, as its
+// result would (every input it read and their rows, which the caller settles interrupted),
+// and the tool's own result for it, still to come, ends nothing more. A result that came
+// before the confirmation already ended the turn. Either way the session is then the
+// person's move, unless an accepted input the tool has not read yet is pending: that one
+// owns the next turn, and its row stays open with the session at work.
+func (lr *liveRun) interruptClaudeTurns(turn uint64) []model.ID {
+	lr.mu.Lock()
+	defer lr.mu.Unlock()
+	var ended []model.ID
+	if lr.claudeTurnsEnded == turn {
+		var inputs int
+		inputs, ended = lr.takeClaudeTurnsLocked()
+		lr.claudePendingTurns = max(0, lr.claudePendingTurns-inputs)
+		lr.claudeResultOwed, lr.claudeOwedTurnKey = true, ""
+		if n := len(ended); n > 0 {
+			lr.claudeOwedTurnKey = string(ended[n-1])
+		}
+	}
+	if lr.claudePendingTurns == 0 {
+		lr.turnInterrupted = true
+	}
+	return ended
 }
 
 // runWaitsForInput is waitingForInput for the live handle of this very launch: a

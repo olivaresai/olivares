@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 //
-// A THROWN SENTENCE IS ENGLISH ON THE SCREEN (COURSE journey 6).
+// A THROWN SENTENCE IS ENGLISH ON THE SCREEN.
 //
 // Several console reads throw when a list stops answering (a cursor that repeats, a page that does not
 // advance, a response with no session). The skills install showed `error.message` as the reason of a

@@ -1,12 +1,16 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
-import { agentOpsApi } from '@/lib/api/sessions/api'
+import {
+  firstHourKeys,
+  isAccountSignInStatusKey,
+} from '@/features/first-hour/api'
+import { agentOpsApi, agentOpsKeys } from '@/lib/api/sessions/api'
 import { usePrivilegedMutation } from '@/lib/hooks/use-privileged-mutation'
 import { useTenantStore } from '@/stores/tenant'
 import { agentToolsApi, agentToolsKeys } from './api'
@@ -35,6 +39,7 @@ function VersionSelection({
   tenant,
 }: Props & { tenant: string | null }) {
   const { t } = useTranslation('agentTools')
+  const qc = useQueryClient()
   const id = useId()
   const [workspace, setWorkspace] = useState('')
   const [version, setVersion] = useState('')
@@ -84,12 +89,24 @@ function VersionSelection({
     onDone: () => setAction(null),
     stepUpAction: 'agentTools',
   })
-  const remove = usePrivilegedMutation<string>({
-    mutationFn: (release, authority) =>
+  const remove = usePrivilegedMutation<{
+    release: string
+    tenant: string | null
+  }>({
+    mutationFn: ({ release }, authority) =>
       agentToolsApi.remove(driver, release, authority),
-    invalidateKeys: [agentToolsKeys.all],
+    invalidateKeys: (_, vars) => [
+      agentToolsKeys.all,
+      firstHourKeys.all(vars.tenant),
+    ],
     successMessage: t('versions.removed'),
-    onDone: () => setAction(null),
+    onDone: (_, vars) => {
+      void qc.invalidateQueries({
+        queryKey: agentOpsKeys.boundaryScope(vars.tenant, epoch),
+        predicate: (query) => isAccountSignInStatusKey(query.queryKey),
+      })
+      setAction(null)
+    },
     stepUpAction: 'agentTools',
   })
   const available = [
@@ -224,7 +241,8 @@ function VersionSelection({
         pending={pending}
         confirmDisabled={!!disabledReason}
         onConfirm={() => {
-          if (action?.kind === 'remove') remove.mutate(action.version)
+          if (action?.kind === 'remove')
+            remove.mutate({ release: action.version, tenant })
           else if (action?.workspace)
             save.mutate({
               workspace: action.workspace,

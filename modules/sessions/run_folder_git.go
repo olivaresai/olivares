@@ -82,10 +82,20 @@ func heldGitFor(ctx context.Context, dir string) (folderGit, bool) {
 	return h, ok && h.folder != nil && dir == h.folder.rootReal
 }
 
-// start builds the git command (gitCommand).
-func (h folderGit) start(ctx context.Context, git string, args []string) (*exec.Cmd, error) {
-	cmd, _, err := confine.EngineCommandInFolder(ctx, h.policy(), h.folder.folder, git, args...)
-	return cmd, err
+// start builds the git command (gitCommand). Like every confined child it sees no other
+// person's homes (coverPeoplesHomes): the folders this process names keep, in its view, only
+// what its grants lie in.
+func (h folderGit) start(ctx context.Context, git string, args []string) (*exec.Cmd, func(), error) {
+	policy := h.policy()
+	cmd, _, err := confine.EngineCommandInFolder(ctx, policy, h.folder.folder, git, args...)
+	if err != nil {
+		return nil, nil, err
+	}
+	_, release, err := coverPeoplesHomes(ctx, cmd, LaunchSpec{}, policy, false, "the server's git in a folder")
+	if err != nil {
+		return nil, nil, err
+	}
+	return cmd, release, nil
 }
 
 // policy is what the caller grants git: the held folder, read-only unless write, and the

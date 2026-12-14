@@ -126,14 +126,10 @@ func TestATerminalInASharedFolderRunsNoGitHookAnotherPersonPlanted(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	run("config", "core.fsmonitor", fsmonitor)
-	// The control: the host's own git, with no guard, runs both.
+	// Control 1: the host's own git, with no guard, runs the planted hook.
 	run("checkout", "-q", "-b", "control")
-	status := exec.Command("git", "-C", root, "status")
-	status.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	_ = status.Run() // an fsmonitor that answers nothing makes git complain, after it ran
-	if marks, _ := os.ReadFile(ran); !strings.Contains(string(marks), "hook") || !strings.Contains(string(marks), "fsmonitor") {
-		t.Fatalf("the planted hook and fsmonitor did not run on this host (%q): this test measures nothing", marks)
+	if marks, _ := os.ReadFile(ran); !strings.Contains(string(marks), "hook") {
+		t.Fatalf("the planted hook did not run on this host (%q): this test measures nothing", marks)
 	}
 	if err := os.Remove(ran); err != nil {
 		t.Fatal(err)
@@ -171,5 +167,29 @@ func TestATerminalInASharedFolderRunsNoGitHookAnotherPersonPlanted(t *testing.T)
 	}
 	if _, err := os.Stat(filepath.Join(root, ".git", "hooks", "pre-commit")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a hook B's terminal wrote is in the folder: %v", err)
+	}
+
+	// Control 2: planting core.fsmonitor runs it under raw git, and the Git guard refuses
+	// the repository whole in B's terminal without running it.
+	run("config", "core.fsmonitor", fsmonitor)
+	status := exec.Command("git", "-C", root, "status")
+	status.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	_ = status.Run() // an fsmonitor that answers nothing makes git complain, after it ran
+	if marks, _ := os.ReadFile(ran); !strings.Contains(string(marks), "fsmonitor") {
+		t.Fatalf("the planted fsmonitor did not run on this host (%q): this test measures nothing", marks)
+	}
+	if err := os.Remove(ran); err != nil {
+		t.Fatal(err)
+	}
+	term2 := startTestTerminal(t, m, tenant, folder.WorkspaceRef)
+	if err := term2.send(context.Background(), "git status 2>&1; echo rc=$?; echo done=fin\"\"ished\r"); err != nil {
+		t.Fatal(err)
+	}
+	got2 := readUntil(t, term2, "done=finished")
+	if !strings.Contains(got2, "is not accepted on this server") || !strings.Contains(got2, "core.fsmonitor") || !strings.Contains(got2, "rc=128") {
+		t.Fatalf("B's terminal did not refuse the planted core.fsmonitor repository:\n%s", got2)
+	}
+	if marks, err := os.ReadFile(ran); err == nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("planted fsmonitor ran in B's terminal (%q):\n%s", marks, got2)
 	}
 }

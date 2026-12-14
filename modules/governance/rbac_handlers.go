@@ -879,7 +879,7 @@ func grantsReadableBy(ctx context.Context, sc store.Scope, mc api.ModuleContext,
 
 // insideDepartment reports whether inner lies inside outer for the grants read: what
 // scopeContains says, and, for a department (a workspace), the departments nested under it
-// at any depth (a grant on a department reaches its sub-departments, EDITIONS C4.4). The walk
+// at any depth (a grant on a department reaches its sub-departments). The walk
 // follows stored parents within the tenant and stops at a root or at a cycle.
 func insideDepartment(ctx context.Context, sc store.Scope, outer, inner scopeSpec) (bool, error) {
 	inside, err := scopeContains(ctx, sc, outer, inner)

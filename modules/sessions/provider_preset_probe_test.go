@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -65,6 +66,54 @@ func TestCodexNativeSandboxProbeKeepsOrRefusesBeforeFallback(t *testing.T) {
 			}
 			if tc.fallback && (!spec.ConfinementRequired || !strings.Contains(strings.Join(spec.Args, " "), "danger-full-access")) {
 				t.Fatal("fallback lost required confinement or native setting")
+			}
+			// The commands of a session the server confines may not read Codex's home, where its shell snapshot lives.
+			if snapshotOff := slices.Contains(spec.Args, "features.shell_snapshot=false"); snapshotOff != tc.fallback {
+				t.Fatalf("shell snapshot off = %v on a launch whose fallback = %v: %v", snapshotOff, tc.fallback, spec.Args)
+			}
+		})
+	}
+}
+
+// Under the Olivares SELinux policy the engine does not run Codex's sandbox check: SELinux refuses Codex re-running
+// itself (N-TOOL-PROGRAM-RUN), so the check could only fail, and log that refusal at every session. The launch takes the
+// answer a failed check gives: the engine's own confinement where the host enforces it, a refusal otherwise and for the
+// read-only preset. The fixture's native sandbox would succeed, so a check that still ran would keep it.
+func TestCodexUnderTheSELinuxPolicyIsNotAskedForItsNativeSandbox(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("Linux native sandbox")
+	}
+	for _, tc := range []struct {
+		name                       string
+		mode                       string
+		confined, refuse, fallback bool
+	}{
+		{"the engine confines the session", "default", true, false, true},
+		{"refused where the host cannot confine it", "default", false, true, false},
+		{"read-only never widens", "plan", true, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.confined {
+				confine.RequireLandlock(t, 0)
+			}
+			labeledHost(t, "olivares_workspace_t", true)
+			m, _, _, profile := codexHarness(t, AuthSourceAccountHome)
+			setCodexFixture(t, profile, codexFixture{})
+			p := CreateRunParams{PermissionMode: tc.mode, ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverCodex}}
+			spec := LaunchSpec{Program: os.Args[0], Dir: t.TempDir(), Env: []EnvVar{{Name: envCodexHome, Value: profile.ConfigHome}, {Name: envUserHome, Value: profile.UserHome}}}
+			if tc.confined {
+				spec.Confinement = &confine.Policy{ReadWrite: []string{spec.Dir, profile.ConfigHome, profile.UserHome}, ReadOnly: []string{os.Args[0]}}
+			}
+			err := m.prepareCodexSandbox(t.Context(), &p, &spec)
+			if (err != nil) != tc.refuse || p.codexSandboxFallback != tc.fallback {
+				t.Fatalf("error=%v fallback=%v", err, p.codexSandboxFallback)
+			}
+			if tc.fallback && (!spec.ConfinementRequired || !strings.Contains(strings.Join(spec.Args, " "), "danger-full-access")) {
+				t.Fatal("fallback lost required confinement or native setting")
+			}
+			// The commands of a session the server confines may not read Codex's home, where its shell snapshot lives.
+			if snapshotOff := slices.Contains(spec.Args, "features.shell_snapshot=false"); snapshotOff != tc.fallback {
+				t.Fatalf("shell snapshot off = %v on a launch whose fallback = %v: %v", snapshotOff, tc.fallback, spec.Args)
 			}
 		})
 	}

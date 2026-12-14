@@ -19,6 +19,15 @@ var systemReadOnly = []string{
 	"/etc", "/opt", "/proc", "/sys", "/snap", "/nix",
 }
 
+// immutableSystemReadOnly are the immutable OS binary and library trees that
+// every confined child receives from systemReadOnly. Unlike /opt, /etc, /proc,
+// /sys, /snap, /nix, or test-injected systemReadOnly roots, these trees do not
+// hold tenant workspaces or operator data directories; callers still check
+// Protect and workspace carve-outs before skipping per-file pinning.
+var immutableSystemReadOnly = []string{
+	"/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32",
+}
+
 // AddSystemReadOnlyForTest adds paths to the directories every session child may read and run
 // (systemReadOnly), so a test on a host whose toolchain lives outside them (a CI host's node under
 // its own opt directory) can run that toolchain in a confined child the engine starts itself, a

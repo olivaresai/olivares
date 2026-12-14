@@ -9,9 +9,12 @@ package toolinstall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"syscall"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // reapWindow bounds the wait for the child to be reaped after SIGKILL. A child
@@ -26,10 +29,11 @@ func runProbe(ctx context.Context, spec probeSpec) (ProbeReport, error) {
 	out := &cappedBuffer{}
 	// The context passed to exec is never canceled by us: escalation is done by
 	// hand below so the GROUP is signaled. Only the caller's ctx propagates.
-	cmd, err := newProbeCmd(context.WithoutCancel(ctx), spec, out)
+	cmd, release, err := newProbeCmd(context.WithoutCancel(ctx), spec, out)
 	if err != nil {
 		return ProbeReport{}, refuse(KindProbeFailed, "confine the probe of %s: %w", spec.Exe, err)
 	}
+	defer release()
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
@@ -82,9 +86,33 @@ func runProbe(ctx context.Context, spec probeSpec) (ProbeReport, error) {
 	if waitErr != nil {
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			return rep, refuse(KindProbeFailed, "%s exited with %v (output: %q)", spec.Exe, waitErr, probeOutputExcerpt(out.String()))
+			excerpt := probeOutputExcerpt(out.String())
+			if ws, ok := exitErr.Sys().(syscall.WaitStatus); ok && ws.Signaled() && excerpt == "" {
+				return rep, refuse(
+					KindProbeFailed,
+					"%s was stopped by %s before writing any output. Check the host security policy audit log (for example, ausearch -m avc or journalctl -k) and the engine log (journalctl -u olivares), and confirm that this build matches the host architecture.",
+					spec.Exe,
+					signalLabel(ws.Signal()),
+				)
+			}
+			return rep, refuse(KindProbeFailed, "%s exited with %v (output: %q)", spec.Exe, waitErr, excerpt)
 		}
 		return rep, refuse(KindProbeFailed, "%s: %v (output: %q)", spec.Exe, waitErr, probeOutputExcerpt(out.String()))
 	}
 	return rep, nil
+}
+
+func signalLabel(sig syscall.Signal) string {
+	name := unix.SignalName(sig)
+	desc := sig.String()
+	switch {
+	case name != "" && desc != "" && desc != name:
+		return fmt.Sprintf("%s (%s)", name, desc)
+	case name != "":
+		return name
+	case desc != "":
+		return desc
+	default:
+		return fmt.Sprintf("signal %d", int(sig))
+	}
 }

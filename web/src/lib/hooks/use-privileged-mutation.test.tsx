@@ -130,6 +130,72 @@ describe('usePrivilegedMutation (confirm → mutate → invalidate → toast →
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  // A role refusal says what it refused, by the case the engine names
+  // with its remedy key, never «your role can't perform this action».
+  it.each([
+    [
+      'role_ceiling',
+      'Ask someone whose role is at least the one you are granting to make this change.',
+      'You cannot give a role above your own.',
+    ],
+    [
+      'role_ceiling_person_above',
+      "Ask someone whose role is at least that person's to make this change.",
+      "This person's role is above yours, so your role cannot make this change.",
+    ],
+  ])('says what a role refusal refused (%s)', async (key, remedy, sentence) => {
+    const qc = createTestQueryClient()
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw new ApiError(403, 'role_ceiling', 'engine text', undefined, {
+              remedy,
+              remedy_key: key,
+            })
+          },
+          successMessage: 'unused',
+        }),
+      { wrapper: makeWrapper(qc) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(sentence, {
+        description: remedy,
+      }),
+    )
+    expect(toast.warning).not.toHaveBeenCalledWith(
+      "Not authorized — your role can't perform this action.",
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  // A 403 with a reason of its own (a folder the engine cannot
+  // write) is said in the engine's words, with its remedy, never as a role refusal.
+  it('says the engine reason of a 403 that is not the role refusal', async () => {
+    const qc = createTestQueryClient()
+    const reason =
+      'The folder /srv/x is not writable by the engine user (UID 999). Grant this user write and search access to the folder, or choose another folder.'
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw new ApiError(403, 'folder_not_writable', reason)
+          },
+          successMessage: 'unused',
+        }),
+      { wrapper: makeWrapper(qc) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() =>
+      expect(toast.warning).toHaveBeenCalledWith(reason, undefined),
+    )
+    expect(toast.warning).not.toHaveBeenCalledWith(
+      "Not authorized — your role can't perform this action.",
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
   it('names tenant admission instead of suggesting a permission retry', async () => {
     const qc = createTestQueryClient()
     const request = vi.fn(async () => {
@@ -489,7 +555,7 @@ describe('usePrivilegedMutation (confirm → mutate → invalidate → toast →
   it('NEVER lets a feature swallow the STEP-UP demand either', async () => {
     // Step-up is a 403 WITH a ceremony behind it. If the feature's callback is
     // consulted before resolving it, a `() => true` silences it and the operator sees the
-    // privileged action do nothing — which is the defect #703 closed.
+    // privileged action do nothing — which is the defect closed.
     toast.warning.mockClear()
     toast.error.mockClear()
     const claimsEverything = vi.fn().mockReturnValue(true)
@@ -686,6 +752,78 @@ describe('usePrivilegedMutation: a write refused by edition', () => {
     refusedWrite(501, 'not_implemented')
     await waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
     expect(toast.info).not.toHaveBeenCalled()
+  })
+})
+
+describe('usePrivilegedMutation: host SELinux folder refusal (folder_selinux_denied)', () => {
+  beforeEach(() => {
+    toast.success.mockClear()
+    toast.error.mockClear()
+    toast.warning.mockClear()
+    toast.info.mockClear()
+    useStepUpStore.setState({ request: null })
+  })
+
+  const selinux403 = () =>
+    new ApiError(
+      403,
+      'folder_selinux_denied',
+      'SELinux denies access to /srv/proj',
+      'req-selinux-1',
+      {
+        folder: '/srv/proj',
+        selinux_type: 'var_t',
+        required_type: 'olivares_workspace_t',
+        command:
+          "sudo semanage fcontext -a -t olivares_workspace_t '/srv/proj(/.*)?' && sudo restorecon -Rv /srv/proj",
+        action: 'add',
+      },
+    )
+
+  it('lets the dialog claim 403 folder_selinux_denied inline instead of showing "not authorized"', async () => {
+    const claimed = vi.fn().mockReturnValue(true)
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw selinux403()
+          },
+          successMessage: 'unused',
+          onError: claimed,
+        }),
+      { wrapper: makeWrapper(createTestQueryClient()) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() => expect(claimed).toHaveBeenCalledOnce())
+    expect(toast.warning).not.toHaveBeenCalled()
+    expect(toast.error).not.toHaveBeenCalled()
+  })
+
+  it('shows a localized SELinux toast with the labeling command when no inline handler claims it', async () => {
+    const { result } = renderHook(
+      () =>
+        usePrivilegedMutation({
+          mutationFn: async () => {
+            throw selinux403()
+          },
+          successMessage: 'unused',
+        }),
+      { wrapper: makeWrapper(createTestQueryClient()) },
+    )
+    result.current.mutate(undefined)
+    await waitFor(() => expect(toast.warning).toHaveBeenCalledOnce())
+    const [title, opts] = toast.warning.mock.calls[0] as [
+      string,
+      { description?: string },
+    ]
+    expect(title).toBe('SELinux blocks access to this folder')
+    expect(opts?.description).toContain('/srv/proj')
+    expect(opts?.description).toContain('var_t')
+    expect(opts?.description).toContain('olivares_workspace_t')
+    expect(opts?.description).toContain('semanage fcontext')
+    expect(opts?.description).toContain('restorecon')
+    expect(title).not.toMatch(/not authorized/i)
+    expect(toast.error).not.toHaveBeenCalled()
   })
 })
 

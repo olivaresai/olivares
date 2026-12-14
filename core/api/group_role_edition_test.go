@@ -18,7 +18,7 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
-// Mapping a group to a role is Business (EDITIONS I9). A server without a
+// Mapping a group to a role is Business. A server without a
 // GroupRoleMapper (the Community build, and a department service that does not
 // offer it) answers PUT /v1/groups/{id}/role in two halves (docs/editions.md):
 //   - a non-empty role is refused with 403 edition_required naming Business, and the

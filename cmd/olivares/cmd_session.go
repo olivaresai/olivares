@@ -105,6 +105,8 @@ func newSessionCmd() *cobra.Command {
 		newSessionDecisionCmd("deny", "Refuse the tool request a session is waiting on", "reject", "Denied"),
 		newSessionShipCmd(),
 		newSessionRemoveCmd(),
+		newSessionMaskForwardedCmd(),
+		newSessionGiveUpMaskCmd(),
 		newSessionEventsCmd(),
 	)
 	return cmd
@@ -334,10 +336,12 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 					base = string(r[:190])
 				}
 			}
-			runName, err := cfg.freeSessionName(ctx, base)
+			taken, err := cfg.takenSessionNames(ctx)
 			if err != nil {
 				return err
 			}
+			nextName := freeSessionNames(base, taken)
+			runName := nextName()
 			body := map[string]any{
 				"name": runName, "transport": "stream-json", "permission_mode": "",
 				"effort": effort, "model": model, "workspace_ref": str(ws, "workspace_ref"),
@@ -380,6 +384,15 @@ func newSessionStartCmdWithResult(cfg *agentClientConfig, registered *map[string
 			}
 			// 202: the launch needs a person's approval; the session exists and waits.
 			_, b, err := cfg.do(ctx, "POST", sessionRunsPath, body, http.StatusCreated, http.StatusAccepted)
+			// The engine keeps a name unique among the sessions of the folder, and some of
+			// them may be another person's, which this caller cannot list: a name it refuses
+			// as held is taken, so the next one is tried, as --name says (-2, -3 … when taken).
+			// The refusal comes before anything starts, so a retry leaves nothing behind.
+			for tries := 1; tries < maxSessionNameTries && heldSessionNameRefusal(err, runName); tries++ {
+				runName = nextName()
+				body["name"] = runName
+				_, b, err = cfg.do(ctx, "POST", sessionRunsPath, body, http.StatusCreated, http.StatusAccepted)
+			}
 			var refusal *apiRefusal
 			if err != nil && (worktree || worktreeFrom != "") && errors.As(err, &refusal) && refusal.status == http.StatusUnprocessableEntity {
 				// The worktree the flags asked for cannot be made here: a wrong argument.
@@ -491,16 +504,6 @@ func sessionFolder(arg string) (string, error) {
 			"No folder named %q here. Give the folder first, then the prompt: olivares session start . %q", arg, arg)
 	}
 	return abs, nil
-}
-
-// folderWorkspace returns the active workspace registered at root, registering it
-// when there is none.
-func (c *agentClientConfig) folderWorkspace(ctx context.Context, root, dlp string) (map[string]any, error) {
-	ws, err := c.findFolder(ctx, root)
-	if err != nil || ws != nil {
-		return ws, err
-	}
-	return c.registerFolder(ctx, root, dlp)
 }
 
 // findFolder returns the active workspace registered at root, or nil when there is none.
@@ -655,7 +658,13 @@ func (c *agentClientConfig) accountProfile(ctx context.Context, stderr io.Writer
 // keeps no rule of its own.
 func (c *agentClientConfig) resolveProfile(ctx context.Context, tool string) (int, []byte, error) {
 	return c.do(ctx, "POST", profilesPath+"/resolve", map[string]any{"driver": tool},
-		http.StatusOK, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
+		http.StatusOK, http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
+}
+
+func (c *agentClientConfig) previewProfile(ctx context.Context, tool string) (int, []byte, error) {
+	q := url.Values{"driver": {tool}}
+	return c.do(ctx, "GET", profilesPath+"/resolve?"+q.Encode(), nil,
+		http.StatusOK, http.StatusForbidden, http.StatusConflict, http.StatusServiceUnavailable, http.StatusNotFound)
 }
 
 // readyToolProfile is the profile of the tool a start without --tool runs: the first,
@@ -691,6 +700,20 @@ func (c *agentClientConfig) launchProfile(ctx context.Context, stderr io.Writer,
 		return account.Ref, nil
 	}
 	status, b, err := c.resolveProfile(ctx, tool)
+	if err == nil && status == http.StatusForbidden {
+		// Members and workspace-confined developers cannot create profiles via POST /resolve,
+		// so reuse an already-prepared profile from GET /resolve when one exists.
+		if pStatus, pBody, pErr := c.previewProfile(ctx, tool); pErr == nil && pStatus == http.StatusOK {
+			var preview struct {
+				Profile map[string]any `json:"profile"`
+			}
+			if json.Unmarshal(pBody, &preview) == nil {
+				if ref, _ := preview.Profile["profile_ref"].(string); ref != "" {
+					return profileRefOf(stderr, tool, pStatus, pBody, nil)
+				}
+			}
+		}
+	}
 	return profileRefOf(stderr, tool, status, b, err)
 }
 
@@ -880,18 +903,39 @@ func startRemedy(tool string, err error) error {
 	return err
 }
 
-// freeSessionName returns base, or base-2, base-3 … when a session that is not
-// cleaned already carries the name: a name must pick one session.
-func (c *agentClientConfig) freeSessionName(ctx context.Context, base string) (string, error) {
-	taken, err := c.takenSessionNames(ctx)
-	if err != nil {
-		return "", err
+// freeSessionNames returns the names a new session may take, one per call: base,
+// then base-2, base-3 …, skipping each one a session that is not cleaned and that
+// the caller lists already carries: a name must pick one session.
+func freeSessionNames(base string, taken map[string]string) func() string {
+	i := 1
+	return func() string {
+		for {
+			name := base
+			if i > 1 {
+				name = fmt.Sprintf("%s-%d", base, i)
+			}
+			i++
+			if taken[name] == "" {
+				return name
+			}
+		}
 	}
-	name := base
-	for i := 2; taken[name] != ""; i++ {
-		name = fmt.Sprintf("%s-%d", base, i)
-	}
-	return name, nil
+}
+
+// maxSessionNameTries bounds the names `session start` offers the engine when each
+// one is held by a session the caller cannot list.
+const maxSessionNameTries = 20
+
+// heldSessionName is the engine's refusal of a name a session holds
+// (modules/sessions heldRunNameErr), which `session rename` also prints.
+func heldSessionName(name string) string {
+	return fmt.Sprintf("Another session is already named %q. Choose another name, or rename that session first.", name)
+}
+
+// heldSessionNameRefusal reports whether err is the engine's refusal of name as held.
+func heldSessionNameRefusal(err error, name string) bool {
+	var refusal *apiRefusal
+	return errors.As(err, &refusal) && refusal.status == http.StatusConflict && refusal.text == heldSessionName(name)
 }
 
 // takenSessionNames maps each name a session that is not cleaned carries to that
@@ -1524,6 +1568,11 @@ func newSessionListCmd() *cobra.Command {
 						waiting++
 						s = "needs approval"
 					}
+					if q, ok := r["start_queue"].(map[string]any); ok {
+						if pos, ok := q["position"].(float64); ok {
+							s = fmt.Sprintf("queued %d", int(pos))
+						}
+					}
 					folder := homeShort(termSafe(str(r, "workspace_path")))
 					if ref := str(r, "workspace_ref"); ref != "" {
 						label, ok := folderLabels[ref]
@@ -1677,6 +1726,9 @@ func printSessionFields(w io.Writer, run map[string]any, account string) {
 		fields = append(fields, termrender.Field{Key: "title", Value: title})
 	}
 	fields = append(fields, termrender.Field{Key: "state", Value: state, Role: sessionStateRole(state)})
+	if queued := startQueueSentence(run); queued != "" {
+		fields = append(fields, termrender.Field{Key: "queued", Value: queued})
+	}
 	// A failed session always says why; a stopped one says so when the engine gave a
 	// reason a person acts on ("Access changed for <user>; resume to continue ...").
 	if reason := termSafe(str(run, "reason")); state == "failed" || (state == "stopped" && strings.TrimSpace(reason) != "") {
@@ -2030,7 +2082,7 @@ func newSessionRenameCmd() *cobra.Command {
 					return err
 				}
 				if holder := taken[name]; holder != "" && holder != str(run, "run_ref") {
-					return sentence(exitcode.Conflict, "Another session is already named %q. Choose another name, or rename that session first.", name)
+					return sentence(exitcode.Conflict, "%s", heldSessionName(name))
 				}
 			}
 			_, b, err := cfg.do(cmd.Context(), "PUT", sessionRunsPath+"/"+url.PathEscape(str(run, "run_ref"))+"/name",
@@ -2289,13 +2341,38 @@ func newSessionRemoveCmd() *cobra.Command {
 				return sentence(exitcode.Conflict, "Session %s is %s. Stop it first: olivares session stop %s",
 					name, str(run, "state"), shellWord(name))
 			}
-			if _, _, err := cfg.do(cmd.Context(), "DELETE", sessionRunsPath+"/"+ref, nil, http.StatusOK); err != nil {
+			_, b, err := cfg.do(cmd.Context(), "DELETE", sessionRunsPath+"/"+ref, nil, http.StatusOK)
+			if err != nil {
 				return err
 			}
+			// A home of its own the deletion left on disk is said, with why (an engine before
+			// this version answers no such field).
+			var deleted struct {
+				HomeLeft *struct {
+					Path   string `json:"path"`
+					Reason string `json:"reason"`
+				} `json:"home_left"`
+			}
+			_ = json.Unmarshal(b, &deleted)
+			out := map[string]any{"run_ref": str(run, "run_ref"), "deleted": true}
+			if deleted.HomeLeft != nil {
+				leftOut := map[string]any{"reason": deleted.HomeLeft.Reason}
+				if deleted.HomeLeft.Path != "" {
+					leftOut["path"] = deleted.HomeLeft.Path
+				}
+				out["home_left"] = leftOut
+			}
 			return renderOut(cmd, func(w io.Writer) error {
-				_, err := fmt.Fprintf(w, "Removed %s.\n", name)
+				if _, err := fmt.Fprintf(w, "Removed %s.\n", name); err != nil || deleted.HomeLeft == nil {
+					return err
+				}
+				if deleted.HomeLeft.Path != "" {
+					_, err := fmt.Fprintf(w, "Its tool's own home was left on disk at %s: %s.\n", deleted.HomeLeft.Path, deleted.HomeLeft.Reason)
+					return err
+				}
+				_, err := fmt.Fprintf(w, "Its tool's own home was left on disk: %s.\n", deleted.HomeLeft.Reason)
 				return err
-			}, map[string]any{"run_ref": str(run, "run_ref"), "deleted": true})
+			}, out)
 		},
 	}
 	cfg.addFlags(cmd)
@@ -2670,4 +2747,21 @@ func sentence(code int, format string, args ...any) error {
 func outputIsJSON(cmd *cobra.Command) bool {
 	format, err := selectedOutput(cmd)
 	return err == nil && format == "json"
+}
+
+// startQueueSentence says where a session that waits for its turn to start stands among the
+// waiting sessions of its own person: the engine starts one tool at a time in a tool home and
+// only so many at once on the server (OLIVARES_SESSION_STARTS_AT_ONCE), and counts nobody
+// else's. Empty for a session that is not waiting.
+func startQueueSentence(run map[string]any) string {
+	q, ok := run["start_queue"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	pos, _ := q["position"].(float64)
+	why := "the server is busy starting sessions"
+	if str(q, "waiting_for") == "tool_home" {
+		why = "another of them is starting in the same tool home"
+	}
+	return fmt.Sprintf("waiting to start, number %d among the waiting sessions of the same person: %s", int(pos), why)
 }

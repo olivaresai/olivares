@@ -428,3 +428,60 @@ func TestSPA_CSPFramesItselfAndItsOwnBlobsOnly(t *testing.T) {
 		t.Errorf("object-src = %q, want 'none'", directives["object-src"])
 	}
 }
+
+func TestSPA_WithholdsInternalBundleFiles(t *testing.T) {
+	fsys := testWebFS()
+	fsys["console-modules.json"] = &fstest.MapFile{Data: []byte(`{"schema":"olivares.console-modules/v1","modules":["web/src/main.tsx"]}`)}
+	fsys["PLACEHOLDER"] = &fstest.MapFile{Data: []byte("placeholder\n")}
+	fsys["assets/app-abc123.js.map"] = &fstest.MapFile{Data: []byte(`{"version":3,"sources":["src/main.tsx"]}`)}
+	fsys["licenses/console.json"] = &fstest.MapFile{Data: []byte(`[{"name":"react","version":"19.0.0","identifier":"MIT","text":"MIT"}]`)}
+	h := newSPAHandler(sentinelAPI(), fsys)
+
+	withheld := []string{
+		"/console-modules.json",
+		"//console-modules.json",
+		"/./console-modules.json",
+		"/x/../console-modules.json",
+		"/console-modules.json/",
+		"/Console-Modules.json",
+		"/PLACEHOLDER",
+		"/placeholder",
+		"/assets/app-abc123.js.map",
+		"/assets/missing.js.map",
+	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		for _, target := range withheld {
+			rr := do(h, method, target)
+			if rr.Code != http.StatusNotFound {
+				t.Errorf("%s %s = %d, want 404 (body=%q)", method, target, rr.Code, rr.Body.String())
+			}
+			if got := rr.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+				t.Errorf("%s %s X-Content-Type-Options = %q, want nosniff", method, target, got)
+			}
+			if got := rr.Header().Get("Cache-Control"); got != "no-store" {
+				t.Errorf("%s %s Cache-Control = %q, want no-store", method, target, got)
+			}
+			for _, secret := range []string{"olivares.console-modules", "web/src/main.tsx", "placeholder", `"sources"`} {
+				if strings.Contains(rr.Body.String(), secret) {
+					t.Errorf("%s %s leaked %q in body", method, target, secret)
+				}
+			}
+		}
+	}
+
+	// Browser-facing routes, hashed assets, and third-party license notices stay served.
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/", inlineBoot},
+		{"/login", inlineBoot},
+		{"/assets/app-abc123.js", "console.log('app')"},
+		{"/licenses/console.json", `"name":"react"`},
+	} {
+		rr := do(h, http.MethodGet, tc.path)
+		if rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), tc.want) {
+			t.Errorf("GET %s = %d %q, want 200 containing %q", tc.path, rr.Code, rr.Body.String(), tc.want)
+		}
+	}
+}

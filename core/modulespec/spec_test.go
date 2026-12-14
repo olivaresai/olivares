@@ -146,7 +146,7 @@ func TestModuleSpecLiveIngestDoesNotRequireVoice(t *testing.T) {
 // TestNoModuleRequiresAModuleOfAHigherEdition: turning a module on runs what it requires,
 // directly or through another module, so a module that required one its own edition does not
 // hold would run that module's code on a server licensed below it, and its page would say that
-// turning it on «also turns on» what the edition does not have (EDITIONS.md section 3.15).
+// turning it on «also turns on» what the edition does not have.
 // Each requirement is a module of the same edition or below. A planted edge proves the check
 // is not vacuous.
 func TestNoModuleRequiresAModuleOfAHigherEdition(t *testing.T) {

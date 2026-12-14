@@ -34,7 +34,7 @@ olivares <subcommand> [flags]
 
 ## olivares version
 
-バージョンとエディション（Olivares AI Community または Olivares AI Business）、コミット、ビルド日付、OS/arch、Go ランタイムバージョンを stdout に出力します。Olivares AI Business ビルドは、このホストのライセンスの状態（例: `license valid`、`license none`）も `olivares license status` がオフラインで報告するとおりに表示します。`olivares --version` も同じエディションを出力します。
+バージョンとエディション、コミット、ビルド日付、OS/arch、Go ランタイムバージョンを stdout に出力します。Community ビルドは Community と出力します。Olivares AI Engineer と Business のビルドは、このホストのライセンスが示すエディションとそのライセンスの状態を、`olivares license status` がオフラインで報告するとおりに出力します（例: `Engineer, license valid`、`Business, license expired`、ライセンスがない場合は `Community, license none`）。実行したアカウントがライセンスを読めない場合は `Olivares AI Engineer or Olivares AI Business (its license is not readable here), license unknown` と出力します。どちらかを確認するには `sudo` で実行してください。`olivares --version` も同じエディションを出力します。
 
 ```sh
 olivares version
@@ -142,7 +142,7 @@ output contract は、バイナリが実際に出力する文字列であるた�
 
 ## Complete command reference
 
-This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 417 command nodes: the root command and 416 subcommands, of which 75 are groups that carry subcommands and 31 are hidden diagnostics, together with the 2201 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
+This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 436 command nodes: the root command and 435 subcommands, of which 78 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2262 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
 
 Nothing here is a stability promise: see [Stability](#stability) below for what may still change.
 
@@ -159,7 +159,7 @@ Every command in the tree exits with one of these codes. Scripts and CI pipeline
 | `4` | `NotFound` | the addressed entity does not exist (404). |
 | `5` | `Conflict` | the request contradicts current state (409). |
 | `6` | `Server` | a required server, service, or store failed or could not be accessed. `db check --strict` also uses this code when connection or authentication failure prevents a role verdict. Resolve the reported dependency failure before retrying; a proven role refusal uses code 1. |
-| `7` | `Degraded` | the command succeeded but reports a degraded condition (`status` when the engine is not fully ok; `security check` on an affected version). |
+| `7` | `Degraded` | the command succeeded but reports a degraded condition (`status` when the engine is not fully ok; `security check` on an affected version; `activate` when the activation is stored but its license waits for this server's clock or has already ended at it). |
 | `8` | `Indeterminate` | the command could not reach a verdict because an input it needs is UNKNOWN, as distinct from a verdict of "fine" (0) or "bad" (7) and from a failure to run (1). `security check` returns it when the build declares no usable version, so no advisory range can be evaluated against it: a clean answer there would be an artifact, not a measurement. A fleet sweep must treat this as "not yet answered", never as "clean". |
 | `9` | `Edition` | the capability asked for is a feature of Olivares AI Engineer or Olivares AI Business that this build or its license does not include. It is not a failure of the request or of the engine; the answer names where the capability is described. |
 | `10` | `SessionFailed` | SessionFailed is a pipeline turn or session that failed. |
@@ -181,7 +181,7 @@ Command groups declare further flags that their own subcommands inherit. A flag 
 
 ### Command index
 
-All 417 commands, in alphabetical order.
+All 436 commands, in alphabetical order.
 
 | Command | Summary |
 |---|---|
@@ -190,9 +190,11 @@ All 417 commands, in alphabetical order.
 | `olivares __extract` | internal: extract text from a rich document on stdin (sandboxed re-exec target) _(hidden)_ |
 | `olivares __man` | internal: write the man pages of every visible command into DIR _(hidden)_ |
 | `olivares __place-install-manifest` | internal: place the install manifest inside the data directory (package script) _(hidden)_ |
+| `olivares __repair-license-owner` | internal: repair root-owned license and activation lock files before service start _(hidden)_ |
 | [`olivares account`](#command-olivares-account) | Manage your own account |
 | [`olivares account password`](#command-olivares-account-password) | Change your own password and sign out your other sessions |
 | [`olivares account show`](#command-olivares-account-show) | Show the account this CLI is signed in as |
+| [`olivares activate`](#command-olivares-activate) | Activate a paid edition with one activation key and switch this server in place |
 | [`olivares admin`](#command-olivares-admin) | Host-local repairs: a way back for a lost passkey or password, or an unreachable console |
 | [`olivares admin address`](#command-olivares-admin-address) | Show the server's address, set its port back or serve its own authority again |
 | [`olivares admin password`](#command-olivares-admin-password) | Give a person a one-time password and end their sessions |
@@ -200,7 +202,7 @@ All 417 commands, in alphabetical order.
 | [`olivares admin recover`](#command-olivares-admin-recover) | Remove a person's passkeys and end their sessions so they can add a new passkey |
 | [`olivares agent`](#command-olivares-agent) | Expert settings behind sessions: profiles, registered folders, managed settings |
 | [`olivares agent deploy`](#command-olivares-agent-deploy) | Find an official CLI on this host and register the profile a session launches under |
-| [`olivares agent managed-settings`](#command-olivares-agent-managed-settings) | Render the Claude Code managed-settings.json that governs operated sessions (PEP hook) |
+| [`olivares agent managed-settings`](#command-olivares-agent-managed-settings) | Render the Claude Code managed-settings.json that enforces policy on operated sessions (PEP hook) |
 | [`olivares agent profile`](#command-olivares-agent-profile) | Register and inspect provider profiles (which home an official CLI runs under) |
 | [`olivares agent profile create`](#command-olivares-agent-profile-create) | Register a provider profile for homes that already exist on this node |
 | [`olivares agent profile get`](#command-olivares-agent-profile-get) | Show one provider profile |
@@ -327,6 +329,7 @@ All 417 commands, in alphabetical order.
 | [`olivares ddil import`](#command-olivares-ddil-import) | Verify, reconcile and apply a DDIL courier bundle fail-closed |
 | [`olivares ddil keygen`](#command-olivares-ddil-keygen) | Generate an Ed25519 DDIL transport keypair |
 | [`olivares ddil verify`](#command-olivares-ddil-verify) | Verify and inspect a DDIL courier bundle without applying it |
+| [`olivares deactivate`](#command-olivares-deactivate) | Free this server's activation slot so the key can be used on another server |
 | [`olivares doctor`](#command-olivares-doctor) | Check this host's installation and say what to fix |
 | [`olivares dr`](#command-olivares-dr) | Disaster recovery: ledger-continuity-safe backup and restore |
 | [`olivares dr backup`](#command-olivares-dr-backup) | Write a ledger-continuity-safe DR bundle |
@@ -343,11 +346,14 @@ All 417 commands, in alphabetical order.
 | [`olivares dr tree-pack`](#command-olivares-dr-tree-pack) | internal: pack the accounts tree of a backup (the engine's child) _(hidden)_ |
 | [`olivares dr tree-unpack`](#command-olivares-dr-tree-unpack) | internal: restore the accounts tree of a backup (the engine's child) _(hidden)_ |
 | [`olivares dr verify`](#command-olivares-dr-verify) | Test a DR bundle WITHOUT touching the live data dir (the DR drill) |
+| [`olivares edition-switch`](#command-olivares-edition-switch) | Verify local activation credentials and switch or refresh the entitled OS package |
 | [`olivares exit-codes`](#command-olivares-exit-codes) | What the exit codes of olivares mean _(hidden)_ |
 | [`olivares files`](#command-olivares-files) | Convert local documents to Markdown |
 | [`olivares files convert`](#command-olivares-files-convert) | Create Markdown beside a document, preserving the original |
 | [`olivares first-boot`](#command-olivares-first-boot) | Show this installation's console address and the state of first setup |
 | [`olivares firstparty-bins`](#command-olivares-firstparty-bins) | List the first-party connector plugins embedded in this binary (diagnostic) _(hidden)_ |
+| [`olivares git`](#command-olivares-git) | Git repositories in your folders: accept one whose configuration can run programs |
+| [`olivares git trust`](#command-olivares-git-trust) | Show a Git repository on the server and accept its configuration as it is now |
 | [`olivares gitpublish`](#command-olivares-gitpublish) | Publish through governed git targets: push, pull request, merge |
 | [`olivares gitpublish intents`](#command-olivares-gitpublish-intents) | Follow, reconcile and close publication requests |
 | [`olivares gitpublish intents abandon`](#command-olivares-gitpublish-intents-abandon) | Take responsibility for an intent that cannot resolve |
@@ -390,8 +396,10 @@ All 417 commands, in alphabetical order.
 | [`olivares governance rbac filters rm`](#command-olivares-governance-rbac-filters-rm) | Remove an inheritance filter |
 | [`olivares governance rbac filters set`](#command-olivares-governance-rbac-filters-set) | Stop rights from above a node for one resource class |
 | [`olivares governance rbac grants`](#command-olivares-governance-rbac-grants) | The scoped grants in force: who holds what, where |
+| [`olivares governance rbac grants add`](#command-olivares-governance-rbac-grants-add) | Grant a folder to a person, a group or a department |
 | [`olivares governance rbac grants get`](#command-olivares-governance-rbac-grants-get) | One scoped grant |
 | [`olivares governance rbac grants ls`](#command-olivares-governance-rbac-grants-ls) | List every scoped grant |
+| [`olivares governance rbac grants rm`](#command-olivares-governance-rbac-grants-rm) | Remove a scoped grant |
 | [`olivares governance rbac permission-groups`](#command-olivares-governance-rbac-permission-groups) | Named bundles of permissions that roles reuse |
 | [`olivares governance rbac permission-groups get`](#command-olivares-governance-rbac-permission-groups-get) | One permission group, with its members |
 | [`olivares governance rbac permission-groups ls`](#command-olivares-governance-rbac-permission-groups-ls) | List the permission groups |
@@ -399,6 +407,9 @@ All 417 commands, in alphabetical order.
 | [`olivares governance rbac roles`](#command-olivares-governance-rbac-roles) | Custom roles: what each one grants, and what it takes away |
 | [`olivares governance rbac roles get`](#command-olivares-governance-rbac-roles-get) | One custom role, with its full permission set |
 | [`olivares governance rbac roles ls`](#command-olivares-governance-rbac-roles-ls) | List the custom roles |
+| [`olivares governance restrictions`](#command-olivares-governance-restrictions) | Stored restrictions below their edition, and how an administrator lifts them |
+| [`olivares governance restrictions lift`](#command-olivares-governance-restrictions-lift) | Lift a stored restriction for the organization, below its edition |
+| [`olivares governance restrictions show`](#command-olivares-governance-restrictions-show) | What is in force, and exactly what a lift would open and to whom |
 | [`olivares grok-hook`](#command-olivares-grok-hook) | Governed PEP hook client for Grok Build: forward a Grok hook to the engine and relay the decision (deny-closed) _(hidden)_ |
 | [`olivares help`](#command-olivares-help) | Help about any command |
 | [`olivares hookpep`](#command-olivares-hookpep) | Author and inspect PDP policy through the engine |
@@ -435,7 +446,7 @@ All 417 commands, in alphabetical order.
 | [`olivares license connect rotate-key`](#command-olivares-license-connect-rotate-key) | Replace this deployment's key, proving possession of both the bound and the new key |
 | [`olivares license connect start`](#command-olivares-license-connect-start) | Request owner approval for this deployment's key and complete the binding once approved |
 | [`olivares license connect status`](#command-olivares-license-connect-status) | Show this data directory's connected identity, binding, pending operation and last credential |
-| [`olivares license install`](#command-olivares-license-install) | Install a license into the data dir (verify + persist; apply live with SIGHUP / runtime reload) |
+| [`olivares license install`](#command-olivares-license-install) | Install a license into the data dir (verify + persist; JSON by default, -o text for a concise summary) |
 | [`olivares license keygen`](#command-olivares-license-keygen) | Generate one Ed25519 keypair for a license or OTA trust domain |
 | [`olivares license sign`](#command-olivares-license-sign) | Sign a license (requires an explicit key in a release build; uses the dev key only in dev/test builds) |
 | [`olivares license status`](#command-olivares-license-status) | Show the license and its status (the signed-in engine's, else offline from --license &gt; env &gt; data-dir) |
@@ -521,9 +532,11 @@ All 417 commands, in alphabetical order.
 | [`olivares session done`](#command-olivares-session-done) | Mark a session done in your list |
 | [`olivares session events`](#command-olivares-session-events) | Show a session's lifecycle record (start, stop, failures) |
 | [`olivares session follow`](#command-olivares-session-follow) | Show a session's output as it happens |
+| [`olivares session give-up-mask`](#command-olivares-session-give-up-mask) | Give up the mask of a session's tool files that cannot complete |
 | [`olivares session handoff`](#command-olivares-session-handoff) | Continue a session in another tool or account as a new, linked session |
 | [`olivares session interrupt`](#command-olivares-session-interrupt) | Cancel the current turn and keep the session running |
 | [`olivares session ls`](#command-olivares-session-ls) | List sessions, pinned first, then newest first |
+| [`olivares session mask-forwarded`](#command-olivares-session-mask-forwarded) | Mask the values of variables forwarded to sessions by hand in shared homes |
 | [`olivares session messages`](#command-olivares-session-messages) | List, search and find messages of a session |
 | [`olivares session move`](#command-olivares-session-move) | Move a stopped session to another account of the same tool |
 | [`olivares session peers`](#command-olivares-session-peers) | Choose which sessions a session may message |
@@ -596,6 +609,12 @@ All 417 commands, in alphabetical order.
 | [`olivares vault ls`](#command-olivares-vault-ls) | List your vault items (names and kinds; never a value) |
 | [`olivares vault put`](#command-olivares-vault-put) | Add or replace an item of your vault |
 | [`olivares vault rm`](#command-olivares-vault-rm) | Delete an item of your vault |
+| [`olivares vault shared`](#command-olivares-vault-shared) | Shared vaults: secrets people read, shared with people, groups and departments |
+| [`olivares vault shared create`](#command-olivares-vault-shared-create) | Make a shared vault; you are its owner |
+| [`olivares vault shared ls`](#command-olivares-vault-shared-ls) | List the shared vaults you hold a role at |
+| [`olivares vault shared share`](#command-olivares-vault-shared-share) | Share a vault with a person, a group or a department |
+| [`olivares vault shared shares`](#command-olivares-vault-shared-shares) | Whom a shared vault is shared with |
+| [`olivares vault shared unshare`](#command-olivares-vault-shared-unshare) | End a vault's share with a person, a group or a department |
 | [`olivares vault totp`](#command-olivares-vault-totp) | Print the current authenticator code of an item |
 | [`olivares version`](#command-olivares-version) | Print the olivares version, build metadata and FIPS 140-3 mode |
 | [`olivares webui-files`](#command-olivares-webui-files) | List the web UI assets embedded in this binary (diagnostic) _(hidden)_ |
@@ -667,6 +686,20 @@ olivares __place-install-manifest STAGE TARGET
 
 Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
 
+#### Command: olivares __repair-license-owner
+
+Hidden diagnostic: it does not appear in `--help` output and is not part of the supported surface.
+
+internal: repair root-owned license and activation lock files before service start
+
+```
+olivares __repair-license-owner
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | Data directory whose root-owned license and lock files to repair |
+
 #### Command: olivares account
 
 Manage your own account
@@ -709,6 +742,20 @@ olivares account show
 ```
 
 Declares no flags of its own; it takes those of [`olivares account`](#command-olivares-account) and the root command.
+
+#### Command: olivares activate
+
+Activate a paid edition with one activation key and switch this server in place
+
+```
+olivares activate
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | data directory of the service (default /var/lib/olivares on package installs) |
+| `--key-file` | `string` | none | read the activation key from a file instead of prompting |
+| `--transfer` | `bool` | `false` | move the license here from another server (at most 3 times in 30 days) |
 
 #### Command: olivares admin
 
@@ -829,7 +876,7 @@ olivares agent deploy <claude|codex|grok|opencode>
 
 #### Command: olivares agent managed-settings
 
-Render the Claude Code managed-settings.json that governs operated sessions (PEP hook)
+Render the Claude Code managed-settings.json that enforces policy on operated sessions (PEP hook)
 
 ```
 olivares agent managed-settings
@@ -2978,6 +3025,19 @@ olivares ddil verify
 | `--json` | `bool` | `false` | _hidden_. deprecated alias for -o json |
 | `--pubkey` | `string` | none | **required**. pinned raw Ed25519 public key (base64, or @file) |
 
+#### Command: olivares deactivate
+
+Free this server's activation slot so the key can be used on another server
+
+```
+olivares deactivate
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | data directory of the service (default /var/lib/olivares on package installs) |
+| `--key-file` | `string` | none | read the activation key from a file instead of prompting |
+
 #### Command: olivares doctor
 
 Check this host's installation and say what to fix
@@ -3315,6 +3375,19 @@ olivares dr verify
 | `--pg-restore` | `string` | `pg_restore` | pg_restore executable (PostgreSQL bundle with --scratch-dsn only) |
 | `--scratch-dsn` | `string` | none | PostgreSQL bundle only: a superuser maintenance DSN of the server (the role olivares setup uses), where a throwaway database and roles are created and dropped and the tenant inventory is restored, to restore the bundle there and verify the full chain; accepts a file:/env: reference only |
 
+#### Command: olivares edition-switch
+
+Verify local activation credentials and switch or refresh the entitled OS package
+
+```
+olivares edition-switch
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | data directory of the service (default /var/lib/olivares) |
+| `--from-unit` | `bool` | `false` | _hidden_. invoked by olivares-edition-switch.service |
+
 #### Command: olivares exit-codes
 
 Hidden diagnostic: it does not appear in `--help` output and is not part of the supported surface.
@@ -3377,6 +3450,39 @@ olivares firstparty-bins
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--require` | `stringSlice` | `[]` | comma-separated plugin binary names that MUST be embedded (exit non-zero otherwise) |
+
+#### Command: olivares git
+
+Git repositories in your folders: accept one whose configuration can run programs
+
+```
+olivares git
+```
+
+Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
+
+#### Command: olivares git trust
+
+Show a Git repository on the server and accept its configuration as it is now
+
+```
+olivares git trust <path>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--folder` | `string` | none | the folder that holds the repository (its ref) |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--session` | `string` | none | the session whose own folder holds the repository (its ref) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+| `--undo` | `bool` | `false` | end your acceptance of the repository |
+| `-y`, `--yes` | `bool` | `false` | accept without asking |
 
 #### Command: olivares gitpublish
 
@@ -3905,6 +4011,24 @@ olivares governance rbac grants
 
 Declares no flags of its own; it takes those of [`olivares governance rbac`](#command-olivares-governance-rbac) and the root command.
 
+#### Command: olivares governance rbac grants add
+
+Grant a folder to a person, a group or a department
+
+```
+olivares governance rbac grants add
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--department` | `string` | none | the id of the department (Olivares AI Business) |
+| `--expires` | `string` | none | when the grant ends, RFC 3339 (Olivares AI Business) |
+| `--folder` | `string` | none | the folder's name, as Files shows it, or its resource id |
+| `--group` | `string` | none | the id of the directory group (Olivares AI Business) |
+| `--note` | `string` | none | why it was granted, for the people who review it |
+| `--role` | `string` | none | viewer to read, editor to work |
+| `--user` | `string` | none | the person's id |
+
 #### Command: olivares governance rbac grants get
 
 One scoped grant
@@ -3926,6 +4050,18 @@ olivares governance rbac grants ls
 ```
 
 Aliases: `list`
+
+Declares no flags of its own; it takes those of [`olivares governance rbac grants`](#command-olivares-governance-rbac-grants) and the root command.
+
+#### Command: olivares governance rbac grants rm
+
+Remove a scoped grant
+
+```
+olivares governance rbac grants rm <id>
+```
+
+Aliases: `remove`, `revoke`
 
 Declares no flags of its own; it takes those of [`olivares governance rbac grants`](#command-olivares-governance-rbac-grants) and the root command.
 
@@ -4009,6 +4145,38 @@ olivares governance rbac roles ls
 Aliases: `list`
 
 Declares no flags of its own; it takes those of [`olivares governance rbac roles`](#command-olivares-governance-rbac-roles) and the root command.
+
+#### Command: olivares governance restrictions
+
+Stored restrictions below their edition, and how an administrator lifts them
+
+```
+olivares governance restrictions
+```
+
+Declares no flags of its own; it takes those of [`olivares governance`](#command-olivares-governance) and the root command.
+
+#### Command: olivares governance restrictions lift
+
+Lift a stored restriction for the organization, below its edition
+
+```
+olivares governance restrictions lift folders|providers|login-posture|managed-scim|tool-pins|department-policies|recording|decoys
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--yes` | `bool` | `false` | confirm the lift after reading what it opens |
+
+#### Command: olivares governance restrictions show
+
+What is in force, and exactly what a lift would open and to whom
+
+```
+olivares governance restrictions show [folders|providers|login-posture|managed-scim|tool-pins|department-policies|recording|decoys]
+```
+
+Declares no flags of its own; it takes those of [`olivares governance restrictions`](#command-olivares-governance-restrictions) and the root command.
 
 #### Command: olivares grok-hook
 
@@ -4579,7 +4747,7 @@ olivares license connect status
 
 #### Command: olivares license install
 
-Install a license into the data dir (verify + persist; apply live with SIGHUP / runtime reload)
+Install a license into the data dir (verify + persist; JSON by default, -o text for a concise summary)
 
 ```
 olivares license install <file|->
@@ -4701,6 +4869,8 @@ Show the effective license trust keyring of a data directory
 ```
 olivares license trust status
 ```
+
+Aliases: `show`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -5574,7 +5744,7 @@ olivares release manifest
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--advisory` | `stringArray` | `[]` | advisory/CVE id fixed by this release (repeatable) |
-| `--channel` | `string` | `stable` | channel: stable \| security (lts is accepted by the validator, but no lts line is produced) |
+| `--channel` | `string` | `stable` | channel: nightly \| stable \| security (lts is accepted by the validator, but no lts line is produced) |
 | `--dir` | `string` | `.` | directory holding the release archives |
 | `--edition` | `string` | none | edition stated by the signer; Olivares AI Enterprise may install a signed community bundle without a license; Community supports only --bundle --check. Leave unset on the public channel manifest for older binaries |
 | `--eol-at` | `string` | none | channel/line end-of-life date (RFC3339): recorded and printed, never enforced: a past date only warns, it never refuses (core/release/manifest.go:638-640) |
@@ -5619,7 +5789,7 @@ olivares release verify-channel-advance
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--candidate` | `string` | none | the manifest JSON about to be published (required) |
-| `--channel` | `string` | `stable` | channel to compare (stable \| security \| lts) |
+| `--channel` | `string` | `stable` | channel to compare (nightly \| stable \| security \| lts) |
 | `--endpoint` | `string` | `https://github.com/olivaresai/olivares` | the channel to read: a GitHub repository, one of its releases, or a static mirror base |
 | `--pubkey` | `string` | none | base64 or @file Ed25519 OTA key; when set the LIVE manifest's signature is verified before its version is believed |
 | `--timeout` | `duration` | `1m0s` | network timeout for reading the live channel |
@@ -5688,7 +5858,8 @@ olivares secrets grants add <env/name>
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--group` | `string` | none | the id of the directory group or department (Olivares AI Business) |
+| `--department` | `string` | none | the id of the department (Olivares AI Business) |
+| `--group` | `string` | none | the id of the directory group (Olivares AI Business) |
 | `--user` | `string` | none | the person's id |
 
 #### Command: olivares secrets grants ls
@@ -5729,7 +5900,8 @@ Aliases: `remove`, `revoke`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--group` | `string` | none | the id of the directory group or department (Olivares AI Business) |
+| `--department` | `string` | none | the id of the department (Olivares AI Business) |
+| `--group` | `string` | none | the id of the directory group (Olivares AI Business) |
 | `--user` | `string` | none | the person's id |
 
 #### Command: olivares secrets grants unregister
@@ -6027,6 +6199,26 @@ olivares session follow <session>
 | `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
 | `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
+#### Command: olivares session give-up-mask
+
+Give up the mask of a session's tool files that cannot complete
+
+```
+olivares session give-up-mask <session>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--dry-run` | `bool` | `false` | say what it would mask and what is listed now, and change nothing |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
 #### Command: olivares session handoff
 
 Continue a session in another tool or account as a new, linked session
@@ -6090,6 +6282,26 @@ Aliases: `list`
 | `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
 | `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
 | `--state` | `string` | none | only sessions in this state (pending\|waiting_approval\|running\|idle\|stopped\|failed\|cleaned) |
+| `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
+| `--timeout` | `duration` | `30s` | _hidden_. request timeout |
+| `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
+| `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
+
+#### Command: olivares session mask-forwarded
+
+Mask the values of variables forwarded to sessions by hand in shared homes
+
+```
+olivares session mask-forwarded <variable>...
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--ca-cert` | `string` | none | _hidden_. PEM CA bundle used to verify the engine (default: the active client context) |
+| `--dry-run` | `bool` | `false` | list the files the mask would touch and change nothing |
+| `--insecure` | `bool` | `false` | _hidden_. skip TLS certificate verification (self-signed development engines only) |
+| `--pin-sha256` | `stringArray` | `[]` | _hidden_. pinned leaf SPKI SHA-256, base64 or hex (repeatable); the engine prints it as pin_sha256 on the line reporting its certificate; default: the active client context |
+| `--server` | `string` | none | _hidden_. the engine's address, https://&lt;host&gt;:8443 (default $OLIVARES_SERVER_URL, then the saved sign-in) |
 | `--tenant` | `string` | none | _hidden_. tenant id (default $OLIVARES_TENANT or the active client context) |
 | `--timeout` | `duration` | `30s` | _hidden_. request timeout |
 | `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
@@ -7137,7 +7349,7 @@ olivares upgrade
 |---|---|---|---|
 | `--arch` | `string` | `amd64` | target architecture to download for |
 | `--bundle` | `string` | none | verify a local bundle with --check; offline installation requires Olivares AI Enterprise |
-| `--channel` | `string` | `stable` | release channel: stable \| security (lts is accepted by the validator, but no lts line is published) |
+| `--channel` | `string` | `stable` | release channel: nightly \| stable \| security (default stable; lts is accepted by the validator, but no lts line is published) |
 | `--check` | `bool` | `false` | show the upgrade plan (current -&gt; available, channel, CVEs) without swapping |
 | `--connect` | `bool` | `false` | with --enterprise: refresh this data directory's connected credential and download token by proof of possession ('license connect') instead of a pasted token; works when the installed credential has expired. It refreshes only when upgrade runs: a timer runs it on --timer-schedule, not at the credential's refresh planning boundary |
 | `--current-version` | `string` | none | declare the version installed at --target when it cannot be probed (cross-arch staging, a noexec mount, or a build from source); keeps anti-rollback and min_version armed instead of guessing |
@@ -7349,6 +7561,7 @@ Aliases: `show`
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--field` | `string` | none | the part to print: username, password, url, note or totp (default: the password, note or key) |
+| `--vault` | `string` | none | a shared vault, by name or id, instead of your own (Olivares AI Business) |
 
 #### Command: olivares vault import
 
@@ -7374,7 +7587,9 @@ olivares vault ls
 
 Aliases: `list`
 
-Declares no flags of its own; it takes those of [`olivares vault`](#command-olivares-vault) and the root command.
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--vault` | `string` | none | a shared vault, by name or id, instead of your own (Olivares AI Business) |
 
 #### Command: olivares vault put
 
@@ -7399,6 +7614,7 @@ olivares vault put <item>
 | `--type` | `string` | none | login, note or totp (default: inferred from what you give) |
 | `--url` | `string` | none | the login's website |
 | `--username` | `string` | none | the login's username |
+| `--vault` | `string` | none | a shared vault, by name or id, instead of your own (Olivares AI Business) |
 
 #### Command: olivares vault rm
 
@@ -7412,7 +7628,81 @@ Aliases: `delete`, `remove`
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--vault` | `string` | none | a shared vault, by name or id, instead of your own (Olivares AI Business) |
 | `-y`, `--yes` | `bool` | `false` | do not ask for confirmation |
+
+#### Command: olivares vault shared
+
+Shared vaults: secrets people read, shared with people, groups and departments
+
+```
+olivares vault shared
+```
+
+Declares no flags of its own; it takes those of [`olivares vault`](#command-olivares-vault) and the root command.
+
+#### Command: olivares vault shared create
+
+Make a shared vault; you are its owner
+
+```
+olivares vault shared create <name>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--share-by` | `string` | none | who may share it: owner (the default) or editor |
+
+#### Command: olivares vault shared ls
+
+List the shared vaults you hold a role at
+
+```
+olivares vault shared ls
+```
+
+Aliases: `list`
+
+Declares no flags of its own; it takes those of [`olivares vault shared`](#command-olivares-vault-shared) and the root command.
+
+#### Command: olivares vault shared share
+
+Share a vault with a person, a group or a department
+
+```
+olivares vault shared share <vault>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--department` | `string` | none | the id of the department (Olivares AI Business) |
+| `--group` | `string` | none | the id of the directory group (Olivares AI Business) |
+| `--role` | `string` | `viewer` | viewer, editor or owner |
+| `--user` | `string` | none | the person's id |
+
+#### Command: olivares vault shared shares
+
+Whom a shared vault is shared with
+
+```
+olivares vault shared shares <vault>
+```
+
+Declares no flags of its own; it takes those of [`olivares vault shared`](#command-olivares-vault-shared) and the root command.
+
+#### Command: olivares vault shared unshare
+
+End a vault's share with a person, a group or a department
+
+```
+olivares vault shared unshare <vault>
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--department` | `string` | none | the id of the department (Olivares AI Business) |
+| `--group` | `string` | none | the id of the directory group (Olivares AI Business) |
+| `--user` | `string` | none | the person's id |
 
 #### Command: olivares vault totp
 
@@ -7422,7 +7712,9 @@ Print the current authenticator code of an item
 olivares vault totp <item>
 ```
 
-Declares no flags of its own; it takes those of [`olivares vault`](#command-olivares-vault) and the root command.
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--vault` | `string` | none | a shared vault, by name or id, instead of your own (Olivares AI Business) |
 
 #### Command: olivares version
 

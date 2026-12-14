@@ -18,26 +18,32 @@ import (
 	"github.com/olivaresai/olivares/core/store"
 )
 
+type readOnlyFolderInput struct {
+	typed, canonical string
+}
+
 // Additional host access is a workspace administrator's choice. Store canonical
 // directories so replacing a symlink cannot redirect a later launch's authority.
-func (m *Module) normalizeWorkspaceReadOnlyFolders(paths []string) ([]string, error) {
+func (m *Module) normalizeWorkspaceReadOnlyFolderInputs(paths []string) ([]readOnlyFolderInput, []string, error) {
+	inputs := make([]readOnlyFolderInput, 0, len(paths))
 	out := []string{}
 	for _, path := range paths {
 		if !filepath.IsAbs(path) || strings.ContainsRune(path, '\x00') {
-			return nil, badRequest("read_only_folders entries must be absolute folder paths")
+			return nil, nil, badRequest("read_only_folders entries must be absolute folder paths")
 		}
 		resolved, err := filepath.EvalSymlinks(path)
 		if err != nil {
-			return nil, badRequest(fmt.Sprintf("The read-only folder %s is unavailable on this server.", path))
+			return nil, nil, badRequest(fmt.Sprintf("The read-only folder %s is unavailable on this server.", path))
 		}
 		if err := m.checkWorkspaceReadOnlyFolder(resolved); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if !slices.Contains(out, resolved) {
 			out = append(out, resolved)
+			inputs = append(inputs, readOnlyFolderInput{typed: path, canonical: resolved})
 		}
 	}
-	return out, nil
+	return inputs, out, nil
 }
 
 func (m *Module) checkWorkspaceReadOnlyFolder(path string) error {
@@ -49,6 +55,73 @@ func (m *Module) checkWorkspaceReadOnlyFolder(path string) error {
 	for _, protected := range m.rt.confineProtect {
 		if pathsOverlap(path, protected) {
 			return badRequest("read_only_folders cannot overlap protected engine folders")
+		}
+	}
+	return nil
+}
+
+// validateWorkspaceReadOnlyFoldersServerData refuses any read-only folder that touches
+// protected server data, login home roots, the folder home itself, the engine temporary
+// directory, or a personal allocation area other than this workspace's own personal root.
+func (m *Module) validateWorkspaceReadOnlyFoldersServerData(tenant model.TenantID, personalRoot string, inputs []readOnlyFolderInput) error {
+	cleanPersonal := ""
+	if personalRoot != "" {
+		cleanPersonal = filepath.Clean(personalRoot)
+	}
+	for _, in := range inputs {
+		personal := cleanPersonal != "" && within(cleanPersonal, in.canonical)
+		if t := m.serverDataTouched(tenant, in.canonical, personal); t.touches() {
+			return m.serverDataRefusalAtRegistration(in.typed, t)
+		}
+	}
+	return nil
+}
+
+// validateWorkspaceReadOnlyFoldersAccess refuses any read-only folder that overlaps another
+// organization's or another person's registered workspace or people's homes.
+func (m *Module) validateWorkspaceReadOnlyFoldersAccess(ctx context.Context, tenant model.TenantID, id model.ID, owner string, registered []registeredFolder, inputs []readOnlyFolderInput) error {
+	for _, in := range inputs {
+		if t := readOnlyFolderOverlap(registered, tenant, id, owner, in.canonical); t.touches() {
+			return m.serverDataRefusalAtRegistration(in.typed, t)
+		}
+		if t, touches := m.peoplesHomesTouchedFor(ctx, tenant, owner, in.canonical); touches {
+			return errFolderOverPeoplesHomes(in.typed, t)
+		}
+	}
+	return nil
+}
+
+// readOnlyFolderUseRefusal checks one stored read_only_folders path of a registered workspace
+// against protected engine folders, server data, other registered folders, and people's homes.
+// Both the stored path and (if it now resolves elsewhere) its symlink target are checked, and
+// refusals name only the workspace's stored path.
+func (m *Module) readOnlyFolderUseRefusal(ctx context.Context, tenant model.TenantID, id model.ID, owner, personalRoot string, registered []registeredFolder, roPath string) *runErr {
+	clean := filepath.Clean(roPath)
+	candidates := []string{clean}
+	if resolved := resolvedPath(clean); resolved != clean {
+		candidates = append(candidates, resolved)
+	}
+	cleanPersonal := ""
+	if personalRoot != "" {
+		cleanPersonal = filepath.Clean(personalRoot)
+	}
+	for _, candidate := range candidates {
+		if m.rt != nil {
+			for _, protected := range m.rt.confineProtect {
+				if pathsOverlap(candidate, protected) {
+					return &runErr{http.StatusConflict, fmt.Sprintf("The read-only folder %s overlaps a protected engine folder, so this workspace is not used.", clean)}
+				}
+			}
+		}
+		personal := cleanPersonal != "" && within(cleanPersonal, candidate)
+		if t := m.serverDataTouched(tenant, candidate, personal); t.touches() {
+			return serverDataRefusalAtUse(clean, t)
+		}
+		if t := readOnlyFolderOverlap(registered, tenant, id, owner, candidate); t.touches() {
+			return serverDataRefusalAtUse(clean, t)
+		}
+		if t, touches := m.peoplesHomesTouchedFor(ctx, tenant, owner, candidate); touches {
+			return errFolderUseOverPeoplesHomes(clean, t)
 		}
 	}
 	return nil
@@ -130,12 +203,30 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		changes = append(changes, workspaceSettingChange{colWsDataClass, *dataClass, raw})
 	}
 	if folders != nil {
-		canonical, err := m.normalizeWorkspaceReadOnlyFolders(*folders)
+		inputs, canonical, err := m.normalizeWorkspaceReadOnlyFolderInputs(*folders)
 		if err != nil {
 			return workspaceDTO{}, err
 		}
 		if checkHostPaths != nil {
 			if err := checkHostPaths(canonical); err != nil {
+				return workspaceDTO{}, err
+			}
+		}
+		if len(inputs) > 0 {
+			existingRec, existingOwner, err := m.loadWorkspaceRecWithOwner(ctx, tenant, ref)
+			if err != nil {
+				return workspaceDTO{}, err
+			}
+			wsID, _ := model.ParseID(existingRec.String(model.ColID))
+			personalRoot := existingRec.String(colWsPersonalRoot)
+			if err := m.validateWorkspaceReadOnlyFoldersServerData(tenant, personalRoot, inputs); err != nil {
+				return workspaceDTO{}, err
+			}
+			registered, err := m.registeredFolders(tenant, true)
+			if err != nil {
+				return workspaceDTO{}, fmt.Errorf("read the registered folders: %w", err)
+			}
+			if err := m.validateWorkspaceReadOnlyFoldersAccess(ctx, tenant, wsID, existingOwner, registered, inputs); err != nil {
 				return workspaceDTO{}, err
 			}
 		}
@@ -222,6 +313,9 @@ func (m *Module) patchWorkspace(ctx context.Context, tenant model.TenantID, ref 
 		out, err = toWorkspaceDTOForOwner(updated, owner)
 		return err
 	})
+	if err == nil && folders != nil && m.rt != nil {
+		m.rt.folderIndex.forget()
+	}
 	return out, err
 }
 

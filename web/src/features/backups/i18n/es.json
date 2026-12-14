@@ -218,6 +218,9 @@
     "notIncluded": "No incluido en esta copia",
     "notIncludedHint": "Estas rutas no están en esta copia. El motivo bajo cada una indica qué hacer, si procede.",
     "notIncludedReason": "Motivo: {{reason}}",
+    "license": "Licencia",
+    "licenseCarried": "Sellado en esta copia: {{files}}. Restaurada en el servidor donde se hizo, la licencia sigue funcionando (se conserva la licencia que ese servidor tenga para entonces). Restaurada en otro servidor, ese servidor vuelve sin una licencia activa hasta que la active allí: {{command}}",
+    "licenseTrustOnly": "En esta copia solo está sellado el documento de confianza de la licencia; ninguna licencia.",
     "loadFailed": "No se pudo cargar el detalle de la copia."
   },
   "empty": {

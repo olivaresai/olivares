@@ -273,7 +273,7 @@ func (m *Module) showContent(ctx context.Context, mc api.ModuleContext, rec mode
 // the conversation it was cut from, on that run in its own workspace, and the session is not
 // another person's reached under oversight (readsContent): the title is what they typed.
 func titleReadable(ctx context.Context, mc api.ModuleContext, rec model.Record) bool {
-	return readsContent(rec, mc.Principal) && mc.Admits(ctx, permRunOutput, runResource(rec))
+	return readsContent(rec, mc.Principal) && mc.Admits(auth.WithAuthorizationRecording(ctx, nil), permRunOutput, runResource(rec))
 }
 
 // runReadable is the question GET /runs/{ref} asks of its caller: sessions:run:read on

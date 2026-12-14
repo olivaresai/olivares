@@ -79,4 +79,31 @@ func TestPeopleWhoLeftAreTheRemovedSuspendedAndDeactivated(t *testing.T) {
 	if _, err := a.PeopleWhoLeft(ctx, model.SystemTenantID, asked); err == nil {
 		t.Error("PeopleWhoLeft of the system tenant answered, want a refusal")
 	}
+
+	// PeopleRemoved excludes temporarily suspended active members: only removed,
+	// deactivated, or unknown accounts have left.
+	removed, err := a.PeopleRemoved(ctx, tenant, asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRemoved := map[model.ID]bool{ids["removed"]: true, ids["deactivated"]: true, unknown: true}
+	if len(removed) != len(wantRemoved) {
+		t.Errorf("people removed = %v, want %v", removed, wantRemoved)
+	}
+	for id := range wantRemoved {
+		if !removed[id] {
+			t.Errorf("%s is not among the removed people: %v", id, removed)
+		}
+	}
+	for _, who := range []string{"emma", "suspended", "elsewhere"} {
+		if removed[ids[who]] {
+			t.Errorf("%s is still a member of the organization, yet is among PeopleRemoved", who)
+		}
+	}
+	if removed[super.UserID] {
+		t.Error("the deployment's superadmin is among PeopleRemoved")
+	}
+	if _, err := a.PeopleRemoved(ctx, model.SystemTenantID, asked); err == nil {
+		t.Error("PeopleRemoved of the system tenant answered, want a refusal")
+	}
 }

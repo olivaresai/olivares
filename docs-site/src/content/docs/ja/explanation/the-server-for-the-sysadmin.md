@@ -141,9 +141,9 @@ OpenAI または OpenAI 互換キーの Codex、Gemini キーの Antigravity（�
 各ツールが呼び出す先は、ファイアウォールの設定用に [Network destinations per tool](/reference/network-destinations/)（英語）に載っています。
 
 セッションは独自のネットワークを持ち、pasta（パッケージ `passt`）、または pasta がない環境やセッションに参加できない環境（Debian 12 の古い pasta）では slirp4netns がそれをサーバーのネットワークへルーティングします。パッケージはどちらかを必要とします。
-エンジンに `/dev/net/tun` が見えているとき（フォアグラウンドバイナリ、Alpine OpenRC、または `--device /dev/net/tun` を付けたコンテナ）、
-SSH 経由の Git、組織ネットワーク上のデータベース、任意の TCP や UDP など、あらゆるプロトコルが外へ出られます。サーバー自身のループバック（その API、ローカルのデータベース）にはセッションから届かず、サーバー側からセッションへ転送されるものもありません。 <!-- release -->`1.0.1`<!-- /release -->
-のパッケージ版 systemd インストール（`.deb`、`.rpm`、Arch、Olivares AI Server で `olivares.service` が `PrivateDevices=true` を設定している環境）を含む `/dev/net/tun` がない環境では、ネイティブセッションとフォルダーターミナルはセッションプロキシ経由の HTTP と HTTPS にのみ到達します。
+エンジンに `/dev/net/tun` が見えているとき（`PrivateDevices=true` を保ったままこのデバイスだけを取り込むパッケージの systemd ユニット、フォアグラウンドバイナリ、Alpine OpenRC、または `--device /dev/net/tun` を付けたコンテナ）、
+SSH 経由の Git、組織ネットワーク上のデータベース、任意の TCP や UDP など、あらゆるプロトコルが外へ出られます。サーバー自身のループバック（その API、ローカルのデータベース）にはセッションから届かず、サーバー側からセッションへ転送されるものもありません。
+`/dev/net/tun` がない環境（デバイスのないホストや、`--device /dev/net/tun` を付けずに動かすコンテナ）では、ネイティブセッションとフォルダーターミナルはセッションプロキシ経由の HTTP と HTTPS にのみ到達します。
 
 ## 誰がサーバーに到達するか
 

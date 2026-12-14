@@ -193,7 +193,7 @@ func (m *Module) resolveLaunchProfileInto(ctx context.Context, tenant model.Tena
 	}
 	// On a profile the organization shares, the session runs in its launcher's own home
 	// for it, never the profile's one home (shared_profile_home.go).
-	if snap, err = m.sessionHomes(tenant, prof, snap, launchHomeOwner(*p)); err != nil {
+	if snap, err = m.sessionHomes(ctx, tenant, prof, snap, launchHomeOwner(*p)); err != nil {
 		return err
 	}
 	p.ProviderHome = &snap

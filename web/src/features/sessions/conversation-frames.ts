@@ -128,9 +128,12 @@ export interface ConversationItem {
   /** A result the tool marked as an error (Claude Code `is_error`, an `error_*`
    * subtype): its text is the failure, and it is shown (F1C). */
   resultFailed?: boolean
-  /** The person pressed interrupt (Claude Code's "[Request interrupted by user]"): the turn
-   * ended as asked, which the row says quietly; it is no failure and no message. */
+  /** The turn was interrupted (Claude Code's "[Request interrupted by user]" or an
+   * engine turn_interrupted notice): the turn ended as asked; it is no failure and no message. */
   interrupted?: boolean
+  /** Who requested the interruption when known (`agent` for another session, `system` for
+   * Olivares, absent or `user` for the human operator). */
+  interruptedBy?: 'user' | 'agent' | 'system'
   /** The images the person attached to this message, by the id the engine keeps them
    * under (operator rows only). */
   attachments?: { id: string; mediaType: string }[]
@@ -2227,6 +2230,34 @@ function foldLine(
   // why): one row in the engine's words, whole, never folded into a quiet block. Any code
   // renders its message, so a new code needs no console change.
   if (type === 'olivares_notice') {
+    const code = asString(frame.code)
+    if (code === 'turn_interrupted') {
+      const rawKind = asString(frame.actor_kind)
+      const interruptedBy: 'user' | 'agent' | 'system' =
+        rawKind === 'agent' ? 'agent' : rawKind === 'system' ? 'system' : 'user'
+      const last = items.at(-1)
+      if (last?.kind === 'result' && last.interrupted) {
+        return [
+          ...items.slice(0, -1),
+          {
+            ...last,
+            interruptedBy,
+            raw: [...last.raw, trimmed],
+          },
+        ]
+      }
+      return [
+        ...endSpeakerThoughts(items, undefined, at, true),
+        {
+          kind: 'result',
+          id: nextId('result', items.length),
+          summary: 'Interrupted',
+          interrupted: true,
+          interruptedBy,
+          raw: [trimmed],
+        },
+      ]
+    }
     const message = asString(frame.message)
     const next = asString(frame.continue)
     if (message)
@@ -2782,7 +2813,17 @@ function foldLine(
     // THE INTERRUPT BUTTON'S ANSWER IS NOT THE PERSON'S WORDS: Claude Code writes
     // "[Request interrupted by user]" as a user frame. It is the turn's ending, told as
     // the result row; the `result` frame that follows joins it (below).
-    if (text.trimStart().startsWith(INTERRUPT_MARKER))
+    if (text.trimStart().startsWith(INTERRUPT_MARKER)) {
+      const last = items.at(-1)
+      if (last?.kind === 'result' && last.interrupted) {
+        return [
+          ...items.slice(0, -1),
+          {
+            ...last,
+            raw: [...last.raw, trimmed],
+          },
+        ]
+      }
       return [
         ...endSpeakerThoughts(items, undefined, at, true),
         {
@@ -2793,6 +2834,7 @@ function foldLine(
           raw: [trimmed],
         },
       ]
+    }
     const attachments = attachmentsOf(frame)
     const told = sentBefore(items, frame, text, at, seq)
     if (told >= 0) {

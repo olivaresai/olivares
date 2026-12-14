@@ -371,7 +371,7 @@ func testLANAddresses(t *testing.T) []string {
 	}
 	var names []string
 	for _, iface := range ifaces {
-		if iface.Flags&net.FlagUp == 0 {
+		if iface.Flags&net.FlagUp == 0 || isContainerOrVirtualInterface(iface.Name) {
 			continue
 		}
 		addresses, err := iface.Addrs()

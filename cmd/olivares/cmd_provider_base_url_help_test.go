@@ -19,7 +19,7 @@ import (
 // branch (modules/sessions/provider_record.go, validProviderBaseURL) the way
 // web/src/features/providers/kinds.test.ts reads it, so a change to the Go rule
 // without the help text fails here, and so does a help text that names a kind the
-// engine would refuse plain http for (#527: the help said https only).
+// engine would refuse plain http for (: the help said https only).
 func TestProviderAddBaseURLHelpStatesEnginePlainHTTPRule(t *testing.T) {
 	all, plainHTTP := engineProviderPlainHTTPKinds(t)
 	flag := newProviderAddCmd().Flags().Lookup("base-url")
@@ -63,7 +63,7 @@ func engineProviderPlainHTTPKinds(t *testing.T) (all, plainHTTP []string) {
 		t.Fatal("no plain-http branch in validProviderBaseURL; the reader is stale, not the rule")
 	}
 	// Every branch, not only the first: a rule split across two conditions must
-	// widen, never shrink, the kinds the texts promise (the review of #527).
+	// widen, never shrink, the kinds the texts promise (the review of).
 	for _, branch := range branches {
 		for _, m := range regexp.MustCompile(`kind == (ProviderKind\w+)`).FindAllStringSubmatch(branch[1], -1) {
 			v, ok := values[m[1]]

@@ -119,7 +119,7 @@ jobs:
 
       # Code scanning is a paid feature (Code Security) on a private repository, and this one keeps it off.
       # Where it is off, upload-sarif refuses every upload with "Code Security must be enabled", which
-      # stopped run 38479702180 before the verdict below. So the two SARIF uploads are skipped, with a log
+      # stopped a measured run before the verdict below. So the two SARIF uploads are skipped, with a log
       # line, when code scanning is unavailable. The scans always run and the verdict is unchanged.
       - name: code scanning available?
         id: code-scanning
@@ -127,7 +127,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         # python3 and the REST API, not the gh CLI: the self-hosted runner class has no gh
-        # (run 38790970818: "gh: command not found").
+        # (a measured run: "gh: command not found").
         run: |
           set -uo pipefail
           python3 - <<'PY'
@@ -184,8 +184,8 @@ jobs:
       # This step turns the two SARIF files into a verdict the issue step consumes.
       # Both SARIF files hold every fixable finding, whatever its severity: grype's cutoff only
       # sets its exit code, and trivy-action drops `severity` for SARIF. Both write High and
-      # Critical as level "error" and Medium as "warning", so only "error" counts here (run
-      # 41646803899 reported four Medium findings as HIGH by counting warnings too).
+      # Critical as level "error" and Medium as "warning", so only "error" counts here (a
+      # measured run reported four Medium findings as HIGH by counting warnings too).
       - name: image scanner findings at or above HIGH
         id: scanners
         env:

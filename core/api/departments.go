@@ -77,7 +77,7 @@ type GroupAdministrator interface {
 // a group's members are elevated to in the group's tenant. The licensed build's service
 // gates the write on its license and hands it to auth.Authenticator.ConfigureGroupRole,
 // which checks the escalation ceiling against the group's stored tenant and audits
-// scim.group.role.map. The mapping is Business (EDITIONS I9): a build or a service
+// scim.group.role.map. The mapping is Business: a build or a service
 // without it answers a non-empty role with 403 edition_required naming Business, and
 // clears a stored mapping (role "") through auth.Authenticator.ClearGroupRole, the
 // clear ConfigureGroupRole itself uses. What is stored stays readable (GET /v1/groups)
@@ -119,9 +119,9 @@ type WorkspacePlacement int
 const (
 	// PlacementUnknown: the records cannot tell a registered workspace from a department.
 	PlacementUnknown WorkspacePlacement = iota
-	// PlacementPlain: a registered workspace (EDITIONS T7).
+	// PlacementPlain: a registered workspace.
 	PlacementPlain
-	// PlacementDepartment: a department (EDITIONS I8).
+	// PlacementDepartment: a department.
 	PlacementDepartment
 )
 

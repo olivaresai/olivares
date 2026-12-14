@@ -1,0 +1,805 @@
+{
+ "about": [
+  "The helper argument vectors the published engines send when they run this binary as their confinement helper.",
+  "Each is taken from the code of the release named (source), every JSON field that release's payload type has set;",
+  "the vectors marked captured were read from the audit log (execve) of the published 1.0.1 engine on AlmaLinux 10,",
+  "with a copied file's text shortened and a profile id replaced. An engine still running while an update replaced",
+  "the binary at its path sends these: TestPublishedEnginesHelperArgumentsAreAccepted holds them."
+ ],
+ "releases": [
+  {
+   "release": "1.0.0",
+   "source": "d0b8b61890",
+   "vectors": [
+    {
+     "name": "mount namespace probe",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-v1",
+      "/tmp/olivares-mounts-probe-1"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "mount namespace probe that covers a directory",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-hide-v1",
+      "/tmp/olivares-mounts-probe-2"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "recursive read-only bind probe",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-recursive-v1",
+      "/tmp/olivares-mounts-probe-3"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "process view probe",
+     "args": [
+      "__olivares_confine",
+      "--process-view-probe-v1"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit policy (plugin jail)",
+     "args": [
+      "__olivares_confine",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit offline policy",
+     "args": [
+      "__olivares_confine",
+      "--offline-policy-v1",
+      "{\"Policy\":{\"Offline\":true,\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit policy under a mount layer and the socket filter",
+     "args": [
+      "__olivares_confine",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+      "--no-unix-sockets-v1",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "session helper policy flags under a mount layer",
+     "args": [
+      "__olivares_confine",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+      "--no-unix-sockets-v1",
+      "--require-truncate-protection",
+      "--sealed-files",
+      "/srv/eng/.olivares",
+      "--rw",
+      "/srv/eng",
+      "--ro",
+      "/usr",
+      "--protect",
+      "/etc/olivares",
+      "--sealed",
+      "/srv/eng/.olivares",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "session guard",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-v1",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "session guard of a setup",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-kill-tree-v1",
+      "7",
+      "8",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--rw",
+      "/srv/eng",
+      "--",
+      "/bin/sh",
+      "-c",
+      "make setup"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "session guard of a setup with a private view of processes",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-kill-tree-v1",
+      "--private-processes",
+      "7",
+      "8",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--rw",
+      "/srv/eng",
+      "--",
+      "/bin/sh",
+      "-c",
+      "make setup"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "process init",
+     "args": [
+      "__olivares_confine",
+      "--process-init-v1",
+      "9",
+      "10"
+     ],
+     "stage": "process-init",
+     "spec": {
+      "path": "/usr/bin/olivares",
+      "argv": [
+       "/usr/bin/olivares",
+       "__olivares_confine",
+       "--session-network-v1",
+       "6"
+      ]
+     },
+     "privateTemp": {
+      "cover": [
+       "/tmp",
+       "/var/tmp"
+      ],
+      "keep": [
+       "/tmp/.X11-unix"
+      ],
+      "tmp": "/var/lib/olivares/tool-tmp/p-1"
+     }
+    },
+    {
+     "name": "network supervisor",
+     "args": [
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "network",
+     "spec": {
+      "Container": false,
+      "Socket": "/var/lib/olivares/run/r1/relay.sock",
+      "Preview": "/var/lib/olivares/run/r1/preview.sock",
+      "CAPEM": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==",
+      "Policy": {
+       "Providers": [
+        "api.anthropic.com"
+       ],
+       "PublicProviders": [
+        "api.anthropic.com"
+       ],
+       "Controls": [
+        "control.example.org"
+       ],
+       "PublicOnly": false,
+       "OwnNetwork": false,
+       "Offline": false,
+       "Open": true,
+       "Tunnels": [
+        "git.example.org:22"
+       ],
+       "LoopbackPorts": [
+        11434
+       ],
+       "Granted": [
+        "registry.npmjs.org"
+       ]
+      },
+      "Files": 1,
+      "ReadyFD": 4,
+      "KeyFD": 5,
+      "Route": "/var/lib/olivares/run/route.sock",
+      "Args": [
+       "/usr/bin/olivares",
+       "__olivares_confine",
+       "--mounts-v1",
+       "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+       "--no-unix-sockets-v1",
+       "--policy-v1",
+       "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+       "--",
+       "/usr/bin/opencode",
+       "acp"
+      ]
+     },
+     "specFD": 6
+    },
+    {
+     "name": "network exec stage",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/opencode",
+      "acp"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "network exec stage under a mount layer",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/opencode",
+      "acp"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container network relay",
+     "args": [
+      "__olivares_confine",
+      "--session-container-network-v1",
+      "{\"Container\":true,\"Socket\":\"/var/lib/olivares/run/r1/relay.sock\",\"Preview\":\"/var/lib/olivares/run/r1/preview.sock\",\"CAPEM\":\"LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==\",\"Policy\":{\"Providers\":[\"api.anthropic.com\"],\"PublicProviders\":[\"api.anthropic.com\"],\"Controls\":[\"control.example.org\"],\"PublicOnly\":false,\"OwnNetwork\":false,\"Offline\":false,\"Open\":true,\"Tunnels\":[\"git.example.org:22\"],\"LoopbackPorts\":[11434],\"Granted\":[\"registry.npmjs.org\"]},\"Files\":0,\"ReadyFD\":3,\"Route\":\"/var/lib/olivares/run/route.sock\",\"Args\":[\"/usr/local/bin/claude\",\"-p\"],\"KeyFile\":\"/var/lib/olivares/run/r1/relay.key\"}"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container exec stage",
+     "args": [
+      "__olivares_confine",
+      "--session-container-exec-v1",
+      "3",
+      "/usr/local/bin/claude",
+      "-p"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container folder check",
+     "args": [
+      "__olivares_confine",
+      "--session-container-folders-v1",
+      "{\"Socket\":\"/var/lib/olivares/run/r1/folders.sock\",\"KeyFile\":\"/var/lib/olivares/run/r1/folders.key\",\"Control\":{\"Target\":\"/var/lib/olivares/run/r1\",\"Dev\":2049,\"Ino\":77},\"Mounts\":[{\"Target\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]}",
+      "--",
+      "/usr/local/bin/claude",
+      "-p"
+     ],
+     "stage": "container-folders"
+    },
+    {
+     "name": "scope environment stage",
+     "args": [
+      "__olivares_confine",
+      "--scope-env-v1",
+      "-u",
+      "INVOCATION_ID",
+      "XDG_RUNTIME_DIR=/run/user/994",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-guard-v1",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "scope-env"
+    }
+   ]
+  },
+  {
+   "release": "1.0.1",
+   "source": "00d436a6a1",
+   "vectors": [
+    {
+     "name": "mount namespace probe",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-v1",
+      "/tmp/olivares-mounts-probe-1"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "mount namespace probe that covers a directory",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-hide-v1",
+      "/tmp/olivares-mounts-probe-2"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "recursive read-only bind probe",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-recursive-v1",
+      "/tmp/olivares-mounts-probe-3"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "process view probe",
+     "args": [
+      "__olivares_confine",
+      "--process-view-probe-v1"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit policy (plugin jail)",
+     "args": [
+      "__olivares_confine",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit offline policy",
+     "args": [
+      "__olivares_confine",
+      "--offline-policy-v1",
+      "{\"Policy\":{\"Offline\":true,\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "explicit policy under a mount layer and the socket filter",
+     "args": [
+      "__olivares_confine",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}],\"Isolate\":[{\"Root\":\"/tmp/olivares-mounts-probe-1\",\"Keep\":\"/tmp/olivares-mounts-probe-1/keep\"}]}",
+      "--no-unix-sockets-v1",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "session helper policy flags under a mount layer",
+     "args": [
+      "__olivares_confine",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}],\"Isolate\":[{\"Root\":\"/tmp/olivares-mounts-probe-1\",\"Keep\":\"/tmp/olivares-mounts-probe-1/keep\"}]}",
+      "--no-unix-sockets-v1",
+      "--require-truncate-protection",
+      "--sealed-files",
+      "/srv/eng/.olivares",
+      "--rw",
+      "/srv/eng",
+      "--ro",
+      "/usr",
+      "--protect",
+      "/etc/olivares",
+      "--sealed",
+      "/srv/eng/.olivares",
+      "--",
+      "/usr/bin/git",
+      "status"
+     ],
+     "stage": "filesystem"
+    },
+    {
+     "name": "session guard",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-v1",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "session guard of a setup",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-kill-tree-v1",
+      "7",
+      "8",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--rw",
+      "/srv/eng",
+      "--",
+      "/bin/sh",
+      "-c",
+      "make setup"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "session guard of a setup with a private view of processes",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-kill-tree-v1",
+      "--private-processes",
+      "7",
+      "8",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--rw",
+      "/srv/eng",
+      "--",
+      "/bin/sh",
+      "-c",
+      "make setup"
+     ],
+     "stage": "session-guard"
+    },
+    {
+     "name": "process init",
+     "args": [
+      "__olivares_confine",
+      "--process-init-v1",
+      "9",
+      "10"
+     ],
+     "stage": "process-init",
+     "spec": {
+      "path": "/usr/bin/olivares",
+      "argv": [
+       "/usr/bin/olivares",
+       "__olivares_confine",
+       "--session-network-v1",
+       "6"
+      ]
+     },
+     "privateTemp": {
+      "cover": [
+       "/tmp",
+       "/var/tmp"
+      ],
+      "keep": [
+       "/tmp/.X11-unix"
+      ],
+      "tmp": "/var/lib/olivares/tool-tmp/p-1"
+     }
+    },
+    {
+     "name": "network supervisor",
+     "args": [
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "network",
+     "spec": {
+      "Container": false,
+      "Socket": "/var/lib/olivares/run/r1/relay.sock",
+      "Preview": "/var/lib/olivares/run/r1/preview.sock",
+      "CAPEM": "LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==",
+      "Policy": {
+       "Providers": [
+        "api.anthropic.com"
+       ],
+       "PublicProviders": [
+        "api.anthropic.com"
+       ],
+       "Controls": [
+        "control.example.org"
+       ],
+       "PublicOnly": false,
+       "OwnNetwork": false,
+       "Offline": false,
+       "Open": true,
+       "Tunnels": [
+        "git.example.org:22"
+       ],
+       "LoopbackPorts": [
+        11434
+       ],
+       "Granted": [
+        "registry.npmjs.org"
+       ],
+       "Loopback": true
+      },
+      "Files": 1,
+      "ReadyFD": 4,
+      "KeyFD": 5,
+      "Route": "/var/lib/olivares/run/route.sock",
+      "Args": [
+       "/usr/bin/olivares",
+       "__olivares_confine",
+       "--mounts-v1",
+       "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}],\"Isolate\":[{\"Root\":\"/tmp/olivares-mounts-probe-1\",\"Keep\":\"/tmp/olivares-mounts-probe-1/keep\"}]}",
+       "--no-unix-sockets-v1",
+       "--policy-v1",
+       "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+       "--",
+       "/usr/bin/opencode",
+       "acp"
+      ]
+     },
+     "specFD": 6
+    },
+    {
+     "name": "network exec stage",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/opencode",
+      "acp"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "network exec stage under a mount layer",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--mounts-v1",
+      "{\"ReadOnly\":[\"/srv/eng/.git/hooks\"],\"ReadOnlyFiles\":[\"/var/lib/olivares/skills/s1\"],\"Pin\":[\"/srv/eng\"],\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}],\"Isolate\":[{\"Root\":\"/tmp/olivares-mounts-probe-1\",\"Keep\":\"/tmp/olivares-mounts-probe-1/keep\"}]}",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\"],\"ReadOnly\":[\"/usr\",\"/etc\"],\"Protect\":[\"/etc/olivares\"],\"Sealed\":[\"/srv/eng/.olivares\"],\"NoDelete\":[\"/srv/eng/keep\"],\"KeepWritable\":[\"/srv/eng/keep/.git\"],\"ReadFiles\":[{\"Path\":\"/etc/hosts\",\"Dev\":2049,\"Ino\":131}],\"SealedByMounts\":true,\"SealedFileTrees\":[\"/srv/eng/.olivares\"],\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10},\"ExecDomain\":\"olivares_terminal_t\",\"Guarded\":[\"/srv/eng/.git/hooks\"],\"Pinned\":[\"/srv/eng\"],\"JudgedDirs\":[{\"Path\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]},\"Program\":\"/usr/bin/git\",\"Handles\":[{\"FD\":3,\"Path\":\"/srv/eng/.olivares\"}],\"Folder\":{\"FD\":4,\"Path\":\"/srv/eng\"},\"ReadyFD\":5}",
+      "--",
+      "/usr/bin/opencode",
+      "acp"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container network relay",
+     "args": [
+      "__olivares_confine",
+      "--session-container-network-v1",
+      "{\"Container\":true,\"Socket\":\"/var/lib/olivares/run/r1/relay.sock\",\"Preview\":\"/var/lib/olivares/run/r1/preview.sock\",\"CAPEM\":\"LS0tLS1CRUdJTiBDRVJUSUZJQ0FURS0tLS0tCg==\",\"Policy\":{\"Providers\":[\"api.anthropic.com\"],\"PublicProviders\":[\"api.anthropic.com\"],\"Controls\":[\"control.example.org\"],\"PublicOnly\":false,\"OwnNetwork\":false,\"Offline\":false,\"Open\":true,\"Tunnels\":[\"git.example.org:22\"],\"LoopbackPorts\":[11434],\"Granted\":[\"registry.npmjs.org\"],\"Loopback\":true},\"Files\":0,\"ReadyFD\":3,\"Route\":\"/var/lib/olivares/run/route.sock\",\"Args\":[\"/usr/local/bin/claude\",\"-p\"],\"KeyFile\":\"/var/lib/olivares/run/r1/relay.key\"}"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container exec stage",
+     "args": [
+      "__olivares_confine",
+      "--session-container-exec-v1",
+      "3",
+      "/usr/local/bin/claude",
+      "-p"
+     ],
+     "stage": "network"
+    },
+    {
+     "name": "container folder check",
+     "args": [
+      "__olivares_confine",
+      "--session-container-folders-v1",
+      "{\"Socket\":\"/var/lib/olivares/run/r1/folders.sock\",\"KeyFile\":\"/var/lib/olivares/run/r1/folders.key\",\"Control\":{\"Target\":\"/var/lib/olivares/run/r1\",\"Dev\":2049,\"Ino\":77},\"Mounts\":[{\"Target\":\"/srv/eng\",\"Dev\":2049,\"Ino\":4242}]}",
+      "--",
+      "/usr/local/bin/claude",
+      "-p"
+     ],
+     "stage": "container-folders"
+    },
+    {
+     "name": "scope environment stage",
+     "args": [
+      "__olivares_confine",
+      "--scope-env-v1",
+      "-u",
+      "INVOCATION_ID",
+      "XDG_RUNTIME_DIR=/run/user/994",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-guard-v1",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "scope-env"
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (1)",
+     "args": [
+      "__olivares_confine",
+      "--mounts-probe-hide-v1",
+      "/tmp/olivares-mounts-probe-3095439133"
+     ],
+     "stage": "filesystem",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (2)",
+     "args": [
+      "__olivares_confine",
+      "--mounts-v1",
+      "{\"ReadOnly\":null,\"ReadOnlyFiles\":null,\"Pin\":null,\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+      "--rw",
+      "/var/lib/olivares/tools/opencode/.staging.2.5.1-linux-x64-baseline.221c59c3346cbd8e/.probe",
+      "--protect",
+      "/etc/olivares",
+      "--protect",
+      "/var/lib/olivares",
+      "--protect",
+      "/var/lib/olivares/.config/olivares",
+      "--",
+      "/var/lib/olivares/tools/opencode/.staging.2.5.1-linux-x64-baseline.221c59c3346cbd8e/bin/opencode",
+      "--version"
+     ],
+     "stage": "filesystem",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (3)",
+     "args": [
+      "__olivares_confine",
+      "--scope-env-v1",
+      "-u",
+      "INVOCATION_ID",
+      "-u",
+      "XDG_RUNTIME_DIR",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-guard-v1",
+      "--private-processes",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "scope-env",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (4)",
+     "args": [
+      "__olivares_confine",
+      "--session-guard-v1",
+      "--private-processes",
+      "7",
+      "/usr/bin/olivares",
+      "--",
+      "/usr/bin/olivares",
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "session-guard",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (5)",
+     "args": [
+      "__olivares_confine",
+      "--process-init-v1",
+      "7",
+      "8"
+     ],
+     "stage": "process-init",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (6)",
+     "args": [
+      "__olivares_confine",
+      "--session-network-v1",
+      "6"
+     ],
+     "stage": "network",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (7)",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\",\"/var/lib/olivares/profile-homes/ppf_01a264c4-0000-7000-8000-000000000001/.config/opencode\",\"/var/lib/olivares/profile-homes/ppf_01a264c4-0000-7000-8000-000000000001\",\"/var/lib/olivares/tool-tmp/p-1419238147\",\"/dev/pts\",\"/dev/shm\"],\"ReadOnly\":[\"/var/lib/olivares/tools/.ripgrep/15.1.0-x86_64-unknown-linux-musl\",\"/usr\",\"/bin\",\"/sbin\",\"/lib\",\"/lib32\",\"/lib64\",\"/libx32\",\"/etc\",\"/opt\",\"/proc\",\"/sys\",\"/snap\",\"/nix\",\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin\",\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin\",\"/usr/bin/olivares\"],\"Protect\":[\"/etc/olivares\",\"/var/lib/olivares\",\"/var/lib/olivares/.config/olivares\",\"/var/lib/olivares/olivares.db\",\"/var/lib/olivares/olivares.db-wal\",\"/var/lib/olivares/olivares.db-shm\",\"/var/lib/olivares/olivares.db-journal\"],\"Sealed\":null,\"NoDelete\":null,\"KeepWritable\":null,\"ReadFiles\":null,\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/zero\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/full\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/random\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/urandom\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/tty\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/ptmx\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10}},\"Program\":\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin/opencode\",\"Folder\":{\"FD\":3,\"Path\":\"/srv/eng\"}}",
+      "--",
+      "/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin/opencode",
+      "acp"
+     ],
+     "stage": "network",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (8)",
+     "args": [
+      "__olivares_confine",
+      "--process-view-probe-v1"
+     ],
+     "stage": "filesystem",
+     "captured": true
+    },
+    {
+     "name": "captured from the published 1.0.1 engine in the lab (9)",
+     "args": [
+      "__olivares_confine",
+      "--session-network-exec-v1",
+      "4",
+      "--mounts-v1",
+      "{\"ReadOnly\":null,\"ReadOnlyFiles\":null,\"Pin\":null,\"Hide\":[\"/run/user/994\"],\"Copies\":[{\"Path\":\"/etc/ssh/ssh_config.d\",\"Files\":[{\"Name\":\"50-redhat.conf\",\"Content\":\"TWF0Y2ggZmluYWwgYWxsCglJbmNsdWRlIC9ldGMvY3J5cHRvLXBvbGljaWVzL2JhY2stZW5kcy9vcGVuc3NoLmNvbmZpZwoJR1NTQVBJQXV0aGVudGljYXRpb24geWVzCg==\"}]}]}",
+      "--policy-v1",
+      "{\"Policy\":{\"ReadWrite\":[\"/srv/eng\",\"/var/lib/olivares/profile-homes/ppf_01a264c4-0000-7000-8000-000000000001/.config/opencode\",\"/var/lib/olivares/profile-homes/ppf_01a264c4-0000-7000-8000-000000000001\",\"/var/lib/olivares/tool-tmp/p-3658446889\",\"/dev/pts\",\"/dev/shm\"],\"ReadOnly\":[\"/var/lib/olivares/tools/.ripgrep/15.1.0-x86_64-unknown-linux-musl\",\"/usr\",\"/bin\",\"/sbin\",\"/lib\",\"/lib32\",\"/lib64\",\"/libx32\",\"/etc\",\"/opt\",\"/proc\",\"/sys\",\"/snap\",\"/nix\",\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin\",\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin\",\"/usr/bin/olivares\"],\"Protect\":[\"/etc/olivares\",\"/var/lib/olivares\",\"/var/lib/olivares/.config/olivares\",\"/var/lib/olivares/olivares.db\",\"/var/lib/olivares/olivares.db-wal\",\"/var/lib/olivares/olivares.db-shm\",\"/var/lib/olivares/olivares.db-journal\"],\"Sealed\":null,\"NoDelete\":null,\"KeepWritable\":null,\"ReadFiles\":null,\"Devices\":[{\"Path\":\"/dev/null\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/zero\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/full\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/random\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/urandom\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/tty\",\"Write\":true,\"Execute\":true,\"IOCTL\":true},{\"Path\":\"/dev/ptmx\",\"Write\":true,\"Execute\":true,\"IOCTL\":true}],\"Limits\":{\"CoreSize\":0,\"FileSize\":68719476736,\"Nice\":10}},\"Program\":\"/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin/opencode\",\"Folder\":{\"FD\":3,\"Path\":\"/srv/eng\"}}",
+      "--",
+      "/var/lib/olivares/tools/opencode/2.5.1-linux-x64-baseline/bin/opencode",
+      "acp"
+     ],
+     "stage": "network",
+     "captured": true
+    }
+   ]
+  }
+ ]
+}

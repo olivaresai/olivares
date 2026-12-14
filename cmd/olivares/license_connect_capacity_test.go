@@ -24,9 +24,11 @@ import (
 	"github.com/olivaresai/olivares/core/license/connectv1"
 )
 
-// license_active_elsewhere: an Engineer or Business license is active on one server at a time (EDITIONS.md
-// rule 6, F8); the owner releases it on the server where it is active, or adds a license for this one.
-var capacityRefusalCodes = []string{"quota_exhausted", "order_form_policy_required", "license_active_elsewhere"}
+// license_active_elsewhere: an Engineer or Business license is active on one server at a time;
+// the owner releases it on the server where it is active, or adds a license for this one.
+// release_not_offered: the selected channel has not published a release for the license yet,
+// checked before the approval is consumed.
+var capacityRefusalCodes = []string{"quota_exhausted", "order_form_policy_required", "license_active_elsewhere", "release_not_offered"}
 
 // refusalHookFor names the stub step that answers the completion of op.
 func refusalHookFor(op string) string {
@@ -115,6 +117,9 @@ func TestConnectApprovedCompletionRefusedForCapacityKeepsTheApproval(t *testing.
 				if code == "license_active_elsewhere" {
 					wants = append(wants, "active on build-01 since 2026-11-02 08:30 UTC", "release it there in the customer portal",
 						"or add a license for this server")
+				}
+				if code == "release_not_offered" {
+					wants = append(wants, "The owner's approval and this completion are kept", "15 minutes", "once the channel publishes a release for this license")
 				}
 				for _, want := range wants {
 					if !strings.Contains(c.lastError, want) {
@@ -209,18 +214,22 @@ func TestConnectOtherApprovedCompletionRefusalsStillEndTheRequest(t *testing.T) 
 // owner-approved deletion end their steps exactly as before.
 func TestConnectCapacityRefusalOutsideApprovedCompletionsIsUnchanged(t *testing.T) {
 	t.Run("refresh", func(t *testing.T) {
-		stub := newConnectStub(t)
-		c := newConnectCLI(t, stub)
-		c.bind()
-		licenseBefore := c.license()
-		stub.mu.Lock()
-		stub.refuse["refresh"] = stubRefusal{http.StatusConflict, "quota_exhausted"}
-		stub.mu.Unlock()
-		if exit, rep := c.run("refresh"); exit != exitcode.Conflict {
-			t.Fatalf("refresh = %d %v, want Conflict", exit, rep)
-		}
-		if st := c.state(); st.Pending != nil || strings.Contains(c.lastError, "run the same command again") || !bytes.Equal(c.license(), licenseBefore) {
-			t.Fatalf("a capacity-refused refresh kept its step or changed the license: %+v %s", st.Pending, c.lastError)
+		for _, code := range []string{"quota_exhausted", "release_not_offered"} {
+			t.Run(code, func(t *testing.T) {
+				stub := newConnectStub(t)
+				c := newConnectCLI(t, stub)
+				c.bind()
+				licenseBefore := c.license()
+				stub.mu.Lock()
+				stub.refuse["refresh"] = stubRefusal{http.StatusConflict, code}
+				stub.mu.Unlock()
+				if exit, rep := c.run("refresh"); exit != exitcode.Conflict {
+					t.Fatalf("refresh (%s) = %d %v, want Conflict", code, exit, rep)
+				}
+				if st := c.state(); st.Pending != nil || strings.Contains(c.lastError, "run the same command again") || !bytes.Equal(c.license(), licenseBefore) {
+					t.Fatalf("a refused refresh (%s) kept its step or changed the license: %+v %s", code, st.Pending, c.lastError)
+				}
+			})
 		}
 	})
 	t.Run("request", func(t *testing.T) {

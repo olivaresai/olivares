@@ -18,8 +18,8 @@ import (
 	voiceschema "github.com/olivaresai/olivares/modules/schema/voice"
 )
 
-// The Community build does not carry the voice module (EDITIONS: Engineer). Rule 2.5 of
-// EDITIONS names the build that reads below: in the build that carries a module, what was
+// The Community build does not carry the voice module (Engineer). Reads below hold in the
+// build that carries the module: in the build that carries a module, what was
 // stored stays readable under a lapsed or lower license; the Community build carries none of
 // a module placed above Community, so there what was stored stays in the store (and in
 // `olivares dr backup`) and the same server reads it again with a license. A Community server

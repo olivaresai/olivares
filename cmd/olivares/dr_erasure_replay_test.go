@@ -163,8 +163,8 @@ func newErasedEstate(t *testing.T, erase eraseFunc) erasedEstate {
 
 // A person erased after the backup was taken must not come back when that
 // backup is restored: the restore reapplies the erasure, says so, and the
-// chain still verifies. Backup and restore are every edition's (EDITIONS.md
-// V4) and so is the right of an erased person to stay erased: the engine that
+// chain still verifies. Backup and restore are every edition's and so is the right of an erased
+// person to stay erased: the engine that
 // restores here carries no compliance module in a Community build, and the
 // erasure is the one a Business engine leaves (its tombstone and its account
 // leg), recorded through the stored records every edition keeps.

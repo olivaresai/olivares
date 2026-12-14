@@ -39,7 +39,7 @@
 //
 // Regenerate deliberately, never automatically:
 //
-//	cd commercial/license-worker && OLIVARES_WRITE_V3_ROUTE_VECTOR=1 node --test test/dodo-issue.test.ts
+//	the license worker's vector test, run with OLIVARES_WRITE_V3_ROUTE_VECTOR=1
 //
 // which leaves THIS test red until it is re-run. That order is the point: a vector that can
 // bless itself agrees with any change, including a wrong one.
@@ -72,7 +72,7 @@ func routeBlobAndKey(t *testing.T) (string, ed25519.PublicKey) {
 	if err != nil {
 		t.Fatalf("the route's signed blob is missing (%v).\n"+
 			"Regenerate it from the issuer:\n"+
-			"  cd commercial/license-worker && OLIVARES_WRITE_V3_ROUTE_VECTOR=1 node --test test/dodo-issue.test.ts", err)
+			"  regenerate it with the license worker's vector test (OLIVARES_WRITE_V3_ROUTE_VECTOR=1)", err)
 	}
 	fixture, err := os.ReadFile(filepath.Clean(v3RouteWireFixture))
 	if err != nil {

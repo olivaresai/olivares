@@ -29,8 +29,8 @@
     "cliHint": "要进行完整的离线检查（包括事件签名），请运行："
   },
   "notice": {
-    "signedAt": "链已验证 · 最后一条记录签名于 {{time}}",
-    "pending": "链已验证 · 尚无已签名的记录",
+    "signedAt": "链已验证 · {{time}} 的检查点已证明至记录 {{seq}}",
+    "pending": "链已验证 · 尚无已签名的检查点",
     "attested": "链已验证 · 已证明至记录 {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "已通过共享保险库中的密钥生成一次性验证码",
     "sessions_egress_grant": "已授予会话网络访问权限",
     "sessions_connection_used": "会话使用了连接",
+    "sessions_source_refused": "来源绑定拒绝了会话使用的来源",
     "sessions_git_attribution_changed": "已更改 Git 作者署名",
+    "sessions_git_trust_accept": "已接受 Git 仓库",
+    "sessions_git_trust_undo": "已撤销 Git 仓库的接受",
     "sessions_limit_resume_settings_changed": "已更改达到上限后继续运行的设置",
     "sessions_personal_folders_changed": "已更改个人文件夹",
     "sessions_provider_account_adopt": "已接管提供商账户",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "已关闭终端",
     "sessions_terminal_command": "已在终端运行命令",
     "sessions_terminal_start": "已打开终端",
+    "sessions_tool_file_mask_given_up": "已放弃会话工具文件脱敏",
     "sessions_tool_version_pinned": "已固定工具版本",
     "sessions_tool_version_unpinned": "已取消固定工具版本",
     "sessions_workspace_agent": "智能体已读取文件夹中的文件",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "受监视的拉取请求已唤醒会话",
     "gitpublish_pr_watch_cleaned_deleted_run": "删除会话后已移除拉取请求监视",
     "session_request_secret": "会话已请求密钥",
-    "sessions_skills_degraded": "已为会话跳过不受支持的技能"
+    "sessions_skills_degraded": "已为会话跳过不受支持的技能",
+    "auth_login_policy_lifted": "已解除存储的登录策略",
+    "governance_access_lifted": "已解除文件夹限制",
+    "sessions_providers_assigned": "已记录提供商分配规则",
+    "sessions_providers_lifted": "已解除提供商分配规则",
+    "sessions_restrictions_lifted": "已解除存储的控制"
   },
   "targets": {
     "core_policy": "策略"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "显示内部记录",
     "hide": "隐藏内部记录",
-    "allHidden": "目前已加载的全部是内部记录。"
+    "noneShown": "隐藏内部记录时没有可显示的内容。"
   },
   "ledger": {
     "query": "账本查询",

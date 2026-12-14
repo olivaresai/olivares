@@ -6,11 +6,9 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -134,11 +132,12 @@ func drTargetAccounts(ctx context.Context, sf drFlags, env string) (int, error) 
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return 0, nil
 	}
-	db, err := sql.Open("sqlite", (&url.URL{Scheme: "file", Path: path, RawQuery: "mode=ro"}).String())
+	// Read so that a restore this check refuses leaves the target as it found it (dr_restore_undo.go).
+	db, done, err := openRestoreTargetSQLite(path)
 	if err != nil {
 		return 0, err
 	}
-	defer db.Close() //nolint:errcheck // a read-only probe
+	defer done()
 	var present int
 	if err := db.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?", sessions.ProviderAccountTable).Scan(&present); err != nil || present == 0 {
 		return 0, err

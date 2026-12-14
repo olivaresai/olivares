@@ -92,7 +92,7 @@ CEIL_RS, TO_RS = spec["root_step_ceiling_minutes"], spec["root_go_timeout_minute
 # ⛔ «race this root shard» WAS MISSING, and the fault was mine: I wrote the root shift matrix and
 # did not add its step here, so the report read the SEVEN shifts as «COULD NOT
 # LOOK: no measurement step» — an instrument blind to exactly the change that introduced it. It shows in
-# run 33396907337: seven rows with no data and the groups with theirs.
+# a measured run: seven rows with no data and the groups with theirs.
 MEASURING = ("race this root shard",
              "race this group",
              "race every workspace module except the cmd/olivares root package",

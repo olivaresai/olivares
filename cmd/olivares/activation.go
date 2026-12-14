@@ -63,6 +63,42 @@ type ActivationEntry struct {
 	// Reason is a human explanation for a pending entry (what to fill/review before
 	// it activates). Empty for an active entry. Display-only.
 	Reason string `json:"reason,omitempty"`
+	// Source says who turned the add-on on when it was not an operator:
+	// ActivationSourceLicense for an add-on the license turned on by itself (the
+	// catalog's safe defaults on a licensed deployment that had decided nothing).
+	// Empty is an operator's choice. It is cleared the moment an operator acts on the
+	// add-on (enable names it, configure or promote changes it): from then on it is theirs.
+	Source string `json:"source,omitempty"`
+}
+
+// ActivationSourceLicense marks an entry the license turned on by itself, with no operator
+// input (the licensed defaults). Those entries are turned off when the license is released
+// or ends (releaseLicensedDefaults): they were never the operator's choice, and a Community
+// binary refuses to start over them.
+const ActivationSourceLicense = "licensed-defaults"
+
+// activationLicenseActor is who a manifest written by the licensed defaults names
+// (UpdatedBy), and the actor of their audit event.
+const activationLicenseActor = "system:licensed-defaults"
+
+// fromLicense reports whether the license turned this entry on by itself.
+func (e ActivationEntry) fromLicense() bool { return e.Source == ActivationSourceLicense }
+
+// markLegacyLicenseEntries gives the entries of a manifest written before entries carried
+// their Source (Olivares AI Business 1.0.0 to 1.0.2 candidates) the Source they had: a
+// manifest the licensed defaults wrote and nothing changed since (its preset and its writer
+// are still theirs) holds only what the license turned on. Any other manifest is left as it
+// is, so an entry whose origin cannot be told stays the operator's: the Community start
+// then refuses and names it, and nothing an operator chose is turned off on a guess.
+func (m *ActivationManifest) markLegacyLicenseEntries() {
+	if m == nil || m.Preset != ActivationSourceLicense || m.UpdatedBy != activationLicenseActor {
+		return
+	}
+	for i := range m.Entries {
+		if m.Entries[i].Source == "" {
+			m.Entries[i].Source = ActivationSourceLicense
+		}
+	}
 }
 
 // ActivationManifest is the governed activation state: which add-ons a preset
@@ -121,6 +157,7 @@ func LoadActivationManifest(dataDir string) (*ActivationManifest, error) {
 	if m.Version == "" {
 		m.Version = activationManifestVersion
 	}
+	m.markLegacyLicenseEntries()
 	return &m, nil
 }
 
@@ -197,40 +234,50 @@ func SaveActivationManifest(dataDir string, m *ActivationManifest, now time.Time
 // SaveActivationManifestOwned writes the manifest after AdmitActivationModules.
 // owned == nil skips the purchase check (legacy preset writer). A non-nil
 // owned list — including empty — is deny-closed. When run as root over a data
-// directory owned by the engine's service account, the written manifest is
-// handed to that account so the service can read its 0600 file on start.
-func SaveActivationManifestOwned(dataDir string, m *ActivationManifest, owned []string, now time.Time) (err error) {
+// directory owned by the engine's service account, the staged manifest is given
+// to that account before it is renamed into place, so the service can read its
+// 0600 file on start whatever instant the command stops at (writeAtomicOwned).
+func SaveActivationManifestOwned(dataDir string, m *ActivationManifest, owned []string, now time.Time) error {
 	if owned != nil {
 		if err := AdmitActivationModules(owned, m.RequestedModules()); err != nil {
 			return err
 		}
 	}
-	handover, err := dataowner.BeginNames(dataDir, "olivares …", activationManifestFile, activationManifestFile+".tmp")
+	owner, err := dataowner.For(dataDir, "olivares …")
 	if err != nil {
 		return err
 	}
-	defer func() { err = handover.Finish(nil, err) }()
+	return writeActivationManifest(dataDir, m, now, owner)
+}
 
+// releasedByLicense reports whether m holds nothing an operator chose: a license release turned
+// off all it held (releaseLicensedDefaults). Such a deployment is undecided again, as one with no
+// manifest is: the licensed defaults of a license activated later apply to it.
+func (m *ActivationManifest) releasedByLicense() bool {
+	return m != nil && len(m.Entries) == 0 && m.UpdatedBy == activationReleaseActor
+}
+
+// activationWriteOwner is the account what a command writes for the activation in dataDir
+// belongs to (dataowner.For): nil when this account is the one that reads it, the directory's
+// account when root writes into a directory another account owns, and a refusal, before
+// anything is written, for any other account.
+//
+//nolint:unused // called by the enterprise overlay (activation_apply_enterprise.go, activation_configuration_enterprise.go)
+func activationWriteOwner(dataDir string) (*dataowner.Owner, error) {
+	return dataowner.For(dataDir, "olivares enterprise …")
+}
+
+// writeActivationManifest publishes m as dataDir's manifest: schema version, the UpdatedAt
+// stamp, 0600, one trailing newline, staged under a name of its own and given to owner before
+// the rename (writeAtomicOwned).
+func writeActivationManifest(dataDir string, m *ActivationManifest, now time.Time, owner *dataowner.Owner) error {
 	m.Version = activationManifestVersion
 	m.UpdatedAt = now.UTC().Format(time.RFC3339)
 	b, err := json.MarshalIndent(m, "", "  ")
 	if err != nil {
-		return err
+		return fmt.Errorf("encode the activation manifest: %w", err)
 	}
-	path := ActivationManifestPath(dataDir)
-	tmp := path + ".tmp"
-	// Remove any pre-existing .tmp after BeginNames holds its inode so WriteFile
-	// allocates a fresh inode rather than truncating a root-owned .tmp in place.
-	_ = os.Remove(tmp)
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeAtomicOwned(ActivationManifestPath(dataDir), append(b, '\n'), 0o600, owner)
 }
 
 // --- the osGetenv overlay -------------------------------------------------------
@@ -245,11 +292,6 @@ var (
 	// the configuration can tell that it may have changed (activationEpoch).
 	activationGeneration atomic.Uint64
 )
-
-// activationEpoch changes every time the overlay is replaced: a capability that
-// follows an activation without a restart rebuilds itself when it differs from the
-// epoch it was built at.
-func activationEpoch() uint64 { return activationGeneration.Load() }
 
 // activationOverlayMatches says the engine reads the configuration m would give it. It is
 // false for a manifest written to the node's file by something other than the running

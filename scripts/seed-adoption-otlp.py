@@ -266,7 +266,7 @@ def leer(base, ruta, token, tenant, intentos=3):
     """Reads a console path. ONE transient jam is not blindness; three in a row are.
 
     ⛔ MEASURED, AND I ALMOST READ IT BACKWARDS: the same `summary` that a `curl` returned in **10 ms** made
-       this reader time out at 30 s twice in a row — with nine lanes on the box and load1 at
+       this reader time out at 30 s twice in a row — with nine other jobs on the box and load1 at
        10.6. Raising the deadline blindly would have covered a real jam; treating it as «I cannot look» at
        the first one turns somebody else's load into a verdict of mine. It is retried, and if all three fail
        THEN it is rc 2, which is what it truly means: I could not look.

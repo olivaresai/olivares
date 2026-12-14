@@ -56,7 +56,7 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `GET` | `/runs` | 托管运行分页。可选 `state`、`live_ref`、`claude_session_id`（旧版） |
 | `GET` | `/runs/{ref}` | 一次运行。`state` 为派生值。`exit_code` 为观察值。没有捏造的成功字段。会话归档期间包含 `archived_at`（RFC 3339，UTC） |
 | `GET` | `/runs/{ref}/events` | 生命周期证据行 |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` 帧；环形缓冲区因游标以下内容被驱逐时返回 `lag`；`end` 或非活动的 `notice`。对于在启动时被赋予保险库机密、仓库凭证、托管凭证或包注册表令牌的运行，其后恢复的 Grok、OpenCode 或 Gemini CLI 会话不会流式返回其工具在 resume 时重放的对话，并会通过一个 `olivares_notice` 帧（`history_withheld`）说明此情况 |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` 帧；环形缓冲区因游标以下内容被驱逐时返回 `lag`；`end` 或非活动的 `notice`。对于在启动时被赋予保险库机密、仓库凭证、托管凭证或包注册表令牌的运行，其后恢复的 Grok、OpenCode 或 Gemini CLI 会话不会流式返回其工具在 resume 时重放的对话，并会通过一个 `olivares_notice` 帧（`history_withheld`）说明此情况。使用 `history=1` 时，若会话的启动占用了工具的主目录，引擎无法读取已存储的对话，会重新读取，最多六次；每次等待都会在历史记录之前通过一个 `history_wait` 事件（以秒为单位的 `retry_after` 和 `try`）告知 |
 | `POST` | `/runs/{ref}/input` | stdin。stream-json 使用 `line`/`message`。Codex/Grok 使用 `text`。返回 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | 对进程组先发 SIGTERM，再发 SIGKILL。行上记录观察到的退出状态 |
 | `POST` | `/runs/{ref}/resume` | 新的进程世代。确切的已存储对话。不会静默回退为新对话 |
@@ -81,7 +81,9 @@ viewer 可以为自己列出和固定会话。创建和输入需要 `sessions:ru
 | `GET` | `/runs/{ref}/activity` | Claude Code 或 Codex 会话的工具正在做什么，每次请求时从其自身的原生记录中读取：`agents`、`tasks`（命令与后台工作）、`files`（路径、`added`、`removed`、`created`）、`todos`、`skills`、`mcp_servers`、`model`、`context_tokens`、工具报告时才有的可空 `context_window`，以及 `context_percent`（Claude Code 的百分比，未知时为 null）、`compactions`，以及 `transcript`（`read`；工具写入之前为 `pending`；本应存在却缺失时为 `missing`）。智能体与任务的状态为 `running`、`completed`、`failed`、`stopped` 或 `scheduled`。Codex 使用其 rollout 文件，而不会启动另一个 app-server；context tokens 描述的是最近一次请求，而非累计用量。只读；对每个读取者与会话，每 15 分钟在审计账本中记录一次。不受支持的工具回答 422；被赋予保险库机密、仓库凭证或托管凭证的会话回答 409；使用过包注册表令牌的会话在停止时，或在某次使用了此类令牌的启动之后的 resume 之后运行时，同样回答 409 |
 | `GET` | `/runs/{ref}/activity/agents/{agent}` | 一个 Claude Code 子智能体的对话记录，以纯文本轮次形式呈现（`role`、`text`）。只读，记录在审计账本中。未知智能体回答 404。Codex 在根 Activity 回答中报告子级状态；不提供子级对话记录的读取 |
 | `GET` | `/runs/{ref}/messages` | Claude Code 或 Codex 会话的消息，每次请求时从工具自身的转录记录中读取，分页返回：`items`（`id`、`role`（`user` 或 `assistant`）、`at`、`first_line`）、`total`、`next`、`transcript`（`read`、`pending`、`missing`）。默认仅包括人员发送的内容；`role=all` 会加入工具的回答。`q` 保留任一位置包含该短语的消息（不区分大小写，最多 256 字节）；`at`（RFC 3339）保留该时间或之后的消息，因此第一项即为锚点；`order` 为 `asc`（默认）或 `desc`，`limit` 最多 200，`cursor` 为分页续接所用的 id（即 `next`）；items 始终按从旧到新排列。`id` 读取一条完整消息（`text`，以及 `later_same`，即之后有多少条同一发送者的消息与其首行重复；此时不应用任何过滤器，`total` 为会话的消息总数）。`text=1` 为页面的每个条目加上 `text`（与按 `id` 读取一样，每条消息上限 64 KiB），且不含 `later_same`；在该上限处被截断的文本以 ` [...]` 结尾，其条目带有 `clipped: true`（按 `id` 读取时同样如此）；这样的页面最多包含 50 条消息；要复制整段对话，请沿 `next` 继续读取。消息的 `id` 是其在会话消息中的位置，不会随转录记录增长而改变。只读；对每个读取者、会话与 15 分钟窗口，在审计账本中记录一次，记为 `sessions.run.messages`；带 `text=1` 的读取记为 `sessions.run.messages.text`。不受支持的工具回答 422；被赋予保险库机密、仓库凭证或托管凭证的会话回答 409；未知的 `id` 回答 404；无效参数回答 400 |
-| `DELETE` | `/runs/{ref}` | 需要 `sessions:run:admin`。删除已释放会话的记录。未释放的会话回答 409 `session must be cleaned before delete (state=…)`。在删除所在的事务中，于审计账本记录为 `sessions.run.deleted` |
+| `DELETE` | `/runs/{ref}` | 需要 `sessions:run:admin`。删除已释放会话的记录。未释放的会话回答 409 `session must be cleaned before delete (state=…)`。在删除所在的事务中，于审计账本记录为 `sessions.run.deleted`。当会话工具存放文件的专属主目录无法删除，或不在服务器能证明包含它的任何文件夹之下时，会话照样被删除：主目录保持原样，回答带有 `home_left` `{path, reason}`，审计记录会写明（`home_left`、`home_left_reason`） |
+| `POST` | `/forwarded-variables/mask` | 请求体 `{names, dry_run}`。需要租户管理权限。在他人会话可以运行的主目录的工具文件中，屏蔽服务器环境中所列变量的当前值。200 `{masked, files, touched, unproven}`；环境中没有的名称、短于 8 个字符的值或绝对路径回答 400 |
+| `POST` | `/tool-file-masks/give-up` | 请求体 `{run, dry_run}`。需要租户管理权限。放弃无法完成的会话工具文件屏蔽（`run` 是会话的引用，或 `variables-forwarded-by-hand`、`sessions-before-this-version`）：用会话密封保存的值再屏蔽一次能屏蔽的内容，把无法证明的内容永久保留在列表中，并删除会话连同这些值的记录。200 `{run, paths, listed, complete, removed}`；使用 `dry_run` 时不做任何更改。没有该会话的屏蔽在等待时回答 404，会话仍在运行时回答 409 |
 | `GET` | `/runs/{ref}/diff` | 工作树会话的分支相对于其起点的差异：`branch`、`base`、`head`，以及变更的 `files`（`path`、`status`）。没有工作树时回答 404 |
 | `GET` | `/runs/{ref}/diff/file?path=` | 某路径在 `base` 与 `head` 处的文本（`original`、`modified`，各自最多为工作区 `max_read_bytes` 与 64 KiB 中的较小值） |
 | `GET` | `/runs/{ref}/checkpoints` | 会话每个回合改变了什么，按最旧的回合在前：`available`、`reason`（不可用时）和 `turns`，每个回合是 `{seq, prompt, clipped, at, open, files, truncated}`，附有该回合改变的文件（`path`，`status`：added、modified 或 deleted）。当没有回合处于打开状态时，工具接收的每条消息都开始一个回合；最新的（`open`）列出到目前为止文件夹的更改。引擎在其自己的数据目录中为每个回合保留一份文件夹快照，从不放在文件夹里，并且只从文件夹读取其文件和 `.gitignore`：`.gitignore` 列出的文件、空文件夹和嵌套仓库不在快照中。当节点不保留检查点或会话没有可读文件夹时，`available` 为 false，并附有其 `reason`。每个回合还带有 `checkpoint`：`complete`、`delayed`（其快照超过了消息等待的 400 毫秒并仍在生成；该回合保留其编号）或 `failed`，当为 `failed` 时附有 `checkpoint_reason`。延迟的快照只在文件或文件夹列表最后一次更改发生在消息之前 2 秒以上时才保留它，因此之后的编辑绝不会被当成消息时的版本；在这 2 秒内更改、或在消息之后被移除、替换或变成仓库的路径，会使该回合成为 `failed`。对延迟或失败回合的分叉（`from_checkpoint`）和回合的文件读取（`side=start` 或 `end`），与回退一样返回 409 `checkpoint_delayed` 或 `checkpoint_failed`。限制：这信任文件的更改时间来自此服务器的时钟，且与消息时刻基于相同基准，因此在服务器时钟慢了超过 2 秒的网络文件系统上，或在消息之后服务器的挂钟被回拨超过 2 秒时，较晚的更改可能被当作较旧的 |
@@ -337,6 +339,28 @@ resume 会先再次执行命令；如果命令未获批准或未能成功完成�
 驱动契约位于 `modules/sessions/cliruntime`。种类：`claude`、`codex`、`grok`。一致性测试始终针对进程内假实现运行，
 并在两种传输上针对本地对端运行。当 `claude` / `codex` / `grok` 位于 PATH 上时，一个单独的测试集会针对真实二进制驱动整个契约——
 启动、attach、输入、输出、重连、停止、恢复——且不发送任何模型回合：每个握手都是协议握手，并且每次启动都会获得全新的 HOME 与配置主目录。
+
+## 个人终端中的 Git（Olivares AI Community）
+
+个人终端运行的每个 git 都是守卫：引擎自身的程序，在终端的 `PATH` 中代替 `git`，并在终端的挂载命名空间中覆盖真正的 git 以及 Git 执行路径中的 git（Git 为子模块、钩子或推送到服务器上的仓库而自行启动的那个）。只有当仓库的配置中没有能够运行程序或把凭据发往别处的键、也没有钩子，或者本人已按当前状态接受其配置和钩子时，守卫才运行真正的 git。其他仓库一律整体拒绝，并给出仓库、每个键及其文件、每个钩子以及接受它的命令：
+
+```text
+fatal: the repository at '/srv/projects/app/.git' is not accepted on this server: its git configuration or hooks can run a program or send credentials elsewhere (filter.lfs-x.clean in /srv/projects/app/.git/config)
+Nobody has accepted them as they are now (an agent or another person may have written them):
+	filter.lfs-x.clean in /srv/projects/app/.git/config
+Read them, and if you trust them, accept the repository from your own computer or the console:
+	olivares git trust '/srv/projects/app/.git'
+```
+
+本身就指定程序的键（`core.pager`、`core.editor`、`core.sshCommand`、`core.fsmonitor`、`credential.helper` 等）在命令范围内被设为本人自己的值。已接受仓库的钩子从守卫检查过的副本运行；在其他人可以写入的文件夹中，与以前一样不运行任何钩子。在不为终端提供挂载命名空间的主机上，守卫只是位于 `PATH` 的最前面，终端的限制原因会说明这一点。引擎在文件夹中自己的 git 经过同一个守卫，并关闭钩子；会话的 git 在关闭网络的会话限制中运行。这覆盖通过 Olivares AI 运行的 Git；在 Olivares AI 之外对相同文件手动运行的 Git 不在覆盖范围内。
+
+接受只属于本人，保存在只有引擎写入的个人主目录旁；之后对配置或钩子的任何更改都会使其失效。只有已登录的人可以接受：API 令牌、会话凭据、委托凭据和代理会以 `403 git_trust_person_only` 被拒绝，并适用终端的升级验证。对于会话自己的文件夹，这些路由也在 `/runs/{ref}/git-trust` 下响应：
+
+- `GET /workspaces/{ref}/git-trust?path=<directory>`
+- `POST /workspaces/{ref}/git-trust` `{"path":"<directory>","digest":"<digest>"}`
+- `DELETE /workspaces/{ref}/git-trust?path=<directory>`
+
+`GET` 不做任何更改；如果仓库在读取后发生了变化，`POST` 返回 `409 git_repository_changed`；如果其配置包含了另一个文件，则返回 `409 git_repository_cannot_be_accepted`。命令行：`olivares git trust <path>`（以及 `--undo`）；控制台：终端菜单中的 **接受 Git 仓库…**。
 
 ## 相关
 

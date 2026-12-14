@@ -18,11 +18,14 @@ import (
 	"time"
 )
 
-// A mask that cannot be proven refuses rather than ships. A file of a tool whose mask failed or
+// A mask that cannot be proven is said, never assumed. A file of a tool whose mask failed or
 // could not be proven may still hold a value a session was handed: it is listed in the data
-// directory (unprovenDir), and a backup refuses while it is there (UnprovenToolFiles), naming
-// it and the step. Nothing can prove it masked later, since the values are gone with the
-// session, so an entry ends when its file does: moved out of the data directory or deleted.
+// directory (unprovenDir, read by UnprovenToolFiles), and a backup names it with its session and
+// why, and carries it masked of every value the store holds and every value a run keeps sealed.
+// A listed file never makes a backup refuse. The run keeps its values sealed while a file of it
+// is listed (tool_files_kept.go), so a later mask proves it and its entry goes: when the session
+// that held it ends (finishPendingRuns), or at the next start. An entry also ends when its file
+// does, and an entry of a run given up (GiveUpRunMask) stays for good while its file is there.
 
 // unprovenDir holds the list, one entry per file, under the engine's data directory. A backup
 // carries none of it.
@@ -35,6 +38,9 @@ type UnprovenToolFile struct {
 	Run    string    `json:"run"`
 	Reason string    `json:"reason"`
 	At     time.Time `json:"at"`
+	// GivenUp marks an entry whose run's mask was given up (GiveUpRunMask): no later mask ends
+	// it or lists the file under another run; it ends with its file.
+	GivenUp bool `json:"given_up,omitempty"`
 }
 
 // noteUnprovenMasks lists every unproven file err names, for the session run, under dataDir.
@@ -54,9 +60,14 @@ func noteUnprovenMasks(dataDir, run string, err error, now time.Time) (int, erro
 	failed := 0
 	var errs []error
 	for _, u := range unproven {
+		entry := filepath.Join(dir, unprovenEntryName(u.path))
+		if givenUpEntry(entry) {
+			// Listed for good already, under the run that was given up.
+			continue
+		}
 		raw, err := json.Marshal(UnprovenToolFile{Path: u.path, Run: run, Reason: firstTextLine(u.reason.Error()), At: now.UTC()})
 		if err == nil {
-			err = writeFileAtomic(filepath.Join(dir, unprovenEntryName(u.path)), raw)
+			err = writeFileAtomic(entry, raw)
 		}
 		if err != nil {
 			failed++
@@ -100,8 +111,47 @@ func UnprovenToolFiles(dataDir string) ([]UnprovenToolFile, error) {
 	return out, nil
 }
 
+// givenUpEntry reports whether the entry at path lists its file for good (GivenUp).
+func givenUpEntry(path string) bool {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	var u UnprovenToolFile
+	return json.Unmarshal(raw, &u) == nil && u.GivenUp
+}
+
+// markGivenUp lists for good the entries of run whose path is one of paths (GivenUp).
+func markGivenUp(dataDir, run string, paths []string) error {
+	var errs []error
+	for _, path := range paths {
+		entry := filepath.Join(dataDir, unprovenDir, unprovenEntryName(path))
+		raw, err := os.ReadFile(entry)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		var u UnprovenToolFile
+		if err := json.Unmarshal(raw, &u); err != nil || u.Run != run || u.Path != path || u.GivenUp {
+			continue
+		}
+		u.GivenUp = true
+		if raw, err = json.Marshal(u); err == nil {
+			err = writeFileAtomic(entry, raw)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // clearUnprovenRun ends the entries an earlier attempt listed for run, once its mask completed.
-func clearUnprovenRun(dataDir, run string) error {
+func clearUnprovenRun(dataDir, run string) error { return clearUnprovenEntries(dataDir, run, nil) }
+
+// clearUnprovenEntries ends the entries listed for run, once its mask completed: every one, or
+// with only, those of only's paths and the paths in them; never one listed for good (GivenUp).
+func clearUnprovenEntries(dataDir, run string, only []string) error {
 	if !filepath.IsAbs(dataDir) {
 		return nil
 	}
@@ -124,7 +174,7 @@ func clearUnprovenRun(dataDir, run string) error {
 			continue
 		}
 		var u UnprovenToolFile
-		if json.Unmarshal(raw, &u) == nil && u.Run == run {
+		if json.Unmarshal(raw, &u) == nil && u.Run == run && !u.GivenUp && (only == nil || slices.ContainsFunc(only, func(p string) bool { return u.Path == p || liesIn(u.Path, p) })) {
 			if err := os.Remove(filepath.Join(dir, e.Name())); err != nil {
 				errs = append(errs, err)
 			}

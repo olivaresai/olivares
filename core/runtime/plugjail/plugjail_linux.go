@@ -206,7 +206,12 @@ func pluginPolicy(program string, readable []string, scratch string) (confine.Po
 	}
 	p := confine.Policy{ReadWrite: []string{scratch}, ReadOnly: append([]string{}, readable...),
 		Devices: []confine.Device{{Path: "/dev/null", Write: true}, {Path: "/dev/urandom"}}}
-	p.ReadOnly = append(p.ReadOnly, filepath.Dir(program), filepath.Dir(canonicalPath(program)))
+	// A program started through its /proc link (the engine's own image, confine.SelfImage) is
+	// granted the directory of the file that link leads to, never the process's /proc entry.
+	if !strings.HasPrefix(program, "/proc/") {
+		p.ReadOnly = append(p.ReadOnly, filepath.Dir(program))
+	}
+	p.ReadOnly = append(p.ReadOnly, filepath.Dir(canonicalPath(program)))
 	p.ReadOnly = append(p.ReadOnly, "/etc/resolv.conf", "/etc/hosts", "/etc/nsswitch.conf")
 	for _, bundle := range []string{"/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/pki/tls/cacert.pem", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", "/etc/ssl/cert.pem"} {
 		if info, err := os.Stat(bundle); err == nil && info.Mode().IsRegular() {
@@ -236,6 +241,11 @@ func pluginPolicy(program string, readable []string, scratch string) (confine.Po
 func canonicalPath(path string) string {
 	if resolved, err := filepath.EvalSymlinks(path); err == nil {
 		return resolved
+	}
+	// An image an update replaced on disk, reached through /proc/<pid>/exe: the kernel names
+	// the path it was started from, marked deleted. Its directory is still where it lies.
+	if target, err := os.Readlink(path); err == nil && strings.HasPrefix(path, "/proc/") && strings.HasSuffix(target, " (deleted)") {
+		return strings.TrimSuffix(target, " (deleted)")
 	}
 	return filepath.Clean(path)
 }

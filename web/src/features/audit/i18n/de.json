@@ -29,8 +29,8 @@
     "cliHint": "Für eine vollständige Offlineprüfung einschließlich der Ereignissignaturen ausführen:"
   },
   "notice": {
-    "signedAt": "Kette verifiziert · letzter Eintrag signiert am {{time}}",
-    "pending": "Kette verifiziert · noch kein Eintrag signiert",
+    "signedAt": "Kette verifiziert · bestätigt bis Eintrag {{seq}} durch den Prüfpunkt vom {{time}}",
+    "pending": "Kette verifiziert · noch kein signierter Prüfpunkt",
     "attested": "Kette verifiziert · bestätigt bis Eintrag {{seq}}"
   },
   "pubkey": {
@@ -233,7 +233,10 @@
     "vault_totp": "Einmalcode aus dem gemeinsamen Tresor erzeugt",
     "sessions_egress_grant": "Netzwerkzugriff für eine Sitzung gewährt",
     "sessions_connection_used": "Verbindung von einer Sitzung verwendet",
+    "sessions_source_refused": "Quelle einer Sitzung durch eine Quellbindung verweigert",
     "sessions_git_attribution_changed": "Git-Autorenangabe geändert",
+    "sessions_git_trust_accept": "Git-Repository akzeptiert",
+    "sessions_git_trust_undo": "Akzeptanz eines Git-Repositorys beendet",
     "sessions_limit_resume_settings_changed": "Einstellungen zum Fortsetzen nach einem Limit geändert",
     "sessions_personal_folders_changed": "Persönliche Ordner geändert",
     "sessions_provider_account_adopt": "Anbieterkonto übernommen",
@@ -313,6 +316,7 @@
     "sessions_terminal_close": "Terminal geschlossen",
     "sessions_terminal_command": "Terminalbefehl ausgeführt",
     "sessions_terminal_start": "Terminal geöffnet",
+    "sessions_tool_file_mask_given_up": "Maskierung der Werkzeugdateien einer Sitzung aufgegeben",
     "sessions_tool_version_pinned": "Werkzeugversion festgelegt",
     "sessions_tool_version_unpinned": "Festlegung der Werkzeugversion aufgehoben",
     "sessions_workspace_agent": "Datei in einem Ordner gelesen",
@@ -387,7 +391,12 @@
     "gitpublish_pr_watch_woke": "Sitzung durch einen überwachten Pull-Request geweckt",
     "gitpublish_pr_watch_cleaned_deleted_run": "Pull-Request-Überwachung nach Sitzungslöschung entfernt",
     "session_request_secret": "Geheimnis von einer Sitzung angefordert",
-    "sessions_skills_degraded": "Nicht unterstützte Skills für eine Sitzung übersprungen"
+    "sessions_skills_degraded": "Nicht unterstützte Skills für eine Sitzung übersprungen",
+    "auth_login_policy_lifted": "Gespeicherte Anmeldevorgabe aufgehoben",
+    "governance_access_lifted": "Ordnereinschränkung aufgehoben",
+    "sessions_providers_assigned": "Regel der Anbieterzuweisung erfasst",
+    "sessions_providers_lifted": "Regel der Anbieterzuweisung aufgehoben",
+    "sessions_restrictions_lifted": "Gespeicherte Vorgabe aufgehoben"
   },
   "targets": {
     "core_policy": "Richtlinie"
@@ -395,7 +404,7 @@
   "internal": {
     "show": "Interne Datensätze anzeigen",
     "hide": "Interne Datensätze ausblenden",
-    "allHidden": "Alles bisher Geladene sind interne Datensätze."
+    "noneShown": "Nichts anzuzeigen, solange interne Datensätze ausgeblendet sind."
   },
   "ledger": {
     "query": "Hauptbuch-Abfrage",

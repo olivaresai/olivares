@@ -87,6 +87,58 @@ func stageConsoleRestoreKeys(dataDir, work string, m *dr.Manifest, cipher *dr.Ke
 	return stage, nil
 }
 
+// checkConsoleRestoreWrites settles, before the console restore drains the store or writes anything,
+// the two things on the filesystems it writes to that would stop it half way or put its files where
+// nobody finds them. A restore either completes or changes nothing: a registered folder on a
+// filesystem without room for it stopped the restore after the store and its keys were promoted, with
+// the engine in maintenance until a restart put the state before it back; and a folder under a mount
+// point the system declares, with nothing mounted there, was written onto the disk underneath, where
+// the mounted filesystem hides it. `olivares dr restore` refuses both before it writes (exit 5); the
+// console refuses them with the same words, its job failed and the engine still serving.
+//
+// The data directory takes, beside the trees, the snapshot of the live store kept in the staging
+// folder and its preserved copy (*.pre-restore-*), the restored store's pages, which SQLite writes
+// through its write-ahead log and then into the store file (which grows where the restored store is
+// larger), and the keys, markers and journals of dr.RestoreHeadroomBytes. A data tree is moved aside
+// before it is restored (PreserveDataTrees), so it keeps the room it holds.
+func checkConsoleRestoreWrites(dataDir string, m *dr.Manifest, targets []dr.TreeTarget) error {
+	dests := []dr.RestoreDestination{{What: "the data directory", Path: dataDir}}
+	for _, tg := range targets {
+		if tg.Tree.Kind == dr.TreeKindFolder {
+			dests = append(dests, dr.RestoreDestination{What: "folder " + tg.Tree.Name, Path: tg.Dest, Folder: true})
+		}
+	}
+	if err := dr.CheckRestoreMounts(dests); err != nil {
+		return err
+	}
+	var live int64
+	for _, name := range []string{"olivares.db", "olivares.db-wal"} {
+		if info, err := os.Stat(filepath.Join(dataDir, name)); err == nil && info.Mode().IsRegular() {
+			live += info.Size()
+		}
+	}
+	restored := m.Store.SizeBytes
+	store := []dr.TreeFile{
+		{Path: "previous.db", SizeBytes: live},
+		{Path: "olivares.db.pre-restore", SizeBytes: live},
+		{Path: "olivares.db-wal", SizeBytes: restored},
+	}
+	if restored > live {
+		store = append(store, dr.TreeFile{Path: "olivares.db", SizeBytes: restored - live})
+	}
+	needs := append(dr.TreeRoomNeeds(targets, true),
+		dr.RoomNeed{What: "the store", Path: dataDir, Files: store},
+		dr.RoomNeed{What: "the keys and records beside the store", Path: dataDir,
+			Bytes: dr.RestoreHeadroomBytes, Entries: dr.RestoreHeadroomEntries})
+	var short *dr.NoRoomError
+	if err := dr.CheckRestoreRoom(needs); errors.As(err, &short) {
+		return fmt.Errorf("%s\nfree that much space there, then run this restore again", short.Error())
+	} else if err != nil {
+		return err
+	}
+	return nil
+}
+
 // preserve uses a SQLite snapshot, including committed WAL data, rather than
 // copying the live database file. Copies remain available even after rollback.
 func (stage *consoleRestoreStage) preserve(ctx context.Context, dataDir, suffix string) error {

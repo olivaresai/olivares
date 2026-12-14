@@ -205,10 +205,10 @@ done
 # migration, it is creating a different one that the ledger has never seen.
 #
 # THE DISTINCTION THAT MAKES THIS SAFE, verified before writing it: renumbering a migration that
-# exists only in a BRANCH is an ADD against main, not a rename. Measured on PR #598, whose 0006
+# exists only in a BRANCH is an ADD against main, not a rename. Measured on PR, whose 0006
 # and 0007 are exactly that case -- `git diff -M --name-status origin/main` reports them `A`.
 # Renaming a published one (0005) reports `R100`. So the merge order this repository adjudicated,
-# which renumbers #598 before landing it, does NOT trip this rule. A gate that forbade the plan
+# which renumbers before landing it, does NOT trip this rule. A gate that forbade the plan
 # it was written alongside would be wrong about one of the two.
 #
 # ⚠ CHECKS 4 AND 5 BOTH NEED THE BASE, AND UNTIL 2026-08-08 NOT HAVING IT WAS SILENT. An
@@ -263,7 +263,7 @@ EOF
 fi
 
 # ---- 5 · a NEW migration numbered BELOW one already published --------------------------------
-# FOUND BY USING THIS GATE ON A REAL CASE, 2026-08-08, and it answered CLEAN. Integrating PR #539
+# FOUND BY USING THIS GATE ON A REAL CASE, 2026-08-08, and it answered CLEAN. Integrating PR
 # (`0006_crl_attestations.sql`) against a main whose directory is 0001-0005 plus 0014 and 0015:
 # checks 1-3 are correctly clean — the prefix 0006 is unique and no table is created twice — and
 # check 4 sees an ADD, not a rename, which is also correct. Every rule in this file said yes to a

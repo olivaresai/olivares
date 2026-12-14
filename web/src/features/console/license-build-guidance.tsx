@@ -43,13 +43,19 @@ export function LicenseBuildGuidance({
       <h3 id="license-build-guidance" className="text-body text-foreground">
         {t('license.buildMismatch', { edition })}
       </h3>
-      <EditionSwitch />
-      <a
-        className="w-fit rounded-sm text-foreground underline underline-offset-4 outline-none focus-ring"
-        href="https://docs.olivares.ai/how-to/install-a-license/#3--community--business-in-place"
-      >
-        {t('license.switchDocs')}
-      </a>
+      {/* A key activation whose switch has not completed: its state, above, holds the one next step. The
+          installation's own route (a license file, `license connect`, a download token) is not this server's. */}
+      {license.key_activation?.state === 'unfinished' ? null : (
+        <>
+          <EditionSwitch />
+          <a
+            className="w-fit rounded-sm text-foreground underline underline-offset-4 outline-none focus-ring"
+            href="https://docs.olivares.ai/how-to/install-a-license/#3--community--business-in-place"
+          >
+            {t('license.switchDocs')}
+          </a>
+        </>
+      )}
       <p>{t('license.editionAdds', { edition })}</p>
       <ul className="list-disc space-y-1 pl-5">
         {adds.map(({ text, lang }) => (

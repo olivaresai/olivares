@@ -247,7 +247,8 @@ func (m *Module) handleGetWorkspaceRemote(w http.ResponseWriter, r *http.Request
 }
 
 // handleSetWorkspaceRemote sets the folder's remote and the credential the engine
-// publishes with, sealed outside this module. Only the folder's registrar sets it.
+// publishes with, sealed outside this module. Only the folder's registrar sets it. A
+// folder the caller may not see never reaches it (folderRoutes).
 func (m *Module) handleSetWorkspaceRemote(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	var in folderRemoteInput
 	if !decodeJSONBody(w, r, &in) {
@@ -273,22 +274,32 @@ func (m *Module) handleDeleteWorkspaceRemote(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, ref string, in folderRemoteInput) (folderRemoteDTO, error) {
+// remoteRegistrarOf reads the folder ref and its department, or the refusal of a caller
+// who is not the folder's registrar (folderRegistrar).
+func (m *Module) remoteRegistrarOf(ctx context.Context, mc api.ModuleContext, ref string) (model.Record, model.ID, error) {
 	if m.Data == nil {
-		return folderRemoteDTO{}, &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
+		return nil, "", &runErr{http.StatusServiceUnavailable, "workspace registry not available"}
 	}
 	rec, err := m.loadWorkspaceRec(ctx, mc.Tenant, ref)
+	if err != nil {
+		return nil, "", err
+	}
+	owner, department, err := m.folderOwner(ctx, mc.Tenant, model.ID(rec.String(model.ColID)))
+	if err != nil {
+		return nil, "", err
+	}
+	if err := m.folderRegistrar(ctx, mc, owner); err != nil {
+		return nil, "", err
+	}
+	return rec, department, nil
+}
+
+func (m *Module) setWorkspaceRemote(ctx context.Context, mc api.ModuleContext, ref string, in folderRemoteInput) (folderRemoteDTO, error) {
+	rec, department, err := m.remoteRegistrarOf(ctx, mc, ref)
 	if err != nil {
 		return folderRemoteDTO{}, err
 	}
 	resource := model.ID(rec.String(model.ColID))
-	owner, department, err := m.folderOwner(ctx, mc.Tenant, resource)
-	if err != nil {
-		return folderRemoteDTO{}, err
-	}
-	if err := m.folderRegistrar(ctx, mc, owner); err != nil {
-		return folderRemoteDTO{}, err
-	}
 	if m.rt.ProviderVault == nil {
 		return folderRemoteDTO{}, &runErr{http.StatusServiceUnavailable, "the server has no sealed store to keep the remote's credential; a folder's remote cannot be set"}
 	}

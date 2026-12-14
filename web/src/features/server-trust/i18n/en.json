@@ -172,7 +172,7 @@
     "howto": "How to install it",
     "passwordShort": "Use at least 8 characters.",
     "hostTitle": "Make your host account",
-    "hostBody": "This account signs in to Cockpit at {{url}}, where you manage the machine, and to SSH. It can become root with sudo. It is made once, now; the setup token is used up when it exists.",
+    "hostBody": "This account signs in to SSH and to Cockpit at {{url}} (over an SSH tunnel or from a network bound to the olivares-management firewall zone), where you manage the machine. It can become root with sudo. It is made once, now; the setup token is used up when it exists.",
     "hostAccount": "Account name",
     "hostAccountHelp": "Lowercase letters, digits, _ and -; not a system account such as root.",
     "hostAccountInvalid": "Use lowercase letters, digits, _ and -, starting with a letter, and not a system account's name.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Repeat the password",
     "hostMismatch": "The passwords differ.",
     "hostCreate": "Make the host account",
-    "hostDone": "Host account {{account}} made. Sign in to Cockpit at {{url}} or with SSH.",
+    "hostDone": "Host account {{account}} made. Sign in with SSH, or reach Cockpit at {{url}} over an SSH tunnel or from the olivares-management firewall zone.",
     "hostAlready": "This machine already has a host administrator: sign in to Cockpit or SSH with it.",
     "hostFailed": "The host account was not made. On the machine's console, journalctl -u olivares-host-admin says why."
   },

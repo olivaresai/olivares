@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Olivares AI
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
+import type { TFunction } from 'i18next'
 import type { ApiErrorCode, ErrorEnvelope } from './types'
 
 const PAID_EDITIONS = ['engineer', 'business', 'enterprise'] as const
@@ -19,6 +20,11 @@ const EDITION_REFUSALS = [
   // the edition's own answer, not the person's role, read as its own line (edition-note.tsx).
   'license_not_activated',
 ]
+
+/** The codes of a refusal by the caller's role or permission: the engine's own (core/api
+ * errors.go `forbidden`). Every other 403 carries its own reason (role_ceiling, a folder the
+ * engine cannot write, a confinement, an approval) and is said in its own words. */
+const ROLE_REFUSALS: ReadonlySet<string> = new Set(['forbidden'])
 
 /**
  * ApiError is a typed failure from the engine's REST API. It carries the HTTP
@@ -98,16 +104,37 @@ export class ApiError extends Error {
       EDITION_REFUSALS.includes(this.code)
     )
   }
-  /** A refusal by ROLE: a 403 that is not an edition refusal. Step-up and tenant
-   * admission are 403 too; they keep their own branches, read first. */
-  get isForbidden(): boolean {
-    return this.status === 403 && !this.isEditionRefusal
+  /** Host SELinux policy refused access to a folder on disk: neither a role refusal
+   * nor an edition refusal. The operator needs the labeling command, never "not authorized". */
+  get isSELinuxFolderRefusal(): boolean {
+    return this.code === 'folder_selinux_denied'
   }
-  /** Every 403, role or edition alike: what `isForbidden` answered before an edition
-   * refusal had its own words. For logic that treats both the same (stop a retry,
-   * close a dialog, leave a read to the reporter), never to choose words. */
+  /** A refusal by ROLE: a 403 that is not an edition refusal or host SELinux folder refusal.
+   * Step-up and tenant admission are 403 too; they keep their own branches, read first. */
+  get isForbidden(): boolean {
+    return (
+      this.status === 403 &&
+      !this.isEditionRefusal &&
+      !this.isSELinuxFolderRefusal
+    )
+  }
+  /** A refusal BY ROLE, told by its code: the only 403 the console
+   * may say as «your role can't perform this action». A module's 403 that gives no reason of its
+   * own (module_error «forbidden») counts as one. Any other 403 (role_ceiling, folder_not_writable,
+   * workspace_confined, an approval's answer) carries the engine's reason, which is said as it is. */
+  get isRoleRefusal(): boolean {
+    if (this.status !== 403 || this.isEditionRefusal) return false
+    if (ROLE_REFUSALS.has(this.code)) return true
+    return (
+      this.code === 'module_error' &&
+      (this.message.trim() === '' || this.message.trim() === 'forbidden')
+    )
+  }
+  /** Every role or edition 403 alike: what `isForbidden` answered before an edition
+   * refusal had its own words. Excludes host SELinux folder refusals, which are
+   * per-folder labeling guidance rather than role or edition boundaries. */
   get isForbiddenOrEdition(): boolean {
-    return this.status === 403
+    return this.status === 403 && !this.isSELinuxFolderRefusal
   }
   get isNotFound(): boolean {
     return this.status === 404
@@ -164,6 +191,81 @@ export function isApiError(e: unknown): e is ApiError {
   return e instanceof ApiError
 }
 
+/** Structured details attached to a 403/424 `folder_selinux_denied` response. */
+export interface SELinuxFolderRefusal {
+  folder?: string
+  selinuxType?: string
+  requiredType?: string
+  command?: string
+  action: 'add' | 'open'
+  message: string
+  requestId?: string
+}
+
+/** Extracts structured SELinux folder-label refusal details from an ApiError,
+ * or null when the failure is not a `folder_selinux_denied` refusal. */
+export function selinuxFolderRefusal(
+  error: unknown,
+): SELinuxFolderRefusal | null {
+  if (!(error instanceof ApiError) || !error.isSELinuxFolderRefusal) {
+    return null
+  }
+  const rawAction = error.detailString('action')
+  return {
+    folder: error.detailString('folder'),
+    selinuxType: error.detailString('selinux_type'),
+    requiredType: error.detailString('required_type'),
+    command: error.detailString('command'),
+    action: rawAction === 'open' ? 'open' : 'add',
+    message: error.message,
+    requestId: error.requestId,
+  }
+}
+
+/** Formats the localized explanation for an SELinux folder-label refusal. */
+export function formatSELinuxFolderDescription(
+  refusal: SELinuxFolderRefusal,
+  t: TFunction,
+): string {
+  if (refusal.folder && refusal.selinuxType && refusal.requiredType) {
+    const key =
+      refusal.action === 'open'
+        ? 'errors:selinuxFolder.descriptionOpen'
+        : 'errors:selinuxFolder.descriptionAdd'
+    return t(key, {
+      folder: refusal.folder,
+      selinuxType: refusal.selinuxType,
+      requiredType: refusal.requiredType,
+    })
+  }
+  return refusal.message || t('errors:selinuxFolder.descriptionGeneric')
+}
+
+/** The source kinds a source binding's refusal (403 `source_binding_refused`) names. */
+const REFUSED_SOURCE_KINDS = ['model', 'provider', 'mcp', 'profile', 'tool']
+
+/** The sentence of a source binding's refusal in the reader's language. It names the
+ * source the person asked for (`error.source_type`, `error.source_ref`) and nothing of
+ * the bindings; undefined for any other failure. */
+export function sourceRefusalText(
+  err: unknown,
+  t: TFunction,
+): string | undefined {
+  if (!(err instanceof ApiError) || err.code !== 'source_binding_refused') {
+    return undefined
+  }
+  const ref = err.detailString('source_ref')
+  if (!ref) return undefined
+  const type = err.detailString('source_type') ?? ''
+  const kind = REFUSED_SOURCE_KINDS.includes(type) ? type : 'other'
+  return (
+    t(`errors:sourceBindingRefused.${kind}`, {
+      ref,
+      defaultValue: err.message,
+    }) || undefined
+  )
+}
+
 export function isApiErrorCode(e: unknown, code: ApiErrorCode): boolean {
   return isApiError(e) && e.code === code
 }
@@ -205,4 +307,15 @@ export function parseErrorEnvelope(
     }
   }
   return { code: 'internal', message: fallbackMessage, details: {} }
+}
+
+/** A read the engine refused for a moment, not for good: 503 with Retry-After (a session's
+ * start keeps the tool's home busy, the server is busy starting sessions). The console waits
+ * and asks again (busyRetry in query.ts); it never shows such an answer as a failure. */
+export function isBusyRefusal(error: unknown): error is ApiError {
+  return (
+    error instanceof ApiError &&
+    error.status === 503 &&
+    Number(error.retryAfter) > 0
+  )
 }

@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,8 +37,9 @@ func noRoute(t *testing.T) {
 }
 
 // fakeRouter is a stand-in stack of kind that logs its arguments to the returned file. A pasta
-// stand-in leaves a daemon (sleep) and writes its pid where --pid says, as pasta does; a slirp4netns
-// stand-in reports readiness on descriptor 3 and stays until descriptor 4 closes.
+// stand-in leaves a daemon (sleep) and writes its pid where --pid says, as pasta does, and notes the
+// pid file's path and the daemon's pid beside the log (pidfile, daemon); a slirp4netns stand-in
+// reports readiness on descriptor 3 and stays until descriptor 4 closes.
 func fakeRouter(t *testing.T, kind string) (router, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -49,6 +51,8 @@ printf '%s\n' "$@" > "` + logFile + `"
 		script += `while [ $# -gt 0 ]; do if [ "$1" = --pid ]; then pidfile=$2; fi; shift; done
 sleep 60 </dev/null >/dev/null 2>&1 &
 echo $! > "$pidfile"
+printf '%s\n' "$pidfile" > "` + filepath.Join(dir, "pidfile") + `"
+echo $! > "` + filepath.Join(dir, "daemon") + `"
 `
 	} else {
 		script += `printf 1 >&3
@@ -117,7 +121,7 @@ func TestTheRouteIsAttachedOnlyToTheKeyedHelpersProcess(t *testing.T) {
 			}
 			result := make(chan served, 1)
 			go func() {
-				a, err := serveRoute(t.Context(), l, key, []router{r}, dir)
+				a, err := serveRoute(t.Context(), l, key, []router{r})
 				result <- served{a, err}
 			}()
 			// A connection without the key is closed unanswered.
@@ -147,7 +151,7 @@ func TestTheRouteIsAttachedOnlyToTheKeyedHelpersProcess(t *testing.T) {
 			}
 			var daemon int
 			if kind == "pasta" {
-				data, err := os.ReadFile(filepath.Join(dir, "route.pid"))
+				data, err := os.ReadFile(filepath.Join(filepath.Dir(logFile), "daemon"))
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -184,6 +188,33 @@ func zombie(pid int) bool {
 }
 
 // A stack that fails names its reason to the helper, which fails the session's start with it.
+// pasta writes its pid file where the AppArmor profile passt ships (profile pasta, Debian 13 and
+// Ubuntu 26.04) lets it write: /tmp, the user's home under /home or /run/user/<uid>. The engine's
+// runtime directory, /run/olivares under its unit, is none of them, and there the profile refused
+// the file (apparmor="DENIED" operation="mknod" profile="pasta" name="/run/olivares/eg-.../route.pid")
+// and with it every session's route. The pid file goes in a directory of its own in /tmp, named as
+// the engine's other scratch there (eg-, which the SELinux policy labels for pasta to write), and
+// that directory is gone once the engine has read the daemon's pid.
+func TestPastasPidFileIsWhereItsAppArmorProfileLetsItWrite(t *testing.T) {
+	r, logFile := fakeRouter(t, "pasta")
+	a, err := r.attach(t.Context(), os.Getpid())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.close()
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(logFile), "pidfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pidFile := strings.TrimSpace(string(data))
+	if ok, _ := regexp.MatchString(`^/tmp/eg-[^/]+/route\.pid$`, pidFile); !ok {
+		t.Fatalf("pasta's pid file %q is not in a directory of its own in /tmp named eg-*", pidFile)
+	}
+	if _, err := os.Stat(filepath.Dir(pidFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the pid file's directory %s is left behind (%v)", filepath.Dir(pidFile), err)
+	}
+}
+
 func TestAFailedRouteNamesItsReason(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "pasta")
@@ -198,7 +229,7 @@ func TestAFailedRouteNamesItsReason(t *testing.T) {
 	defer done()
 	defer l.Close()
 	key := strings.Repeat("k", sessionKeyLength)
-	go func() { _, _ = serveRoute(t.Context(), l, key, []router{{kind: "pasta", path: path}}, dir) }()
+	go func() { _, _ = serveRoute(t.Context(), l, key, []router{{kind: "pasta", path: path}}) }()
 	_, _, err = askRoute(socket, key)
 	if err == nil || !strings.Contains(err.Error(), "open user namespace") {
 		t.Fatalf("helper's reason = %v", err)
@@ -224,7 +255,7 @@ func TestAStackThatCannotAttachGivesWayToTheNext(t *testing.T) {
 	key := strings.Repeat("k", sessionKeyLength)
 	result := make(chan *attachedRoute, 1)
 	go func() {
-		a, _ := serveRoute(t.Context(), l, key, []router{{kind: "pasta", path: broken}, slirp}, dir)
+		a, _ := serveRoute(t.Context(), l, key, []router{{kind: "pasta", path: broken}, slirp})
 		result <- a
 	}()
 	conn, _, err := askRoute(socket, key)

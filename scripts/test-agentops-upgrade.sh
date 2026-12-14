@@ -101,6 +101,7 @@ render_unit() { # <image> <release>: the frozen unit that release rendered
   sed -e 's|@USER_LINE@|User=olivares|' -e 's|@GROUP_LINE@|Group=olivares|' \
     -e 's|@CONFIG@|/etc/olivares/olivares.env|g' -e 's|@BINARY@|/usr/local/bin/olivares|g' \
     -e 's|@DATA_DIR@|/var/lib/olivares|g' -e 's|@WANTED_BY@|multi-user.target|' \
+    -e 's|@CAPABILITIES@|CAP_NET_BIND_SERVICE|g' \
     -e '/^@STATE_DIRECTORY_LINE@$/d' \
     "$root/packaging/service/systemd-$2.service" > "$1/etc/systemd/system/olivares.service"
 }
@@ -108,7 +109,7 @@ image02="$scratch/native-0.2"
 render_unit "$image02" 0.2
 grep -qx 'RestrictNamespaces=user net' "$image02/etc/systemd/system/olivares.service"
 /bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image02" --binary /usr/local/bin/olivares
-grep -qx 'RestrictNamespaces=user net mnt pid ipc' "$image02/etc/systemd/system/olivares.service"
+grep -qx 'RestrictNamespaces=user net mnt pid ipc uts' "$image02/etc/systemd/system/olivares.service"
 grep -qx 'SystemCallFilter=mount' "$image02/etc/systemd/system/olivares.service"
 printf 'ok - native 0.2 base unit upgraded\n'
 image02edit="$scratch/native-0.2-edited"
@@ -145,3 +146,28 @@ fi
 /bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image09" --binary /usr/local/bin/olivares
 grep -qx 'SystemCallErrorNumber=EPERM' "$image09/etc/systemd/system/olivares.service"
 printf 'ok - native 0.9 base unit upgraded\n'
+
+# The unit 1.0.0 rendered hides /dev/net/tun and refuses what pasta needs, so a session had no
+# route for git over SSH; unedited, it is replaced by one that gives the session its route.
+image10="$scratch/native-1.0"
+render_unit "$image10" 1.0
+if grep -q '^BindPaths=-/dev/net/tun$' "$image10/etc/systemd/system/olivares.service"; then
+  printf 'not ok - the frozen 1.0 unit already binds /dev/net/tun\n' >&2; exit 1
+fi
+/bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image10" --binary /usr/local/bin/olivares
+grep -qx 'BindPaths=-/dev/net/tun' "$image10/etc/systemd/system/olivares.service"
+grep -qx 'DeviceAllow=/dev/net/tun rw' "$image10/etc/systemd/system/olivares.service"
+grep -qx 'RestrictNamespaces=user net mnt pid ipc uts' "$image10/etc/systemd/system/olivares.service"
+grep -qx 'SystemCallFilter=pivot_root umount2' "$image10/etc/systemd/system/olivares.service"
+printf 'ok - native 1.0 base unit upgraded\n'
+image10edit="$scratch/native-1.0-edited"
+render_unit "$image10edit" 1.0
+printf '# local edit\n' >> "$image10edit/etc/systemd/system/olivares.service"
+cp -p "$image10edit/etc/systemd/system/olivares.service" "$scratch/edited10-before"
+if /bin/sh "$root/scripts/install-service.sh" --system --init systemd --root "$image10edit" \
+    --binary /usr/local/bin/olivares >"$scratch/edited10.out" 2>&1; then
+  printf 'not ok - an edited 1.0 unit was replaced\n' >&2; exit 1
+fi
+grep -q 'refusing to replace existing service file' "$scratch/edited10.out"
+cmp -s "$scratch/edited10-before" "$image10edit/etc/systemd/system/olivares.service"
+printf 'ok - edited 1.0 base unit refused and untouched\n'

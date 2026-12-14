@@ -50,7 +50,7 @@ func pdpGetenv(env map[string]string) func(string) string {
 }
 
 // pdpVerdict is the loader's answer to env where the build carries the Open Policy Agent
-// adapter: want. A build without it (the Community export, EDITIONS R21) answers an opa engine
+// adapter: want. A build without it (the Community export) answers an opa engine
 // before reading its settings: a Community build runs its offline command with the native
 // engine alone (no option, no error), and any other edition is refused (errPDPOPANotInBuild).
 func pdpVerdict(env map[string]string, want error) error {
@@ -156,7 +156,7 @@ func TestGovernancePDPValidConfigurationsAreRetained(t *testing.T) {
 			"OLIVARES_PDP_OPA_PATH": "authz.allow"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A build without the Open Policy Agent adapter (the Community export, EDITIONS R21)
+			// A build without the Open Policy Agent adapter (the Community export)
 			// runs an offline command with the native engine alone for an opa engine: no option.
 			if strings.EqualFold(strings.TrimSpace(tc.env["OLIVARES_PDP_ENGINE"]), "opa") && !governance.OPAAdapterInBuild() {
 				tc.want = 0

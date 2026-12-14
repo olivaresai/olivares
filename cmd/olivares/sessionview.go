@@ -95,7 +95,23 @@ func (v *sessionView) render(line string) bool {
 	}
 	switch str(frame, "type") {
 	case "olivares_notice":
-		v.say(str(frame, "message"), termrender.RoleWarn)
+		msg := str(frame, "message")
+		if str(frame, "code") == "turn_interrupted" {
+			v.interrupted = true
+			if msg == "" {
+				switch str(frame, "actor_kind") {
+				case "agent":
+					msg = "Turn interrupted by another session."
+				case "system":
+					msg = "Turn interrupted by the system."
+				default:
+					msg = "Turn interrupted."
+				}
+			}
+		}
+		if msg != "" {
+			v.say(msg, termrender.RoleWarn)
+		}
 	case "system":
 		v.system(frame)
 	case "assistant":

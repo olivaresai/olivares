@@ -84,7 +84,7 @@ function WikiContents({
   useLayoutEffect(() => {
     latestAuth.current = auth
   })
-  // Starting the wiki assigns its skill, which is the skills module's (EDITIONS R8, Engineer):
+  // Starting the wiki assigns its skill, which is the skills module's (Engineer):
   // those permissions are asked only where that module runs, at render and again when the
   // action is sent, with the newest grants.
   const on = useModuleEnabled()
@@ -269,6 +269,11 @@ function WikiContents({
             workspace_ref: ref,
             folder: workspace.root_path,
             permission: DEFAULT_PERMISSION,
+            // A person confined to a department may not set an account up there: they start
+            // on what the engine's launch decision names for them now.
+            ...(latestAuth.current.confinedWorkspace
+              ? { reusesProfile: true }
+              : {}),
           },
           message,
         },

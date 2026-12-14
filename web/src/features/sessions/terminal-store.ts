@@ -26,7 +26,7 @@ import type { FitAddon } from '@xterm/addon-fit'
 import type { SearchAddon } from '@xterm/addon-search'
 import type { Terminal as XTerm } from '@xterm/xterm'
 import { agentOpsApi, terminalRun } from '@/lib/api/sessions/api'
-import { subscribeStream } from '@/features/shared/sse'
+import { streamRefused, subscribeStream } from '@/features/shared/sse'
 import { ApiError, NetworkError } from '@/lib/api/errors'
 import { TERMINALS_PREFIX } from '@/lib/session-drafts'
 import { useSessionStore } from '@/stores/session'
@@ -53,6 +53,7 @@ export interface TerminalProblem {
   kind:
     | 'step_up'
     | 'refused'
+    | 'revoked'
     | 'busy'
     | 'failed'
     | 'unsafe'
@@ -503,8 +504,10 @@ export class TerminalController {
   }
 
   // Reads the output until the shell ends. A dropped connection is retried, from the offset
-  // already shown, for as long as the server still holds the shell (it answers 404 or 410
-  // once it does not): the server has no time limit, so neither has the view.
+  // already shown, for as long as the server still holds the shell for this person (it
+  // answers a refusal, 404 or 410 or 403, once it does not): the server has no time limit,
+  // so neither has the view. A refusal (403) that is not for the extra check is not retried:
+  // asking again cannot change it.
   private attach(id: string) {
     this.stream?.abort()
     const ctl = new AbortController()
@@ -572,12 +575,6 @@ export class TerminalController {
         } catch (err) {
           if (ctl.signal.aborted) return
           const { status, code } = err as { status?: number; code?: string }
-          if (status === 404 || status === 410) {
-            // A shell the server no longer holds: a reload that remembered it forgets it.
-            if (this.resuming) this.owner.forget(this)
-            else this.end(null)
-            return
-          }
           // The step-up this server asks for lapsed: the server ended the stream and
           // refuses it until the check is met again, while the shell keeps running.
           // Retrying cannot meet it, so the person is asked, and the terminal reconnects
@@ -586,6 +583,23 @@ export class TerminalController {
             this.stream = null
             this.set({ state: 'reconnecting' })
             this.awaitStepUp()
+            return
+          }
+          // Refused otherwise (the person's right to a terminal here was withdrawn, and the
+          // server ended the shell with it): asking again would be refused again, so the
+          // terminal ends and the person is told why, once. A reload that remembered it
+          // forgets it.
+          if (status === 403) {
+            if (!this.resuming) this.end(null)
+            this.owner.refused(this, { kind: 'revoked' }, this.resuming)
+            return
+          }
+          // Any other refusal settles the stream (streamRefused): it is never asked again by
+          // itself. A shell the server no longer holds (404, 410), or one it refuses: a reload
+          // that remembered it forgets it.
+          if (streamRefused(err)) {
+            if (this.resuming) this.owner.forget(this)
+            else this.end(null)
             return
           }
         }

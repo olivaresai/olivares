@@ -81,7 +81,7 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
     views: [
       'sessions',
       'agentops',
-      // The cockpit: a person's own sessions at work at once (EDITIONS.md K1).
+      // The cockpit: a person's own sessions at work at once.
       'sessionsInWork',
       'workspace-templates',
       // AI tools: the tools a session runs (install, sign in), beside Providers.
@@ -179,7 +179,7 @@ const DECLARED_PRODUCT_NOUNS: readonly ProductNoun[] = [
       // Exporting policy OUT to a remote AgentCore engine is still policy: it sits with
       // claudePolicy and routinePolicies rather than in UNNAMED, because the ratchet's own
       // note prefers giving a view back a noun to declaring it unfindable. Placed by the
-      // maintainer when #694 landed without either census entry; a later console pass may move it.
+      // maintainer when landed without either census entry; a later console pass may move it.
       'agentcoreExport',
       'inferenceProxy',
       'accessMap',

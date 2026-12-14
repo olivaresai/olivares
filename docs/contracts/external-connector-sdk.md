@@ -3,7 +3,7 @@ SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# S142: External connector SDK + certification + distribution (contract)
+# External connector SDK + certification + distribution (contract)
 
 **Gap:** *no third-party connector SDK / external marketplace (first-party
 in-tree only)*. **Decision (2026-06-09):** v1 = SDK + certification + signing;
@@ -23,9 +23,9 @@ composition root, and `modelsign` signed admission.
   by `buf breaking`; hard gate = `ProtocolVersion` (=proto major); `Descriptor.APIVersion` advisory.
   Tags `sdk/vX.Y.Z` / `sdk/plugin/vX.Y.Z` / `sdk/scaffold/vX.Y.Z` land at the first public release
   (`olivaresai/olivares` paths); windows bind from GA (same pre-1.0 honesty as the API-stability work).
-- **Wire honesty fix (additive proto, S142):** `CostSample.speed = 21`,
+- **Wire honesty fix (additive proto):** `CostSample.speed = 21`,
   `FindingReport.owasp_llm/owasp_asi/atlas = 8/9/10` now cross the gRPC wire (they were silently
-  dropped pre-S142); `convert.go` maps them and nil-normalizes `Notification.Fields` on decode like
+  dropped before this contract); `convert.go` maps them and nil-normalizes `Notification.Fields` on decode like
   labels. Roundtrip-tested.
 
 ## 2. Scaffold: `sdk/scaffold` (new Apache module, stdlib-only)
@@ -68,7 +68,7 @@ composition root, and `modelsign` signed admission.
   only, anchors required when `require_signed`, identities↔issuers together-or-neither).
 - Routes (`/v1/m/catalog`): `GET/PUT /connector-admission/policy` (read/admin),
   `GET /connector-admissions`; **`POST /entries/{id}/admit` now dispatches by entry kind**
-  (mcp → MCP flow unchanged, connector → S142 flow, others → 400). Delta vs MCP: when the request
+  (mcp → MCP flow unchanged, connector → this flow, others → 400). Delta vs MCP: when the request
   omits `expected_digest`, it defaults from the entry's `spec.artifact_digest` (the entry names the
   artifact it curates). Audit: `catalog.connector_admission.{configure,admit}`.
 - **Deny-closed approve gate**: approving a `connector` entry is refused (409) under

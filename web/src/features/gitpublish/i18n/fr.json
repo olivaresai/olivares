@@ -2,10 +2,13 @@
   "title": "Publication Git",
   "subtitle": "Poussez des commits, ouvrez des pull requests et fusionnez via des cibles de publication approuvées.",
   "notice": "Chaque demande est vérifiée par rapport aux liaisons approuvées de la cible et à votre autorité au moment où vous l’envoyez. Un résultat incertain sur l’hôte n’est jamais renvoyé : réconciliez-le pour lire l’hôte.",
+  "sources": {
+    "folderRemote": "Le dépôt distant d'un dossier crée sa cible : dans Fichiers, ouvrez le dossier, choisissez Dépôt distant et saisissez l'adresse du dépôt, le type de serveur, la branche où vont les pull requests et un jeton. La personne qui a ajouté le dossier ou un administrateur des dossiers peut le définir.",
+    "openFiles": "Ouvrir Fichiers"
+  },
   "actions": {
     "refresh": "Actualiser",
     "newTarget": "Nouvelle cible",
-    "newTargetNeedsWorkspace": "Choisissez un espace de travail dans le menu de l’organisation pour lui ajouter une cible.",
     "open": "Ouvrir",
     "edit": "Modifier",
     "delete": "Supprimer",
@@ -30,8 +33,8 @@
     "title": "Cibles de publication",
     "description": "Chaque cible lie un identifiant et un dépôt approuvés à un préfixe de push et aux branches dans lesquelles elle peut fusionner.",
     "empty": "Aucune cible de publication",
-    "emptyAdmin": "Sélectionnez un espace de travail et créez une cible à partir d’une liaison d’identifiant et d’une liaison de dépôt approuvées.",
-    "emptyReader": "Les cibles sont créées par un administrateur de cibles. Les cibles que vous pouvez lire sont listées ici.",
+    "emptyAdmin": "Aucun dossier n'a encore de dépôt distant. Définissez-en un dans Fichiers, ou créez une cible à partir d'une liaison d'identifiants et d'une liaison de dépôt approuvées avec Nouvelle cible.",
+    "emptyReader": "Une cible apparaît ici lorsque le dépôt distant d'un dossier est défini dans Fichiers, par la personne qui a ajouté le dossier ou un administrateur des dossiers. Les cibles que vous pouvez lire sont listées ici.",
     "open": "Ouvrir la cible {{id}}"
   },
   "target": {
@@ -67,7 +70,8 @@
     "prefixSlashFix": "Ajoutez / à la fin, par exemple task/.",
     "basesHint": "Les branches que les pull requests et les fusions peuvent cibler, une par ligne. 16 au maximum.",
     "create": "Créer la cible",
-    "save": "Enregistrer les modifications"
+    "save": "Enregistrer les modifications",
+    "chooseWorkspace": "Choisir un espace de travail"
   },
   "effects": {
     "push": "Push",
@@ -219,13 +223,22 @@
     "no_branch": "Le dossier de la session n’est sur aucune branche. Passez-le sur une branche, puis livrez à nouveau.",
     "no_commit": "La branche de la session n’a pas encore de commit.",
     "nothing_to_ship": "Le commit de la session n’ajoute rien à la branche dans laquelle il serait fusionné.",
-    "commit_refused": "Le dossier de la session a refusé le commit : il est en lecture seule, travaille encore, ou votre profil n’a ni nom ni e-mail.",
+    "commit_refused": "Le dossier de la session a refusé le commit.",
     "approval_denied": "Une personne n’a pas approuvé ce push, ou son approbation a pris fin. Livrez à nouveau pour demander une nouvelle revue.",
     "approval_unavailable": "Le service d’approbation n’a pas pu répondre. Livrez à nouveau dans un instant.",
     "folder_target": "Cette cible est le dépôt distant propre d'un dossier : la personne qui l'a enregistré le définit sur le dossier (Fichiers › Dépôt distant), et aucun administrateur de cibles ne l'écrit, ne le modifie ni ne le supprime.",
     "session_required": "Une publication vers le dépôt distant propre d'un dossier vient d'une session : indiquez l'exécution de session qu'elle publie.",
     "invalid_pull_request_url": "Le lien n’est pas l’adresse d’une pull request d’un dépôt approuvé.",
     "pull_request_not_found": "L’hôte n’a pas cette pull request, ou l’identifiant approuvé ne peut pas la voir."
+  },
+  "commitRefused": {
+    "read_only": "Le dossier de la session est en lecture seule, ou votre accès y est restreint : le commit ne peut pas y être écrit.",
+    "still_working": "Un travail confié à cette session occupe encore son dossier. Attendez qu’il se termine ou arrêtez-le, puis relancez Ship.",
+    "no_identity": "Votre profil n’a ni nom ni e-mail, dont un commit a besoin. Ajoutez-les à votre profil, puis relancez Ship.",
+    "message": "Le message du commit a été refusé : il est vide, dépasse 8192 octets ou contient un Signed-off-by, réservé à la personne qui soumet.",
+    "nested_repository": "Le dossier de la session contient son propre dépôt Git, qui n’est pas publié. Sortez-le du dossier, supprimez-le ou faites un commit à l’intérieur.",
+    "git": "Git a refusé le commit. Ce que Git a dit :",
+    "session": "Le Git de la session ne peut pas être utilisé pour l’instant. Ce que le moteur a dit :"
   },
   "intents": {
     "title": "Intentions",
@@ -334,10 +347,10 @@
     "button": "Livrer",
     "shipTo": "Livrer vers {{prefix}}",
     "title": "Livrer cette session",
-    "description": "Valide les changements de la session en votre nom, les pousse vers une branche sous {{prefix}} et ouvre une pull request, en une seule action.",
+    "description": "Valide les modifications de cette session en votre nom, les pousse vers une branche sous {{prefix}} et ouvre une demande de fusion en une seule action. Les modifications du dossier qui ne viennent pas de cette session restent sur place, non validées. Une modification effectuée hors d’Olivares (par exemple dans un éditeur externe ou votre propre terminal) pendant un tour, ou juste avant la fin de l’instantané de fin de tour, compte comme modification de ce tour.",
     "submit": "Livrer",
     "message": "Message du commit",
-    "messageHint": "Utilisé seulement si le dossier de la session a des changements. Par défaut, le titre.",
+    "messageHint": "Utilisé seulement quand cette session a des modifications à committer. Par défaut, le titre.",
     "shipped": "Livré : <branch /> est poussée.",
     "shippedToast": "Livré.",
     "pullRequest": "Pull request n° {{number}}",
@@ -348,6 +361,31 @@
     "incompleteTitle": "La livraison n’a pas abouti",
     "incompletePush": "Le push de <branch /> n’a pas été appliqué ({{state}}). Vérifiez les intentions de cette cible, puis livrez à nouveau.",
     "incompletePullRequest": "<branch /> est poussée, mais la pull request n’a pas été ouverte ({{code}}). Livrez à nouveau pour réessayer.",
-    "pullRequests": "Pull requests"
+    "pullRequests": "Pull requests",
+    "commitsTitle": "Modifications de cette session, committées par la livraison",
+    "commitsNone": "Cette session n’a plus de modifications à committer.",
+    "leftTitle": "Laissées dans le dossier, non committées",
+    "leftYourSession": "votre session {{name}}",
+    "leftTruncated": "Plus de modifications sont laissées de côté que cette liste n’en montre.",
+    "changesLoading": "Lecture des modifications de cette session…",
+    "changesUnread": "Les modifications de cette session n’ont pas pu être lues ici. La livraison ne committe toujours que les modifications de cette session.",
+    "leftReason": {
+      "outside_session": "modifié en dehors de cette session",
+      "other_session": "modifié en dehors de cette session, pendant qu’une autre session de ce dossier travaillait",
+      "unknown": "modifié en dehors de cette session, ou le moteur ne peut pas le déterminer",
+      "other_person": "une autre personne travaillait dans ce dossier à ce moment-là"
+    },
+    "commitsNoneAhead": "Rien de cette session à valider ; la branche est en avance et ses commits seront poussés.",
+    "pushTitle": "Ce qui sera poussé",
+    "pushCommitOnly": "Le commit de cet envoi.",
+    "pushCommitAndOwn": "Le commit de cet envoi plus les commits antérieurs de cette session : {{ahead}}.",
+    "pushCommitAndOther": "Le commit de cet envoi plus des commits déjà sur la branche : {{ahead}} (dont {{other}} hors de cette session).",
+    "pushAheadOnly": "Commits déjà sur la branche : {{ahead}} (dont {{other}} hors de cette session).",
+    "pushCommitThisSession": "cette session",
+    "pushCommitYours": "les vôtres : {{author}}",
+    "pushTruncated": "La branche contient plus de commits que cette liste n’en affiche."
+  },
+  "refusalReasons": {
+    "nothing_of_this_session": "Il ne reste rien de modifié par cette session à committer. Les autres modifications du dossier n’ont pas été faites par cette session et restent non committées."
   }
 }

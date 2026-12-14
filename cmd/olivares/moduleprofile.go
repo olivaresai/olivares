@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -14,8 +15,11 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/license"
+	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/modulespec"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/governance"
 )
 
@@ -363,7 +367,7 @@ func (set moduleSet) running(p moduleProfile) moduleSet {
 }
 
 // privilegedRecorder is what the composition holds of privileged-session recording
-// (Business, EDITIONS.md O3): the API's route recorder, governance's break-glass gate,
+// (Business): the API's route recorder, governance's break-glass gate,
 // and the namespaces it may record. A Community build holds none: its recorder is nil
 // (wire_recording_noenterprise.go), the licensed build's is the recording module
 // (recording.go).
@@ -381,6 +385,64 @@ func sessionRecorderOf(rec privilegedRecorder, on func(namespace string) bool) a
 		return nil
 	}
 	return liveSessionRecorder{rec: rec, on: on}
+}
+
+// governanceRecordingGateOf is break-glass's recording gate (governance.RecordingGate): the
+// recorder while the live profile runs recording, deny-closed while it does not. It follows
+// the live profile as sessionRecorderOf does, so recording turned on after the start (by the
+// console, or by the activation the start applies before serving) opens break-glass with its
+// recording, as a start with recording on does, and turning it off refuses again. No recorder
+// (a Community build) is the module's own deny-closed default (nil).
+func governanceRecordingGateOf(rec privilegedRecorder, on func(namespace string) bool) governance.RecordingGate {
+	if rec == nil {
+		return nil
+	}
+	return liveRecordingGate{rec: rec, on: on}
+}
+
+// installRecordingGate hands break-glass the gate the boot built; the boot test reads it here.
+var installRecordingGate = func(gov *governance.Module, g governance.RecordingGate) { gov.UseRecordingGate(g) }
+
+// errRecordingNotRunning is liveRecordingGate's refusal while recording does not run.
+var errRecordingNotRunning = errors.New("session recording does not run on this server; break-glass requires an actively recorded session")
+
+// liveRecordingGate is governanceRecordingGateOf's gate. Opening an emergency window
+// (EnsureActive, BindGrant, BindGrantInScope) needs recording to run now; sealing a grant
+// at its review (SealGrantInScope) closes a recording that already exists, so it reaches the
+// recorder whatever the profile says now.
+type liveRecordingGate struct {
+	rec privilegedRecorder
+	on  func(namespace string) bool
+}
+
+func (g liveRecordingGate) EnsureActive(ctx context.Context, tenant model.TenantID, p auth.Principal) (model.ID, error) {
+	if !g.on("recording") {
+		return "", errRecordingNotRunning
+	}
+	return g.rec.EnsureActive(ctx, tenant, p)
+}
+
+func (g liveRecordingGate) BindGrant(ctx context.Context, tenant model.TenantID, session, grant model.ID, p auth.Principal) error {
+	if !g.on("recording") {
+		return errRecordingNotRunning
+	}
+	return g.rec.BindGrant(ctx, tenant, session, grant, p)
+}
+
+func (g liveRecordingGate) BindGrantInScope(ctx context.Context, sc store.Scope, session, grant model.ID, p auth.Principal) error {
+	atomic, ok := g.rec.(governance.AtomicRecordingGate)
+	if !ok || !g.on("recording") {
+		return api.ErrRecordingSessionPrecondition
+	}
+	return atomic.BindGrantInScope(ctx, sc, session, grant, p)
+}
+
+func (g liveRecordingGate) SealGrantInScope(ctx context.Context, sc store.Scope, grant model.ID, reviewer auth.Principal) error {
+	atomic, ok := g.rec.(governance.AtomicRecordingGate)
+	if !ok {
+		return api.ErrRecordingSessionPrecondition
+	}
+	return atomic.SealGrantInScope(ctx, sc, grant, reviewer)
 }
 
 // liveSessionRecorder gates a call through rec only while recording runs; while it

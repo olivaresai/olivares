@@ -101,6 +101,7 @@ render() {
 	local out="$4"
 	local rpm_tree=()
 	[[ -z "${5:-}" ]] || rpm_tree=(--rpm-tree "$5")
+	local extra_args=("${@:6}")
 	# The renderer renames its output out of TMPDIR, so it writes inside the short TMPDIR and
 	# the result then moves to OUT.
 	local staged="$short_tmp/render-out"
@@ -117,7 +118,7 @@ render() {
 		--channel "$channel" \
 		--source-date-epoch "$epoch" \
 		--valid-until-epoch "$valid_until" \
-		--out "$staged" "${rpm_tree[@]}" || return $?
+		--out "$staged" "${rpm_tree[@]}" "${extra_args[@]}" || return $?
 	mv -- "$staged" "$out"
 }
 
@@ -319,6 +320,49 @@ grep -qF "olivares-logos" "$scratch/control-release-with-logos.stderr" || {
 	printf '%s\n' 'test-package-repositories: FINDING — olivares-logos in shared repo was refused for another reason' >&2
 	exit 1
 }
+# Community-only release inventory (when Server release is absent or draft):
+# allowed when olivares-selinux EVR <= Server 1.0.0 baseline (0:1.0.0-52.el10),
+# refused when olivares-selinux EVR advances past baseline without olivares-appliance-selinux.
+for channel in stable security; do
+	expect_rc "fixture-community-$channel" 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+		--out "$scratch/assets-comm-$channel" --variant "$channel" \
+		--policy-version 1.0.0 --policy-release 52.el10 \
+		--without-appliance-base --without-appliance-policy
+	expect_rc "s3-community-$channel" 0 env OLIVARES_PACKAGE_REPO_TEST_ONLY=1 TMPDIR="$s3_tmpdir" \
+		bash "$repo_root/scripts/test-rpm-repository.sh" --fixture-publish-tree --inventory community-release \
+		--assets "$scratch/assets-comm-$channel" --version "$version" --key-dir "$short_tmp/key-one" \
+		--out "$scratch/rpm-comm-$channel"
+	expect_rc "render-community-$channel" 0 render \
+		"$short_tmp/key-one" "$scratch/assets-comm-$channel" "$channel" \
+		"$scratch/repo-comm-$channel" "$scratch/rpm-comm-$channel" --inventory community-release
+	expect_rc "verify-community-$channel" 0 verify_s3 \
+		"$short_tmp/key-one" "$scratch/assets-comm-$channel" "$channel" \
+		"$scratch/repo-comm-$channel" --inventory community-release
+done
+expect_rc fixture-community-ceiling-plus-one 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-comm-ceiling-plus-one" --variant stable \
+	--policy-version 1.0.0 --policy-release 53.el10 \
+	--without-appliance-base --without-appliance-policy
+expect_rc control-community-ceiling-plus-one 1 render \
+	"$short_tmp/key-one" "$scratch/assets-comm-ceiling-plus-one" stable "$scratch/repo-comm-ceiling-plus-one" "" --inventory community-release
+grep -qF "Wait for the matching olivares-server release" "$scratch/control-community-ceiling-plus-one.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — ceiling+1 solo policy refusal lacked actionable guidance' >&2
+	exit 1
+}
+grep -qF "SERVER_BASELINE_POLICY_EVR" "$scratch/control-community-ceiling-plus-one.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — ceiling+1 solo policy refusal lacked ceiling warning' >&2
+	exit 1
+}
+expect_rc fixture-community-bumped-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
+	--out "$scratch/assets-comm-bumped" --variant stable \
+	--policy-version 1.0.0 --policy-release 55.el10 \
+	--without-appliance-base --without-appliance-policy
+expect_rc control-community-bumped-policy 1 render \
+	"$short_tmp/key-one" "$scratch/assets-comm-bumped" stable "$scratch/repo-comm-bumped" "" --inventory community-release
+grep -qF "best=True" "$scratch/control-community-bumped-policy.stderr" || {
+	printf '%s\n' 'test-package-repositories: FINDING — bumped solo policy in community-release was refused for another reason' >&2
+	exit 1
+}
 # Mutant 10: a release without its policy rpm is not a release inventory.
 expect_rc fixture-without-policy 0 python3 "$repo_root/scripts/package_repository_test_fixtures.py" \
 	--out "$scratch/assets-no-policy" --variant stable --without-policy
@@ -356,6 +400,10 @@ chmod 0644 "$key_view"/*
 expect_rc assemble-s3 0 python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
 	--stable "$scratch/repo-stable-s3" --security "$scratch/repo-security-s3" \
 	--key-dir "$key_view" --out "$scratch/publish-s3"
+expect_rc assemble-s3-community 0 python3 "$repo_root/scripts/assemble-package-repository-publish-tree.py" \
+	--inventory community-release \
+	--stable "$scratch/repo-comm-stable" --security "$scratch/repo-comm-security" \
+	--key-dir "$key_view" --out "$scratch/publish-s3-comm"
 for channel in stable security; do
 	for arch in x86_64 aarch64; do
 		for object in delivery.json repodata/repomd.xml.asc; do

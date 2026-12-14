@@ -57,9 +57,8 @@
     "stepKeep": "3. 保持激活。运行中的服务器只要能连接 licenses.olivares.ai，就会每12小时以及每次启动时自动续期激活；每次激活租约最多有效72小时，且不超过已付款期限。如需立即续期，请重启引擎。如果 licenses.olivares.ai 因许可证退款、已付款期限结束或此服务器已被释放而拒绝续期，付费功能将立即停止；因另一台服务器持有租约而产生的冲突拒绝不会中止正在运行的租约。如果无法连接该服务，付费功能将在租约到期时停止。您的数据仍保留在您的服务器上。第三条命令用于按需刷新服务器的签名绑定（重启引擎才会续期租约）。",
     "kindBinary": "您自行安装的二进制文件（请以拥有数据目录的用户运行；如果您的数据目录不在 /var/lib/olivares，请替换该路径）：",
     "kindPackage": "deb、rpm、Alpine (apk) 或 Arch Linux 软件包（其服务以 olivares 用户运行；请先运行以下命令，然后再在门户的“下载”页面切换 Community 软件包。对于 deb 和 rpm 软件包，apt-refresh 或 dnf-refresh 写入的凭据有效期为24小时，切换后请删除 /etc/apt/sources.list.d/olivares-entitled.sources 和 /etc/apt/auth.conf.d/olivares-entitled.conf 或 /etc/yum.repos.d/olivares-entitled.repo 以保持系统更新正常，后续需要付费更新前请再次运行 apt-refresh 或 dnf-refresh。Alpine (apk) 和 Arch Linux 的 Community 安装无需 apt-refresh 或 dnf-refresh，直接从门户的“下载”页面原地切换二进制文件）：",
-    "kindContainer": "Docker Compose（在按 olivares.ai/download 说明克隆的 olivaresai/olivares 仓库根目录运行）：",
-    "kindDocker": "Docker（独立的 docker run --name olivares；如果您的容器名称不同，请使用该名称或 docker ps 显示的 ID）：",
-    "keepTimerNote": "每次安装后以及完成 connect start 后，都需要向运行中的引擎应用密钥。二进制安装：kill -HUP PID（替换为引擎进程ID）。systemd 软件包：sudo systemctl kill --signal=HUP olivares。OpenRC 软件包（Alpine）：sudo rc-service olivares restart。Docker Compose（仓库克隆根目录）：docker compose -f deploy/compose/docker-compose.yml kill -s HUP olivares。Docker（docker run --name olivares）：docker kill -s HUP olivares。也可以使用经过身份验证的 POST /v1/console/runtime/reload 或控制台。所有命令必须使用同一个数据目录。",
+    "kindContainer": "Docker Compose 或 docker run（olivares 是文档中 Compose 文件和 docker run 命令里的容器名称；如果您的容器名称不同，请使用该名称或 docker ps 显示的 ID）：",
+    "keepTimerNote": "每次安装后以及完成 connect start 后，都需要向运行中的引擎应用密钥。二进制安装：kill -HUP PID（替换为引擎进程ID）。systemd 软件包：sudo systemctl kill --signal=HUP olivares。OpenRC 软件包（Alpine）：sudo rc-service olivares restart。Docker Compose 或 docker run：docker kill -s HUP olivares。也可以使用经过身份验证的 POST /v1/console/runtime/reload 或控制台。所有命令必须使用同一个数据目录。",
     "attestationActivate": "此许可证记录您的商业例外。它从不限制用户数（自托管用户账户在所有版本中均不受限制），验证它也从不联系我们。其商业功能同一时间在一台已激活的服务器上运行，该服务器按上文所述通过 licenses.olivares.ai 续期激活；下载您已购买的内容也会联系我们。没有强制遥测。"
   },
   "licenseRenewed": {
@@ -77,8 +76,9 @@
     "consoleHeading": "方式 1 — 从 Web 控制台激活（推荐）",
     "consoleNote": "以管理员身份打开“设置 › 版本”，粘贴您的激活密钥并点击“激活并切换”。服务器将激活许可证、切换至授权版本并保留所有数据。",
     "terminalHeading": "方式 2 — 从服务器终端激活",
-    "terminalNote": "运行下方对应的命令。该命令会以不回显的方式提示输入密钥，确保密钥不会进入命令历史或 sudo 日志（Linux 安装包/Server、仓库克隆根目录的 Docker Compose、独立 Docker 或独立二进制文件）：",
-    "stdinNote": "如需自动化，可传入 - 从标准输入读取密钥（例如：sudo olivares activate -）。旧版 1.0.0 服务器可继续使用附件中的 olivares-license.key 和下方命令。"
+    "terminalNote": "运行下方对应的命令。该命令会以不回显的方式提示输入密钥，确保密钥不会进入命令历史或 sudo 日志（Linux 安装包/Server、容器名为 olivares 的 Docker Compose 或 docker run，或您自行安装的二进制文件）。在容器中，服务器会自动切换到其版本的授权构建，并保留您的数据：",
+    "stdinNote": "如需自动化，可传入 - 从标准输入读取密钥（例如：sudo olivares activate -）。旧版 1.0.0 服务器可继续使用附件中的 olivares-license.key 和下方命令。",
+    "kubernetesNote": "Kubernetes（Helm chart；operator 的 ControlPlane 在 spec.activation 中指定同一个 Secret）：将密钥保存到 activation-key.txt，放入一个 Secret，并在 release 中指定它。服务器会在下次启动时激活，并自动续订许可证："
   },
   "licenseRefunded": {
     "subject": "退款后您的 Olivares AI 许可证已终止",

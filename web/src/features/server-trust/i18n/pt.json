@@ -172,7 +172,7 @@
     "howto": "Como a instalar",
     "passwordShort": "Use pelo menos 8 caracteres.",
     "hostTitle": "Crie a sua conta do host",
-    "hostBody": "Com esta conta entra no Cockpit em {{url}}, onde gere a máquina, e por SSH. Pode tornar-se root com sudo. É criada uma só vez, agora; o token de configuração fica então gasto.",
+    "hostBody": "Com esta conta entra por SSH e no Cockpit em {{url}} (por um túnel SSH ou a partir de uma rede associada à zona de firewall olivares-management), onde gere a máquina. Pode tornar-se root com sudo. É criada uma só vez, agora; o token de configuração fica então gasto.",
     "hostAccount": "Nome da conta",
     "hostAccountHelp": "Minúsculas, dígitos, _ e -; não uma conta do sistema como root.",
     "hostAccountInvalid": "Use minúsculas, dígitos, _ e -, começando por uma letra, e não o nome de uma conta do sistema.",
@@ -182,7 +182,7 @@
     "hostConfirm": "Repita a palavra-passe",
     "hostMismatch": "As palavras-passe não coincidem.",
     "hostCreate": "Criar a conta do host",
-    "hostDone": "Conta do host {{account}} criada. Entre no Cockpit em {{url}} ou por SSH.",
+    "hostDone": "Conta do host {{account}} criada. Entre por SSH ou aceda ao Cockpit em {{url}} por um túnel SSH ou a partir da zona de firewall olivares-management.",
     "hostAlready": "Esta máquina já tem um administrador do host: entre com ele no Cockpit ou por SSH.",
     "hostFailed": "A conta do host não foi criada. Na consola da máquina, journalctl -u olivares-host-admin diz porquê."
   },

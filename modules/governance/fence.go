@@ -5,11 +5,9 @@
 package governance
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/olivaresai/olivares/core/auth"
-	"github.com/olivaresai/olivares/core/model"
 )
 
 // Governance's fenced writers store references that let an account act in the
@@ -18,18 +16,6 @@ import (
 // owner. Each reads the
 // named accounts' standing through the request's standing port and pins them with
 // the tenant's fact before it writes (auth.FencedWrite, auth.PinFence).
-
-// policySubjects returns the accounts a policy document names, for its fenced
-// writer: every User or Principal literal, any other canonical id, and every
-// email address in it, each resolved through the standing port to the account it
-// names (a credential id to the credential's account). Values that name no
-// account are left out, so they never count against the fence's bound. A Cedar
-// permit and a managed document are both untyped here: the retirement step
-// matches the same aliases, so what the writer fences and what the step finds
-// are one set.
-func policySubjects(ctx context.Context, r auth.StandingReader, content string) ([]model.ID, error) {
-	return auth.ResolveContentAccounts(ctx, r, content)
-}
 
 var _ auth.StandingConsumer = (*Module)(nil)
 

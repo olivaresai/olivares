@@ -75,7 +75,8 @@ func TestWorkspaceResponseNamesItsFolderResource(t *testing.T) {
 
 func TestWorkspaceResourceHTTP(t *testing.T) {
 	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
-	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	tap := &recordTap{}
+	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true}, tapRecords(tap))
 	admin := f.adminLogin()
 	tenant := f.createOrg(admin, "folder-rights")
 	root := t.TempDir()
@@ -192,10 +193,11 @@ func TestWorkspaceResourceHTTP(t *testing.T) {
 			}
 		}
 	}
-	// A module-action forbid must also hide the registry entry.
+	// A module-action forbid must also hide the registry entry: a folder the person may not
+	// read is answered as one that does not exist.
 	moduleForbid := fmt.Sprintf(`forbid(principal in User::"%s", action == Action::"sessions:workspace:read", resource in Resource::"%s");`, principal.UserID, id)
 	testsupport.SeedCedar(t, f.st, tenant, permit+moduleForbid, f.gov)
-	check("GET", base+"/files", 403)
+	check("GET", base+"/files", 404)
 	moduleList := f.do("GET", "/v1/m/sessions/workspaces", token, tenantHdr(tenant))
 	if moduleList.code != 200 {
 		t.Fatalf("registry: %d %s", moduleList.code, moduleList.raw)
@@ -205,11 +207,20 @@ func TestWorkspaceResourceHTTP(t *testing.T) {
 			t.Error("registry bypassed a module Read forbid")
 		}
 	}
-	// Canonical Read forbids reach current/HEAD reads, metadata and listings.
+	// Canonical Read forbids reach current/HEAD reads, metadata and listings: a folder the
+	// person may not read is not listed, and is answered as one that does not exist.
 	forbid := fmt.Sprintf(`forbid(principal in User::"%s", action == Action::"resource:read", resource in Resource::"%s");`, principal.UserID, id)
 	testsupport.SeedCedar(t, f.st, tenant, permit+forbid, f.gov)
 	for _, path := range []string{base, base + "/files", base + "/files/stat?path=hello.txt", base + "/files/search?q=hello", base + "/files/raw?path=hello.txt", base + "/files/raw?path=hello.txt&rev=HEAD"} {
-		check("GET", path, 403)
+		check("GET", path, 404)
+	}
+	// The read the stored rule refused stays in the history as that refusal, with the person
+	// and the folder, though it is answered as for a folder that does not exist.
+	forbidden := tap.during(t, f.srv, func() { check("GET", base+"/files", 404) })
+	if !slices.ContainsFunc(forbidden, func(r auth.AuthorizationRecord) bool {
+		return r.Outcome == auth.EvidenceDeny && r.Snapshot.UserID == principal.UserID && r.Snapshot.Resource.ID == id && r.Snapshot.Route.CedarAction == "resource:read"
+	}) {
+		t.Errorf("a read a stored rule forbids: the history holds no refusal of it on the folder (%+v)", outcomes(forbidden))
 	}
 	listed := f.do("GET", "/v1/m/sessions/workspaces", token, tenantHdr(tenant))
 	if listed.code != 200 {
@@ -223,6 +234,7 @@ func TestWorkspaceResourceHTTP(t *testing.T) {
 	// An absolute forbid beats the positive grant on every mutation route.
 	absolute := fmt.Sprintf(`forbid(principal in User::"%s", action, resource in Resource::"%s");`, principal.UserID, id)
 	testsupport.SeedCedar(t, f.st, tenant, permit+absolute, f.gov)
+	check("GET", base+"/files", 404)
 	check("PUT", base+"/files/raw?path=hello.txt", 403)
 	check("POST", base+"/files/dir?path=sub", 403)
 	check("DELETE", base+"/files?path=hello.txt", 403)
@@ -304,7 +316,8 @@ func TestWorkspaceResourceConfinement(t *testing.T) {
 		want  int
 	}{
 		{model.ID(""), "tenant-folder@test.io", 200},
-		{def, "default-folder@test.io", 403}, {other, "other-folder@test.io", 403},
+		// A folder a confined member may not read does not exist for them.
+		{def, "default-folder@test.io", 404}, {other, "other-folder@test.io", 404},
 	} {
 		token := f.member(t, admin, tenant, tc.email, tc.ws)
 		got := f.do("GET", "/v1/m/sessions/workspaces/"+folder.WorkspaceRef+"/files", token, tenantHdr(tenant))
@@ -372,7 +385,7 @@ func TestPersonalFolderIsPrivateToItsOwner(t *testing.T) {
 	if theirs := refs(bob); len(theirs) != 1 || theirs[0] == mine[0] {
 		t.Errorf("bob's folders = %v, want only his own, not ann's %s", theirs, mine[0])
 	}
-	// A person's home is theirs alone (EDITIONS S6): it is listed to nobody else, an
+	// A person's home is theirs alone: it is listed to nobody else, an
 	// administrator included, so no composer offers or fills in another person's folder.
 	if slices.Contains(refs(admin), mine[0]) {
 		t.Errorf("the administrator is shown ann's home")

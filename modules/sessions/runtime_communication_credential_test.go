@@ -1684,10 +1684,15 @@ func TestRuntimeSilentProcessUsesIndependentCredentialHeartbeat(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = m.stopRun(context.Background(), tenant, created.RunRef, "test", "user") })
+	// The probe is cleared before the expiry is forced, never after. The heartbeat
+	// ticks every 5 ms and renews once: the renewed deadline is 30 minutes away on a
+	// clock that does not move, so no later tick renews again. A reset placed after
+	// the forced expiry could erase that one renewal on a busy host, and the wait
+	// below would then run to its bound with nothing left to see.
+	probe.reset()
 	_ = forceRuntimeCredentialExpiry(
 		t, m, tenant, created.RunRef, clk.get().Add(5*time.Minute),
 	)
-	probe.reset()
 	waitFor(t, "silent runtime credential heartbeat", func() bool {
 		calls := probe.snapshot()
 		return calls.workRenew >= 1 && calls.commRenew >= 1

@@ -101,7 +101,7 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 	defer stop()
 	switch request.Method {
 	case "initialize":
-		sessionRPCResult(w, request.ID, map[string]any{"protocolVersion": sessionMCPRevision, "serverInfo": map[string]any{"name": row.Name, "version": "26.10"}, "capabilities": map[string]any{"tools": map[string]any{}}, "instructions": "Tools use this exact session's policy, approval and audit. Local commands run on the engine node with the session runner and folder. Each tool reports its process confinement and network in olivares.ai/confinement; a server with egress hosts reaches only those hosts."})
+		sessionRPCResult(w, request.ID, map[string]any{"protocolVersion": negotiateSessionMCPRevision(request.Params), "serverInfo": map[string]any{"name": row.Name, "version": "26.10"}, "capabilities": map[string]any{"tools": map[string]any{}}, "instructions": "Tools use this exact session's policy, approval and audit. Local commands run on the engine node with the session runner and folder. Each tool reports its process confinement and network in olivares.ai/confinement; a server with egress hosts reaches only those hosts."})
 	case "ping":
 		sessionRPCResult(w, request.ID, map[string]any{})
 	case "tools/list":
@@ -148,7 +148,48 @@ func (m *mcpManagement) serveManagedSession(w http.ResponseWriter, r *http.Reque
 // server with neither a reach nor a target reaches no session. The tree and the
 // launcher are read once, on first need; who the launcher is now is read for
 // each session request, never kept from the launch.
+//
+// A server the reach gives the session is then decided by the organization's source bindings
+// on MCP servers (Olivares AI Engineer), by its name and by its id, for the session's person,
+// department, folder and agent: a forbid, or an allow that does not reach the session, keeps
+// it from the launch, the list and both call doors alike.
 func (m *mcpManagement) assignedToSession(ctx context.Context, tenant model.TenantID, p auth.Principal) func(auth.MCPGatewayServer) (bool, error) {
+	return m.sessionMCPAllowance(ctx, tenant, p, true)
+}
+
+// visibleToSession is assignedToSession for launch/list discovery: it enforces the same
+// reach and source bindings without recording spurious sessions.source.refused audit events
+// for servers the session did not attempt to invoke.
+func (m *mcpManagement) visibleToSession(ctx context.Context, tenant model.TenantID, p auth.Principal) func(auth.MCPGatewayServer) (bool, error) {
+	return m.sessionMCPAllowance(ctx, tenant, p, false)
+}
+
+func (m *mcpManagement) sessionMCPAllowance(ctx context.Context, tenant model.TenantID, p auth.Principal, auditRefusal bool) func(auth.MCPGatewayServer) (bool, error) {
+	reaches := m.reachesSession(ctx, tenant, p)
+	return func(row auth.MCPGatewayServer) (bool, error) {
+		reached, err := reaches(row)
+		if err != nil || !reached || m.eng == nil || m.eng.sessionsMod == nil {
+			return reached, err
+		}
+		if p.SessionRunRef == "" {
+			return false, auth.ErrMCPGatewayUnavailable
+		}
+		check := m.eng.sessionsMod.MayRunSeeSource
+		if auditRefusal {
+			check = m.eng.sessionsMod.MayRunUseSource
+		}
+		for _, ref := range []string{row.Name, row.ID} {
+			allowed, err := check(ctx, tenant, p.SessionRunRef, sessions.SourceKindMCP, ref)
+			if err != nil || !allowed {
+				return false, err
+			}
+		}
+		return true, nil
+	}
+}
+
+// reachesSession is the reach half of assignedToSession: the server's reach and targets.
+func (m *mcpManagement) reachesSession(ctx context.Context, tenant model.TenantID, p auth.Principal) func(auth.MCPGatewayServer) (bool, error) {
 	var (
 		tree     map[auth.MCPGatewayTarget]bool
 		launcher model.ID
@@ -273,7 +314,7 @@ func (m *mcpManagement) cachedSessionServer(ctx context.Context, tenant model.Te
 		// session's runner, once it has judged the session's folder and holds it: no name in
 		// the folder is followed before that, and a folder that is refused starts nothing.
 		spec.ResolveInFolder = func(held *sessions.LaunchSpec) error {
-			if err := m.resolveLocalServer(held); err != nil {
+			if err := m.resolveLocalServerFor(setup, tenant, held, false); err != nil {
 				return err
 			}
 			return checkPinnedProgram(held.Program, row.Pin)

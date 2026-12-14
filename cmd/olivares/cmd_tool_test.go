@@ -294,15 +294,17 @@ func TestToolListPreservesOlderGeminiPresenceAnswers(t *testing.T) {
 			t.Fatalf("Gemini CLI row = %q in\n%s", row, out)
 		}
 	})
-	t.Run("absent from the host", func(t *testing.T) {
+	// This release offers Gemini CLI no more (driverfacts NotOffered): the list names it
+	// only where it is installed, as AI tools does.
+	t.Run("absent from the host, it is not offered", func(t *testing.T) {
 		f := newFakeToolEngine(t)
 		f.presence = map[string]any{"gemini-cli": map[string]any{"program": "gemini", "present": false}}
 		out, errb, err := execSessionCLI(t, nil, append([]string{"tool", "ls"}, sessionCreds(f.URL)...)...)
 		if err != nil {
 			t.Fatalf("tool ls: %v\n%s", err, errb)
 		}
-		if row := geminiRow(out); row == "" || !strings.Contains(row, "not installed") {
-			t.Fatalf("Gemini CLI row = %q in\n%s", row, out)
+		if row := geminiRow(out); row != "" {
+			t.Fatalf("Gemini CLI row = %q though it is not installed and not offered\n%s", row, out)
 		}
 	})
 	t.Run("an engine older than the presence answer lists no row", func(t *testing.T) {
@@ -540,7 +542,7 @@ func TestToolLoginRefusesAddressesOffTheToolsHosts(t *testing.T) {
 	}
 }
 
-// #470: a failed sign-in shows the tool's own reason and the engine's one next
+// : a failed sign-in shows the tool's own reason and the engine's one next
 // step, not a second "Try again" after it.
 func TestToolLoginFailureShowsTheToolsReasonAndOneNextStep(t *testing.T) {
 	f := newFakeToolEngine(t)

@@ -157,6 +157,21 @@ type ToolPinVerifier interface {
 	RecordPin(ctx context.Context, server, toolName, fingerprint string) error
 }
 
+// ToolPinRefusalMessenger is optional on a ToolPinVerifier whose refusal the caller must read
+// in full: a build that keeps an organization's stored pins without reviewing or re-pinning
+// them says what is stored and the two ways out. Without it the refusal says the definition
+// changed since approval.
+type ToolPinRefusalMessenger interface {
+	PinRefusalMessage() string
+}
+
+// StoredToolPins is optional on a ToolPinVerifier that pins nothing itself and only keeps the
+// pins an organization stored under a build that pins: PinStored says whether toolName has
+// one, so a call of a tool with none is recorded as unverified, as without a verifier.
+type StoredToolPins interface {
+	PinStored(ctx context.Context, server, toolName string) (bool, error)
+}
+
 // PinAction (deny/hitl/flag) was REMOVED: it was declared and never
 // referenced anywhere — a mismatch has always denied. Declared-but-unwired
 // configuration is the dishonesty this codebase refuses; if a hitl/flag

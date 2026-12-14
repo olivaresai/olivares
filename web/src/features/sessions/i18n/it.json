@@ -299,6 +299,7 @@
     "noTargets": "Nessun altro account è pronto per questo",
     "summary": "Riepilogo da cui parte la nuova sessione",
     "loading": "Generazione del riepilogo…",
+    "waiting": "Il server è occupato ad avviare sessioni: in attesa, poi viene generato il riepilogo…",
     "transcript": "Trascrizione allegata: {{turns}} richieste, {{bytes}} byte.",
     "confirmMove": "Sposta",
     "confirmHandoff": "Avvia nuova sessione",
@@ -390,6 +391,7 @@
     "noObservationYet": "Ancora nessuna attività della sessione.",
     "failureReasonMissing": "Questa sessione non è riuscita. Il server non ha riportato un motivo.",
     "hostIsolationRemedy": "Chiedi all'amministratore del server di consentire i namespace utente e di rete non privilegiati e Landlock, poi avvia di nuovo la sessione.",
+    "hostSELinuxRemedy": "Chiedi all'amministratore del server di esaminare il registro di audit di SELinux e verificare il pacchetto di criteri olivares-selinux, poi avvia di nuovo la sessione.",
     "actionFailed": "Non è stato possibile completare l'azione.",
     "activeRun": "agisce su",
     "pickRun": "Più esecuzioni guidano questa sessione. Scegline una per collegarti, governarla o fermarla.",
@@ -489,6 +491,8 @@
   "narrative": {
     "noneTitle": "Seleziona una sessione",
     "noneDescription": "Scegli una sessione nella barra per leggere cosa ha fatto, con le evidenze accanto.",
+    "notFoundTitle": "Sessione non trovata",
+    "notFoundDescription": "Questa sessione non esiste o non disponi dell'accesso.",
     "openDetail": "Dettagli della sessione",
     "notReadTitle": "Non è stato possibile leggere questa sessione",
     "menu": "Azioni per {{name}}",
@@ -646,6 +650,7 @@
     "showLess": "Mostra meno",
     "log": "Conversazione",
     "waiting": "In attesa della sessione…",
+    "historyWaiting": "Il server è occupato ad avviare sessioni: in attesa, poi viene letta la conversazione salvata…",
     "empty": "Ancora nessun messaggio.",
     "earlier": "Mostra l'output precedente",
     "earlierFailed": "Impossibile caricare l'output precedente.",
@@ -689,6 +694,8 @@
     "sentPending": "Inviato. In attesa che lo strumento lo prenda.",
     "sentNotTaken": "La sessione è terminata prima che lo strumento lo prendesse.",
     "interrupted": "Interrotto da te",
+    "interruptedByAgent": "Interrotto da un altro agente",
+    "interruptedBySystem": "Interrotto da Olivares",
     "escToInterrupt": "Esc due volte per interrompere",
     "background": "In background",
     "agentWorking": "Al lavoro",
@@ -1323,6 +1330,7 @@
     "problem": {
       "step_up": "Aprire un terminale richiede il controllo aggiuntivo che questo server chiede. Completalo nella finestra di dialogo; poi il terminale si apre.",
       "refused": "Non hai il diritto di aprire un terminale in questa cartella.",
+      "revoked": "Non hai più il diritto di usare un terminale in questa cartella, quindi questo terminale è stato chiuso.",
       "busy": "Hai troppi terminali aperti. Chiudine uno prima.",
       "failed": "Impossibile aprire il terminale. Riprova tra un momento.",
       "unsafe": "Questo comando non è stato eseguito: contiene caratteri di controllo o nascosti che potrebbero agire come tasti premuti.",
@@ -1362,7 +1370,21 @@
     "runInTerminal": "Esegui nel terminale",
     "links": "Apri un link sullo schermo",
     "linksHint": "Indirizzi web e file nominati nelle righe visibili.",
-    "noLinks": "Nessun link sullo schermo"
+    "noLinks": "Nessun link sullo schermo",
+    "gitTrust": {
+      "open": "Accetta un repository Git…",
+      "title": "Accetta un repository Git",
+      "hint": "Git nei tuoi terminali rifiuta un repository la cui configurazione o i cui hook possono eseguire un programma o inviare credenziali altrove, finché non lo accetti così com’è ora. Potrebbe averlo scritto un agente o un’altra persona: leggi prima cosa contiene.",
+      "path": "Cartella del repository",
+      "pathHint": "Una cartella dentro questa, come la nomina il rifiuto.",
+      "show": "Mostra",
+      "untouched": "Git funziona in questo repository senza modifiche: non c’è nulla da accettare.",
+      "blocked": "La sua configurazione include un altro file, che non può essere accettato. Copia ciò che quel file contiene nella configurazione del repository stesso.",
+      "accepted": "Hai accettato questo repository così com’è ora. Qualsiasi modifica alla sua configurazione o ai suoi hook annulla l’accettazione.",
+      "reasons": "Cosa può eseguire",
+      "accept": "Accetta così com’è",
+      "undo": "Ritira la mia accettazione"
+    }
   },
   "strip": {
     "needYou_one": "{{count}} ti aspetta",

@@ -383,3 +383,107 @@ func TestADeadEnginesRunNeverMasksPastALinkOutOfItsHome(t *testing.T) {
 		t.Fatalf("listed = %+v, %v; want the run, for the backup to refuse", listed, err)
 	}
 }
+
+// When the first of two sessions sharing a home ends and hands off its mask to the still-running
+// second session, the first session's tool-files.json manifest stays on disk until the second
+// session finishes masking, so an engine crash before the second session ends still masks the
+// first session's handed values on the next start and clears its unproven listing.
+func TestAHandedOffMaskManifestSurvivesAnEngineCrash(t *testing.T) {
+	setup := func(t *testing.T) (*Module, model.TenantID, string, string, *liveRun, *liveRun, string, string) {
+		t.Helper()
+		m, tenant := leftRunHarness(t)
+		data, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.rt.credentialDataDir = data
+		home := filepath.Join(data, "profile-homes", "ppf_ana")
+		authFile := filepath.Join(home, ".local", "share", "opencode", "auth.json")
+		if err := os.MkdirAll(filepath.Dir(authFile), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		since := time.Now().Add(-time.Minute)
+		if err := os.WriteFile(authFile, []byte(`{"key":"`+secretCanary+`"}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		makeSession := func(secretName, secretVal string) (*liveRun, string) {
+			runRef := string(model.NewID())
+			seedLeftRun(t, m, tenant, runRef, filepath.Join(home, ".config", "opencode"), home, secretName)
+			spec := LaunchSpec{Dir: filepath.Join(data, "work"), Env: []EnvVar{{Name: envUserHome, Value: home}}}
+			p := CreateRunParams{
+				ProviderHome: &ProviderHomeSnapshot{Driver: providerDriverOpenCode},
+				SecretEnv:    []SecretEnvRef{{Env: "GITHUB_TOKEN", Secret: secretName}},
+			}
+			tf := m.launchToolFiles(tenant, runRef, p, spec, since)
+			if tf.manifest == "" {
+				t.Fatalf("launchToolFiles left no manifest for %s", runRef)
+			}
+			lr := &liveRun{
+				tenant:    tenant,
+				runRef:    runRef,
+				redact:    newSecretRedactor(p.SecretEnv, []EnvVar{{Name: "GITHUB_TOKEN", Value: secretVal}}),
+				toolFiles: tf,
+			}
+			m.rt.mu.Lock()
+			if m.rt.live == nil {
+				m.rt.live = map[string]*liveRun{}
+			}
+			m.rt.live[liveKey(tenant, runRef)] = lr
+			m.rt.mu.Unlock()
+			t.Cleanup(func() { m.rt.dropLiveIf(lr) })
+			return lr, tf.manifest
+		}
+		first, firstManifest := makeSession("env/github", secretCanary)
+		second, secondManifest := makeSession("env/quoted", leftQuotedSecret)
+		return m, tenant, data, authFile, first, second, firstManifest, secondManifest
+	}
+
+	t.Run("crash before inheriting session ends", func(t *testing.T) {
+		m, _, data, authFile, first, _, firstManifest, _ := setup(t)
+		first.mu.Lock()
+		first.finalized = true
+		first.mu.Unlock()
+		m.maskLaunchToolFiles(first)
+		if _, err := os.Stat(firstManifest); err != nil {
+			t.Fatalf("first session's manifest %s was deleted on hand-off before the inheriting session finished: %v", firstManifest, err)
+		}
+		if _, err := sweepRunRoot(filepath.Join(data, "run"), m.maskLeftToolFiles); err != nil {
+			t.Fatalf("sweepRunRoot after crash: %v", err)
+		}
+		if raw, _ := os.ReadFile(authFile); strings.Contains(string(raw), secretCanary) {
+			t.Errorf("after crash recovery, %s still holds first session's secret: %s", authFile, raw)
+		}
+		if listed, err := UnprovenToolFiles(data); err != nil || len(listed) != 0 {
+			t.Errorf("after crash recovery, unproven files still listed: %+v (%v)", listed, err)
+		}
+		if _, err := os.Stat(firstManifest); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("first manifest %s was not removed after crash recovery (%v)", firstManifest, err)
+		}
+	})
+
+	t.Run("clean end of inheriting session removes both manifests", func(t *testing.T) {
+		m, _, data, authFile, first, second, firstManifest, secondManifest := setup(t)
+		first.mu.Lock()
+		first.finalized = true
+		first.mu.Unlock()
+		m.maskLaunchToolFiles(first)
+		if _, err := os.Stat(firstManifest); err != nil {
+			t.Fatalf("first session's manifest %s was deleted before second session ended: %v", firstManifest, err)
+		}
+		second.mu.Lock()
+		second.finalized = true
+		second.mu.Unlock()
+		m.maskLaunchToolFiles(second)
+		if raw, _ := os.ReadFile(authFile); strings.Contains(string(raw), secretCanary) {
+			t.Errorf("after second session ended, %s still holds first session's secret", authFile)
+		}
+		for _, p := range []string{firstManifest, secondManifest} {
+			if _, err := os.Stat(p); !errors.Is(err, os.ErrNotExist) {
+				t.Errorf("manifest %s remained after inheriting session finished masking (%v)", p, err)
+			}
+		}
+		if listed, err := UnprovenToolFiles(data); err != nil || len(listed) != 0 {
+			t.Errorf("unproven files still listed: %+v (%v)", listed, err)
+		}
+	})
+}

@@ -13,7 +13,7 @@ import (
 	"github.com/olivaresai/olivares/core/auth"
 )
 
-// Signing in with a passkey (EDITIONS.md I2, journey J2). A person registers a
+// Signing in with a passkey (journey J2). A person registers a
 // passkey, signs out, and signs in with that passkey alone: the options name no
 // account, the assertion's user handle does, and the session opens at the
 // passkey's assurance, so choosing Passkey as the extra check works from it.

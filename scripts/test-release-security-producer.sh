@@ -147,7 +147,15 @@ cat >"$WORK/bin/gh" <<'EOF'
 } >>"${STUB_LOG}"
 exit "${STUB_GH_RC:-0}"
 EOF
-chmod +x "$WORK/bin/go" "$WORK/bin/gh" || exit 1
+cat >"$WORK/bin/python3" <<'EOF'
+#!/usr/bin/env bash
+{
+	printf 'ARGV %s\n' "$#"
+	for _a in "$@"; do printf 'ARG %s\n' "$_a"; done
+} >>"${STUB_LOG}"
+exit "${STUB_PYTHON_RC:-0}"
+EOF
+chmod +x "$WORK/bin/go" "$WORK/bin/gh" "$WORK/bin/python3" || exit 1
 
 # COMMITTED, like the real thing: `release/advisories/<version>.txt` is reviewed in the tagged
 # commit. Gitignoring it here would have hidden the tree from the integrity check and made
@@ -245,11 +253,15 @@ check "the manifest is VERIFIED, same channel and version" "generate is not enou
 # The assertion stays argv-EXACT rather than being loosened to "contains upload": an
 # exact argv is what makes a silently re-added flag fail here, and loosening it to
 # accommodate the change would have removed the only witness that can catch its return.
+want_scan=$'ARGV 3\nARG -I\nARG scripts/check-artifact-secrets.py\nARG dist/security-manifest.json'
+[ "$(argv_nth 3)" = "$want_scan" ]
+check "the manifest is secret-scanned before upload" "durable file scanned before gh release upload" $?
+
 want_upl=$'ARGV 4\nARG release\nARG upload\nARG 1.0.0\nARG dist/security-manifest.json'
-[ "$(argv_nth 3)" = "$want_upl" ]
+[ "$(argv_nth 4)" = "$want_upl" ]
 check "the manifest is uploaded CREATE-ONLY to the draft" "the producer's last act, no --clobber" $?
-[ "$(calls)" -eq 3 ]
-check "exactly three commands run: generate, verify, upload" "no more, no fewer" $?
+[ "$(calls)" -eq 4 ]
+check "exactly four commands run: generate, verify, secret-scan, upload" "no more, no fewer" $?
 
 # --- B · repeated --advisory, never one joined argument -----------------------------------
 declare_security CVE-2026-0001 CVE-2026-0002
@@ -307,7 +319,7 @@ check "a change staged in the INDEX refuses" "index counts too" $?
 # NON-FIRING: with the tree clean the producer runs. Without this the check above would be
 # satisfied by a producer that refuses always.
 run_block
-[ "$rc" -eq 0 ] && [ "$(calls)" -eq 3 ]
+[ "$rc" -eq 0 ] && [ "$(calls)" -eq 4 ]
 check "a CLEAN tree still produces" "not always-red" $?
 declare_none
 
@@ -336,7 +348,7 @@ run_block_path
 check "the shim is refused even with a CLEAN tree" "provenance, not outcome" $?
 PROD_PATH=""
 run_block
-[ "$rc" -eq 0 ] && [ "$(calls)" -eq 3 ]
+[ "$rc" -eq 0 ] && [ "$(calls)" -eq 4 ]
 check "with the trusted git first, the producer runs" "non-firing direction" $?
 declare_none
 
@@ -345,6 +357,9 @@ declare_security CVE-2026-0001
 run_block STUB_GO_RC=1
 [ "$rc" -ne 0 ]
 check "a failed generation fails the step" "set -e intact" $?
+run_block STUB_PYTHON_RC=1
+[ "$rc" -ne 0 ] && [ "$(calls)" -eq 3 ]
+check "a secret-scan finding stops upload" "durable file never uploaded on scan failure" $?
 run_block STUB_GH_RC=1
 [ "$rc" -ne 0 ]
 check "a failed upload fails the step" "set -e intact" $?

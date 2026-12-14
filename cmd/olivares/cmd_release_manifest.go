@@ -114,7 +114,7 @@ func newReleaseManifestCmd() *cobra.Command {
 		RunE:         func(cmd *cobra.Command, _ []string) error { return runReleaseManifest(cmd, o) },
 	}
 	f := cmd.Flags()
-	f.StringVar(&o.channel, "channel", release.ChannelStable, "channel: stable | security (lts is accepted by the validator, but no lts line is produced)")
+	f.StringVar(&o.channel, "channel", release.ChannelStable, "channel: nightly | stable | security (lts is accepted by the validator, but no lts line is produced)")
 	f.StringVar(&o.version, "version", "", "release version (MAJOR.MINOR.PATCH, required)")
 	f.StringVar(&o.dir, "dir", ".", "directory holding the release archives")
 	f.StringVar(&o.minVersion, "min-version", "", "minimum current version allowed to jump directly to this release")
@@ -143,10 +143,7 @@ func runReleaseManifest(cmd *cobra.Command, o *manifestGenOptions) error {
 	if !release.ValidChannel(o.channel) {
 		return fmt.Errorf("unknown --channel %q (want %s)", o.channel, strings.Join(release.Channels, " | "))
 	}
-	if release.IsUnstamped(o.version) {
-		return fmt.Errorf("--version must be MAJOR.MINOR.PATCH")
-	}
-	if _, err := release.ParseVersion(o.version); err != nil {
+	if _, err := release.ParseChannelVersion(o.channel, o.version); err != nil {
 		return fmt.Errorf("--version: %w", err)
 	}
 	version := o.version
@@ -619,11 +616,28 @@ func runReleaseVerifyManifest(cmd *cobra.Command, o *manifestVerifyOptions) erro
 		if rerr != nil {
 			return fmt.Errorf("read --sig: %w", rerr)
 		}
-		pub, keySrc, kerr := resolveReleaseKey(o.pubkey)
-		if kerr != nil {
-			return kerr
+		var (
+			pub    ed25519.PublicKey
+			keySrc string
+			kerr   error
+		)
+		switch {
+		case strings.TrimSpace(o.pubkey) != "":
+			pub, keySrc, kerr = resolveReleaseKey(o.pubkey)
+			if kerr != nil {
+				return kerr
+			}
+			m, err = release.VerifyManifest(mb, sig, pub)
+		case strings.TrimSpace(o.channel) != "":
+			pub, keySrc, kerr = resolveReleaseKeyForChannel("", o.channel)
+			if kerr != nil {
+				return kerr
+			}
+			m, err = release.VerifyManifest(mb, sig, pub)
+		default:
+			m, pub, keySrc, err = verifyManifestWithEmbeddedKeys(mb, sig)
 		}
-		if m, err = release.VerifyManifest(mb, sig, pub); err != nil {
+		if err != nil {
 			return fmt.Errorf("REFUSING: the manifest signature does not verify: %w", err)
 		}
 		res.SignatureChecked = true
@@ -642,10 +656,14 @@ func runReleaseVerifyManifest(cmd *cobra.Command, o *manifestVerifyOptions) erro
 		return fmt.Errorf("REFUSING: manifest channel is %q, expected %q", m.Channel, want)
 	}
 	if o.version != "" || cmd.Flags().Changed("expect-version") {
+		verChannel := strings.TrimSpace(o.channel)
+		if verChannel == "" {
+			verChannel = m.Channel
+		}
 		if release.IsUnstamped(o.version) {
 			return fmt.Errorf("REFUSING: --expect-version must be MAJOR.MINOR.PATCH")
 		}
-		if _, err := release.ParseVersion(o.version); err != nil {
+		if _, err := release.ParseChannelVersion(verChannel, o.version); err != nil {
 			return fmt.Errorf("REFUSING: --expect-version: %w", err)
 		}
 		if m.Version != o.version {
@@ -749,6 +767,45 @@ func runReleaseVerifyManifest(cmd *cobra.Command, o *manifestVerifyOptions) erro
 		_, werr := fmt.Fprintln(w, "    min_version, rollout, expires, security/advisories and notes. `OK:` means plausible, not intended.")
 		return werr
 	}, res)
+}
+
+// verifyManifestWithEmbeddedKeys verifies a manifest using the build's domain-separated
+// embedded OTA anchors when neither --pubkey nor --expect-channel was supplied.
+// Signatures are verified BEFORE trusting parsed fields: EmbeddedKey() is accepted only
+// for stable/security/lts manifests, and EmbeddedNightlyKey() only for ChannelNightly.
+func verifyManifestWithEmbeddedKeys(mb, sig []byte) (release.Manifest, ed25519.PublicKey, string, error) {
+	stablePub := release.EmbeddedKey()
+	nightlyPub := release.EmbeddedNightlyKey()
+	if stablePub == nil && nightlyPub == nil {
+		return release.Manifest{}, nil, "", fmt.Errorf("%w", release.ErrNoKey)
+	}
+	var lastErr error
+	if stablePub != nil {
+		m, err := release.VerifyManifest(mb, sig, stablePub)
+		if err == nil {
+			if m.Channel != release.ChannelNightly {
+				return m, stablePub, "embedded", nil
+			}
+			lastErr = release.ErrBadSignature
+		} else {
+			lastErr = err
+		}
+	}
+	if nightlyPub != nil {
+		m, err := release.VerifyManifest(mb, sig, nightlyPub)
+		if err == nil {
+			if m.Channel == release.ChannelNightly {
+				return m, nightlyPub, "embedded-nightly", nil
+			}
+			lastErr = release.ErrBadSignature
+		} else if lastErr == nil {
+			lastErr = err
+		}
+	}
+	if lastErr == nil {
+		lastErr = release.ErrBadSignature
+	}
+	return release.Manifest{}, nil, "", lastErr
 }
 
 // scanArtifacts finds the base release archives for version and records their

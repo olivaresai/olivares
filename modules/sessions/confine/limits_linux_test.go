@@ -59,7 +59,11 @@ func TestSessionAndSDKChildrenHaveDifferentDefaultReadPolicy(t *testing.T) {
 	}
 	// Recreate the same absolute executable paths inside an owned rootfs. The
 	// /opt marker never exists on the host; all parents and marker are DAC-readable.
-	for _, path := range []string{self, program} {
+	paths := []string{self, program}
+	if helper, err := helperExecutable(); err == nil && helper != "" && helper != self {
+		paths = append(paths, helper)
+	}
+	for _, path := range paths {
 		dest := filepath.Join(fixture, path)
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			t.Fatal(err)

@@ -6,6 +6,7 @@ package sessions
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
@@ -307,7 +308,9 @@ func (m *Module) mintLaunchAuthority(
 	// and lose an approval answered meanwhile (driver_opencode_home.go).
 	if driver == providerDriverOpenCode {
 		if err := prepareOpenCodeConfigHomes(p.ProviderHome); err != nil {
-			return Credential{}, nil, err
+			m.warnf("sessions: an OpenCode session did not start: its configuration folder could not be prepared",
+				"run_ref", runRef, "error", err.Error())
+			return Credential{}, nil, openCodeHomeRefusal(err)
 		}
 	}
 	if source == AuthSourceAccountHome {
@@ -382,7 +385,11 @@ func (m *Module) mintLaunchAuthority(
 		// is the silent account change the profile plane exists to prevent.
 		// The key is opened for this session and the person launching it, as its
 		// attached secrets are: the record of use never reads it as the engine's.
-		cred, env, err := m.mintFromProviderRecord(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref)
+		var reachFor func(ProviderRecord) ProviderReach
+		if p.asks.providerReach != nil {
+			reachFor = func(rec ProviderRecord) ProviderReach { return p.asks.providerReach(ctx, rec) }
+		}
+		cred, env, err := m.mintFromProviderRecordWithReach(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref, reachFor, p.Model)
 		if err == nil && len(cred.heldKey) > 0 && p.RunOn != "" {
 			// Another node's session proxy would have to hold the key.
 			clear(cred.heldKey)
@@ -453,13 +460,13 @@ const localModelProbeTimeout = 3 * time.Second
 // model picker reads the endpoint live, so the launch offers the tool the same list and
 // a model pulled after the provider's last test starts. A look that does not answer
 // leaves listed false, and the launch keeps the list that test stored.
-func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord) (models []string, listed bool, err error) {
+func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord, reach ProviderReach) (models []string, listed bool, err error) {
 	if m.rt.ProviderProbe == nil {
 		return nil, false, nil
 	}
 	pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
 	defer cancel()
-	res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL})
+	res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, Reach: reach})
 	if perr == nil {
 		return localModelNames(res.Models), true, nil
 	}
@@ -511,7 +518,28 @@ func (m *Module) mintFromProviderRecord(
 	ctx context.Context,
 	tenant model.TenantID,
 	driver, ref string,
+	launchModel ...string,
 ) (Credential, []EnvVar, error) {
+	return m.mintFromProviderRecordWithReach(ctx, tenant, driver, ref, nil, launchModel...)
+}
+
+func (m *Module) mintFromProviderRecordWithReach(
+	ctx context.Context,
+	tenant model.TenantID,
+	driver, ref string,
+	reachFor func(ProviderRecord) ProviderReach,
+	launchModel ...string,
+) (Credential, []EnvVar, error) {
+	reachOf := func(rec ProviderRecord) ProviderReach {
+		if reachFor != nil {
+			return reachFor(rec)
+		}
+		return ProviderReachOf(rec)
+	}
+	requestedModel := ""
+	if len(launchModel) > 0 {
+		requestedModel = strings.TrimSpace(launchModel[0])
+	}
 	// The engine mints the session's token from the key; the key and its record stay in the
 	// server and are read with the engine's authority (launchConfig).
 	rec, err := m.GetProviderRecord(launchConfig(ctx), tenant, ref)
@@ -610,7 +638,7 @@ func (m *Module) mintFromProviderRecord(
 		}
 	}
 	if rec.Kind == ProviderKindOllama {
-		live, listed, err := m.localModelAnswers(ctx, rec)
+		live, listed, err := m.localModelAnswers(ctx, rec, reachOf(rec))
 		if err != nil {
 			return Credential{}, nil, err
 		}
@@ -626,7 +654,11 @@ func (m *Module) mintFromProviderRecord(
 		}
 		var env []EnvVar
 		if driver == "qwen-code" {
-			env = []EnvVar{{Name: "OPENAI_API_KEY", Value: "ollama"}, {Name: "OPENAI_BASE_URL", Value: endpoint}}
+			env = []EnvVar{
+				{Name: "OPENAI_API_KEY", Value: "ollama"},
+				{Name: "OPENAI_BASE_URL", Value: endpoint},
+				{Name: "OPENAI_MODEL", Value: qwenBoundModel(rec, models, requestedModel)},
+			}
 		}
 		return Credential{localModelEndpoint: endpoint, localModels: models, bound: bound}, env, nil
 	}
@@ -673,7 +705,7 @@ func (m *Module) mintFromProviderRecord(
 		listed := false
 		if m.rt.ProviderProbe != nil {
 			pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
-			res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key)})
+			res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key), Reach: reachOf(rec)})
 			cancel()
 			if errors.Is(perr, ErrProviderRefused) {
 				clear(key)
@@ -735,7 +767,22 @@ func (m *Module) mintFromProviderRecord(
 	if driver == providerDriverClaude {
 		env = append(env, providerPresetModelEnv(rec)...)
 	}
-	env = appendDriverCredentialAliases(driver, endpoint, value, env)
+	boundModel := ""
+	switch driver {
+	case "qwen-code":
+		boundModel = qwenBoundModel(rec, localModels, requestedModel)
+	case "glm-agent", "mistral-vibe":
+		boundModel = boundProviderModel(rec, localModels, requestedModel)
+	case "kimi-code":
+		// Kimi Code runs on a key only for a model it is told by name (KIMI_MODEL_NAME);
+		// without one it answers that the session needs its own sign-in.
+		if boundModel = boundProviderModel(rec, localModels, requestedModel); boundModel == "" && value != "" {
+			clear(key)
+			return Credential{}, nil, &runErr{http.StatusConflict, "Kimi Code runs on a key from Providers only for a model it is told by name, and the provider " +
+				strconv.Quote(rec.DisplayName) + " names none. Set the provider's default model in Providers, or choose a model for the session"}
+		}
+	}
+	env = appendDriverCredentialAliases(driver, rec.Kind, endpoint, value, boundModel, env)
 	if err := validateExplicitEnv(env); err != nil {
 		clear(key)
 		return Credential{}, nil, err
@@ -747,22 +794,67 @@ func (m *Module) mintFromProviderRecord(
 	return cred, env, nil
 }
 
+// qwenBoundModel picks the OPENAI_MODEL value Qwen Code requires alongside
+// OPENAI_API_KEY and OPENAI_BASE_URL when authenticating via its openai method:
+// the bound provider's model (boundProviderModel), then a kind-appropriate fallback.
+func qwenBoundModel(rec ProviderRecord, localModels []string, launchModel string) string {
+	if m := boundProviderModel(rec, localModels, launchModel); m != "" {
+		return m
+	}
+	if rec.Kind == ProviderKindOpenAI {
+		return providerCodingModels[ProviderKindOpenAI]
+	}
+	return "qwen3.5-plus"
+}
+
+// boundProviderModel is the model a session bound to rec runs on: the explicit launch
+// model first, then the provider's saved default, then the discovered model list;
+// empty when none names one.
+func boundProviderModel(rec ProviderRecord, localModels []string, launchModel string) string {
+	if launchModel != "" {
+		return launchModel
+	}
+	if rec.DefaultModel != nil {
+		if m := strings.TrimSpace(*rec.DefaultModel); m != "" {
+			return m
+		}
+	}
+	if len(localModels) > 0 {
+		return localModels[0]
+	}
+	if m := initialProviderModel(rec.Kind, rec.Service, rec.Models); m != "" {
+		return m
+	}
+	if usable := localModelNames(rec.Models); len(usable) > 0 {
+		return usable[0]
+	}
+	return ""
+}
+
 // appendDriverCredentialAliases supplies the tool-native environment aliases of an ACP
 // agent bound to a provider record, carrying the exact same session token and endpoint
 // that providerRecordEnv produced so the session proxy holds and swaps the organization's
-// key identically across headers.
-func appendDriverCredentialAliases(driver, endpoint, token string, env []EnvVar) []EnvVar {
+// key identically across headers. model is the session's bound model, for the tools that
+// read it from their environment (Qwen Code's OPENAI_MODEL, GLM Agent's ACP_GLM_MODEL,
+// Kimi Code's KIMI_MODEL_NAME). kind is the provider record's kind.
+func appendDriverCredentialAliases(driver, kind, endpoint, token, model string, env []EnvVar) []EnvVar {
 	if token == "" {
 		return env
 	}
 	switch driver {
 	case "mistral-vibe":
 		env = append(env, EnvVar{Name: "MISTRAL_API_KEY", Value: token})
-		if endpoint != "" {
-			env = append(env, EnvVar{Name: "MISTRAL_API_BASE", Value: endpoint})
-		}
+		env = append(env, vibeProviderEnv(endpoint, model)...)
 	case "glm-agent":
 		env = append(env, EnvVar{Name: "Z_AI_API_KEY", Value: token})
+		if endpoint != "" {
+			env = append(env, EnvVar{Name: "ACP_GLM_BASE_URL", Value: endpoint})
+		}
+		// GLM Agent starts on ACP_GLM_MODEL and offers it beside its own GLM list, so a
+		// session on the provider's model is not refused as one the tool does not offer.
+		if model != "" {
+			env = append(env, EnvVar{Name: "ACP_GLM_MODEL", Value: model})
+		}
 	case "kimi-code":
 		env = append(env,
 			EnvVar{Name: "KIMI_API_KEY", Value: token},
@@ -771,10 +863,54 @@ func appendDriverCredentialAliases(driver, endpoint, token string, env []EnvVar)
 		if endpoint != "" {
 			env = append(env, EnvVar{Name: "KIMI_BASE_URL", Value: endpoint})
 		}
+		// Kimi Code 2.7 configures a provider from its environment only through the
+		// KIMI_MODEL_* group: the model's name, its key, the protocol (anthropic for an
+		// Anthropic-compatible key, openai for chat completions) and the endpoint. Without
+		// it the tool finds no provider and refuses the session as not signed in.
+		if model != "" {
+			providerType := "openai"
+			if kind == ProviderKindAnthropic {
+				providerType = "anthropic"
+			}
+			env = append(env,
+				EnvVar{Name: "KIMI_MODEL_NAME", Value: model},
+				EnvVar{Name: "KIMI_MODEL_API_KEY", Value: token},
+				EnvVar{Name: "KIMI_MODEL_PROVIDER_TYPE", Value: providerType},
+			)
+			if endpoint != "" {
+				env = append(env, EnvVar{Name: "KIMI_MODEL_BASE_URL", Value: endpoint})
+			}
+		}
 	case "qwen-code":
 		env = append(env, EnvVar{Name: "DASHSCOPE_API_KEY", Value: token})
+		if model != "" {
+			env = append(env, EnvVar{Name: "OPENAI_MODEL", Value: model})
+		}
 	}
 	return env
+}
+
+// vibeSessionProvider names the provider a Mistral Vibe session runs on.
+const vibeSessionProvider = "olivares"
+
+// vibeProviderEnv points Mistral Vibe 3.1.1 at the bound endpoint and model. It reads no
+// endpoint from its environment but through its VIBE_* configuration layer, which is above
+// the user's and the project's config.toml and parses lists and maps as JSON: one provider
+// of the OpenAI style on the endpoint, keyed by the session token in MISTRAL_API_KEY, and
+// the model on it as the active one. Without a model nothing is set, and the tool keeps
+// its own default model on its own provider.
+func vibeProviderEnv(endpoint, model string) []EnvVar {
+	if endpoint == "" || model == "" {
+		return nil
+	}
+	providers, _ := json.Marshal([]map[string]string{{"name": vibeSessionProvider, "api_base": endpoint,
+		"api_key_env_var": "MISTRAL_API_KEY", "api_style": "openai", "backend": "generic"}})
+	models, _ := json.Marshal(map[string]map[string]string{model: {"name": model, "provider": vibeSessionProvider, "alias": model}})
+	return []EnvVar{
+		{Name: "VIBE_PROVIDERS", Value: string(providers)},
+		{Name: "VIBE_MODELS", Value: string(models)},
+		{Name: "VIBE_ACTIVE_MODEL", Value: model},
+	}
 }
 
 // ProviderApprovalDisposition is the live policy verdict before human review.

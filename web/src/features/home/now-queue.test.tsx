@@ -230,7 +230,7 @@ describe('NowQueue — what needs a person', () => {
     expect(screen.queryByText('Nothing waits for you.')).toBeNull()
   })
 
-  // Handoffs are Olivares AI Engineer (EDITIONS K3): a build without the feature has no reader,
+  // Handoffs are Olivares AI Engineer: a build without the feature has no reader,
   // and these two cases are about it.
   it.skipIf(!offeredHandoffsReader)(
     'adds a handoff offered to this operator in the selected workspace',

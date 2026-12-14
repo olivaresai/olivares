@@ -57,6 +57,10 @@ const onFrameRef = vi.hoisted(() => ({
 const onHistoryRef = vi.hoisted(() => ({
   current: null as ((lines: string[]) => void) | null,
 }))
+const onHistoryWaitRef = vi.hoisted(() => ({
+  current: null as
+    ((wait: { retryAfter: number; try: number } | null) => void) | null,
+}))
 const onDeltaRef = vi.hoisted(() => ({
   current: null as
     | ((
@@ -72,12 +76,14 @@ vi.mock('@/features/agentops/attach', () => ({
   useRunAttach: (opts: {
     onFrame: (f: { seq: number; stream: string; line: string }) => void
     onHistory?: (lines: string[]) => void
+    onHistoryWait?: (wait: { retryAfter: number; try: number } | null) => void
     onDelta?: (
       f: { seq: number; stream: string; line: string; at?: string } | null,
     ) => void
   }) => {
     onFrameRef.current = opts.onFrame
     onHistoryRef.current = opts.onHistory ?? null
+    onHistoryWaitRef.current = opts.onHistoryWait ?? null
     onDeltaRef.current = opts.onDelta ?? null
     return {
       status: attachStatus.value,
@@ -1252,6 +1258,49 @@ describe('SessionConversation', () => {
         .getAllByTestId('conversation-item')
         .map((el) => el.getAttribute('data-kind')),
     ).toEqual(['result'])
+  })
+
+  it('shows "Interrupted by another agent" when an agent interrupted the turn, regardless of frame order', async () => {
+    for (const order of ['after', 'before'] as const) {
+      wrap()
+      await screen.findByTestId('session-conversation')
+      const noticeFrame = JSON.stringify({
+        type: 'olivares_notice',
+        code: 'turn_interrupted',
+        actor_kind: 'agent',
+        actor: 'session:parent-1',
+      })
+      const userInterruptFrame = JSON.stringify({
+        type: 'user',
+        message: {
+          role: 'user',
+          content: [{ type: 'text', text: '[Request interrupted by user]' }],
+        },
+      })
+      const resultFrame = JSON.stringify({
+        type: 'result',
+        subtype: 'error_during_execution',
+        is_error: true,
+        duration_ms: 4200,
+      })
+      act(() => {
+        if (order === 'before') {
+          push(noticeFrame, 1)
+          push(userInterruptFrame, 2)
+          push(resultFrame, 3)
+        } else {
+          push(userInterruptFrame, 1)
+          push(resultFrame, 2)
+          push(noticeFrame, 3)
+        }
+      })
+      const marker = await screen.findByRole('button', {
+        name: 'Interrupted by another agent · 4.2s',
+      })
+      expect(marker).not.toHaveClass('text-danger')
+      expect(screen.queryByText(/Interrupted by you/)).toBeNull()
+      cleanup()
+    }
   })
 
   // An approval Olivares refused because the session's sign-in had ended read only as an
@@ -4650,6 +4699,32 @@ describe('SessionConversation — visual craft V3–V7', () => {
     const finalRow = finalText.closest('li')!
     expect(
       within(finalRow).getByRole('button', { name: 'Copy message' }),
+    ).toBeInTheDocument()
+  })
+
+  // Round 4, R3: while the engine waits for a busy tool home before reading the stored
+  // conversation (history_wait), the view says it waits and clears the notice when history arrives.
+  it('shows waiting while the engine waits for a busy tool home before history, then clears it', async () => {
+    wrap({ state: 'stopped' })
+    act(() => {
+      onHistoryWaitRef.current?.({ retryAfter: 10, try: 1 })
+    })
+    expect(await screen.findByTestId('history-waiting')).toHaveTextContent(
+      'The server is busy starting sessions: waiting, then reading the stored conversation…',
+    )
+    act(() => {
+      onHistoryWaitRef.current?.(null)
+      onHistoryRef.current?.([
+        JSON.stringify({
+          type: 'user',
+          uuid: 'u-busy-1',
+          message: { role: 'user', content: 'Recovered after busy home' },
+        }),
+      ])
+    })
+    expect(screen.queryByTestId('history-waiting')).toBeNull()
+    expect(
+      await screen.findByText('Recovered after busy home'),
     ).toBeInTheDocument()
   })
 })

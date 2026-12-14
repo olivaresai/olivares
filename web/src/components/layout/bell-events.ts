@@ -33,18 +33,6 @@ const ROUTINE: ReadonlySet<string> = new Set([
   'recording.session.close',
 ])
 
-/** Supporting engine records stay available without crowding out people's actions:
- * authorization and policy evidence (*.record), reads, and a session being viewed. Audit
- * folds this set; the bell folds every action without a sentence, which includes it. */
-export function internalRecord(action: string): boolean {
-  return (
-    action.endsWith('.record') ||
-    action.endsWith('.read') ||
-    action === 'sessions.run.attach' ||
-    action.endsWith('.stream.open')
-  )
-}
-
 /** The sentence key (common:notifications.events.<key>) for an action, if it has one. */
 const SENTENCES: Readonly<Record<string, string>> = {
   'auth.login': 'signedIn',
