@@ -1242,6 +1242,10 @@ func (m *Module) destroyProviderSecret(ctx context.Context, actor auth.Principal
 //
 // Default tests send no completion. Deep explicitly opts into bounded generation.
 func (m *Module) TestProviderRecord(ctx context.Context, tenant model.TenantID, ref string, deep ...bool) (ProviderRecord, error) {
+	return m.testProviderRecordWithReach(ctx, tenant, ref, nil, deep...)
+}
+
+func (m *Module) testProviderRecordWithReach(ctx context.Context, tenant model.TenantID, ref string, reachFor func(ProviderRecord) ProviderReach, deep ...bool) (ProviderRecord, error) {
 	if m.Data == nil {
 		return ProviderRecord{}, errNoData
 	}
@@ -1255,8 +1259,12 @@ func (m *Module) TestProviderRecord(ctx context.Context, tenant model.TenantID, 
 	if rec.State != ProviderRecordActive {
 		return ProviderRecord{}, providerRecordUnusable(rec.State)
 	}
+	reach := ProviderReachOf(rec)
+	if reachFor != nil {
+		reach = reachFor(rec)
+	}
 	started := m.now()
-	res, probeErr := m.probeProviderRecord(ctx, tenant, rec, deep...)
+	res, probeErr := m.probeProviderRecordWithReach(ctx, tenant, rec, reach, deep...)
 	var refused *runErr
 	if errors.As(probeErr, &refused) {
 		return ProviderRecord{}, probeErr
@@ -1270,6 +1278,10 @@ func (m *Module) TestProviderRecord(ctx context.Context, tenant model.TenantID, 
 }
 
 func (m *Module) probeProviderRecord(ctx context.Context, tenant model.TenantID, rec ProviderRecord, deep ...bool) (ProviderProbeResult, error) {
+	return m.probeProviderRecordWithReach(ctx, tenant, rec, ProviderReachOf(rec), deep...)
+}
+
+func (m *Module) probeProviderRecordWithReach(ctx context.Context, tenant model.TenantID, rec ProviderRecord, reach ProviderReach, deep ...bool) (ProviderProbeResult, error) {
 	var key []byte
 	var err error
 	if rec.Kind != ProviderKindOllama && rec.SecretRef != "" {
@@ -1282,7 +1294,7 @@ func (m *Module) probeProviderRecord(ctx context.Context, tenant model.TenantID,
 		}
 	}
 	defer clear(key)
-	return m.probeProviderService(ctx, rec, string(key), deep...)
+	return m.probeProviderServiceWithReach(ctx, rec, string(key), reach, deep...)
 }
 
 // classifyProbe turns a probe answer into the three-valued outcome. The split is

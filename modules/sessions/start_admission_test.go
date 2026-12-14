@@ -300,3 +300,52 @@ func TestAStopCancelsAQueuedResume(t *testing.T) {
 		}
 	})
 }
+
+// Stopping and starting a Module must reopen start admission so launches and resumes
+// after restart do not keep failing with engineStopErr.
+func TestStartAdmissionReopensAfterStopStart(t *testing.T) {
+	ctx := context.Background()
+	a := newStartAdmission(1)
+	a.shutdown()
+	if _, err := a.wait(ctx, "r1", "home-1", 0, nil, nil); !errors.Is(err, errEngineStopping) {
+		t.Fatalf("wait while stopped = %v, want errEngineStopping", err)
+	}
+	a.ended("r1")
+	a.reopen()
+	ticket, err := a.wait(ctx, "r2", "home-1", 0, nil, nil)
+	if err != nil {
+		t.Fatalf("wait after reopen = %v, want admission", err)
+	}
+	ticket.release()
+
+	tool := newHomeToolRunner(10 * time.Millisecond)
+	m, _, tenant, _ := newRuntimeHarness(t, WithRunner(tool), WithCredentialSource(staticCred()), WithStartsAtOnce(1))
+	profile := ensureRuntimeTestProfileRef(t, m, tenant)
+	if err := m.Stop(ctx); err != nil {
+		t.Fatalf("Stop: %v", err)
+	}
+	if err := m.Start(ctx); err != nil {
+		t.Fatalf("Start after Stop: %v", err)
+	}
+	dto, err := m.createRun(ctx, tenant, CreateRunParams{
+		Transport: TransportStreamJSON, Isolation: IsolationNative,
+		ProviderProfileRef: profile, Actor: "user:u1", ActorKind: "user",
+	})
+	if err != nil {
+		t.Fatalf("createRun after Stop/Start: %v", err)
+	}
+	waitFor(t, "run started after Stop/Start", func() bool {
+		d, _ := m.getRun(ctx, tenant, dto.RunRef)
+		return d.State == stateRunning && d.ClaudeSessionID != ""
+	})
+	if _, err := m.stopRun(ctx, tenant, dto.RunRef, "user:u1", "user"); err != nil {
+		t.Fatalf("stopRun: %v", err)
+	}
+	resumed, err := m.resumeRun(ctx, tenant, dto.RunRef, "user:u1", "user", "")
+	if err != nil {
+		t.Fatalf("resumeRun after Stop/Start: %v", err)
+	}
+	if resumed.State != stateRunning {
+		t.Fatalf("resumed state = %s, want running", resumed.State)
+	}
+}

@@ -102,16 +102,35 @@ test.describe('Reach real use', () => {
     await journeyShellLink(page).click()
     await page.waitForURL((url) => !url.pathname.startsWith('/reach'))
 
+    const approverInitialPassword = `${APPROVER_PASSWORD}-initial`
     const approver = await page.request.post('/v1/users', {
       headers,
       data: {
         email: APPROVER_EMAIL,
         display_name: 'Reach approver',
-        password: APPROVER_PASSWORD,
+        password: approverInitialPassword,
         superadmin: true,
       },
     })
     expect(approver.status(), await approver.text()).toBe(201)
+    // A password an administrator typed must be changed on first sign-in;
+    // until then the engine answers every other route 403 password_change_required.
+    const approverFirst = await page.request.post('/v1/auth/login', {
+      data: { email: APPROVER_EMAIL, password: approverInitialPassword },
+    })
+    expect(approverFirst.status(), await approverFirst.text()).toBe(200)
+    const approverChanged = await page.request.post('/v1/account/password', {
+      headers: {
+        Authorization: `Bearer ${((await approverFirst.json()) as { token: string }).token}`,
+      },
+      data: {
+        current_password: approverInitialPassword,
+        new_password: APPROVER_PASSWORD,
+      },
+    })
+    expect([200, 204], await approverChanged.text()).toContain(
+      approverChanged.status(),
+    )
     const other = await browser.newContext()
     const otherPage = await other.newPage()
     const otherSession = await signIn(

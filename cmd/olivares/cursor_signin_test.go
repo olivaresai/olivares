@@ -74,7 +74,7 @@ func TestCursorDefaultLoginReusesRetainedProfileHome(t *testing.T) {
 	t.Cleanup(server.Close)
 
 	defaultHome := filepath.Join(data, toolLoginsDir, tenant, "cursor")
-	retainedHome := filepath.Join(data, "profile-homes", "ppf_retained")
+	retainedHome := filepath.Join(t.TempDir(), "retained-cursor-home")
 	for _, dir := range []string{filepath.Join(defaultHome, ".cursor"), retainedHome} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			t.Fatal(err)

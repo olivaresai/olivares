@@ -14,7 +14,7 @@ permits a regression. Any breaking change must be explicit under **Changed** or 
 
 ## [Unreleased]
 
-## [1.0.2] - 2026-12-13
+## [1.0.2] - 2026-12-14
 
 The `apt`, `dnf` and `apk` repositories at `packages.olivares.ai` move to 1.0.2 after Olivares AI Server 1.0.2 is published,
 which follows this release. Until then they serve 1.0.0, so install or upgrade from this release's `.deb`, `.rpm` and

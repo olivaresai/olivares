@@ -247,7 +247,9 @@ if [ "$1" -eq 0 ]; then
 # contexts, permissive domains, network nodes and interfaces, InfiniBand keys and ports, and booleans. The types and
 # booleans are read from the module in the store, so a record of another module's type stays. semanage has no deletion
 # of a single boolean: its records leave by "boolean -D" followed by every other local boolean as semanage export
-# wrote it.
+# wrote it. Without /sys/fs/selinux (!selinuxenabled, e.g. container erase), semanage's "boolean -D" fails trying to
+# reset active kernel booleans and aborts the whole import transaction, so boolean reset runs only when selinuxenabled
+# (semodule -r drops the removed module's booleans from the store on its own).
 if ! modules=$(%{_sbindir}/semodule -s %{selinuxtype} -lfull 2>&1); then
 echo "$modules" >&2
 echo "olivares-selinux: semodule could not list the SELinux policy store, so the policy module %{modulename} may still be in it (sudo semodule -lfull lists the store)" >&2
@@ -261,10 +263,10 @@ fi
 [ -z "$cil" ] || rm -rf "$cil"
 delete=
 if [ -n "$declared" ]; then
-delete=$(%{_sbindir}/semanage export -S %{selinuxtype} 2>/dev/null | awk -v declared="$declared" -v q="'" '
+delete=$(%{_sbindir}/semanage export -S %{selinuxtype} 2>/dev/null | awk -v declared="$declared" -v reload="$reload" -v q="'" '
 BEGIN { n = split(declared, d, "\n"); for (i = 1; i <= n; i++) if (d[i] != "") ours[d[i]] = 1 }
 $2 != "-a" && $2 != "-m" { next }
-$1 == "boolean" { if ($NF in ours) mine = mine " " $NF; else others = others $0 "\n"; next }
+$1 == "boolean" { if (reload == "") { if ($NF in ours) mine = mine " " $NF; else others = others $0 "\n" }; next }
 $1 == "permissive" { if ($NF in ours) print "permissive -d " $NF; next }
 { type = ""; key = ""; for (i = 3; i < NF; i++) { if ($i == "-t") type = $(i + 1); if ($i ~ /^-[pfMxz]$/) key = key " " $i " " $(i + 1) } }
 !(type in ours) { next }

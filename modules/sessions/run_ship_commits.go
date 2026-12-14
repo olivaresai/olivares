@@ -8,6 +8,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
@@ -41,6 +42,10 @@ func (m *Module) registerRunShipCommitSchema(reg store.ExtensionRegistry) error 
 			{Name: "run", Columns: []string{model.ColTenantID, colShipCommitRunRef}},
 			{Name: "sha", Columns: []string{model.ColTenantID, colShipCommitSHA}},
 		},
+		// A ship commit row belongs to the person who committed it, so a department-confined
+		// caller can record their own commits while other people's rows stay unreachable
+		// through a confined scope.
+		OwnerLineage: model.OwnerLineageSpec{Column: colShipCommitUser, Encoding: model.OwnerLineageUserID},
 	})
 }
 
@@ -99,13 +104,14 @@ func (m *Module) shipPushPreview(ctx context.Context, tenant model.TenantID, run
 	viewer = m.committer(ctx, tenant, viewer)
 	ownSHAs := map[string]bool{}
 	authorBySHA := map[string]model.ID{}
-	if data := m.runtimeData(ctx); data != nil {
-		_ = data.View(ctx, tenant, func(sc store.Scope) error {
+	engineCtx := api.EngineAuthority(ctx)
+	if data := m.runtimeData(engineCtx); data != nil {
+		_ = data.View(engineCtx, tenant, func(sc store.Scope) error {
 			repo, err := sc.Ext(runShipCommitKind)
 			if err != nil {
 				return err
 			}
-			rows, err := listAll(ctx, repo)
+			rows, err := listAll(engineCtx, repo)
 			if err != nil {
 				return err
 			}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/connectors/modelprovider"
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -54,8 +55,8 @@ func providerServiceBaseURL(kind, service, base string) (string, error) {
 	return row.BaseURL, nil
 }
 
-func (m *Module) probeProviderService(ctx context.Context, rec ProviderRecord, key string, deep ...bool) (ProviderProbeResult, error) {
-	req := ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: key, Reach: ProviderReachOf(rec)}
+func (m *Module) probeProviderServiceWithReach(ctx context.Context, rec ProviderRecord, key string, reach ProviderReach, deep ...bool) (ProviderProbeResult, error) {
+	req := ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: key, Reach: reach}
 	localPreset := false
 	if rec.Service != "" {
 		if row, ok := modelprovider.LookupPreset(rec.Service); ok && row.Local {
@@ -155,6 +156,24 @@ func ProviderReachOf(rec ProviderRecord) ProviderReach {
 	return ProviderReach{Owned: owned, Internal: !owned && localModelServer(rec)}
 }
 
+// providerReachFor is the reach of a record's calls and connection tests for mc:
+// ProviderReachOf(rec), except that a tenant provider administrator's own record of a
+// local model server (Ollama, a local preset, or a non-vendor endpoint) may also reach
+// internal addresses. In Olivares AI Community, organization keys are not held, so an
+// administrator's own record is the only way to add a local model server. A non-administrator,
+// a department-confined caller, another person's record, and any vendor-endpoint record keep
+// Internal false.
+func (m *Module) providerReachFor(ctx context.Context, mc api.ModuleContext, rec ProviderRecord) ProviderReach {
+	reach := ProviderReachOf(rec)
+	if reach.Internal || !localModelServer(rec) {
+		return reach
+	}
+	if rec.OwnerRef != "" && rec.OwnerRef == auth.PersonRefOf(mc.Principal).User && m.mayAdministerProviders(ctx, mc) {
+		reach.Internal = true
+	}
+	return reach
+}
+
 // localModelServer reports whether a record describes a model server the organization runs
 // itself rather than a vendor's service: the Ollama kind, a local preset (vLLM, llama.cpp,
 // LM Studio), or a record with no preset whose address is not its kind's vendor endpoint.
@@ -220,7 +239,8 @@ func (m *Module) OpenProviderKey(ctx context.Context, req ProviderKeyRequest) (P
 	}
 	use := ProviderKeyUse{
 		Ref: rec.Ref, Kind: rec.Kind, Service: rec.Service, BaseURL: rec.BaseURL,
-		Endpoint: endpoint, Auth: recordAuthScheme(rec), Reach: ProviderReachOf(rec),
+		Endpoint: endpoint, Auth: recordAuthScheme(rec),
+		Reach: m.providerReachFor(ctx, api.ModuleContext{Tenant: req.Tenant, Principal: req.Principal}, rec),
 	}
 	if rec.SecretRef == "" {
 		// A local model server registered without a key: the call carries none.

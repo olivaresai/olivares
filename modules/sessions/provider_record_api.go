@@ -84,7 +84,7 @@ type providerRecordDTO struct {
 	// "I could not reach the provider" send an operator to different places.
 	ProbeState     string `json:"probe_state,omitempty"`
 	ProbeDetail    string `json:"probe_detail,omitempty"`
-	ProbeLatencyMS int64  `json:"probe_latency_ms,omitempty"`
+	ProbeLatencyMS *int64 `json:"probe_latency_ms,omitempty"`
 	ProbedAt       string `json:"probed_at,omitempty"`
 	CreatedAt      string `json:"created_at,omitempty"`
 	UpdatedAt      string `json:"updated_at,omitempty"`
@@ -151,12 +151,17 @@ func toProviderRecordDTO(r ProviderRecord) providerRecordDTO {
 	if r.Service != "" {
 		version = r.Version
 	}
+	var probeLatencyMS *int64
+	if r.ProbedAt != "" || r.ProbeMillis > 0 {
+		ms := r.ProbeMillis
+		probeLatencyMS = &ms
+	}
 	return providerRecordDTO{
 		ProviderRef: r.Ref, Kind: r.Kind, DisplayName: r.DisplayName, BaseURL: r.BaseURL,
 		Service: r.Service, Version: version,
 		KeyHint: r.KeyHint, State: r.State, Models: r.Models,
 		DefaultModel: r.DefaultModel, Capabilities: r.Capabilities,
-		ProbeState: r.ProbeState, ProbeDetail: r.ProbeDetail, ProbeLatencyMS: r.ProbeMillis,
+		ProbeState: r.ProbeState, ProbeDetail: r.ProbeDetail, ProbeLatencyMS: probeLatencyMS,
 		ProbedAt: r.ProbedAt, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, RevokedAt: r.RevokedAt,
 		RotatedAt: r.RotatedAt,
 		// Only its owner is ever shown a person's own key (ownedRecordRefuses).
@@ -352,7 +357,9 @@ func (m *Module) handleTestProviderRecord(w http.ResponseWriter, r *http.Request
 		writeRunErr(w, r, err)
 		return
 	}
-	rec, err := m.TestProviderRecord(r.Context(), mc.Tenant, ref, deep == "true")
+	rec, err := m.testProviderRecordWithReach(r.Context(), mc.Tenant, ref, func(rec ProviderRecord) ProviderReach {
+		return m.providerReachFor(r.Context(), mc, rec)
+	}, deep == "true")
 	if err != nil {
 		writeRunErr(w, r, err)
 		return

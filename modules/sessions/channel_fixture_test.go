@@ -737,6 +737,8 @@ var personalStateDescriptorKinds = map[model.Kind]string{
 	runQueueKind:            runQueueTable,
 	runTurnKind:             "sessions_run_turn",
 	runDelegationKind:       runDelegationTable,
+	folderActivityKind:      "sessions_folder_activity",
+	runShipCommitKind:       "sessions_run_ship_commits",
 }
 
 // workAttachmentDescriptorKinds is the manifest of the sessions attached to a work item,

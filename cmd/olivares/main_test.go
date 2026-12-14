@@ -15,6 +15,7 @@ import (
 	"github.com/olivaresai/olivares/core/secure"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
+	"github.com/olivaresai/olivares/modules/sessions/gitguard"
 )
 
 // The package's TestMain, in a file every build carries (it lived in cmd_security_drill_test.go,
@@ -25,6 +26,9 @@ import (
 var beforeTests func()
 
 func TestMain(m *testing.M) {
+	if gitguard.Invoked(os.Args) {
+		os.Exit(gitguard.Main(os.Args))
+	}
 	if len(os.Args) > 1 && os.Args[1] == confine.HelperArg {
 		os.Exit(sessions.RunConfinementHelper(os.Args[2:]))
 	}

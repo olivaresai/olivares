@@ -1017,6 +1017,8 @@ jobs:
           path: ${{ runner.temp }}/confinement-input
       - name: bind the existing binary to this candidate
         timeout-minutes: 2
+        env:
+          BUILD_ATTEMPT: ${{ needs.pr-build.outputs.build-attempt }}
         run: |
           set -euo pipefail
           python3 scripts/userspace/extract_build.py \

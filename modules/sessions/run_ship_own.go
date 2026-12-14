@@ -1383,12 +1383,13 @@ func (m *Module) folderNeighborsAndActivity(
 	now := m.now()
 	var others []neighbor
 	var activities []folderActivity
-	err := m.runtimeData(ctx).View(ctx, tenant, func(sc store.Scope) error {
+	engineCtx := api.EngineAuthority(ctx)
+	err := m.runtimeData(engineCtx).View(engineCtx, tenant, func(sc store.Scope) error {
 		runs, err := sc.Ext(runKind)
 		if err != nil {
 			return err
 		}
-		rows, err := listAll(ctx, runs)
+		rows, err := listAll(engineCtx, runs)
 		if err != nil {
 			return err
 		}
@@ -1423,7 +1424,7 @@ func (m *Module) folderNeighborsAndActivity(
 			if err != nil {
 				return err
 			}
-			rowsT, err := listAll(ctx, turns, model.Filter{Column: "run_ref", Op: model.OpIn, Value: refs})
+			rowsT, err := listAll(engineCtx, turns, model.Filter{Column: "run_ref", Op: model.OpIn, Value: refs})
 			if err != nil {
 				return err
 			}
@@ -1445,7 +1446,7 @@ func (m *Module) folderNeighborsAndActivity(
 		}
 		if !earliestFrom.IsZero() {
 			since := earliestFrom.Truncate(time.Microsecond)
-			allAct, err := m.folderActivitySince(ctx, sc, since)
+			allAct, err := m.folderActivitySince(engineCtx, sc, since)
 			if err != nil {
 				return err
 			}

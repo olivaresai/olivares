@@ -69,6 +69,11 @@ func (m *Module) registerFolderActivitySchema(reg store.ExtensionRegistry) error
 			{Name: "ended", Columns: []string{model.ColTenantID, colActivityEnded}},
 			{Name: "source", Columns: []string{model.ColTenantID, colActivitySource}},
 		},
+		// A folder activity row belongs to the person who made the write, never to a single
+		// department (a confined person may write in an organization folder granted to them).
+		// Declaring OwnerLineage admits a confined caller to record and close their own
+		// writes inside sealWorkspaceMutation while keeping other people's rows unreachable.
+		OwnerLineage: model.OwnerLineageSpec{Column: colActivityUser, Encoding: model.OwnerLineageUserID},
 	})
 }
 

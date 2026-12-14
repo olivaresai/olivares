@@ -9,6 +9,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -106,5 +107,62 @@ func TestOpenProviderKeyCarriesTheReach(t *testing.T) {
 	use, err := m.OpenProviderKey(context.Background(), ProviderKeyRequest{Tenant: tenant, Principal: keyHolder, Ref: own.Ref})
 	if err != nil || use.Reach != (ProviderReach{Owned: true}) {
 		t.Fatalf("own local server: %+v, %v", use.Reach, err)
+	}
+}
+
+// A tenant provider administrator's own local model server (Ollama, a local preset, or a
+// non-vendor endpoint) may reach internal addresses — in Community Edition there are no
+// organization keys, so an administrator's own record is how a local server is registered.
+// A non-administrator, a department-confined caller, another person's record, and any vendor
+// endpoint stay restricted to public addresses.
+func TestProviderReachForAdminOwnLocalServer(t *testing.T) {
+	m, tenant, _ := keyReleaseHarness(t)
+	admin := keyHolder
+	nonAdmin := auth.Principal{Kind: auth.KindUser, UserID: model.NewID(), CredID: model.NewID()}
+
+	adminAuthz := grants{perms: []auth.Permission{permProviderAdmin}}
+	memberAuthz := grants{perms: []auth.Permission{permProviderWrite, permProviderRead}}
+
+	localAnthropic := ProviderRecord{Kind: ProviderKindAnthropic, BaseURL: "http://127.0.0.1:18080", OwnerRef: admin.UserID.String()}
+	localOllama := ProviderRecord{Kind: ProviderKindOllama, BaseURL: "http://127.0.0.1:11434", OwnerRef: admin.UserID.String()}
+	vendorAnthropic := ProviderRecord{Kind: ProviderKindAnthropic, OwnerRef: admin.UserID.String()}
+	vendorPreset := ProviderRecord{Kind: ProviderKindOpenAICompatible, Service: "deepseek", OwnerRef: admin.UserID.String()}
+	memberLocal := ProviderRecord{Kind: ProviderKindOllama, BaseURL: "http://127.0.0.1:11434", OwnerRef: nonAdmin.UserID.String()}
+
+	for name, tc := range map[string]struct {
+		authz     grants
+		admission func(context.Context, auth.Request) bool
+		principal auth.Principal
+		rec       ProviderRecord
+		want      ProviderReach
+	}{
+		"admin own non-vendor endpoint":      {adminAuthz, nil, admin, localAnthropic, ProviderReach{Owned: true, Internal: true}},
+		"admin own Ollama":                   {adminAuthz, nil, admin, localOllama, ProviderReach{Owned: true, Internal: true}},
+		"admin own vendor default endpoint":  {adminAuthz, nil, admin, vendorAnthropic, ProviderReach{Owned: true}},
+		"admin own vendor preset":            {adminAuthz, nil, admin, vendorPreset, ProviderReach{Owned: true}},
+		"admission denies provider admin":    {adminAuthz, func(context.Context, auth.Request) bool { return false }, admin, localOllama, ProviderReach{Owned: true}},
+		"admin on another persons record":    {adminAuthz, nil, admin, memberLocal, ProviderReach{Owned: true}},
+		"non-admin own local server refused": {memberAuthz, nil, nonAdmin, memberLocal, ProviderReach{Owned: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m.WorkAuthorizer = tc.authz
+			got := m.providerReachFor(context.Background(), api.ModuleContext{Tenant: tenant, Principal: tc.principal, Admission: tc.admission}, tc.rec)
+			if got != tc.want {
+				t.Fatalf("providerReachFor = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A probed provider record always emits probe_latency_ms (even when a fast loopback probe
+// completes in 0 ms), while a never-probed record omits it.
+func TestProviderRecordDTOProbeLatencyPresence(t *testing.T) {
+	unprobed := toProviderRecordDTO(ProviderRecord{Ref: "pr_1", Kind: ProviderKindAnthropic, DisplayName: "Unprobed", State: ProviderRecordActive})
+	if unprobed.ProbeLatencyMS != nil {
+		t.Fatalf("unprobed ProbeLatencyMS = %v, want nil", *unprobed.ProbeLatencyMS)
+	}
+	probedZero := toProviderRecordDTO(ProviderRecord{Ref: "pr_2", Kind: ProviderKindAnthropic, DisplayName: "Fast", State: ProviderRecordActive, ProbeState: ProbeOK, ProbedAt: "2026-12-14T00:00:00Z", ProbeMillis: 0})
+	if probedZero.ProbeLatencyMS == nil || *probedZero.ProbeLatencyMS != 0 {
+		t.Fatalf("probed 0ms ProbeLatencyMS = %v, want &0", probedZero.ProbeLatencyMS)
 	}
 }

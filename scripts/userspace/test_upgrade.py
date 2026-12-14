@@ -655,20 +655,21 @@ class StoredData(unittest.TestCase):
 
     def test_system_org_first_boot_dr_schedule_seeding_passes(self):
         for retain_days in (0, 30):
-            seeded = self.default_dr_schedule(retain_days=retain_days)
-            cases = [
-                (None, json.dumps({'dr.schedule': seeded})),
-                ('{}', json.dumps({'dr.schedule': seeded})),
-                ({}, {'dr.schedule': seeded}),
-                (json.dumps({'set.issuer': 'https://idp.example'}),
-                 json.dumps({'set.issuer': 'https://idp.example', 'dr.schedule': seeded})),
-                ({'set.issuer': 'https://idp.example'},
-                 {'set.issuer': 'https://idp.example', 'dr.schedule': seeded}),
-            ]
-            for before_settings, after_settings in cases:
-                with self.subTest(retain_days=retain_days, before=before_settings, after=after_settings):
-                    self.assertEqual(row_diff(self.org_snapshot(before_settings),
-                                              self.org_snapshot(after_settings)), [])
+            for extra in ({}, {'since': '2026-12-14T06:25:00Z'}):
+                seeded = self.default_dr_schedule(retain_days=retain_days, **extra)
+                cases = [
+                    (None, json.dumps({'dr.schedule': seeded})),
+                    ('{}', json.dumps({'dr.schedule': seeded})),
+                    ({}, {'dr.schedule': seeded}),
+                    (json.dumps({'set.issuer': 'https://idp.example'}),
+                     json.dumps({'set.issuer': 'https://idp.example', 'dr.schedule': seeded})),
+                    ({'set.issuer': 'https://idp.example'},
+                     {'set.issuer': 'https://idp.example', 'dr.schedule': seeded}),
+                ]
+                for before_settings, after_settings in cases:
+                    with self.subTest(retain_days=retain_days, extra=extra, before=before_settings, after=after_settings):
+                        self.assertEqual(row_diff(self.org_snapshot(before_settings),
+                                                  self.org_snapshot(after_settings)), [])
 
     def test_non_system_org_gaining_dr_schedule_fails(self):
         seeded = json.dumps({'dr.schedule': self.default_dr_schedule()})
@@ -728,6 +729,9 @@ class StoredData(unittest.TestCase):
             self.default_dr_schedule(retain_days=False),
             self.default_dr_schedule(require_dual_control_restore=True),
             self.default_dr_schedule(last_run='2026-12-08T02:00:00Z'),
+            self.default_dr_schedule(since=''),
+            self.default_dr_schedule(since='not-a-timestamp'),
+            self.default_dr_schedule(since=123),
             json.dumps(missing_key),
             'not-json',
             '[]',

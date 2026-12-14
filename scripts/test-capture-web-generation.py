@@ -439,13 +439,15 @@ else:
         build = re.split(r'\n  [a-z][a-z0-9-]*:', workflow.split('  pr-build:\n', 1)[1], maxsplit=1)[0]
         self.assertIn('    outputs:\n', build.split('steps:', 1)[0])
         self.assertIn('      build-attempt: ${{ github.run_attempt }}\n', build.split('steps:', 1)[0])
-        compat = workflow.split('  userspace-compat:\n', 1)[1]
-        compat = re.split(r'\n  [a-z][a-z0-9-]*:', compat, maxsplit=1)[0]
-        self.assertIn('    needs: pr-build\n', compat.split('steps:', 1)[0])
-        step = compat.split('      - name: bind the existing binary to this candidate\n', 1)[1]
-        step = step.split('      - ', 1)[0]
-        self.assertIn('BUILD_ATTEMPT: ${{ needs.pr-build.outputs.build-attempt }}', step)
-        self.assertIn('scripts/userspace/extract_build.py', step)
+        for job in ('pr-confinement', 'userspace-compat'):
+            with self.subTest(job=job):
+                section = workflow.split(f'  {job}:\n', 1)[1]
+                section = re.split(r'\n  [a-z][a-z0-9-]*:', section, maxsplit=1)[0]
+                self.assertIn('    needs: pr-build\n', section.split('steps:', 1)[0])
+                step = section.split('      - name: bind the existing binary to this candidate\n', 1)[1]
+                step = step.split('      - ', 1)[0]
+                self.assertIn('BUILD_ATTEMPT: ${{ needs.pr-build.outputs.build-attempt }}', step)
+                self.assertIn('scripts/userspace/extract_build.py', step)
 
     def test_failed_and_partial_generation_never_publish(self):
         for mode in ["failed", "partial", "empty", "missing"]:

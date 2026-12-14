@@ -65,7 +65,7 @@ var secretValuePlaces = []secretValuePlace{
 		"a secret granted to the launcher, at launch, to refuse a session whose store cannot open it and to withhold it from the output; its names come from the grants (env/ only, modules/governance) and bindGrantedSecrets refuses any other (TestVaultItemNeverReachesASession, named by a grant). The value goes to the session proxy's entry, never into the session"},
 	{"modules/sessions/session_secret_door.go", "use", "ProviderVault.Open",
 		"a granted secret at each request through the session proxy, for an entry settleGrantedSecrets made after openGrantedSecret: it asks the grant first, and the value goes to the request's header, never into the session"},
-	{"modules/sessions/provider_record.go", "probeProviderRecord", "ProviderVault.Open",
+	{"modules/sessions/provider_record.go", "probeProviderRecordWithReach", "ProviderVault.Open",
 		"a provider record's key, to test the record: the name is the record's own sealed reference, written by the provider plane, never a launch's input"},
 	{"modules/sessions/provider_service.go", "OpenProviderKey", "ProviderVault.Open",
 		"a provider record's key for one model call the engine makes for a person (a routing policy run, an Ask Olivares turn): only when the edition holds the capability, the record is active, the person may use it by the decision a session launch takes (MayUseProviderRecord), the pinned version still holds and the record did not change while it opened; the value goes only to the record's own endpoint for that call, recorded as the engine's use for that person (TestOpenProviderKey*, TestProviderKeyCallers)"},

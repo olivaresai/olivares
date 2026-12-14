@@ -415,7 +415,27 @@ func copyHostBinary(t *testing.T, src, dst string) {
 	}
 }
 
-func makeContainerCopilotFixture(t *testing.T, loaderContent string) (toolsRoot, binPath string) {
+func buildContainerEnvPrinter(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module envprinter\n\ngo 1.24\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	src := "package main\n\nimport (\n\t\"fmt\"\n\t\"os\"\n)\n\nfunc main() {\n\tfor _, e := range os.Environ() {\n\t\tfmt.Println(e)\n\t}\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "envprinter")
+	cmd := exec.Command("go", "build", "-o", bin, ".")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOWORK=off")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build envprinter fixture: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func makeContainerCopilotFixture(t *testing.T, nativeSrc, loaderContent string) (toolsRoot, binPath string) {
 	t.Helper()
 	var nodeArch string
 	switch runtime.GOARCH {
@@ -425,10 +445,6 @@ func makeContainerCopilotFixture(t *testing.T, loaderContent string) (toolsRoot,
 		nodeArch = "arm64"
 	default:
 		t.Skipf("unsupported GOARCH %s", runtime.GOARCH)
-	}
-	envBin, err := exec.LookPath("env")
-	if err != nil {
-		t.Skip("env binary not available")
 	}
 	toolsRoot = t.TempDir()
 	relDir := filepath.Join(toolsRoot, "github-copilot", "1.0.115-linux-"+nodeArch)
@@ -453,13 +469,17 @@ func makeContainerCopilotFixture(t *testing.T, loaderContent string) (toolsRoot,
 	if err := os.WriteFile(loaderPath, []byte(loaderContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	copyHostBinary(t, envBin, nativePath)
+	copyHostBinary(t, nativeSrc, nativePath)
 	return toolsRoot, binPath
 }
 
 func TestContainerFoldersUnwrapsManagedLauncherAndRefusesDrift(t *testing.T) {
+	// Build a standalone native ELF binary rather than copying /usr/bin/env: on hosts using
+	// multicall coreutils (e.g., rust-coreutils on Ubuntu), execveat(AT_EMPTY_PATH) sets
+	// AT_EXECFN=/dev/fd/<n> and multicall coreutils rejects the utility-name mismatch.
+	nativeSrc := buildContainerEnvPrinter(t)
 	t.Run("unwraps managed launcher without interpreter", func(t *testing.T) {
-		toolsRoot, binPath := makeContainerCopilotFixture(t, "import.meta.resolve(`@github/copilot-${r}-${process.arch}`)\n")
+		toolsRoot, binPath := makeContainerCopilotFixture(t, nativeSrc, "import.meta.resolve(`@github/copilot-${r}-${process.arch}`)\n")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		args, _, wait, release, err := prepareContainerFoldersWithLauncher(ctx, "", nil, toolsRoot, true, []string{binPath})
@@ -486,7 +506,7 @@ func TestContainerFoldersUnwrapsManagedLauncherAndRefusesDrift(t *testing.T) {
 	})
 
 	t.Run("refuses drifted vendor script before folderReportOK", func(t *testing.T) {
-		toolsRoot, binPath := makeContainerCopilotFixture(t, "console.log('drifted loader')\n")
+		toolsRoot, binPath := makeContainerCopilotFixture(t, nativeSrc, "console.log('drifted loader')\n")
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		args, _, wait, release, err := prepareContainerFoldersWithLauncher(ctx, "", nil, toolsRoot, true, []string{binPath})

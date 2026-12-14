@@ -242,6 +242,7 @@ func (m *Module) Start(ctx context.Context) error {
 	m.rt.approvalWorkersStopped = false
 	m.rt.followStopped = false
 	m.rt.mu.Unlock()
+	m.rt.starts.reopen()
 	m.terminals.reopen()
 	m.restoreTerminals()
 	m.startSFTP()

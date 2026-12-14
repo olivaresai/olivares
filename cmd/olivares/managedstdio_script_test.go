@@ -29,21 +29,6 @@ import (
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
-func localFixtureMCPWrapper(t *testing.T, dataDir string) string {
-	t.Helper()
-	dir := filepath.Join(dataDir, "tools", "fixture")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	prog := filepath.Join(dir, "mcp-fixture")
-	quoted := "'" + strings.ReplaceAll(os.Args[0], "'", "'\"'\"'") + "'"
-	body := "#!/bin/sh\nexec " + quoted + " \"$@\"\n"
-	if err := os.WriteFile(prog, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return prog
-}
-
 func TestManagedStdioScriptOutsideFolder(t *testing.T) {
 	confine.RequireLandlock(t, 0)
 	python, err := exec.LookPath("python3")

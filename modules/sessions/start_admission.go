@@ -480,6 +480,16 @@ func (a *startAdmission) shutdown() {
 	}
 }
 
+// reopen clears the stopping state so starts can wait again after a Stop/Start cycle.
+func (a *startAdmission) reopen() {
+	if a == nil {
+		return
+	}
+	a.mu.Lock()
+	a.closing = false
+	a.mu.Unlock()
+}
+
 // ended says that run's launch, which left the queue without its turn, has ended its run.
 // It is a no-op for a run with no such start.
 func (a *startAdmission) ended(run string) {

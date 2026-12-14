@@ -235,7 +235,13 @@ def is_default_dr_schedule(raw_schedule):
         sched = json.loads(raw_schedule)
     except json.JSONDecodeError:
         return False
-    if not isinstance(sched, dict) or set(sched.keys()) != DEFAULT_DR_SCHEDULE_KEYS:
+    if not isinstance(sched, dict):
+        return False
+    keys = set(sched.keys())
+    if not (DEFAULT_DR_SCHEDULE_KEYS <= keys <= (DEFAULT_DR_SCHEDULE_KEYS | {'since'})):
+        return False
+    if 'since' in sched and (type(sched['since']) is not str
+                             or re.fullmatch(r'\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z', sched['since']) is None):
         return False
     return (
         sched['enabled'] is True

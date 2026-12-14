@@ -157,6 +157,7 @@ func (m *Module) startForwardedValuesMask() {
 	if m.Data == nil || m.rt.ApprovalRecoveryTenants == nil {
 		return
 	}
+	listTenants := m.rt.ApprovalRecoveryTenants
 	done := make(chan struct{})
 	m.rt.forwardedMaskDone = done
 	go func() {
@@ -164,7 +165,7 @@ func (m *Module) startForwardedValuesMask() {
 		beforeForwardedValuesMask()
 		ctx, cancel := context.WithTimeout(context.Background(), forwardedValuesMaskBound)
 		defer cancel()
-		m.maskForwardedValuesLeftBefore(ctx)
+		m.maskForwardedValuesLeftBefore(ctx, listTenants)
 	}()
 }
 
@@ -174,7 +175,7 @@ func (m *Module) startForwardedValuesMask() {
 // names one: nothing is read or rewritten. It is marked done in the engine's data directory when
 // every home was masked; a home it did not finish within ctx, or a file whose mask failed, is
 // listed (a backup names it) and the next start continues.
-func (m *Module) maskForwardedValuesLeftBefore(ctx context.Context) {
+func (m *Module) maskForwardedValuesLeftBefore(ctx context.Context, listTenants func(context.Context) ([]model.TenantID, error)) {
 	data := m.engineDataDir()
 	marker := ""
 	if data != "" {
@@ -183,7 +184,7 @@ func (m *Module) maskForwardedValuesLeftBefore(ctx context.Context) {
 			return
 		}
 	}
-	tenants, err := m.rt.ApprovalRecoveryTenants(ctx)
+	tenants, err := listTenants(ctx)
 	if err != nil {
 		m.warnf("sessions: what earlier sessions left of forwarded variables could not be masked: the tenants cannot be listed; the next start tries again", "err", redactErr(err))
 		return
