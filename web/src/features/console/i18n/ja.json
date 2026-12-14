@@ -398,6 +398,8 @@
     "passwordHint": "8 文字以上。ユーザーは後で変更できます。",
     "submit": "ユーザーを追加",
     "submitInvite": "招待を作成",
+    "submitNeedsEmail": "続行するには有効なメールアドレスを入力してください。",
+    "submitNeedsPassword": "8文字以上の初期パスワードを入力してください。",
     "created": "ユーザーをオンボーディングしました。",
     "inviteCreatedTitle": "招待を作成しました",
     "inviteSentBody": "{{email}} に招待を送信しました。リンクはこのアドレスにのみ送られます。届かない場合は、招待一覧から再送してください。",

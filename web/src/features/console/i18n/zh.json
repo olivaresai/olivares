@@ -398,6 +398,8 @@
     "passwordHint": "至少 8 个字符。用户之后可以更改。",
     "submit": "添加成员",
     "submitInvite": "创建邀请",
+    "submitNeedsEmail": "请输入有效的电子邮件地址以继续。",
+    "submitNeedsPassword": "请输入至少 8 个字符的初始密码。",
     "created": "用户已入驻。",
     "inviteCreatedTitle": "邀请已创建",
     "inviteSentBody": "已向 {{email}} 发送邀请。链接只发送到该地址；如未收到，请从邀请列表重新发送。",

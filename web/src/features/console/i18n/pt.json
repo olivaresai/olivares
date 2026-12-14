@@ -400,6 +400,8 @@
     "passwordHint": "Pelo menos 8 caracteres. O utilizador pode alterá-la mais tarde.",
     "submit": "Adicionar pessoa",
     "submitInvite": "Criar convite",
+    "submitNeedsEmail": "Introduza um endereço de e-mail válido para continuar.",
+    "submitNeedsPassword": "Introduza uma palavra-passe inicial com pelo menos 8 caracteres.",
     "created": "Utilizador integrado.",
     "inviteCreatedTitle": "Convite criado",
     "inviteSentBody": "Foi enviado um convite para {{email}}. A ligação segue apenas para esse endereço; se não chegar, reenvie-a a partir da lista de convites.",

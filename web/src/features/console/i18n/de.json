@@ -399,6 +399,8 @@
     "passwordHint": "Mindestens 8 Zeichen. Der Benutzer kann es später ändern.",
     "submit": "Person hinzufügen",
     "submitInvite": "Einladung erstellen",
+    "submitNeedsEmail": "Geben Sie eine gültige E-Mail-Adresse ein, um fortzufahren.",
+    "submitNeedsPassword": "Geben Sie ein Anfangspasswort mit mindestens 8 Zeichen ein.",
     "created": "Benutzer aufgenommen.",
     "inviteCreatedTitle": "Einladung erstellt",
     "inviteSentBody": "Eine Einladung wurde an {{email}} gesendet. Der Link geht nur an diese Adresse; kommt sie nicht an, senden Sie sie über die Einladungsliste erneut.",
