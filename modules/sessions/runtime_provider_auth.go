@@ -385,7 +385,11 @@ func (m *Module) mintLaunchAuthority(
 		// is the silent account change the profile plane exists to prevent.
 		// The key is opened for this session and the person launching it, as its
 		// attached secrets are: the record of use never reads it as the engine's.
-		cred, env, err := m.mintFromProviderRecord(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref, p.Model)
+		var reachFor func(ProviderRecord) ProviderReach
+		if p.asks.providerReach != nil {
+			reachFor = func(rec ProviderRecord) ProviderReach { return p.asks.providerReach(ctx, rec) }
+		}
+		cred, env, err := m.mintFromProviderRecordWithReach(auth.WithSecretUse(ctx, launchSecretUse(&p, runRef)), tenant, driver, ref, reachFor, p.Model)
 		if err == nil && len(cred.heldKey) > 0 && p.RunOn != "" {
 			// Another node's session proxy would have to hold the key.
 			clear(cred.heldKey)
@@ -456,13 +460,13 @@ const localModelProbeTimeout = 3 * time.Second
 // model picker reads the endpoint live, so the launch offers the tool the same list and
 // a model pulled after the provider's last test starts. A look that does not answer
 // leaves listed false, and the launch keeps the list that test stored.
-func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord) (models []string, listed bool, err error) {
+func (m *Module) localModelAnswers(ctx context.Context, rec ProviderRecord, reach ProviderReach) (models []string, listed bool, err error) {
 	if m.rt.ProviderProbe == nil {
 		return nil, false, nil
 	}
 	pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
 	defer cancel()
-	res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, Reach: ProviderReachOf(rec)})
+	res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, Reach: reach})
 	if perr == nil {
 		return localModelNames(res.Models), true, nil
 	}
@@ -516,6 +520,22 @@ func (m *Module) mintFromProviderRecord(
 	driver, ref string,
 	launchModel ...string,
 ) (Credential, []EnvVar, error) {
+	return m.mintFromProviderRecordWithReach(ctx, tenant, driver, ref, nil, launchModel...)
+}
+
+func (m *Module) mintFromProviderRecordWithReach(
+	ctx context.Context,
+	tenant model.TenantID,
+	driver, ref string,
+	reachFor func(ProviderRecord) ProviderReach,
+	launchModel ...string,
+) (Credential, []EnvVar, error) {
+	reachOf := func(rec ProviderRecord) ProviderReach {
+		if reachFor != nil {
+			return reachFor(rec)
+		}
+		return ProviderReachOf(rec)
+	}
 	requestedModel := ""
 	if len(launchModel) > 0 {
 		requestedModel = strings.TrimSpace(launchModel[0])
@@ -618,7 +638,7 @@ func (m *Module) mintFromProviderRecord(
 		}
 	}
 	if rec.Kind == ProviderKindOllama {
-		live, listed, err := m.localModelAnswers(ctx, rec)
+		live, listed, err := m.localModelAnswers(ctx, rec, reachOf(rec))
 		if err != nil {
 			return Credential{}, nil, err
 		}
@@ -685,7 +705,7 @@ func (m *Module) mintFromProviderRecord(
 		listed := false
 		if m.rt.ProviderProbe != nil {
 			pctx, cancel := context.WithTimeout(ctx, localModelProbeTimeout)
-			res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key), Reach: ProviderReachOf(rec)})
+			res, perr := m.rt.ProviderProbe.Probe(pctx, ProviderProbeRequest{Kind: rec.Kind, BaseURL: rec.BaseURL, APIKey: string(key), Reach: reachOf(rec)})
 			cancel()
 			if errors.Is(perr, ErrProviderRefused) {
 				clear(key)

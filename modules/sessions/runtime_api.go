@@ -618,6 +618,9 @@ func (m *Module) callerQuestions(ctx context.Context, mc api.ModuleContext) call
 		standing:        m.askStanding(ctx, mc.Tenant, mc.Principal),
 		workspaceRights: m.askWorkspaceRights(ctx, mc.Tenant, mc.Principal, func(q auth.Request) bool { return mc.Admission != nil && mc.Admission(ctx, q) }),
 		networkAccess:   m.askNetworkAccess(ctx, mc.Tenant, mc.Principal),
+		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
+			return m.providerReachFor(askCtx, mc, rec)
+		},
 	}
 }
 
@@ -661,6 +664,9 @@ func (m *Module) principalAsks(ctx context.Context, tenant model.TenantID, p aut
 			return m.WorkAuthorizer != nil && m.WorkAuthorizer.Authorize(ctx, q).Allow
 		}),
 		networkAccess: m.askNetworkAccess(ctx, tenant, p),
+		providerReach: func(askCtx context.Context, rec ProviderRecord) ProviderReach {
+			return m.providerReachFor(askCtx, api.ModuleContext{Tenant: tenant, Principal: p}, rec)
+		},
 	}
 }
 

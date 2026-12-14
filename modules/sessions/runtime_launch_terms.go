@@ -61,6 +61,10 @@ type callerAsks struct {
 	// session with network access (launch_network_policy.go). A launch with no caller to
 	// ask, or a build with no policy rules wired, leaves it nil.
 	networkAccess func(network bool) error
+	// providerReach asks which addresses a provider record's launch probe may reach for
+	// the caller (providerReachFor). A launch with no caller to ask leaves it nil, falling
+	// back to ProviderReachOf.
+	providerReach func(context.Context, ProviderRecord) ProviderReach
 }
 
 // refuseModel is the model question for the model a launch or resume will run.

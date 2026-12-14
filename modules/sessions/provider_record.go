@@ -1277,10 +1277,6 @@ func (m *Module) testProviderRecordWithReach(ctx context.Context, tenant model.T
 	return m.recordProbeOutcome(ctx, tenant, rec, state, detail, models, elapsed, res.Capabilities)
 }
 
-func (m *Module) probeProviderRecord(ctx context.Context, tenant model.TenantID, rec ProviderRecord, deep ...bool) (ProviderProbeResult, error) {
-	return m.probeProviderRecordWithReach(ctx, tenant, rec, ProviderReachOf(rec), deep...)
-}
-
 func (m *Module) probeProviderRecordWithReach(ctx context.Context, tenant model.TenantID, rec ProviderRecord, reach ProviderReach, deep ...bool) (ProviderProbeResult, error) {
 	var key []byte
 	var err error

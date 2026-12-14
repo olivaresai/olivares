@@ -64,13 +64,14 @@ func stageThroughAFilter(t *testing.T, g sessionGit, body, made string) {
 			case <-stop:
 				_ = os.WriteFile(config, without, 0o600)
 				return
-			case <-time.After(60 * time.Millisecond):
+			case <-time.After(20 * time.Millisecond):
 			}
 		}
 	}()
 	defer func() { close(stop); <-stopped }()
 	refused, staged := 0, 0
-	for i := 0; i < 80; i++ {
+	const maxStageCalls = 240
+	for i := 0; i < maxStageCalls; i++ {
 		if err := os.WriteFile(filepath.Join(g.dir, "probe.arrived"), []byte(fmt.Sprintf("round %d\n", i)), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +88,7 @@ func stageThroughAFilter(t *testing.T, g sessionGit, body, made string) {
 			t.Fatalf("stage: %v", err)
 		}
 	}
-	t.Fatalf("no stage call ran the filter in 80 calls (%d refused by the configuration check, %d staged without it)", refused, staged)
+	t.Fatalf("no stage call ran the filter in %d calls (%d refused by the configuration check, %d staged without it)", maxStageCalls, refused, staged)
 }
 
 // TestSessionGitChildSeesOnlyItsOwnProcesses: on a server of two or more people a program

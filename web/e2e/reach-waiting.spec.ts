@@ -151,6 +151,10 @@ test.describe('Reach real use', () => {
     )
     await other.close()
 
+    // Leave Settings mode (the sidebar renders its own section list on /settings)
+    // so the main navigation places, including Audit, are visible again.
+    await journeyShellLink(page).click()
+    await page.waitForURL((url) => !url.pathname.startsWith('/settings'))
     const nav = page.getByRole('navigation', {
       name: 'Main navigation',
       exact: true,

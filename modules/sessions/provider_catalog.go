@@ -15,6 +15,10 @@ import (
 // automatic availability observations. A result belongs to the exact credential
 // and endpoint tested; a concurrent rotation/revocation invalidates it.
 func (m *Module) ReadProviderModels(ctx context.Context, tenant model.TenantID, expected ProviderRecord) ([]string, error) {
+	return m.readProviderModelsWithReach(ctx, tenant, expected, nil)
+}
+
+func (m *Module) readProviderModelsWithReach(ctx context.Context, tenant model.TenantID, expected ProviderRecord, reachFor func(ProviderRecord) ProviderReach) ([]string, error) {
 	if m.rt.ProviderProbe == nil {
 		return nil, ErrNoProviderProbe
 	}
@@ -28,7 +32,11 @@ func (m *Module) ReadProviderModels(ctx context.Context, tenant model.TenantID, 
 	if rec.SecretRef != expected.SecretRef || rec.BaseURL != expected.BaseURL {
 		return nil, ErrProviderRecordChanged
 	}
-	result, err := m.probeProviderRecord(ctx, tenant, rec)
+	reach := ProviderReachOf(rec)
+	if reachFor != nil {
+		reach = reachFor(rec)
+	}
+	result, err := m.probeProviderRecordWithReach(ctx, tenant, rec, reach)
 	if err != nil {
 		return nil, err
 	}

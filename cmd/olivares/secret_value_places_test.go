@@ -75,7 +75,7 @@ var secretValuePlaces = []secretValuePlace{
 		"a session secret a run attached, opened again at the next start after its engine died, only to mask its value out of the files that run's tool left: the names are the run row's own record (env/ only, checked against the run's account), the use is recorded as the run's, and the value goes to the masker, never to a session, a person or a log (TestADeadEnginesRunMasksTheSecretsItsRowRecorded, TestADeadEnginesRunWhoseSecretCannotBeReopenedKeepsItsAccount)"},
 	{"modules/sessions/workspace_remote.go", "OpenFolderRemoteCredential", "ProviderVault.Open",
 		"a folder remote's credential, for the one Git publication about to push to that remote (gitpublish custody's openFolderHost, after it read the remote again): the locator is the folder's own sealed reference, written when an administrator set the remote, never a launch's input; the use is recorded as the publication's person and session, and the value goes to the Git host, never to a session or a log"},
-	{"modules/sessions/runtime_provider_auth.go", "mintFromProviderRecord", "ProviderVault.Open",
+	{"modules/sessions/runtime_provider_auth.go", "mintFromProviderRecordWithReach", "ProviderVault.Open",
 		"a provider record's key for a launch on a provider the administrators added: a tool the session proxy cannot hold the key for is refused before it is opened (provider_key_held.go)"},
 }
 
