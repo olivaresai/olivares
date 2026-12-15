@@ -247,7 +247,27 @@ test.describe('the message navigator on a long session', () => {
         'test-results/folded-message-1280-light.png',
     })
     await page.setViewportSize({ width: 390, height: 844 })
-    await page.evaluate(() => document.documentElement.classList.add('dark'))
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) => {
+          document.documentElement.classList.add('dark')
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        }),
+    )
+    await page.waitForFunction(
+      () =>
+        document.getAnimations().every((animation) => {
+          const target = (animation.effect as KeyframeEffect | null)?.target
+          return (
+            animation.playState !== 'running' ||
+            animation.effect?.getComputedTiming().iterations === Infinity ||
+            !(target instanceof Element) ||
+            !target.closest('[data-kind="operator"]')
+          )
+        }),
+      undefined,
+      { timeout: 10_000 },
+    )
     await expect(
       message.getByRole('button', { name: 'Show all', exact: true }),
     ).toBeVisible()

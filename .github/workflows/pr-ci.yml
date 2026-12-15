@@ -500,16 +500,39 @@ jobs:
             pid="$(sudo systemctl show --property MainPID --value olivares.service)"
             [[ "$pid" != "$old_pid" ]]
             sudo cmp bin/olivares "/proc/$pid/exe"
-            sudo env PACKAGE_BASELINE="$baseline" python3 - <<'PY' | tee "$proof/logs/$fmt-snapshot.txt"
-          import hashlib, os, pathlib, sqlite3
+            inv="$(sudo systemctl show --property InvocationID --value olivares.service)"
+            sudo env PACKAGE_BASELINE="$baseline" UPGRADE_INVOCATION="$inv" python3 - <<'PY' | tee "$proof/logs/$fmt-snapshot.txt"
+          import hashlib, os, pathlib, sqlite3, subprocess
           snapshots = list(pathlib.Path('/var/lib/olivares/backups/pre-upgrade').glob('*/olivares.db'))
-          assert len(snapshots) == 1, snapshots
-          snapshot = snapshots[0]
-          assert snapshot.stat().st_mode & 0o777 == 0o600
-          with sqlite3.connect(f'file:{snapshot}?mode=ro', uri=True) as db:
-              assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
-              assert db.execute('SELECT version FROM package_upgrade_witness').fetchone() == (os.environ["PACKAGE_BASELINE"],)
-          print('PASS: published', os.environ['PACKAGE_BASELINE'], 'data in snapshot', snapshot.name, hashlib.file_digest(snapshot.open('rb'), 'sha256').hexdigest())
+          baseline = os.environ['PACKAGE_BASELINE']
+          if len(snapshots) == 1:
+              snapshot = snapshots[0]
+              assert snapshot.stat().st_mode & 0o777 == 0o600
+              with sqlite3.connect(f'file:{snapshot}?mode=ro', uri=True) as db:
+                  assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+                  assert db.execute('SELECT version FROM package_upgrade_witness').fetchone() == (baseline,)
+              print('PASS: published', baseline, 'data in snapshot', snapshot.name, hashlib.file_digest(snapshot.open('rb'), 'sha256').hexdigest())
+          elif len(snapshots) == 0:
+              # Patch releases with no pending schema migrations skip the conditional
+              # pre-migration snapshot (upgrade-snapshot.if-needed). Fail closed unless
+              # this boot explicitly logged the schema-match skip AND the live store
+              # retains the baseline witness intact.
+              inv = os.environ.get('UPGRADE_INVOCATION', '').strip()
+              assert inv, 'missing systemd InvocationID for upgrade boot'
+              journal = subprocess.check_output(
+                  ['journalctl', f'_SYSTEMD_INVOCATION_ID={inv}', '--no-pager', '-o', 'cat'],
+                  text=True,
+              )
+              skip_msg = 'package upgrade: store already matches this binary; skipping pre-migration snapshot'
+              assert skip_msg in journal, f'no pre-upgrade snapshot and no schema-match skip in journal:\n{journal[-2000:]}'
+              live = pathlib.Path('/var/lib/olivares/olivares.db')
+              assert live.is_file(), f'missing live store {live}'
+              with sqlite3.connect(f'file:{live}?mode=ro', uri=True) as db:
+                  assert db.execute('PRAGMA integrity_check').fetchone() == ('ok',)
+                  assert db.execute('SELECT version FROM package_upgrade_witness').fetchone() == (baseline,)
+              print('PASS: published', baseline, 'data preserved across schema-matched patch upgrade (pre-migration snapshot intentionally skipped)')
+          else:
+              raise AssertionError(f'expected 0 or 1 pre-upgrade snapshot, got {snapshots}')
           PY
             doctor_rc=0
             sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares --output json | \

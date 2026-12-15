@@ -68,10 +68,31 @@ test('answers a question through the real engine and records its audit', async (
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
       for (const theme of ['light', 'dark']) {
-        await page.evaluate((t) => {
-          localStorage.setItem('olivares.theme', t)
-          document.documentElement.classList.toggle('dark', t === 'dark')
-        }, theme)
+        await page.evaluate(
+          (t) =>
+            new Promise<void>((resolve) => {
+              localStorage.setItem('olivares.theme', t)
+              document.documentElement.classList.toggle('dark', t === 'dark')
+              requestAnimationFrame(() =>
+                requestAnimationFrame(() => resolve()),
+              )
+            }),
+          theme,
+        )
+        await page.waitForFunction(
+          () =>
+            document.getAnimations().every((animation) => {
+              const target = (animation.effect as KeyframeEffect | null)?.target
+              return (
+                animation.playState !== 'running' ||
+                animation.effect?.getComputedTiming().iterations === Infinity ||
+                !(target instanceof Element) ||
+                !target.closest('[data-testid="session-conversation"]')
+              )
+            }),
+          undefined,
+          { timeout: 10_000 },
+        )
         await page.screenshot({
           path: `${output}/conversation-${width}-${theme}-${state}.png`,
           fullPage: true,

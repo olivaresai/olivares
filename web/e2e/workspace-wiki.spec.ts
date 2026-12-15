@@ -206,10 +206,29 @@ test('workspace wiki: create, browse, ingest, ask and lint in the real console',
       timeout: 10_000,
     })
     for (const theme of ['light', 'dark']) {
-      await page.evaluate((value) => {
-        document.documentElement.setAttribute('data-theme', value)
-        document.documentElement.classList.toggle('dark', value === 'dark')
-      }, theme)
+      await page.evaluate(
+        (value) =>
+          new Promise<void>((resolve) => {
+            document.documentElement.setAttribute('data-theme', value)
+            document.documentElement.classList.toggle('dark', value === 'dark')
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          }),
+        theme,
+      )
+      await page.waitForFunction(
+        () =>
+          document.getAnimations().every((animation) => {
+            const target = (animation.effect as KeyframeEffect | null)?.target
+            return (
+              animation.playState !== 'running' ||
+              animation.effect?.getComputedTiming().iterations === Infinity ||
+              !(target instanceof Element) ||
+              !target.closest('[role="dialog"]')
+            )
+          }),
+        undefined,
+        { timeout: 10_000 },
+      )
       for (const width of [1280, 390]) {
         await page.setViewportSize({ width, height: 900 })
         await wiki.evaluate((element) => {

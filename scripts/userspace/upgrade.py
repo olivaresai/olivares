@@ -874,10 +874,14 @@ class Upgrade:
         root = self.folders / 'upgrade'
         root.mkdir(parents=True, exist_ok=True)
         (root / 'keep.md').write_text(FOLDER_TEXT)
+        # The upgrade folder also holds the administrator's adopted account home
+        # (`upgrade/account`); 1.0.2+ refuses registering an unowned shared folder
+        # over a person's owned provider profile home (persons_homes.go).
         status, folder = self.call('POST', '/v1/m/sessions/workspaces', {'name': 'Upgrade folder',
-                                   'root_path': str(root), 'workspace_id': workspace['id']})
+                                   'root_path': str(root), 'workspace_id': workspace['id'],
+                                   'owner': who['user_id']})
         if status not in (200, 201):
-            raise RuntimeError('POST /v1/m/sessions/workspaces: HTTP ' + str(status))
+            raise RuntimeError('POST /v1/m/sessions/workspaces: HTTP ' + str(status) + ': ' + refusal(folder))
         self.folder_ref = folder['workspace_ref']
         self.open_secrets(label)
 
