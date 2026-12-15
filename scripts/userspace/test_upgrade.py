@@ -1848,5 +1848,38 @@ class ExitDecision(unittest.TestCase):
         self.assertEqual(said['failures'], ['the engine did not start'])
 
 
+class UpgradeFolderOwnership(unittest.TestCase):
+    def test_store_secrets_registers_upgrade_folder_owned_by_admin(self):
+        """1.0.2+ refuses registering an unowned shared folder over a person's owned
+        provider profile home (upgrade/account), so store_secrets registers the folder
+        with the administrator as owner."""
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                              published=Path(__file__), candidate=Path(__file__)))
+            fixture.echo = SimpleNamespace(url='http://127.0.0.1:1')
+            calls = []
+
+            def fake_call(method, path, body=None, expected=None, **kwargs):
+                calls.append((method, path, body))
+                if path == '/v1/m/sessions/providers':
+                    return 201, {'provider_ref': 'prov_1'}
+                if path == '/v1/m/sessions/workspaces':
+                    return 201, {'workspace_ref': 'ws_1'}
+                return 200, {}
+
+            with patch.object(fixture, 'call', side_effect=fake_call), \
+                    patch.object(fixture, 'open_secrets'):
+                fixture.store_secrets({'user_id': '01950000-0000-7000-8000-000000000001'},
+                                      {'id': '01950000-0000-7000-8000-000000000002'}, 'published')
+
+            ws_calls = [body for method, path, body in calls
+                        if method == 'POST' and path == '/v1/m/sessions/workspaces']
+            self.assertEqual(len(ws_calls), 1)
+            self.assertEqual(ws_calls[0]['owner'], '01950000-0000-7000-8000-000000000001')
+            self.assertEqual(ws_calls[0]['workspace_id'], '01950000-0000-7000-8000-000000000002')
+            self.assertEqual(fixture.folder_ref, 'ws_1')
+
+
+
 if __name__ == '__main__':
     unittest.main()
