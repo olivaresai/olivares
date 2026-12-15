@@ -1,6 +1,6 @@
 # Changelog
 
-Releases use `MAJOR.MINOR.PATCH`, with no `v` prefix. The latest release is <!-- release -->`1.0.2`<!-- /release -->.
+Releases use `MAJOR.MINOR.PATCH`, with no `v` prefix. The latest release is <!-- release -->`1.0.3`<!-- /release -->.
 See [versioning](INSTALL.md#versioning) for the release policy.
 
 Dated sections of published releases remain unchanged.
@@ -13,6 +13,16 @@ permits a regression. Any breaking change must be explicit under **Changed** or 
 [Unreleased]: #unreleased
 
 ## [Unreleased]
+
+## [1.0.3] - 2026-12-15
+
+Synchronized patch release across Olivares AI Community, Olivares AI Engineer, Olivares AI Business, Olivares AI Server, and the `packages.olivares.ai` package repositories.
+
+### Fixed
+
+- **SELinux policy (`olivares-selinux 1.0.0-59`):** allows the confined tool domain (`olivares_tool_t`) to stat (`getattr`) `/etc/passwd` (`passwd_file_t`) on SELinux enforcing hosts and Olivares AI Server, resolving an AVC denial that blocked Server appliance qualification and aligning `packages.olivares.ai` EVR parity across all four editions.
+- **Confined git folder probe temporary root:** configures the child temporary root when probing git repositories inside confined sessions so temporary files remain within the session boundary.
+- **Console toast accessibility (WCAG 2.2 AA):** expands stacked toast notifications to meet WCAG 2.2 AA minimum target-size requirements and stabilizes theme color transitions.
 
 ## [1.0.2] - 2026-12-14
 

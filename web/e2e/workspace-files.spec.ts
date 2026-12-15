@@ -128,10 +128,29 @@ test('workspace files: rendered previews, confined HTML and URL continuity', asy
     ).toBeVisible()
 
     for (const theme of ['light', 'dark']) {
-      await page.evaluate((value) => {
-        document.documentElement.setAttribute('data-theme', value)
-        document.documentElement.classList.toggle('dark', value === 'dark')
-      }, theme)
+      await page.evaluate(
+        (value) =>
+          new Promise<void>((resolve) => {
+            document.documentElement.setAttribute('data-theme', value)
+            document.documentElement.classList.toggle('dark', value === 'dark')
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+          }),
+        theme,
+      )
+      await page.waitForFunction(
+        () =>
+          document.getAnimations().every((animation) => {
+            const target = (animation.effect as KeyframeEffect | null)?.target
+            return (
+              animation.playState !== 'running' ||
+              animation.effect?.getComputedTiming().iterations === Infinity ||
+              !(target instanceof Element) ||
+              !target.closest('[role="dialog"]')
+            )
+          }),
+        undefined,
+        { timeout: 10_000 },
+      )
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
         const overflow = await dialog.evaluate((element) => ({

@@ -996,7 +996,7 @@ allow olivares_t security_t:file write;
 allow olivares_cmd_t olivares_tool_t:fifo_file { append getattr ioctl write };
 allow olivares_tool_t olivares_tool_exec_t:dir getattr;
 allow olivares_tool_t proc_t:file getattr;
-allow olivares_tool_t passwd_file_t:file { open read };
+allow olivares_tool_t passwd_file_t:file { getattr open read };
 allow olivares_tool_t self:tcp_socket shutdown;
 allow olivares_tool_t devpts_t:chr_file { getattr ioctl open read write };
 allow olivares_tool_t devpts_t:dir { getattr search };

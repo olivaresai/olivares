@@ -21,8 +21,9 @@ import { toastHost } from './toast-host'
  * the wrong scheme. Re-exports `toast` so callers do `toast.success(...)` from one import.
  *
  * The container is a polite live region, so every toast is announced, and its action
- * and close buttons are ordinary buttons. Lifetime (6 seconds, an error until it is
- * dismissed) is the rule in `./toast`.
+ * and close buttons are ordinary buttons. Stacked toasts stay expanded so a second
+ * toast never partially covers another's close button (WCAG 2.2 AA target-size).
+ * Lifetime (6 seconds, an error until it is dismissed) is the rule in `./toast`.
  *
  * It renders into the one host of `./toast-host`, which moves into an open dialog's layer (the top
  * layer paints over the page, and a toast left in the body would sit under the dialog's backdrop).
@@ -53,6 +54,7 @@ export function Toaster({
       offset={{ bottom: 48 }}
       richColors={false}
       duration={TOAST_MS}
+      expand
       closeButton
       className={cn(
         // Below 761 px the phone's bottom bar (56 px) shows: the toast sits above it.

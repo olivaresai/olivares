@@ -55,6 +55,13 @@ func gitFolderRoot(t *testing.T) string {
 // repository failed with «mount layer: bind <folder>/.git/config: permission denied», and only
 // folders without .git started.
 func TestASessionStartsInARepositoryFolderWithItsConfigurationReadOnly(t *testing.T) {
+	// The engine's data directory, when the enforcing image's probe names one
+	// (OLIVARES_TEST_CONTAINER_DATA): confined children's temporary directories are then made under
+	// <data>/tool-tmp (olivares_tmp_t), as the engine's composition root configures, rather than
+	// under /tmp (olivares_engine_tmp_t, which olivares_cmd_t cannot search).
+	if data := os.Getenv("OLIVARES_TEST_CONTAINER_DATA"); data != "" {
+		t.Cleanup(confine.UseChildTempRoot(filepath.Join(data, "tool-tmp")))
+	}
 	const script = `set -e
 common=$(git rev-parse --git-common-dir)
 gitdir=$(git rev-parse --git-dir)
