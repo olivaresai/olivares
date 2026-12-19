@@ -57,6 +57,29 @@ func activationProbeOutcome(err error) (code, message string) {
 	}
 }
 
+// otaVolumeCode is the code of a probe refusal, or fallback for any other error.
+func otaVolumeCode(err error, fallback string) string {
+	for _, code := range []error{errOTAVolumeNoexec, errOTAVolumeUnsafe} {
+		if errors.Is(err, code) {
+			return code.Error()
+		}
+	}
+	return fallback
+}
+
+// licensedBuildVolumeRefusal says why the licensed build cannot run from the data volume of a
+// container or a pod: the probe's own reason and remedy, and the way that needs no such volume.
+func licensedBuildVolumeRefusal(err error) error {
+	switch {
+	case errors.Is(err, errOTAVolumeNoexec):
+		return fmt.Errorf("the data volume is mounted noexec, so the licensed build cannot run from it: mount it without noexec, or run the licensed image from your own registry (%w)", err)
+	case errors.Is(err, errOTAVolumeUnsafe):
+		return fmt.Errorf("the licensed build cannot run from the data volume: %w. You can also run the licensed image from your own registry", err)
+	default:
+		return fmt.Errorf("the data volume could not be checked for the licensed build: %w", err)
+	}
+}
+
 // hasV2ChannelCredential reports whether dataDir holds a non-empty `channel-credential.tok`.
 func hasV2ChannelCredential(dataDir string) bool {
 	if strings.TrimSpace(dataDir) == "" {

@@ -226,6 +226,25 @@ STUB
 printf 'restorecon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
 [ ! -f "$OLIVARES_TEST_BOX/state/restorecon-fails" ]
 STUB
+	# matchpathcon and chcon: the label the policy gives a path, and a label kept per inode (state/label-INODE), which a
+	# rename carries along as the kernel does. A file nothing labeled has no record: the staging directory's label.
+	cat >"$box/bin/matchpathcon" <<'STUB'
+#!/bin/sh
+printf 'matchpathcon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ ! -f "$OLIVARES_TEST_BOX/state/matchpathcon-fails" ] || exit 1
+[ "$1 $2 $3 $#" = "-n -m file 4" ] || { echo "matchpathcon stub: unmodelled $*" >&2; exit 1; }
+case "$4" in
+  "$OLIVARES_TEST_BOX"/var/lib/olivares/*) echo system_u:object_r:olivares_var_lib_t:s0 ;;
+  *) echo system_u:object_r:var_lib_t:s0 ;;
+esac
+STUB
+	cat >"$box/bin/chcon" <<'STUB'
+#!/bin/sh
+printf 'chcon %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
+[ ! -f "$OLIVARES_TEST_BOX/state/chcon-fails" ] || exit 1
+[ $# = 2 ] && [ -f "$2" ] && [ ! -L "$2" ] || { echo "chcon stub: unmodelled $*" >&2; exit 1; }
+printf '%s\n' "$1" >"$OLIVARES_TEST_BOX/state/label-$(/usr/bin/stat -c %i "$2")"
+STUB
 	cat >"$box/bin/sync" <<'STUB'
 #!/bin/sh
 printf 'sync %s\n' "$*" >>"$OLIVARES_TEST_BOX/calls"
@@ -1929,6 +1948,48 @@ elif ! grep -q '^hook after ' "$box/calls"; then not_ok "$case_id: root never pu
 elif [[ -n "$late" ]]; then not_ok "$case_id: root operated on the manifest name after placing it: $(tr '\n' ';' <<<"$late")"
 elif ! victim_ok; then not_ok "$case_id: the victim was changed"
 else ok "$case_id: no root path operation on the name after the rename; the victim untouched"; fi
+# The label of the placed manifest, with no policy package in the transaction: only this script runs, so nothing
+# relabels the data directory after it. The stage is labeled before the rename, never the name in the data directory.
+package_contract_names_manifest() {
+	grep -qx "manifest_ino=$(stat -c %i "$box/$M")" "$box/var/lib/olivares-package/scripts-contract" &&
+		grep -qx "manifest_mtime=$(stat -c %y "$box/$M" | tr ' ' '_')" "$box/var/lib/olivares-package/scripts-contract"
+}
+manifest_label() { cat "$box/state/label-$(stat -c %i "$box/$M")" 2>/dev/null || echo "the staging directory's"; }
+policy_label=system_u:object_r:olivares_var_lib_t:s0
+for how in 'deb configure' 'deb configure 1.0' 'rpm 1' 'rpm 2'; do
+	case_id="SELinux label of the placed manifest: $how, the policy package not in the transaction"
+	new_box "manifest-label-${how// /-}"
+	case "$how" in *' 1.0'|*' 2') seed_install "${how%% *}" new || continue ;; *) ship "${how%% *}" ;; esac
+	rm -f "$box"/state/label-*
+	# shellcheck disable=SC2086
+	run new postinstall.sh ${how#* }
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc $(tail -1 "$last_out.stderr" 2>/dev/null)"
+	elif [[ "$(manifest_label)" != "$policy_label" ]]; then not_ok "$case_id: the manifest has $(manifest_label) label, want $policy_label"
+	elif grep -qE "^(chcon|restorecon) .*$box/$M\$" "$box/calls"; then not_ok "$case_id: root relabeled the name in the data directory"
+	elif ! package_contract_names_manifest; then not_ok "$case_id: the contract marker does not name the placed manifest"
+	else ok "$case_id: $policy_label, given before the rename"; fi
+done
+for fails in matchpathcon chcon; do
+	case_id="SELinux label of the placed manifest: a failing $fails is reported and the package step completes"
+	new_box "manifest-label-$fails-fails"
+	seed_install rpm new || continue
+	: >"$box/state/$fails-fails"
+	run new postinstall.sh 2
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc, want 0"
+	elif [[ ! -f "$box/$M" ]]; then not_ok "$case_id: no manifest in place"
+	elif ! grep -qF "could not give $box/$M its SELinux label" "$last_out.stderr"; then not_ok "$case_id: nothing on stderr names the manifest"
+	else ok "$case_id: rc=0, the manifest named on stderr"; fi
+done
+case_id="SELinux label of the placed manifest: a host with SELinux disabled labels nothing and warns of nothing"
+new_box manifest-label-disabled
+if seed_install rpm new; then
+	: >"$box/state/selinux-disabled"
+	run new postinstall.sh 2
+	if [[ "$last_rc" != 0 ]]; then not_ok "$case_id: rc=$last_rc"
+	elif grep -qE '^(matchpathcon|chcon) ' "$box/calls"; then not_ok "$case_id: a label was looked up or set"
+	elif grep -q 'SELinux label' "$last_out.stderr"; then not_ok "$case_id: warned about a label"
+	else ok "$case_id"; fi
+fi
 case_id="m2-2 install-manifest.json: the data directory on its own filesystem gets the manifest from the product's placement helper"
 # The appliance: /var/lib/olivares is its own volume, so root's staging cannot be renamed into it (the regression, measured:
 # 'refused: manifest-staging-cross-filesystem' on every install, upgrade and edition swap). The product's helper writes
@@ -3245,6 +3306,14 @@ package_state_back() { # the package state the %post wrote, in place again for t
 		[[ "$(sed -n 's/^manifest_ino=//p' "$marker")" == "$(stat -c %i "$box/$M")" ]]
 }
 
+case_id="6h rpm swap: the placed manifest has the policy's SELinux label with no policy package in the transaction"
+if swap_box swap-manifest-label new enabled active; then
+	rm -f "$box"/state/label-*
+	rpm_swap new
+	if ! swap_rcs_ok; then not_ok "$case_id: a scriptlet failed:$swap_rcs"
+	elif [[ "$(manifest_label)" != "$policy_label" ]]; then not_ok "$case_id: the manifest has $(manifest_label) label, want $policy_label"
+	else ok "$case_id"; fi
+fi
 case_id="6h rpm swap of a running, enabled olivares: enabled and running again, nothing claimed early"
 if swap_box swap-running new enabled active; then
 	rpm_swap new

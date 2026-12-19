@@ -22,6 +22,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/olivaresai/olivares/cmd/olivares/internal/dataowner"
 	"github.com/olivaresai/olivares/core/release"
 )
 
@@ -46,9 +47,10 @@ import (
 // floor kept where the volume's writer cannot reach, and only the signature and the version are
 // decided from the manifest. A writer of the volume can therefore replace the release with any
 // other validly signed one at the image's version or above (an older release, an expired one, the
-// other edition's build). The check and the exec are two steps on a path that writer can also
-// rename, and what the applied binary starts for itself (the confinement helper, a self-restart)
-// runs that path unchecked. It can also make every command unpack the artifact, by keeping the
+// other edition's build). The hand-over runs the open file it hashed (leaseSlot), but what the
+// applied binary starts for itself (the confinement helper) runs its path unchecked. That writer is
+// the engine's own account: another one that may write in the volume is kept out by ota, which is
+// the engine's own directory or the release in it is ignored (pinAppliedDir). It can also make every command unpack the artifact, by keeping the
 // proof from forming. The data directory is read from the arguments, as the commands read it, not
 // from the parsed command. Code running in the container as the engine's uid can also write the
 // stamp, and is run by commands until the container is recreated; another user's stamp is not
@@ -152,11 +154,6 @@ func readVolumeFile(path string, limit int64) ([]byte, error) {
 // the test that swaps the file there, which a volume's writer can do at any moment.
 var afterSlotHash = func() {}
 
-// slotProof reports whether the slot is a regular, owner-executable file whose SHA-256 is want, and
-// which file that was: one open descriptor is looked at, hashed and looked at again, and the
-// identity returned is that descriptor's, never whatever the path names a moment later. A slot that
-// fails any of it is rewritten from the verified artifact, never run as it is. The binary is
-// streamed through the hash, not loaded.
 // slotProofRetries and slotProofRetryWait bound how long a start waits for a slot that another
 // start of the same image is writing at the same moment.
 const (
@@ -164,29 +161,55 @@ const (
 	slotProofRetryWait = 200 * time.Millisecond
 )
 
-func slotProof(slot, want string) (identity string, ok bool) {
+// openProvedSlot opens the slot when it is a regular, owner-executable file of the engine's that
+// nobody else may write (slotIsPrivate) and whose SHA-256 is want, and says which file that was: one
+// open descriptor is looked at, leased, hashed and looked at again, and the identity returned is
+// that descriptor's, never whatever the path names a moment later. Nobody can write to the file
+// while it stays open (leaseSlot says where that does not hold), so the caller runs the bytes that
+// were hashed by running the descriptor. A slot that fails any of it is rewritten from the verified
+// artifact, never run as it is. The binary is streamed through the hash, not loaded.
+func openProvedSlot(slot, want string) (f *os.File, identity string, ok bool) {
 	f, err := openRegular(slot)
 	if err != nil {
-		return "", false
+		return nil, "", false
 	}
-	defer func() { _ = f.Close() }()
+	defer func() {
+		if !ok {
+			_ = f.Close()
+			f = nil
+		}
+	}()
 	before, err := f.Stat()
-	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0o100 == 0 || before.Size() > maxArtifactBytes {
-		return "", false
+	if err != nil || !before.Mode().IsRegular() || before.Mode().Perm()&0o100 == 0 || before.Size() > maxArtifactBytes || !slotIsPrivate(before) {
+		return f, "", false
+	}
+	leased, free := leaseSlot(f)
+	if !free {
+		return f, "", false
 	}
 	h := sha256.New()
 	if _, err := io.Copy(h, f); err != nil {
-		return "", false
+		return f, "", false
 	}
 	afterSlotHash()
 	after, err := f.Stat()
 	// The descriptor keeps naming the file it opened after a rename has replaced the path, so the path
 	// must still be that file: the inode catches a swap whatever the timestamps of the old one say.
 	named, nerr := os.Lstat(slot)
-	if err != nil || nerr != nil || !os.SameFile(before, named) || fileIdentity(before) != fileIdentity(after) || hex.EncodeToString(h.Sum(nil)) != want {
-		return "", false
+	if err != nil || nerr != nil || !os.SameFile(before, named) || fileIdentity(before) != fileIdentity(after) || !slotIsPrivate(after) ||
+		(leased && !slotLeaseHolds(f)) || hex.EncodeToString(h.Sum(nil)) != want {
+		return f, "", false
 	}
-	return fileIdentity(after), true
+	return f, fileIdentity(after), true
+}
+
+// slotProof is openProvedSlot for a caller that only needs to know which file was proved.
+func slotProof(slot, want string) (identity string, ok bool) {
+	f, identity, ok := openProvedSlot(slot, want)
+	if ok {
+		_ = f.Close()
+	}
+	return identity, ok
 }
 
 // appliedProbeTarget is the file a container upgrade decides its ordering guards about: the
@@ -248,6 +271,12 @@ func ensureAppliedDir(dir string) error {
 	if !fi.IsDir() {
 		return fmt.Errorf("%s is not a directory", dir)
 	}
+	// Refused now, before anything is put there: the next start would ignore it.
+	_, done, err := pinAppliedDir(filepath.Dir(dir))
+	if err != nil {
+		return err
+	}
+	done()
 	return nil
 }
 
@@ -350,9 +379,15 @@ func handOverIfApplied() {
 	if err != nil {
 		return
 	}
+	if os.Getenv(envHandedOverFrom) != "" {
+		// A hand-over runs a descriptor, whose number the kernel took for this process's name.
+		_ = os.WriteFile("/proc/self/comm", []byte(binaryName), 0)
+	}
 	// The image's binary names itself to whatever it hands over to, so a release running from the
-	// volume restarts through the image (reexecSelf) and knows the version it should match.
-	if dataDir := dataDirFromArgs(os.Args[1:]); dataDir != "" && !insideDir(self, filepath.Join(dataDir, appliedDirName)) {
+	// volume restarts through the image (reexecSelf) and knows the version it should match. No image's
+	// binary is in the data volume: one that runs from there was handed over to, also when the ota it
+	// started from has been renamed since.
+	if dataDir := dataDirFromArgs(os.Args[1:]); dataDir != "" && !insideDir(self, dataDir) {
 		_ = os.Setenv(envHandedOverFrom, self)
 		_ = os.Setenv(envImageVersion, version)
 		if len(os.Args) > 1 && os.Args[1] == "serve" {
@@ -467,11 +502,25 @@ scan:
 	return ""
 }
 
+// readReleaseFile reads release.json. In a container or a pod an ota that is not the engine's own
+// holds no release for it, whatever is in there (pinAppliedDir): the error says why.
+func readReleaseFile(dataDir string) ([]byte, error) {
+	dir, done, err := pinAppliedDir(dataDir)
+	if err != nil {
+		if _, serr := os.Lstat(filepath.Join(dataDir, appliedDirName, appliedReleaseName)); serr != nil {
+			return nil, serr // nothing applied, or not for this account to see
+		}
+		return nil, err
+	}
+	defer done()
+	return readVolumeFile(filepath.Join(dir, appliedReleaseName), maxEvidenceBytes)
+}
+
 // readAppliedEvidence reads release.json and verifies the manifest's signature against pub. It does
 // not touch the artifact. fs.ErrNotExist (wrapped) means nothing is applied.
 func readAppliedEvidence(dataDir string, pub ed25519.PublicKey) (release.Manifest, appliedEvidence, error) {
 	var ev appliedEvidence
-	raw, err := readVolumeFile(filepath.Join(dataDir, appliedDirName, appliedReleaseName), maxEvidenceBytes)
+	raw, err := readReleaseFile(dataDir)
 	if err != nil {
 		return release.Manifest{}, ev, err
 	}
@@ -491,7 +540,7 @@ func readAppliedEvidence(dataDir string, pub ed25519.PublicKey) (release.Manifes
 // any parsed field.
 func readAppliedEvidenceWithKeys(dataDir string, stablePub, nightlyPub ed25519.PublicKey) (release.Manifest, appliedEvidence, error) {
 	var ev appliedEvidence
-	raw, err := readVolumeFile(filepath.Join(dataDir, appliedDirName, appliedReleaseName), maxEvidenceBytes)
+	raw, err := readReleaseFile(dataDir)
 	if err != nil {
 		return release.Manifest{}, ev, err
 	}
@@ -638,9 +687,9 @@ func handOverToAppliedWithReader(dataDir, self string, readEvidence func(string)
 // when this image is newer, rather than this image's build (see keepsLicensedBuild).
 func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (release.Manifest, appliedEvidence, error), keepLicensed bool, notice, warn io.Writer, exec func(path string) error) error {
 	slot := appliedBinaryPath(dataDir)
-	if insideDir(self, filepath.Dir(slot)) {
-		// The applied binary asking itself, or a file the upgrade is probing or has backed up
-		// there: none of them hands over, or a candidate's self-check would run the old release.
+	if insideDir(self, dataDir) {
+		// The applied binary asking itself, also from an ota renamed since it started, or a file the
+		// upgrade is probing or has backed up there: none of them hands over, or a candidate's self-check would run the old release.
 		return nil
 	}
 	ignore := func(format string, a ...any) error {
@@ -689,7 +738,20 @@ func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (r
 	if isImage(ev.BinarySHA256) {
 		return nil // only ever a reason to run the image: no read of the artifact
 	}
-	binSHA, healthy := rememberedBinary(dataDir, ev.Manifest, slot)
+	// The slot is proved, healed and run in the ota that is the engine's own: another directory put at
+	// that path is ignored, now or at any later start, and never runs.
+	dir, done, err := pinAppliedDir(dataDir)
+	if err != nil {
+		return ignore("%v", err)
+	}
+	defer done()
+	pinned := filepath.Join(dir, binaryName)
+	bin, binSHA, healthy := rememberedBinary(dataDir, ev.Manifest, pinned)
+	defer func() {
+		if bin != nil {
+			_ = bin.Close()
+		}
+	}()
 	verified := false // this call unpacked the artifact and proved the binary
 	proved := ""      // the identity of the applied binary, when this call proved it
 	if !healthy {
@@ -700,7 +762,7 @@ func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (r
 			return ignore("%v", err)
 		}
 		verified = true
-		proved, healthy = slotProof(slot, binSHA)
+		bin, proved, healthy = openProvedSlot(pinned, binSHA)
 	}
 	if isImage(binSHA) {
 		return nil
@@ -709,7 +771,10 @@ func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (r
 	// is verified and newer, so failing to prepare it is an error like failing to start it.
 	if !healthy {
 		var verr error
-		err := writeAtomicFrom(slot, 0o755, func(w io.Writer) error {
+		// A new file, which no descriptor or link another account holds reaches. Others may run and
+		// read it, as they may the image's binary, if they reach it at all: ota is the engine's alone.
+		give := func(f *os.File) error { return dataowner.MatchDirOwner(f, slot) }
+		err := writeAtomicGiven(pinned, 0o755, give, func(w io.Writer) error {
 			_, verr = verifyAppliedArtifact(dataDir, m, ev, w)
 			return verr
 		})
@@ -724,7 +789,7 @@ func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (r
 		// moment from the same verified artifact, and its rename replaces this one: what the path
 		// names is proved again, hash and all, before it is given up on.
 		for try := 0; ; try++ {
-			if proved, healthy = slotProof(slot, binSHA); healthy {
+			if bin, proved, healthy = openProvedSlot(pinned, binSHA); healthy {
 				break
 			}
 			if try == slotProofRetries {
@@ -739,7 +804,8 @@ func handOverToAppliedKeeping(dataDir, self string, readEvidence func(string) (r
 		}
 	}
 	fmt.Fprintf(notice, "olivares: starting the applied release %s from the data volume (%s)\n", m.Version, slot)
-	if err := exec(slot); err != nil {
+	// The open file that was hashed is what runs: no path is looked up again, and its bytes are held.
+	if err := exec(openFilePath(bin)); err != nil {
 		return fmt.Errorf("the applied release %s verified but could not be started: %w", m.Version, err)
 	}
 	return nil
@@ -761,51 +827,53 @@ func stampPath(dataDir string) (path string, ok bool) {
 	return filepath.Join(dir, "olivares-applied-"+hex.EncodeToString(sum[:8])+".json"), true
 }
 
-// rememberedBinary returns the digest of the applied binary when a stamp proves it: the stamp must
+// rememberedBinary opens the applied binary and returns its digest when a stamp proves it: the stamp must
 // be this user's alone and name this very manifest and the applied binary as the filesystem knows it
 // now, and that binary must still hash to the digest the stamp remembers.
-func rememberedBinary(dataDir string, manifest []byte, slot string) (string, bool) {
+func rememberedBinary(dataDir string, manifest []byte, slot string) (bin *os.File, sha string, ok bool) {
 	path, ok := stampPath(dataDir)
 	if !ok {
-		return "", false
+		return nil, "", false
 	}
 	f, err := openRegular(path)
 	if err != nil {
-		return "", false
+		return nil, "", false
 	}
 	defer func() { _ = f.Close() }()
 	fi, err := f.Stat()
 	if err != nil || !fi.Mode().IsRegular() || fi.Size() > maxStampBytes || !ownedPrivately(fi) {
-		return "", false
+		return nil, "", false
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxStampBytes))
 	if err != nil {
-		return "", false
+		return nil, "", false
 	}
 	var st appliedStamp
 	if json.Unmarshal(raw, &st) != nil {
-		return "", false
+		return nil, "", false
 	}
 	cur, err := os.Lstat(slot)
 	if err != nil || !cur.Mode().IsRegular() {
-		return "", false
+		return nil, "", false
 	}
 	if id := fileIdentity(cur); id == "" || st.Slot != id || st.Manifest != sha256hex(manifest) || st.SHA256 == "" {
-		return "", false
+		return nil, "", false
 	}
 	// The identity cannot vouch for the bytes on its own: where timestamps are coarse, a rewrite within
 	// one clock tick of the proof keeps the device, inode, size, mtime and ctime alike. So every
 	// hand-over hashes the slot against the digest the unpack proved, and the file hashed must be the
 	// one the stamp names. It is a stream through SHA-256, 0.09 s for a 155 MB binary with the CPU's
 	// SHA instructions and 0.7 s with none, where the unpack the stamp spares is a second and a gigabyte.
-	if id, ok := slotProof(slot, st.SHA256); !ok || id != st.Slot {
-		return "", false
+	bin, id, ok := openProvedSlot(slot, st.SHA256)
+	if ok && id != st.Slot {
+		_ = bin.Close()
+		return nil, "", false
 	}
-	return st.SHA256, true
+	return bin, st.SHA256, ok
 }
 
 // rememberApplied records that the applied binary was just proved to be the artifact's. identity is
-// the one slotProof returned for the file whose hash was checked.
+// the one openProvedSlot returned for the file whose hash was checked.
 func rememberApplied(dataDir string, manifest []byte, binSHA, identity string) error {
 	path, ok := stampPath(dataDir)
 	if !ok {

@@ -46,7 +46,11 @@ command is for binary/systemd/compose installs. In a Docker or Podman container 
 cannot change, so `olivares upgrade` stores the release in the data volume (`ota/` under the
 data directory) and every start of the image binary runs it while it is newer than the image or the same version built differently;
 there is no swap and no `.bak-*` backup there, and removing `ota/` returns to the image's
-binary ([Docker and Compose](https://docs.olivares.ai/how-to/install-a-license/#docker-and-compose)).
+binary. The release runs only when `ota/` belongs to the engine's account. The engine takes
+write access to `ota/` away from its group and from others; where the volume does not let it,
+or `ota/` belongs to another account, each start logs the reason and runs the image's binary,
+and `olivares upgrade` refuses the directory. Run commands as the engine's account, not as another one
+([Docker and Compose](https://docs.olivares.ai/how-to/install-a-license/#docker-and-compose)).
 On a package install (deb, rpm, apk, AUR) the package manager owns `/usr/bin/olivares`, so
 there `olivares upgrade` refuses to replace it in place (exit 2, before any download) and names
 the package route (the package manager, as in §4; on the Olivares AI appliance its update

@@ -6,6 +6,13 @@
 
 package main
 
+import "path/filepath"
+
 func probeNoexecStatfs(string) error { return nil }
 
 func probeVolumeExecOS(string) error { return nil }
+
+// pinAppliedDir pins nothing off Linux: no release is handed over to there.
+func pinAppliedDir(dataDir string) (string, func(), error) {
+	return filepath.Join(dataDir, appliedDirName), func() {}, nil
+}

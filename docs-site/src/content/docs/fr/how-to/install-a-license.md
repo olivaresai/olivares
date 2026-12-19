@@ -728,8 +728,23 @@ vérifie de nouveau le build sous licence du volume et le démarre. Si l'image e
 télécharge d'abord le build sous licence de la nouvelle version. S'il ne le peut pas (pas de réseau, ou ce
 build sous licence n'est pas encore publié), il démarre le build sous licence qu'il a déjà, dans sa version
 antérieure, et le journal et **Settings › Edition** l'indiquent. Il prend ensuite la nouvelle version de
-lui-même dès qu'elle est disponible. Un conteneur dont la licence est active ne démarre pas en Olivares AI
-Community.
+lui-même dès qu'elle est disponible. Tant que `ota/` contient un build sous licence qui peut démarrer, un
+conteneur dont la licence est active ne démarre pas en Olivares AI Community.
+
+Le build sous licence ne démarre que si `ota/` appartient au compte sous lequel le moteur s'exécute
+(identifiant utilisateur 65532, sauf si vous en avez défini un autre). À chaque démarrage, le moteur retire au
+groupe de `ota/` et aux autres l'accès en écriture à ce répertoire. Si le volume ne le permet pas, ou si `ota/` appartient
+à un autre compte, le conteneur démarre le programme de l'image publique, c'est-à-dire Olivares AI Community,
+même avec une licence active. Le journal contient alors une ligne qui commence par
+`olivares: ignoring the applied release in` et se termine par la raison :
+
+- `it belongs to user id` ou `permission denied` : `ota/` appartient à un autre compte. Attribuez `ota/` et
+  tout son contenu au compte sous lequel le moteur s'exécute, ou supprimez `ota/`, puis redémarrez le
+  conteneur. Si vous l'avez supprimé, le serveur télécharge de nouveau le build sous licence. Si le volume
+  affiche le même propriétaire pour tous les fichiers, utilisez plutôt un volume de données qui conserve les
+  propriétaires.
+- `it is writable by its group or by others` : le volume ne conserve pas les modes des fichiers. Utilisez
+  un volume de données qui les conserve, ou exécutez l'image sous licence depuis votre propre registre.
 
 Pour activer sans invite, par exemple au premier démarrage d'un nouveau déploiement, définissez
 `OLIVARES_ACTIVATION_KEY_FILE` sur un fichier du conteneur qui contient la clé d'activation, comme un
@@ -749,6 +764,11 @@ quels, et la commande dit pourquoi :
   dernière version.
 - **Le volume de données n'autorise pas l'exécution de fichiers.** Le volume est monté en `noexec`. Un
   volume nommé l'autorise ; remontez le volume sans `noexec`.
+- **Le build sous licence ne peut pas s'exécuter depuis le volume de données.** `ota/` appartient à un autre
+  compte, ou son groupe ou d'autres peuvent encore y écrire, et la commande précise le cas. Si la commande ne
+  peut pas ouvrir `ota/`, elle dit que le volume de données n'a pas pu être vérifié. Attribuez `ota/` au compte
+  sous lequel le moteur s'exécute, ou utilisez un volume de données qui conserve les modes des fichiers.
+  Relancez ensuite la commande avec ce compte (`docker exec` sans `-u root`).
 
 Pour libérer la licence sur ce serveur, exécutez `docker exec -it olivares olivares deactivate`. Le
 serveur offre alors les fonctions d'Olivares AI Community, et vos données restent lisibles. Pour exécuter

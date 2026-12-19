@@ -475,14 +475,14 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 	}
 
 	kind := licenseActivationInstallKind()
-	// Fail fast on a noexec data volume before contacting the license service, so a noexec
-	// container/pod never claims a remote slot or burns a transfer quota.
+	// Fail fast on a data volume the licensed build cannot run from, before contacting the license
+	// service, so such a container/pod never claims a remote slot or burns a transfer quota.
 	if s.edition == "community" && (kind == installContainer || kind == installKubernetes) {
 		if err := probeVolumeExec(s.dataDir); err != nil {
 			return api.LicenseKeyActivationResult{
 				Result:    "unreachable",
-				Message:   fmt.Sprintf("the data volume is mounted noexec, so the licensed build cannot run from it: mount it without noexec, or run the licensed image from your own registry (%v). Nothing was changed on this server.", err),
-				ErrorCode: errOTAVolumeNoexec.Error(),
+				Message:   fmt.Sprintf("%v. Nothing was changed on this server.", licensedBuildVolumeRefusal(err)),
+				ErrorCode: otaVolumeCode(err, errOTAVolumeUnchecked.Error()),
 			}, nil
 		}
 	}
@@ -628,14 +628,10 @@ func (s *licenseService) ActivateLicenseKey(ctx context.Context, rawKey string, 
 		preflightEd := strings.ToLower(strings.TrimSpace(act.Edition))
 		if err := containerSwitchPreflight(ctx, s.dataDir, preflightEd, act.PackageCredential.Password); err != nil {
 			release()
-			code := "licensed_build_unavailable"
-			if errors.Is(err, errOTAVolumeNoexec) {
-				code = errOTAVolumeNoexec.Error()
-			}
 			return api.LicenseKeyActivationResult{
 				Result:    "unreachable",
 				Message:   fmt.Sprintf("%v. Nothing was changed on this server.", err),
-				ErrorCode: code,
+				ErrorCode: otaVolumeCode(err, "licensed_build_unavailable"),
 			}, nil
 		}
 	}

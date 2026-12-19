@@ -255,7 +255,7 @@ func TestAnOlderLicensedBuildKeepsRunningOnALiveActivation(t *testing.T) {
 	run := func(keep bool) (string, string) {
 		var execed string
 		var warn strings.Builder
-		if err := handOverToAppliedKeeping(dir, image, reader, keep, io.Discard, &warn, func(p string) error { execed = p; return nil }); err != nil {
+		if err := handOverToAppliedKeeping(dir, image, reader, keep, io.Discard, &warn, func(p string) error { execed = execedFile(p); return nil }); err != nil {
 			t.Fatal(err)
 		}
 		return execed, warn.String()

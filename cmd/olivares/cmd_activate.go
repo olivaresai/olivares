@@ -296,11 +296,11 @@ func runActivateCmd(cmd *cobra.Command, args []string, transfer bool, flagDataDi
 		return sentence(exitcode.Usage, notAKeySentence+" Nothing was sent and nothing was changed.")
 	}
 
-	// Fail fast on a noexec data volume before writing a volume fingerprint or contacting the
-	// license service, so a noexec container/pod never claims a remote slot or burns --transfer.
+	// Fail fast on a data volume the licensed build cannot run from, before writing a volume fingerprint or contacting the
+	// license service, so such a container/pod never claims a remote slot or burns --transfer.
 	if thisEdition.name == "community" && (kind == installContainer || kind == installKubernetes) {
 		if err := probeVolumeExec(dir); err != nil {
-			return sentence(exitcode.Server, "the data volume is mounted noexec, so the licensed build cannot run from it: mount it without noexec, or run the licensed image from your own registry (%v). Nothing was changed on this server.", err)
+			return sentence(exitcode.Server, "%v. Nothing was changed on this server.", licensedBuildVolumeRefusal(err))
 		}
 	}
 

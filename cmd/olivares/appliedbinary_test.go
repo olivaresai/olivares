@@ -124,15 +124,23 @@ func isolateTemp(t *testing.T) string {
 	return dir
 }
 
+// execedFile is the file an exec of path runs: on Linux a hand-over names it by its open descriptor.
+func execedFile(path string) string {
+	if file, err := os.Readlink(path); err == nil {
+		return file
+	}
+	return path
+}
+
 func runHandOver(t *testing.T, dataDir, image, imageVer string, pub ed25519.PublicKey, execErr error) handOverRun {
 	t.Helper()
-	old := version
-	version = imageVer
-	t.Cleanup(func() { version = old })
+	oldVer, oldIn := version, inContainer
+	version, inContainer = imageVer, func() bool { return true } // the only place a hand-over happens
+	t.Cleanup(func() { version, inContainer = oldVer, oldIn })
 	var r handOverRun
 	var notice, warn bytes.Buffer
 	r.err = handOverToApplied(dataDir, image, pub, &notice, &warn, func(path string) error {
-		r.execed = path
+		r.execed = execedFile(path)
 		return execErr
 	})
 	r.notice, r.warned = notice.String(), warn.String()
@@ -659,7 +667,7 @@ func TestHandOver(t *testing.T) {
 		t.Cleanup(func() { version = old })
 		var out bytes.Buffer
 		code = handOver([]string{"olivares", cmd, "--data-dir", dataDir}, image, rel.pub, &out, func(p string) error {
-			execed = p
+			execed = execedFile(p)
 			return execErr
 		})
 		return code, out.String(), execed
@@ -1059,7 +1067,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	var stderr bytes.Buffer
 	var execed string
 	code := handOverWithKeys([]string{image, "serve", "--data-dir", dataDir}, image, stablePub, nightlyPub, &stderr, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	})
 	if code != 0 || execed != slot {
@@ -1072,7 +1080,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	execed = ""
 	stderr.Reset()
 	code = handOverWithKeys([]string{image2, "serve", "--data-dir", dataDir2}, image2, stablePub, nightlyPub, &stderr, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	})
 	if code != 0 || execed != slot2 {
@@ -1084,7 +1092,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	execed = ""
 	stderr.Reset()
 	code = handOverWithKeys([]string{image2, "serve", "--data-dir", dataDir2}, image2, stablePub, nightlyPub, &stderr, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	})
 	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "is newer than the applied release") {
@@ -1099,7 +1107,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	execed = ""
 	stderr.Reset()
 	code = handOverWithKeys([]string{badImg, "serve", "--data-dir", badDir}, badImg, stablePub, nightlyPub, &stderr, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	})
 	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "ignoring the applied release") {
@@ -1111,7 +1119,7 @@ func TestAppliedBinarySupportsNightlyOrderingAndDomainSeparatedKeys(t *testing.T
 	execed = ""
 	stderr.Reset()
 	code = handOverWithKeys([]string{badImg2, "serve", "--data-dir", badDir2}, badImg2, stablePub, nightlyPub, &stderr, func(p string) error {
-		execed = p
+		execed = execedFile(p)
 		return nil
 	})
 	if code != 0 || execed != "" || !strings.Contains(stderr.String(), "ignoring the applied release") {
