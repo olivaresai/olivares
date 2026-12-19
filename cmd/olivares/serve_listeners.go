@@ -36,9 +36,9 @@ type serveListenerBind func(ctx context.Context, addr string, reusePort bool) (n
 
 // bindServeListener is the real acquisition. The reuse-port path keeps the
 // context.Background it always used: a pre-bind context check does not make name
-// resolution cancelable, and this does not pretend otherwise. Ephemeral TCP
-// binds (:0) retry past SELinux service-labeled holes in the ephemeral range so
-// confined peers connecting under ephemeral_port_t are never denied.
+// resolution cancelable, and this does not pretend otherwise. On Linux,
+// ephemeral TCP binds (:0) retry past SELinux service-labeled holes in the
+// ephemeral range, which confined peers may not connect to.
 func bindServeListener(ctx context.Context, addr string, reusePort bool) (net.Listener, error) {
 	open := func(_ context.Context, network, bindAddr string) (net.Listener, error) {
 		if reusePort {

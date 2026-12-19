@@ -4,9 +4,13 @@
 package netbind
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net"
+	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -18,6 +22,34 @@ type stubListener struct {
 func (s *stubListener) Accept() (net.Conn, error) { return nil, net.ErrClosed }
 func (s *stubListener) Close() error              { s.closed = true; return nil }
 func (s *stubListener) Addr() net.Addr            { return s.addr }
+
+// standInHost makes the package see a host that runs goos.
+func standInHost(t *testing.T, goos string) {
+	t.Helper()
+	old := hostOS
+	t.Cleanup(func() { hostOS = old })
+	hostOS = goos
+}
+
+// captureLog returns the buffer the default logger writes to during the test.
+func captureLog(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var out bytes.Buffer
+	old := slog.Default()
+	t.Cleanup(func() { slog.SetDefault(old) })
+	slog.SetDefault(slog.New(slog.NewTextHandler(&out, nil)))
+	return &out
+}
+
+// sequentialPorts stands in for a kernel that hands out ephemeral ports in order
+// from first, as macOS does from 49152.
+func sequentialPorts(first int, opened *[]*stubListener) func(context.Context, string, string) (net.Listener, error) {
+	return func(context.Context, string, string) (net.Listener, error) {
+		s := &stubListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: first + len(*opened)}}
+		*opened = append(*opened, s)
+		return s, nil
+	}
+}
 
 func TestIsReservedSELinuxEphemeralPort(t *testing.T) {
 	reserved := []int{
@@ -65,7 +97,28 @@ func TestIsReservedSELinuxEphemeralPort(t *testing.T) {
 	}
 }
 
+func TestListenAvoidReservedEphemeralPassesThroughOffLinux(t *testing.T) {
+	for _, goos := range []string{"darwin", "windows", "freebsd"} {
+		t.Run(goos, func(t *testing.T) {
+			standInHost(t, goos)
+			logged := captureLog(t)
+			var opened []*stubListener
+			ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp", "127.0.0.1:0", sequentialPorts(49152, &opened))
+			if err != nil {
+				t.Fatalf("the first port was refused: %v", err)
+			}
+			if len(opened) != 1 || ln != opened[0] || opened[0].closed {
+				t.Fatalf("want the first port after one bind, got %v after %d", ln.Addr(), len(opened))
+			}
+			if logged.Len() != 0 {
+				t.Errorf("unexpected log: %s", logged)
+			}
+		})
+	}
+}
+
 func TestListenAvoidReservedEphemeralRetriesUntilSafePort(t *testing.T) {
+	standInHost(t, "linux")
 	seq := []*stubListener{
 		{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 38465}}, // gluster_port_t
 		{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 49152}}, // virt_migration_port_t
@@ -99,52 +152,87 @@ func TestListenAvoidReservedEphemeralRetriesUntilSafePort(t *testing.T) {
 	}
 }
 
-func TestListenAvoidReservedEphemeralFailsWhenAllAttemptsReserved(t *testing.T) {
+func TestListenAvoidReservedEphemeralUsesLastPortWhenAllAttemptsReserved(t *testing.T) {
+	standInHost(t, "linux")
+	logged := captureLog(t)
 	var opened []*stubListener
-	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp4", "127.0.0.1:0", func(_ context.Context, _, _ string) (net.Listener, error) {
-		s := &stubListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 38465}}
-		opened = append(opened, s)
-		return s, nil
-	})
-	if err == nil {
-		t.Fatal("expected error when every attempt returns a reserved port")
-	}
-	if ln != nil {
-		t.Fatalf("expected nil listener on exhaustion, got %v", ln.Addr())
+	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp4", "127.0.0.1:0", sequentialPorts(49152, &opened))
+	if err != nil {
+		t.Fatalf("running out of retries refused the bind: %v", err)
 	}
 	if len(opened) != maxEphemeralPortRetries {
 		t.Fatalf("attempts = %d, want %d", len(opened), maxEphemeralPortRetries)
 	}
-	for i, s := range opened {
+	last := opened[len(opened)-1]
+	if ln != last || last.closed {
+		t.Fatalf("returned %v (closed=%v), want the last listener open", ln.Addr(), last.closed)
+	}
+	for i, s := range opened[:len(opened)-1] {
 		if !s.closed {
 			t.Errorf("rejected listener %d was leaked open", i)
 		}
 	}
+	if got := logged.String(); strings.Count(got, "level=WARN") != 1 || !strings.Contains(got, "port=49215") {
+		t.Errorf("want one warning that names port 49215, got %q", got)
+	}
 }
 
-func TestListenAvoidReservedEphemeralClosesRejectedOnOpenError(t *testing.T) {
-	first := &stubListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 38465}}
-	wantErr := errors.New("synthetic bind failure")
-	calls := 0
-	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp", "127.0.0.1:0", func(_ context.Context, _, _ string) (net.Listener, error) {
-		calls++
-		if calls == 1 {
-			return first, nil
+// Holding the rejected listeners can itself exhaust the process's descriptors.
+func TestListenAvoidReservedEphemeralUsesLastPortWhenNoMoreSockets(t *testing.T) {
+	standInHost(t, "linux")
+	logged := captureLog(t)
+	var opened []*stubListener
+	next := sequentialPorts(49152, &opened)
+	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp", "127.0.0.1:0", func(ctx context.Context, network, addr string) (net.Listener, error) {
+		if len(opened) == 3 {
+			return nil, errors.New("too many open files")
 		}
+		return next(ctx, network, addr)
+	})
+	if err != nil {
+		t.Fatalf("a failed retry refused the bind: %v", err)
+	}
+	if ln != opened[2] || opened[2].closed || !opened[0].closed || !opened[1].closed {
+		t.Fatalf("want only the last listener open, got %v", ln.Addr())
+	}
+	if !strings.Contains(logged.String(), "port=49154") {
+		t.Errorf("want a warning that names port 49154, got %q", logged)
+	}
+}
+
+func TestListenAvoidReservedEphemeralReportsFirstOpenError(t *testing.T) {
+	standInHost(t, "linux")
+	wantErr := errors.New("synthetic bind failure")
+	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp", "127.0.0.1:0", func(context.Context, string, string) (net.Listener, error) {
 		return nil, wantErr
 	})
-	if !errors.Is(err, wantErr) {
-		t.Fatalf("err = %v, want %v", err, wantErr)
+	if !errors.Is(err, wantErr) || ln != nil {
+		t.Fatalf("got (%v, %v), want only %v", ln, err, wantErr)
 	}
-	if ln != nil {
-		t.Fatalf("expected nil listener on error, got %v", ln)
+}
+
+func TestListenAvoidReservedEphemeralStopsWhenCanceled(t *testing.T) {
+	standInHost(t, "linux")
+	ctx, cancel := context.WithCancel(context.Background())
+	first := &stubListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 38465}}
+	calls := 0
+	ln, err := ListenAvoidReservedEphemeral(ctx, "tcp", "127.0.0.1:0", func(ctx context.Context, _, _ string) (net.Listener, error) {
+		if calls++; calls == 1 {
+			cancel()
+			return first, nil
+		}
+		return nil, ctx.Err()
+	})
+	if !errors.Is(err, context.Canceled) || ln != nil {
+		t.Fatalf("got (%v, %v), want only %v", ln, err, context.Canceled)
 	}
 	if !first.closed {
-		t.Error("rejected listener from earlier attempt was not closed on error")
+		t.Error("rejected listener was leaked open")
 	}
 }
 
 func TestListenAvoidReservedEphemeralDoesNotRetryExplicitPort(t *testing.T) {
+	standInHost(t, "linux")
 	explicit := &stubListener{addr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 38465}}
 	calls := 0
 	ln, err := ListenAvoidReservedEphemeral(context.Background(), "tcp", "127.0.0.1:38465", func(_ context.Context, _, _ string) (net.Listener, error) {
@@ -160,6 +248,9 @@ func TestListenAvoidReservedEphemeralDoesNotRetryExplicitPort(t *testing.T) {
 }
 
 func TestListenReturnsSafeEphemeralPort(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("only Linux has SELinux port labels")
+	}
 	ln, err := Listen(context.Background(), "tcp", "127.0.0.1:0", testPolicy())
 	if err != nil {
 		t.Fatalf("Listen(127.0.0.1:0) failed: %v", err)

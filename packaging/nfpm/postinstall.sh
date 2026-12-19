@@ -364,7 +364,7 @@ rm -f "$olv_accounts_record"
 # account's rootless Podman (sandboxes, container sessions) needs a range in each file
 # to unpack an image's files owned by other users; retain administrator assignments on
 # upgrade. Allocate beyond all existing ranges, never a fixed range that might belong to
-# another user. On RPM, preinstall.sh (%pre) allocates them before the unpack, where a
+# another user. On RPM and deb, preinstall.sh allocates them before the unpack, where a
 # failure refuses the install; this finds them there and changes nothing.
 if [ "$format" = rpm ] || [ "$format" = deb ]; then
   for olv_id_kind in uids gids; do

@@ -1,6 +1,6 @@
 # Changelog
 
-Releases use `MAJOR.MINOR.PATCH`, with no `v` prefix. The latest release is <!-- release -->`1.0.4`<!-- /release -->.
+Releases use `MAJOR.MINOR.PATCH`, with no `v` prefix. The latest release is <!-- release -->`1.0.5`<!-- /release -->.
 See [versioning](INSTALL.md#versioning) for the release policy.
 
 Dated sections of published releases remain unchanged.
@@ -13,6 +13,21 @@ permits a regression. Any breaking change must be explicit under **Changed** or 
 [Unreleased]: #unreleased
 
 ## [Unreleased]
+
+## [1.0.5] - 2026-12-19
+
+Olivares AI Community 1.0.5 follows 1.0.4 and fixes the server start on macOS.
+
+Homebrew and the `latest` container tag go from 1.0.3 to 1.0.5, so those upgrades also bring the changes of 1.0.4: read the 1.0.4 notes, and make a backup with `olivares dr backup` first, as they say. Olivares AI Server, the paid editions and the package repositories were not published for 1.0.4; they stay at 1.0.0 until a later release.
+
+The 1.0.4 notes did not name every request that Olivares AI Community accepted in 1.0.3 and refuses since 1.0.4 with `403 edition_required`. Among them: creating a department (`POST /v1/workspaces`) requires Olivares AI Business; naming a provider login that has no owner (`POST /v1/m/sessions/provider-accounts/{ref}/adopt`) and storing a secret of the organization whose name starts with `env/` (`PUT /v1/console/secrets`) require Olivares AI Engineer. What is already stored stays readable; such secrets can be removed and departments archived.
+
+Correction to the 1.0.4 entry "Stored MCP tool pins below Olivares AI Business": it applies to the Olivares AI Community package only. The licensed build keeps checking tool pins itself, with an Olivares AI Engineer license too.
+
+### Fixed
+
+- **Package installs when the account database is locked (`.deb` and `.rpm`):** for the `.deb` and `.rpm` packages, installing a package whose `olivares` account or subordinate ID range is not yet set up now checks for account locks and allocates those IDs before unpacking files. If another account tool holds a lock on `/etc/.pwd.lock` or a lock file (`/etc/passwd.lock`, `/etc/shadow.lock`, `/etc/subuid.lock`, `/etc/subgid.lock`) with a live process ID, the install waits one second at a time for up to 15 seconds and then stops with `accounts-locked`, naming the holding process and asking you to wait for it to finish and run the install again. If one of those four lock files exists with no process ID, the install stops immediately with `accounts-locked` and tells you to remove the stale file (`sudo rm <file>`) and retry; a lock file naming a process that has already exited is left for the account tools to clear. Both subordinate ID ranges are now allocated in one step. If `usermod` refuses that step, because a file is locked or a range is not valid, the install stops with `accounts-subids-not-allocated` and leaves `/etc/subuid` and `/etc/subgid` as they were, also while the installed service is running. An `olivares` user or group that the install created is removed, and one that existed before is kept with its IDs. Before, a `.deb` install with a PID-less `/etc/passwd.lock` unpacked files and left the package half-configured, an `.rpm` install refused lock files left by exited processes and empty group lock files, a long-held `/etc/.pwd.lock` was not refused early, a refused GID range could leave the UID range behind in `/etc/subuid`, and rolling back a failed `.rpm` install could remove a pre-existing `olivares` group. Upgrades, reinstalls and edition swaps whose `olivares` account and subordinate IDs already exist skip the lock check and keep their existing IDs.
+- **Server start on macOS:** 1.0.4 could stop at start with `listener failed: netbind: could not acquire an ephemeral TCP port outside SELinux reserved service ports after 64 attempts`. When it asks the system for a free port, 1.0.4 avoids the ports that SELinux labels for other services, and it gave up when the system offered only those. This happened on macOS, and it can happen on a Linux host whose `net.ipv4.ip_local_port_range` is set to little more than those ports. The server now avoids them only on Linux, and even there it uses a labeled port, with a warning in the log, instead of not starting. If 1.0.4 stops this way, give the listener for Claude Code hooks a fixed port: write `{"listen": "127.0.0.1:8447"}` to a file, set `OLIVARES_HOOK_PEP_CONFIG` to its path in the environment of the server, and start the server. If you already set that variable, add `listen` to the file it names. This was checked on Linux, not on macOS. It is not known whether starting 1.0.4 again without this change is enough.
 
 ## [1.0.4] - 2026-12-19
 

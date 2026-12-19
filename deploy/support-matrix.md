@@ -3,10 +3,10 @@ SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# <!-- release -->1.0.4<!-- /release --> deployment support matrix
+# <!-- release -->1.0.5<!-- /release --> deployment support matrix
 
-**Record date: 2026-12-15. Self-hosted deployment matrix for <!-- release -->1.0.4<!-- /release -->.**
-This is the canonical deployment qualification and support-status record for <!-- release -->1.0.4<!-- /release -->.
+**Record date: 2026-12-15. Self-hosted deployment matrix for <!-- release -->1.0.5<!-- /release -->.**
+This is the canonical deployment qualification and support-status record for <!-- release -->1.0.5<!-- /release -->.
 It supersedes support classifications in the
 [SLO guide](../docs/17-PRODUCTION-READINESS-SLO.md) and
 [sizing guide](../docs/SIZING-AND-CAPACITY.md), while retaining their dated workload
@@ -39,7 +39,7 @@ Olivares AI Community and Olivares AI Enterprise compositions, servers, desktops
 provider AI retain their required qualification work. Hosted Cloud activation
 remains separately deferred; this record does not change that decision.
 
-| Profile | Intended composition and qualification focus | Status | Complete <!-- release -->1.0.4<!-- /release --> qualification record |
+| Profile | Intended composition and qualification focus | Status | Complete <!-- release -->1.0.5<!-- /release --> qualification record |
 | --- | --- | --- | --- |
 | P-local | One local engine, embedded console, SQLite and local official tools; first use, filesystem rights, bounded resources and restore | Not-yet-qualified | Not recorded |
 | P-team | Shared engine, authenticated remote clients, qualified SQLite or PostgreSQL placement; identity/scope isolation, TLS/proxy and concurrency | Not-yet-qualified | Not recorded |
@@ -96,7 +96,7 @@ and evidence. A supported record must cover all operations it declares supported
 | Observation | Timestamp/clock and method, actual workload and injected fault, observed capacity/loss/recovery/effects, failures and remaining uncertainty |
 | Customer commitment and evidence | Explicit agreed scope/limits, or not recorded; reproducible commands, retained artifact/results and independent acceptance bound to this tuple. Publish only evidence appropriate for the public record, without credentials or private payloads |
 
-No complete <!-- release -->1.0.4<!-- /release --> tuple is entered in this record yet. Candidate evidence must be
+No complete <!-- release -->1.0.5<!-- /release --> tuple is entered in this record yet. Candidate evidence must be
 bound and reviewed before promotion; this statement does not discard the partial
 observations below.
 
@@ -110,7 +110,7 @@ observations below.
 | SQLite restore drill, 2026-07-15 | [DR runbook](../docs/DR-RUNBOOK.md): reference build container, Linux 7.0.14-arch1-1, Go 1.26.4, 16 vCPU; 500–20,000 events, 123 ms–1.257 s for restore + boot + verify | Complete isolated rebuild, operational key custody, RPO for declared data classes or reconciliation of later external effects |
 | PostgreSQL restore coverage described by the runbook | [DR limits](../docs/DR-RUNBOOK.md): PostgreSQL 16 logical backup/restore and role postures are reported separately from skipped legs and untested PITR/offsite/HA paths | A current release tuple, other PostgreSQL versions, successful PITR replay or a multi-node recovery result |
 
-Historical provenance is preserved as reported, not remeasured for <!-- release -->1.0.4<!-- /release --> here.
+Historical provenance is preserved as reported, not remeasured for <!-- release -->1.0.5<!-- /release --> here.
 Unrecorded artifact revisions, exact versions or resource fields stay unrecorded.
 The SLO and RPO/RTO numbers in the companion guides remain targets unless a separate
 qualified record and explicit customer commitment state otherwise.

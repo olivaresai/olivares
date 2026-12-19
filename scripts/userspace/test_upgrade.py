@@ -867,6 +867,30 @@ class StoredSecrets(unittest.TestCase):
         self.assertTrue(opened['session secret is stored'])
         self.assertTrue(all(opened.values()), opened)
 
+    def test_a_session_secret_is_left_out_only_when_the_edition_refuses_to_store_it(self) -> None:
+        refused = {'edition_required': False, 'forbidden': None}
+        for code, planted in refused.items():
+            with self.subTest(code=code), tempfile.TemporaryDirectory() as directory:
+                fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                                  published=Path(__file__), candidate=Path(__file__)))
+                fixture.folders = Path(directory)
+                fixture.echo = SimpleNamespace(url='https://127.0.0.1:1')
+
+                def call(method, path, body=None, *args, **kwargs):
+                    if method == 'PUT' and body['name'].startswith('env/'):
+                        return 403, {'error': {'code': code, 'message': 'no'}}
+                    return 200, {'provider_ref': 'pr_1', 'workspace_ref': 'ws_1'}
+
+                with patch.object(fixture, 'call', side_effect=call), patch.object(fixture, 'open_secrets') as opened:
+                    if planted is None:
+                        with self.assertRaisesRegex(RuntimeError, 'PUT env/ secret: HTTP 403'):
+                            fixture.store_secrets({'user_id': 'owner'}, {'id': 'ws'})
+                        opened.assert_not_called()
+                    else:
+                        fixture.store_secrets({'user_id': 'owner'}, {'id': 'ws'})
+                        opened.assert_called_once()
+                        self.assertFalse(fixture.session_secret_planted)
+
     def test_session_secret_opens_again_after_an_earlier_probe(self) -> None:
         error, opened = self.open_with(reveal_matches=True, carries=True, repeats=2)
         self.assertIsNone(error, 'an earlier stopped probe must not prevent another value check')
@@ -1291,7 +1315,7 @@ class RestoreIndependence(unittest.TestCase):
 
     def test_first_release_still_rejects_edition_required_on_community_routes(self):
         edition_body = json.dumps({'error': {'code': 'edition_required', 'message': 'unexpected'}}).encode()
-        for community_path in ('/v1/m/governance/policies', '/v1/users', '/v1/workspaces'):
+        for community_path in ('/v1/m/governance/policies', '/v1/users'):
             with self.subTest(path=community_path):
                 class Handler(BaseHTTPRequestHandler):
                     def do_GET(self) -> None:
@@ -1350,6 +1374,35 @@ class RestoreIndependence(unittest.TestCase):
                     finally:
                         server.shutdown()
 
+    def test_the_seed_workspace_is_the_default_one_only_when_the_edition_refuses_departments(self):
+        edition = (403, {'error': {'code': 'edition_required', 'message': 'Business required'}})
+        forbidden = (403, {'error': {'code': 'forbidden', 'message': 'denied'}})
+        default = {'id': 'ws_default', 'slug': 'default', 'settings': {'kept': 'before'}}
+        settings = {'custom_value': 'keep-this-setting', 'credential_ref': 'store:upgrade-test'}
+
+        def seed(created, items):
+            calls = []
+
+            def call(method, path, body=None, expected=None, **kwargs):
+                calls.append((method, path, body))
+                return {'POST': created, 'GET': (200, {'items': items}), 'PATCH': (200, {**default, **(body or {})})}[method]
+
+            with tempfile.TemporaryDirectory() as directory:
+                fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database='sqlite',
+                                                  published=Path(__file__), candidate=Path(__file__)))
+                with patch.object(fixture, 'call', side_effect=call):
+                    return fixture.seed_workspace(), calls
+
+        workspace, calls = seed((201, {'id': 'ws_new'}), [])
+        self.assertEqual((workspace['id'], [method for method, _, _ in calls]), ('ws_new', ['POST']))
+        workspace, calls = seed(edition, [{'id': 'ws_other', 'slug': 'other'}, default])
+        self.assertEqual(workspace['id'], 'ws_default')
+        self.assertEqual(calls[-1], ('PATCH', '/v1/workspaces/ws_default', {'settings': {'kept': 'before', **settings}}))
+        with self.assertRaisesRegex(RuntimeError, 'POST /v1/workspaces: HTTP 403'):
+            seed(forbidden, [default])
+        with self.assertRaisesRegex(RuntimeError, '0 default workspaces'):
+            seed(edition, [])
+
     def test_first_release_session_secret_attach_tolerates_edition_required_only(self):
         edition_body = {'error': {'code': 'edition_required', 'message': 'Engineer required'}}
         forbidden_body = {'error': {'code': 'forbidden', 'message': 'denied'}}
@@ -1382,13 +1435,41 @@ class SubscriptionSeat(unittest.TestCase):
             if path.endswith('/claim'):
                 status, answer = claim
             else:
-                created = 201 if method == 'POST' and path.endswith(('/provider-profiles', '/templates')) else 200
+                created = 201 if method == 'POST' and path.endswith(('/provider-profiles', '/templates', '/v1/workspaces')) else 200
                 status, answer = seat_answer(path) or (expected or created, {'id': 'workspace', 'ref': 'ppf_1',
                                                                              'run_ref': 'run_1'})
             if expected is not None and status != expected:
                 raise RuntimeError(method + ' ' + path + ': HTTP ' + str(status))
             return status, answer
         return call
+
+    def test_a_login_the_edition_does_not_name_is_claimed_after_a_restart(self):
+        edition = (403, {'error': {'code': 'edition_required', 'message': 'Engineer required'}})
+        forbidden = (403, {'error': {'code': 'forbidden', 'message': 'denied'}})
+        for adopt, database, expected in (
+                ((200, {}), 'sqlite', ['adopt', 'claim']),
+                (edition, 'sqlite', ['adopt', 'stop', 'start', 'login', 'step_up', 'claim']),
+                (edition, 'postgres', ['adopt', 'stop', 'install_inventory', 'start', 'login', 'step_up', 'claim']),
+                (forbidden, 'sqlite', None)):
+            with self.subTest(adopt=adopt, database=database), tempfile.TemporaryDirectory() as directory:
+                fixture = Upgrade(SimpleNamespace(output=Path(directory) / 'upgrade', database=database,
+                                                  published=Path(__file__), candidate=Path(__file__)))
+                did = []
+
+                def call(method, path, body=None, **kwargs):
+                    did.append(path.rsplit('/', 1)[1])
+                    return adopt if path.endswith('/adopt') else (200, {'owner_id': 'owner'})
+
+                with contextlib.ExitStack() as stack:
+                    stack.enter_context(patch.object(fixture, 'call', side_effect=call))
+                    for name in ('stop', 'install_inventory', 'start', 'login', 'step_up'):
+                        stack.enter_context(patch.object(fixture, name, side_effect=lambda *a, name=name: did.append(name)))
+                    if expected is None:
+                        with self.assertRaisesRegex(RuntimeError, 'adopt: HTTP 403'):
+                            fixture.own_seat('ppf_1', {'user_id': 'owner'}, Path(__file__), 'published')
+                    else:
+                        fixture.own_seat('ppf_1', {'user_id': 'owner'}, Path(__file__), 'published')
+                        self.assertEqual(did, expected)
 
     def test_the_seed_runs_its_session_on_the_administrators_own_seat(self):
         refused = (409, {'error': {'code': 'conflict', 'message': 'you already have an account of this tool'}})

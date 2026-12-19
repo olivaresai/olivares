@@ -55,9 +55,10 @@ adds the service adapter carried inside that same verified archive.
 
 **Installer qualification.** The dedicated workflow runs in Debian stable,
 Ubuntu 24.04 LTS, Fedora, openSUSE Leap and
-Alpine containers and on a hosted macOS 14 runner. The macOS leg is billed at the
-macOS rate, so it runs on a maintainer dispatch only, which includes the dispatch the
-release workflow makes after each publication. It checks path, mode, owner and
+Alpine containers and on a hosted macOS 14 runner. The macOS leg runs on a
+maintainer dispatch, which includes the dispatch the release workflow makes after each
+publication, and on the public release pull request (a `release/*` branch of the public
+repository itself, never a fork), before the tag exists. It checks path, mode, owner and
 reported version by content. Pull requests qualify an archive built from that
 PR head, including its service helper and templates, without downloading a tag
 that may not be published yet. These are unsigned development payloads; they do
