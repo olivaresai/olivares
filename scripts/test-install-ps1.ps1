@@ -185,8 +185,93 @@ Assert ((Get-OlivaresListenMode 'Mirrored') -eq 'all') 'Mirrored -> all'
 Assert ((Get-OlivaresListenMode 'PortProxy') -eq 'all') 'PortProxy -> all'
 Pass '-Network None listens on loopback; the LAN modes on every interface'
 
+# -Silent, -Uninstall, and -KeepData parity with packaging/windows/setup.ps1.
+$cmdParams = (Get-Command $ps1).Parameters
+foreach ($p in 'Version', 'Network', 'PublicHost', 'Name', 'Dir', 'NoAutostart', 'NoBrowser', 'Silent', 'Uninstall', 'KeepData') {
+  Assert ($cmdParams.ContainsKey($p)) "install.ps1 declares -$p"
+}
+Assert-OlivaresOptions $false $false
+Assert-OlivaresOptions $true $false
+Assert-OlivaresOptions $true $true
+Assert-Throws { Assert-OlivaresOptions $false $true } '-KeepData can only be used with -Uninstall' '-KeepData without -Uninstall'
+Assert (Test-OlivaresOpenBrowser $false $false) 'opens browser by default'
+Assert (-not (Test-OlivaresOpenBrowser $true $false)) '-NoBrowser suppresses browser'
+Assert (-not (Test-OlivaresOpenBrowser $false $true)) '-Silent suppresses browser'
+Assert (-not (Test-OlivaresOpenBrowser $true $true)) '-NoBrowser and -Silent suppress browser'
+Assert ((Get-OlivaresOwnWslConfig) -eq "[wsl2]`r`nnetworkingMode=mirrored`r`n`r`n[experimental]`r`nhostAddressLoopback=true`r`n") 'default .wslconfig text matches'
+Pass 'install.ps1 supports -Silent, -Uninstall, and -KeepData with strict option validation'
+
+# 1. -Name ValidatePattern and runtime Assert-OlivaresName block path traversal.
+$nameAttrs = @($cmdParams['Name'].Attributes | Where-Object { $_ -is [System.Management.Automation.ValidatePatternAttribute] })
+Assert ($nameAttrs.Count -eq 1 -and $nameAttrs[0].RegexPattern -eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$') '-Name has ValidatePattern'
+foreach ($goodName in 'Olivares', 'olivares-2', 'my.distro_1', ('a' * 64)) {
+  Assert-OlivaresName $goodName
+}
+foreach ($badName in '', '.', '..', '../outside', 'a\b', 'a/b', '-leading', '.hidden', ('a' * 65)) {
+  Assert-Throws { Assert-OlivaresName $badName } '-Name must start with' "rejects bad -Name '$badName'"
+}
+Pass '-Name validates against path traversal at both parameter binding and runtime'
+
+# 2, 3, 4. Per-distro kept-data paths, fail-closed -KeepData / vhdx guard, and safe .wslconfig restore.
+$safetyDir = Join-Path ([IO.Path]::GetTempPath()) ("olivares-safety-" + [guid]::NewGuid())
+New-Item -ItemType Directory -Path $safetyDir | Out-Null
+try {
+  $keptA = Get-OlivaresKeptDiskPath $safetyDir 'OlivaresA'
+  $keptB = Get-OlivaresKeptDiskPath $safetyDir 'OlivaresB'
+  Assert ($keptA -ne $keptB) 'distinct distros get distinct kept-data slots'
+  Assert ($keptA -eq (Join-Path (Join-Path (Join-Path $safetyDir 'Kept data') 'OlivaresA') 'ext4.vhdx')) 'kept-data path is per-distro'
+
+  # Missing source disk fails closed.
+  Assert-Throws { Move-OlivaresKeptDisk (Join-Path $safetyDir 'missing.vhdx') $keptA } 'disk not found' 'missing vhdx fails closed'
+
+  # First move succeeds; second move to same distro slot fails closed without overwriting.
+  $src1 = Join-Path $safetyDir 'src1.vhdx'
+  $src2 = Join-Path $safetyDir 'src2.vhdx'
+  Set-Content -NoNewline -Path $src1 -Value 'disk-one'
+  Set-Content -NoNewline -Path $src2 -Value 'disk-two'
+  Move-OlivaresKeptDisk $src1 $keptA
+  Assert ((Test-Path -LiteralPath $keptA) -and (-not (Test-Path -LiteralPath $src1)) -and ((Get-Content -Raw $keptA) -eq 'disk-one')) 'first kept-data move succeeds'
+  Assert-Throws { Move-OlivaresKeptDisk $src2 $keptA } 'kept data already exists' 'existing kept-data slot is never overwritten'
+  Assert (((Get-Content -Raw $keptA) -eq 'disk-one') -and (Test-Path -LiteralPath $src2)) 'original kept disk and source remain intact'
+
+  # Assert-OlivaresNoVhdx passes on clean folder and refuses when any .vhdx remains.
+  $cleanDir = Join-Path $safetyDir 'clean-distro'
+  New-Item -ItemType Directory -Path $cleanDir | Out-Null
+  Set-Content -Path (Join-Path $cleanDir 'notes.txt') -Value 'ok'
+  Assert-OlivaresNoVhdx $cleanDir
+  $dirtySub = Join-Path $cleanDir 'nested'
+  New-Item -ItemType Directory -Path $dirtySub | Out-Null
+  Set-Content -Path (Join-Path $dirtySub 'ext4.vhdx') -Value 'data'
+  Assert-Throws { Assert-OlivaresNoVhdx $cleanDir } 'still contains a virtual disk' 'refuses recursive delete when any .vhdx remains'
+
+  # .wslconfig restore: restores only when unchanged from our transform of backup.
+  $cfg1 = Join-Path $safetyDir 'cfg1.wslconfig'
+  $before1 = "[wsl2]`r`nmemory=8GB`r`n"
+  [IO.File]::WriteAllText("$cfg1.before-olivares", $before1)
+  [IO.File]::WriteAllText($cfg1, (Get-OlivaresExpectedWslConfig $before1))
+  Assert ((Restore-OlivaresWslConfig $cfg1) -eq 'restored') 'unchanged .wslconfig restores backup'
+  Assert (([IO.File]::ReadAllText($cfg1) -eq $before1) -and (-not (Test-Path -LiteralPath "$cfg1.before-olivares"))) 'backup content restored and backup moved'
+
+  $cfg2 = Join-Path $safetyDir 'cfg2.wslconfig'
+  $before2 = "[wsl2]`r`nmemory=8GB`r`n"
+  $userEdited = (Get-OlivaresExpectedWslConfig $before2) + "processors=4`r`n"
+  [IO.File]::WriteAllText("$cfg2.before-olivares", $before2)
+  [IO.File]::WriteAllText($cfg2, $userEdited)
+  Assert ((Restore-OlivaresWslConfig $cfg2) -eq 'kept') 'user-edited .wslconfig is not overwritten by backup'
+  Assert (([IO.File]::ReadAllText($cfg2) -eq $userEdited) -and (Test-Path -LiteralPath "$cfg2.before-olivares")) 'user edits and backup both preserved'
+
+  $cfg3 = Join-Path $safetyDir 'cfg3.wslconfig'
+  [IO.File]::WriteAllText($cfg3, (Get-OlivaresOwnWslConfig))
+  Assert ((Restore-OlivaresWslConfig $cfg3) -eq 'removed') 'installer-created .wslconfig removed when unchanged'
+  Assert (-not (Test-Path -LiteralPath $cfg3)) 'cfg3 removed'
+} finally {
+  Remove-Item -Recurse -Force $safetyDir
+}
+Pass 'kept-data slots are per-distro, fail closed on missing/existing disks, and .wslconfig restore preserves user edits'
+
 if (-not $IsWindows) {
   Assert-Throws { Install-Olivares } 'this command is for Windows' 'not Windows'
+  Assert-Throws { Uninstall-Olivares } 'this command is for Windows' 'uninstall not Windows'
   Pass 'the command refuses to run outside Windows'
 }
 # The Debian image is downloaded with curl.exe and refused unless its SHA-256 is the manifest's.

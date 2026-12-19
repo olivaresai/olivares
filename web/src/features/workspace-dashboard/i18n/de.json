@@ -117,7 +117,10 @@
       "gitea": "Gitea",
       "forgejo": "Forgejo",
       "git": "Anderer Git-Server (nur Push)"
-    }
+    },
+    "missingBoth": "Geben Sie eine Repository-Adresse und ein Token ein, um das Remote zu speichern.",
+    "missingRemote": "Geben Sie eine Repository-Adresse ein, um das Remote zu speichern.",
+    "missingCredential": "Geben Sie ein Token ein, um das Remote zu speichern."
   },
   "serverFolders": {
     "addTitle": "Einen Ordner dieses Servers hinzufügen",

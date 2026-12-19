@@ -64,7 +64,7 @@ run_go() {
   if command -v go >/dev/null; then
     CGO_ENABLED=0 GOMAXPROCS=2 "$@"
   else
-    local image=golang:1.26.12@sha256:805f66418d40714e1e2d270cf9f67d6e5e058bb059f0a39d3e51e924b27e33a8
+    local image=golang:1.27.5@sha256:523e75d7317f946a01ec5c2be132f9b54a7440a23c82cc1c05410652921e8001
     ensure_image "$image"
     docker run --rm --name "${name}-compiler" --cpus 2 --memory 4g \
       --user "$(id -u):$(id -g)" \

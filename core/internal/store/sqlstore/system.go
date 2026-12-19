@@ -596,6 +596,12 @@ func (sys *systemScope) listOrgs(ctx context.Context) (orgs []model.Org, authori
 		)
 	}
 	defer adminTx.Rollback() //nolint:errcheck // committed on success; failure is returned below
+	if err := pinTxSearchPath(ctx, adminTx, sys.s.dia); err != nil {
+		return nil, false, nil, fmt.Errorf(
+			"%w: pin transaction-local search_path on AdminDSN inventory snapshot: %v",
+			store.ErrEnumerationNotAuthoritative, err,
+		)
+	}
 
 	posture, err := sys.s.dia.ConnRolePosture(ctx, adminTx)
 	if err != nil {

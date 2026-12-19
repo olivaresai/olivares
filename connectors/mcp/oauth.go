@@ -15,6 +15,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // MCP authorization (revision 2025-11-25, audited against the 2026-07-28 RC auth
@@ -283,7 +285,7 @@ func ssrfSafeClient() *http.Client {
 	}
 	return &http.Client{
 		Timeout:   30 * time.Second,
-		Transport: &http.Transport{DialContext: dialer.DialContext},
+		Transport: netbind.WrapOutboundTransport(&http.Transport{DialContext: dialer.DialContext}),
 	}
 }
 

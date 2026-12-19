@@ -32,16 +32,18 @@ cleanup() {
 	case "$scratch" in "$scratch_parent"/dist24-12.*) rm -rf -- "$scratch" ;; esac
 }
 trap cleanup EXIT INT TERM
-mkdir -p "$scratch/control/readyzprobe" "$scratch/mutant/readyzprobe" "$scratch/go-cache"
-cp "$root"/cmd/olivares/internal/readyzprobe/*.go "$scratch/control/readyzprobe/"
-cp "$root"/cmd/olivares/internal/readyzprobe/*.go "$scratch/mutant/readyzprobe/"
-printf 'module olivares.local/compose-ready-test\n\ngo 1.26\n' >"$scratch/control/go.mod"
-cp "$scratch/control/go.mod" "$scratch/mutant/go.mod"
+mkdir -p "$scratch/mutant/readyzprobe" "$scratch/go-cache"
+cp "$root"/cmd/olivares/internal/readyzprobe/probe.go "$scratch/mutant/readyzprobe/probe.go"
+go_cache="${GOCACHE:-$scratch/go-cache}"
 
-(
-	cd "$scratch/control"
-	GOWORK=off GOCACHE="$scratch/go-cache" GOTOOLCHAIN=local go test ./readyzprobe
-) >"$scratch/control.out" 2>&1
+if ! (
+	cd "$root/cmd/olivares"
+	GOCACHE="$go_cache" GOTOOLCHAIN=local go test -count=1 ./internal/readyzprobe
+) >"$scratch/control.out" 2>&1; then
+	printf 'not ok 1 - readyzprobe control test failed\n' >&2
+	sed -n '1,100p' "$scratch/control.out" >&2
+	exit 1
+fi
 printf '%s\n' 'ok 1 - local HTTP/TLS fixtures prove ready, not-ready and unmeasurable outcomes'
 
 hits="$(grep -cF 'if response.StatusCode == http.StatusOK {' "$scratch/mutant/readyzprobe/probe.go")"
@@ -52,10 +54,13 @@ hits="$(grep -cF 'if response.StatusCode == http.StatusOK {' "$scratch/mutant/re
 sed 's/if response.StatusCode == http.StatusOK {/if true {/' \
 	"$scratch/mutant/readyzprobe/probe.go" >"$scratch/mutant/readyzprobe/probe.go.next"
 mv "$scratch/mutant/readyzprobe/probe.go.next" "$scratch/mutant/readyzprobe/probe.go"
+python3 -c 'import json, sys; print(json.dumps({"Replace": {sys.argv[1]: sys.argv[2]}}))' \
+	"$root/cmd/olivares/internal/readyzprobe/probe.go" \
+	"$scratch/mutant/readyzprobe/probe.go" >"$scratch/mutant-overlay.json"
 set +e
 (
-	cd "$scratch/mutant"
-	GOWORK=off GOCACHE="$scratch/go-cache" GOTOOLCHAIN=local go test ./readyzprobe
+	cd "$root/cmd/olivares"
+	GOCACHE="$go_cache" GOTOOLCHAIN=local go test -count=1 -overlay="$scratch/mutant-overlay.json" ./internal/readyzprobe
 ) >"$scratch/mutant.out" 2>&1
 mutant_rc=$?
 set -e

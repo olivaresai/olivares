@@ -256,5 +256,13 @@
   "MAX_THINKING_TOKENS=8000": {
     "reason": "an environment variable the tool reads as written, the same in every language",
     "files": ["features/agent-tools/profile-runtime.tsx"]
+  },
+  "anthropic": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/finops/model-rates-section.tsx"]
+  },
+  "claude-sonnet-4-5": {
+    "reason": "an example value for the field: the same in every language",
+    "files": ["features/finops/model-rates-section.tsx"]
   }
 }

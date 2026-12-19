@@ -249,3 +249,104 @@ func TestConfluenceExportModeStillWorks(t *testing.T) {
 		t.Error("expected FetchACL to return error in export mode")
 	}
 }
+
+func TestConfluenceRejectsSSRFAndPathTraversal(t *testing.T) {
+	// Cross-origin cursor must be rejected before issuing HTTP request.
+	called := false
+	s, cleanup := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer cleanup()
+
+	if _, _, err := s.List(context.Background(), "https://evil.example/steal-bearer"); err == nil {
+		t.Fatal("expected List to reject cross-origin cursor")
+	}
+	if called {
+		t.Fatal("HTTP request sent for cross-origin cursor")
+	}
+
+	// Cross-origin _links.next must be rejected in both List and DeltaList.
+	sPoison, cleanupPoison := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"results":[],"_links":{"next":"https://evil.example/steal"}}`))
+	}))
+	defer cleanupPoison()
+
+	if _, _, err := sPoison.List(context.Background(), ""); err == nil {
+		t.Fatal("expected List to reject cross-origin _links.next")
+	}
+	if _, err := sPoison.DeltaList(context.Background(), ""); err == nil {
+		t.Fatal("expected DeltaList to reject cross-origin _links.next")
+	}
+
+	// Fetch and FetchACL must escape docID path traversal.
+	var seenPaths []string
+	sEsc, cleanupEsc := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenPaths = append(seenPaths, r.URL.EscapedPath())
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(r.URL.Path, "/permissions") {
+			_, _ = w.Write([]byte(`{"results":[]}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "/wiki/api/v2/pages/") {
+			_, _ = w.Write([]byte(`{"id":"x","spaceId":"sp-1"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"x","title":"T","space":{"key":"ENG"},"body":{"storage":{"value":""}},"version":{"when":"2026-07-01T00:00:00Z"}}`))
+	}))
+	defer cleanupEsc()
+
+	if _, err := sEsc.Fetch(context.Background(), "../../admin/secret"); err != nil {
+		t.Fatalf("Fetch escaped docID: %v", err)
+	}
+	if _, err := sEsc.FetchACL(context.Background(), "../../admin/secret"); err != nil {
+		t.Fatalf("FetchACL escaped docID: %v", err)
+	}
+	if len(seenPaths) < 2 ||
+		!strings.Contains(seenPaths[0], "/content/..%2F..%2Fadmin%2Fsecret") ||
+		!strings.Contains(seenPaths[1], "/pages/..%2F..%2Fadmin%2Fsecret") {
+		t.Fatalf("unexpected escaped paths: %v", seenPaths)
+	}
+}
+
+func TestConfluenceDeltaListFollowsNextPages(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("cursor") == "page2" {
+			_, _ = w.Write([]byte(`{
+				"results":[{"id":"page-2","title":"Second","spaceId":"sp-1","version":{"createdAt":"2026-07-02T12:00:00Z"}}],
+				"_links":{"next":""}
+			}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{
+			"results":[{"id":"page-1","title":"First","spaceId":"sp-1","version":{"createdAt":"2026-07-01T10:00:00Z"}}],
+			"_links":{"next":"/wiki/api/v2/spaces/ENG/pages?cursor=page2"}
+		}`))
+	})
+	s, cleanup := openLiveSource(t, handler)
+	defer cleanup()
+
+	p1, err := s.DeltaList(context.Background(), "")
+	if err != nil {
+		t.Fatalf("DeltaList page1: %v", err)
+	}
+	if len(p1.Changes) != 1 || p1.Changes[0].DocRef.DocID != "page-1" {
+		t.Fatalf("p1.Changes = %+v", p1.Changes)
+	}
+	if p1.NextToken == "" || p1.ResumeToken != "" {
+		t.Fatalf("p1 NextToken/ResumeToken = %q/%q, want non-empty NextToken and empty ResumeToken", p1.NextToken, p1.ResumeToken)
+	}
+
+	p2, err := s.DeltaList(context.Background(), p1.NextToken)
+	if err != nil {
+		t.Fatalf("DeltaList page2: %v", err)
+	}
+	if len(p2.Changes) != 1 || p2.Changes[0].DocRef.DocID != "page-2" {
+		t.Fatalf("p2.Changes = %+v", p2.Changes)
+	}
+	if p2.NextToken != "" || p2.ResumeToken != "2026-07-02T12:00:00Z" {
+		t.Fatalf("p2 NextToken/ResumeToken = %q/%q", p2.NextToken, p2.ResumeToken)
+	}
+}

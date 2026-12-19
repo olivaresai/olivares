@@ -53,6 +53,14 @@ func newRepairLicenseOwnerCmd() *cobra.Command {
 	return cmd
 }
 
+const (
+	connectOfflineLeaseFileName          = "offline-lease.json"
+	connectOfflineLeasePendingFileName   = "offline-lease-pending.json"
+	connectOfflineCourierCounterFileName = "offline-courier-counter.json"
+	offlineLeaseRecordSchema             = "olivares.enterprise.offline-lease.v1"
+	offlineLeaseRequestSchema            = "olivares.enterprise.offline-lease-request.v1"
+)
+
 // repairLicenseEntry defines one allowed file in the pre-start ownership repair list.
 type repairLicenseEntry struct {
 	subdir    string
@@ -147,6 +155,24 @@ var repairLicenseEntries = []repairLicenseEntry{
 		subdir:    connectDirName,
 		name:      connectLockFileName,
 		emptyOnly: true,
+	},
+	{
+		subdir:   connectDirName,
+		name:     connectOfflineLeaseFileName,
+		maxBytes: 32 << 10,
+		validate: validateOfflineLeaseRecordJSON,
+	},
+	{
+		subdir:   connectDirName,
+		name:     connectOfflineLeasePendingFileName,
+		maxBytes: 32 << 10,
+		validate: func(data []byte) bool { return validateJSONSchema(data, offlineLeaseRequestSchema) },
+	},
+	{
+		subdir:   connectDirName,
+		name:     connectOfflineCourierCounterFileName,
+		maxBytes: 1024,
+		validate: validateOfflineCourierCounterJSON,
 	},
 }
 
@@ -271,6 +297,56 @@ func validateOpaqueToken(data []byte) bool {
 		}
 	}
 	return true
+}
+
+func validateOfflineLeaseRecordJSON(data []byte) bool {
+	var rec struct {
+		Lease      string `json:"lease"`
+		AnchorType string `json:"anchor_type"`
+		Seal       string `json:"seal"`
+	}
+	if err := json.Unmarshal(data, &rec); err != nil {
+		return false
+	}
+	switch rec.AnchorType {
+	case "tpm2_nv", "pkcs11_hsm", "courier_counter":
+	default:
+		return false
+	}
+	if strings.TrimSpace(rec.Seal) == "" {
+		return false
+	}
+	blob := strings.TrimSpace(rec.Lease)
+	payloadB64, sigB64, ok := strings.Cut(blob, ".")
+	if !ok || payloadB64 == "" || sigB64 == "" || strings.Contains(sigB64, ".") {
+		return false
+	}
+	sig, err := base64.RawURLEncoding.DecodeString(sigB64)
+	if err != nil || len(sig) != ed25519.SignatureSize {
+		return false
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(payloadB64)
+	if err != nil || len(payload) < 2 {
+		return false
+	}
+	return validateJSONSchema(payload, offlineLeaseRecordSchema)
+}
+
+func validateOfflineCourierCounterJSON(data []byte) bool {
+	var obj map[string]json.RawMessage
+	dec := json.NewDecoder(strings.NewReader(string(data)))
+	if err := dec.Decode(&obj); err != nil || len(obj) != 1 {
+		return false
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return false
+	}
+	raw, ok := obj["counter"]
+	if !ok {
+		return false
+	}
+	var counter uint64
+	return json.Unmarshal(raw, &counter) == nil
 }
 
 func readBoundedFD(r io.Reader, maxBytes int64) ([]byte, bool) {

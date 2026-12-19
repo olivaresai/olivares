@@ -218,6 +218,74 @@ class ContainerShellTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "home=/var/lib/olivares/home\n")
 
+    def test_nfpm_packages_archlinux_parity_and_rpm_only_container_hook(self):
+        nfpms = json.loads((ROOT / "packaging/nfpm/packages.json").read_text())["nfpms"]
+        main = next(n for n in nfpms if n.get("id") == "olivares-nfpm")
+        arch = next(n for n in nfpms if n.get("id") == "olivares-nfpm-archlinux")
+
+        def by_dst(contents, packager=None):
+            return {
+                c["dst"]: c
+                for c in contents
+                if c.get("packager") in (None, packager)
+            }
+
+        deb_dsts = by_dst(main["contents"], "deb")
+        rpm_dsts = by_dst(main["contents"], "rpm")
+        apk_dsts = by_dst(main["contents"], "apk")
+        arch_dsts = by_dst(arch["contents"], "archlinux")
+
+        # Arch Linux ships the same edition-switch units/helper, agentops drop-in migrator,
+        # and firewalld service definition as deb and rpm.
+        for dst in (
+            "/usr/share/olivares/migrate-agentops-dropin.sh",
+            "/usr/lib/systemd/system/olivares-edition-switch.path",
+            "/usr/lib/systemd/system/olivares-edition-switch.service",
+            "/usr/libexec/olivares/olivares-edition-switch",
+            "/usr/lib/firewalld/services/olivares.xml",
+        ):
+            with self.subTest(dst=dst):
+                self.assertIn(dst, deb_dsts)
+                self.assertIn(dst, rpm_dsts)
+                self.assertIn(dst, arch_dsts)
+                self.assertEqual(arch_dsts[dst]["src"], rpm_dsts[dst]["src"])
+                self.assertEqual(arch_dsts[dst].get("file_info"), rpm_dsts[dst].get("file_info"))
+
+        # /usr/libexec/olivares-container-hook is an RPM-only second copy of the engine kept
+        # for the SELinux policy's own label (modules/sessions/child_launch.go); non-RPM
+        # packages must not double in size with a duplicate binary.
+        hook = "/usr/libexec/olivares-container-hook"
+        self.assertIn(hook, rpm_dsts)
+        self.assertNotIn(hook, deb_dsts)
+        self.assertNotIn(hook, apk_dsts)
+        self.assertNotIn(hook, arch_dsts)
+
+    def test_agentops_dockerfile_compliance(self):
+        agentops = (ROOT / "packaging/container/Dockerfile.agentops").read_text()
+        release = (ROOT / "packaging/container/Dockerfile.release").read_text()
+
+        # AGPL legal documents (LICENSE, NOTICE, LICENSING.md, DISCLAIMER.md, LICENSES)
+        # travel inside the image from the verified engine stage.
+        self.assertIn("COPY --from=engine /usr/share/doc/olivares /usr/share/doc/olivares", agentops)
+
+        # Dual-stack listen addresses (:8443 and :8444), not IPv4-only 0.0.0.0.
+        self.assertNotIn("0.0.0.0:8443", agentops)
+        self.assertNotIn("0.0.0.0:8444", agentops)
+        self.assertIn('CMD ["serve", "--listen", ":8443", "--grpc-listen", ":8444", "--data-dir", "/var/lib/olivares"]', agentops)
+
+        # VOLUME and HEALTHCHECK parity with Dockerfile.release.
+        self.assertIn('VOLUME ["/var/lib/olivares"]', agentops)
+        release_hc = re.search(r"^HEALTHCHECK .+$", release, re.M)
+        self.assertIsNotNone(release_hc)
+        self.assertIn(release_hc.group(0), agentops)
+
+        # Minimal session/confinement runtime tools installed alongside ca-certificates and tini.
+        apt_line = re.search(r"apt-get install -y --no-install-recommends ([^;]+);", agentops)
+        self.assertIsNotNone(apt_line)
+        pkgs = apt_line.group(1).split()
+        for pkg in ("ca-certificates", "tini", "git", "bubblewrap", "passt", "slirp4netns"):
+            self.assertIn(pkg, pkgs)
+
 
 if __name__ == "__main__":
     unittest.main()

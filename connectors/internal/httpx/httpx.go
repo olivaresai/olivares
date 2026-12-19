@@ -22,13 +22,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Doer is the minimal HTTP capability the client needs. *http.Client satisfies
@@ -99,27 +102,52 @@ func (e *StatusError) Error() string {
 // protects memory against a hostile or runaway endpoint).
 const defaultMaxBody = 16 << 20 // 16 MiB
 
+// defaultHTTPTransport has no limit of its own on the wait for an answer: the client that
+// uses it has one (a caller's Timeout, or boundedhttp.StallLimit).
+var defaultHTTPTransport = netbind.WrapOutboundTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
 // New builds a read-only client. base is the API root; doer is the transport (a
 // *http.Client in production, a stub in tests; nil uses a hardened default);
 // auth applies the in-memory credential (nil = none); headers are static,
 // non-secret headers always sent (e.g. an API version).
 //
-// Redirect hardening: the same-origin rule on pagination links (url) would be
-// hollow if the server could instead answer 302 and have the transport follow
-// it — Go's default client chases up to ten redirects and forwards custom auth
-// headers (X-Vault-Token, x-api-key) to ANY host. So a nil doer gets a default
-// client whose CheckRedirect refuses a cross-origin Location, and an injected
-// *http.Client WITHOUT its own redirect policy is shallow-copied with the same
-// guard (the caller's client is never mutated; a caller that set a policy keeps
-// it). A non-Client Doer (a test stub) follows no redirects by construction.
+// Redirect and stall hardening: the same-origin rule on pagination links (url)
+// would be hollow if the server could instead answer 302 and have the transport
+// follow it — Go's default client chases up to ten redirects and forwards custom
+// auth headers (X-Vault-Token, x-api-key) to ANY host — and a zero Timeout hangs
+// indefinitely if a caller omits a context deadline. So a nil doer gets a
+// default client that ends a stalled call (boundedhttp), and a CheckRedirect
+// that refuses a cross-origin Location, and an injected *http.Client missing any
+// of those guards is shallow-copied with them filled in (the caller's client is
+// never mutated; a caller that set its own policy keeps it). A non-Client Doer
+// (a test stub) follows no redirects by construction.
 func New(base string, doer Doer, auth AuthFunc, headers map[string]string) *Client {
 	switch d := doer.(type) {
 	case nil:
-		doer = &http.Client{CheckRedirect: refuseCrossOriginRedirect}
+		doer = &http.Client{
+			Transport:     boundedhttp.StallTransport(defaultHTTPTransport),
+			CheckRedirect: refuseCrossOriginRedirect,
+		}
 	case *http.Client:
-		if d.CheckRedirect == nil {
+		if d.CheckRedirect == nil || d.Timeout <= 0 || d.Transport == nil {
 			hardened := *d
-			hardened.CheckRedirect = refuseCrossOriginRedirect
+			if hardened.CheckRedirect == nil {
+				hardened.CheckRedirect = refuseCrossOriginRedirect
+			}
+			if hardened.Transport == nil {
+				hardened.Transport = defaultHTTPTransport
+			}
+			if hardened.Timeout <= 0 {
+				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)
+			}
 			doer = &hardened
 		}
 	}

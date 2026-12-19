@@ -118,6 +118,7 @@ import {
   isResumableRun,
   startsAgain,
   runAwaitedApproval,
+  runHasOwnPendingApproval,
   runLabel,
 } from '@/features/sessions/provenance'
 import {
@@ -461,16 +462,23 @@ function SessionComposer({
   const org = useTenantLabel()
 
   const approvalId = runAwaitedApproval(attached.run)
+  const canReadApproval =
+    can('governance:approval:read') ||
+    (can('sessions:run:read') &&
+      runHasOwnPendingApproval(attached.run, principal))
   const approvalQuery = useQuery({
     queryKey: governanceKeys.approval(activeTenant, approvalId ?? ''),
     queryFn: () => governanceApi.getApproval(approvalId!),
-    enabled: !!approvalId && can('governance:approval:read'),
-    refetchInterval: 12_000,
+    enabled: !!approvalId && canReadApproval,
+    refetchInterval: (q) =>
+      q.state.error instanceof ApiError &&
+      (q.state.error.isForbiddenOrEdition || q.state.error.status === 404)
+        ? false
+        : 12_000,
   })
   const { mayDecide } = useMayDecide(approvalQuery.data)
   const decline = useDecision(approvalId ?? '', 'reject')
-  const canDecline =
-    !!approvalId && mayDecide && can('governance:approval:read')
+  const canDecline = !!approvalId && canReadApproval && mayDecide
   const canWrite = can('sessions:run:write')
   const canReadProfiles = can('sessions:profile:read')
   const canReadWorkspaces = can('sessions:workspace:read')

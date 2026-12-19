@@ -508,6 +508,7 @@ function Tools({ epoch }: { epoch: number }) {
                             <DropdownMenuItem
                               key={f.driver}
                               disabled={!!reviewDisabledReason}
+                              title={reviewDisabledReason}
                               onSelect={() =>
                                 review(f.driver, defaultVersion(f.driver))
                               }
@@ -535,6 +536,7 @@ function Tools({ epoch }: { epoch: number }) {
                                 <DropdownMenuItem
                                   key={f.driver}
                                   disabled={!!reviewDisabledReason}
+                                  title={reviewDisabledReason}
                                   onSelect={() =>
                                     review(f.driver, defaultVersion(f.driver))
                                   }
@@ -856,6 +858,7 @@ function InstalledTool({
           ACP_REGISTRY_SESSION_TOOLS.has(driver) ? t('acpRegistry') : undefined
         }
         updateDisabled={!!disabledReason}
+        updateDisabledReason={disabledReason}
         onDetails={() => setDetails(true)}
         onAdd={
           !sessions || !can(ADD_PROFILE) ? undefined : () => setAdding(true)

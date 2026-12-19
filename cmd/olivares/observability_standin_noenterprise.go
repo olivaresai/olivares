@@ -68,6 +68,7 @@ func (s *observabilityStandIn) APIRoutes(reg api.RouteRegistrar) {
 	reg.Handle("GET", "/traces/{id}", standInTracesRead, s.refuse)
 	reg.Handle("GET", "/traces/{id}/export", standInTracesRead, s.refuse)
 	reg.Handle("GET", "/attestation", attestation.Permission, s.handleAttestation)
+	reg.Handle("GET", "/supply-chain", attestation.Permission, s.handleSupplyChain)
 }
 
 // refuse answers a route of local tracing, which this build does not carry, with the edition
@@ -96,4 +97,11 @@ func (*observabilityStandIn) Stop(context.Context) error           { return nil 
 // access.
 func (s *observabilityStandIn) handleAttestation(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	s.attestation.Read(w, r, mc)
+}
+
+// handleSupplyChain returns binary provenance, build dependency SBOM digest, and
+// security advisory posture (open in every edition), enriched with Olivares AI Business
+// AI BOM and MCP tool-pin integrity counts when entitled.
+func (s *observabilityStandIn) handleSupplyChain(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
+	s.attestation.SupplyChain(w, r, mc)
 }

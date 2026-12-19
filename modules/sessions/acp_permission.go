@@ -360,7 +360,31 @@ func (s *acpSession) resolveServerRequest(req *acpServerRequest, key string, raw
 		s.refuse(req, params.Options)
 		return
 	}
+	if isACPWriteToolKind(params.ToolCall.Kind) {
+		singleUse := optionID == acpPermissionAllowOnce || acpOptionKind(params.Options, optionID) == acpPermissionAllowOnce
+		s.recordApprovedWritePaths(turn, singleUse, params.ToolCall.facts.FilePaths, params.ToolCall.facts.EffectiveFilePaths)
+	}
 	s.answer(req, acpSelectedOutcome(optionID))
+}
+
+// isACPWriteToolKind reports whether an ACP permission tool kind explicitly
+// authorizes filesystem writes. Only explicit write kinds may record prior
+// write-path grants; read, execute, other, and empty kinds never do.
+func isACPWriteToolKind(kind string) bool {
+	switch kind {
+	case "edit", "write", "delete", "move":
+		return true
+	}
+	return false
+}
+
+func acpOptionKind(options []acpPermissionOption, optionID string) string {
+	for _, opt := range options {
+		if opt.OptionID == optionID {
+			return opt.Kind
+		}
+	}
+	return ""
 }
 
 // acpRefusesWithoutFacts reports whether a driver's permission request must be

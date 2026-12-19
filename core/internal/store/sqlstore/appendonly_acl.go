@@ -6,7 +6,6 @@ package sqlstore
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"sort"
 	"strconv"
@@ -225,8 +224,8 @@ func requireTableOwnership(ctx context.Context, db dialect.Querier, tables []str
 	list, args := tableParams([]any{dialect.EngineSchema}, tables)
 	// #nosec G202 -- `list` is tableParams' output: ONLY "$2,$3,…" placeholders (appendonly_acl.go:188-197). The table names travel as bound args, the schema as $1
 	q := `SELECT c.relname, pg_catalog.pg_get_userbyid(c.relowner), pg_catalog.pg_has_role(current_user, c.relowner, 'USAGE')
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -283,8 +282,8 @@ func existingTables(ctx context.Context, db dialect.Querier, tables []string) (m
 	list, args := tableParams([]any{dialect.EngineSchema}, tables)
 	// #nosec G202 -- `list` is tableParams' output: ONLY "$2,$3,…" placeholders (appendonly_acl.go:188-197). The table names travel as bound args, the schema as $1
 	q := `SELECT c.relname
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -336,7 +335,7 @@ type appendOnlyACLRow struct {
 //     boot then refuses at the NEXT start, which is detection, not prevention.
 //   - It says nothing about DROP TABLE, ALTER TABLE ... DISABLE TRIGGER, or a
 //     compromised owner DSN in the split. Those are not ACL questions.
-func verifyAppendOnlyACL(ctx context.Context, db *sql.DB, dia dialect.Dialect, registered []string) error {
+func verifyAppendOnlyACL(ctx context.Context, db dialect.Querier, dia dialect.Dialect, registered []string) error {
 	if dia.Name() != store.EnginePostgres {
 		return nil
 	}
@@ -363,8 +362,8 @@ func verifyAppendOnlyACL(ctx context.Context, db *sql.DB, dia dialect.Dialect, r
        pg_catalog.has_table_privilege(c.oid, 'UPDATE'),
        pg_catalog.has_table_privilege(c.oid, 'DELETE'),
        pg_catalog.has_table_privilege(c.oid, 'TRUNCATE')
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {

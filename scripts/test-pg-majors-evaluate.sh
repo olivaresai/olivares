@@ -27,7 +27,8 @@ check() {
 	fi
 }
 
-# baseline fixture: 2 packages, floors 2 and 1, four clean passes
+# baseline fixture: 2 packages (pkg/alpha sharded across s1+s2, pkg/beta on s1),
+# floors 2 and 1, 1 cross-major test in pg-major-matrix, four clean majors.
 setup() { # setup <casedir>
 	local d="$1"
 	mkdir -p "$d/.github/ci"
@@ -39,18 +40,48 @@ EOF
 	cat >"$d/.github/ci/pg-majors-expectations.json" <<'EOF'
 {"floors": {"pkg/alpha": 2, "pkg/beta": 1}}
 EOF
+	cat >"$d/.github/ci/pg-majors-cross-tests.txt" <<'EOF'
+# cross-major tests
+TestCrossMatrix
+EOF
+	: >"$d/pg-majors-exits.txt"
+	: >"$d/pg-majors-receipts.txt"
+	: >"$d/pg-majors-receipts-matrix.txt"
 	for m in 15 16 17 18; do
-		cat >"$d/gotest-$m.json" <<EOF
+		cat >"$d/gotest-${m}-s1.json" <<EOF
 {"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestOne"}
-{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestTwo"}
 {"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/beta","Test":"TestB"}
 {"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha"}
 {"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/beta"}
 {"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=$m|connected=$m|server_version_num=${m}0000\n"}
 EOF
-		echo "$m 0" >>"$d/pg-majors-exits.txt"
-		echo "PG_MAJOR_DSN_VERIFIED|major=$m|port=4000$m|server_version_num=${m}0000" >>"$d/pg-majors-receipts.txt"
+		cat >"$d/gotest-${m}-s2.json" <<EOF
+{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestTwo"}
+{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=$m|connected=$m|server_version_num=${m}0000\n"}
+EOF
+		for s in 1 2; do
+			printf 'TestCrossMatrix\nTestOne\nTestTwo\n' >"$d/pg-majors-sqlstore-list-${m}-s${s}.txt"
+			echo "${m}-s${s} 0" >>"$d/pg-majors-exits.txt"
+			echo "PG_MAJOR_DSN_VERIFIED|major=$m|shard=$s|port=400${s}${m}|server_version_num=${m}0000" >>"$d/pg-majors-receipts.txt"
+		done
+		printf 'TestOne\n' >"$d/pg-majors-selected-${m}-s1.txt"
+		printf 'TestTwo\n' >"$d/pg-majors-selected-${m}-s2.txt"
+		echo "PG_MAJOR_DSN_VERIFIED|major=$m|port=4100$m|server_version_num=${m}0000" >>"$d/pg-majors-receipts-matrix.txt"
 	done
+	cat >"$d/gotest-matrix.json" <<'EOF'
+{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestCrossMatrix"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    guardmajormatrix_pg_test.go:452: GUARD_SHAPE_CERTIFIED|major=15|relations=3|predicates_compared=true\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    guardmajormatrix_pg_test.go:452: GUARD_SHAPE_CERTIFIED|major=16|relations=3|predicates_compared=true\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    guardmajormatrix_pg_test.go:452: GUARD_SHAPE_CERTIFIED|major=17|relations=3|predicates_compared=true\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    guardmajormatrix_pg_test.go:452: GUARD_SHAPE_CERTIFIED|major=18|relations=3|predicates_compared=true\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=15|connected=15|server_version_num=150000\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=16|connected=16|server_version_num=160000\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=17|connected=17|server_version_num=170000\n"}
+{"Action":"output","Package":"github.com/olivaresai/olivares/pkg/alpha","Output":"    pgtest.go:220: PG_MAJOR_ASSERTED|expected=18|connected=18|server_version_num=180000\n"}
+{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha"}
+EOF
+	echo "matrix 0" >>"$d/pg-majors-exits.txt"
 }
 
 run_case() { # run_case <name>  (case dir must exist) -> sets rc
@@ -61,10 +92,9 @@ run_case() { # run_case <name>  (case dir must exist) -> sets rc
 # ---- green baseline -------------------------------------------------------
 setup "$WORK/green"
 run_case green
-check "clean four-major run is ACCEPTED" "baseline" "$rc"
+check "clean four-major sharded + matrix run is ACCEPTED" "baseline" "$rc"
 
-# The workflow must select its declared scope before Go executes it, rather
-# than teaching the evaluator to accept expected skips afterwards.
+# ---- selector modes -------------------------------------------------------
 setup "$WORK/selection"
 cat >"$WORK/selection/.github/ci/pg-majors-expectations.json" <<'EOF'
 {"floors":{"pkg/alpha":2,"pkg/beta":1},"exclusions":[
@@ -75,55 +105,128 @@ cat >"$WORK/selection/.github/ci/pg-majors-expectations.json" <<'EOF'
 EOF
 (cd "$WORK/selection" && python3 "$ROOT/scripts/pg-majors-evaluate.py" --skip-pattern 15 >pattern)
 rc=$?
-[ "$rc" -eq 0 ] && [ "$(cat "$WORK/selection/pattern")" = '^TestHelper$|^TestMajorSpecific$|^TestPortable$/^postgres$/^impossible_type$' ]
-check "selection names exactly the declared major's exclusions" "native Go selector" "$?"
+ok=1
+if [ "$rc" -eq 0 ] && [ "$(cat "$WORK/selection/pattern")" = '^TestHelper$|^TestMajorSpecific$|^TestPortable$/^postgres$/^impossible_type$' ]; then ok=0; fi
+check "selection names exactly the declared major's exclusions" "native Go selector" "$ok"
 (cd "$WORK/selection" && python3 "$ROOT/scripts/pg-majors-evaluate.py" --skip-pattern 18 >pattern)
 rc=$?
-[ "$rc" -eq 0 ] && [ "$(cat "$WORK/selection/pattern")" = '^TestHelper$|^TestPortable$/^postgres$/^impossible_type$' ]
-check "a later major keeps its supported capability in scope" "major boundary" "$?"
+ok=1
+if [ "$rc" -eq 0 ] && [ "$(cat "$WORK/selection/pattern")" = '^TestHelper$|^TestPortable$/^postgres$/^impossible_type$' ]; then ok=0; fi
+check "a later major keeps its supported capability in scope" "major boundary" "$ok"
 
+(cd "$WORK/selection" && python3 "$ROOT/scripts/pg-majors-evaluate.py" --cross-run-pattern >cross)
+rc=$?
+ok=1
+if [ "$rc" -eq 0 ] && [ "$(cat "$WORK/selection/cross")" = '^(TestCrossMatrix)$' ]; then ok=0; fi
+check "cross-run-pattern anchors all cross-major tests" "cross selector" "$ok"
+
+printf 'TestAlpha\nTestBeta\nTestGamma\nTestDelta\nTestCrossMatrix\nok github.com/olivaresai/olivares/pkg/alpha 0.01s\n' >"$WORK/selection/all.txt"
+(cd "$WORK/selection" && python3 "$ROOT/scripts/pg-majors-evaluate.py" --shard-run-pattern 1 2 --test-list all.txt --write-selected s1.txt >r1 &&
+	python3 "$ROOT/scripts/pg-majors-evaluate.py" --shard-run-pattern 2 2 --test-list all.txt --write-selected s2.txt >r2)
+rc=$?
+if [ "$rc" -eq 0 ]; then
+	python3 - "$WORK/selection/s1.txt" "$WORK/selection/s2.txt" <<'PY'
+import sys
+s1 = set(open(sys.argv[1]).read().split())
+s2 = set(open(sys.argv[2]).read().split())
+assert s1 and s2
+assert not (s1 & s2)
+assert "TestCrossMatrix" not in (s1 | s2)
+assert (s1 | s2) == {"TestAlpha", "TestBeta", "TestGamma", "TestDelta"}
+PY
+	rc=$?
+fi
+check "shard-run-pattern partitions non-cross tests disjointly" "shard selector" "$rc"
+
+# ---- mutations: every one must turn the verdict red -----------------------
 setup "$WORK/m-fail-event"
-echo '{"Action":"fail","Package":"github.com/olivaresai/olivares/pkg/beta","Test":"TestBroke"}' >>"$WORK/m-fail-event/gotest-18.json"
+echo '{"Action":"fail","Package":"github.com/olivaresai/olivares/pkg/beta","Test":"TestBroke"}' >>"$WORK/m-fail-event/gotest-18-s1.json"
 run_case m-fail-event
 [ "$rc" -ne 0 ] && grep -q 'FAIL in matrix packages' "$WORK/m-fail-event/out.log"
 check "a failure event stays RED even with a forged zero exit" "assertion preservation" "$?"
 
-# ---- mutations: every one must turn the verdict red -----------------------
 setup "$WORK/m-exit"
-sed -i 's/^17 0$/17 1/' "$WORK/m-exit/pg-majors-exits.txt"
+sed -i 's/^17-s2 0$/17-s2 1/' "$WORK/m-exit/pg-majors-exits.txt"
 run_case m-exit
-[ "$rc" -ne 0 ] && grep -q "pg17: go test exit 1" "$WORK/m-exit/out.log"
-check "a non-zero pass exit is RED" "exit status" "$?"
+[ "$rc" -ne 0 ] && grep -q "pg17 shard 2: go test exit 1" "$WORK/m-exit/out.log"
+check "a non-zero shard exit is RED" "exit status" "$?"
 
 setup "$WORK/m-floor"
-sed -i '0,/TestTwo/{/TestTwo/d}' "$WORK/m-floor/gotest-16.json"
+sed -i '0,/TestTwo/{/TestTwo/d}' "$WORK/m-floor/gotest-16-s2.json"
 run_case m-floor
 [ "$rc" -ne 0 ] && grep -q "pkg/alpha passed 1 < floor 2" "$WORK/m-floor/out.log"
 check "a pass below its floor is RED" "under-execution" "$?"
 
 setup "$WORK/m-skip"
-echo '{"Action":"skip","Package":"github.com/olivaresai/olivares/pkg/beta","Test":"TestSkipped"}' >>"$WORK/m-skip/gotest-18.json"
+echo '{"Action":"skip","Package":"github.com/olivaresai/olivares/pkg/beta","Test":"TestSkipped"}' >>"$WORK/m-skip/gotest-18-s1.json"
 run_case m-skip
 [ "$rc" -ne 0 ] && grep -q "SKIP in matrix packages" "$WORK/m-skip/out.log"
 check "a single SKIP in a matrix package is RED" "no-skip rule" "$?"
 
 setup "$WORK/m-receipt"
-sed -i '/major=16/d' "$WORK/m-receipt/pg-majors-receipts.txt"
+sed -i '/major=16|shard=2/d' "$WORK/m-receipt/pg-majors-receipts.txt"
 run_case m-receipt
 [ "$rc" -ne 0 ] && grep -q "receipts do not cover exactly" "$WORK/m-receipt/out.log"
-check "a missing major receipt is RED" "receipt coverage" "$?"
+check "a missing major shard receipt is RED" "receipt coverage" "$?"
 
 setup "$WORK/m-dupe"
-sed -i 's/major=16/major=15/' "$WORK/m-dupe/pg-majors-receipts.txt"
+sed -i 's/major=16|shard=2/major=15|shard=2/' "$WORK/m-dupe/pg-majors-receipts.txt"
 run_case m-dupe
 [ "$rc" -ne 0 ] && grep -q "receipts do not cover exactly" "$WORK/m-dupe/out.log"
-check "two receipts for the SAME major are RED" "same-server trap" "$?"
+check "duplicate receipts for the SAME (major, shard) are RED" "same-server trap" "$?"
 
-setup "$WORK/m-missing"
-rm "$WORK/m-missing/gotest-17.json"
-run_case m-missing
-[ "$rc" -ne 0 ] && grep -q "gotest-17.json missing" "$WORK/m-missing/out.log"
-check "a pass that never ran is RED" "absent stream" "$?"
+setup "$WORK/m-missing-shard"
+rm "$WORK/m-missing-shard/gotest-17-s2.json"
+run_case m-missing-shard
+[ "$rc" -ne 0 ] && grep -q "gotest-17-s2.json missing" "$WORK/m-missing-shard/out.log"
+check "a missing shard stream is RED" "absent shard" "$?"
+
+setup "$WORK/m-dup-test-across-shards"
+echo '{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestOne"}' >>"$WORK/m-dup-test-across-shards/gotest-16-s2.json"
+run_case m-dup-test-across-shards
+[ "$rc" -ne 0 ] && grep -q "duplicate test(s) executed across shards" "$WORK/m-dup-test-across-shards/out.log"
+check "duplicate test executed across shards is RED" "shard disjointness" "$?"
+
+setup "$WORK/m-dropped-test"
+printf 'TestCrossMatrix\nTestOne\nTestTwo\nTestDropped\n' >"$WORK/m-dropped-test/pg-majors-sqlstore-list-15-s1.txt"
+printf 'TestCrossMatrix\nTestOne\nTestTwo\nTestDropped\n' >"$WORK/m-dropped-test/pg-majors-sqlstore-list-15-s2.txt"
+run_case m-dropped-test
+[ "$rc" -ne 0 ] && grep -q "conservation failed — dropped test(s)" "$WORK/m-dropped-test/out.log"
+check "a test dropped from shards+cross is RED" "exact conservation" "$?"
+
+setup "$WORK/m-unexecuted-selected"
+printf 'TestCrossMatrix\nTestOne\nTestTwo\nTestThree\n' >"$WORK/m-unexecuted-selected/pg-majors-sqlstore-list-16-s1.txt"
+printf 'TestCrossMatrix\nTestOne\nTestTwo\nTestThree\n' >"$WORK/m-unexecuted-selected/pg-majors-sqlstore-list-16-s2.txt"
+printf 'TestTwo\nTestThree\n' >"$WORK/m-unexecuted-selected/pg-majors-selected-16-s2.txt"
+run_case m-unexecuted-selected
+[ "$rc" -ne 0 ] && grep -q "pass pg16 shard 2: selected test(s) did not pass: \['TestThree'\]" "$WORK/m-unexecuted-selected/out.log"
+check "a selected shard test that never executed is RED" "executed >= selected" "$?"
+
+setup "$WORK/m-matrix-receipt"
+sed -i '/major=18/d' "$WORK/m-matrix-receipt/pg-majors-receipts-matrix.txt"
+run_case m-matrix-receipt
+[ "$rc" -ne 0 ] && grep -q "pg-major-matrix receipts do not cover" "$WORK/m-matrix-receipt/out.log"
+check "a missing pg-major-matrix DSN receipt is RED" "matrix receipts" "$?"
+
+setup "$WORK/m-matrix-skip"
+echo '{"Action":"skip","Package":"github.com/olivaresai/olivares/pkg/alpha","Test":"TestCrossMatrix"}' >>"$WORK/m-matrix-skip/gotest-matrix.json"
+run_case m-matrix-skip
+[ "$rc" -ne 0 ] && grep -q "SKIP in cross-major tests" "$WORK/m-matrix-skip/out.log"
+check "a skipped cross-major test in pg-major-matrix is RED" "cross no-skip" "$?"
+
+setup "$WORK/m-matrix-missing-cert"
+grep -v 'GUARD_SHAPE_CERTIFIED|major=17' "$WORK/m-matrix-missing-cert/gotest-matrix.json" >"$WORK/m-matrix-missing-cert/tmp.json"
+mv "$WORK/m-matrix-missing-cert/tmp.json" "$WORK/m-matrix-missing-cert/gotest-matrix.json"
+run_case m-matrix-missing-cert
+[ "$rc" -ne 0 ] && grep -q "GUARD_SHAPE_CERTIFIED receipts do not cover" "$WORK/m-matrix-missing-cert/out.log"
+check "a missing GUARD_SHAPE_CERTIFIED major receipt is RED" "matrix certification" "$?"
+
+setup "$WORK/m-matrix-missing-test"
+grep -v '"Test":"TestCrossMatrix"' "$WORK/m-matrix-missing-test/gotest-matrix.json" >"$WORK/m-matrix-missing-test/tmp.json"
+mv "$WORK/m-matrix-missing-test/tmp.json" "$WORK/m-matrix-missing-test/gotest-matrix.json"
+run_case m-matrix-missing-test
+[ "$rc" -ne 0 ] && grep -q "cross-major test(s) did not pass" "$WORK/m-matrix-missing-test/out.log"
+check "an unexecuted cross-major test is RED" "cross completeness" "$?"
 
 setup "$WORK/m-stowaway"
 printf 'pkg/gamma\n' >>"$WORK/m-stowaway/.github/ci/pg-majors-packages.txt"
@@ -137,37 +240,32 @@ run_case m-zerofloor
 [ "$rc" -ne 0 ] && grep -q "every floor must be > 0" "$WORK/m-zerofloor/out.log"
 check "a zero floor is RED" "test-less package trap" "$?"
 
-# A cut pass leaves a prefix that still clears every floor. The stream itself
-# has to say it was never finished: a torn write and a package that never
-# reached its terminal event are both evidence of a pass that did not complete.
 setup "$WORK/m-torn"
-printf '{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/beta"' >>"$WORK/m-torn/gotest-17.json"
+printf '{"Action":"pass","Package":"github.com/olivaresai/olivares/pkg/beta"' >>"$WORK/m-torn/gotest-17-s1.json"
 run_case m-torn
 [ "$rc" -ne 0 ] && grep -q "stream is torn" "$WORK/m-torn/out.log"
 check "a torn stream line is RED" "truncated write" "$?"
 
 setup "$WORK/m-terminal"
 grep -v '"Package":"github.com/olivaresai/olivares/pkg/alpha"}$' \
-	"$WORK/m-terminal/gotest-16.json" >"$WORK/m-terminal/stream.tmp"
-mv "$WORK/m-terminal/stream.tmp" "$WORK/m-terminal/gotest-16.json"
+	"$WORK/m-terminal/gotest-16-s2.json" >"$WORK/m-terminal/stream.tmp"
+mv "$WORK/m-terminal/stream.tmp" "$WORK/m-terminal/gotest-16-s2.json"
 run_case m-terminal
 [ "$rc" -ne 0 ] && grep -q "no terminal package event" "$WORK/m-terminal/out.log"
 check "a stream without its package event is RED" "truncated stream" "$?"
 
-# The spec's closing condition is four PG_MAJOR_ASSERTED receipts (§5.4): the
-# harness proving, on its own connection, that it measured the declared major.
 setup "$WORK/m-no-assert"
-grep -v 'PG_MAJOR_ASSERTED' "$WORK/m-no-assert/gotest-15.json" >"$WORK/m-no-assert/stream.tmp"
-mv "$WORK/m-no-assert/stream.tmp" "$WORK/m-no-assert/gotest-15.json"
+grep -v 'PG_MAJOR_ASSERTED' "$WORK/m-no-assert/gotest-15-s1.json" >"$WORK/m-no-assert/stream.tmp"
+mv "$WORK/m-no-assert/stream.tmp" "$WORK/m-no-assert/gotest-15-s1.json"
 run_case m-no-assert
 [ "$rc" -ne 0 ] && grep -q "no PG_MAJOR_ASSERTED receipt" "$WORK/m-no-assert/out.log"
-check "a pass with no major assertion is RED" "closing condition" "$?"
+check "a shard with no major assertion is RED" "closing condition" "$?"
 
 setup "$WORK/m-wrong-assert"
-sed -i 's/expected=17|connected=17/expected=17|connected=16/' "$WORK/m-wrong-assert/gotest-17.json"
+sed -i 's/expected=17|connected=17/expected=17|connected=16/' "$WORK/m-wrong-assert/gotest-17-s1.json"
 run_case m-wrong-assert
 [ "$rc" -ne 0 ] && grep -q "PG_MAJOR_ASSERTED expected=17 connected=16" "$WORK/m-wrong-assert/out.log"
-check "a pass that measured another server is RED" "assertion mismatch" "$?"
+check "a shard that measured another server is RED" "assertion mismatch" "$?"
 
 echo
 echo "pg-majors-evaluate: ${pass} passed, ${fail} failed"

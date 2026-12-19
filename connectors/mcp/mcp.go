@@ -6,6 +6,7 @@ package mcp
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/redact"
@@ -45,6 +46,9 @@ type Source struct {
 	// trace is the AIP-09 deny-closed correlation seam for W3C Trace Context found
 	// in a server's `_meta`. It defaults to a no-op wires the real correlator.
 	trace traceCorrelator
+	// withheldEnv names the host variables the composition root keeps from the
+	// servers this source starts (WithholdEnv).
+	withheldEnv func(name string) bool
 }
 
 // Compile-time proof that Source satisfies the contract.
@@ -52,6 +56,14 @@ var _ sdk.SourceConnector = (*Source)(nil)
 
 // New returns an MCP connector; servers are supplied in Open.
 func New() *Source { return &Source{trace: nopTraceCorrelator{}} }
+
+// WithholdEnv adds host variables that the stdio servers this source starts do not
+// receive, on top of the engine's own OLIVARES_* family: the engine passes its rule for
+// the variables that are its own. Call it before Open.
+func (s *Source) WithholdEnv(withheld func(name string) bool) *Source {
+	s.withheldEnv = withheld
+	return s
+}
 
 // Descriptor returns the connector's stable self-description.
 func (s *Source) Descriptor() sdk.Descriptor { return descriptor() }
@@ -62,6 +74,9 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 	c, err := loadConfig(cfg)
 	if err != nil {
 		return err
+	}
+	for i := range c.servers {
+		c.servers[i].withheldEnv, c.servers[i].envSaid = s.withheldEnv, &sync.Once{}
 	}
 	s.cfg = c
 	if c.registryEnabled {

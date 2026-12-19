@@ -26,6 +26,7 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
+	"github.com/olivaresai/olivares/modules/attestation"
 	"github.com/olivaresai/olivares/modules/governance"
 	"github.com/olivaresai/olivares/modules/sessions"
 	"github.com/olivaresai/olivares/sdk"
@@ -234,6 +235,14 @@ type editionPorts struct {
 	// profileAssignment: assigning provider profiles, AI tools and department instructions and
 	// templates (modules/sourcescope profile_assignment.go).
 	profileAssignment func() error //nolint:unused // used by cmd/olivares/wire_sourcescope_enterprise.go (//go:build enterprise)
+	// modelsBusiness: Business edition gate for P13 model governance records (owned-model
+	// AI BOM sealing, GPAI posture attestation, and data governance; modules/models
+	// business_edition.go). Agent-artifact BOM sealing (R10) is Engineer and not gated.
+	// Wired by cmd-overlay/olivares/edition_ports_enterprise.go in licensed builds.
+	modelsBusiness func() error //nolint:unused // used by cmd/olivares/wire_models_enterprise.go (//go:build enterprise)
+	// supplyChainEnricher: optional Business-tier enricher for GET /v1/m/observability/supply-chain
+	// (sealed AI BOMs, GPAI posture, and MCP tool-pin integrity). Nil omits ai_supply_chain cleanly.
+	supplyChainEnricher func(context.Context, model.TenantID) (*attestation.AISupplyChainSummary, error) //nolint:unused // used by cmd/olivares/wire_withheld_enterprise.go (//go:build enterprise)
 	// providersGranted: whether the organization's providers are granted or do not exist
 	// (modules/sessions Dependencies.ProvidersGranted), asked at each
 	// decision: true under a license that covers Business, and under a license that is no

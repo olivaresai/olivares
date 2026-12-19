@@ -23,3 +23,8 @@ import (
 func limitResumeEdition() error {
 	return api.EditionRouteRefusal(license.EditionCommunity, http.MethodGet, "/v1/m/sessions/usage")
 }
+
+// checkLimitResumeEdition enforces Olivares AI Engineer (U3) in Community builds.
+func (m *Module) checkLimitResumeEdition(*api.ModuleContext) error {
+	return limitResumeEdition()
+}

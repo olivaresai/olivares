@@ -1,0 +1,19 @@
+{
+  "//": "SPDX-License-Identifier: Apache-2.0 — compiles the framework-free entity provider logic and its node:test unit tests to CommonJS so `node --test` can run them with zero runtime dependencies. The full Backstage module is built by backstage-cli, not this config.",
+  "compilerOptions": {
+    "target": "ES2021",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "ignoreDeprecations": "5.0",
+    "rootDir": "src",
+    "outDir": ".test-out",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": [
+    "src/OlivaresEntityProvider.ts",
+    "src/OlivaresEntityProvider.test.ts"
+  ]
+}

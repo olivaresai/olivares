@@ -162,6 +162,61 @@ class RemediationConditionTest(unittest.TestCase):
         self.assertEqual([p.full_url.rsplit("/repos/", 1)[1] for p in posts],
                          ["example/repo/issues/7/comments"])
 
+    def test_scanner_summary_renders_high_critical_table_and_truncates_above_50(self) -> None:
+        step, = (s for s in self.steps if s.get("id") == "scanners")
+        with tempfile.TemporaryDirectory() as tmp:
+            grype_results = [
+                {
+                    "ruleId": f"CVE-2026-{i:04d}",
+                    "level": "error",
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": f"pkg/a-{i}"}}}],
+                    "message": {"text": f"High vuln {i} | detail"},
+                }
+                for i in range(52)
+            ] + [{"ruleId": "CVE-2026-MED", "level": "warning", "message": {"text": "Medium ignored"}}]
+            trivy_results = [
+                {
+                    "ruleId": "CVE-2026-9999",
+                    "level": "error",
+                    "locations": [{"physicalLocation": {"artifactLocation": {"uri": "usr/bin/app"}}}],
+                    "message": {"text": "Critical vuln"},
+                }
+            ]
+            (Path(tmp) / "grype-in.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": grype_results}]}))
+            (Path(tmp) / "trivy.sarif").write_text(json.dumps({"version": "2.1.0", "runs": [{"results": trivy_results}]}))
+            out = Path(tmp) / "github_output"
+            summary = Path(tmp) / "step_summary.md"
+            out.touch()
+            summary.touch()
+            subprocess.run(
+                ["bash", "-c", step["run"]],
+                cwd=tmp,
+                check=True,
+                capture_output=True,
+                env={
+                    "PATH": os.environ["PATH"],
+                    "GITHUB_OUTPUT": str(out),
+                    "GITHUB_STEP_SUMMARY": str(summary),
+                    "GRYPE_SARIF": "grype-in.sarif",
+                },
+            )
+            self.assertTrue((Path(tmp) / "grype.sarif").is_file())
+            rendered = (Path(tmp) / "findings-summary.md").read_text()
+            self.assertIn("CVE-2026-0000", rendered)
+            self.assertNotIn("CVE-2026-MED", rendered)
+            self.assertIn("Showing 50 of 53", rendered)
+            self.assertIn("High vuln 0 \\| detail", rendered)
+            self.assertIn("CVE-2026-0000", summary.read_text())
+
+    def test_sarif_and_summary_are_archived_for_seven_days_and_appended_to_issue(self) -> None:
+        preserve, = (s for s in self.steps if s.get("name") == "Preserve evidence on the runner")
+        upload, = (s for s in self.steps if s.get("name") == "upload refreshed SBOM/VEX")
+        for expected in ("grype.sarif", "trivy.sarif", "findings-summary.md"):
+            self.assertIn(expected, preserve["with"]["path"])
+            self.assertIn(expected, upload["with"]["path"])
+        self.assertEqual(upload["with"]["retention-days"], 7)
+        self.assertIn("findings-summary.md", self.step["run"])
+
 
 if __name__ == "__main__":
     unittest.main()

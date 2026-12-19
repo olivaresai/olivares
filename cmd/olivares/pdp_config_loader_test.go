@@ -109,11 +109,9 @@ func pdpSecretRequest(sensitivity string) auth.Request {
 }
 
 // TestGovernancePDPValidConfigurationsAreRetained pins the configurations that must
-// keep building exactly as they did before CP1. "Options" is the observable: 0 means
-// the native ABAC engine alone, 1 means the configured deny-overlay survived the
-// loader. Nothing here may become an error as a side effect of rejecting invalid
-// input — including the malformed-but-nonempty OPA URL, which construction does not
-// parse today and which CP1 does not start parsing.
+// keep building cleanly. "Options" is the observable: 0 means the native ABAC engine
+// alone, 1 means the configured deny-overlay survived the loader. Nothing valid here
+// may become an error as a side effect of rejecting invalid input.
 func TestGovernancePDPValidConfigurationsAreRetained(t *testing.T) {
 	valid := pdpPolicyFile(t, "valid.cedar", pdpForbidSecret)
 	empty := pdpPolicyFile(t, "empty.cedar", "")
@@ -150,10 +148,6 @@ func TestGovernancePDPValidConfigurationsAreRetained(t *testing.T) {
 			"OLIVARES_PDP_OPA_URL":   " http://127.0.0.1:8181 ",
 			"OLIVARES_PDP_OPA_PATH":  " authz.allow ",
 			"OLIVARES_PDP_OPA_TOKEN": pdpMarkerToken}, 1},
-		{"malformed but nonempty opa url is NOT a construction error", map[string]string{
-			"OLIVARES_PDP_ENGINE":   "opa",
-			"OLIVARES_PDP_OPA_URL":  "::not a url::",
-			"OLIVARES_PDP_OPA_PATH": "authz.allow"}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// A build without the Open Policy Agent adapter (the Community export)
@@ -207,6 +201,11 @@ func TestGovernancePDPInvalidConfigurationsAreClassified(t *testing.T) {
 		{"opa base url is slashes only", map[string]string{
 			"OLIVARES_PDP_ENGINE":   "opa",
 			"OLIVARES_PDP_OPA_URL":  " /// ",
+			"OLIVARES_PDP_OPA_PATH": "authz.allow"},
+			errPDPOPASettingsInvalid},
+		{"opa base url is malformed", map[string]string{
+			"OLIVARES_PDP_ENGINE":   "opa",
+			"OLIVARES_PDP_OPA_URL":  "::not a url::",
 			"OLIVARES_PDP_OPA_PATH": "authz.allow"},
 			errPDPOPASettingsInvalid},
 		{"opa decision path unset", map[string]string{

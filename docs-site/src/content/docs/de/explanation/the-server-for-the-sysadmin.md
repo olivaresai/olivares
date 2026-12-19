@@ -173,7 +173,7 @@ setzt ihn anstelle des Tokens ein, nur an der eigenen Adresse des Anbieters. Ein
 aus der Sitzung kopiertes Token bekommt vom Anbieter keine Antwort. Der Proxy einer
 anderen Sitzung lehnt es ab, und nach dem Ende der Sitzung hält kein Proxy es mehr.
 Das funktioniert für Claude Code mit einem Anthropic-Schlüssel, Codex mit einem
-OpenAI- oder OpenAI-kompatiblen Schlüssel, Antigravity (und dem Legacy-Treiber `gemini-cli`) mit
+OpenAI- oder OpenAI-kompatiblen Schlüssel, Antigravity mit
 einem Gemini-Schlüssel, OpenCode mit einem Anthropic-, OpenAI-, xAI- oder OpenAI-kompatiblen
 Schlüssel, Qwen Code mit einem OpenAI- oder OpenAI-kompatiblen Schlüssel, Mistral Vibe mit
 einem OpenAI-kompatiblen Schlüssel sowie Kimi Code oder GLM Agent mit einem Anthropic- oder

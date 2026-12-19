@@ -715,6 +715,7 @@ env GIT_CONFIG_KEY_2=credential.https://github.com/acme/widgets.git.helper
 env GIT_CONFIG_VALUE_2=
 env GIT_CONFIG_KEY_3=credential.https://github.com/acme/widgets.git.helper
 env GIT_CONFIG_VALUE_3=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
+env ENABLE_TOOL_SEARCH=false
 allow []
 net providers=[https://api.anthropic.com] controls=[https://127.0.0.1:7/v1/hooks,https://127.0.0.1:7/session/mcp]
 fs rw=[<folder>,<config>,<user>] ro=[<data>/run/<run>/git-credential-*,<data>/run/<run>,<data>/run/<run>/mcp-*.json] protect=[/srv/olivares]
@@ -761,6 +762,7 @@ env GIT_CONFIG_KEY_2=credential.https://github.com/acme/widgets.git.helper
 env GIT_CONFIG_VALUE_2=
 env GIT_CONFIG_KEY_3=credential.https://github.com/acme/widgets.git.helper
 env GIT_CONFIG_VALUE_3=!f() { test "$1" = get && cat '<data>/run/<run>/git-credential-*'; }; f
+env ENABLE_TOOL_SEARCH=false
 allow []
 net providers=[https://api.anthropic.com] controls=[https://127.0.0.1:7/v1/hooks,https://127.0.0.1:7/session/mcp]
 fs rw=[<folder>,<config>,<user>] ro=[<data>/run/<run>/git-credential-*,<data>/run/<run>,<data>/run/<run>/mcp-*.json] protect=[/srv/olivares]

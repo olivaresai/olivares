@@ -292,7 +292,7 @@ func TestBootBoundModulesAreNotAppliedLive(t *testing.T) {
 	if got := bootBoundChange(have, with("recording", "inferenceproxy", "finops", "notify", "knowledge")); len(got) != 0 {
 		t.Fatalf("modules that follow live = %v, want none", got)
 	}
-	if got := bootBoundChange(mustProfile(t, nil), have); !slices.Contains(got, "eventing") {
+	if got := bootBoundChange(mustProfile(t, nil), with("eventing")); !slices.Contains(got, "eventing") {
 		t.Fatalf("turning eventing on = %v, want eventing", got)
 	}
 }
@@ -390,7 +390,8 @@ func TestModuleSelectionMarksModulesThatHoldData(t *testing.T) {
 // The read side says which module changes apply live: every module does except a
 // boot-bound one, whose wiring the engine builds once at start.
 func TestModuleSelectionDTOSaysWhichChangesApplyLive(t *testing.T) {
-	dto := moduleSelectionDTO(standardModuleSelection(), mustProfile(t, standardModuleSelection()), nil)
+	withEventing := append(standardModuleSelection(), "eventing")
+	dto := moduleSelectionDTO(withEventing, mustProfile(t, withEventing), nil)
 	if len(dto.Modules) == 0 {
 		t.Fatal("no modules in the selection")
 	}
@@ -451,6 +452,7 @@ func TestModuleSelectionReadsRunningFromTheEngine(t *testing.T) {
 // does not run eventing, turning siemforward on waits for the next start.
 func TestAppliesLiveCountsTheModulesAChangeBringsWithIt(t *testing.T) {
 	without := slices.DeleteFunc(standardModuleSelection(), func(n string) bool { return n == "eventing" })
+	withEventing := append(slices.Clone(without), "eventing")
 	states := func(selected []string) map[string]bool {
 		out := map[string]bool{}
 		for _, m := range moduleSelectionDTO(selected, mustProfile(t, selected), nil).Modules {
@@ -462,7 +464,7 @@ func TestAppliesLiveCountsTheModulesAChangeBringsWithIt(t *testing.T) {
 	if off["siemforward"] || off["eventing"] || !off["finops"] {
 		t.Fatalf("eventing off: applies_live siemforward=%v eventing=%v finops=%v, want false, false, true", off["siemforward"], off["eventing"], off["finops"])
 	}
-	if on := states(standardModuleSelection()); !on["siemforward"] || on["eventing"] {
+	if on := states(withEventing); !on["siemforward"] || on["eventing"] {
 		t.Fatalf("eventing on: applies_live siemforward=%v eventing=%v, want true, false", on["siemforward"], on["eventing"])
 	}
 }

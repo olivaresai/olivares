@@ -29,6 +29,7 @@ import (
 // check of names, and the doors themselves are the derived ones.
 func TestNoRevealDoorOpensASecretThatAgentsUse(t *testing.T) {
 	creds, userID, store := vaultCLISession(t)
+	entitled(t)
 	const canary = "agent-cli-fixture-value-0123456789"
 	names := []string{"env/facturas", "mcp/github", "credential/prod-db"}
 	for _, name := range names {

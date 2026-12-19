@@ -27,14 +27,15 @@ type EnvHandler struct {
 	Lookup func(string) (string, bool)
 }
 
-// referencedEnv holds every variable an `env:` reference has resolved in this
-// process: the engine reads its value as a secret reference. Only a variable that
-// is set is recorded, so the set never outgrows the process environment.
+// referencedEnv holds every variable an `env:` reference of the engine's
+// configuration names: noted when the configuration is read (NoteReferences) and
+// when a reference is resolved. Only a variable that is set is recorded, so the set
+// never outgrows the process environment.
 var referencedEnv sync.Map
 
 // EnvReferenced reports whether an `env:` reference (a `--dsn env:<NAME>` at boot,
-// a connector's secret field) has resolved the variable in this process, so
-// whatever the engine launches can be kept from inheriting it.
+// a connector's secret field) names the variable, so whatever the engine launches can
+// be kept from inheriting it (EngineEnv).
 func EnvReferenced(name string) bool {
 	_, ok := referencedEnv.Load(name)
 	return ok

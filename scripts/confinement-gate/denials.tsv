@@ -297,6 +297,9 @@ refused	olivares_t	ssh_exec_t	file	execute_no_trans
 refused	olivares_t	systemd_unit_file_t	file	append	
 refused	olivares_t	systemd_unit_file_t	file	unlink	
 refused	olivares_t	systemd_unit_file_t	file	write	
+refused	olivares_t	tpm_device_t	chr_file	open	
+refused	olivares_t	tpm_device_t	chr_file	read	
+refused	olivares_t	tpm_device_t	chr_file	write	
 refused	olivares_t	unreserved_port_t	tcp_socket	name_bind	
 refused	olivares_t	var_lib_t	dir	read	
 refused	olivares_t	var_log_t	dir	read	

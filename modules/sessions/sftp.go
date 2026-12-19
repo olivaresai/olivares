@@ -536,6 +536,36 @@ func (m *Module) sftpRights(cred *sftpCredential) error {
 	return err
 }
 
+// sftpHoldRefused checks whether an active legal hold (or an unavailable hold check)
+// forbids writable SFTP access to cred's folder. Read-only credentials destroy nothing.
+func (m *Module) sftpHoldRefused(cred *sftpCredential) error {
+	if cred.readOnly || m.holdGate == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := m.guardFolderHold(ctx, cred.mc.Tenant, cred.folderRef); err != nil {
+		return err
+	}
+	if !cred.mc.Principal.UserID.IsZero() {
+		if err := m.guardSubjectsHold(ctx, cred.mc.Tenant, [][2]string{{holdSubjectUser, cred.mc.Principal.UserID.String()}}, "the folder",
+			"a legal hold covers this person; writable SFTP access is refused until the hold is released"); err != nil {
+			return err
+		}
+	}
+	ws, err := m.resolveLaunchWorkspace(ctx, cred.mc.Tenant, cred.folderRef)
+	if err != nil {
+		m.warnf("sessions: could not resolve folder for SFTP legal-hold check; refusing writable access (fail closed)", "workspace_ref", cred.folderRef, "err", redactErr(err))
+		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; writable SFTP access is refused"}, "legal_hold_unavailable"}
+	}
+	if ws == nil {
+		m.warnf("sessions: folder unresolved for SFTP legal-hold check; refusing writable access (fail closed)", "workspace_ref", cred.folderRef)
+		return &codedRunErr{&runErr{http.StatusServiceUnavailable, "legal-hold check unavailable; writable SFTP access is refused"}, "legal_hold_unavailable"}
+	}
+	defer ws.close()
+	return m.guardFolderTreeHold(ctx, cred.mc.Tenant, ws)
+}
+
 // sftpSession is one open sftp-server for one person in one folder.
 type sftpSession struct {
 	s     *sftpService
@@ -567,10 +597,39 @@ func (s *sftpService) start(cred *sftpCredential, ch ssh.Channel) (*sftpSession,
 	if err != nil || ws == nil {
 		return nil, &runErr{404, "the folder is not available on this server"}
 	}
-	child, err := s.m.startSFTPChild(ctx, ws, s.program, cred.readOnly || ws.mountMode == mountRO)
-	if err != nil {
-		ws.close()
-		return nil, &runErr{502, "the session could not start: " + redactErr(err)}
+	readOnly := cred.readOnly || ws.mountMode == mountRO
+	var child *sftpChild
+	if !readOnly {
+		// Re-check legal holds under the store's disposition barrier before starting a
+		// writable sftp-server child, closing the window between credential issue and connect.
+		err = s.m.underLegalHolds(ctx, cred.mc.Tenant, "sftp-start", func(ctx context.Context) error {
+			if err := s.m.guardFolderTreeHold(ctx, cred.mc.Tenant, ws); err != nil {
+				return err
+			}
+			if !cred.mc.Principal.UserID.IsZero() {
+				if err := s.m.guardSubjectsHold(ctx, cred.mc.Tenant, [][2]string{{holdSubjectUser, cred.mc.Principal.UserID.String()}}, "the folder",
+					"a legal hold covers this person; writable SFTP access is refused until the hold is released"); err != nil {
+					return err
+				}
+			}
+			holdWindow("sftp-start", "destroy")
+			var serr error
+			child, serr = s.m.startSFTPChild(ctx, ws, s.program, false)
+			if serr != nil {
+				return &runErr{502, "the session could not start: " + redactErr(serr)}
+			}
+			return nil
+		})
+		if err != nil {
+			ws.close()
+			return nil, err
+		}
+	} else {
+		child, err = s.m.startSFTPChild(ctx, ws, s.program, true)
+		if err != nil {
+			ws.close()
+			return nil, &runErr{502, "the session could not start: " + redactErr(err)}
+		}
 	}
 	ss := &sftpSession{s: s, cred: cred, ch: ch, child: child, begun: time.Now(),
 		done: make(chan struct{}), watchStop: make(chan struct{}), releaseHandles: ws.close}
@@ -684,6 +743,8 @@ func (ss *sftpSession) watch() {
 			ss.close("idle")
 		case ss.s.m.sftpRights(ss.cred) != nil:
 			ss.close("access_revoked")
+		case ss.s.m.sftpHoldRefused(ss.cred) != nil:
+			ss.closeSaying("legal_hold", "this folder is under a legal hold; writable SFTP sessions are closed")
 		}
 	}
 }

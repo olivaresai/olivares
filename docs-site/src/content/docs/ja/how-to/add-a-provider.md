@@ -177,26 +177,18 @@ Vertex AI / Agent Platform（`agent-platform`）を選べます。Google Cloud �
 した後、`olivares tool login antigravity --account <name>` はブラウザーのアドレスバーに
 あるリダイレクト URL を求めます。
 
-Gemini CLI も Google 自身の API アドレスで `gemini` プロバイダーキーを使い、独自のエンドポイントは
-受け付けません。**AI ツール** から、または `olivares tool install gemini` でインストールします。
-公式のポータブルバンドルにはエンジンホスト上の Node.js 20 以降が必要です。まずは API キーから始め
-てください。2026 年 6 月 18 日以降、Gemini CLI は有料の Gemini API キー、または Gemini Code
-Assist Standard / Enterprise アカウントで動作し、無料の個人 Google アカウント、Google AI Pro、
-Google AI Ultra では動作しなくなりました。Code Assist の Google アカウントを使う場合は、Gemini
-プロファイルを作成して `olivares tool login gemini --account <name>` を実行します。各プロファイルは
-専用のネイティブ `.gemini` 認証ホームを持ちます。API キープロファイルは、ネイティブの Google、
-Vertex、またはゲートウェイ設定との競合がある場合、別の資格情報を勝手に選ぶのではなく拒否します。
-
 ## 4. 最初のセッションを起動する
 
 ```sh
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent session create \
   --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
 ```
+
+`--dlp off` は、コンテンツ分類なしでフォルダーを登録します。この分類は Olivares AI Community には含まれません。Olivares AI Engineer 以上ではこのオプションを省略でき、読み取られる内容にラベルが付きます。
 
 `--provider-profile` はプロファイルを明示的に選択します。プロファイルを使った起動が
 有効な場合、省略するとエンジンが既定のツールである Claude Code のプロファイルを

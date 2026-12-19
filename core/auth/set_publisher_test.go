@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/store"
 )
 
 func TestValidatePublisherKeysRejectsNoneAndHS(t *testing.T) {
@@ -98,5 +99,49 @@ func TestJTIDuplicateSuppression(t *testing.T) {
 	// Empty jti is always OK (some SETs may omit it)
 	if err := a.CheckJTIDuplicate(ctx, "pub1", "", 3600); err != nil {
 		t.Fatalf("empty jti: %v", err)
+	}
+}
+
+func TestPublisherRegistryCorruptSettingsSurfaceError(t *testing.T) {
+	ctx := context.Background()
+	st := testStore(t)
+	a := auth.NewAuthenticator(st, nil)
+	super := mustSuperadmin(t, ctx, a)
+	tenant := provisionTenant(t, st, "corrupt-org")
+	signer := newES256Signer(t)
+
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		org, err := sc.Org(ctx)
+		if err != nil {
+			return err
+		}
+		settings := org.Settings
+		if settings == nil {
+			settings = map[string]any{}
+		}
+		settings["set_publishers"] = "corrupt-not-an-object"
+		_, err = sc.SetOrgSettings(ctx, settings, org.Version)
+		return err
+	}); err != nil {
+		t.Fatalf("seed corrupt settings: %v", err)
+	}
+
+	if _, err := a.PublisherFor(ctx, tenant, "okta-prod"); err == nil || errors.Is(err, auth.ErrSETPublisherNotFound) {
+		t.Fatalf("PublisherFor on corrupt settings = %v, want non-nil decode error (not ErrSETPublisherNotFound)", err)
+	}
+
+	pub := auth.SETPublisher{
+		ID:        "okta-prod",
+		Enabled:   true,
+		Issuer:    "https://okta.example.com",
+		Audiences: []string{"https://olivares.example.com"},
+		Keys:      []auth.SETVerificationKey{{Kid: "k1", Alg: "ES256", PEM: signer.pem}},
+	}
+	if err := a.ConfigurePublisher(ctx, super, tenant, pub); err == nil {
+		t.Fatal("ConfigurePublisher on corrupt settings succeeded, want error instead of silent overwrite")
+	}
+
+	if err := a.RemovePublisher(ctx, super, tenant, "okta-prod"); err == nil || errors.Is(err, auth.ErrSETPublisherNotFound) {
+		t.Fatalf("RemovePublisher on corrupt settings = %v, want non-nil decode error (not ErrSETPublisherNotFound)", err)
 	}
 }

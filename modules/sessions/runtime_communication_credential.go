@@ -31,9 +31,14 @@ type runtimeCredentials struct {
 type runtimeCredentialRecoveryContextKey struct{}
 
 func (m *Module) runtimeData(ctx context.Context) api.ModuleData {
-	if _, recovering := ctx.Value(runtimeCredentialRecoveryContextKey{}).(struct{}); recovering &&
-		m.RecoveryData != nil {
-		return m.RecoveryData
+	if m == nil || m.Dependencies == nil {
+		return nil
+	}
+	if ctx != nil {
+		if _, recovering := ctx.Value(runtimeCredentialRecoveryContextKey{}).(struct{}); recovering &&
+			m.RecoveryData != nil {
+			return m.RecoveryData
+		}
 	}
 	return m.Data
 }

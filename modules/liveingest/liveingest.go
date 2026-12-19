@@ -140,7 +140,7 @@ func (m *Module) Start(context.Context) error {
 	} else {
 		m.log.Info("liveingest: Observed-text producer OFF (deny-closed default); no guardrail.observed is published — the security detect half is empty until an operator opts in (OLIVARES_LIVEINGEST_INSPECT_OBSERVED_REFS=1). Deeper content surfaces (prompt/output/tool bodies) are not available in-process under the out-of-process connector + frozen wire")
 	}
-	m.log.Info("liveingest: voice telemetry observe seam is live when the OpenAI Realtime SIP call plane is configured; otherwise no backend publishes voice.telemetry.observed and the observe half stays honestly empty, never fabricated")
+	m.log.Info("liveingest: in-process voice telemetry probe is dormant (no wired caller; when the OpenAI Realtime SIP call plane is configured, module:voice publishes voice.telemetry.observed directly)")
 	return nil
 }
 

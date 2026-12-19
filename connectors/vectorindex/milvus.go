@@ -9,12 +9,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // milvus backend — Milvus v2 (2.3+) via the HTTP REST API. It follows the same
@@ -47,17 +50,82 @@ type milvus struct {
 	dim   int
 }
 
+var defaultMilvusHTTPTransport = netbind.WrapOutboundTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
+func refuseMilvusCrossOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("vectorindex: milvus stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !milvusOriginEqual(req.URL, first) {
+		return fmt.Errorf("vectorindex: milvus refusing cross-origin redirect to %q (request origin is %q)", req.URL.Host, first.Host)
+	}
+	return nil
+}
+
+func milvusOriginEqual(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && milvusEffectivePort(a) == milvusEffectivePort(b)
+}
+
+func milvusEffectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
 func openMilvus(cfg Config) (Backend, error) {
+	timeout := cfg.Timeout
+	if timeout <= 0 {
+		timeout = defaultTimeout
+	}
 	doer := cfg.Doer
-	if doer == nil {
-		doer = http.DefaultClient
+	switch d := doer.(type) {
+	case nil:
+		doer = &http.Client{
+			Timeout:       timeout,
+			Transport:     defaultMilvusHTTPTransport,
+			CheckRedirect: refuseMilvusCrossOriginRedirect,
+		}
+	case *http.Client:
+		if d.Timeout <= 0 || d.CheckRedirect == nil || d.Transport == nil {
+			hardened := *d
+			if hardened.Timeout <= 0 {
+				hardened.Timeout = timeout
+			}
+			if hardened.CheckRedirect == nil {
+				hardened.CheckRedirect = refuseMilvusCrossOriginRedirect
+			}
+			if hardened.Transport == nil {
+				hardened.Transport = defaultMilvusHTTPTransport
+			}
+			doer = &hardened
+		}
 	}
 	return &milvus{
 		base:       strings.TrimRight(cfg.DSN, "/"),
 		collection: cfg.Namespace,
 		apiKey:     cfg.APIKey,
 		doer:       doer,
-		to:         cfg.Timeout,
+		to:         timeout,
 		dim:        cfg.Dim,
 	}, nil
 }

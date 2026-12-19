@@ -255,12 +255,14 @@ tenants que instaló setup, que los roles de Olivares AI no pueden recrear; borr
 el archivo cuando la restauración esté verificada. En una base de datos de un
 único rol, omite `--owner-dsn`.
 
-En PostgreSQL 18, pon `max_locks_per_transaction = 256` en el `postgresql.conf`
-del servidor y reinicia PostgreSQL antes de restaurar: reemplazar el estado del
-servidor nuevo borra y vuelve a crear todas las tablas en una sola transacción, y
-la tabla de bloqueos por defecto se queda corta para eso en la 18 (la 15, la 16 y
-la 17 no necesitan cambios). Sin ello, la restauración falla entera, no cambia
-nada y nombra el parámetro.
+En PostgreSQL 15, 16, 17 y 18, pon `max_locks_per_transaction = 256` en el
+`postgresql.conf` del servidor y reinicia PostgreSQL antes de restaurar:
+reemplazar el estado del servidor nuevo borra y vuelve a crear todas las tablas
+en una sola transacción, y la tabla de bloqueos por defecto se queda corta para
+eso. Sin ello, la restauración falla entera, no cambia nada y nombra el
+parámetro. Para encontrar ese archivo, ejecuta `SHOW config_file` como superusuario de
+PostgreSQL en el servidor de la base de datos; con PostgreSQL instalado desde paquete:
+`sudo -u postgres psql -c 'SHOW config_file'`.
 
 Antes de escribir nada, la restauración comprueba lo que necesita fuera del directorio de datos y en cada sistema de archivos en el que escribe: que puede crear y escribir cada carpeta registrada; en SELinux, que cada carpeta tiene la regla que la etiqueta; que cada sistema de archivos tiene espacio para todo lo que cae en él, contando juntos el almacén, las carpetas y los archivos del directorio de datos cuando comparten uno (el espacio y los inodos que puede usar la cuenta que ejecuta la restauración: como root, cuentan también los bloques que el sistema de archivos reserva para root); y que ni el directorio de datos ni ninguna carpeta están bajo un punto de montaje que el sistema declara sin nada montado. Una línea de `/etc/fstab` declara su punto de montaje salvo que tenga `noauto`; una unidad de montaje de systemd lo declara cuando está habilitada y no enmascarada. Si falta algo, se detiene con el código de salida 5, nombra lo que falta y lo que hay que ejecutar, y deja el directorio de datos como estaba. Para un punto de montaje sin nada montado nombra cada salida, en este orden: el comando que lo monta; `--files-root <directory>`, para restaurar las carpetas en otro lugar; `--force`, para escribir en el disco de debajo (la restauración muestra entonces una línea de aviso por cada una de esas rutas, y el disco, una vez montado, oculta esos archivos); y, para un disco que ya no existe, la línea de `/etc/fstab` o la unidad que lo declara. Si otro programa llena un disco mientras la restauración escribe, una restauración de SQLite devuelve el estado que encontró y lo dice: las copias `*.pre-restore-*` recuperan sus nombres, lo que escribió se elimina y un archivo que reemplazó en una carpeta vuelve.
 
@@ -271,6 +273,34 @@ con el modo que le da el motor, así que el servicio arranca sobre los archivos
 restaurados sin nada más que hacer. Lo que root ya tenía allí conserva su
 propietario. Con `--force`, el store y las claves anteriores quedan junto a los
 restaurados como `*.pre-restore-*`; elimínalos cuando estés conforme.
+
+Con las carpetas registradas fuera del directorio de datos no ocurre lo mismo: sus
+archivos conservan los números de propietario y grupo que tenían en el primer servidor. Si
+`olivares` tiene otro número en este servidor, el servicio no puede abrir esa carpeta y
+responde `workspace root is not a directory on this node`. Ocurre cuando el primer servidor se
+instaló con la 1.0.0<!-- release-fixed --> o la 1.0.1<!-- release-fixed --> y este con una versión
+posterior, o cuando la cuenta recibió otro número por cualquier otro motivo. Después de
+restaurar, compara los números, con la ruta de tu carpeta:
+
+```bash
+sudo stat -c '%u:%g %n' /var/lib/olivares
+sudo stat -c '%u:%g %n' /srv/larkspur/platform-api
+```
+
+Si la segunda línea muestra los números que `olivares` tenía en el primer servidor y no los
+de la primera línea, entrega esos archivos a la cuenta de este servidor antes de arrancar el
+servicio, una vez por cada carpeta así. Aquí los números antiguos son 999 y 989:
+
+```bash
+sudo find /srv/larkspur/platform-api -xdev -uid 999 -exec chown -h olivares {} +
+sudo find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
+```
+
+Solo cambia lo que lleva esos dos números: los archivos de otra persona conservan su
+propietario, un enlace simbólico cambia él mismo y no el archivo al que lleva, y el contenido
+de un sistema de archivos montado dentro de la carpeta no se toca. Olivares AI no añade entradas ACL a
+estas carpetas; si tú le diste una a la cuenta, sustitúyela, con los permisos que tenía:
+`sudo setfacl -x u:999 -m u:olivares:rw <file>`.
 
 La secuencia de restauración es deliberada: primero las claves de firma (fail-closed al
 sobrescribir — `--force` es la anulación explícita), luego el snapshot del store, y

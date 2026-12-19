@@ -320,8 +320,13 @@ func (s *Service) refresh(w http.ResponseWriter, r *http.Request) {
 	}
 	s.record(r.URL.Path, body)
 	id := str(body, "instance_id")
+	fp := str(body, "fingerprint")
 	in := s.instances[id]
 	rt := str(body, "refresh_token")
+	presentedCred := strings.TrimSpace(rt)
+	if presentedCred == "" {
+		presentedCred = strings.TrimSpace(str(body, "key"))
+	}
 	authOK := false
 	if in != nil {
 		if rt != "" {
@@ -333,16 +338,16 @@ func (s *Service) refresh(w http.ResponseWriter, r *http.Request) {
 	// The service's order: the credential, the fingerprint, the activation's status, the subscription.
 	switch {
 	case s.Refuse != "":
-		refuse(w, http.StatusForbidden, s.Refuse, "server activation is refused", true)
+		s.refuseRefresh(w, id, fp, presentedCred, s.Refuse, "server activation is refused")
 		return
 	case s.ended[id]:
-		refuse(w, http.StatusForbidden, "instance_deactivated", "server activation is no longer active", true)
+		s.refuseRefresh(w, id, fp, presentedCred, "instance_deactivated", "server activation is no longer active")
 		return
 	case !authOK:
-		refuse(w, http.StatusForbidden, "invalid_credential", "activation credential is invalid", true)
+		s.refuseRefresh(w, id, fp, presentedCred, "invalid_credential", "activation credential is invalid")
 		return
-	case in.fingerprint != str(body, "fingerprint"):
-		refuse(w, http.StatusForbidden, "fingerprint_mismatch", "server fingerprint does not match this activation", true)
+	case in.fingerprint != fp:
+		s.refuseRefresh(w, id, fp, presentedCred, "fingerprint_mismatch", "server fingerprint does not match this activation")
 		return
 	}
 	// A refresh keeps the refresh token and sends none back, as the service does: only an activation rotates it.
@@ -635,6 +640,43 @@ func (s *Service) signChannelToken(in *instance) (string, error) {
 	}
 	enc := base64.RawURLEncoding
 	return activation.ChannelTokenPrefix + enc.EncodeToString(payload) + "." + enc.EncodeToString(ed25519.Sign(s.Signer, payload)), nil
+}
+
+func (s *Service) signRefusalToken(instanceID, reason, fingerprint, credential string) (string, error) {
+	if len(s.Signer) != ed25519.PrivateKeySize {
+		return "", fmt.Errorf("stand-in has no Ed25519 signing key")
+	}
+	credSum := sha256.Sum256([]byte(credential))
+	now := s.Now().UTC().Truncate(time.Second)
+	payload, err := json.Marshal(activation.RefusalTokenClaims{
+		Version:     2,
+		Type:        activation.RefusalTokenType,
+		Subject:     instanceID,
+		Reason:      reason,
+		Fingerprint: fingerprint,
+		Credential:  hex.EncodeToString(credSum[:]),
+		IssuedAt:    now.Unix(),
+		ExpiresAt:   now.Add(activation.RefusalTokenTTL).Unix(),
+	})
+	if err != nil {
+		return "", err
+	}
+	enc := base64.RawURLEncoding
+	return activation.RefusalTokenPrefix + enc.EncodeToString(payload) + "." + enc.EncodeToString(ed25519.Sign(s.Signer, payload)), nil
+}
+
+func (s *Service) refuseRefresh(w http.ResponseWriter, instanceID, fingerprint, credential, errCode, message string) {
+	proof, err := s.signRefusalToken(instanceID, errCode, fingerprint, credential)
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "upstream_unavailable", "license signing unavailable", false)
+		return
+	}
+	writeJSON(w, http.StatusForbidden, map[string]string{
+		"error":         errCode,
+		"reason":        errCode,
+		"message":       message,
+		"refusal_proof": proof,
+	})
 }
 
 // HoldKey makes key active on another server, for the «already active elsewhere» case: the server

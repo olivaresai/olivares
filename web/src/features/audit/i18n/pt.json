@@ -26,7 +26,8 @@
     "verified": "Cadeia verificada",
     "invalid": "Falha na verificação da cadeia ou de um ponto de controle",
     "localCheck": "Verifica os elos da cadeia e os pontos de controle assinados com a chave deste servidor.",
-    "cliHint": "Para uma verificação completa offline, incluindo as assinaturas dos eventos, execute:"
+    "cliHint": "Para uma verificação completa offline, incluindo as assinaturas dos eventos, execute:",
+    "selectOrganization": "Selecione uma organização para verificar sua cadeia de auditoria."
   },
   "notice": {
     "signedAt": "Cadeia verificada · atestada até à entrada {{seq}} pelo ponto de controlo de {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Chave de fornecedor adicionada",
     "sessions_provider_record_repoint": "Endereço da chave de fornecedor alterado",
     "sessions_provider_record_change_refused": "Alteração da chave de fornecedor recusada",
+    "sessions_run_acp_file_write": "Ficheiro escrito pela sessão via ACP",
     "sessions_run_activity": "Atividade da sessão consultada",
     "sessions_run_activity_agent": "Atividade do agente de uma sessão consultada",
     "sessions_run_agent_start": "Sessão iniciada por outra sessão",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Restrição de pastas levantada",
     "sessions_providers_assigned": "Regra de atribuição de fornecedores registrada",
     "sessions_providers_lifted": "Regra de atribuição de fornecedores levantada",
-    "sessions_restrictions_lifted": "Controle armazenado levantado"
+    "sessions_restrictions_lifted": "Controle armazenado levantado",
+    "sessions_run_queue_dispatch_denied": "Envio de mensagem em fila da sessão recusado",
+    "governance_approval_workspace_drift_blocked": "Aprovação bloqueada por alteração no espaço de trabalho",
+    "governance_approval_workspace_drift_verified": "Instantâneo do espaço de trabalho verificado para aprovação",
+    "sessions_proxy_policy_block": "Tráfego de saída da sessão bloqueado pela política de conteúdo",
+    "sessions_proxy_policy_inspect": "Tráfego de saída da sessão inspecionado pela política de conteúdo",
+    "sessions_proxy_policy_observe": "Tráfego de saída da sessão observado pela política de conteúdo",
+    "sessions_proxy_policy_redact": "Tráfego de saída da sessão ocultado pela política de conteúdo",
+    "governance_approval_escalation_blocked": "Escalonamento de aprovação bloqueado",
+    "governance_approval_escalation_routed": "Escalonamento de aprovação encaminhado"
   },
   "targets": {
     "core_policy": "Política"

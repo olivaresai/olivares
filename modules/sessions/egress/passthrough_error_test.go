@@ -6,11 +6,13 @@ package egress
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/store"
@@ -37,5 +39,27 @@ func TestPassThroughErrorAnswers(t *testing.T) {
 				t.Fatalf("answered %d, want %d (body %q)", rec.Code, c.status, rec.Body.String())
 			}
 		})
+	}
+}
+
+// Regression test: passThroughErrorFor distinguishes an untrusted upstream
+// TLS certificate from a generic dial failure, answers 502 with the trust-store explanation,
+// and notifies onTLSError with the host and safe static reason.
+func TestPassThroughErrorSurfacesUntrustedTLS(t *testing.T) {
+	rec := httptest.NewRecorder()
+	var gotHost, gotDetail string
+	err := fmt.Errorf("pass-through: %w", x509.UnknownAuthorityError{})
+	passThroughErrorFor(rec, "10.254.205.20", err, func(host, detail string) {
+		gotHost, gotDetail = host, detail
+	})
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (body %q)", rec.Code, rec.Body.String())
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "does not trust the certificate of 10.254.205.20") || !strings.Contains(body, "trust store") {
+		t.Fatalf("body = %q, want trust-store explanation for 10.254.205.20", body)
+	}
+	if gotHost != "10.254.205.20" || gotDetail != "unknown certificate authority" {
+		t.Fatalf("onTLSError = (%q, %q), want (10.254.205.20, unknown certificate authority)", gotHost, gotDetail)
 	}
 }

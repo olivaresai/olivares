@@ -7,7 +7,7 @@ import Router from 'express-promise-router';
 
 import { OlivaresConfig } from '../config';
 import { RouteKey, pickQuery, upstreamPathFor } from '../allowlist';
-import { buildUpstreamHeaders, buildUpstreamUrl } from '../upstream';
+import { buildUpstreamHeaders, buildUpstreamUrl, fetchUpstream } from '../upstream';
 
 /** RouterOptions are the wired backend services + the parsed control-plane config. */
 export interface RouterOptions {
@@ -78,14 +78,16 @@ export async function createRouter(options: RouterOptions): Promise<express.Rout
 
       let upstream: Response;
       try {
-        upstream = await doFetch(url, {
-          method: 'GET',
+        upstream = await fetchUpstream({
+          url,
           headers,
-          signal: AbortSignal.timeout(config.timeoutMs),
+          timeoutMs: config.timeoutMs,
+          fetchImpl: doFetch,
         });
       } catch (err) {
-        // Network failure / timeout: the upstream is unreachable, not the client's
-        // fault. Never echo the error detail (it may name internal hosts).
+        // Network failure / timeout / redirect rejection: the upstream is
+        // unreachable or invalid, not the client's fault. Never echo the error
+        // detail (it may name internal hosts).
         logger.warn(`olivares proxy: upstream ${key} unreachable: ${String(err)}`);
         res.status(502).json({ error: { message: 'control plane unreachable' } });
         return;
@@ -115,6 +117,10 @@ export async function createRouter(options: RouterOptions): Promise<express.Rout
   router.get('/inventory/summary', proxy('inventorySummary'));
   router.get('/inventory/entities', proxy('inventoryEntities'));
   router.get('/sessions/live', proxy('sessionsLive'));
+  router.get('/sessions/live/by-id/:live_ref', proxy('sessionsLiveOne'));
+  router.get('/sessions/live/by-id/:live_ref/timeline', proxy('sessionsTimeline'));
+  // Backward-compatible proxy aliases for older portal frontends; upstream still
+  // resolves through the canonical /v1/m/sessions/live/by-id/{live_ref} route.
   router.get('/sessions/live/:ref', proxy('sessionsLiveOne'));
   router.get('/sessions/live/:ref/timeline', proxy('sessionsTimeline'));
   router.get('/access-map/graph', proxy('accessMapGraph'));

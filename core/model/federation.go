@@ -193,10 +193,28 @@ type FederationDomainClaim struct {
 	Domain string
 }
 
+// Canonical notified eIDAS Level of Assurance (LoA) URIs (eIDAS SAML Attribute Profile).
+const (
+	EIDASLoALow         = "http://eidas.europa.eu/LoA/low"
+	EIDASLoASubstantial = "http://eidas.europa.eu/LoA/substantial"
+	EIDASLoAHigh        = "http://eidas.europa.eu/LoA/high"
+)
+
+// IsValidEIDASMinLoA reports whether v is a supported eIDAS minimum LoA floor:
+// empty (disabled), substantial, or high. Matching is exact and case-sensitive.
+func IsValidEIDASMinLoA(v string) bool {
+	return v == "" || v == EIDASLoASubstantial || v == EIDASLoAHigh
+}
+
 // FederationAssuranceMapping names exact assertion values trusted as upstream
 // MFA. Nil lists use the protocol defaults; empty lists explicitly trust none.
 type FederationAssuranceMapping struct {
 	AMR          []string `json:"amr"`
 	ACR          []string `json:"acr"`
 	SAMLContexts []string `json:"saml_contexts"`
+	// EIDASMinLoA enforces an eIDAS Level of Assurance floor on SAML 2.0 sign-ins:
+	// "", "http://eidas.europa.eu/LoA/substantial", or "http://eidas.europa.eu/LoA/high".
+	// When set, AuthnRequests include RequestedAuthnContext (Comparison="minimum")
+	// and assertions below the floor fail closed with insufficient_assurance.
+	EIDASMinLoA string `json:"eidas_min_loa,omitempty"`
 }

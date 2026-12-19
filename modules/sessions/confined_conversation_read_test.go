@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
@@ -232,5 +233,238 @@ func TestConfinedMemberReadsOwnConversationAndRefusesOthers(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Regression test: a workspace-confined editor on Business reads their own
+// live run across GET /runs/{ref}, /activity, /messages, /queue, /changes, and /git even
+// when Claude's on-disk <sid>.jsonl transcript has not yet flushed (falling back to the
+// redacted live output ring), receives resolved provider/proof facts without spurious
+// missing-profile or unreadable-ledger errors, keeps "transcript":"pending" when the live
+// ring holds only an init frame, and refuses every other caller with 404.
+func TestConfinedEditorReadsAllFiveRunEndpointsAndLiveRing(t *testing.T) {
+	auth.SetTestHashParams(auth.TestArgonMemKiB, auth.TestArgonTime, auth.TestArgonThreads)
+	f := newStreamConfinementFixture(t, store.Config{Engine: store.EngineSQLite, DSN: ":memory:", Debug: true})
+	f.m.WorkAuthorizer = f.authz
+	f.gov.UseStanding(f.authr)
+	f.m.UseExecutionEnvironmentRef("confined-live-env")
+	f.m.rt.SteerOthers = func() error { return nil }
+
+	admin := f.adminLogin()
+	tenant := f.createOrg(admin, "confined-live-org")
+	hdr := tenantHdr(tenant)
+	ctx := context.Background()
+
+	var deptA, deptB model.ID
+	if err := f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		for slug, dst := range map[string]*model.ID{"engineering": &deptA, "finance": &deptB} {
+			ws, err := sc.Workspaces().Create(ctx, model.Workspace{Name: slug, Slug: slug, Status: model.StatusActive})
+			if err != nil {
+				return err
+			}
+			*dst = ws.ID
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	editorA := f.memberAs(t, admin, tenant, "noah-live@confined.test", deptA, auth.RoleEditor)
+	peerSameDept := f.memberAs(t, admin, tenant, "liam-live@confined.test", deptA, auth.RoleEditor)
+	otherDept := f.memberAs(t, admin, tenant, "olivia-live@confined.test", deptB, auth.RoleEditor)
+	unconfined := f.memberAs(t, admin, tenant, "nodept-live@confined.test", "", auth.RoleEditor)
+
+	editorAP, err := f.authr.Authenticate(ctx, editorA)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	baseTmp := t.TempDir()
+	configHome := filepath.Join(baseTmp, "config-home")
+	userHome := filepath.Join(baseTmp, "user-home")
+	runFolder := filepath.Join(baseTmp, "work-folder")
+	for _, dir := range []string{configHome, userHome, runFolder} {
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profResp := f.doJSON(http.MethodPost, "/v1/m/sessions/provider-profiles", admin, map[string]any{
+		"driver":      "claude",
+		"auth_source": "provider_account_home",
+		"config_home": configHome,
+		"user_home":   userHome,
+	}, hdr)
+	if profResp.code != http.StatusCreated {
+		t.Fatalf("create profile = %d %s", profResp.code, profResp.raw)
+	}
+	profRef, _ := profResp.body["profile_ref"].(string)
+
+	// Stub runGitStatusRead so /git exercises full authz, confinement, and openRunGitRead
+	// without invoking an external git binary.
+	prevGitRead := runGitStatusRead
+	var gitCheckedDir string
+	runGitStatusRead = func(g sessionGit, _ context.Context) (runGitStatus, error) {
+		gitCheckedDir = g.dir
+		return runGitStatus{Repository: false}, errFolderNotGit
+	}
+	t.Cleanup(func() { runGitStatusRead = prevGitRead })
+
+	// 1. Live Claude run with 4 completed turns in lr.ring and NO <sid>.jsonl on disk yet.
+	const liveRef = "run-confined-live-ring"
+	const liveSID = "5b0c1a6e-8427-4a2b-9c3d-000000000247"
+	if err := f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		runs, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		_, err = runs.Create(ctx, model.Record{
+			colRunRef:               liveRef,
+			colRunName:              "Noah live four turns",
+			colTransport:            string(TransportStreamJSON),
+			colPermissionMode:       "default",
+			colIsolation:            string(IsolationNative),
+			colState:                stateRunning,
+			colLastEventSeq:         int64(0),
+			colClaudeSessionID:      liveSID,
+			colRunWorkspacePath:     runFolder,
+			colRunLauncherUserID:    editorAP.UserID.String(),
+			colRunAuthzWorkspaceID:  deptA.String(),
+			colRunProfileID:         profRef,
+			colRunProfileDriver:     "claude",
+			colRunProfileEnvRef:     "confined-live-env",
+			colRunProfileConfigHome: configHome,
+			colRunProfileUserHome:   userHome,
+			colRunRegistrySecrets:   "[]",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	ring := newOutputRing(64, 1<<20)
+	now := time.Now().UTC()
+	ring.append(streamStdout, []byte(`{"type":"system","subtype":"init","session_id":"`+liveSID+`","model":"claude-sonnet-4-5"}`), now)
+	for i, word := range []string{"one", "two", "three", "four"} {
+		ring.append(streamStdout, []byte(`{"type":"user","uuid":"u-`+word+`","sessionId":"`+liveSID+`","message":{"role":"user","content":"Turn `+word+` question"}}`), now.Add(time.Duration(i*2+1)*time.Second))
+		ring.append(streamStdout, []byte(`{"type":"assistant","uuid":"a-`+word+`","sessionId":"`+liveSID+`","message":{"model":"claude-sonnet-4-5","content":[{"type":"text","text":"Turn `+word+` answer"}],"usage":{"input_tokens":120,"output_tokens":30}}}`), now.Add(time.Duration(i*2+2)*time.Second))
+	}
+	f.m.rt.putLive(&liveRun{
+		tenant:    tenant,
+		runRef:    liveRef,
+		transport: TransportStreamJSON,
+		ring:      ring,
+	})
+	t.Cleanup(func() { f.m.rt.dropLive(tenant, liveRef) })
+
+	// GET /runs/{ref} returns 200 with resolved provider/proof facts (no missing-profile or ledger-unreadable noise).
+	detail := f.doJSON(http.MethodGet, "/v1/m/sessions/runs/"+liveRef, editorA, nil, hdr)
+	if detail.code != http.StatusOK {
+		t.Fatalf("confined editor GET /runs/%s = %d %s, want 200", liveRef, detail.code, detail.raw)
+	}
+	if strings.Contains(detail.raw, "the provider profile no longer exists") || strings.Contains(detail.raw, "the ledger could not be read") {
+		t.Fatalf("confined editor GET /runs/%s carried spurious confinement fact errors: %s", liveRef, detail.raw)
+	}
+
+	// GET /activity falls back to lr.ring and reports transcript=read + model + context tokens.
+	act := f.doJSON(http.MethodGet, "/v1/m/sessions/runs/"+liveRef+"/activity", editorA, nil, hdr)
+	if act.code != http.StatusOK {
+		t.Fatalf("confined editor GET /activity = %d %s, want 200", act.code, act.raw)
+	}
+	var actDTO activityDTO
+	if err := json.Unmarshal([]byte(act.raw), &actDTO); err != nil {
+		t.Fatalf("decode activity: %v", err)
+	}
+	if actDTO.Transcript != activityTranscriptRead || actDTO.Model != "claude-sonnet-4-5" || actDTO.ContextTokens != 120 {
+		t.Fatalf("live-ring activity = %+v, want transcript=read model=claude-sonnet-4-5 context_tokens=120", actDTO)
+	}
+
+	// GET /messages falls back to lr.ring and returns all 8 messages (4 turns).
+	msgs := f.doJSON(http.MethodGet, "/v1/m/sessions/runs/"+liveRef+"/messages?role=all&text=1", editorA, nil, hdr)
+	if msgs.code != http.StatusOK {
+		t.Fatalf("confined editor GET /messages = %d %s, want 200", msgs.code, msgs.raw)
+	}
+	var msgDTO messagesDTO
+	if err := json.Unmarshal([]byte(msgs.raw), &msgDTO); err != nil {
+		t.Fatalf("decode messages: %v", err)
+	}
+	if msgDTO.Transcript != activityTranscriptRead || msgDTO.Total != 8 || !strings.Contains(msgs.raw, "Turn four answer") {
+		t.Fatalf("live-ring messages = %+v (raw %s), want transcript=read total=8 with Turn four answer", msgDTO, msgs.raw)
+	}
+
+	// GET /queue, /changes, and /git all succeed for the confined editor.
+	for _, ep := range []string{"/queue", "/changes", "/git"} {
+		r := f.do(http.MethodGet, "/v1/m/sessions/runs/"+liveRef+ep, editorA, hdr)
+		if r.code != http.StatusOK {
+			t.Fatalf("confined editor GET %s = %d %s, want 200", ep, r.code, r.raw)
+		}
+	}
+	if gitCheckedDir != runFolder {
+		t.Fatalf("GET /git resolved folder %q, want %q", gitCheckedDir, runFolder)
+	}
+
+	// 2. A live Claude run whose ring holds ONLY an init frame still reports transcript=pending.
+	const initOnlyRef = "run-confined-init-only"
+	if err := f.st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		runs, err := sc.Ext(runKind)
+		if err != nil {
+			return err
+		}
+		_, err = runs.Create(ctx, model.Record{
+			colRunRef:               initOnlyRef,
+			colRunName:              "Noah init only",
+			colTransport:            string(TransportStreamJSON),
+			colPermissionMode:       "default",
+			colIsolation:            string(IsolationNative),
+			colState:                stateRunning,
+			colLastEventSeq:         int64(0),
+			colRunLauncherUserID:    editorAP.UserID.String(),
+			colRunAuthzWorkspaceID:  deptA.String(),
+			colRunProfileID:         profRef,
+			colRunProfileDriver:     "claude",
+			colRunProfileEnvRef:     "confined-live-env",
+			colRunProfileConfigHome: configHome,
+			colRunProfileUserHome:   userHome,
+			colRunRegistrySecrets:   "[]",
+		})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	initRing := newOutputRing(8, 65536)
+	initRing.append(streamStdout, []byte(`{"type":"system","subtype":"init","session_id":"init-only-sid"}`), now)
+	f.m.rt.putLive(&liveRun{
+		tenant:    tenant,
+		runRef:    initOnlyRef,
+		transport: TransportStreamJSON,
+		ring:      initRing,
+	})
+	t.Cleanup(func() { f.m.rt.dropLive(tenant, initOnlyRef) })
+
+	for _, ep := range []string{"/activity", "/messages"} {
+		r := f.doJSON(http.MethodGet, "/v1/m/sessions/runs/"+initOnlyRef+ep, editorA, nil, hdr)
+		if r.code != http.StatusOK || r.body["transcript"] != activityTranscriptPending {
+			t.Fatalf("init-only live run GET %s = %d %s, want 200 transcript=pending", ep, r.code, r.raw)
+		}
+	}
+
+	// 3. Refusals: peer, other department, unconfined editor, and administrator stay refused on all five endpoints.
+	for _, tc := range []struct {
+		name string
+		tok  string
+	}{
+		{"same department peer", peerSameDept},
+		{"other department", otherDept},
+		{"unconfined editor", unconfined},
+		{"organization administrator", admin},
+	} {
+		for _, ep := range []string{"/activity", "/messages", "/queue", "/changes", "/git"} {
+			r := f.do(http.MethodGet, "/v1/m/sessions/runs/"+liveRef+ep, tc.tok, hdr)
+			if r.code != http.StatusNotFound {
+				t.Errorf("%s GET %s = %d %s, want 404", tc.name, ep, r.code, r.raw)
+			}
+			if strings.Contains(r.raw, "Turn four") {
+				t.Errorf("%s GET %s leaked live-ring content: %s", tc.name, ep, r.raw)
+			}
+		}
 	}
 }

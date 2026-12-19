@@ -173,14 +173,15 @@ The tracked source adapts to the host automatically (--method auto, the default)
   installs, pinned releases, or explicit --bindir/--user/--system/--method binary
   installs, it verifies the release archive with cosign and installs the static binary.
 
-The release asset is pinned to its embedded version and always uses the verified
-archive path. cosign verifies every archive download and is never bypassed: cosign
-on PATH is used; otherwise a pinned copy is fetched into a temporary directory,
-checked against the SHA-256 embedded in this script, and removed afterwards
-(--install-cosign keeps it in the install directory; OLIVARES_COSIGN=/path/to/cosign
-uses your own). sudo is never invoked. Service installation for archive installs is
-opt-in; --start requires --user or --system and runs only after configuration
-validation.
+The release asset is pinned to its embedded version and uses the verified
+archive path by default (pass --method package as root to install the latest
+signed native package instead). cosign verifies every archive download and is
+never bypassed: cosign on PATH is used; otherwise a pinned copy is fetched into
+a temporary directory, checked against the SHA-256 embedded in this script, and
+removed afterwards (--install-cosign keeps it in the install directory;
+OLIVARES_COSIGN=/path/to/cosign uses your own). sudo is never invoked. Service
+installation for archive installs is opt-in; --start requires --user or --system
+and runs only after configuration validation.
 
 On a Linux host whose AppArmor restricts unprivileged user namespaces (Ubuntu
 24.04 and later), the server cannot confine a session, so it cannot start one,
@@ -740,8 +741,8 @@ pkg_manager="$(detect_pkg_manager || true)"
 resolved_method=binary
 if [ "$install_method" = package ]; then
   [ "$os" = linux ] || err "--method package is supported only on Linux"
-  [ -z "$pinned" ] && [ -z "$requested" ] ||
-    err "--method package installs the latest signed package from $PKG_REPO and cannot be combined with --version or a version-pinned installer"
+  [ -z "$requested" ] ||
+    err "--method package installs the latest signed package from $PKG_REPO and cannot be combined with --version"
   [ -z "$requested_bindir" ] && [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ] ||
     err "--method package cannot be combined with --bindir, --user, --system or --install-cosign"
   [ -n "$pkg_manager" ] ||
@@ -752,14 +753,21 @@ if [ "$install_method" = package ]; then
   if conflict="$(existing_archive_install)"; then
     err "refusing --method package because an existing non-package installation was found at $conflict (it would shadow or conflict with /usr/bin/olivares); remove it first (for example: --uninstall --preserve) and rerun with --method package"
   fi
+  if [ -n "$pinned" ]; then
+    say "note: --method package overrides the embedded $pinned version pin; installing latest signed package from $PKG_REPO"
+  fi
   resolved_method=package
 elif [ "$install_method" = auto ]; then
   if [ "$os" = linux ] && [ -n "$pkg_manager" ] &&
-    [ -z "$pinned" ] && [ -z "$requested" ] && [ -z "$requested_bindir" ] &&
+    [ -z "$requested" ] && [ -z "$requested_bindir" ] &&
     [ -z "$service_mode" ] && [ "$install_cosign" -eq 0 ] &&
     [ -z "${OLIVARES_GITHUB_URL:-}" ] && [ -z "${OLIVARES_GITHUB_API_URL:-}" ] &&
     [ "$(id -u)" -eq 0 ]; then
-    if conflict="$(existing_archive_install)"; then
+    if [ -n "$pinned" ]; then
+      if qualified_package_system && userns_restricted; then
+        say "note: this installer is pinned to $pinned, so --method auto stays on the verified binary archive; on this AppArmor-restricted host, rerun with --method package to install the latest signed $pkg_manager package from $PKG_REPO, or pre-load an AppArmor profile for the binary path"
+      fi
+    elif conflict="$(existing_archive_install)"; then
       say "note: keeping binary installation because an existing non-package install was found at $conflict (to migrate to the $pkg_manager package: run --uninstall --preserve first, then rerun with --method package)"
     elif qualified_package_system; then
       resolved_method=package
@@ -830,6 +838,13 @@ fi
 # command is named only for a binary root alone can change.
 target="$(physical_binary "$bindir/olivares")"
 if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
+  if [ "$dry_run" -eq 1 ] && [ "$install_method" = auto ] && [ -z "$requested_bindir" ] &&
+    [ "$(id -u)" -ne 0 ] && ! deb_installed && have apt-get; then
+    say "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)"
+    say "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+    say "  action: dry-run; no downloads or filesystem changes"
+    exit 0
+  fi
   {
     if deb_installed; then
       say "error: Olivares AI is already installed from the .deb package at /usr/bin/olivares with its AppArmor userns profile; nothing was installed to $target."
@@ -838,24 +853,33 @@ if [ "$os" = linux ] && userns_restricted && ! userns_allowed "$target"; then
       say "Check the service with:"
       say "  sudo /usr/bin/olivares doctor --data-dir /var/lib/olivares"
     else
-      say "error: this host restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns=1, as Ubuntu 24.04 and later do), and no AppArmor profile lets $target create the user and mount namespaces that confine each session. The server it would install could not start a session, so nothing was installed."
+      say "error: AppArmor restricts unprivileged user namespaces on this host (kernel.apparmor_restrict_unprivileged_userns=1), and no profile allows $target to create session namespaces; nothing was installed."
       if have apt-get; then
-        say "Recommended: run this installer with sudo to configure the signed APT repository and install the .deb with its AppArmor profile automatically:"
-        say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
-        say "Or install the .deb, which brings its profile (recommended), directly via apt:"
+        say ""
+        say "Recommended: install the signed .deb package with its AppArmor profile:"
+        if [ -n "$pinned" ] && [ "$(id -u)" -eq 0 ]; then
+          say "  rerun this installer with --method package (installs the latest signed package from $PKG_REPO)"
+          say "  or run: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+        else
+          say "  curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh"
+        fi
+        say ""
+        say "Manual APT fallback (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT):"
         say "  sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '$(apt_sources_digest)  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares"
-        say "  (OpenPGP key fingerprint: $REPO_KEY_FINGERPRINT; details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install)"
+        say "  Details: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
       else
-        say "Either install the .deb, which brings its profile (recommended): https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
+        say ""
+        say "Recommended: install the .deb package, which includes its AppArmor profile: https://github.com/olivaresai/olivares/blob/main/INSTALL.md#install"
       fi
       if apparmor_unnamable "$target"; then
-        say "or run this installer as root with --bindir /usr/local/bin: $target holds a character an AppArmor profile cannot name exactly."
+        say "Or install as root with --bindir /usr/local/bin ($target contains a character an AppArmor profile cannot name)."
       elif why="$(userns_grantable "$target")"; then
-        say "or allow this binary path once, as root, then run this installer again:"
+        say ""
+        say "Or load a profile for $target once as root, then rerun this installer:"
         say "  $(apparmor_step "$target")"
       else
-        say "or run this installer as root with --bindir /usr/local/bin, a directory only root can write; it then names the one root command that allows that path."
-        say "No AppArmor profile is offered for $target: $why, and any program written there would run with the user namespaces this host keeps from ordinary programs."
+        say "Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step."
+        say "No AppArmor profile is offered for $target: $why."
       fi
     fi
   } >&2

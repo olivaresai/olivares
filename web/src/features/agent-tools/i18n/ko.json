@@ -186,7 +186,8 @@
     "menu": "{{name}} 옵션",
     "update": "업데이트",
     "updateTo": "{{version}}(으)로 업데이트",
-    "details": "설치 세부 정보"
+    "details": "설치 세부 정보",
+    "updateUnavailable": "현재 업데이트를 사용할 수 없습니다."
   },
   "details": {
     "title": "{{name}}: 설치 세부 정보",

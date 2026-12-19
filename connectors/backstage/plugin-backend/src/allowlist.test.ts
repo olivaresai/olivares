@@ -3,12 +3,18 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ROUTES, RouteKey, isSafePathParam, pickQuery, upstreamPathFor } from './allowlist';
+import { ROUTES, isSafePathParam, pickQuery, upstreamPathFor } from './allowlist';
+import type { RouteKey } from './allowlist';
 
-test('every route maps to a /v1/ control-plane read path', () => {
+test('every route maps to a /v1/ control-plane read path and never targets legacy /live/{ref}', () => {
   for (const key of Object.keys(ROUTES) as RouteKey[]) {
-    const path = ROUTES[key].upstream({ ref: 'r', id: 'i' });
+    const path = ROUTES[key].upstream({ live_ref: 'live-1', ref: 'r', id: 'i' });
     assert.match(path, /^\/v1\//, `${key} -> ${path}`);
+    assert.doesNotMatch(
+      path,
+      /^\/v1\/m\/sessions\/live\/(?!by-id\/)/,
+      `${key} must not target legacy unscoped /live/{ref}: ${path}`,
+    );
   }
 });
 
@@ -17,35 +23,49 @@ test('upstreamPathFor builds the documented control-plane paths', () => {
   assert.equal(upstreamPathFor('inventorySummary'), '/v1/m/inventory/summary');
   assert.equal(upstreamPathFor('accessMapDrift'), '/v1/m/accessmap/drift');
   assert.equal(
+    upstreamPathFor('sessionsLiveOne', { live_ref: 'live-123' }),
+    '/v1/m/sessions/live/by-id/live-123',
+  );
+  assert.equal(
+    upstreamPathFor('sessionsTimeline', { live_ref: 'live-123' }),
+    '/v1/m/sessions/live/by-id/live-123/timeline',
+  );
+  // Backward-compatible `ref` param also resolves to the canonical /by-id/ route.
+  assert.equal(
     upstreamPathFor('sessionsLiveOne', { ref: 'sess-123' }),
-    '/v1/m/sessions/live/sess-123',
+    '/v1/m/sessions/live/by-id/sess-123',
   );
   assert.equal(
     upstreamPathFor('sessionsTimeline', { ref: 'sess-123' }),
-    '/v1/m/sessions/live/sess-123/timeline',
+    '/v1/m/sessions/live/by-id/sess-123/timeline',
   );
 });
 
-test('isSafePathParam rejects separators, whitespace and emptiness', () => {
+test('isSafePathParam rejects separators, dots, whitespace and emptiness', () => {
   assert.equal(isSafePathParam('sess-123'), true);
   assert.equal(isSafePathParam('agt_8f3c2a'), true);
   assert.equal(isSafePathParam(''), false);
+  assert.equal(isSafePathParam('.'), false);
+  assert.equal(isSafePathParam('..'), false);
   assert.equal(isSafePathParam('a/b'), false);
   assert.equal(isSafePathParam('a?b=c'), false);
   assert.equal(isSafePathParam('a b'), false);
   assert.equal(isSafePathParam('../etc'), false);
 });
 
-test('upstreamPathFor throws on an unsafe path parameter (no segment escape)', () => {
-  assert.throws(() => upstreamPathFor('sessionsLiveOne', { ref: '../../v1/agents' }));
+test('upstreamPathFor throws on unsafe, missing, or unknown route inputs', () => {
+  assert.throws(() => upstreamPathFor('sessionsLiveOne', { live_ref: '../../v1/agents' }));
+  assert.throws(() => upstreamPathFor('sessionsLiveOne', { live_ref: '..' }));
+  assert.throws(() => upstreamPathFor('sessionsLiveOne', {}));
   assert.throws(() => upstreamPathFor('sessionsTimeline', { ref: 'a/b' }));
+  assert.throws(() => upstreamPathFor('nonexistent' as RouteKey));
 });
 
 test('a path param that survives validation is URL-encoded by the builder', () => {
   // ':' and '@' are allowed by the charset but still encoded into the segment.
   assert.equal(
-    upstreamPathFor('sessionsLiveOne', { ref: 'svc:default@host' }),
-    '/v1/m/sessions/live/svc%3Adefault%40host',
+    upstreamPathFor('sessionsLiveOne', { live_ref: 'svc:default@host' }),
+    '/v1/m/sessions/live/by-id/svc%3Adefault%40host',
   );
 });
 

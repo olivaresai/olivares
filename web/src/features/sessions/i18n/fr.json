@@ -5,7 +5,9 @@
     "folder": "Dossier",
     "loading": "Lecture des conversations…",
     "empty": "Aucune conversation trouvée dans les comptes de vos outils.",
-    "failed": "Impossible d’importer la conversation."
+    "failed": "Impossible d’importer la conversation.",
+    "selectFirst": "Sélectionnez d'abord une conversation à importer.",
+    "folderRequired": "Saisissez un chemin de dossier pour la session importée."
   },
   "pathChip": {
     "open": "Ouvrir dans {{editor}}",
@@ -25,7 +27,8 @@
     "loadError": "Impossible de lire toutes les sessions. Vérifiez les accès et réessayez.",
     "notStopped": "Une session ne s’est pas arrêtée. Aucune branche fusionnée ou supprimée.",
     "failed": "Impossible de conserver cette session.",
-    "uncommitted": "Modifications non committées et Git"
+    "uncommitted": "Modifications non committées et Git",
+    "keepBlockedByMerged": "Une autre exécution de cette comparaison est déjà fusionnée."
   },
   "compact": {
     "context": "Contexte",

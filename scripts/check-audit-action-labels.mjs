@@ -125,6 +125,7 @@ export const FAMILIES = [
   // A session's act on another session or in a channel (AuditAgentAct); the start and the notice are literals.
   { prefix: 'sessions.run.agent_', file: 'modules/sessions/session_delegation.go', suffixes: ['send', 'read', 'interrupt', 'cancel', 'queue', 'channel_list', 'channel_post', 'channel_ack', 'handoff_create', 'handoff_accept', 'handoff_reject', 'handoff_complete'] },
   { prefix: 'sessions.sftp.', file: 'modules/sessions/sftp.go', suffixes: ['issue', 'start', 'end'] },
+  { prefix: 'sessions.netfolder.', file: 'modules/sessions/netfolder_api.go', suffixes: ['create', 'delete'] },
   { prefix: 'sessions.workspace.', file: 'modules/sessions/workspace_ledger.go', suffixes: WORKSPACE_OPS },
   { prefix: 'hook.tool.', file: 'modules/sessions/hookpep/claudehookpep.go', suffixes: ['allow', 'ask', 'deny'] },
   { prefix: 'gitpublish.', file: 'modules/gitpublish/audit.go', suffixes: GITPUBLISH_EFFECTS.flatMap((e) => GITPUBLISH_STATES.map((s) => `${e}.${s}`)) },

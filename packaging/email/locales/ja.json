@@ -56,7 +56,7 @@
     "stepActivate": "2. サーバーをアクティベートします。商用機能は、この購入用にアクティベートされたサーバー上でのみ、一度に 1 台だけ使えます。コマンドはキーのフィンガープリントを表示し、購入者に承認を求めます。カスタマーポータルにサインインして「ライセンス」を開き、Pending deployment approvals でそのフィンガープリントを確認して承認してから、同じコマンドをもう一度実行してください。コマンド内の 3 つの識別子はこの購入のもので、ポータルの「ダウンロード」ページにも同じコマンドが表示されます。",
     "stepKeep": "3. アクティベーションの維持。稼働中のサーバーは、licenses.olivares.ai に接続できる間、12時間ごとおよび起動のたびにアクティベーションを自動更新します。各アクティベーションリースの有効期間は最長72時間で、支払済み期間を超えることはありません。今すぐ更新するにはエンジンを再起動してください。ライセンスの返金、支払済み期間の終了、またはこのサーバーの解除により licenses.olivares.ai が更新を拒否した場合、有料機能は直ちに停止します。別のサーバーがリースを保持しているための競合拒否は、稼働中のリースを終了させません。サービスに接続できない場合、有料機能はリース終了時に停止します。データはサーバー上に残ります。3つ目のコマンドは必要に応じてサーバーの署名済みバインディングを更新します（リースを更新するのはエンジンの再起動です）。",
     "kindBinary": "自分でインストールしたバイナリ（データディレクトリを所有するユーザーで実行してください。データディレクトリが別の場所にある場合は /var/lib/olivares を置き換えてください）:",
-    "kindPackage": "deb、rpm、Alpine (apk)、または Arch Linux パッケージ（サービスは olivares ユーザーとして実行されます。まず以下のコマンドを実行し、その後ポータルの「ダウンロード」ページから Community パッケージを切り替えてください。deb および rpm パッケージでは、apt-refresh または dnf-refresh が書き込む認証情報が24時間で期限切れになるため、切り替え後に /etc/apt/sources.list.d/olivares-entitled.sources と /etc/apt/auth.conf.d/olivares-entitled.conf、または /etc/yum.repos.d/olivares-entitled.repo を削除して通常のOS更新への影響を防ぎ、以降の有料更新の前にもう一度 apt-refresh または dnf-refresh を実行してください。Alpine (apk) および Arch Linux の Community インストールは、apt-refresh や dnf-refresh を使わずにポータルの「ダウンロード」ページからバイナリをそのまま切り替えます）：",
+    "kindPackage": "deb、rpm、Alpine (apk)、または Arch Linux パッケージ（サービスは olivares ユーザーとして実行されます。まず以下のコマンドを実行し、その後ポータルの「ダウンロード」ページから Community パッケージを切り替えてください。deb および rpm パッケージでは、apt-refresh または dnf-refresh が書き込む認証情報が24時間で期限切れになるため、切り替え後に /etc/apt/sources.list.d/olivares-entitled.sources と /etc/apt/auth.conf.d/olivares-entitled.conf、または /etc/yum.repos.d/olivares-entitled.repo を削除して通常のOS更新への影響を防ぎ、以降の有料更新の前にもう一度 apt-refresh または dnf-refresh を実行してください。Alpine (apk) と Arch Linux にはライセンス版パッケージがありません。olivares パッケージを削除し（sudo apk del olivares または sudo pacman -R olivares）、どのパッケージにも属さないパスでライセンス版バイナリアーカイブを実行してください（/var/lib/olivares、/etc/olivares/olivares.env、olivares アカウントは残ります）。詳細はポータルの「ダウンロード」ページをご確認ください）：",
     "kindContainer": "Docker Compose または docker run（olivares は、ドキュメントの Compose ファイルと docker run コマンドでのコンテナ名です。名前が異なる場合は、その名前または docker ps が表示する ID を使用してください）：",
     "keepTimerNote": "インストール後と connect start の完了後に、実行中のエンジンへキーを適用してください。バイナリ: kill -HUP PID（エンジンのプロセスID）。systemdパッケージ: sudo systemctl kill --signal=HUP olivares。OpenRCパッケージ（Alpine）: sudo rc-service olivares restart。Docker Compose または docker run: docker kill -s HUP olivares。認証付き POST /v1/console/runtime/reload またはコンソールも使用できます。すべてのコマンドで同じデータディレクトリを使用してください。",
     "attestationActivate": "このライセンスは、お客様の商用例外を記録するものです。ユーザー数を制限することはなく（セルフホストのユーザーアカウントはすべてのエディションで無制限です）、検証の際に当社へ接続することもありません。商用機能は一度に 1 台のアクティベートされたサーバー上で動作し、そのサーバーは上記のとおり licenses.olivares.ai でアクティベーションを更新します。支払い済みのものをダウンロードする際にも当社へ接続します。必須のテレメトリーはありません。"
@@ -74,11 +74,12 @@
     "keyHeading": "アクティベーションキー",
     "keyOnceNote": "このキーはここに 1 回のみ表示されます。パスワードマネージャーに保存してください。カスタマーポータルからいつでもキーをローテーションできます。",
     "consoleHeading": "方法 1 — Web コンソールからアクティベーション（推奨）",
-    "consoleNote": "管理者として「設定 › エディション」を開き、アクティベーションキーを貼り付けて「アクティベーションして切り替え」をクリックします。ライセンスが有効化され、データを保持したままライセンス版に切り替わります。",
+    "consoleNote": "管理者として「設定 › エディション」を開き、アクティベーションキーを貼り付けて「有効化して切り替え」をクリックします。ライセンスが有効化され、データを保持したままライセンス版に切り替わります。",
     "terminalHeading": "方法 2 — サーバーの端末からアクティベーション",
     "terminalNote": "環境に合った下のコマンドを実行してください。キーはエコーなしで入力を求められるため、コマンド履歴や sudo ログに残りません（Linux パッケージ/Server、コンテナ名 olivares の Docker Compose または docker run、または自分でインストールしたバイナリ）。コンテナでは、サーバーが自動的に同じバージョンのライセンス版ビルドへ切り替わり、データはそのまま保持されます：",
     "stdinNote": "自動化では - を指定して標準入力からキーを読み込めます（例：sudo olivares activate -）。従来の 1.0.0 サーバーでは、添付の olivares-license.key と下のコマンドを引き続き使用できます。",
-    "kubernetesNote": "Kubernetes（Helm チャート。オペレーターの ControlPlane は spec.activation で同じ Secret を指定します）: キーを activation-key.txt に保存し、Secret に入れてリリースで指定してください。サーバーは次回の起動時にアクティベートし、ライセンスを自動的に更新します："
+    "kubernetesNote": "Kubernetes（Helm チャート。オペレーターの ControlPlane は spec.activation で同じ Secret を指定します）: キーを activation-key.txt に保存し、Secret に入れてリリースで指定してください。サーバーは次回の起動時にアクティベートし、ライセンスを自動的に更新します：",
+    "legacyActivateHeading": "Olivares AI 1.0.0 サーバー専用：ライセンスファイルでインストールして有効化"
   },
   "licenseRefunded": {
     "subject": "返金により Olivares AI ライセンスが終了しました",

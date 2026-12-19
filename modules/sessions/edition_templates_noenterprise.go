@@ -47,6 +47,7 @@ func (m *Module) templateRoutes(reg api.RouteRegistrar) {
 	reg.Handle("DELETE", "/templates/{id}", permTemplateAdmin, sessionTemplatesEditionRequired)
 	reg.Handle("POST", "/templates/{id}/duplicate", permTemplateWrite, sessionTemplatesEditionRequired)
 	reg.Handle("POST", "/templates/{id}/apply", permTemplateRead, sessionTemplatesEditionRequired)
+	reg.Handle("POST", "/templates/{id}/instantiate-schedule", permScheduleWrite, sessionTemplatesEditionRequired)
 }
 
 // editsAndCommandsCopy reports whether a stored template is the catalog's built-in copy of

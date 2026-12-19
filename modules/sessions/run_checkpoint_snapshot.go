@@ -1126,6 +1126,9 @@ func (s *folderSnapshot) blob(ctx context.Context, out *bufio.Writer, name strin
 	if !info.Mode().IsRegular() {
 		return 0, errNotAFile
 	}
+	if _, isKernel, _ := fileKernelVirtualFS(f); isKernel {
+		return 0, errNotAFile
+	}
 	if info.Size() < checkpointHoldUnder {
 		// Small enough to hold: its length is what was read, whatever a writer does meanwhile.
 		data, err := io.ReadAll(io.LimitReader(f, checkpointHoldUnder))

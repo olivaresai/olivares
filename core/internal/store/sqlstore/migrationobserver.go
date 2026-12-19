@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 
@@ -90,10 +89,7 @@ const observerStopTimeout = 100 * time.Millisecond
 // has a different privilege boundary, and it may be busy with the cross-tenant read
 // that runs at the same point in boot.
 func observerDSN(cfg store.Config) string {
-	if owner := strings.TrimSpace(cfg.OwnerDSN); owner != "" && owner != cfg.DSN {
-		return owner
-	}
-	return cfg.DSN
+	return cfg.MigrationDSN()
 }
 
 // startBlockObserver opens the observer's own single connection and begins probing

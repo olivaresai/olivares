@@ -567,7 +567,7 @@ func (m *Module) AgentDeliver(ctx context.Context, tenant model.TenantID, sessio
 			if err != nil {
 				return AgentDelivery{}, err
 			}
-			_, err = m.sendQueued(ctx, tenant, runRef, out.QueueID)
+			_, err = m.sendQueued(ctx, tenant, runRef, out.QueueID, false)
 			release()
 			if err != nil {
 				return AgentDelivery{}, err

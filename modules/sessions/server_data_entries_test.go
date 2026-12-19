@@ -176,6 +176,12 @@ func TestEveryNameTheEngineKeepsInTheDataDirectoryIsAServerDataEntry(t *testing.
 					return resolve(dir, v, depth+1)
 				}
 			}
+		case *ast.CallExpr:
+			if sel, ok := e.Fun.(*ast.SelectorExpr); ok && len(e.Args) == 1 {
+				if x, ok := sel.X.(*ast.Ident); ok && x.Name == "filepath" && sel.Sel.Name == "FromSlash" {
+					return resolve(dir, e.Args[0], depth+1)
+				}
+			}
 		}
 		return "", false
 	}

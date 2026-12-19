@@ -269,13 +269,15 @@ nicht neu anlegen können; löschen Sie die Datei, sobald die Wiederherstellung
 verifiziert ist. Bei einer Datenbank mit einer einzigen Rolle lassen Sie
 `--owner-dsn` weg.
 
-Setzen Sie unter PostgreSQL 18 vor der Wiederherstellung
+Setzen Sie unter PostgreSQL 15, 16, 17 und 18 vor der Wiederherstellung
 `max_locks_per_transaction = 256` in der `postgresql.conf` des Servers und
 starten Sie PostgreSQL neu: Das Ersetzen des Bestands des neuen Servers löscht
 und erstellt jede Tabelle in einer einzigen Transaktion neu, und die
-Standard-Sperrtabelle ist dafür unter 18 zu klein (15, 16 und 17 brauchen keine
-Änderung). Ohne diese Einstellung scheitert die Wiederherstellung als Ganzes,
-ändert nichts und nennt die Einstellung.
+Standard-Sperrtabelle ist dafür zu klein. Ohne diese Einstellung scheitert die
+Wiederherstellung als Ganzes, ändert nichts und nennt die Einstellung. Um diese Datei zu
+finden, führen Sie `SHOW config_file` als PostgreSQL-Superuser auf dem Datenbankserver aus; bei
+einem als Paket installierten PostgreSQL:
+`sudo -u postgres psql -c 'SHOW config_file'`.
 
 Bevor sie etwas schreibt, prüft die Wiederherstellung, was sie außerhalb des Datenverzeichnisses und auf jedem Dateisystem braucht, auf das sie schreibt: dass sie jeden registrierten Ordner anlegen und beschreiben kann; unter SELinux, dass jeder Ordner die Regel hat, die ihn kennzeichnet; dass jedes Dateisystem Platz für alles hat, was darauf landet, wobei Store, Ordner und die Dateien des Datenverzeichnisses zusammengezählt werden, wenn sie eines teilen (der Platz und die Inodes, die das Konto nutzen kann, das die Wiederherstellung ausführt: als root zählen die für root reservierten Blöcke mit); und dass weder das Datenverzeichnis noch ein Ordner unter einem Einhängepunkt liegt, den das System deklariert und an dem nichts eingehängt ist. Eine Zeile in `/etc/fstab` deklariert ihren Einhängepunkt, außer sie hat `noauto`; eine systemd-Mount-Unit deklariert ihn, wenn sie aktiviert und nicht maskiert ist. Fehlt etwas, bricht sie mit Exit-Code 5 ab, nennt, was fehlt und was auszuführen ist, und lässt das Datenverzeichnis, wie es war. Für einen Einhängepunkt, an dem nichts eingehängt ist, nennt sie jeden Ausweg in dieser Reihenfolge: den Befehl, der ihn einhängt; `--files-root <directory>`, um die Ordner an einem anderen Ort wiederherzustellen; `--force`, um auf die darunterliegende Platte zu schreiben (die Wiederherstellung gibt dann für jeden solchen Pfad eine Warnzeile aus, und die Platte verdeckt diese Dateien, sobald sie eingehängt ist); und für eine Platte, die nicht mehr existiert, die Zeile in `/etc/fstab` oder die Unit, die ihn deklariert. Füllt ein anderes Programm eine Platte, während die Wiederherstellung schreibt, stellt eine SQLite-Wiederherstellung den vorgefundenen Zustand wieder her und sagt es: Die Kopien `*.pre-restore-*` erhalten ihre Namen zurück, was sie geschrieben hat, wird entfernt, und eine Datei, die sie in einem Ordner ersetzt hat, kommt zurück.
 
@@ -287,6 +289,35 @@ ohne weiteren Schritt auf den wiederhergestellten Dateien startet. Was dort vorh
 root gehörte, behält seinen Eigentümer. Mit `--force` bleiben der vorherige Store und
 die Schlüssel als `*.pre-restore-*` neben den wiederhergestellten; entfernen Sie sie,
 sobald Sie zufrieden sind.
+
+Für registrierte Ordner außerhalb des Datenverzeichnisses gilt das nicht: Ihre Dateien
+behalten die Eigentümer- und Gruppennummern des ersten Servers. Hat `olivares` auf
+diesem Server eine andere Nummer, kann der Dienst einen solchen Ordner nicht öffnen und
+antwortet `workspace root is not a directory on this node`. Das passiert, wenn der erste
+Server mit 1.0.0<!-- release-fixed --> oder 1.0.1<!-- release-fixed --> installiert wurde und
+dieser mit einer späteren Version, oder wenn das Konto aus einem anderen Grund eine
+andere Nummer bekam. Vergleichen Sie nach der Wiederherstellung die Nummern, mit dem
+Pfad Ihres eigenen Ordners:
+
+```bash
+sudo stat -c '%u:%g %n' /var/lib/olivares
+sudo stat -c '%u:%g %n' /srv/larkspur/platform-api
+```
+
+Zeigt die zweite Zeile die Nummern, die `olivares` auf dem ersten Server hatte, und nicht
+die der ersten Zeile, übergeben Sie diese Dateien dem Konto dieses Servers, bevor Sie den
+Dienst starten, einmal für jeden solchen Ordner. Hier sind die alten Nummern 999 und 989:
+
+```bash
+sudo find /srv/larkspur/platform-api -xdev -uid 999 -exec chown -h olivares {} +
+sudo find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
+```
+
+Geändert wird nur, was diese beiden Nummern trägt: Dateien einer anderen Person behalten
+ihren Eigentümer, ein symbolischer Link wird selbst geändert und nicht die Datei, auf die
+er zeigt, und der Inhalt eines im Ordner eingehängten Dateisystems bleibt unberührt. Olivares AI legt in
+diesen Ordnern keine ACL-Einträge an; haben Sie dem Konto selbst einen gegeben, ersetzen
+Sie ihn, mit den Rechten, die er hatte: `sudo setfacl -x u:999 -m u:olivares:rw <file>`.
 
 Die Wiederherstellungssequenz ist bewusst gewählt: zuerst die Signierschlüssel
 (fail-closed beim Überschreiben — `--force` ist die explizite Überschreibung),

@@ -49,8 +49,7 @@ import (
 // in-container loopback relay enforce the same provider and credential policy as the
 // native runner. Unbound sessions use the runtime's default network; the
 // engine's loopback endpoints (tool-call hook, MCP server, inference gateway) reach them
-// through the same Unix-socket relay, never the host's network. An SELinux host still
-// shares the host network for those endpoints.
+// through the same Unix-socket relay, never the host's network, including on SELinux hosts.
 //
 // ⛔ A SECRET NEVER TRAVELS IN ARGV. Argv is readable by every user on the host; a
 // process's environment is readable only by its own user, which is where a native
@@ -347,10 +346,7 @@ func (cr *containerRunner) Launch(ctx context.Context, spec LaunchSpec) (proc Pr
 			}
 		}
 	}
-	if spec.NetworkPolicy == nil && !cr.rt.SELinux {
-		// ponytail: SELinux hosts keep host networking, because the policy has no domain for a
-		// tool on the runtime's own network with the relay beside it; add one, then drop the
-		// !cr.rt.SELinux test and the host branch in runArgs.
+	if spec.NetworkPolicy == nil {
 		spec.NetworkPolicy = engineLoopbackPolicy(spec)
 	}
 	releaseNetwork := func() {}
@@ -609,10 +605,7 @@ func (cr *containerRunner) runArgs(spec LaunchSpec, name string, envArgs []strin
 		// An offline session (a stopped session's own Git) has no network.
 		args = append(args, "--network=none")
 	case reachesEngineLoopback(spec):
-		// An SELinux host (Launch): the tool-call hooks, the session's MCP server and the
-		// inference gateway are endpoints on the engine's loopback, which a container with
-		// a network of its own cannot reach, so it shares the host's.
-		args = append(args, "--network=host")
+		return nil, errors.New("sessions: container loopback endpoints require a network relay, never host networking")
 	}
 	if filepath.IsAbs(spec.Dir) {
 		args = append(args, "-w", spec.Dir)

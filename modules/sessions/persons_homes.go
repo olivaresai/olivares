@@ -341,6 +341,15 @@ func (m *Module) profileHomeServerDataOverlap(prof ProviderProfile) *homeOverlap
 		if t := m.serverDataTouched(prof.Tenant, home, false); t.touches() {
 			return &homeOverlap{h.field, h.path, t.clause(h.path)}
 		}
+		if fsName, isKernel, kerr := pathKernelVirtualFSWithTimeout(context.Background(), home); isKernel {
+			return &homeOverlap{h.field, h.path, (folderTouch{fsName, touchIs, touchKernelFS}).clause(h.path)}
+		} else if errors.Is(kerr, errRootNotResponding) {
+			m.warnf("sessions: provider-profile home filesystem type not checked (folder not responding)",
+				"field", h.field, "path", home)
+		} else if kerr != nil && !errors.Is(kerr, fs.ErrNotExist) && !errors.Is(kerr, fs.ErrPermission) && !errors.Is(kerr, context.Canceled) && !errors.Is(kerr, context.DeadlineExceeded) {
+			m.warnUndecidedFSOnce(home, "sessions: could not verify provider-profile home filesystem type; allowing use",
+				"field", h.field, "path", home, "err", redactErr(kerr))
+		}
 		// serverDataTouched admits workspace paths strictly inside folderHome, but a provider
 		// profile home must never lie inside a protected engine data directory either.
 		for _, p := range v.protected {

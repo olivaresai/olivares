@@ -5,6 +5,7 @@
 """Render one dated CHANGELOG section for release bodies and web consumers."""
 import argparse
 from datetime import date
+import html
 import json
 from pathlib import Path
 import re
@@ -23,6 +24,8 @@ SURFACE_LIMITS = {
     'github-pr': 60 * 1024,
     'github-release': 115 * 1024,
 }
+GITHUB_RELEASE_COMPACT_MAX_ENTRIES = 6
+GITHUB_RELEASE_COMPACT_MAX_BYTES = 3 * 1024
 
 # A GitHub release body resolves a relative link against the release page, not the repository, so
 # `[Editions](docs/editions.md)` there is a 404. On that surface such a link names the file at the tag.
@@ -203,6 +206,193 @@ def _project_bounded_notes(full_body: str, tag: str, surface: str) -> str:
     return out
 
 
+def _section_title(h3: str) -> str:
+    """Return the plain title text from a `### <Title>` heading."""
+    return h3.removeprefix('### ').strip()
+
+
+def _format_summary_label(title: str, shown: int, total: int) -> str:
+    """Build plain-text `<summary>` content without links or em-dashes."""
+    if total == 0:
+        return title
+    if shown == total:
+        noun = 'change' if total == 1 else 'changes'
+        return f'{title} ({total} {noun})'
+    return f'{title} ({shown} of {total} changes shown; full list in CHANGELOG.md)'
+
+
+def _format_table_count(shown: int, total: int) -> str:
+    """Build a compact cell value for the Release at a Glance summary table."""
+    if total == 0:
+        return 'Notes'
+    if shown == total:
+        return str(total)
+    return f'{shown} of {total} shown'
+
+
+def _render_glance_table(subsections: list[tuple[str, list[str], list[str]]],
+                         selected: list[list[str]]) -> str:
+    """Render the Release at a Glance Markdown table for present `###` sections."""
+    lines = [
+        '### Release at a Glance',
+        '',
+        '| Section | Changes |',
+        '| --- | --- |',
+    ]
+    total_all = 0
+    shown_all = 0
+    for idx, (h3, _sub_intro, entries) in enumerate(subsections):
+        title = _section_title(h3).replace('|', '\\|')
+        shown = len(selected[idx])
+        total = len(entries)
+        total_all += total
+        shown_all += shown
+        lines.append(f'| {title} | {_format_table_count(shown, total)} |')
+    if len(subsections) > 1 and total_all > 0:
+        lines.append(f'| **Total** | **{_format_table_count(shown_all, total_all)}** |')
+    return '\n'.join(lines)
+
+
+def _render_verification_footer(tag: str) -> str:
+    """Render a collapsible Verification and Support footer with absolute links."""
+    base = REPOSITORY_BLOB + tag + '/'
+    return '\n'.join([
+        '<details>',
+        '<summary><strong>Verification and Support</strong></summary>',
+        '',
+        f'- **Full changelog:** [CHANGELOG.md]({base}CHANGELOG.md)',
+        f'- **Installation and upgrades:** [INSTALL.md]({base}INSTALL.md)',
+        f'- **Security advisories and verification:** [SECURITY.md]({base}SECURITY.md)',
+        '- **Documentation:** [docs.olivares.ai](https://docs.olivares.ai/)',
+        '',
+        '</details>',
+    ])
+
+
+def _render_github_release(full_body: str, tag: str, release_date: str) -> str:
+    """Render a GitHub Release body with executive summary, collapsible sections, and strict 115 KiB cap."""
+    limit = SURFACE_LIMITS['github-release']
+    header, opening, subsections = _split_top_sections(full_body)
+    total_entries = sum(len(entries) for _, _, entries in subsections)
+    collapsible = (
+        total_entries > GITHUB_RELEASE_COMPACT_MAX_ENTRIES
+        or len(full_body.encode('utf-8')) > GITHUB_RELEASE_COMPACT_MAX_BYTES
+    )
+    changelog_url = f'{REPOSITORY_BLOB}{tag}/CHANGELOG.md'
+    meta_line = f'**Release date:** {release_date} | **Full changelog:** [CHANGELOG.md]({changelog_url})'
+    opening_text = ''.join(opening).strip()
+    footer = _render_verification_footer(tag)
+    total_kib = (len(full_body.encode('utf-8')) + 1023) // 1024
+
+    def render_section(h3: str, sub_intro: list[str], entries: list[str], chosen: list[str]) -> str:
+        title = _section_title(h3)
+        intro_block = '\n'.join(sub_intro).strip()
+        shown = len(chosen)
+        total = len(entries)
+        inner_parts: list[str] = []
+        if intro_block:
+            inner_parts.append(intro_block)
+        if chosen:
+            inner_parts.append('\n'.join(chosen))
+        if shown < total:
+            inner_parts.append(
+                f'*Showing {shown} of {total} changes in {title}. '
+                f'See the complete list in [CHANGELOG.md]({changelog_url}).*'
+            )
+        if not collapsible:
+            parts = [h3]
+            parts.extend(inner_parts)
+            return '\n\n'.join(parts)
+        summary_text = html.escape(_format_summary_label(title, shown, total), quote=False)
+        body_block = '\n\n'.join(inner_parts) if inner_parts else f'*See [CHANGELOG.md]({changelog_url}).*'
+        return (
+            f'<details>\n'
+            f'<summary><strong>{summary_text}</strong></summary>\n\n'
+            f'{body_block}\n\n'
+            f'</details>'
+        )
+
+    def render_candidate(selected: list[list[str]]) -> str:
+        any_truncated = any(
+            len(selected[idx]) < len(entries)
+            for idx, (_h3, _intro, entries) in enumerate(subsections)
+        )
+        parts: list[str] = [header, meta_line]
+        if opening_text:
+            parts.append(opening_text)
+        if subsections:
+            parts.append(_render_glance_table(subsections, selected))
+        if any_truncated:
+            parts.append(
+                f'> Note: This release exceeds GitHub\'s release-body size limit ({total_kib} KiB total). '
+                f'Every section is included below; see [CHANGELOG.md]({changelog_url}) for the complete record.'
+            )
+        for idx, (h3, sub_intro, entries) in enumerate(subsections):
+            parts.append(render_section(h3, sub_intro, entries, selected[idx]))
+        parts.append(footer)
+        return '\n\n'.join(parts).rstrip('\n') + '\n'
+
+    # Fast path: keep 100% of every entry when the full rendered release fits within 115 KiB.
+    all_selected = [list(entries) for _, _, entries in subsections]
+    complete = render_candidate(all_selected)
+    if len(complete.encode('utf-8')) <= limit:
+        return complete
+
+    # Oversized release: keep every section and fill in balanced round-robin passes while preserving order.
+    selected: list[list[str]] = [[] for _ in subsections]
+    if len(render_candidate(selected).encode('utf-8')) <= limit:
+        max_len = max((len(entries) for _, _, entries in subsections), default=0)
+        exhausted = [False] * len(subsections)
+        for depth in range(max_len):
+            added_any = False
+            for idx, (_h3, _intro, entries) in enumerate(subsections):
+                if exhausted[idx] or depth >= len(entries):
+                    continue
+                selected[idx].append(entries[depth])
+                if len(render_candidate(selected).encode('utf-8')) <= limit:
+                    added_any = True
+                else:
+                    selected[idx].pop()
+                    exhausted[idx] = True
+            if not added_any:
+                break
+        candidate = render_candidate(selected)
+        if len(candidate.encode('utf-8')) <= limit:
+            return candidate
+
+    # Extreme fallback if even empty sections + table exceed limit: retain leading subsections until budget fills.
+    truncation_note = (
+        f'> Note: This release exceeds GitHub\'s release-body size limit ({total_kib} KiB total). '
+        f'See [CHANGELOG.md]({changelog_url}) for the complete record.'
+    )
+    kept_blocks: list[str] = [header, meta_line]
+    if opening_text:
+        trial_open = '\n\n'.join(kept_blocks + [opening_text, truncation_note, footer]).rstrip('\n') + '\n'
+        if len(trial_open.encode('utf-8')) <= limit:
+            kept_blocks.append(opening_text)
+    kept_blocks.append(truncation_note)
+    omitted_sections = 0
+    for idx, (h3, sub_intro, entries) in enumerate(subsections):
+        block = render_section(h3, sub_intro, entries, [])
+        trial = '\n\n'.join(kept_blocks + [block, footer]).rstrip('\n') + '\n'
+        if len(trial.encode('utf-8')) <= limit:
+            kept_blocks.append(block)
+        else:
+            omitted_sections += len(subsections) - idx
+            break
+    if omitted_sections:
+        noun = 'section' if omitted_sections == 1 else 'sections'
+        omitted_note = f'*... {omitted_sections} more {noun} in [CHANGELOG.md]({changelog_url}).*'
+        trial = '\n\n'.join(kept_blocks + [omitted_note, footer]).rstrip('\n') + '\n'
+        if len(trial.encode('utf-8')) <= limit:
+            kept_blocks.append(omitted_note)
+    kept_blocks.append(footer)
+    out = '\n\n'.join(kept_blocks).rstrip('\n') + '\n'
+    if len(out.encode('utf-8')) > limit:
+        return '\n\n'.join([header, meta_line, truncation_note, footer]).rstrip('\n') + '\n'
+    return out
+
+
 def release_notes(source: str, tag: str, publication_date: str | None = None,
                   surface: str = 'full') -> dict[str, str]:
     """Keep the curated Markdown intact; never fall back to commit history.
@@ -250,8 +440,10 @@ def release_notes(source: str, tag: str, publication_date: str | None = None,
             full_body = ''.join(lines[start:end]).rstrip('\n') + '\n'
             if surface == 'github-release':
                 full_body = _absolute_repository_links(full_body, tag)
-            matches.append({'version': tag, 'date': heading[2],
-                            'body': _project_bounded_notes(full_body, tag, surface)})
+                rendered_body = _render_github_release(full_body, tag, heading[2])
+            else:
+                rendered_body = _project_bounded_notes(full_body, tag, surface)
+            matches.append({'version': tag, 'date': heading[2], 'body': rendered_body})
     if len(matches) != 1:
         raise ValueError(f'expected one dated CHANGELOG section for {tag}; found {len(matches)}')
     for number, line in enumerate(matches[0]['body'].splitlines(), 1):

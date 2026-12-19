@@ -489,13 +489,15 @@ userbin="$scratch/home/.local/bin"; mkdir -p "$userbin"
 userns_host 1 yes
 expect_rc 1 "a host that restricts user namespaces stops before installing into the user's own directory" userns_install "$userbin"
 grep -Fq 'nothing was installed' "$scratch/err"
-grep -Fq 'Recommended: run this installer with sudo to configure the signed APT repository and install the .deb with its AppArmor profile automatically:' "$scratch/err"
+grep -Fq 'Recommended: install the signed .deb package with its AppArmor profile:' "$scratch/err"
 grep -Fq 'curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh' "$scratch/err"
-grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
+grep -Fq 'Manual APT fallback (OpenPGP key fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8):' "$scratch/err"
 grep -Fq "sudo apt update && sudo apt install -y ca-certificates curl && sudo curl --proto '=https' --tlsv1.2 -fsSL https://packages.olivares.ai/olivares.sources -o /etc/apt/sources.list.d/olivares.sources && (echo '05d146291c57d9d99ad61762f1e9027faabd800d381d841ebe6573ed58fefad2  /etc/apt/sources.list.d/olivares.sources' | sudo sha256sum -c || { sudo rm -f /etc/apt/sources.list.d/olivares.sources; false; }) && sudo apt update && sudo apt install -y olivares && sudo systemctl enable --now olivares" "$scratch/err"
-grep -Fq 'AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8' "$scratch/err"
-grep -Fq 'run this installer as root with --bindir /usr/local/bin, a directory only root can write' "$scratch/err"
+grep -Fq 'Or install as root with --bindir /usr/local/bin (a root-only directory) to use --apparmor-step.' "$scratch/err"
 grep -Fq "No AppArmor profile is offered for $userbin/olivares" "$scratch/err"
+if grep -Fq '—' "$scratch/err"; then
+  printf 'AppArmor refusal must not contain em-dashes:\n' >&2; cat "$scratch/err" >&2; exit 1
+fi
 if grep -Eq 'apparmor_parser|sudo tee' "$scratch/err"; then
   printf 'the installer offered a profile for a binary its user can overwrite:\n' >&2; cat "$scratch/err" >&2; exit 1
 fi
@@ -555,9 +557,9 @@ if ! step="$(/bin/sh "$rendered" --apparmor-step /usr/local/bin/olivares 2>"$scr
 fi
 expect_rc 1 "a host that restricts user namespaces stops before installing into a directory only root can write" userns_install
 grep -Fq 'nothing was installed' "$scratch/err"
-grep -Fq 'Recommended: run this installer with sudo to configure the signed APT repository and install the .deb with its AppArmor profile automatically:' "$scratch/err"
+grep -Fq 'Recommended: install the signed .deb package with its AppArmor profile:' "$scratch/err"
 grep -Fq 'curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh' "$scratch/err"
-grep -Fq 'install the .deb, which brings its profile (recommended)' "$scratch/err"
+grep -Fq 'Manual APT fallback (OpenPGP key fingerprint: AE27B5B818C9BCFE485B4D8B155E5EC6550A6EF8):' "$scratch/err"
 grep -Fqx "  $step" "$scratch/err"
 case_ok "a binary only root can change is offered the one root command for its path"
 # What the printed command writes, with tee and the parser stood in, is what lets it go on.
@@ -1174,7 +1176,11 @@ for bad_args in (
     assert res.returncode == 1, (bad_args, res.stdout, res.stderr)
 
 res = run_inst(rendered, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_apt))
-assert res.returncode == 1 and "version-pinned" in res.stderr, res.stderr
+assert res.returncode == 0 and "  method: package (apt)" in res.stdout, (res.stdout, res.stderr)
+assert "overrides the embedded 1.0.0 version pin; installing latest signed package from" in res.stdout, res.stdout
+
+res = run_inst(rendered, ["--method", "package", "--version", "1.0.0", "--dry-run"], base_env(bin_root_apt, sr_apt))
+assert res.returncode == 1 and "cannot be combined with --version" in res.stderr, res.stderr
 
 res = run_inst(install, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_apt, OLIVARES_OS="darwin"))
 assert res.returncode == 1 and "only on Linux" in res.stderr, res.stderr
@@ -1676,6 +1682,81 @@ assert "apk update" in apk_lines and "apk add --upgrade olivares" in apk_lines, 
 assert "rc-update add olivares default" in apk_lines and "rc-service olivares start" in apk_lines, apk_lines
 assert "Next: doas /usr/bin/olivares doctor --data-dir /var/lib/olivares" in res.stdout, res.stdout
 print("ok - apk pins key SHA-256, appends repo idempotently, enables OpenRC and blocks stdin reads")
+
+# 6. PR-1: Ubuntu 24.04/26.04 AppArmor-restricted userns UX for pinned-asset root,
+#    non-root --dry-run, and concise non-root refusal copy.
+for uver in ("24.04", "26.04"):
+    sr_ub = work / f"sr-ubuntu-{uver}"
+    (sr_ub / "etc/apt").mkdir(parents=True)
+    (sr_ub / "etc/ssl/certs").mkdir(parents=True)
+    (sr_ub / "etc/ssl/certs/ca-certificates.crt").write_text("ca\n", encoding="utf-8")
+    (sr_ub / "proc/sys/kernel").mkdir(parents=True)
+    (sr_ub / "proc/sys/kernel/apparmor_restrict_unprivileged_userns").write_text("1\n", encoding="utf-8")
+    (sr_ub / "sys/kernel/security/apparmor").mkdir(parents=True)
+    (sr_ub / "etc/apparmor.d").mkdir(parents=True)
+    write_os_release(sr_ub, "ubuntu", uver)
+
+    # 6a. Pinned release asset run as root with --method auto on Ubuntu 24.04/26.04:
+    #     keeps the version pin (binary) and emits a clear diagnostic note before refusing.
+    res = run_inst(rendered, ["--dry-run"], base_env(bin_root_apt, sr_ub))
+    assert res.returncode == 1, (uver, res.stdout, res.stderr)
+    assert "this installer is pinned to 1.0.0, so --method auto stays on the verified binary archive" in res.stdout, (uver, res.stdout)
+    assert "rerun with --method package to install the latest signed apt package from" in res.stdout, (uver, res.stdout)
+    assert "rerun this installer with --method package" in res.stderr, (uver, res.stderr)
+    assert "—" not in res.stdout and "—" not in res.stderr, (uver, res.stdout, res.stderr)
+
+    # 6b. Pinned release asset run as root with --method package on Ubuntu 24.04/26.04:
+    #     overrides the embedded pin with a clear note and installs the signed .deb via apt.
+    ub_log = work / f"ub-{uver}.log"
+    ub_urls = work / f"ub-{uver}.urls"
+    res_dry = run_inst(rendered, ["--method", "package", "--dry-run"], base_env(bin_root_apt, sr_ub))
+    assert res_dry.returncode == 0, (uver, res_dry.stdout, res_dry.stderr)
+    assert "overrides the embedded 1.0.0 version pin; installing latest signed package from" in res_dry.stdout, res_dry.stdout
+    assert "  method: package (apt)" in res_dry.stdout, res_dry.stdout
+
+    bin_ub_apt = make_env_bin(f"ub-{uver}-apt", uid=0, tools=[
+        ("curl", fake_curl), ("gpg", fake_gpg), ("sha256sum", fake_sha_both),
+        ("dpkg", dpkg_stub), ("apt-get", apt_stub), ("systemctl", fake_systemctl),
+    ])
+    res_real = run_inst(
+        rendered, ["--method", "package"],
+        base_env(bin_ub_apt, sr_ub, REPO_FX=str(repo_fx), PKG_LOG=str(ub_log), CURL_LOG=str(ub_urls)),
+    )
+    assert res_real.returncode == 0, (uver, res_real.stdout, res_real.stderr)
+    assert "overrides the embedded 1.0.0 version pin; installing latest signed package from" in res_real.stdout, res_real.stdout
+    assert "apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold olivares" in ub_log.read_text(encoding="utf-8").splitlines()
+
+    # 6c. Non-root --dry-run (--method auto, no --bindir) on Ubuntu 24.04/26.04 with apt-get:
+    #     exits 0 cleanly with the planned recommendation instead of an error wall.
+    for script_label, script_path, extra_args in (
+        ("install.sh", install, ["--version", "1.0.0", "--dry-run"]),
+        ("rendered", rendered, ["--dry-run"]),
+    ):
+        res_nr_dry = run_inst(script_path, extra_args, base_env(bin_user_apt, sr_ub))
+        assert res_nr_dry.returncode == 0, (uver, script_label, res_nr_dry.stdout, res_nr_dry.stderr)
+        assert res_nr_dry.stderr == "", (uver, script_label, res_nr_dry.stderr)
+        assert "  method: binary (blocked by AppArmor userns); rerun with sudo sh to auto-select package (apt)" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
+        assert "  recommended: curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
+        assert "  action: dry-run; no downloads or filesystem changes" in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
+        assert "—" not in res_nr_dry.stdout, (uver, script_label, res_nr_dry.stdout)
+
+    # 6d. Non-root --method binary --dry-run on Ubuntu 24.04/26.04 still refuses cleanly.
+    res_nr_bin = run_inst(rendered, ["--method", "binary", "--dry-run"], base_env(bin_user_apt, sr_ub))
+    assert res_nr_bin.returncode == 1, (uver, res_nr_bin.stdout, res_nr_bin.stderr)
+    assert "nothing was installed" in res_nr_bin.stderr, res_nr_bin.stderr
+
+    # 6e. Non-root real run (no --dry-run) on Ubuntu 24.04/26.04 refuses with concise guidance:
+    #     1-line sudo command at the top, manual apt fallback below, no em-dashes, no apparmor_parser.
+    res_nr_real = run_inst(rendered, [], base_env(bin_user_apt, sr_ub))
+    assert res_nr_real.returncode == 1, (uver, res_nr_real.stdout, res_nr_real.stderr)
+    err_text = res_nr_real.stderr
+    assert "nothing was installed" in err_text, err_text
+    assert "—" not in err_text, err_text
+    cmd_pos = err_text.find("curl -fsSL https://olivares.ai/olivares/install.sh | sudo sh")
+    apt_pos = err_text.find("Manual APT fallback")
+    assert cmd_pos > 0 and apt_pos > cmd_pos, f"1-line sudo command must precede manual APT fallback:\n{err_text}"
+    assert "apparmor_parser" not in err_text and "sudo tee" not in err_text, err_text
+print("ok - Ubuntu 24.04/26.04 pinned-asset root, non-root --dry-run, and concise AppArmor refusal hold")
 PYPKG
 
 expect_rc 0 "every truncated prefix of curl|sh scripts is refused by dash -n or changes nothing" \

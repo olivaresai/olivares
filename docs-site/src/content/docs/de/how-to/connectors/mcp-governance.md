@@ -51,6 +51,18 @@ Richte sie auf beide Weisen auf Server aus:
 | `config_path` | Pfad zu einer Claude-Code-`.mcp.json`, deren `mcpServers` introspiziert werden |
 | `timeout` | Introspektions-Timeout pro Server |
 
+Ein mit `command` gestarteter Server erhält die Umgebung des Hosts ohne die Variablen, die der
+Engine gehören: alle `OLIVARES_*`-Namen, was die Engine als Zugangsdaten liest
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `VAULT_TOKEN`, `PGPASSWORD`,
+`PGSSLPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`,
+`DATABASE_URL` und die `OTEL_EXPORTER_OTLP_*HEADERS`), was systemd dem Dienst der
+Engine übergibt, und jede Variable, die die Konfiguration der Engine über eine `env:`-Referenz
+liest. Das Log der Engine listet die zurückgehaltenen Namen auf. Braucht ein Server eine davon,
+nennen Sie sie im `env`-Block dieses Servers: `"VAULT_TOKEN": "env:VAULT_TOKEN"` übergibt den Wert
+der Engine, ohne ihn in die Konfiguration zu schreiben. Jeder andere Wert kommt so an, wie er
+geschrieben ist, ebenso eine Referenz auf eine nicht gesetzte Variable; das Log nennt dann die
+Variable.
+
 ## Die Governance-Schichten (jede optional, jede ehrlich)
 
 - **Posture-Scan** (`posture_scan`, Default `true`) — scannt die

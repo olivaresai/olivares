@@ -1,6 +1,6 @@
 ---
 title: 会话权限
-description: 会话可以使用的权限，每种权限交给 Claude Code、Codex、OpenCode、Grok Build 和 Gemini CLI 什么，以及工具会改为询问的场合。
+description: 会话可以使用的权限，每种权限交给 Claude Code、Codex、OpenCode、Grok Build 和 Antigravity 什么，以及工具会改为询问的场合。
 ---
 
 每个会话都在一种权限下运行。你可以在新建会话的表单中按名称选择，也可以在**设置 → 权限**中选择，
@@ -27,7 +27,7 @@ description: 会话可以使用的权限，每种权限交给 Claude Code、Code
 所以它就是实际的启动方式。
 
 <!-- permission-table:start -->
-| 权限 | 作用 | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| 权限 | 作用 | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **只读**<br>`read-only` | 读取和规划。拒绝一切更改。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **受监督**<br>`supervised` | 在每个非读取操作之前询问。 | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

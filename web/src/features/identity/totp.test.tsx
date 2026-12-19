@@ -27,8 +27,10 @@ vi.mock('./api', async (importOriginal) => ({
 }))
 
 import i18n from '@/lib/i18n'
+import { ApiError } from '@/lib/api/errors'
 import { formatDateTime } from '@/lib/format'
 import { TOTPTab } from './totp'
+import { totpErrorMessage } from './totp-setup'
 import './i18n'
 import { withEveryLanguage } from '@/test/languages'
 
@@ -133,6 +135,41 @@ describe('TOTP factor tab', () => {
       screen.queryByText(/Require TOTP for administrators/i),
     ).not.toBeInTheDocument()
     expect(api.policy).not.toHaveBeenCalled()
+  })
+
+  it('maps only 403 step_up_required to stepUpRequired and preserves role/edition 403 errors', () => {
+    const t = (key: string) => key
+
+    expect(
+      totpErrorMessage(
+        new ApiError(403, 'step_up_required', 'Step-up required'),
+        t,
+      ),
+    ).toBe('identity:totp.stepUpRequired')
+
+    expect(
+      totpErrorMessage(
+        new ApiError(403, 'forbidden', 'Your role cannot perform this action'),
+        t,
+      ),
+    ).toBe('Your role cannot perform this action')
+
+    expect(totpErrorMessage(new ApiError(403, 'forbidden', ''), t)).toBe(
+      'errors:codes.forbidden',
+    )
+
+    expect(
+      totpErrorMessage(
+        new ApiError(403, 'edition_required', '', undefined, {
+          edition: 'business',
+        }),
+        t,
+      ),
+    ).toBe('errors:notInEdition.generic')
+
+    expect(
+      totpErrorMessage(new ApiError(503, 'sealer_unavailable', ''), t),
+    ).toBe('identity:totp.sealerUnavailable')
   })
 })
 

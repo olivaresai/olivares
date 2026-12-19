@@ -741,6 +741,7 @@ func TestPagingFlagsExistOnlyWhereTheEngineReadsThem(t *testing.T) {
 		{"olivares health status", true, true},
 		{"olivares health watch", false, false},
 		{"olivares observability attestation", false, false},
+		{"olivares observability supply-chain", false, false},
 		{"olivares observability ingestion-health", false, false},
 		{"olivares observability traces export", false, false},
 		{"olivares observability traces get", false, false},
@@ -1863,14 +1864,14 @@ func TestLaneVerbCountMatchesTheRouteCensus(t *testing.T) {
 	root := newRootCmd()
 	want := map[string]int{
 		"reporting": 20, "notify": 17, "health": 14,
-		"observability": 5, "consoleviews": 5, "adoption": 5,
+		"observability": 6, "consoleviews": 5, "adoption": 5,
 		"identity": editionIdentityVerbCount(), "inventory": 3, "posture": 1,
 	}
 	for family, n := range editionLaneVerbCounts() {
 		want[family] = n
 	}
 	if thisEdition.name != "enterprise" {
-		want["observability"] = 4
+		want["observability"] = 5
 		delete(want, "posture")
 	}
 	total := 0
@@ -1887,9 +1888,9 @@ func TestLaneVerbCountMatchesTheRouteCensus(t *testing.T) {
 		}
 		if family == "observability" && withheldInThisBuild([]string{"observability", "traces"}) {
 			// This build withholds the Engineer verbs (ingestion-health, traces ls, traces get):
-			// the group holds the attestation alone. The census row still counts.
-			if got := countLeafVerbs(cmd); got != 1 {
-				t.Errorf("observability exposes %d verb(s) in this build, want 1 (the attestation)", got)
+			// the group holds attestation and supply-chain. The census row still counts.
+			if got := countLeafVerbs(cmd); got != 2 {
+				t.Errorf("observability exposes %d verb(s) in this build, want 2 (attestation and supply-chain)", got)
 			}
 			total += n
 			continue

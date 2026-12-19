@@ -82,12 +82,46 @@ var (
 	_ api.FlatNamespaceRefuser = (*placeholder)(nil)
 )
 
+// placeholderTitles names withheld paid modules that omit a modules.json title
+// because they carry their own refusal when enabled (matching core/api
+// disabledModuleTitles), so placeholder.Descriptor never emits a blank title or
+// a leading-space description.
+var placeholderTitles = map[string]string{
+	"agentroles":    "Agent roles",
+	"aiterms":       "AI terms",
+	"compliance":    "Compliance evidence",
+	"deploy":        "Deployment management",
+	"finops":        "FinOps spend analysis",
+	"orchestration": "Orchestration",
+	"posture":       "Posture export",
+	"recording":     "Session recording",
+	"redteam":       "Red team",
+	"reporting":     "Reporting",
+}
+
 func (p *placeholder) Descriptor() sdk.Descriptor {
-	edition := strings.ToUpper(p.spec.Edition[:1]) + p.spec.Edition[1:]
+	title := strings.TrimSpace(p.spec.Title)
+	if title == "" {
+		title = placeholderTitles[p.spec.Namespace]
+	}
+	if title == "" {
+		title = strings.TrimSpace(p.spec.Namespace)
+	}
+	if title == "" {
+		title = strings.TrimSpace(p.spec.Name)
+	}
+	edition := strings.TrimSpace(p.spec.Edition)
+	if len(edition) > 0 {
+		edition = strings.ToUpper(edition[:1]) + edition[1:]
+	}
+	desc := title + " is part of Olivares AI. This build holds only its namespace."
+	if edition != "" {
+		desc = title + " is part of Olivares AI " + edition + ". This build holds only its namespace."
+	}
 	return sdk.Descriptor{
 		Name: p.spec.Name, Version: "0.1.0", APIVersion: sdk.APIVersion, Type: sdk.TypeModule,
-		Title:       p.spec.Title,
-		Description: p.spec.Title + " is part of Olivares AI " + edition + ". This build holds only its namespace.",
+		Title:       title,
+		Description: desc,
 	}
 }
 

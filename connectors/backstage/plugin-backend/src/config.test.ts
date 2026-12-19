@@ -3,7 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ConfigReader, parseOlivaresConfig } from './config';
+import { parseOlivaresConfig } from './config';
+import type { ConfigReader } from './config';
 
 /**
  * fakeConfig builds a minimal ConfigReader over a plain object, mimicking the
@@ -76,4 +77,19 @@ test('parseOlivaresConfig throws when the olivares block is missing', () => {
 
 test('parseOlivaresConfig throws when baseUrl is missing', () => {
   assert.throws(() => parseOlivaresConfig(fakeConfig({ token: 'tok' })), /baseUrl/);
+});
+
+test('parseOlivaresConfig rejects non-positive or non-finite timeoutSeconds', () => {
+  assert.throws(
+    () => parseOlivaresConfig(fakeConfig({ baseUrl: 'https://cp', timeoutSeconds: 0 })),
+    /timeoutSeconds/,
+  );
+  assert.throws(
+    () => parseOlivaresConfig(fakeConfig({ baseUrl: 'https://cp', timeoutSeconds: -5 })),
+    /timeoutSeconds/,
+  );
+  assert.throws(
+    () => parseOlivaresConfig(fakeConfig({ baseUrl: 'https://cp', timeoutSeconds: Number.NaN })),
+    /timeoutSeconds/,
+  );
 });

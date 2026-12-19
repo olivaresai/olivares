@@ -170,7 +170,7 @@ una traducción humana. La guía editorial que los rodea está localizada.
 
 ## Complete command reference
 
-This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 436 command nodes: the root command and 435 subcommands, of which 78 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2262 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
+This section is generated from the command tree of the community (AGPL) build of the `olivares` binary at this commit. It covers 447 command nodes: the root command and 446 subcommands, of which 80 are groups that carry subcommands and 32 are hidden diagnostics, together with the 2315 flags they declare. It is regenerated from the binary rather than kept by hand, so a command or flag added without a documentation change fails the push gate.
 
 Nothing here is a stability promise: see [Stability](#stability) below for what may still change.
 
@@ -209,7 +209,7 @@ Command groups declare further flags that their own subcommands inherit. A flag 
 
 ### Command index
 
-All 436 commands, in alphabetical order.
+All 447 commands, in alphabetical order.
 
 | Command | Summary |
 |---|---|
@@ -275,6 +275,16 @@ All 436 commands, in alphabetical order.
 | [`olivares agent workspace rm-workspace`](#command-olivares-agent-workspace-rm-workspace) | Deregister a workspace (does NOT delete host files) |
 | [`olivares agent workspace setup`](#command-olivares-agent-workspace-setup) | Read or store a folder's setup command (empty --command clears it) |
 | [`olivares agent workspace stat`](#command-olivares-agent-workspace-stat) | Show metadata for one path |
+| [`olivares airgap`](#command-olivares-airgap) | Offline Air-Gap Kit v1 verification, status, and lifecycle |
+| [`olivares airgap bundle`](#command-olivares-airgap-bundle) | Assemble and sign an Air-Gap Kit v1 (requires Olivares AI Enterprise) |
+| [`olivares airgap import`](#command-olivares-airgap-import) | Verify and stage an Air-Gap Kit v1 on an air-gapped host (requires Olivares AI Enterprise) |
+| [`olivares airgap lease`](#command-olivares-airgap-lease) | Manage hardware-anchored offline leases (requires Olivares AI Enterprise) |
+| [`olivares airgap lease install`](#command-olivares-airgap-lease-install) | Verify and install a signed Olivares AI Enterprise offline lease (requires Olivares AI Enterprise) |
+| [`olivares airgap lease request`](#command-olivares-airgap-lease-request) | Generate an external-anchored offline lease challenge (requires Olivares AI Enterprise) |
+| [`olivares airgap lease status`](#command-olivares-airgap-lease-status) | Inspect offline lease status (requires Olivares AI Enterprise) |
+| [`olivares airgap mirror`](#command-olivares-airgap-mirror) | Verify and load OCI images and Helm chart into a private registry (requires Olivares AI Enterprise) |
+| [`olivares airgap status`](#command-olivares-airgap-status) | Report air-gap mode, zero-egress fence, and local mirror status |
+| [`olivares airgap verify`](#command-olivares-airgap-verify) | Verify an Air-Gap Kit v1 offline without mutating host state |
 | [`olivares audit`](#command-olivares-audit) | Read and maintain the signed audit ledger |
 | [`olivares audit archive`](#command-olivares-audit-archive) | Export and verify the immutable ledger archive _(hidden)_ |
 | [`olivares audit archive export`](#command-olivares-audit-archive-export) | Export a tenant's ledger as verifiable archive segments to a directory |
@@ -502,6 +512,7 @@ All 436 commands, in alphabetical order.
 | [`olivares modules on`](#command-olivares-modules-on) | Turn on a module in the saved selection |
 | [`olivares observability`](#command-olivares-observability) | Inspect ingestion health, ledger traces and binary attestation |
 | [`olivares observability attestation`](#command-olivares-observability-attestation) | Show the measured attestation of the running binary |
+| [`olivares observability supply-chain`](#command-olivares-observability-supply-chain) | Show binary provenance, SBOM digest, advisories and AI supply-chain evidence |
 | [`olivares openapi`](#command-olivares-openapi) | Print an OpenAPI 3.1 document (stable core, or --beta module routes) for client codegen |
 | [`olivares orchestration`](#command-olivares-orchestration) | Orchestration requires Olivares AI Business _(hidden)_ |
 | [`olivares policy`](#command-olivares-policy) | Manage governance policies and reconstruct historical decisions |
@@ -1800,6 +1811,163 @@ olivares agent workspace stat <ref> <path>
 | `--token` | `string` | none | _hidden_. API bearer token (default $OLIVARES_TOKEN or the active client context) |
 | `--token-file` | `string` | none | _hidden_. read the API bearer token from a file, or - for stdin |
 
+#### Command: olivares airgap
+
+Offline Air-Gap Kit v1 verification, status, and lifecycle
+
+```
+olivares airgap
+```
+
+Declares no flags of its own; it takes those of [`olivares`](#command-olivares) and the root command.
+
+#### Command: olivares airgap bundle
+
+Assemble and sign an Air-Gap Kit v1 (requires Olivares AI Enterprise)
+
+```
+olivares airgap bundle
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--channel` | `string` | `stable` | release channel (stable, security, lts) |
+| `--chart` | `string` | none | Helm chart path or .tgz |
+| `--expires-in` | `duration` | `2160h0m0s` | anti-freeze kit expiry window |
+| `--fips-image` | `stringArray` | `[]` | FIPS OCI image reference (repeatable) |
+| `--image` | `stringArray` | `[]` | standard OCI image reference (repeatable) |
+| `--ota-dir` | `string` | none | local OTA artifacts directory |
+| `--out` | `string` | none | output kit path (.tar.zst, .tar.gz, or directory) |
+| `--packages-dir` | `string` | none | local RPM/DEB packages directory |
+| `--set` | `string` | none | entitled set slug |
+| `--sign-key` | `string` | none | Ed25519 OTA signing key (base64 or @file) |
+| `--stig-image` | `stringArray` | `[]` | STIG OCI image reference (repeatable) |
+| `--tools-dir` | `string` | none | pinned AI tool tarballs directory |
+| `--version` | `string` | none | release version (X.Y.Z) |
+
+#### Command: olivares airgap import
+
+Verify and stage an Air-Gap Kit v1 on an air-gapped host (requires Olivares AI Enterprise)
+
+```
+olivares airgap import
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--apply` | `bool` | `false` | apply binary upgrade after staging |
+| `--bundle` | `string` | none | path to Air-Gap Kit v1 |
+| `--data-dir` | `string` | none | service data directory |
+| `--dry-run` | `bool` | `false` | verify and plan without mutating host state |
+| `--pubkey` | `string` | none | Ed25519 OTA public key (base64 or @file) |
+| `--switch-edition` | `bool` | `false` | run offline Server edition switch after staging |
+| `--yes` | `bool` | `false` | skip confirmation prompt |
+
+#### Command: olivares airgap lease
+
+Manage hardware-anchored offline leases (requires Olivares AI Enterprise)
+
+```
+olivares airgap lease
+```
+
+Declares no flags of its own; it takes those of [`olivares airgap`](#command-olivares-airgap) and the root command.
+
+#### Command: olivares airgap lease install
+
+Verify and install a signed Olivares AI Enterprise offline lease (requires Olivares AI Enterprise)
+
+```
+olivares airgap lease install
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--allow-software-anchor` | `bool` | `false` | permit courier_counter anchor when authorized by contract |
+| `--data-dir` | `string` | none | Olivares data directory |
+| `--lease` | `string` | none | path to signed offline lease file ('-' for stdin) |
+| `--pkcs11-key-id` | `string` | none | Key identifier inside the PKCS#11 HSM |
+| `--pkcs11-socket` | `string` | none | Unix socket path for the PKCS#11 HSM agent |
+| `--tpm-device` | `string` | `/dev/tpmrm0` | TPM 2.0 resource manager device path |
+| `--tpm-nv-index` | `string` | none | TPM 2.0 NV monotonic counter index |
+
+#### Command: olivares airgap lease request
+
+Generate an external-anchored offline lease challenge (requires Olivares AI Enterprise)
+
+```
+olivares airgap lease request
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--anchor` | `string` | `auto` | anchor type: auto \| tpm2_nv \| pkcs11_hsm \| courier_counter |
+| `--data-dir` | `string` | none | Olivares data directory |
+| `--out` | `string` | `-` | output path for the challenge JSON |
+| `--pkcs11-key-id` | `string` | none | Key identifier inside the PKCS#11 HSM |
+| `--pkcs11-socket` | `string` | none | Unix socket path for the PKCS#11 HSM agent |
+| `--tpm-device` | `string` | `/dev/tpmrm0` | TPM 2.0 resource manager device path |
+| `--tpm-nv-index` | `string` | none | TPM 2.0 NV monotonic counter index |
+| `--validity` | `duration` | `2160h0m0s` | requested offline lease validity |
+
+#### Command: olivares airgap lease status
+
+Inspect offline lease status (requires Olivares AI Enterprise)
+
+```
+olivares airgap lease status
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | Olivares data directory |
+
+#### Command: olivares airgap mirror
+
+Verify and load OCI images and Helm chart into a private registry (requires Olivares AI Enterprise)
+
+```
+olivares airgap mirror
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--bundle` | `string` | none | path to Air-Gap Kit v1 |
+| `--cosign-pubkey` | `string` | none | optional external cosign public key file |
+| `--pubkey` | `string` | none | Ed25519 OTA public key (base64 or @file) |
+| `--registry` | `string` | none | target private OCI registry host[:port][/prefix] |
+
+#### Command: olivares airgap status
+
+Report air-gap mode, zero-egress fence, and local mirror status
+
+```
+olivares airgap status
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--data-dir` | `string` | none | service data directory (default $OLIVARES_DATA_DIR or /var/lib/olivares) |
+
+#### Command: olivares airgap verify
+
+Verify an Air-Gap Kit v1 offline without mutating host state
+
+```
+olivares airgap verify
+```
+
+| Flag | Type | Default | Description |
+|---|---|---|---|
+| `--bundle` | `string` | none | **required**. path to Air-Gap Kit v1 (.tar.zst, .tar.gz, .tar, or directory) |
+| `--cosign-pubkey` | `string` | none | optional external cosign public key file |
+| `--installed-version` | `string` | none | optional installed version to check against kit min_version |
+| `--now` | `string` | none | override UTC verification clock (RFC3339) |
+| `--pubkey` | `string` | none | Ed25519 OTA public key (base64 or @file; default: embedded OTA key) |
+| `--require-fips` | `bool` | `false` | fail unless the kit contains a FIPS OCI image variant |
+| `--require-stig` | `bool` | `false` | fail unless the kit contains a STIG OCI image variant |
+| `--require-tools` | `bool` | `false` | fail unless the kit contains verified AI tool tarballs |
+
 #### Command: olivares audit
 
 Read and maintain the signed audit ledger
@@ -3076,6 +3244,7 @@ olivares doctor
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
+| `--airgap` | `bool` | `false` | verify air-gap zero-egress posture (fail-closed mode, allowlist syntax, offline repos) |
 | `--audit-tenant` | `string` | none | also run strict local audit verification for this tenant |
 | `--binary` | `string` | none | installed olivares binary (default: this executable) |
 | `--ca-cert` | `string` | none | PEM trust anchor (default &lt;data-dir&gt;/tls.crt) |
@@ -3293,6 +3462,7 @@ olivares dr restore
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir) |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--files-root` | `string` | none | restore the registered folders under this directory (one subdirectory each) instead of their registered paths, for a new host |
+| `--folder` | `string` | none | restore only one registered folder (by ref, tree ID, or registered path) atomically without touching the store, signing keys, or other workspaces |
 | `--force` | `bool` | `false` | overwrite existing keys / store file in the data dir. Postgres: also replace the objects of an occupied target database, in one transaction (needs --operator and --reason; without it an occupied target is refused) |
 | `--in` | `string` | none | **required**. DR bundle to restore (required) |
 | `--in-place` | `bool` | `false` | replace a LIVE data dir safely: stage + verify BEFORE promoting, auto-preserving the current store/keys as *.pre-restore-&lt;ts&gt; (sqlite only) |
@@ -5189,6 +5359,16 @@ olivares observability attestation
 
 Declares no flags of its own; it takes those of [`olivares observability`](#command-olivares-observability) and the root command.
 
+#### Command: olivares observability supply-chain
+
+Show binary provenance, SBOM digest, advisories and AI supply-chain evidence
+
+```
+olivares observability supply-chain
+```
+
+Declares no flags of its own; it takes those of [`olivares observability`](#command-olivares-observability) and the root command.
+
 #### Command: olivares openapi
 
 Print an OpenAPI 3.1 document (stable core, or --beta module routes) for client codegen
@@ -6059,6 +6239,7 @@ olivares serve
 | `--allow-privileged-db-role` | `bool` | `false` | allow connecting Postgres as a superuser/BYPASSRLS role (DANGEROUS: disables the row-level-security tenant backstop; single-tenant/dev only) |
 | `--checkpoint-interval` | `duration` | `1h0m0s` | how often to write a signed audit checkpoint over every tenant chain (0 disables; tamper-evidence anchor, docs/SECURITY-HARDENING.md §5) |
 | `--data-dir` | `string` | none | data directory (default $OLIVARES_DATA_DIR, an existing ./olivares-data, else $XDG_DATA_HOME/olivares or ~/.local/share/olivares) |
+| `--direct-dsn` | `string` | none | Postgres only: direct primary DSN bypassing transaction poolers (e.g. PgBouncer) for session-locked leader election, migrations (when --owner-dsn is unset), DR coordination, and disposition barriers. Required when OLIVARES_PG_POOL_MODE=transaction (or --pg-pool-mode=transaction); accepts a file:/env: reference like --dsn. Maintenance and DR commands (dr restore, db directory, pg_dump over --admin-dsn) always require direct primary DSNs (env: OLIVARES_PG_DIRECT_DSN) |
 | `--dsn` | `string` | none | store DSN (default a SQLite file in the data dir). May be a file:&lt;path&gt; or env:&lt;VAR&gt; reference resolved at boot, so the password stays out of the env file |
 | `--engine` | `string` | `sqlite` | store engine: sqlite or postgres |
 | `--grpc-client-ca` | `string` | none | PEM bundle of CAs authorized to issue collector client certs; when set, the gRPC server requires mutual TLS (verified client cert) for collector→core (docs/SECURITY-HARDENING.md §1/§3) |
@@ -6070,6 +6251,7 @@ olivares serve
 | `--listen` | `string` | `:8443` | HTTP (REST + web) listen address. The default :8443 is EVERY interface (0.0.0.0 and, where the kernel has IPv6, ::); this is a server. Bind 127.0.0.1:8443 to restrict it to this host |
 | `--login-trusted-proxies` | `string` | none | comma-separated proxy CIDRs trusted to supply X-Forwarded-For for the password-login throttle's address and X-Forwarded-Host/X-Forwarded-Proto for the address a request came to (default $OLIVARES_LOGIN_TRUSTED_PROXIES; empty trusts none and ignores those headers). An explicit empty flag clears the environment setting; policy, session and audit keep the transport peer |
 | `--owner-dsn` | `string` | none | Postgres only: DSN of the owner role that owns the schema and runs DDL/migrations. Set it to a SEPARATE NOSUPERUSER NOBYPASSRLS role to make --dsn a least-privilege non-owner app role with only DML grants (provision both with 'olivares db init'). Empty = the --dsn role owns the schema (single-role). Accepts a file:/env: reference like --dsn |
+| `--pg-pool-mode` | `string` | none | Postgres only: connection pooling mode: session (default) or transaction (PgBouncer transaction pooling with tx-local search_path re-pinning; requires --direct-dsn / OLIVARES_PG_DIRECT_DSN) (env: OLIVARES_PG_POOL_MODE) |
 | `--public-url` | `string` | none | the address a browser reaches this console at, as scheme://host[:port] (e.g. https://olivares.example.com). It is what the startup panel prints and what the WebAuthn relying party is derived from, and it is independent of --listen: declare it when the engine sits behind a reverse proxy, binds a wildcard, or is reached by a name that is not the bind. Defaults to $OLIVARES_PUBLIC_URL; passing the flag wins over the environment, and passing it EMPTY clears it. Start-time only: a change takes a restart |
 | `--region` | `string` | none | data-residency HOME region of THIS instance (e.g. eu, us). When set, the instance is region-scoped: it serves only tenants pinned to this region and denies cross-region access fail-closed. Empty = single-region mode, no residency enforcement |
 | `--reuse-port` | `bool` | `false` | bind listeners with SO_REUSEPORT so a NEW instance can hold the same ports while this one drains; it enables a zero-downtime restart/upgrade handover on a single node (Linux/BSD; docs/UPGRADE-AND-ROLLBACK.md) |

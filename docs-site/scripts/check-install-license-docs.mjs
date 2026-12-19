@@ -6,7 +6,7 @@
 // 1. Every fenced command block (sh, bash, shell, dockerfile) is byte-identical across all 7 locales.
 // 2. Every local relative file named in a command was introduced in prose earlier on the same page
 //    (catches regressions like referencing ./customer.license when the steps only create olivares-license.key).
-// 3. One reload form (no systemctl reload), one run-as form (no sudo -u olivares), explicit Compose -f,
+// 3. One reload form (no systemctl reload), one run-as form (no sudo -u olivares olivares), explicit Compose -f,
 //    and a BuildKit-free Dockerfile (no COPY --chmod).
 // 4. A Windows PowerShell command runs a shell in WSL 2 only through `wsl.exe ... --exec sh -c '...'`: with `--` instead,
 //    the distribution's login shell expands `$t` and `$rc` before `sh -c` runs and a failure exits 0, and the WSL 2
@@ -196,8 +196,8 @@ export function checkInstallLicenseDocs(pagesByLocale) {
     }
 
     // Surface consistency guards (N-a, N-b, N-j, B2, B5).
-    if (/\bsudo\s+-u\s+olivares\b/.test(md)) {
-      errors.push(`${locale}: uses alternate "sudo -u olivares" form instead of the single "sudo olivares" form`)
+    if (/\bsudo\s+-u\s+olivares\s+(?:(?:--|-g\s+\S+|-[A-Za-z0-9-]+)\s+)*(?:\/\S+\/)?olivares\b/.test(md)) {
+      errors.push(`${locale}: uses alternate "sudo -u olivares olivares" form instead of the single "sudo olivares" form`)
     }
     if (/\bsystemctl\s+reload\b/.test(md)) {
       errors.push(`${locale}: uses alternate "systemctl reload" form instead of "sudo systemctl kill --signal=HUP olivares"`)

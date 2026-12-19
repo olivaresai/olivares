@@ -21,8 +21,25 @@ test('two session narratives preserve URL, focus, and width across the breakpoin
       ? `/sessions?session=run:${process.env.E2E_CAPTURE_RUN_REF}`
       : '/sessions',
   )
+  await expect(page.locator('#main-content [aria-busy="true"]')).toHaveCount(
+    0,
+    {
+      timeout: 20_000,
+    },
+  )
   const rows = page.getByTestId('rail-row')
-  await expect(rows.nth(1)).toBeVisible()
+  // Finished sessions are hidden until Show finished is checked.
+  // If a long demo run leaves fewer than two active rows, reveal finished rows
+  // so the beside test still has two sessions to pair.
+  if ((await rows.count()) < 2) {
+    const box = page.getByTestId('rail-footer').getByRole('checkbox', {
+      name: 'Show finished',
+    })
+    if ((await box.count()) > 0 && !(await box.isChecked())) {
+      await box.click()
+    }
+  }
+  await expect(rows.nth(1)).toBeVisible({ timeout: 20_000 })
   if (!process.env.E2E_CAPTURE_RUN_REF) await rows.first().click()
   const first = new URL(page.url()).searchParams.get('session')!
   const secondRow = process.env.E2E_SECOND_RUN_REF

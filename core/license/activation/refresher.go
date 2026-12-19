@@ -50,9 +50,10 @@ const MinAskInterval = 15 * time.Minute
 
 // RefreshResult summarizes one RefreshOnce call. Reason is the refusal code (refused) or why the
 // renewal did not complete (unreachable): unreachable, unexpected_answer, bad_request,
-// license_signature_untrusted, clock_ahead, persist_failed; clock_behind for a held renewal; and
-// for a skipped pass not_activated, inactive_state, state_unreadable, not_due, asked_recently,
-// superseded or activation_in_progress (another writer held the request lock: Serialize).
+// license_signature_untrusted, refusal_signature_untrusted, clock_ahead, persist_failed;
+// clock_behind for a held renewal; and for a skipped pass not_activated, inactive_state,
+// state_unreadable, not_due, asked_recently, superseded or activation_in_progress (another writer
+// held the request lock: Serialize).
 type RefreshResult struct {
 	Outcome  RefreshOutcome
 	Reason   string
@@ -275,13 +276,28 @@ func (r *Refresher) pass(ctx context.Context, force, confirm, superseded bool, c
 			req.Key, req.RefreshToken = k, ""
 		}
 	}
+	presentedCredential := strings.TrimSpace(req.RefreshToken)
+	if presentedCredential == "" {
+		presentedCredential = strings.TrimSpace(req.Key)
+	}
 	ref, err := client.Refresh(ctx, req)
 	if err != nil {
 		var refused *Refused
-		if errors.As(err, &refused) && confirm && superseded && refused.Reason == "invalid_credential" {
-			return finish(RefreshResult{Outcome: RefreshOutcomeNotAccepted, Reason: refused.Reason}), err
-		}
 		if errors.As(err, &refused) && IsFinalRefusal(refused.Reason) {
+			if verifyErr := VerifyRefusalToken(refused.Proof, keys, st.InstanceID, refused.Reason, req.Fingerprint, presentedCredential, now); verifyErr != nil {
+				detail := fmt.Sprintf("the license service's refusal (%s) did not carry a valid signed proof: %v", refused.Reason, verifyErr)
+				if !confirm {
+					r.recordTransientError(st, "refusal_signature_untrusted", detail)
+				}
+				return finish(RefreshResult{
+					Outcome:  RefreshOutcomeUnreachable,
+					Reason:   "refusal_signature_untrusted",
+					NextWait: backoffFor(consecutiveFailures),
+				}), fmt.Errorf("%s: %w", detail, err)
+			}
+			if confirm && superseded && refused.Reason == "invalid_credential" {
+				return finish(RefreshResult{Outcome: RefreshOutcomeNotAccepted, Reason: refused.Reason}), err
+			}
 			// The service's final refusal: remove license.key + channel-credential.tok and the held
 			// renewals, mark state=refused with the code, reload runtime state (stops paid
 			// capabilities at once while keeping data readable), and touch license.changed so the

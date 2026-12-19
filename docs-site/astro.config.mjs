@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 // @ts-check
+import { fileURLToPath } from 'node:url'
 import { defineConfig, fontProviders } from 'astro/config'
 import starlight from '@astrojs/starlight'
 import starlightOpenAPI, { createOpenAPISidebarGroup } from 'starlight-openapi'
@@ -152,6 +153,41 @@ export default defineConfig({
     },
   ],
   integrations: [
+    // Astro's default content-layer virtual module embeds `data-store.json` via
+    // `export default JSON.parse(${JSON.stringify(jsonData)})`. With 7,173
+    // localized Markdown pages, double-escaping the serialized store exceeds V8's
+    // 512 MiB NAPI string ceiling in Vite 8 / Rolldown ("Failed to convert rust
+    // `&str` into napi `string`"), while `experimental.collectionStorage: 'chunked'`
+    // stalls in Astro 7.3.3's character-by-character TextEncoder loop. Because this
+    // site is 100% static (`output: 'static'`), the prerender bundle runs only in
+    // Node.js at build time and can read the store directly from disk instead of
+    // inlining hundreds of MiB into Rolldown.
+    {
+      name: 'olivares-disk-data-store',
+      hooks: {
+        'astro:build:setup'({ vite }) {
+          vite.plugins ??= []
+          vite.plugins.unshift({
+            name: 'olivares-disk-data-store-plugin',
+            enforce: 'pre',
+            load(id) {
+              if (id !== '\0astro:data-layer-content') return
+              const cacheStore = fileURLToPath(new URL('./node_modules/.astro/data-store.json', import.meta.url))
+              const dotStore = fileURLToPath(new URL('./.astro/data-store.json', import.meta.url))
+              return {
+                code: [
+                  "import { existsSync, readFileSync } from 'node:fs'",
+                  `const candidates = [${JSON.stringify(cacheStore)}, ${JSON.stringify(dotStore)}]`,
+                  'const storePath = candidates.find((p) => existsSync(p))',
+                  "export default storePath ? JSON.parse(readFileSync(storePath, 'utf-8')) : new Map()",
+                ].join('\n'),
+                map: { mappings: '' },
+              }
+            },
+          })
+        },
+      },
+    },
     // ⛔ THE SITEMAP IS DECLARED HERE ON PURPOSE, so it can be FILTERED.
     //
     // Starlight adds `@astrojs/sitemap` on its own **only if it is not already in `integrations`**

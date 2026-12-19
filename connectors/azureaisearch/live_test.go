@@ -357,3 +357,76 @@ func TestAzureAISearchManagedIdentityAuth(t *testing.T) {
 		t.Errorf("Authorization = %q, want 'Bearer managed-id-token'", receivedAuthHeader)
 	}
 }
+
+func TestAzureAISearchPOSTSchemaODataInjectionSSRFAndPathEscape(t *testing.T) {
+	// Verify POST /docs/search sends top/select/orderby (NOT $top/$select/$orderby).
+	var gotBody map[string]any
+	s, cleanup := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":[]}`))
+	}), "security_filter")
+	defer cleanup()
+
+	if _, err := s.DeltaList(context.Background(), "2026-06-22T00:00:00Z"); err != nil {
+		t.Fatalf("DeltaList: %v", err)
+	}
+	for _, forbidden := range []string{"$top", "$select", "$orderby"} {
+		if _, exists := gotBody[forbidden]; exists {
+			t.Errorf("POST body must not contain GET-syntax key %q: %+v", forbidden, gotBody)
+		}
+	}
+	for _, want := range []string{"top", "select", "orderby", "filter"} {
+		if _, exists := gotBody[want]; !exists {
+			t.Errorf("POST body missing expected key %q: %+v", want, gotBody)
+		}
+	}
+
+	// Reject OData filter injection in sinceToken and cross-origin cursor before HTTP call.
+	called := false
+	sGuard, cleanupGuard := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}), "security_filter")
+	defer cleanupGuard()
+
+	if _, err := sGuard.DeltaList(context.Background(), "2026-06-22T00:00:00Z or true"); err == nil {
+		t.Fatal("expected DeltaList to reject OData injection sinceToken")
+	}
+	if _, _, err := sGuard.List(context.Background(), "https://evil.example/steal-apikey"); err == nil {
+		t.Fatal("expected List to reject cross-origin cursor")
+	}
+	if called {
+		t.Fatal("HTTP request was sent despite rejected sinceToken/cursor")
+	}
+
+	// Reject cross-origin @odata.nextLink returned by server.
+	sPoison, cleanupPoison := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"value":[],"@odata.nextLink":"https://evil.example/steal"}`))
+	}), "security_filter")
+	defer cleanupPoison()
+
+	if _, _, err := sPoison.List(context.Background(), ""); err == nil {
+		t.Fatal("expected List to reject cross-origin @odata.nextLink")
+	}
+	if _, err := sPoison.DeltaList(context.Background(), ""); err == nil {
+		t.Fatal("expected DeltaList to reject cross-origin @odata.nextLink")
+	}
+
+	// FetchACL must path-escape docID.
+	var aclPath string
+	sACL, cleanupACL := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		aclPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"x","security_filter":["hr"]}`))
+	}), "security_filter")
+	defer cleanupACL()
+
+	if _, err := sACL.FetchACL(context.Background(), "../../admin/secret"); err != nil {
+		t.Fatalf("FetchACL escaped docID: %v", err)
+	}
+	if !strings.Contains(aclPath, "/docs/..%2F..%2Fadmin%2Fsecret") {
+		t.Fatalf("FetchACL EscapedPath = %q, want escaped docID", aclPath)
+	}
+}

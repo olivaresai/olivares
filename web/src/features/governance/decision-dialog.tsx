@@ -20,6 +20,7 @@ import {
   type DecisionInput,
   type DecisionVerb,
 } from './types'
+import { APPROVAL_READ } from './use-pending-approvals'
 
 /**
  * DenyDialog records a denial of the open request. Approve once needs no dialog: the
@@ -194,10 +195,13 @@ export function useMayDecide(approval: ApprovalDTO | undefined): {
 } {
   const { activeTenant, can, principal } = useAuth()
   const id = approval?.id ?? ''
+  // GET /approvals/{id}/decisions is not on the member door (requires
+  // governance:approval:read); polling it without that permission answers 403
+  // every 12 s. The engine already folds prior decisions into approval.may_decide.
   const decisions = useQuery({
     queryKey: governanceKeys.decisions(activeTenant, id),
     queryFn: () => governanceApi.listDecisions(id),
-    enabled: !!approval,
+    enabled: !!approval && can(APPROVAL_READ),
     refetchInterval: 12_000,
   })
   const decidedByMe =

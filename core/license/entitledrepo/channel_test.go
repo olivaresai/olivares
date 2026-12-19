@@ -153,3 +153,25 @@ func mustChannelFiles(t *testing.T, manager, origin string) []File {
 	}
 	return files
 }
+
+// A lapsed credential, or a license service out of reach, must not stop the host's other dnf repositories: each
+// entitled section says dnf may skip it, and keeps both signature checks.
+func TestDNFChannelDoesNotStopTheHostsOtherRepositories(t *testing.T) {
+	var repo string
+	for _, f := range mustChannelFiles(t, ManagerDNF, "https://licenses.olivares.ai") {
+		if f.Path == DNFRepo {
+			repo = string(f.Content)
+		}
+	}
+	sections := strings.Split(repo, "\n[olivares-entitled-")[1:]
+	if len(sections) != len(Suites) {
+		t.Fatalf("want one section per entitled suite:\n%s", repo)
+	}
+	for _, s := range sections {
+		for _, line := range []string{"skip_if_unavailable=1", "gpgcheck=1", "repo_gpgcheck=1"} {
+			if !strings.Contains(s, "\n"+line+"\n") {
+				t.Errorf("section lacks %s:\n%s", line, s)
+			}
+		}
+	}
+}

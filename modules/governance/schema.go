@@ -284,6 +284,7 @@ const (
 	colChangeClass        = "change_class"
 	colChangePaths        = "change_paths"
 	colChangeRecord       = "change_record"
+	colWorkspaceSnapshot  = "workspace_snapshot"
 	colPolicyRef          = "policy_ref"
 	colExpiresAt          = "expires_at"
 	colEscalateAt         = "escalate_at"
@@ -615,6 +616,10 @@ func (m *Module) RegisterSchema(reg store.ExtensionRegistry) error {
 			// states as JSON): set when a bound policy's approval is given, so a spend checks
 			// the record the approvers saw. Added nullable like the consume markers.
 			{Name: colChangeRecord, Kind: model.KindText, Nullable: true, Principal: model.None("the change record an approval was decided under, checked against the change system's record and never an account: approval_changerecord.go:155, approval_changerecord.go:160, approval_changerecord.go:183, approval_changerecord.go:214")},
+			// Serialized baseline workspace tree snapshot captured when a workspace-bound
+			// approval opens and verified fail-closed before consume. Added nullable like
+			// the consume markers; never exposed in public DTOs.
+			{Name: colWorkspaceSnapshot, Kind: model.KindText, Nullable: true, Principal: model.None("serialized workspace tree drift baseline snapshot captured at approval open, verified fail-closed before consume and never exposed in DTOs or resolved to an account: approvals.go:1530, approval_service.go:495")},
 			{Name: colExpiresAt, Kind: model.KindTimestamp, Nullable: true, Indexed: true},
 			{Name: colEscalateAt, Kind: model.KindTimestamp, Nullable: true},
 			{Name: colEscalatedAt, Kind: model.KindTimestamp, Nullable: true},

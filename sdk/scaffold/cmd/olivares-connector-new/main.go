@@ -9,15 +9,22 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 
 	"github.com/olivaresai/olivares/sdk/scaffold"
 )
 
 func main() {
-	fs := flag.NewFlagSet("olivares-connector-new", flag.ExitOnError)
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("olivares-connector-new", flag.ContinueOnError)
+	fs.SetOutput(stderr)
 	dir := fs.String("dir", "", "target directory for the generated repo (created if absent; a non-empty dir is refused)")
 	name := fs.String("name", "", `connector name: "<vendor>.<connector>", two lowercase [a-z0-9-] parts (e.g. acme.widget-audit)`)
 	module := fs.String("module", "", "Go module path of the generated repo (e.g. github.com/acme/olivares-connector-widget-audit)")
@@ -44,8 +51,12 @@ Flags:
 `)
 		fs.PrintDefaults()
 	}
-	// ExitOnError: a flag-parse failure prints usage and exits 2 on its own.
-	_ = fs.Parse(os.Args[1:])
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
 
 	opts := scaffold.Options{
 		Dir:        *dir,
@@ -56,18 +67,19 @@ Flags:
 		SDKPath:    *sdkPath,
 	}
 	if err := scaffold.Generate(opts); err != nil {
-		fmt.Fprintln(os.Stderr, "olivares-connector-new:", err)
-		os.Exit(1)
+		fmt.Fprintln(stderr, "olivares-connector-new:", err)
+		return 1
 	}
-	fmt.Printf("Generated %s connector %s in %s\n", opts.Kind, opts.Name, opts.Dir)
+	fmt.Fprintf(stdout, "Generated %s connector %s in %s\n", opts.Kind, opts.Name, opts.Dir)
 	if opts.SDKPath == "" {
 		// No -sdk-path: go.mod carries placeholder requires with no replace, so
 		// `go test`/`go mod tidy` cannot resolve the SDK until the author adds a
 		// replace to a local checkout (no public tags yet). Steer them there
 		// first rather than to a command that fails.
-		fmt.Println("Next: add the replace directive(s) for the SDK to go.mod (see go.mod / README.md),")
-		fmt.Println("      then: go test ./...  &&  ./scripts/check-boundary.sh")
+		fmt.Fprintln(stdout, "Next: add the replace directive(s) for the SDK to go.mod (see go.mod / README.md),")
+		fmt.Fprintln(stdout, "      then: go test ./...  &&  ./scripts/check-boundary.sh")
 	} else {
-		fmt.Println("Next: go test ./...  &&  ./scripts/check-boundary.sh  — then read README.md.")
+		fmt.Fprintln(stdout, "Next: go test ./...  &&  ./scripts/check-boundary.sh  — then read README.md.")
 	}
+	return 0
 }

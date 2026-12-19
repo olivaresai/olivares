@@ -5,3 +5,7 @@
 # Without this line an install here left 519 MB untracked (measured on 2026-09-01), and any
 # `git add -A` in this directory would have committed them.
 node_modules/
+dist/
+dist-types/
+.test-out/
+*.tsbuildinfo

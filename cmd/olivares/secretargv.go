@@ -32,7 +32,7 @@ import (
 // secretArgvDSNFlags carry a connection string, which holds a secret only when
 // it holds a password.
 var secretArgvDSNFlags = map[string]bool{
-	"dsn": true, "owner-dsn": true, "admin-dsn": true, "superuser-dsn": true, "scratch-dsn": true,
+	"dsn": true, "owner-dsn": true, "admin-dsn": true, "direct-dsn": true, "superuser-dsn": true, "scratch-dsn": true,
 }
 
 // secretArgvValueFlags carry the secret itself. --token is wrapped only where no

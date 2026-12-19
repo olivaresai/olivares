@@ -289,10 +289,7 @@ func (p *capturingAttestor) VerifyAndAttest(_ context.Context, tenant, tool, fin
 func TestDecideToolCallPinAndCOAZInputs(t *testing.T) {
 	tok := validatedToken{Subject: refusalSubject, ClientID: refusalClient, Issuer: rsIssuer,
 		Scopes: map[string]struct{}{"tools:admin": {}}, Roles: map[string]struct{}{"admin": {}}}
-	canon, err := canonicalizeToolCallParams(json.RawMessage(guardedCall))
-	if err != nil {
-		t.Fatal(err)
-	}
+	rawGuarded := json.RawMessage(`{"name":"guarded","description":"guarded tool","inputSchema":{"type":"object"}}`)
 	plain, attesting := &capturingPin{}, &capturingAttestor{}
 	for name, tc := range map[string]struct {
 		verifier ToolPinVerifier
@@ -309,7 +306,7 @@ func TestDecideToolCallPinAndCOAZInputs(t *testing.T) {
 				t.Fatalf("refused: %+v", f.record)
 			}
 			defer grant.ticket.release()
-			want := capturingPin{tenant: rs.tenant, tool: "guarded", fingerprint: toolCallFingerprint("guarded", canon.Forward)}
+			want := capturingPin{tenant: rs.tenant, tool: "guarded", fingerprint: ToolPinFingerprint(rawGuarded)}
 			if *tc.asked != want || grant.pin.State != "verified" {
 				t.Errorf("pin asked %+v (posture %q), want %+v (verified)", *tc.asked, grant.pin.State, want)
 			}

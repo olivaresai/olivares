@@ -29,9 +29,14 @@ it('sets the idle stop as boxed rows: a switch, then the minutes', async () => {
   await userEvent.click(stop)
   expect(stop).toBeChecked()
   expect(minutes).toHaveValue(null)
-  expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  const disabledApply = screen.getByRole('button', { name: 'Apply' })
+  expect(disabledApply).toBeDisabled()
+  expect(disabledApply).toHaveAccessibleDescription(/^Use 0 to turn off/)
   await userEvent.click(stop)
   expect(minutes).toHaveValue(0)
+  const enabledApply = screen.getByRole('button', { name: 'Apply' })
+  expect(enabledApply).toBeEnabled()
+  expect(enabledApply).not.toHaveAttribute('aria-describedby')
 })
 
 it('starts off and saves one instance-wide idle window with privileged mutation', async () => {

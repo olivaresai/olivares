@@ -73,10 +73,18 @@ func runLicenseCmd(t *testing.T, deactivate, transfer bool, dir, key string) (st
 
 // askingRefresher is the engine's refresher on dir at a start long enough after the activation
 // that it asks the license service (a start right after one does not: activation.MinAskInterval).
+// It ages LastRefresh in the stored state instead of advancing only the refresher's clock, so the
+// refresher and stand-in stay synchronized when verifying short-lived signed refusal proofs.
 func askingRefresher(dir string) *activation.Refresher {
-	r := newActivationRefresher(dir, nil)
-	r.Now = func() time.Time { return time.Now().Add(activation.MinAskInterval + time.Minute) }
-	return r
+	_ = activation.Update(dir, func(tx *activation.Tx) error {
+		if tx.State == nil || tx.State.LastRefresh.IsZero() {
+			return nil
+		}
+		aged := *tx.State
+		aged.LastRefresh = time.Now().UTC().Add(-(activation.MinAskInterval + time.Minute))
+		return tx.WriteState(&aged)
+	})
+	return newActivationRefresher(dir, nil)
 }
 
 func activationFiles(dir string) map[string]bool {

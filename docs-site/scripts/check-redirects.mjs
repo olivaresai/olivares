@@ -47,6 +47,13 @@ const WITHDRAWN = {
     'vs-llm-observability', 'vs-witnessai', 'where-olivares-fits-vs-your-gateway',
   ],
 }
+// Pages withheld from the public Community export must redirect to their public successors
+// when absent from dist/ (and must NOT have redirect rules when present in dist/, checked above).
+const WITHHELD_FALLBACKS = [
+  ['how-to/claude-code-enterprise-otel', 'how-to/connectors/otel-genai'],
+  ['how-to/connectors/sso-scim-identity', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/modules/xvii-sandbox', 'reference/modules/overview'],
+]
 
 async function* walk(dir) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -167,6 +174,19 @@ async function main() {
   for (const l of PUBLISHED_LOCALES) {
     if (!rules.some((r) => !r.splat && r.src === `/${l}` && r.dst === `/${l}/` && r.status === 301)) {
       findings.push(`/${l} has no 301 rule to /${l}/`)
+    }
+  }
+  for (const [oldSlug, targetSlug] of WITHHELD_FALLBACKS) {
+    for (const loc of ['', ...PUBLISHED_LOCALES]) {
+      const src = `/${[loc, oldSlug].filter(Boolean).join('/')}/`
+      if (pages.has(src)) continue
+      const inLang = `/${[loc, targetSlug].filter(Boolean).join('/')}/`
+      const want = pages.has(inLang) ? inLang : `/${targetSlug}/`
+      if (!pages.has(want)) continue
+      const hit = lookup(src)
+      if (!hit || hit.r.status !== 301 || hit.to !== want) {
+        findings.push(`${src} (withheld) should 301 to ${want}, got ${hit ? `${hit.r.status} -> ${hit.to}` : '404'}`)
+      }
     }
   }
   // The platform's parser (workers-shared parseRedirects, which wrangler dev runs too) counts every

@@ -388,7 +388,7 @@ hallazgos; nunca mutan el estate.
 | `argocd` / `flux` / `crossplane` | CRDs de GitOps / control plane → postura de sync, salud, drift, composición |
 | `kerberos` | Telemetría de auth del KDC → hallazgos de Kerberoasting |
 | `aaa` | Observaciones AAA de RADIUS / TACACS+ |
-| `ssf` | Receptor de Shared-Signals / CAEP (kill-switch de agentes) |
+| `ssf` | Receptor de Shared-Signals / CAEP (kill-switch de agentes; Olivares AI Business) |
 | `edugain` / `openidfed` | Agregado de federación / cadenas de confianza OpenID-Federation → postura de federación |
 | `managed-settings` | Política `managed-settings` de Claude → aristas permitidas + hallazgos de drift |
 | `envoy-ai-gateway` | Exportación de **configuración declarada** de Envoy AI Gateway → postura del gateway + drift de política gateway-frente-a-Olivares (el hermano de configuración del flujo de uso `ai-gateway`) |

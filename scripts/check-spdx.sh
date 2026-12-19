@@ -307,8 +307,8 @@ classify() {
     *.md|*.mdx|*.txt) echo data; return ;;
     # pip-compile dependency inputs are data like requirements.txt, not programs.
     requirements.in) echo data; return ;;
-    # Structured data, config and manifests — including the Go module metadata.
-    *.json|*.json5|*.jsonc|*.jsonl|*.jsonlog|*.ndjson|*.yaml|*.yml|*.toml|*.xml) echo data; return ;;
+    # Structured data, config and manifests — including the Go module metadata and Citation File Format (.cff).
+    *.json|*.json5|*.jsonc|*.jsonl|*.jsonlog|*.ndjson|*.yaml|*.yml|*.toml|*.xml|*.cff) echo data; return ;;
     *.mod|*.sum|*.work|*.example|*.conf|*.service|*.webmanifest|*.node-version) echo data; return ;;
     # systemd socket, path and timer units are shipped source with their own header: REUSE.toml lists no unit glob.
     *.socket|*.path|*.timer) echo source; return ;;

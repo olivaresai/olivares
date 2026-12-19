@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 
+//go:build unix
+
 // Command standin runs the license service stand-in (package activationtest) as a program, for the tests and walks
 // that drive real containers and clusters: they start it on the host, point the engine at it with
 // OLIVARES_ACTIVATION_BASE_URL, and switch it between its states with signals while the engine runs.

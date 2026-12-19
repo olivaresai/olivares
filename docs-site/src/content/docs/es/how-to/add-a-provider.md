@@ -183,27 +183,18 @@ y `--gcp-location <region>` (por ejemplo `us-central1` o `global`). Después de 
 sesión en el enlace que muestra, `olivares tool login antigravity --account <name>` pide la
 URL de redirección de la barra de direcciones del navegador.
 
-Gemini CLI también usa una clave de proveedor `gemini` en la dirección de API de la propia
-Google; no acepta un endpoint personalizado. Instálalo en **Herramientas de IA** o con
-`olivares tool install gemini`. El paquete portátil oficial requiere Node.js 20 o superior en el
-host del motor. Empieza con una clave de API. Desde el 18 de junio de 2026, Gemini CLI funciona
-con una clave de API de Gemini de pago o con una cuenta Gemini Code Assist Standard o
-Enterprise; las cuentas personales gratuitas de Google, Google AI Pro y Google AI Ultra ya no
-funcionan. Para una cuenta de Google de Code Assist, crea un perfil de Gemini y usa
-`olivares tool login gemini --account <name>`; cada perfil tiene su propio directorio nativo de
-autenticación `.gemini`. Los perfiles con clave de API rechazan los ajustes nativos en conflicto
-de Google, Vertex o pasarela en lugar de seleccionar otra identidad.
-
 ## 4. Lanza la primera sesión
 
 ```sh
-olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp deny
+olivares agent workspace add /srv/projects/platform-api --name platform-api --mode ro --dlp off
 olivares agent session create \
   --name platform-api-1 \
   --workspace ws-123 \
   --provider-profile ppf_01J8ZZZZZZ
 olivares agent session attach run-123
 ```
+
+`--dlp off` registra la carpeta sin clasificación de contenido, que Olivares AI Community no incluye. Desde Olivares AI Engineer se puede omitir la opción y el contenido que se lee queda etiquetado.
 
 `--provider-profile` selecciona un perfil explícitamente. Si los lanzamientos con
 perfil están habilitados, al omitirlo el motor resuelve un perfil para Claude Code,

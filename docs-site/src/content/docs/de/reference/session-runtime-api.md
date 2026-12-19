@@ -60,7 +60,7 @@ Basis: `/v1/m/sessions`. Authentifizieren. `X-Olivares-Tenant` senden.
 | `GET` | `/runs` | Seite verwalteter Läufe. Optional `state`, `live_ref`, `claude_session_id` (legacy) |
 | `GET` | `/runs/{ref}` | Ein Lauf. `state` ist abgeleitet. `exit_code` ist beobachtet. Kein erfundenes Success-Feld. `archived_at` (RFC 3339, UTC) ist vorhanden, solange die Sitzung archiviert ist |
 | `GET` | `/runs/{ref}/events` | Lebenszyklus-Evidenzzeilen |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output`-Rahmen, `lag`, wenn der Ring unter dem Cursor verdrängt hat, `end` oder eine not-live-`notice`. Eine Grok-, OpenCode- oder Gemini-CLI-Sitzung, die nach einem Start eines Laufs mit Vault-Secrets, einem Repository-Credential, einem verwalteten Credential oder einem Package-Registry-Token fortgesetzt wird, streamt nicht die Konversation, die ihr Tool beim Resume wiedergibt, und meldet dies in einem einzigen `olivares_notice`-Rahmen (`history_withheld`). Mit `history=1` liest die Engine eine gespeicherte Konversation, die sie nicht lesen kann, weil der Start einer Sitzung das Home des Tools belegt, bis zu sechsmal erneut; jedes Warten meldet ein `history_wait`-Ereignis (`retry_after` in Sekunden und `try`) vor dem Verlauf |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: `output`-Rahmen, `lag`, wenn der Ring unter dem Cursor verdrängt hat, `end` oder eine not-live-`notice`. Eine Grok-, OpenCode- oder Antigravity-Sitzung, die nach einem Start eines Laufs mit Vault-Secrets, einem Repository-Credential, einem verwalteten Credential oder einem Package-Registry-Token fortgesetzt wird, streamt nicht die Konversation, die ihr Tool beim Resume wiedergibt, und meldet dies in einem einzigen `olivares_notice`-Rahmen (`history_withheld`). Mit `history=1` liest die Engine eine gespeicherte Konversation, die sie nicht lesen kann, weil der Start einer Sitzung das Home des Tools belegt, bis zu sechsmal erneut; jedes Warten meldet ein `history_wait`-Ereignis (`retry_after` in Sekunden und `try`) vor dem Verlauf |
 | `POST` | `/runs/{ref}/input` | stdin. Stream-json nutzt `line`/`message`. Codex/Grok nutzen `text`. 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | SIGTERM, dann SIGKILL der Prozessgruppe. Beobachteter Exit-Status auf der Zeile |
 | `POST` | `/runs/{ref}/resume` | Neue Prozessgeneration. Exakte gespeicherte Konversation. Kein stiller Fallback auf eine neue Konversation |
@@ -108,7 +108,7 @@ Eine Sitzung läuft auf zwei Wegen in einem anderen Konto weiter, und die Konsol
 `olivares session move` / `olivares session handoff` bieten beide an. Ein Move trägt die gespeicherte
 Konversation einer Claude-Code-Sitzung in ein anderes Profil desselben Tools; nur Claude-Code-Sitzungen können
 daher verschoben werden. Ein Handoff startet eine neue Sitzung aus der Konversation einer Claude-Code-,
-Codex-, Gemini-CLI- oder OpenCode-Sitzung.
+Codex- oder OpenCode-Sitzung.
 
 Ein Lauf trägt `limit`, wenn sein Tool den letzten Turn an einem Limit beendet hat:
 `{kind, resets_at, account_ref}`. `kind` ist `usage` (das Plankontingent des Kontos ist
@@ -151,13 +151,13 @@ Zielprofils. Eine Sitzung, die noch keine Konversation hat, zieht um, ohne dass 
 übertragen ist, und startet auf dem Ziel erneut.
 
 `GET /runs/{ref}/handoff` und `POST /runs/{ref}/handoff` setzen in einem anderen Tool fort, wo es
-keinen nativen Resume gibt. Sie lesen die gespeicherte Konversation einer Claude-Code-, Codex-, Gemini-CLI- oder OpenCode-Sitzung
+keinen nativen Resume gibt. Sie lesen die gespeicherte Konversation einer Claude-Code-, Codex- oder OpenCode-Sitzung
 (eine Grok-Sitzung antwortet 422). Die Sitzung darf `stopped`, `failed`, `running` oder `idle` sein; eine,
 die noch nicht gestartet ist, antwortet 409. Die Vorschau liest eine laufende Sitzung so, wie sie ist. Das
 POST stoppt eine laufende Sitzung zuerst, so wie `POST /runs/{ref}/stop` es tut, und liest ihre Konversation,
 nachdem ihr Tool beendet ist; jede Ablehnung, die den Stopp nicht braucht (das Zielprofil, Vault-Secrets,
 ein Repository-Credential), kommt vor ihm, und eine Ablehnung danach sagt, dass die Sitzung gestoppt wurde
-und fortgesetzt werden kann. Codex wird aus seinem Rollout gelesen, Gemini CLI aus seinem Chat-Log und
+und fortgesetzt werden kann. Codex wird aus seinem Rollout gelesen und
 OpenCode über sein eigenes `opencode export`, einmal und offline unter dem Profil der Sitzung. Die
 Vorschau wird ohne Modell aus der gespeicherten Konversation erzeugt, damit die Person sie prüfen
 und bearbeiten kann, und jedes Lesen wird im Audit-Ledger als `sessions.run.handoff_preview`
@@ -370,8 +370,8 @@ nichts und wird nicht markiert.
 | Claude Code | `settings.json` und `settings.local.json` im Ordner `.claude` | `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces` und `env`-Einträge mit einem Namen aus der letzten Zeile |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, jedes `*_base_url` auf oberster Ebene und `shell_environment_policy.set`-Einträge mit einem Namen aus der letzten Zeile; dieselben Schlüssel unter `profiles.<name>` |
-| Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`, `.env` | Einträge mit einem Namen aus der letzten Zeile |
+| Antigravity | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`, `.env` | Einträge mit einem Namen aus der letzten Zeile |
 | Cursor CLI | `cli.json` im Ordner `.cursor` | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
 | Cursor CLI | `mcp.json` im Ordner `.cursor` | `mcpServers` |
 | Cursor CLI | `hooks.json` im Ordner `.cursor` | `hooks` |
@@ -423,12 +423,10 @@ ohne die Hooks der Engine (Remote Control oder eine Engine ohne Hook-Endpunkt) l
 und wird geprüft. Codex beachtet `.codex/config.toml` nur für ein Projekt, dem in seinem
 Konto-Home vertraut wird, und ignoriert die Datei eines nicht vertrauenswürdigen Projekts; die
 Engine kann das Tool nicht fragen, daher prüft sie diese Datei, und eine Person genehmigt sie
-einmal. Gemini CLI 0.64.0, so gestartet, wie die Engine es startet (`gemini --acp`), ignoriert
-`.gemini/settings.json` und `.gemini/.env` eines Ordners, dem sein Konto-Home nicht vertraut, und
-führt in einem vertrauenswürdigen Ordner `tools.discoveryCommand`, die `hooks` und die
-`mcpServers`-Befehle aus und übernimmt die Basis-URL aus `.gemini/.env`; die Engine prüft diese
-Dateien aus demselben Grund. Es lädt außerdem Dateien übergeordneter Ordner, die diese Prüfung
-nicht liest.
+einmal. Antigravity teilt das `.gemini`-Konfigurationslayout, sodass die Engine
+`.gemini/settings.json` und `.gemini/.env` auf dieselben Schlüssel prüft
+(`tools.discoveryCommand`, `hooks`, `mcpServers` und die Basis-URL). Es lädt außerdem
+Dateien übergeordneter Ordner, die diese Prüfung nicht liest.
 
 Mit der CLI lesen Sie sie mit `olivares agent workspace project-config <ref>` und genehmigen mit
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>`.

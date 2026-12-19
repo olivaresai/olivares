@@ -13,6 +13,8 @@ trap 'rm -rf "$TMP"' EXIT
 PASS=0
 FAIL=0
 PKG="example.test/tree/cmd/tool"
+# A release export runs this with TMPDIR inside a Go tree: the fixture module below must not join a workspace above it.
+printf 'go 1.26.6\n' > "$TMP/go.work"
 
 pass() { printf '  ✓ %s\n' "$1"; PASS=$((PASS + 1)); }
 fail() { printf '  ✗ %s\n' "$1" >&2; FAIL=$((FAIL + 1)); }
@@ -395,7 +397,7 @@ for name in ("race-groups.sh", "pr-suite-shards.sh", "lib/test_name_shard.py", "
 
 module = "example.test/racefixture"
 subprocess.run(["go", "mod", "init", module], cwd=fixture, check=True)
-subprocess.run(["go", "work", "init", "."], cwd=fixture, check=True)
+subprocess.run(["go", "work", "init", "."], cwd=fixture, check=True, env={**os.environ, "GOWORK": str(fixture / "go.work")})
 pkg = fixture / "models"
 pkg.mkdir()
 (pkg / "models.go").write_text("package models\n")

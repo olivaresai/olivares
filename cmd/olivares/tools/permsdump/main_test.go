@@ -51,7 +51,8 @@ import (
 // build compiles, so a type declared only for the other build is not expected.
 func TestEveryModuleTypeIsInTheInventory(t *testing.T) {
 	inInventory := map[string]struct{}{}
-	withheldDirs := map[string]string{} // package directory -> namespace its placeholder answers
+	presentDirs := map[string]bool{}
+	placeholderNS := map[string]string{} // namespace -> package directory
 	packages := map[string]string{}
 	for _, spec := range modulespec.All() {
 		packages[spec.Namespace] = spec.Package
@@ -75,18 +76,38 @@ func TestEveryModuleTypeIsInTheInventory(t *testing.T) {
 			if dir == "" {
 				t.Errorf("a registry placeholder answers %q, which has no module spec row", m.APINamespace())
 			}
-			withheldDirs[dir] = m.APINamespace()
+			placeholderNS[m.APINamespace()] = dir
 			key = "registry.placeholder"
+		} else {
+			presentDirs[pkg] = true
 		}
 		inInventory[key] = struct{}{}
 	}
-	declared := moduleTypesUnder(t, filepath.Join("..", "..", "..", "..", "modules"), len(withheldDirs) == 0)
+	// Wholly withheld package directories hold no live module in this build; shared
+	// packages (governance, which keeps Community namespaces while withholding
+	// claude-policy) match only the specific type whose namespace is a placeholder.
+	withheldDirs := map[string]string{} // package directory -> namespace its placeholder answers
+	for ns, dir := range placeholderNS {
+		if !presentDirs[dir] {
+			withheldDirs[dir] = ns
+		}
+	}
+	sharedWithheldTypes := map[string]string{
+		"governance.PolicyConsole": "claude-policy",
+	}
+	declared := moduleTypesUnder(t, filepath.Join("..", "..", "..", "..", "modules"), len(placeholderNS) == 0)
 	if len(declared) == 0 {
 		t.Fatal("found no APINamespace() implementations under modules/; the scan returned " +
 			"nothing and every assertion below would be vacuously true")
 	}
 	for key, where := range declared {
 		if ns, withheld := withheldDirs[key[:strings.IndexByte(key, '.')]]; withheld {
+			if _, ok := inInventory[key]; ok {
+				t.Errorf("%s (%s) is in allModules() although a placeholder answers %q", key, where, ns)
+			}
+			continue
+		}
+		if ns, shared := sharedWithheldTypes[key]; shared && placeholderNS[ns] != "" {
 			if _, ok := inInventory[key]; ok {
 				t.Errorf("%s (%s) is in allModules() although a placeholder answers %q", key, where, ns)
 			}
@@ -278,6 +299,8 @@ var nonRoutePermissions = map[auth.Permission]string{
 	// refuseUnreachedRunAs, modules/sessions runtime_api.go and provider_profile_access.go)
 	// and the live rows and stream (liveReach.admits, live_reach.go).
 	"sessions:oversight:read": "session handlers' admission check under Business oversight (oversightReads, sessionsListed, refuseUnreachedRunAs, liveReach.admits in modules/sessions)",
+	"sessions:bridge:admin":   "thread-bridge handlers' admission check for bridges owned by other users and --all listing (modules/sessions/bridge_api.go)",
+	"sessions:schedule:admin": "session-schedule handlers' admission check for schedules owned by other users and --all listing (modules/sessions/schedule_api.go)",
 	// Routine policies (governance, Olivares AI Engineer): their routes live in
 	// modules/governance/routines.go, built only under -tags enterprise or licensedspec, where
 	// they require these two permissions and this exception is not consulted. The Community

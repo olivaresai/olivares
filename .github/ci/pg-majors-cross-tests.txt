@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Olivares AI
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Cross-major PostgreSQL tests in core/internal/store/sqlstore that require
+# multiple simultaneous PostgreSQL servers (OLIVARES_TEST_POSTGRES_MAJOR_DSNS or
+# OLIVARES_TEST_POSTGRES_OTHER_DSN).
+#
+# The dedicated pg-major-matrix job in .github/workflows/pg-majors.yml runs
+# these tests against all four pinned containers (pg15..pg18); per-major legs
+# exclude them before execution so each per-major leg runs with a single
+# PostgreSQL container and zero skips.
+#
+# Verified against core/internal/store/sqlstore/*_test.go by
+# cmd/olivares/tools/pgmajorsenvtest: adding a new consumer of
+# postgresMajorMatrix, OLIVARES_TEST_POSTGRES_MAJOR_DSNS, or
+# OLIVARES_TEST_POSTGRES_OTHER_DSN fails fast unless registered here.
+TestDRDestinationUnrelatedCluster
+TestPostgresAnAbsentEventFenceIsAbsentAndNotDivergent
+TestPostgresAnOriginEventFenceDoesNotFireUnderReplica
+TestPostgresEveryDeclaredCheckIsRefusedWhenWeakenedOverItsOwnColumns
+TestPostgresReshapingAGuardIsInvisibleToTheFence
+TestPostgresTheDeclaredShapeIsTheShapeEveryMajorCreates
+TestPostgresTheDenyClosedEventFenceRefusesWhatItExistsToRefuse
+TestPostgresTheEscalationPredicateIsRightOnEveryMajor
+TestPostgresTheEventFenceThisBuildInstallsIsTheOneItDeclares
+TestPostgresTheShapeRefusesACheckWeakenedOverTheSameColumns
+TestPostgresTheShapeRefusesAnIndexThatEnforcesSomethingElse

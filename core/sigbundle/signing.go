@@ -60,6 +60,16 @@ const (
 	// TagInstalledRelease is the installation's signed release receipt, which provisioning
 	// writes under /etc/olivares/trust beside its independently selected pin.
 	TagInstalledRelease = "olivares.installed-release.v1\n"
+	// TagComplianceBundle is the signed ZIP manifest for exported regulatory and
+	// compliance evidence bundles (DORA ESA RoI, NIS 2 CSIRT, GDPR RoPA/DPIA/DSAR,
+	// EU AI Act Annex IV).
+	TagComplianceBundle = "olivares.compliance-bundle.v1\n"
+	// TagAirgapKitManifest is the signed top-level manifest of an offline Air-Gap Kit v1
+	// (airgap-manifest.v1.json).
+	TagAirgapKitManifest = "olivares.airgap-kit-manifest.v1\n"
+	// TagAirgapKitChecksums is the signed full-tree SHA-256 checksums file of an offline
+	// Air-Gap Kit v1 (checksums.sha256).
+	TagAirgapKitChecksums = "olivares.airgap-kit-checksums.v1\n"
 )
 
 // Tags is the registry of every domain tag in use. The uniqueness/no-prefix test in
@@ -73,6 +83,9 @@ var Tags = []string{
 	TagReporting,
 	TagInstalledEvidence,
 	TagInstalledRelease,
+	TagComplianceBundle,
+	TagAirgapKitManifest,
+	TagAirgapKitChecksums,
 }
 
 // Signing/verification errors. These are integrity signals surfaced to the operator,

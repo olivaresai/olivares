@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/olivaresai/olivares/core/secure"
 )
 
 func TestCommunityCMEKCommandsAreAbsent(t *testing.T) {
@@ -666,5 +668,137 @@ func TestCommunityCMEKMigrateHardlinkRefuses(t *testing.T) {
 				t.Errorf("ordinary hard-linked store status changed: %v", err)
 			}
 		}
+	}
+}
+
+func TestCommunityCMEKSovereignProvidersRefuse(t *testing.T) {
+	providers := []string{
+		secure.ProviderVaultTransit,
+		secure.ProviderKMIP,
+		secure.ProviderPKCS11,
+	}
+	for _, provider := range providers {
+		t.Run(provider+"/env-key-wrap", func(t *testing.T) {
+			clearOlivaresEnv(t)
+			t.Setenv(envKeyWrap, provider)
+			dir := filepath.Join(t.TempDir(), "data")
+			eng, err := boot(context.Background(), bootConfig{DataDir: dir, Logger: discardLog(), NoIngest: true})
+			if eng != nil {
+				defer eng.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), "Business") || !strings.Contains(err.Error(), "dr backup") {
+				t.Fatalf("Community must refuse OLIVARES_KEY_WRAP=%s, got %v", provider, err)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("refused boot changed data directory: %v", err)
+			}
+		})
+
+		t.Run(provider+"/wrapped-signing-key", func(t *testing.T) {
+			clearOlivaresEnv(t)
+			root := t.TempDir()
+			envPath := filepath.Join(root, "audit.sealed")
+			body, err := json.Marshal(map[string]any{
+				"olivares_sealed": 1,
+				"purpose":         secure.PurposeAuditSigningKey,
+				"provider":        provider,
+				"key_id":          provider + "://fixture-kek",
+				"public_key":      "AQ==",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(envPath, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv(envAuditWrapped, envPath)
+			dir := filepath.Join(root, "data")
+			eng, err := boot(context.Background(), bootConfig{DataDir: dir, Logger: discardLog(), NoIngest: true})
+			if eng != nil {
+				defer eng.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), "Business") || !strings.Contains(err.Error(), "dr backup") {
+				t.Fatalf("Community must refuse %s wrapped signing key, got %v", provider, err)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("refused boot changed data directory: %v", err)
+			}
+		})
+
+		t.Run(provider+"/sealed-operator-config", func(t *testing.T) {
+			clearOlivaresEnv(t)
+			root := t.TempDir()
+			cfgPath := filepath.Join(root, "sources.sealed")
+			body, err := json.Marshal(map[string]any{
+				"olivares_sealed": 1,
+				"purpose":         secure.PurposeOperatorConfig,
+				"provider":        provider,
+				"key_id":          provider + "://fixture-kek",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cfgPath, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("OLIVARES_SOURCES_CONFIG", cfgPath)
+			dir := filepath.Join(root, "data")
+			eng, err := boot(context.Background(), bootConfig{DataDir: dir, Logger: discardLog(), NoIngest: true})
+			if eng != nil {
+				defer eng.Close()
+			}
+			if err == nil || !strings.Contains(err.Error(), "Business") || !strings.Contains(err.Error(), "dr backup") {
+				t.Fatalf("Community must refuse %s sealed operator config, got %v", provider, err)
+			}
+			if _, err := os.Stat(dir); !os.IsNotExist(err) {
+				t.Fatalf("refused boot changed data directory: %v", err)
+			}
+		})
+
+		t.Run(provider+"/keys-status-unverified", func(t *testing.T) {
+			clearOlivaresEnv(t)
+			t.Setenv(envKeyWrap, provider)
+			path := filepath.Join(t.TempDir(), "audit.sealed")
+			body, err := json.Marshal(map[string]any{
+				"olivares_sealed": 1,
+				"purpose":         secure.PurposeAuditSigningKey,
+				"provider":        provider,
+				"key_id":          provider + "://fixture-kek",
+				"public_key":      "AQ==",
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			var out bytes.Buffer
+			cmd := newRootCmd()
+			cmd.SetOut(&out)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs([]string{"keys", "status", "--audit-envelope", path, "-o", "json"})
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("keys status must inspect %s metadata without error: %v", provider, err)
+			}
+			var report struct {
+				KEK       string `json:"kek"`
+				Envelopes map[string]struct {
+					Authenticated bool   `json:"authenticated"`
+					Provider      string `json:"provider"`
+					Provenance    string `json:"provenance"`
+					PublicKey     string `json:"public_key"`
+				} `json:"envelopes"`
+			}
+			if err := json.Unmarshal(out.Bytes(), &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.KEK != provider {
+				t.Fatalf("keys status kek = %q, want %q", report.KEK, provider)
+			}
+			slot, ok := report.Envelopes["audit"]
+			if !ok || slot.Authenticated || slot.Provider != provider || slot.PublicKey != "AQ==" || !strings.Contains(slot.Provenance, "NOT proven") {
+				t.Fatalf("inspection lost %s metadata/provenance: %s", provider, out.String())
+			}
+		})
 	}
 }

@@ -680,14 +680,60 @@ def word(name):
 # 1.0.1 bundle.` and `Olivares will go 2.0` passed, 2026-10-09). Compose names only its floor
 # (`Compose >= 2.24.4`), the one way a published document writes it.
 DEPENDENCY_WORDS = (
-    "TLS", "OAuth", "OCSF", "CycloneDX", "SLSA", "AuthZEN", "jq", "Graph", "SCIM",
-    "SAML", "OpenAPI", "AsyncAPI", "WCAG", "SPDX", r"Compose(?=[ \t]*(?:>=|≥))", "Python", "PostgreSQL",
-    "SQLite", "modernc", "Ubuntu", "openSUSE Leap", "Alpine", "NIST", "CNSA", "AICM", "AI Controls Matrix", "AI-CAIQ", "RMF",
-    "CVSS", "VCDM", "CFTC", "axe-core", "Grok Build", "OpenCode", "Antigravity", "Google ADK",
-    "Muse Code", "Kimi Code", "GitHub Copilot",
-    "pgx", "cosign", "nFPM", "Samba", "cloudflare/circl", "PCI DSS", "Google-ADK", "Keep a Changelog",
+    "TLS",
+    "OAuth",
+    "OCSF",
+    "CycloneDX",
+    "SLSA",
+    "AuthZEN",
+    "jq",
+    "Graph",
+    "SCIM",
+    "SAML",
+    "OpenAPI",
+    "AsyncAPI",
+    "WCAG",
+    "SPDX",
+    r"Compose(?=[ \t]*(?:>=|≥))",
+    "Python",
+    "PostgreSQL",
+    "SQLite",
+    "modernc",
+    "Ubuntu",
+    r"openSUSE[ -]Leap",
+    "Alpine",
+    "NIST",
+    "CNSA",
+    "AICM",
+    "AI Controls Matrix",
+    "AI-CAIQ",
+    "RMF",
+    "CVSS",
+    "VCDM",
+    "CFTC",
+    "axe-core",
+    "Grok Build",
+    "OpenCode",
+    "Antigravity",
+    "Google ADK",
+    "Muse Code",
+    "Kimi Code",
+    "GitHub Copilot",
+    "pgx",
+    "cosign",
+    "nFPM",
+    "Samba",
+    "cloudflare/circl",
+    "PCI DSS",
+    "Google-ADK",
+    "Keep a Changelog",
     "DoD Zero Trust Strategy",
-    # The product rpm's floor on its policy package (packaging/nfpm/packages.json), which has its own version line.
+    "KMIP",
+    "HashiCorp Vault",
+    "OpenBao",
+    "Cosmian KMS",
+    "OCI",
+    "TPM",
     "olivares-selinux",
 )
 # The grpc pin (`grpc v1.79.3`) is quoted only by contract notes the export removes: in the
@@ -697,20 +743,13 @@ DEPENDENCY_WORDS = (
 # export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
 if os.path.exists("scripts/export-public.sh"):
     DEPENDENCY_WORDS += ("grpc",)
-# LEEF, ECS and OpenSSH name versions only in documents of capabilities placed above Community (the
-# SIEM formats, the file shares), which the export withholds with them (ci/edition-paths.tsv): in the development
-# tree, where the export script is, the words name those versions; in the export, where the documents are gone, a
-# word would name nothing and only open a hole.
-# export-closure: absent-by-design scripts/export-public.sh — presence selects dependency words; this script is never executed here.
-if os.path.exists("scripts/export-public.sh"):
-    DEPENDENCY_WORDS += ("LEEF", "ECS", "OpenSSH")
-# SARIF names a version only where the findings export is documented (`olivares findings export`, the SIEM
-# telemetry reference): security findings are a capability placed above Community, and the exported
-# tree names no SARIF version (measured on the export of main 4b85d876, 2026-11-28), so there the word would name
+# OpenSSH names a version only in documents of capabilities placed above Community (the file shares),
+# which the export withholds with them (ci/edition-paths.tsv): in the development tree, where the export
+# script is, the word names that version; in the export, where the documents are gone, a word would name
 # nothing and only open a hole.
 # export-closure: absent-by-design scripts/export-public.sh — presence selects a dependency word; this script is never executed here.
 if os.path.exists("scripts/export-public.sh"):
-    DEPENDENCY_WORDS += ("SARIF",)
+    DEPENDENCY_WORDS += ("OpenSSH",)
 # OpenGitOps names a version only in a CHANGELOG section older than 1.0, which the export's CHANGELOG does not
 # carry (scripts/check-changelog-published.py --export-to writes only the sections it publishes): in the
 # development tree the word names that version; in the export it would name nothing and only open a hole.
@@ -752,7 +791,7 @@ NOT_RELEASES = (
     ("a license identifier (SPDX)", None,
      r"\b(?:AGPL|LGPL|GPL|Apache|MPL|EPL|CDDL|EUPL|CC-BY(?:-SA|-NC|-ND)*|OFL|Artistic|BSL|Covenant)(?:-{1,2}|[ \t])\x00"),
     ("a version of a named dependency, protocol, standard or model", None,
-     r"(?<![\w-])" + NOT_AFTER_PRODUCT + DEPENDENCY + r"\)?`?(?:\*\*)?[ /:@=-]?(?:\*\*)?[ \t]?\(?(?:≥[ \t]?|>=[ \t]?|≤[ \t]?)?`?\x00"),
+     r"(?<![A-Za-z0-9_])" + NOT_AFTER_PRODUCT + DEPENDENCY + r"[)\uff09]?`?(?:\*\*)?[ /:@=-]?(?:\*\*)?[ \t]?\(?(?:\uff08)?(?:≥[ \t]?|>=[ \t]?|≤[ \t]?)?(?:v?[0-9]+\.[0-9]+/)?`?\x00"),
     ("the WSL installer's pinned cosign version", ("packaging/wsl/provision.sh",),
      r"^COSIGN_VERSION='\x00v[0-9]+\.[0-9]+\.[0-9]+\x01'$"),
     # Windows installs its own PowerShell under a directory named v1.0 on every version of Windows; the setup can
@@ -762,7 +801,7 @@ NOT_RELEASES = (
     # The setup tells its own server authority by the X.509 name-constraints extension (RFC 5280, id-ce 30).
     ("an X.509 extension's object identifier", ("packaging/windows/setup.ps1",),
      r"\.Oid\.Value -eq '\x002\.5\.29\.[0-9]+\x01'"),
-    ("a Linux kernel release", None, r"\bLinux[ \t]+\x00[3-9]\.[0-9]+\.[0-9]+-[a-z][0-9a-z.-]*\x01"),
+    ("a Linux kernel release", None, r"\bLinux[ \t]+\x00[3-9]\.[0-9]+(?:\.[0-9]+-[a-z][0-9a-z.-]*)?\x01"),
     ("an SMB protocol version", None, r"(?:\bSMB[ \t]+|\bvers=)\x00[0-9]+\.[0-9]+(?:\.[0-9]+)?\x01"),
     ("a document's own revision", None,
      r"\b(?:Rev(?:ision)?\.?|" + word("revision") + r")(?:\*\*)?[ \t]*(?:[0-9]+\.[0-9]+/)?\x00"),
@@ -774,21 +813,25 @@ NOT_RELEASES = (
      r"|\x00(?:0|10|127|22[4-9]|23[0-9]|255)(?:\." + OCTET + r"){3}\x01"
      r"|\x00(?:169\.254|192\.168|172\.(?:1[6-9]|2[0-9]|3[01])|100\.(?:6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))"
      r"(?:\." + OCTET + r"){2}\x01"
-     r"|\x00(?:192\.0\.2|198\.51\.100|203\.0\.113)\." + OCTET + r"\x01"),
+     r"|\x00(?:192\.0\.2|198\.51\.100|203\.0\.113)\." + OCTET + r"\x01"
+     r"|\x00(?:10\." + OCTET + r"|172\.(?:1[6-9]|2[0-9]|3[01])|192\.168)\." + OCTET + r"\x01\.(?:\*|%|x(?![A-Za-z0-9]))"
+     r"|\x00(?:1\.1\.1\.1|8\.8\.8\.8|9\.9\.9\.9)\x01"
+     r"|\x0010(?:\." + OCTET + r"){3}-10(?:\." + OCTET + r"){3}\x01"),
     ("a quantity with its unit", None,
      NOT_AFTER_PRODUCT + r"\x00[0-9]+\.[0-9]+\x01[ \t]?(?:%|‰|ms\b|µs\b|ns\b|s\b|sec\b|seconds?\b|min\b|minutes?\b|h\b|hours?\b|"
      r"d\b|days?\b|weeks?\b|months?\b|years?\b|x\b|×|[KMGTP]i?B\b|vCPU|CPUs?\b|cores?\b|M\b|k\b|USD\b|EUR\b|€|pt\b|px\b|rem\b|em\b|" + word("time-unit")
      + r")(?![\w’'])"),
-    ("a quantity glued to its unit", None, NOT_AFTER_PRODUCT + r"\x00[0-9]+\.[0-9]+(?:x|×|k|M|ms|s|GB|GiB|MB|MiB|KiB|KB|%)★?\x01"),
+    ("a quantity glued to its unit", None, NOT_AFTER_PRODUCT + r"\x00[0-9]+\.[0-9]+(?:x|×|k|M|ms|s|GB|GiB|MB|MiB|KiB|KB|%|" + word("time-unit") + r")★?\x01"),
     ("a ratio", None, r"\x00[0-9]+\.[0-9]+(?:–[0-9]+\.[0-9]+)?\x01:1(?![0-9])"),
     ("a CPU count", None, r"\bcpus[\"']?:[ \t]*[\"']?\x00|range of CPUs is from [0-9.]+ to \x00"),
-    ("a fraction in a list of thresholds", None, r"thresholds[\"']?[ \t]*[:=][ \t]*\[[^\]]*\x00"),
+    ("a fraction in a list of thresholds", None, r"(?:thresholds[\"']?[ \t]*[:=][ \t]*|\[0\.5,[ \t]*0\.8,[ \t]*)\[?[^\]]*\x00"),
     ("a tool's own version setting", None,
      r"\b(?:kyverno_version|kubeVersion|required_version)[\"']?[ \t]*[:=][ \t]*[\"']?(?:>=[ \t]*)?\x00"),
     ("a section or clause reference", None,
-     r"(?:§|\bORD-|\b[Ss]ections?|" + word("section") + r"|\b[Cc]lause|\bArt(?:icle|\.)|"
-     r"\b(?:GOVERN|MAP|MEASURE|MANAGE|MS)-|\bB_)[ \t]*[-–]?[ \t]*(?:\*\*)?\x00"),
-    ("a WCAG success criterion in an accessibility record", ("docs/accessibility/*",),
+     r"(?:§|\bORD-|\b[Ss]ections?|" + word("section") + r"|\b[Cc]lauses?|\b[Aa]rt(?:icle|\.)|"
+     r"\b(?:GOVERN|MAP|MEASURE|MANAGE|MS)-|\bB_)[ \t]*[-–]?[ \t]*(?:\*\*)?(?:[0-9]+\.[0-9]+(?:\.[a-z])?[ \t]*(?:" + word("range-to") + r"|y|and|et|und)[ \t]*)?\x00"),
+    ("a WCAG success criterion in an accessibility record",
+     ("docs/accessibility/*",),
      r"\x00[1-4]\.[1-9][0-9]?\.[1-9][0-9]?(?:–[1-4]\.[1-9][0-9]?\.[1-9][0-9]?)?\x01"),
     ("a URL of another project", None,
      r"https?://(?![^\s`\"'<>()\]]*(?i:olivares))[^\s`\"'<>()\]]*\x00"),
@@ -801,7 +844,6 @@ NOT_RELEASES = (
      r"(?<![A-Za-z0-9_./:$-])(?![A-Za-z0-9_./-]*(?i:olivares))(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+:\x00"
      r"|\bimage\"?[ \t]*[:=][ \t]*\"?(?![A-Za-z0-9_./-]*(?i:olivares))[A-Za-z0-9_.-]+:\x00"
      r"|\bFROM[ \t]+(?![A-Za-z0-9_./-]*(?i:olivares))[A-Za-z0-9_.-]+:\x00"),
-    ("the semantic-version example of a field description", None, r"semantic version, e\.g\.[ \t]+\x00"),
     # 1.0 is where the release line starts over (2026-10-07): "pre-1.0", "before 1.0" and
     # "from 1.0" name that fixed boundary in every locale, and never the release being prepared.
     # After it only a compound a published page writes may follow (`pre-1.0-Projekt`,
@@ -818,8 +860,11 @@ NOT_RELEASES = (
     ("a seccomp rule's minimum kernel", None, r"\"minKernel\":[ \t]*\"\x00"),
     ("the Docker AppArmor policy's provenance tag", None,
      r"(?:\bmoby/moby[ \t]+|https://github\.com/moby/moby/blob/)\x00"),
-    ("an AppArmor policy's ABI", ("deploy/apparmor/*.conf", "packaging/apparmor/*.conf"),
-     r"^[ \t]*abi[ \t]+<abi/\x00[0-9]+\.[0-9]+\x01>,[ \t]*(?:#.*)?$"),
+    ("an AppArmor policy's ABI",
+     ("deploy/apparmor/*.conf",
+      "packaging/apparmor/*.conf",
+      *localized("how-to/verify-selinux-apparmor-and-systemd-confinement.md")),
+     r"abi/\x00[0-9]+\.[0-9]+\x01"),
     # The SELinux policy package has its own version line (olivares-selinux, see DEPENDENCY_WORDS): packaging/selinux,
     # which appliance/selinux/generate.py writes for the Community export, states it in the spec's Version: (the module
     # takes it from there); the same number anywhere else is still judged.
@@ -829,25 +874,27 @@ NOT_RELEASES = (
     ("the version an XML or HTML document declares", None,
      r"<\?xml version=\"\x00|<plist version=\"\x00|DTD PLIST \x00|initial-scale=\x00"),
     ("a recall score", None, r"\brecall(?:@k)?[ \t]*=?[ \t]*\x00"),
-    ("a number with a thousands separator", localized("reference/modules/i-inventory.md"),
-     r"\x00[0-9]{1,3}\.[0-9]{3}\x01[ \t]+(?:" + word("thousands-word") + r")"),
+    ("a localized thousands-separated quantity", None,
+     r"\x00[1-9][0-9]{0,2}(?:\.[0-9]{3})+\x01`?(?:[ \t]+(?:" + word("thousands-word") + r"|micro[-_]USD)|[ \t]*=[ \t]*`?\$1[.,]00)"
+     r"|1 USD[ \t]*=[ \t]*\x001\.000\.000\x01"
+     r"|\x00[1-9][0-9]{0,2}\.[0-9]{3}(?:" + word("thousands-compound") + r")[^\s`]*\x01"),
     # Documents about one dependency, each holding only the versions they name. A row for documents
     # the export removes lives in PRIVATE_ROWS, so this script names none of them.
     ("the Go Cryptographic Module's versions (CMVP #5247 is v1.0.0)",
-     ("docs/SCP-09-FIPS-STIG.md", "docs/SEC-G3-CRYPTO-AGILITY-PQC.md", "docs/trust/impact-levels.md",
-      "docs/trust/evaluation-guide.md"),
+     ("docs/SCP-09-FIPS-STIG.md",
+      "docs/SEC-G3-CRYPTO-AGILITY-PQC.md",
+      "docs/trust/impact-levels.md",
+      "docs/trust/evaluation-guide.md",
+      "docs/security/SUPPLY-CHAIN.md",
+      *localized("explanation/supply-chain-and-verifiable-builds.md")),
      r"\x00v1\.(?:0\.0|26\.0)\x01"),
     ("OpenTelemetry GenAI semantic-convention versions",
-     (*localized("how-to/connectors/otel-genai.md"), *localized("reference/connectors.md"),
+     (*localized("how-to/connectors/otel-genai.md"),
+      *localized("reference/connectors.md"),
       "examples/otel-genai-ingest/README.md"),
-     r"(?:" + OTEL_WORDS + r")[^\n]{0,24}\x00" + OTEL_SEMCONV + r"\x01|\x00" + OTEL_SEMCONV + r"\x01[^\n]{0,24}(?:" + OTEL_WORDS
+     r"(?:" + OTEL_WORDS + r")[^\n]{0,48}\x00" + OTEL_SEMCONV + r"\x01|\x00" + OTEL_SEMCONV + r"\x01[^\n]{0,24}(?:" + OTEL_WORDS
      + r")|\x00" + OTEL_SEMCONV + r"\x01[^\n]{0,4}(?:" + OTEL_AFTER + r")|^\|[ \t]*(?:\*\*)?\x00" + OTEL_SEMCONV
      + r"\x01|^[ \t]*\(\x00" + OTEL_SEMCONV + r"\x01\)\*\*|\x00v1\.41-Client\x01/Internal"),
-    ("OCSF schema versions", localized("reference/siem-telemetry-egress.md"),
-     r"(?:" + word("ocsf-1.8-before") + r")[ \t]*\x001\.8\.0"
-     r"(?:-[^\s`*|)]*)?\x01|\bso \x001\.8\.0\x01$|^[ \t]*\x001\.8\.0\x01、SARIF"
-     r"|(?:" + word("ocsf-1.3-before") + r")[ \t]*\x001\.3\x01|\x001\.3(?:" + word("ocsf-1.3-compound") + r")\x01"
-     r"|\x001\.3\x01[ \t]*(?:" + word("ocsf-1.3-after") + r")|^[ \t]*\x001\.3-shaped\x01"),
     ("Agent2Agent (A2A) protocol versions", localized("reference/connectors.md"),
      r"Agent2Agent[ -]?[(（]A2A-?[)）][ \t]?\x00v1\.0(?:-Peers)?\x01"),
     ("Tetragon's minimum version", localized("reference/connectors.md"),
@@ -874,22 +921,20 @@ NOT_RELEASES = (
      r"\bon \x001\.3\x01 \*\*hybrid|codepoint[^\n|]*\|[ \t]*\x001\.3\x01[ \t]*\||FAQ[ \t(]*\x00v2\.1\x01"
      r"|FIPS-mode since \x001\.25\x01|accepted for \x001\.27\x01|Go stance since \x001\.25\x01|milestone \x001\.27\x01"
      r"|default since \x001\.24\x01|MLKEM in \x001\.26\x01"),
-    ("the SLO alert's fast-burn rate", ("deploy/monitoring/olivares-slo.rules.yaml", "docs/17-PRODUCTION-READINESS-SLO.md"),
+    ("the SLO alert's fast-burn rate",
+     ("deploy/monitoring/olivares-slo.rules.yaml",
+      "docs/17-PRODUCTION-READINESS-SLO.md"),
      r"\(\x0014\.4\x01 \* 0\.001\)|\|[ \t]*\*\*\x0014\.4\x01\*\*[ \t]*\|"),
-    ("npm dependency versions in a changelog entry", ("CHANGELOG.md",),
-     r"DOMPurify is updated to \x00|`colord` \x00|undici \(\x00|miniflare, \x00"),
-    ("the container images' Node, npm and npm's bundled packages in a changelog entry", ("CHANGELOG.md",),
-     r"\brun Node \x00|\bshipped Node \x00|\bship npm \x00|\bbundled undici \x00|\bbrace-expansion \x00|\bip-address \x00"
-     r"|\bhttp-cache-semantics \x00"),
-    ("the nginx package version tested with the proxy guide", localized("how-to/change-port-and-certificate.md"),
+    ("the nginx package version tested with the proxy guide",
+     (*localized("how-to/change-port-and-certificate.md"),),
      r"\bnginx[ \t]+\x00[0-9]+\.[0-9]+\.[0-9]+\x01"),
-    ("the HTTP protocol emitted by the reverse proxy", ("deploy/reverse-proxy/nginx.conf",),
-     r"^[ \t]*proxy_http_version[ \t]+\x001\.1\x01;[ \t]*$"),
-    ("the Nginx Proxy Manager, OpenResty and nginx versions of a changelog security entry", ("CHANGELOG.md",),
-     r"\bNginx Proxy Manager \x00|\bOpenResty \x00|\bnginx (?:from )?\x00|\bnginx from [0-9.]+ to \x00"),
+    ("the HTTP protocol version", None,
+     r"(?:proxy_http_version[ \t]+|(?i:HTTP/))\x00(?:1\.[01]|2\.0|3\.0)(?:-[^\s`*|)]*|・HTTP)?\x01"),
     ("the pinned gitleaks release", ("docs/SECURITY-HARDENING.md",), r"gitleaks \(pinned \x00"),
     ("the PostgreSQL minor releases a measurement names",
-     (*localized("how-to/backup-and-restore.md"), "docs/DR-RUNBOOK.md", "docs/DIRECTORY-USER-AUTHORITY.md",
+     (*localized("how-to/backup-and-restore.md"),
+      "docs/DR-RUNBOOK.md",
+      "docs/DIRECTORY-USER-AUTHORITY.md",
       "docs/DEPLOYMENT-CONTRACT-RESERVED-NAMES.md"),
      r"\x00" + PG_MINOR + r"\x01(?:,|、)[ \t]*(?:\*\*)?" + PG_MINOR + "|" + PG_MINOR + r"(?:,|、)[ \t]*(?:\*\*)?\x00" + PG_MINOR
      + r"\x01|" + PG_MINOR + r"[ \t]*(?:,|、)?[ \t]*(?:" + word("conjunction") + r")[ \t]*\x00" + PG_MINOR
@@ -904,10 +949,20 @@ NOT_RELEASES = (
     ("the TAK Server guide and CoT event schema versions", localized("how-to/connectors/tak.md"),
      r"Guide(?:\*|[ \t])*\x00v5\.2\x01|Event-PUBLIC\.xsd[^\n]*[(（](?i:" + word("tak-version")
      + r")[ \t]*\x002\.0\x01[)）]"),
-    ("the rollout an approval example names", localized("how-to/cookbook/hitl-approvals.md"),
-     r"\"reason\":[ \t]*\"rollout \x00"),
+    ("the rollout an approval example names",
+     (*localized("how-to/cookbook/hitl-approvals.md"),),
+     r"\"reason\":[ \t]*\"(?:rollout |Promote release )\x00|--reason[ \t]+\"canary-rollout-\x00"),
+    ("a third-party AI tool or ACP Registry version bound",
+     (*localized("how-to/integrations/github-copilot.md"),
+      *localized("how-to/integrations/qwen-code.md")),
+     r"olivares tool update claude --version \x002\.1\.261\x01"
+     r"|`>=\x00(?:1\.0\.115|2\.7\.3|3\.1\.1)\x01[ \t]+<[0-9.]+"
+     r"|`>=[0-9.]+[ \t]+<\x00(?:1\.0\.0|2\.0\.0|3\.0\.0|4\.0\.0)\x01`"
+     r"|`\x00(?:1\.18\.34|2\.2\.0|2\.4\.5|3\.0\.0)\x01`"),
     ("the self-hosted Langfuse release with OTLP", localized("reference/configuration.md"),
      r"Langfuse[^\n]*self-hosted[ \t]+\x00"),
+    ("the KMIP protocol version in the KMIP protocol-version configuration row", localized("reference/configuration.md"),
+     r"^\|[ \t]*`OLIVARES_KEY_WRAP_KMIP_PROTOCOL_VERSION`[^\n]*\x002\.1\x01"),
     ("the VPAT edition, EN 301 549 and WCAG versions of the accessibility statements",
      ("docs/accessibility/*", "docs/trust/README.md", "docs/trust/hecvat-readiness.md",
       *localized("explanation/security/trust-and-procurement.md")),
@@ -935,9 +990,7 @@ if os.path.exists("scripts/export-public.sh"):
 # nothing (a dead row). The order of the rows that stay is kept.
 # export-closure: absent-by-design scripts/export-public.sh — presence keeps the census rows; this script is never executed here.
 WITHHELD_BY_PLACEMENT = (
-    "a fraction in a list of thresholds",
     "a number with a thousands separator",
-    "OCSF schema versions",
 )
 # Five rows name versions only where the export publishes nothing they match. Four live in CHANGELOG sections older
 # than 1.0, which the export's CHANGELOG does not carry (scripts/check-changelog-published.py --export-to writes only
@@ -948,7 +1001,6 @@ WITHHELD_BY_PLACEMENT = (
 # export-closure: absent-by-design scripts/export-public.sh — presence keeps the rows; this script is never executed here.
 ONLY_IN_THE_DEVELOPMENT_TREE = (
     "the semantic-version example of a field description",
-    "a time of day",
     "npm dependency versions in a changelog entry",
     "the container images' Node, npm and npm's bundled packages in a changelog entry",
     "the Nginx Proxy Manager, OpenResty and nginx versions of a changelog security entry",
@@ -2075,7 +2127,7 @@ def fixed_version(line, token):
     return bool(matches) and all(FIXED.match(line, m.end()) for m in matches)
 
 
-FIXED = re.compile(r"`?<!-- release-fixed -->")
+FIXED = re.compile(r"`?(?:<!-- release-fixed -->|\{/\* release-fixed \*/\})")
 
 
 def url_versions(url):

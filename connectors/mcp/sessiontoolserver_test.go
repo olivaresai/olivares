@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -45,5 +46,24 @@ func TestSessionToolServerUsesExistingScopeApprovalAndEvidence(t *testing.T) {
 				t.Fatalf("status=%d forwarded=%v body=%s", w.Code, up.called, w.Body)
 			}
 		})
+	}
+}
+
+func TestSessionToolPinKeyDeterministicAndDistinct(t *testing.T) {
+	k1 := SessionToolPinKey("01a14608-f7fc-7ecb-9138-6cf6c48c4261", "search_docs")
+	k2 := SessionToolPinKey("01a14608-f7fc-7ecb-9138-6cf6c48c4262", "search_docs")
+	if k1 != "mcp_01a14608f7fc7ecb91386cf6c48c4261_search_docs" {
+		t.Fatalf("SessionToolPinKey = %q", k1)
+	}
+	if k1 == k2 {
+		t.Fatalf("distinct servers produced identical pin key %q", k1)
+	}
+	longName := strings.Repeat("x", 120)
+	kl := SessionToolPinKey("01a14608-f7fc-7ecb-9138-6cf6c48c4261", longName)
+	if len(kl) >= len("mcp_01a14608f7fc7ecb91386cf6c48c4261_")+len(longName) {
+		t.Fatalf("long tool name was not truncated: len=%d", len(kl))
+	}
+	if kl != SessionToolPinKey("01a14608-f7fc-7ecb-9138-6cf6c48c4261", longName) {
+		t.Fatal("long tool pin key is not deterministic")
 	}
 }

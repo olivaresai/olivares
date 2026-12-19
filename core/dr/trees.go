@@ -70,6 +70,11 @@ type TreeSource struct {
 	// source as JSON, PackTree refuses a source that has them and no Substitute, and
 	// CollectTreesWith wipes them once every tree is packed.
 	MaskValues [][]byte `json:"-"`
+	// Skip names folders of the tree, by their slash path from its root, that the bundle does
+	// not carry, each with the reason: what the engine makes again by itself (the Git guard,
+	// a copy of its own binary). A skipped folder found is named, with its reason, among what
+	// the bundle does not include. It is no part of the source as JSON.
+	Skip map[string]string `json:"-"`
 }
 
 // TreeSubstitute is what a tree's Substitute gives for one file.
@@ -335,8 +340,13 @@ func packTree(c *KeyCipher, src TreeSource, scratch string, open func() (io.Writ
 			return sub, err
 		}
 	}
+	for name, reason := range src.Skip {
+		if info, err := root.Lstat(filepath.FromSlash(name)); err == nil && info.IsDir() {
+			left = append(left, NotIncluded{Kind: src.Kind, Name: src.Name, Path: filepath.Join(resolved, filepath.FromSlash(name)), Reason: reason})
+		}
+	}
 	go func() {
-		files, err := writeTree(pw, root, substitute)
+		files, err := writeTree(pw, root, treeWalk{substitute: substitute, skip: src.Skip})
 		_ = pw.CloseWithError(err)
 		done <- walked{files, err}
 	}()
@@ -562,11 +572,18 @@ type treeSubstitute func(name string, dir *os.Root, base string, held *os.File) 
 // errTreeFileOmitted is a file the tree's source left out.
 var errTreeFileOmitted = errors.New("dr: the tree's source left the file out")
 
-func writeTree(w io.Writer, root *os.Root, substitute treeSubstitute) ([]TreeFile, error) {
+// treeWalk is what a walk asks of the tree's source: the substitute of each file, and the
+// folders it leaves out (TreeSource.Skip).
+type treeWalk struct {
+	substitute treeSubstitute
+	skip       map[string]string
+}
+
+func writeTree(w io.Writer, root *os.Root, walk treeWalk) ([]TreeFile, error) {
 	tw := tar.NewWriter(w)
 	var files []TreeFile
 	treeDirEntered(".")
-	if err := writeTreeDir(tw, root, ".", &files, substitute); err != nil {
+	if err := writeTreeDir(tw, root, ".", &files, walk); err != nil {
 		return nil, err
 	}
 	if err := tw.Close(); err != nil {
@@ -576,7 +593,7 @@ func writeTree(w io.Writer, root *os.Root, substitute treeSubstitute) ([]TreeFil
 }
 
 // writeTreeDir writes the held directory at, named name in its tree, and what is below it.
-func writeTreeDir(tw *tar.Writer, at *os.Root, name string, files *[]TreeFile, substitute treeSubstitute) error {
+func writeTreeDir(tw *tar.Writer, at *os.Root, name string, files *[]TreeFile, walk treeWalk) error {
 	dir, err := at.Open(".")
 	if err != nil {
 		return err
@@ -607,6 +624,9 @@ func writeTreeDir(tw *tar.Writer, at *os.Root, name string, files *[]TreeFile, s
 		}
 		switch {
 		case info.IsDir():
+			if _, skip := walk.skip[child]; skip {
+				continue
+			}
 			treeDirEntered(child)
 			sub, err := at.OpenRoot(base)
 			if err != nil {
@@ -615,13 +635,13 @@ func writeTreeDir(tw *tar.Writer, at *os.Root, name string, files *[]TreeFile, s
 				}
 				return err
 			}
-			err = writeTreeDir(tw, sub, child, files, substitute)
+			err = writeTreeDir(tw, sub, child, files, walk)
 			_ = sub.Close()
 			if err != nil {
 				return err
 			}
 		case info.Mode().IsRegular():
-			f, err := packTreeFile(tw, at, base, child, substitute)
+			f, err := packTreeFile(tw, at, base, child, walk.substitute)
 			if treeNameGone(err) || errors.Is(err, errTreeFileOmitted) {
 				continue
 			} else if err != nil {

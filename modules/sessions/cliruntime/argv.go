@@ -154,14 +154,30 @@ func GrokArgs(req LaunchRequest) []string {
 	return append(args, "stdio")
 }
 
+// ClaudeEnvEnableToolSearch is Claude Code's documented switch controlling MCP tool
+// deferral behind ToolSearch (DeferredToolPlaceholder). Setting it to
+// ClaudeDisableToolSearchValue ("false") keeps Olivares' session MCP tools
+// (mcp__olivares__*, including granted connections) eagerly loaded on Turn 1 instead
+// of hidden behind ToolSearch on Claude Code 2.1.339+.
+const (
+	ClaudeEnvEnableToolSearch    = "ENABLE_TOOL_SEARCH"
+	ClaudeDisableToolSearchValue = "false"
+)
+
 // LaunchEnv is the explicit, non-secret environment this kind's child needs
 // besides HOME and the configuration-home variable (those are applied by the
-// runtime from the profile). Grok pins its version; Claude and Codex add none.
+// runtime from the profile). Claude disables MCP tool deferral behind ToolSearch
+// so mcp__olivares__* tools are immediately callable; Grok pins its version; Codex
+// adds none.
 func LaunchEnv(kind string) []EnvVar {
-	if kind == KindGrok {
+	switch kind {
+	case KindClaude:
+		return []EnvVar{{Name: ClaudeEnvEnableToolSearch, Value: ClaudeDisableToolSearchValue}}
+	case KindGrok:
 		return []EnvVar{{Name: "GROK_DISABLE_AUTOUPDATER", Value: "1"}}
+	default:
+		return nil
 	}
-	return nil
 }
 
 // HomeEnv builds HOME plus the kind's configuration-home variable. Empty

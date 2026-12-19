@@ -1,6 +1,6 @@
 ---
 title: Разрешения сессии
-description: Разрешения, под которыми может работать сессия, что каждое из них передаёт Claude Code, Codex, OpenCode, Grok Build и Gemini CLI, и где инструмент спрашивает сам.
+description: Разрешения, под которыми может работать сессия, что каждое из них передаёт Claude Code, Codex, OpenCode, Grok Build и Antigravity, и где инструмент спрашивает сам.
 ---
 
 Каждая сессия работает под одним разрешением. Выберите его по имени в форме «Новая сессия», в
@@ -31,7 +31,7 @@ description: Разрешения, под которыми может работ
 Она составлена из кода, который строит запуск, поэтому она и есть запуск.
 
 <!-- permission-table:start -->
-| Разрешение | Что оно делает | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| Разрешение | Что оно делает | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **Только чтение**<br>`read-only` | Читает и планирует. Любое изменение отклоняется. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **Под контролем**<br>`supervised` | Спрашивает перед каждым действием, которое не является чтением. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

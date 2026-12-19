@@ -274,9 +274,18 @@ class AttributionIsNeverReleased(unittest.TestCase):
                 bounded = render(big, '1.0.0', surface=surface)['body']
                 self.assertLessEqual(len(bounded.encode('utf-8')), ceiling)
                 self.assertTrue(bounded.startswith('## [1.0.0] - 2026-12-01\n'))
-                self.assertIn('### Editions', bounded)
-                self.assertIn('### Added', bounded)
-                self.assertIn('### Scope and limits', bounded)
+                if surface == 'github-pr':
+                    self.assertIn('### Editions', bounded)
+                    self.assertIn('### Added', bounded)
+                    self.assertIn('### Scope and limits', bounded)
+                else:
+                    self.assertIn('### Release at a Glance', bounded)
+                    self.assertIn('<summary><strong>Editions (1 change)</strong></summary>', bounded)
+                    self.assertRegex(
+                        bounded,
+                        r'<summary><strong>Added \(\d+ of 1800 changes shown; full list in CHANGELOG\.md\)</strong></summary>',
+                    )
+                    self.assertIn('<summary><strong>Scope and limits (1 change)</strong></summary>', bounded)
                 self.assertEqual(bounded.count('```') % 2, 0)
                 self.assertIn('CHANGELOG.md', bounded)
 
@@ -322,6 +331,403 @@ class ReleaseBodyLinks(unittest.TestCase):
         self.assertTrue(targets)
         relative = [t for t in targets if not re.match(r'[A-Za-z][A-Za-z0-9+.-]*:|[#/]', t)]
         self.assertEqual(relative, [])
+
+
+class GitHubReleasePresentation(unittest.TestCase):
+    """GitHub Release bodies stay scannable, collapsible, accessible, and within 115 KiB."""
+
+    def render_notes(self, source: str, tag: str, surface: str = 'github-release') -> dict[str, str]:
+        render = __import__('runpy').run_path(str(ROOT / 'scripts/render-release-notes.py'))['release_notes']
+        return render(source, tag, surface=surface)
+
+    def assert_valid_summaries(self, body: str) -> list[str]:
+        summaries = re.findall(r'<summary>(.*?)</summary>', body, flags=re.S)
+        self.assertEqual(body.count('<details>'), body.count('</details>'))
+        self.assertEqual(len(summaries), body.count('<details>'))
+        for summary in summaries:
+            self.assertNotIn('<a ', summary.lower())
+            self.assertNotIn('](', summary)
+            self.assertNotIn('\u2014', summary)
+        return summaries
+
+    def test_compact_patch_release_renders_table_visible_section_and_collapsible_footer(self) -> None:
+        source = (
+            '## [Unreleased]\n\n'
+            '## [1.0.3] - 2026-12-15\n\n'
+            'Synchronized patch release across all editions.\n\n'
+            '### Fixed\n\n'
+            '- **Policy fix:** resolves AVC denial.\n'
+            '- **Git probe:** keeps temporary files inside the session.\n'
+            '- **Console toast:** expands stacked notification target sizes.\n'
+        )
+        body = self.render_notes(source, '1.0.3', surface='github-release')['body']
+        self.assertTrue(body.startswith('## [1.0.3] - 2026-12-15\n'))
+        self.assertIn(
+            '**Release date:** 2026-12-15 | **Full changelog:** '
+            '[CHANGELOG.md](https://github.com/olivaresai/olivares/blob/1.0.3/CHANGELOG.md)',
+            body,
+        )
+        self.assertIn('### Release at a Glance\n\n| Section | Changes |\n| --- | --- |\n| Fixed | 3 |', body)
+        self.assertIn('### Fixed\n\n- **Policy fix:**', body)
+        self.assertNotIn('\u2014', body)
+        summaries = self.assert_valid_summaries(body)
+        self.assertEqual(summaries, ['<strong>Verification and Support</strong>'])
+        self.assertIn('<details>\n<summary><strong>Verification and Support</strong></summary>\n\n- ', body)
+
+    def test_substantial_release_within_ceiling_preserves_all_entries_in_details(self) -> None:
+        fixed_entries = '\n'.join(f'- **Fix {i}:** detailed fix description {i}.' for i in range(1, 8))
+        source = (
+            '## [Unreleased]\n\n'
+            '## [1.1.0] - 2026-12-20\n\n'
+            '### Added\n\n'
+            '- **New capability:** adds a single feature.\n\n'
+            f'### Fixed\n\n{fixed_entries}\n'
+        )
+        body = self.render_notes(source, '1.1.0', surface='github-release')['body']
+        self.assertIn('| Added | 1 |', body)
+        self.assertIn('| Fixed | 7 |', body)
+        self.assertIn('| **Total** | **8** |', body)
+        self.assertNotIn('exceeds GitHub', body)
+        self.assertNotIn('\u2014', body)
+        summaries = self.assert_valid_summaries(body)
+        self.assertEqual(summaries, [
+            '<strong>Added (1 change)</strong>',
+            '<strong>Fixed (7 changes)</strong>',
+            '<strong>Verification and Support</strong>',
+        ])
+        for i in range(1, 8):
+            self.assertIn(f'- **Fix {i}:**', body)
+        self.assertIn('<summary><strong>Fixed (7 changes)</strong></summary>\n\n- **Fix 1:**', body)
+
+    def test_large_multi_section_release_wraps_sections_and_enforces_ceiling(self) -> None:
+        added = '\n'.join(f'- **Feature {i}:** adds governed capability {i} with full policy controls.' for i in range(9))
+        changed = '\n'.join(f'- **Change {i}:** updates workflow contract {i} across supported installs.' for i in range(16))
+        fixed = '\n'.join(
+            f'- **Fix {i:03d}:** resolves deployment edge case {i:03d} ' + ('and validates runtime state ' * 25) + '.'
+            for i in range(200)
+        )
+        security = '\n'.join(f'- **Hardening {i}:** tightens boundary check {i} for confined sessions.' for i in range(24))
+        source = (
+            '## [Unreleased]\n\n'
+            '## [1.0.2] - 2026-12-14\n\n'
+            'Overview note for operators.\n\n'
+            f'### Added\n\n{added}\n\n'
+            f'### Changed\n\n{changed}\n\n'
+            f'### Fixed\n\n{fixed}\n\n'
+            f'### Security\n\n{security}\n'
+        )
+        body = self.render_notes(source, '1.0.2', surface='github-release')['body']
+        self.assertLessEqual(len(body.encode('utf-8')), 115 * 1024)
+        self.assertNotIn('\u2014', body)
+        summaries = self.assert_valid_summaries(body)
+        self.assertEqual(len(summaries), 5)
+        self.assertEqual(summaries[0], '<strong>Added (9 changes)</strong>')
+        self.assertEqual(summaries[1], '<strong>Changed (16 changes)</strong>')
+        match = re.fullmatch(
+            r'<strong>Fixed \((\d+) of 200 changes shown; full list in CHANGELOG\.md\)</strong>',
+            summaries[2],
+        )
+        self.assertIsNotNone(match, summaries[2])
+        shown_fixed = int(match[1])
+        self.assertGreater(shown_fixed, 0)
+        self.assertLess(shown_fixed, 200)
+        self.assertEqual(summaries[3], '<strong>Security (24 changes)</strong>')
+        self.assertEqual(summaries[4], '<strong>Verification and Support</strong>')
+        self.assertIn(f'| Fixed | {shown_fixed} of 200 shown |', body)
+        self.assertIn(f'| **Total** | **{9 + 16 + shown_fixed + 24} of 249 shown** |', body)
+        self.assertIn('https://github.com/olivaresai/olivares/blob/1.0.2/CHANGELOG.md', body)
+
+    def test_full_and_github_pr_surfaces_remain_backward_compatible(self) -> None:
+        section = (
+            '## [1.0.3] - 2026-12-15\n\n'
+            'Synchronized patch release.\n\n'
+            '### Fixed\n\n'
+            '- **Item:** see [INSTALL.md](INSTALL.md).\n'
+        )
+        source = '## [Unreleased]\n\n' + section
+        for surface in ('full', 'github-pr'):
+            with self.subTest(surface=surface):
+                body = self.render_notes(source, '1.0.3', surface=surface)['body']
+                self.assertEqual(body, section)
+                self.assertNotIn('<details>', body)
+                self.assertNotIn('Release at a Glance', body)
+
+    def test_real_changelog_1_0_3_and_1_0_2_github_release_smoke(self) -> None:
+        changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
+        body_103 = self.render_notes(changelog, '1.0.3', surface='github-release')['body']
+        self.assertTrue(body_103.startswith('## [1.0.3] - 2026-12-15\n'))
+        self.assertLessEqual(len(body_103.encode('utf-8')), 115 * 1024)
+        self.assertIn('| Fixed | 3 |', body_103)
+        self.assertIn('### Fixed\n\n- ', body_103)
+        self.assertNotIn('\u2014', body_103)
+        self.assertEqual(self.assert_valid_summaries(body_103), ['<strong>Verification and Support</strong>'])
+
+        body_102 = self.render_notes(changelog, '1.0.2', surface='github-release')['body']
+        self.assertTrue(body_102.startswith('## [1.0.2] - 2026-12-14\n'))
+        self.assertLessEqual(len(body_102.encode('utf-8')), 115 * 1024)
+        self.assertEqual(body_102.count('```') % 2, 0)
+        summaries_102 = self.assert_valid_summaries(body_102)
+        self.assertEqual(len(summaries_102), 5)
+        self.assertEqual(summaries_102[0], '<strong>Added (9 changes)</strong>')
+        self.assertEqual(summaries_102[1], '<strong>Changed (16 changes)</strong>')
+        self.assertRegex(
+            summaries_102[2],
+            r'^<strong>Fixed \(\d+ of 160 changes shown; full list in CHANGELOG\.md\)</strong>$',
+        )
+        self.assertEqual(summaries_102[3], '<strong>Security (24 changes)</strong>')
+        self.assertEqual(summaries_102[4], '<strong>Verification and Support</strong>')
+        for line in body_102.splitlines():
+            if line.startswith(('## ', '**Release date:**', '### ', '| ', '> Note:', '<summary>', '*Showing ')):
+                self.assertNotIn('\u2014', line)
+
+    def test_web_release_notes_renderer_accepts_github_release_markdown(self) -> None:
+        renderer_ts = os.environ.get('OLIVARES_WEB_RELEASE_NOTES_TS')
+        if not renderer_ts or not Path(renderer_ts).is_file():
+            self.skipTest('OLIVARES_WEB_RELEASE_NOTES_TS not set to an existing release-notes.ts file')
+        changelog = (ROOT / 'CHANGELOG.md').read_text(encoding='utf-8')
+        script = (
+            "import fs from 'node:fs';\n"
+            "import { pathToFileURL } from 'node:url';\n"
+            "const { renderReleaseNotes } = await import(pathToFileURL(process.argv[1]).href);\n"
+            "const md = fs.readFileSync(0, 'utf8');\n"
+            "const tag = process.argv[2];\n"
+            "const html = renderReleaseNotes(md, { repo: 'https://github.com/olivaresai/olivares', tag });\n"
+            "const summaries = [...html.matchAll(/<summary>([\\s\\S]*?)<\\/summary>/gi)].map(m => m[1]);\n"
+            "console.log(JSON.stringify({\n"
+            "  detailsOpen: (html.match(/<details>/g) || []).length,\n"
+            "  detailsClose: (html.match(/<\\/details>/g) || []).length,\n"
+            "  summaries,\n"
+            "  tableCount: (html.match(/<table>/g) || []).length,\n"
+            "  ulCount: (html.match(/<ul>/g) || []).length,\n"
+            "  linksInSummary: summaries.some(s => /<a\\b/i.test(s)),\n"
+            "}));\n"
+        )
+        for tag, expected_details, min_ul in (('1.0.3', 1, 2), ('1.0.2', 5, 5)):
+            with self.subTest(tag=tag):
+                md = self.render_notes(changelog, tag, surface='github-release')['body']
+                result = subprocess.run(
+                    ['node', '--experimental-strip-types', '-e', script, renderer_ts, tag],
+                    input=md, capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual(report['detailsOpen'], expected_details)
+                self.assertEqual(report['detailsClose'], expected_details)
+                self.assertEqual(len(report['summaries']), expected_details)
+                self.assertEqual(report['tableCount'], 1)
+                self.assertGreaterEqual(report['ulCount'], min_ul)
+                self.assertFalse(report['linksInSummary'])
+
+
+class ServerFallbackReleaseNotes(unittest.TestCase):
+    """Server appliance-image.yml fallback release notes match the collapsible executive standard."""
+
+    WORKFLOW = ROOT / 'appliance/server-repo/.github/workflows/appliance-image.yml'
+
+    def _extract_release_step(self) -> str:
+        if not self.WORKFLOW.is_file():
+            self.skipTest('appliance/server-repo/.github/workflows/appliance-image.yml not present in checkout')
+        source = self.WORKFLOW.read_text(encoding='utf-8')
+        match = re.search(
+            r'      - name: create olivaresai/olivares-server release \(create-only; refuses already-published release\)\n'
+            r'(?:        (?!run:).*\n)*'
+            r'        run: \|\n'
+            r'((?:(?:          .*)?\n)+)',
+            source,
+        )
+        self.assertIsNotNone(match, 'Server release creation step not found in appliance-image.yml')
+        return '\n'.join(line[10:] if line.startswith('          ') else '' for line in match[1].splitlines())
+
+    def _run_release_step(
+        self,
+        mode: str,
+        release_tag: str = '1.0.3',
+        community_release: str = '1.0.3',
+    ) -> tuple[subprocess.CompletedProcess[str], list[str], str]:
+        command = self._extract_release_step()
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+            tmp_path = Path(tmp)
+            pub = tmp_path / 'pub'
+            pub.mkdir()
+            for fname in (
+                'SHA256SUMS-server',
+                'SHA256SUMS-server.sig',
+                'SHA256SUMS-server.pem',
+                f'olivares-appliance-base_{release_tag}_linux_amd64.rpm',
+                f'olivares-appliance-selinux_{release_tag}_linux_noarch.rpm',
+            ):
+                (pub / fname).write_text('stub\n', encoding='utf-8')
+
+            log_file = tmp_path / 'gh-calls.log'
+            notes_capture = tmp_path / 'captured-notes.md'
+            bin_dir = tmp_path / 'bin'
+            bin_dir.mkdir()
+            gh_stub = bin_dir / 'gh'
+            gh_stub.write_text(
+                '#!/usr/bin/env python3\n'
+                'import json, os, pathlib, sys\n'
+                'args = sys.argv[1:]\n'
+                'with open(os.environ["GH_LOG"], "a", encoding="utf-8") as fh:\n'
+                '    fh.write(json.dumps(args) + "\\n")\n'
+                'mode = os.environ["GH_MODE"]\n'
+                'if args[:2] == ["release", "view"]:\n'
+                '    if mode == "fresh":\n'
+                '        sys.exit(1)\n'
+                '    print(json.dumps({"isDraft": mode == "draft", "tagName": args[2]}))\n'
+                '    sys.exit(0)\n'
+                'if args[:2] == ["release", "create"]:\n'
+                '    if "--notes-file" in args:\n'
+                '        nf = args[args.index("--notes-file") + 1]\n'
+                '        pathlib.Path(os.environ["GH_NOTES"]).write_text(\n'
+                '            pathlib.Path(nf).read_text(encoding="utf-8"), encoding="utf-8"\n'
+                '        )\n'
+                '    sys.exit(0)\n'
+                'sys.exit(0)\n',
+                encoding='utf-8',
+            )
+            gh_stub.chmod(0o755)
+            env = dict(
+                os.environ,
+                PATH=str(bin_dir) + os.pathsep + os.environ['PATH'],
+                RUNNER_TEMP=tmp,
+                PUBLICATION_DIR=str(pub),
+                RELEASE_TAG=release_tag,
+                COMMUNITY_RELEASE=community_release,
+                GH_TOKEN='stub-token',
+                GH_MODE=mode,
+                GH_LOG=str(log_file),
+                GH_NOTES=str(notes_capture),
+            )
+            result = subprocess.run(
+                ['bash', '-e', '-o', 'pipefail', '-c', command],
+                capture_output=True,
+                text=True,
+                env=env,
+            )
+            calls = (
+                [line for line in log_file.read_text(encoding='utf-8').splitlines() if line]
+                if log_file.is_file()
+                else []
+            )
+            notes = notes_capture.read_text(encoding='utf-8') if notes_capture.is_file() else ''
+            return result, calls, notes
+
+    def test_fresh_fallback_release_notes_executive_layout_and_contracts(self) -> None:
+        tag = '1.0.3'
+        result, calls, body = self._run_release_step('fresh', release_tag=tag, community_release=tag)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        parsed_calls = [json.loads(c) for c in calls]
+        create_call = next((c for c in parsed_calls if c[:2] == ['release', 'create']), None)
+        self.assertIsNotNone(create_call, parsed_calls)
+        self.assertIn('--verify-tag', create_call)
+        self.assertIn('--notes-file', create_call)
+        self.assertEqual(create_call[create_call.index('--title') + 1], f'Olivares AI Server {tag}')
+
+        # Header, metadata line, and Release at a Glance table.
+        self.assertTrue(body.startswith(f'# Olivares AI Server {tag}\n'))
+        self.assertNotIn('${RELEASE_TAG}', body)
+        self.assertNotIn('${COMMUNITY_RELEASE}', body)
+        for label in ('Community release', 'Downloads', 'Installation guide', 'Documentation', 'Security policy'):
+            self.assertIn(label, body)
+        self.assertIn('## Release at a Glance\n\n| Field | Value |\n| --- | --- |', body)
+        for row in ('| Edition |', '| Version |', '| Community Core |', '| Checksums & Signatures |'):
+            self.assertIn(row, body)
+
+        # Collapsible Verification and Support section and preserved workflow contracts.
+        self.assertEqual(body.count('<details>'), 1)
+        self.assertEqual(body.count('</details>'), 1)
+        summaries = re.findall(r'<summary>(.*?)</summary>', body, flags=re.S)
+        self.assertEqual(summaries, ['<strong>Verification and Support</strong>'])
+        self.assertNotIn('<a ', summaries[0].lower())
+        self.assertNotIn('](', summaries[0])
+        self.assertNotIn('\u2014', body)
+        self.assertEqual(body.count('```') % 2, 0)
+
+        identity = f'https://github.com/olivaresai/olivares-server/.github/workflows/appliance-image.yml@refs/tags/{tag}'
+        self.assertIn(identity, body)
+        self.assertIn('SHA256SUMS-server', body)
+        self.assertIn('cosign verify-blob', body)
+        self.assertIn('sha256sum --check', body)
+        self.assertIn(f'https://downloads.olivares.ai/server/{tag}/', body)
+        self.assertIn('https://docs.olivares.ai/', body)
+        self.assertIn(f'https://github.com/olivaresai/olivares-server/blob/{tag}/SECURITY.md', body)
+
+        # Zero internal references or forbidden literals in the rendered body.
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as tmp:
+            rendered = Path(tmp) / 'server-release-notes.md'
+            rendered.write_text(body, encoding='utf-8')
+            for checker in (
+                ROOT / 'scripts/release/check-no-internal-references.py',
+                ROOT / 'scripts/release/check-forbidden-literals.py',
+            ):
+                if checker.is_file():
+                    with self.subTest(checker=checker.name):
+                        chk = subprocess.run(
+                            [sys.executable, str(checker), str(rendered)],
+                            capture_output=True,
+                            text=True,
+                        )
+                        self.assertEqual(chk.returncode, 0, chk.stdout + chk.stderr)
+
+    def test_curated_draft_is_never_overwritten_and_published_release_is_refused(self) -> None:
+        draft_res, draft_calls, draft_notes = self._run_release_step('draft')
+        self.assertEqual(draft_res.returncode, 0, draft_res.stderr)
+        parsed = [json.loads(c) for c in draft_calls]
+        self.assertFalse(any(c[:2] == ['release', 'create'] for c in parsed), parsed)
+        self.assertTrue(any(c[:2] == ['release', 'upload'] for c in parsed), parsed)
+        self.assertTrue(any(c[:2] == ['release', 'edit'] and '--draft=false' in c for c in parsed), parsed)
+        self.assertEqual(draft_notes, '')
+
+        pub_res, pub_calls, _ = self._run_release_step('published')
+        self.assertNotEqual(pub_res.returncode, 0)
+        self.assertIn('refusing to overwrite already-published Server release', pub_res.stderr)
+        parsed_pub = [json.loads(c) for c in pub_calls]
+        self.assertEqual(len(parsed_pub), 1)
+        self.assertEqual(parsed_pub[0][:2], ['release', 'view'])
+
+    def test_web_release_notes_renderer_accepts_server_fallback_markdown(self) -> None:
+        renderer_ts = os.environ.get('OLIVARES_WEB_RELEASE_NOTES_TS')
+        if not renderer_ts or not Path(renderer_ts).is_file():
+            self.skipTest('OLIVARES_WEB_RELEASE_NOTES_TS not set to an existing release-notes.ts file')
+        tag = '1.0.3'
+        result, _, md = self._run_release_step('fresh', release_tag=tag, community_release=tag)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        script = (
+            "import fs from 'node:fs';\n"
+            "import { pathToFileURL } from 'node:url';\n"
+            "const { renderReleaseNotes } = await import(pathToFileURL(process.argv[1]).href);\n"
+            "const md = fs.readFileSync(0, 'utf8');\n"
+            "const tag = process.argv[2];\n"
+            "const html = renderReleaseNotes(md, { repo: 'https://github.com/olivaresai/olivares-server', tag });\n"
+            "const summaries = [...html.matchAll(/<summary>([\\s\\S]*?)<\\/summary>/gi)].map(m => m[1]);\n"
+            "console.log(JSON.stringify({\n"
+            "  detailsOpen: (html.match(/<details>/g) || []).length,\n"
+            "  detailsClose: (html.match(/<\\/details>/g) || []).length,\n"
+            "  summaries,\n"
+            "  tableCount: (html.match(/<table>/g) || []).length,\n"
+            "  ulCount: (html.match(/<ul>/g) || []).length,\n"
+            "  linksInSummary: summaries.some(s => /<a\\b/i.test(s)),\n"
+            "  hasIdentity: html.includes(`https://github.com/olivaresai/olivares-server/.github/workflows/appliance-image.yml@refs/tags/${tag}`),\n"
+            "  hasSums: html.includes('SHA256SUMS-server'),\n"
+            "}));\n"
+        )
+        res = subprocess.run(
+            ['node', '--experimental-strip-types', '-e', script, renderer_ts, tag],
+            input=md,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stderr)
+        report = json.loads(res.stdout)
+        self.assertEqual(report['detailsOpen'], 1)
+        self.assertEqual(report['detailsClose'], 1)
+        self.assertEqual(report['summaries'], ['<strong>Verification and Support</strong>'])
+        self.assertEqual(report['tableCount'], 1)
+        self.assertGreaterEqual(report['ulCount'], 1)
+        self.assertFalse(report['linksInSummary'])
+        self.assertTrue(report['hasIdentity'])
+        self.assertTrue(report['hasSums'])
 
 
 if __name__ == '__main__':

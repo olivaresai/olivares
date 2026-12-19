@@ -71,14 +71,25 @@ func drDrillCmd() *cobra.Command {
 				events = 1
 			}
 
-			root, err := os.MkdirTemp("", "olivares-dr-drill-")
+			// A synthetic estate of a few ledger events: its size is not known before it is seeded.
+			scr, err := drScratch(ctx, "olivares-dr-drill-", 0, "")
 			if err != nil {
 				return err
 			}
+			root := scr.Dir
 			if keepArtifacts {
+				// Renamed out of the scratch folders' names, so a later drill does not take
+				// it for one a killed drill left behind (dr.MakeScratch) and remove it.
+				kept := filepath.Join(filepath.Dir(root), "olivares-dr-drill-kept-"+strings.TrimPrefix(filepath.Base(root), "olivares-dr-drill-"))
+				if err := os.Rename(root, kept); err != nil {
+					scr.Remove()
+					return err
+				}
+				scr.Keep()
+				root = kept
 				fmt.Fprintf(w, "drill artifacts kept in %s\n", root)
 			} else {
-				defer func() { _ = os.RemoveAll(root) }()
+				defer scr.Remove()
 			}
 			src := filepath.Join(root, "estate")
 			restored := filepath.Join(root, "restored")

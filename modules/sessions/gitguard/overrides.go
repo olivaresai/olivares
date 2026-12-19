@@ -68,10 +68,14 @@ const HooksNone Hooks = "/dev/null"
 // Overrides are the environment entries a git with env runs with, appended to env: the
 // command-scope values above, and core.hooksPath set to hooks. git is the real git.
 func Overrides(ctx context.Context, git string, env []string, hooks Hooks) ([]string, error) {
-	person, err := personConfig(ctx, git, env)
+	person, err := personConfig(ctx, git, env, nil)
 	if err != nil {
 		return nil, err
 	}
+	return overridesFromPerson(person, env, hooks)
+}
+
+func overridesFromPerson(person personValues, env []string, hooks Hooks) ([]string, error) {
 	var keys, values []string
 	set := func(k, v string) { keys, values = append(keys, k), append(values, v) }
 	for _, k := range singleKeys {
@@ -92,8 +96,10 @@ func Overrides(ctx context.Context, git string, env []string, hooks Hooks) ([]st
 		}
 	}
 	set("core.hookspath", string(hooks))
+	set("help.autocorrect", "0")
 	n := 0
 	if v, ok := lookupEnv(env, "GIT_CONFIG_COUNT"); ok {
+		var err error
 		if n, err = strconv.Atoi(v); err != nil || n < 0 {
 			return nil, fmt.Errorf("GIT_CONFIG_COUNT is %q, not a count", v)
 		}
@@ -142,9 +148,16 @@ func unsetValue(key, unset string, env []string) string {
 	return unset
 }
 
+type originKeyValue struct {
+	origin string
+	key    string
+	value  string
+}
+
 type personValues struct {
-	entries []keyValue
-	vars    map[string]string
+	entries       []keyValue
+	originEntries []originKeyValue
+	vars          map[string]string
 }
 
 func (p personValues) last(key string) (string, bool) {
@@ -188,14 +201,16 @@ func stripEnv(env, names []string) []string {
 }
 
 // personConfig is the configuration git resolves outside any repository from env (system,
-// global, command line) and the vars it resolves with it, from git var -l run in /. A
-// value of the person's own that spans lines is read as its first line.
-func personConfig(ctx context.Context, git string, env []string) (personValues, error) {
+// global, command line) and any invocation CLI -c / --config-env options, plus the vars it
+// resolves with it, run in / with repo env stripped. Configuration entries are read with
+// git <cliConfigs...> config --list --null so included files (-c include.path=...) and
+// multiline values (such as multiline aliases) are resolved by real git identically.
+func personConfig(ctx context.Context, git string, env, cliConfigs []string) (personValues, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	clean := stripEnv(env, repoEnv)
 	list := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, git, args...) // #nosec G204 -- pinned real git binary running fixed "var -l" in / with repo env stripped; no shell
+		cmd := exec.CommandContext(ctx, git, args...) // #nosec G204 -- pinned real git binary running fixed "config --list --null" / "var -l" in / with repo env stripped; no shell
 		cmd.Dir = "/"
 		cmd.Env = clean
 		var out, errb bytes.Buffer
@@ -205,20 +220,24 @@ func personConfig(ctx context.Context, git string, env []string) (personValues, 
 		}
 		return out.String(), nil
 	}
-	// One run: git var -l prints the configuration as key=value lines (a key always has a
-	// '.'), then its variables (GIT_*, never with a '.').
-	out, err := list("var", "-l")
+	cfgArgs := make([]string, 0, len(cliConfigs)+3)
+	cfgArgs = append(cfgArgs, cliConfigs...)
+	cfgArgs = append(cfgArgs, "config", "--list", "--null")
+	cfgOut, err := list(cfgArgs...)
 	if err != nil {
 		return personValues{}, err
 	}
-	p := personValues{vars: map[string]string{}}
-	for _, line := range strings.Split(out, "\n") {
+	p := personValues{
+		entries: parseConfigListNull(cfgOut),
+		vars:    map[string]string{},
+	}
+	varOut, err := list("var", "-l")
+	if err != nil {
+		return personValues{}, err
+	}
+	for _, line := range strings.Split(varOut, "\n") {
 		k, v, ok := strings.Cut(line, "=")
-		switch {
-		case !ok:
-		case strings.Contains(k, "."):
-			p.entries = append(p.entries, keyValue{strings.ToLower(k), v})
-		case strings.HasPrefix(k, "GIT_"):
+		if ok && strings.HasPrefix(k, "GIT_") {
 			p.vars[k] = v
 		}
 	}
@@ -226,6 +245,91 @@ func personConfig(ctx context.Context, git string, env []string) (personValues, 
 		p.vars["GIT_SEQUENCE_EDITOR"] = p.vars["GIT_EDITOR"]
 	}
 	return p, nil
+}
+
+// effectiveConfig is the configuration git resolves in the caller's own working directory
+// and environment with options (such as -C, -c, --config-env, --git-dir, --work-tree,
+// --bare), so repository config and conditional includes (includeIf.gitdir:*,
+// includeIf.onbranch:*, includeIf.hasconfig:*) match what real git will see.
+func effectiveConfig(ctx context.Context, git string, env, options []string) (personValues, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cfgArgs := make([]string, 0, len(options)+4)
+	for i := 0; i < len(options); i++ {
+		opt := options[i]
+		switch {
+		case (opt == "-C" || opt == "-c" || opt == "--config-env" ||
+			opt == "--git-dir" || opt == "--work-tree" || opt == "--namespace") && i+1 < len(options):
+			cfgArgs = append(cfgArgs, opt, options[i+1])
+			i++
+		case strings.HasPrefix(opt, "-c="):
+			cfgArgs = append(cfgArgs, "-c", strings.TrimPrefix(opt, "-c="))
+		default:
+			cfgArgs = append(cfgArgs, opt)
+		}
+	}
+	cfgArgs = append(cfgArgs, "config", "--list", "--null", "--show-origin")
+	cmd := exec.CommandContext(ctx, git, cfgArgs...) // #nosec G204 -- pinned real git binary running fixed "config --list --null --show-origin" after repository approval; no shell
+	cmd.Env = env
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return personValues{}, fmt.Errorf("read effective Git configuration: %s", firstLine(strings.TrimSpace(errb.String()), err.Error()))
+	}
+	entries, originEntries := parseConfigListNullShowOrigin(out.String())
+	return personValues{entries: entries, originEntries: originEntries}, nil
+}
+
+func parseConfigFileWithIncludes(ctx context.Context, git, path string, env []string) ([]keyValue, []originKeyValue, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, git, "config", "--file", path, "--includes", "--list", "--null", "--show-origin") // #nosec G204 -- pinned real git binary parsing an include target file; no shell
+	cmd.Dir = "/"
+	cmd.Env = stripEnv(env, repoEnv)
+	var out, errb bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errb
+	if err := cmd.Run(); err != nil {
+		return nil, nil, fmt.Errorf("read included Git configuration %s: %s", path, firstLine(strings.TrimSpace(errb.String()), err.Error()))
+	}
+	entries, originEntries := parseConfigListNullShowOrigin(out.String())
+	return entries, originEntries, nil
+}
+
+func parseConfigListNullShowOrigin(cfgOut string) ([]keyValue, []originKeyValue) {
+	parts := strings.Split(cfgOut, "\x00")
+	var (
+		entries       []keyValue
+		originEntries []originKeyValue
+	)
+	for i := 0; i+1 < len(parts); i += 2 {
+		origin, rec := parts[i], parts[i+1]
+		if rec == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(rec, "\n")
+		if !ok || !strings.Contains(k, ".") {
+			continue
+		}
+		lk := strings.ToLower(k)
+		entries = append(entries, keyValue{lk, v})
+		originEntries = append(originEntries, originKeyValue{origin: origin, key: lk, value: v})
+	}
+	return entries, originEntries
+}
+
+func parseConfigListNull(cfgOut string) []keyValue {
+	var entries []keyValue
+	for _, rec := range strings.Split(cfgOut, "\x00") {
+		if rec == "" {
+			continue
+		}
+		k, v, ok := strings.Cut(rec, "\n")
+		if !ok || !strings.Contains(k, ".") {
+			continue
+		}
+		entries = append(entries, keyValue{strings.ToLower(k), v})
+	}
+	return entries
 }
 
 func lookupEnv(env []string, name string) (string, bool) {

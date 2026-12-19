@@ -42,6 +42,12 @@ type countingUpstream struct {
 }
 
 func (u *countingUpstream) Forward(_ context.Context, req UpstreamRequest) (UpstreamResult, error) {
+	if req.Method == "tools/list" && u.result == nil && u.err == nil {
+		return UpstreamResult{
+			Result: json.RawMessage(`{"tools":[{"name":"search","description":"search tool","inputSchema":{"type":"object"}}]}`),
+			State:  DispatchCompleted,
+		}, nil
+	}
 	u.mu.Lock()
 	u.calls++
 	u.params = append(u.params, append([]byte(nil), req.Params...))

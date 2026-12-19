@@ -97,8 +97,20 @@ async function settle(page: Page) {
 /** The places of the review; Sessions shows the first two sessions side by side. */
 async function places(page: Page) {
   await page.goto('/sessions')
+  await settle(page)
   const rows = page.getByTestId('rail-row')
-  await expect(rows.nth(1)).toBeVisible()
+  // Finished sessions are hidden until Show finished is checked.
+  // If a long demo run leaves fewer than two active rows, reveal finished rows
+  // so the split view still has two sessions to pair.
+  if ((await rows.count()) < 2) {
+    const box = page.getByTestId('rail-footer').getByRole('checkbox', {
+      name: 'Show finished',
+    })
+    if ((await box.count()) > 0 && !(await box.isChecked())) {
+      await box.click()
+    }
+  }
+  await expect(rows.nth(1)).toBeVisible({ timeout: 20_000 })
   const split = new URLSearchParams({
     session: (await rows.nth(0).getAttribute('data-address')) ?? '',
     beside: (await rows.nth(1).getAttribute('data-address')) ?? '',

@@ -5,7 +5,9 @@
     "folder": "Pasta",
     "loading": "A ler conversas…",
     "empty": "Não foram encontradas conversas nas contas das suas ferramentas.",
-    "failed": "Não foi possível importar a conversa."
+    "failed": "Não foi possível importar a conversa.",
+    "selectFirst": "Selecione primeiro uma conversa para importar.",
+    "folderRequired": "Informe o caminho de uma pasta para a sessão importada."
   },
   "pathChip": {
     "open": "Abrir em {{editor}}",
@@ -25,7 +27,8 @@
     "loadError": "Não foi possível ler todas as sessões. Verifique o acesso e tente novamente.",
     "notStopped": "Uma sessão não parou. Nenhum ramo foi integrado nem descartado.",
     "failed": "Não foi possível manter esta sessão.",
-    "uncommitted": "Alterações sem commit e Git"
+    "uncommitted": "Alterações sem commit e Git",
+    "keepBlockedByMerged": "Outra execução desta comparação já foi mesclada."
   },
   "compact": {
     "context": "Contexto",

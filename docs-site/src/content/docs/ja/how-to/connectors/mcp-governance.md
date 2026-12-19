@@ -49,6 +49,15 @@ permitted でもない — 突き合わせるための表面を供給する。�
 | `config_path` | `mcpServers` がイントロスペクションされる Claude Code `.mcp.json` へのパス |
 | `timeout` | サーバーごとのイントロスペクションのタイムアウト |
 
+`command` で起動したサーバーは、エンジンに属する変数を除いたホストの環境を受け取ります。除かれるのは、すべての
+`OLIVARES_*`、エンジンが資格情報として読む変数（`AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、
+`AWS_SESSION_TOKEN`、`VAULT_TOKEN`、`PGPASSWORD`、`PGSSLPASSWORD`、`PGPASSFILE`、`PGSERVICEFILE`、
+`DATABASE_URL`、
+`OTEL_EXPORTER_OTLP_*HEADERS`）、systemd がエンジンのサービスに渡す変数、そしてエンジンの設定が `env:`
+参照で読むすべての変数です。除いた名前はエンジンのログに出ます。サーバーが必要とする場合は、そのサーバーの
+`env` ブロックで指定します。`"VAULT_TOKEN": "env:VAULT_TOKEN"` と書くと、値を設定に書かずにエンジンの値を
+渡せます。それ以外の値は、書かれたとおりに渡されます。設定されていない変数への参照も同じで、その変数名がログに出ます。
+
 ## ガバナンスの層（それぞれオプトイン、それぞれ正直）
 
 - **姿勢スキャン**（`posture_scan`、デフォルト `true`） — イントロスペクションされた

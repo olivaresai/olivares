@@ -130,6 +130,7 @@ type Source struct {
 	otlpAddr        string
 	otlpPath        string
 	otlpAllowPublic bool
+	otlpAuthToken   string
 	otlpLis         net.Listener
 	maxPages        int
 	bucketWidth     string
@@ -192,7 +193,8 @@ func (s *Source) Descriptor() sdk.Descriptor {
 			{Key: "otlp_http", Type: sdk.FieldBool, Default: "false", Description: "serve the OTLP/HTTP log receiver for Codex (AGT-02; off by default — it opens a port)"},
 			{Key: "otlp_http_addr", Type: sdk.FieldString, Default: defaultOTLPAddr, Description: "OTLP/HTTP listen address for the Codex receiver"},
 			{Key: "otlp_path", Type: sdk.FieldString, Default: defaultOTLPPath, Description: "path the Codex exporter POSTs to — MEASURED as \"/\", not /v1/logs: the authorized endpoint is used as given"},
-			{Key: "otlp_allow_public_bind", Type: sdk.FieldBool, Default: "false", Description: "DANGEROUS: allow binding the OTLP receiver off loopback; the ingest is UNAUTHENTICATED"},
+			{Key: "otlp_allow_public_bind", Type: sdk.FieldBool, Default: "false", Description: "DANGEROUS: allow binding the OTLP receiver off loopback; requires auth_token"},
+			{Key: "auth_token", Type: sdk.FieldString, Secret: true, Description: "Optional Bearer token required on inbound OTLP/HTTP requests; required when binding off loopback."},
 			{Key: "analytics_base_url", Type: sdk.FieldString, Default: defaultChatGPTBaseURL, Description: "Base URL for Codex Analytics (default https://api.chatgpt.com)."},
 			{Key: "compliance_base_url", Type: sdk.FieldString, Default: defaultChatGPTBaseURL, Description: "Base URL for ChatGPT Compliance logs (default https://api.chatgpt.com)."},
 			{Key: "project_id", Type: sdk.FieldString, Description: "Optional Codex project/workspace filter for analytics and billed cost (scopes the Costs API to Codex spend)."},
@@ -242,7 +244,11 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		s.otlpPath = defaultOTLPPath
 	}
 	s.otlpAllowPublic = cfg.GetBool("otlp_allow_public_bind", false)
+	s.otlpAuthToken = strings.TrimSpace(cfg.Get("auth_token"))
 	if s.otlpEnabled {
+		if err := validateOTLPBind(s.otlpAddr, s.otlpAuthToken); err != nil {
+			return fmt.Errorf("codex: bind OTLP/HTTP %s: %w", s.otlpAddr, err)
+		}
 		lis, err := netbind.Listen(context.Background(), "tcp", s.otlpAddr, netbind.Policy{
 			Component:   Name,
 			Purpose:     "OTLP/HTTP receiver",
@@ -254,6 +260,7 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 		}
 		s.otlpLis = lis
 		s.otlp = newOTLPReceiver(s.otlpPath, 0, nil)
+		s.otlp.setAuthToken(s.otlpAuthToken)
 		s.otlp.serve(lis)
 	}
 	s.workspaceID = strings.TrimSpace(cfg.Get("workspace_id"))

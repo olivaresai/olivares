@@ -4,6 +4,7 @@
 import { FEATURE_EXTENSIONS } from '@/features/extensions'
 import { renderWithProviders } from '@/test/intel'
 import { HOLDS_EDITION_FOLDERS } from '@/test/edition-folders'
+import { clientAtEdition } from '@/test/edition-tree'
 import { screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,6 +55,7 @@ const baseRun: RunDTO = {
 
 function renderPanel(run: RunDTO) {
   return renderWithProviders(<GovernancePanel run={run} />, {
+    queryClient: clientAtEdition('business'),
     auth: {
       activeTenant: 't1',
       can: (permission) => grants.has(permission),

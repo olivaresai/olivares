@@ -10,13 +10,14 @@ import (
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/modules/skillset"
 )
 
 // A folder's wiki (the wiki skill: Olivares AI Engineer) is initialized by
-// wiki.go, which sets wikiInit. The Community export withholds that file: a build without it
-// answers the route as a build whose skills do not run does, after the folder's own checks,
-// 503 «wiki skills are unavailable», and creates nothing. handleInitWikiRoute serves POST
+// wiki.go, which sets wikiInit in enterprise builds. A Community build withholds that file
+// and answers the route after the folder's own checks with 403 edition_required naming
+// Olivares AI Engineer, creating nothing. handleInitWikiRoute serves POST
 // /workspaces/{ref}/wiki in both; it carries no doc comment, so the operation keeps its
 // description from scripts/openapi-op-catalog.tsv.
 
@@ -40,5 +41,6 @@ func (m *Module) handleInitWikiRoute(w http.ResponseWriter, r *http.Request, mc 
 		writeRunErr(w, r, forbiddenErr("workspace file write permission is required"))
 		return
 	}
-	writeRunErr(w, r, &runErr{http.StatusServiceUnavailable, "wiki skills are unavailable"})
+	writeJSON(w, http.StatusForbidden, api.EditionRequiredBody(license.EditionEngineer,
+		"Workspace wiki initialization requires Olivares AI Engineer.", "skills"))
 }

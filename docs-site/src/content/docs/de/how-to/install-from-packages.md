@@ -335,10 +335,12 @@ einen der Wiederherstellungscodes des Kontos, mit `--totp-code-file` (`-` liest 
 Standardeingabe).
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` registriert den Ordner ohne Inhaltsklassifizierung, die Olivares AI Community nicht enthält. Ab Olivares AI Engineer kann die Option entfallen; gelesene Inhalte werden dann gekennzeichnet.
 
 ## 5. Ihre erste Quelle: pgAudit
 
@@ -498,7 +500,7 @@ Drei Flags sind für `--check` und für einen Lauf mit `--target` relevant:
   [was das Paket nicht tut](#8-was-das-paket-nicht-tut). Es ist ein systemd-Generator.
   Bei einer Paketinstallation verweigert er das: `/usr/bin/olivares` gehört dem Paketmanager,
   daher endet `--install-timer` mit dem Exit-Code 2 und schreibt keine Unit. Aktualisieren Sie mit dem
-  Paketmanager (auf der Olivares-Appliance: `systemctl start olivares-appliance-update.service`).
+  Paketmanager (auf der Olivares-Appliance: `systemctl start olivares-appliance-update.service` für lizenzierte Builds — ohne Lizenz beendet es sich ohne Aktualisierung; Community aktualisiert mit `sudo dnf upgrade`).
 
 Beachten Sie, dass Staging und Exec-Prüfung **im Installationsverzeichnis, neben dem
 Ziel — nicht in `/tmp`** stattfinden, sodass der [oben](#ausführbares-scratch-dateisystem)

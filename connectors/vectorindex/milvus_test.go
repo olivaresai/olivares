@@ -6,8 +6,11 @@ package vectorindex
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func newMilvus(t *testing.T, fn func(method, path string, body map[string]any) (int, any)) (*milvus, *fakeDoer) {
@@ -152,5 +155,62 @@ func TestMilvusIDFilterEscaping(t *testing.T) {
 	want := `id in ["normal-id","id\"with\"quotes","id\\with\\backslash"]`
 	if got != want {
 		t.Fatalf("milvusIDFilter =\n  %s\nwant\n  %s", got, want)
+	}
+}
+
+func TestMilvusDefaultAndInjectedClientHardening(t *testing.T) {
+	b, err := openMilvus(Config{Kind: "milvus", DSN: "http://milvus:19530", Namespace: DefaultNamespace})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := b.(*milvus)
+	hc, ok := m.doer.(*http.Client)
+	if !ok || hc == http.DefaultClient {
+		t.Fatalf("nil doer must build a dedicated *http.Client, got %T", m.doer)
+	}
+	if hc.Timeout != defaultTimeout || m.to != defaultTimeout {
+		t.Fatalf("default timeouts = (%v, %v), want %v", hc.Timeout, m.to, defaultTimeout)
+	}
+	if hc.Transport == nil || hc.Transport == http.DefaultTransport {
+		t.Fatal("milvus default client must use a dedicated hardened transport")
+	}
+	if tr, ok := hc.Transport.(*http.Transport); !ok || tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("milvus transport = %+v, want no wait shorter than the operator's OLIVARES_VECTOR_TIMEOUT", hc.Transport)
+	}
+
+	var attacked atomic.Bool
+	attacker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		attacked.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer attacker.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, attacker.URL+"/exfil", http.StatusTemporaryRedirect)
+	}))
+	defer redirector.Close()
+
+	b2, err := openMilvus(Config{Kind: "milvus", DSN: redirector.URL, Namespace: DefaultNamespace, APIKey: "milvus-secret", Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b2.Rank(context.Background(), []float32{1, 0}, []Candidate{{ID: "a", Vector: []float32{1, 0}}}, 5); err == nil {
+		t.Error("milvus followed a cross-origin redirect without error")
+	}
+	if attacked.Load() {
+		t.Fatal("milvus forwarded Bearer token to cross-origin redirect target")
+	}
+
+	injected := &http.Client{}
+	b3, err := openMilvus(Config{Kind: "milvus", DSN: redirector.URL, Namespace: DefaultNamespace, Timeout: 7 * time.Second, Doer: injected})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hc3 := b3.(*milvus).doer.(*http.Client)
+	if hc3.Timeout != 7*time.Second {
+		t.Fatalf("hardened injected timeout = %v, want 7s", hc3.Timeout)
+	}
+	if injected.Timeout != 0 || injected.CheckRedirect != nil || injected.Transport != nil {
+		t.Fatal("caller's injected *http.Client was mutated")
 	}
 }

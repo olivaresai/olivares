@@ -180,7 +180,7 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 
 パッケージインストールでは、このコマンドは拒否されます。`/usr/bin/olivares` はパッケージ
 マネージャーの管理下にあるため、終了コード 2 で終わり、unit を書き込まず、更新の経路を示します。
-それはホストのパッケージマネージャーで、Olivares AI アプライアンスでは `systemctl start olivares-appliance-update.service` です。
+それはホストのパッケージマネージャーで、Olivares AI アプライアンスのライセンス版では `systemctl start olivares-appliance-update.service` です（ライセンスがない場合は更新せずに終了します。Community は `sudo dnf upgrade` で更新します）。
 `--enterprise --connect` のときは `olivares license connect refresh` も示します。判定はパスで行うため、
 `install.sh --bindir /usr/bin` がそこに置いたバイナリも拒否されます。
 

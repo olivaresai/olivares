@@ -18,7 +18,9 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/olivaresai/olivares/core/audit"
@@ -231,5 +233,60 @@ func TestRejectsBadConfig(t *testing.T) {
 	}
 	if _, err := kmssign.NewAWS(kmssign.AWSConfig{Region: "r", KeyID: "k", SigningAlgorithm: "RSASSA_PSS_SHA_256"}); err == nil {
 		t.Error("expected error for unsupported RSA algorithm (documented seam)")
+	}
+}
+
+func TestDefaultHTTPClientRefusesRedirects(t *testing.T) {
+	var redirected atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/exfil", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	awsSigner, err := kmssign.NewAWS(kmssign.AWSConfig{
+		Region:   "us-east-1",
+		KeyID:    "key-1",
+		Creds:    kmssign.AWSCreds{AccessKeyID: "AKIAIOSFODNN7EXAMPLE", SecretAccessKey: "secret"},
+		Endpoint: redirector.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := awsSigner.SignCheckpoint(context.Background(), []byte("preimage")); err == nil {
+		t.Error("AWS signer followed an HTTP redirect")
+	}
+
+	azureSigner, err := kmssign.NewAzure(kmssign.AzureConfig{
+		VaultURL: redirector.URL,
+		KeyName:  "ledger",
+		Token:    kmssign.StaticToken("secret-token"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := azureSigner.SignCheckpoint(context.Background(), []byte("preimage")); err == nil {
+		t.Error("Azure signer followed an HTTP redirect")
+	}
+
+	gcpSigner, err := kmssign.NewGCP(kmssign.GCPConfig{
+		KeyVersionName: "projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1",
+		Token:          kmssign.StaticToken("secret-token"),
+		BaseURL:        redirector.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := gcpSigner.SignCheckpoint(context.Background(), []byte("preimage")); err == nil {
+		t.Error("GCP signer followed an HTTP redirect")
+	}
+
+	if redirected.Load() {
+		t.Fatal("default KMS HTTP client forwarded a credentialed request to a redirect target")
 	}
 }

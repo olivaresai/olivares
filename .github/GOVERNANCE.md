@@ -5,11 +5,11 @@ how contributions are reviewed and accepted, and how that maps onto the
 project's licensing. It deliberately **states the project's current
 size** rather than describing a structure that does not yet exist.
 
-> **Status (2026):** Olivares AI is **beta** and **maintainer-led** by a
-> single maintainer. There is no steering committee, no formal RFC process, and
-> no elected technical board, and pretending otherwise would be dishonest. This
-> document sets out the model we operate today and the path by which it grows as
-> the contributor base does. It follows the spirit of the
+> **Status (2026):** Olivares AI is **maintainer-led** by a single maintainer.
+> There is no steering committee, no formal RFC process, and no elected
+> technical board, and pretending otherwise would be dishonest. This document
+> sets out the model we operate today and the path by which it grows as the
+> contributor base does. It follows the spirit of the
 > [CHAOSS](https://chaoss.community/) (Community Health Analytics for Open Source
 > Software) project's guidance on documenting open-source governance and
 > community health.
@@ -44,6 +44,24 @@ existing maintainer may invite a contributor to join. There is no fixed quota,
 election, or schedule; this reflects the project's stage, and the rule will be
 formalised when there is a real need for it.
 
+### Maintainer succession and continuity
+
+Today the project has a single active maintainer, so the current bus factor is
+**1** (honest status: no secondary maintainer is fabricated here). Current
+continuity status:
+
+- **What exists today:** the repository lives in the `olivaresai` GitHub
+  organization, and production releases are signed keyless (Sigstore, the
+  release workflow's own OIDC identity), so there is no long-lived signing
+  key held by one person that could be lost.
+- **What does not exist yet:** no second person holds administrative access
+  to the organization, the `olivares.ai` domain, or the release environments.
+  Access continuity if the maintainer becomes unavailable is therefore **not
+  yet ensured**; this document will name the second holder when there is one.
+- **Growth milestone:** Once two or more independent maintainers are active,
+  this document will be updated to add a two-person review requirement and
+  multi-maintainer release sign-off.
+
 ## How decisions are made
 
 - **Routine changes** (bug fixes, connectors, docs, dependency bumps) are
@@ -55,6 +73,48 @@ formalised when there is a real need for it.
   the issue or pull request.
 - **Disagreements** are resolved by discussion first; where consensus is not
   reached, the maintainer decides and records the rationale in the issue or PR.
+
+## Code review standards
+
+Every pull request and every non-trivial change before release is reviewed
+against explicit acceptance criteria before merge. Reviewers record blocking
+findings and acceptance rationale directly in the pull request.
+
+### Mandatory review checklist
+
+1. **Security and trust boundaries:** Verify OS confinement invariants
+   (namespaces, Landlock, seccomp-BPF, SELinux, AppArmor), deny-closed
+   enforcement points, input validation, least privilege, secret handling (no
+   real provider keys or credentials in session environments, logs, or
+   repository history), and threat-model impact
+   ([`SECURITY.md`](../SECURITY.md),
+   [`docs/SECURITY-HARDENING.md`](../docs/SECURITY-HARDENING.md)).
+2. **User contracts and backward compatibility:** Breaking an existing user
+   contract (CLI flags or exit codes, HTTP/OpenAPI or gRPC APIs, configuration
+   keys, or stored data and database migration immutability) is blocking
+   without an explicit major-version plan and migration path.
+3. **SPDX, licensing, and boundary compliance:** Confirm per-file SPDX headers
+   (or `REUSE.toml` coverage), the strict `Apache-2.0` (`sdk/`, `connectors/`)
+   versus `AGPL-3.0-only` (`core/`, `modules/`, `web/`, `cmd/`) import boundary
+   (connectors must never import `core/`), DCO sign-off on every commit, and
+   CLA acceptance for external contributors.
+4. **Automated tests and regression coverage:** New functionality must include
+   automated unit or integration tests, and bug fixes must include dedicated
+   regression tests. Weakening or skipping existing assertions without
+   documented justification is blocking.
+5. **CI verification and code quality:** All required CI checks must pass on
+   the merge with `main`, including Go build and race-enabled tests, web build
+   and tests, static analysis (`go vet`, `gosec`, `govulncheck`, `gitleaks`),
+   SPDX/license-boundary gates, and documentation/version checks
+   (see [`CONTRIBUTING.md`](CONTRIBUTING.md#the-gate)). Bypassing hooks or
+   required checks with `--no-verify` or administrative overrides is not
+   acceptable for landing changes.
+
+While the project has a single human maintainer, changes undergo maintainer
+review alongside automated static, security, and contract gates. As additional
+maintainers earn commit and review privileges (see
+[Becoming a maintainer](#becoming-a-maintainer)), the project will transition
+to independent two-person human review before merge.
 
 ## Contribution requirements
 
@@ -116,8 +176,23 @@ advisories are handled there (see [`SECURITY.md`](../SECURITY.md)).
 
 Security is governed separately from feature work: vulnerabilities are reported
 privately and handled under a coordinated-disclosure process, never in a public
-issue or pull request. See [`SECURITY.md`](../SECURITY.md) for the contact, the
-disclosure timeline, the remediation SLA, and the advisory (GHSA → OSV) flow.
+issue or pull request. See [`SECURITY.md`](../SECURITY.md) for the contact
+(`security@olivares.ai`), the disclosure timeline, the supported-versions
+policy, and the advisory (GHSA → OSV) flow.
+
+**Security release governance:**
+
+- **Triage and authority:** The project maintainer triages incoming reports
+  against the targets in [`SECURITY.md`](../SECURITY.md) (3 business days
+  acknowledgement, 10 business days initial assessment, up to 90 days
+  coordinated disclosure).
+- **Patching and release:** Confirmed fixes land on `main` and ship as the next
+  signed release (`1.x` maintenance/security patch) through the automated
+  release pipeline (`cosign` signatures, Syft SPDX SBOM, and SLSA provenance),
+  gated by `govulncheck` and `gosec`.
+- **Advisories:** Public advisories are published via GitHub Security
+  Advisories (GHSA → OSV) and summarized in [`CHANGELOG.md`](../CHANGELOG.md)
+  once the fix is released, crediting reporters unless anonymity is requested.
 
 ## Changing this document
 

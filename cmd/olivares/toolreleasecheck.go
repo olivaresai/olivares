@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/internal/agenttoolsapi"
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // envToolReleaseCheck turns on the background check of each installed AI tool's newest
@@ -23,6 +24,9 @@ const envToolReleaseCheck = "OLIVARES_TOOL_RELEASE_CHECK"
 // engine, and reports whether it did. Off, nothing runs: the inventory's newest_releases
 // stays empty and the tool's menu keeps «Update».
 func startToolReleaseCheck(tools interface{ StartNewestReleaseRefresh(time.Duration) }, getenv func(string) string, serve, readOnly bool) bool {
+	if airgap.EnabledFrom(getenv) || airgap.Active() {
+		return false
+	}
 	on, err := strconv.ParseBool(strings.TrimSpace(getenv(envToolReleaseCheck)))
 	if err != nil || !on || !serve || readOnly {
 		return false

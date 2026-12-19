@@ -807,13 +807,13 @@ describe('the palette with no sidebar', () => {
     const leaked = placed.filter((v) => offered.has(v.id)).map((v) => v.id)
     expect(leaked).toEqual([])
     const community = goTo().filter((v) => !placed.includes(v))
-    // Twenty-eight pages are Community's in the tree that holds the edition folders (each
-    // ships with its folder; Usage is Engineer; policy export to AWS AgentCore is
-    // Business, R30, and only the licensed overlay holds its view): the floor is that count, so
-    // losing one fails here. The Community console registers fewer pages in all (above), so
-    // the export keeps its own floor.
+    // Twenty-two pages are Community's in the tree that holds the edition folders (each
+    // ships with its folder; Usage, Communications, Protocol bindings, Routine policies and
+    // Source diff are Engineer; Dashboards, Stored budgets and AgentCore export are Business):
+    // the floor is that count, so losing one fails here. The Community console registers fewer
+    // pages in all (above), so the export keeps its own floor.
     if (HOLDS_EDITION_FOLDERS)
-      expect(community.length).toBeGreaterThanOrEqual(28)
+      expect(community.length).toBeGreaterThanOrEqual(22)
     else expect(community.length).toBeGreaterThan(10)
     const missing = community.filter((v) => !offered.has(v.id)).map((v) => v.id)
     expect(missing).toEqual([])

@@ -789,9 +789,9 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			if pattern == "/v1/m/sessions/provider-accounts" && r.method == http.MethodPost {
 				wantRefused = true
 			}
-			// The proof of origin of the running binary is in every edition,
-			// though the observability module that serves it is Engineer's (openRoutes).
-			if pattern == "/v1/m/observability/attestation" && (r.method == http.MethodGet || r.method == http.MethodHead) {
+			// The proof of origin and supply-chain evidence of the running binary are in every edition,
+			// though the observability module that serves them is Engineer's (openRoutes).
+			if (pattern == "/v1/m/observability/attestation" || pattern == "/v1/m/observability/supply-chain") && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = false
 			}
 			// A person's folder grant, one POST route of the governance module, is placed at Engineer.
@@ -812,15 +812,20 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			if pattern == "/v1/m/sessions/cockpit" && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = true
 			}
-			// The usage across sessions and its subroutes are placed at Engineer
+			// The usage across sessions and its computed subroutes are placed at Engineer
 			// by their prefix row: they store nothing, so they close below.
 			if (pattern == "/v1/m/sessions/usage" || strings.HasPrefix(pattern, "/v1/m/sessions/usage/")) && (r.method == http.MethodGet || r.method == http.MethodHead) {
 				wantRefused = true
 			}
-			// Setting and removing a person's limits are placed at Engineer by
-			// their own row, as reading them is by the prefix row above.
-			if (pattern == "/v1/m/sessions/usage/limits" || strings.HasPrefix(pattern, "/v1/m/sessions/usage/limits/")) && (r.method == http.MethodPut || r.method == http.MethodDelete) {
-				wantRefused = true
+			// Setting a person's limit is placed at Engineer, while reading (GET/HEAD) and
+			// removing (DELETE) stored limits stay open below Engineer when a license lapses.
+			if pattern == "/v1/m/sessions/usage/limits" || strings.HasPrefix(pattern, "/v1/m/sessions/usage/limits/") {
+				switch r.method {
+				case http.MethodGet, http.MethodHead, http.MethodDelete:
+					wantRefused = false
+				case http.MethodPut, http.MethodPost:
+					wantRefused = true
+				}
 			}
 			// Registering a secret that agents use and granting it, the two PUT routes of the
 			// governance module under this prefix, are placed at Engineer by their own row; the
@@ -884,7 +889,7 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			for _, write := range []string{"/v1/m/sessions/templates", "/v1/m/sessions/work-items", "/v1/m/sessions/leases", "/v1/m/sessions/decisions",
 				"/v1/m/sessions/work-events", "/v1/m/sessions/work-stream", "/v1/m/sessions/channels", "/v1/m/sessions/inbox", "/v1/m/sessions/messages",
 				"/v1/m/sessions/deliveries", "/v1/m/sessions/handoffs", "/v1/m/sessions/decision-requests",
-				"/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-bindings", "/v1/m/governance/routine-policies"} {
+				"/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-bindings", "/v1/m/sessions/schedules", "/v1/m/sessions/bridges", "/v1/m/sessions/network-folders", "/v1/m/governance/routine-policies"} {
 				if (pattern == write || strings.HasPrefix(pattern, write+"/")) &&
 					(r.method == http.MethodPost || r.method == http.MethodPut || r.method == http.MethodPatch) {
 					wantRefused = true
@@ -895,7 +900,7 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			for _, work := range []string{"/v1/m/sessions/templates", "/v1/m/governance/routine-policies", "/v1/m/sessions/work-items", "/v1/m/sessions/leases", "/v1/m/sessions/decisions",
 				"/v1/m/sessions/work-events", "/v1/m/sessions/work-stream", "/v1/m/sessions/channels", "/v1/m/sessions/inbox",
 				"/v1/m/sessions/messages", "/v1/m/sessions/deliveries", "/v1/m/sessions/handoffs", "/v1/m/sessions/decision-requests",
-				"/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-bindings"} {
+				"/v1/m/sessions/protocol-binding-specs", "/v1/m/sessions/protocol-bindings", "/v1/m/sessions/schedules", "/v1/m/sessions/bridges"} {
 				if (pattern == work || strings.HasPrefix(pattern, work+"/")) &&
 					(r.method == http.MethodGet || r.method == http.MethodHead || r.method == http.MethodDelete) {
 					wantRefused = true
@@ -911,6 +916,10 @@ func TestEveryModuleRouteMeetsItsPlacement(t *testing.T) {
 			// policy off pass the gate in every build (handlerPlacedWrites);
 			// the handler refuses the paid branch of the same PUT with the module's own placement.
 			if r.method == http.MethodPut && (pattern == "/v1/m/health/checks/{id}" || pattern == "/v1/m/security/enforcement") {
+				wantRefused = false
+			}
+			// Pausing a stored recurring schedule or thread bridge stops execution and stays open below Engineer (Rule 2.5).
+			if r.method == http.MethodPost && (pattern == "/v1/m/sessions/schedules/{id}/pause" || pattern == "/v1/m/sessions/bridges/{id}/pause") {
 				wantRefused = false
 			}
 			err := api.EditionRouteRefusal(license.EditionCommunity, r.method, pattern)

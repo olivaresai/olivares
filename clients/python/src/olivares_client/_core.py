@@ -15,6 +15,7 @@ Standard library only — the SDK never links the engine.
 from __future__ import annotations
 
 import json
+import os
 import ssl
 import threading
 import time
@@ -109,6 +110,8 @@ class ClientCore:
         *,
         tenant: str | None = None,
         verify: bool = True,
+        ca_cert: str | os.PathLike[str] | None = None,
+        ssl_context: ssl.SSLContext | None = None,
         max_retries: int = 2,
         timeout: float = 30.0,
         user_agent: str | None = None,
@@ -117,6 +120,12 @@ class ClientCore:
     ):
         if "://" not in endpoint:
             raise ValueError(f"endpoint must be an absolute URL: {endpoint!r}")
+        if ca_cert is not None and ssl_context is not None:
+            raise ValueError("cannot specify both ca_cert and ssl_context")
+        if not verify and ca_cert is not None:
+            raise ValueError("cannot specify ca_cert when verify=False")
+        if not verify and ssl_context is not None:
+            raise ValueError("cannot specify ssl_context when verify=False")
         self._endpoint = endpoint.rstrip("/")
         self._token = token
         self._tenant = tenant
@@ -128,11 +137,24 @@ class ClientCore:
         self._dep_lock = threading.Lock()  # a Client may be shared across threads
         ua = f"olivares-client-python/{VERSION} (api {API_VERSION})"
         self._user_agent = f"{user_agent} {ua}" if user_agent else ua
-        self._ssl_ctx = None
-        if not verify:
+        self._ssl_ctx: ssl.SSLContext | None = None
+        if ssl_context is not None:
+            if not isinstance(ssl_context, ssl.SSLContext):
+                raise TypeError("ssl_context must be an ssl.SSLContext")
+            self._ssl_ctx = ssl_context
+        elif ca_cert is not None:
+            ca_path = os.fspath(ca_cert)
+            if not isinstance(ca_path, str) or not ca_path.strip():
+                raise ValueError("ca_cert must be a non-empty file path")
+            ctx = ssl.create_default_context(cafile=ca_path)
+            stats = ctx.cert_store_stats()
+            if stats.get("x509", 0) == 0 and stats.get("x509_ca", 0) == 0:
+                raise ValueError(f"ca_cert contains no certificates: {ca_path!r}")
+            self._ssl_ctx = ctx
+        elif not verify:
             # The engine is TLS-by-default with a self-signed certificate out of
-            # the box — labs need the escape hatch; production should pin
-            # a real CA instead.
+            # the box — labs need the escape hatch; production should pass
+            # ca_cert or ssl_context instead.
             self._ssl_ctx = ssl.create_default_context()
             self._ssl_ctx.check_hostname = False
             self._ssl_ctx.verify_mode = ssl.CERT_NONE

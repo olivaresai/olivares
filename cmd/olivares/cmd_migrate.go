@@ -129,6 +129,14 @@ func migrateApplyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			pgPoolMode, rawDirectDSN, err := loadPGPoolConfig("", "", osGetenv, nil)
+			if err != nil {
+				return err
+			}
+			resolvedDirect, err := resolveDSNRef(cmd.Context(), pgDirectDSNEnv, rawDirectDSN, osGetenv)
+			if err != nil {
+				return err
+			}
 			// The SAME registrar boot uses, over the same module set. A partial one would
 			// apply a partial schema and call it complete, which is worse than not
 			// applying it at all: the next `serve` would then be the thing that creates
@@ -138,9 +146,11 @@ func migrateApplyCmd() *cobra.Command {
 				return fmt.Errorf("prepare the schema registrar: %w", err)
 			}
 			if err := coreengine.ApplyMigrations(cmd.Context(), store.Config{
-				Engine:   store.EnginePostgres,
-				DSN:      resolvedDSN,
-				OwnerDSN: resolvedOwner,
+				Engine:    store.EnginePostgres,
+				DSN:       resolvedDSN,
+				OwnerDSN:  resolvedOwner,
+				DirectDSN: resolvedDirect,
+				PoolMode:  pgPoolMode,
 			}, registrar); err != nil {
 				return err
 			}

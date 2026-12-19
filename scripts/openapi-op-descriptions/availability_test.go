@@ -63,7 +63,8 @@ func TestCommunityAvailabilityDescriptions(t *testing.T) {
 		{"sessions", "workitems_noenterprise.go", "Returns HTTP 403 with edition_required because work items, their decisions and leases are part of Olivares AI Engineer; nothing is read or changed.", "", 30},
 		// Session templates and the usage page (U2) are Engineer: a Community build does not
 		// carry their code and refuses every route of them, the reads included.
-		{"sessions", "edition_templates_noenterprise.go", "Returns HTTP 403 with edition_required because session templates are part of Olivares AI Engineer; no template is read or changed.", "", 7},
+		{"sessions", "edition_templates_noenterprise.go", "Returns HTTP 403 with edition_required because session templates are part of Olivares AI Engineer; no template is read or changed.", "", 8},
+		{"sessions", "bridge_noenterprise.go", "Returns HTTP 403 with edition_required because bidirectional thread bridges are part of Olivares AI Engineer; nothing is read or changed.", "", 8},
 		{"sessions", "edition_usage_noenterprise.go", "Returns HTTP 403 with edition_required because the usage page is part of Olivares AI Engineer; nothing is read.", "", 3},
 	} {
 		name := tc.pkg

@@ -181,14 +181,16 @@ func TestRefresher403RefusalRemovesLicenseAndChannelToken(t *testing.T) {
 	})
 
 	reloaded := false
+	fp := strings.Repeat("f", 64)
+	proof := signTestRefusal(t, priv, instID, "license_inactive", fp, "ort_"+strings.Repeat("b", 64), now)
 	r := &Refresher{
 		DataDir: dir,
 		Client: func() (RefreshClient, error) {
 			return fakeRefreshClient{fn: func(context.Context, RefreshRequest) (Refreshed, error) {
-				return Refreshed{}, &Refused{Reason: "license_inactive", Message: "refunded"}
+				return Refreshed{}, &Refused{Reason: "license_inactive", Message: "refunded", Proof: proof}
 			}}, nil
 		},
-		Fingerprint: func() (string, error) { return strings.Repeat("f", 64), nil },
+		Fingerprint: func() (string, error) { return fp, nil },
 		TrustedKeys: func() []ed25519.PublicKey { return []ed25519.PublicKey{pub} },
 		Now:         func() time.Time { return now },
 		OnReload:    func(context.Context) { reloaded = true },
@@ -323,7 +325,20 @@ func TestRefresherKeepsTheLicenseOnEveryAnswerButAFinalRefusal(t *testing.T) {
 		}
 		t.Run(row.name, func(t *testing.T) {
 			dir, lic, tok := activatedServer(t, priv, now)
-			client := serve(t, row.code, row.ctype, row.body, nil)
+			body := row.body
+			if row.refused != "" {
+				var doc map[string]any
+				if err := json.Unmarshal([]byte(body), &doc); err != nil {
+					t.Fatal(err)
+				}
+				doc["refusal_proof"] = signTestRefusal(t, priv, "inst_0123456789abcdef01234567", row.refused, strings.Repeat("f", 64), "ort_"+strings.Repeat("d", 64), now)
+				rawBody, err := json.Marshal(doc)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body = string(rawBody)
+			}
+			client := serve(t, row.code, row.ctype, body, nil)
 			reloaded := false
 			r := &Refresher{
 				DataDir:     dir,
@@ -403,7 +418,7 @@ func TestARenewalThatChangesNothingRingsNothing(t *testing.T) {
 	if got, _, _ := ReadChannelCredential(dir); got != tok {
 		t.Fatal("the channel credential that runs past the next renewal was replaced")
 	}
-	now = now.Add(12 * time.Hour)
+	now = now.Add(14 * time.Hour)
 	if res, _ := r.RefreshOnce(context.Background(), false, 0); res.Outcome != RefreshOutcomeRenewed || touches != 1 {
 		t.Fatalf("due renewal: %+v touches=%d; want renewed with one ring", res, touches)
 	}

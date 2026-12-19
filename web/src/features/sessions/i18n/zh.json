@@ -5,7 +5,9 @@
     "folder": "文件夹",
     "loading": "正在读取对话…",
     "empty": "在你的工具账户中未找到已有对话。",
-    "failed": "无法导入对话。"
+    "failed": "无法导入对话。",
+    "selectFirst": "请先选择要导入的对话。",
+    "folderRequired": "请输入导入会话的文件夹路径。"
   },
   "pathChip": {
     "open": "在 {{editor}} 中打开",
@@ -25,7 +27,8 @@
     "loadError": "无法读取所有会话。请检查访问权限后重试。",
     "notStopped": "有会话未停止。未合并或丢弃任何分支。",
     "failed": "无法保留此会话。",
-    "uncommitted": "未提交的更改和 Git"
+    "uncommitted": "未提交的更改和 Git",
+    "keepBlockedByMerged": "此比较中的另一次运行已完成合并。"
   },
   "compact": {
     "context": "上下文",

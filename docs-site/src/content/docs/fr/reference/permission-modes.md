@@ -1,6 +1,6 @@
 ---
 title: Autorisations de session
-description: Les autorisations sous lesquelles une session peut s’exécuter, ce que chacune remet à Claude Code, Codex, OpenCode, Grok Build et Gemini CLI, et où un outil demande à la place.
+description: Les autorisations sous lesquelles une session peut s’exécuter, ce que chacune remet à Claude Code, Codex, OpenCode, Grok Build et Antigravity, et où un outil demande à la place.
 ---
 
 Chaque session s’exécute sous une autorisation. Choisissez-la par son nom dans le formulaire
@@ -34,7 +34,7 @@ Le tableau indique ce que chaque outil reçoit au démarrage de la session, dans
 l’outil. Il est écrit à partir du code qui construit le lancement, c’est donc le lancement.
 
 <!-- permission-table:start -->
-| Autorisation | Ce qu’elle fait | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| Autorisation | Ce qu’elle fait | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **Lecture seule**<br>`read-only` | Lit et planifie. Toute modification est refusée. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **Supervisé**<br>`supervised` | Demande avant toute action qui n’est pas une lecture. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

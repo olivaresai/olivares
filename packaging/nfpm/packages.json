@@ -288,7 +288,7 @@
             "(libstdc++ or libstdc++6)",
             "git",
             "(passt or slirp4netns)",
-            "(olivares-selinux >= 1.0.0-59 if selinux-policy-targeted)"
+            "(olivares-selinux >= 1.0.0-61 if selinux-policy-targeted)"
           ],
           "recommends": [
             "bubblewrap",
@@ -361,12 +361,41 @@
           "src": "LICENSES"
         },
         {
+          "dst": "/usr/share/olivares/migrate-agentops-dropin.sh",
+          "file_info": {
+            "mode": 493
+          },
+          "src": "packaging/service/migrate-agentops-dropin.sh"
+        },
+        {
           "dst": "/usr/share/olivares/session-image/Containerfile",
           "src": "packaging/container/session/Containerfile"
         },
         {
           "dst": "/usr/lib/systemd/system/olivares.service",
           "src": "packaging/systemd/olivares.service"
+        },
+        {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.path",
+          "src": "packaging/systemd/olivares-edition-switch.path"
+        },
+        {
+          "dst": "/usr/lib/systemd/system/olivares-edition-switch.service",
+          "src": "packaging/systemd/olivares-edition-switch.service"
+        },
+        {
+          "dst": "/usr/libexec/olivares/olivares-edition-switch",
+          "file_info": {
+            "mode": 493
+          },
+          "src": "packaging/systemd/olivares-edition-switch"
+        },
+        {
+          "dst": "/usr/lib/firewalld/services/olivares.xml",
+          "file_info": {
+            "mode": 420
+          },
+          "src": "packaging/firewalld/olivares.xml"
         },
         {
           "dst": "/usr/lib/olivares/package-init",

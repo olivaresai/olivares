@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppLink } from '@/components/ui/app-link'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { agentOpsApi } from '@/lib/api/sessions/api'
 import { useAuthBoundary } from '@/lib/api/sessions/auth-boundary'
@@ -183,19 +184,25 @@ function RacePanel({ refs }: { refs: string[] }) {
                 <SessionBranchChanges run={run} />
                 <RaceEdits run={run} />
                 {mayKeep && !kept ? (
-                  <Button
-                    size="sm"
-                    disabled={
-                      keep.isPending ||
-                      (merged !== null && merged !== run.run_ref)
-                    }
-                    onClick={() => {
-                      keep.reset()
-                      setSelected(run)
-                    }}
+                  <DisabledReason
+                    mode="native"
+                    disabled={merged !== null && merged !== run.run_ref}
+                    reason={t('race.keepBlockedByMerged')}
                   >
-                    {t('race.keep')}
-                  </Button>
+                    <Button
+                      size="sm"
+                      disabled={
+                        keep.isPending ||
+                        (merged !== null && merged !== run.run_ref)
+                      }
+                      onClick={() => {
+                        keep.reset()
+                        setSelected(run)
+                      }}
+                    >
+                      {t('race.keep')}
+                    </Button>
+                  </DisabledReason>
                 ) : null}
               </article>
             ))}

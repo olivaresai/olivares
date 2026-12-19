@@ -16,12 +16,14 @@
 package attestation
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/model"
 )
 
 // Permission is the read's permission in every edition. It is an administrator's read
@@ -79,6 +81,14 @@ type Module struct {
 	selfHashOnce sync.Once
 	selfHash     string
 	selfHashNote string
+
+	// sbomSummary is computed at most once per process from debug.ReadBuildInfo.
+	sbomOnce    sync.Once
+	sbomSummary SBOMSummary
+
+	// Optional hooks for GET /supply-chain. Nil keeps honest Community defaults.
+	advisoryStatus      func(context.Context) AdvisorySummary
+	supplyChainEnricher func(context.Context, model.TenantID) (*AISupplyChainSummary, error)
 }
 
 // New returns the read with the unstamped defaults, then opts.

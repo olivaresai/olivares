@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/olivaresai/olivares/core/model"
 )
@@ -37,11 +39,13 @@ const (
 	claudeProjectsDir = "projects"
 	// The bounds keep one move from filling the target's disk or walking a tree an
 	// operator never meant to be a conversation. A real session is far below both.
-	claudeStateMaxFiles = 100_000
-	claudeStateMaxBytes = 8 << 30
-	claudeStateMaxDepth = 16
-	claudeStateTmpMark  = ".olv-move-"
-	claudeStateChunk    = 64 << 10
+	claudeStateMaxFiles      = 100_000
+	claudeStateMaxBytes      = 8 << 30
+	claudeStateMaxDepth      = 16
+	claudeStateTmpMark       = ".olv-move-"
+	claudeStateTmpSaltHexLen = 16
+	claudeStateTmpMaxAge     = 15 * time.Minute
+	claudeStateChunk         = 64 << 10
 )
 
 // claudeSessionIDPattern is what a session id must look like before it becomes a
@@ -82,24 +86,26 @@ type claudeStateEntry struct {
 	size    int64
 	skip    bool // the target already holds exactly this file
 	replace bool // the target holds an older copy of it
-	// info is what the planner saw. The copy compares its identity, size and
-	// modification time with the descriptor it opens, so a name swapped for another
-	// file, or a file rewritten, after the plan is refused.
-	info fs.FileInfo
+	// info is what the planner saw. The copy compares its identity, size,
+	// modification time, and (when hasHash is set) SHA-256 content digest with
+	// the descriptor it opens, so a file swapped or rewritten in place—even with
+	// restored mtime or within a single filesystem clock tick—is refused.
+	info    fs.FileInfo
+	hasHash bool
+	sha256  [sha256.Size]byte
 }
 
 // copyClaudeSessionState copies one conversation's files from one configuration
 // home to another. Every refusal is decided in a planning pass that writes nothing;
 // each file is then written beside its name and renamed into place, so an
 // interrupted move never leaves a half transcript that looks whole. Source files
-// are only read, and each is checked again as it is opened: the plan used Lstat, the
-// copy follows the descriptor it holds, which must be a regular file of the planned
-// size. A file the target holds is replaced only when it is an older copy of the
-// same bytes (a conversation moved away and back); anything else is a different
-// conversation and refuses the move. A copy that fails removes the files it made.
-//
-// ponytail: a process killed mid-copy leaves its beside-the-name temporary file; it
-// is skipped by later plans and never mistaken for state, and is not swept.
+// are only read, and each is checked again as it is opened: the plan used Lstat
+// and hashed the file content, and the copy follows the descriptor it holds, which
+// must be a regular file of the planned identity, size, mtime, and SHA-256 digest.
+// A file the target holds is replaced only when it is an older copy of the same
+// bytes (a conversation moved away and back); anything else is a different
+// conversation and refuses the move. A copy that fails removes the files it made,
+// and stale beside-the-name temp files left by a prior crash in dst are swept.
 func copyClaudeSessionState(ctx context.Context, srcHome, dstHome, sid string) (claudeStateCopy, error) {
 	if !claudeSessionIDPattern.MatchString(sid) {
 		return claudeStateCopy{}, badRequest("the session's provider id is not a plain identifier; refusing to use it as a path")
@@ -114,6 +120,9 @@ func copyClaudeSessionState(ctx context.Context, srcHome, dstHome, sid string) (
 		return claudeStateCopy{}, fmt.Errorf("sessions: open target home: %w", err)
 	}
 	defer dst.Close()
+
+	// Best-effort sweep of stale orphan temp files left by a prior crashed move.
+	sweepClaudeStateOrphans(dst, claudeStateTmpMaxAge, time.Now())
 
 	plan, err := planClaudeStateCopy(ctx, src, dst, sid)
 	if err != nil {
@@ -207,8 +216,17 @@ func planClaudeStateCopy(ctx context.Context, src, dst *os.Root, sid string) ([]
 		if err != nil {
 			return err
 		}
+		entry := claudeStateEntry{rel: rel, size: info.Size(), skip: skip, replace: replace, info: info}
+		if !skip {
+			digest, err := hashClaudeStateFile(ctx, src, rel, info)
+			if err != nil {
+				return err
+			}
+			entry.hasHash = true
+			entry.sha256 = digest
+		}
 		total += info.Size()
-		plan = append(plan, claudeStateEntry{rel: rel, size: info.Size(), skip: skip, replace: replace, info: info})
+		plan = append(plan, entry)
 		return nil
 	}
 	for _, project := range projects {
@@ -448,14 +466,10 @@ func writeClaudeStateFile(ctx context.Context, src, dst *os.Root, e claudeStateE
 	defer in.Close()
 	// The descriptor, not the name, is what is trusted: the name may have been
 	// swapped for a link or another file since the plan. It must be the file that
-	// was planned, still a regular file with one name, of the planned size and as
-	// last written when planned. Device and inode alone do not say so: a file
-	// rewritten in place keeps both, and a freed inode can be handed to a new file.
-	//
-	// ponytail: a write within the clock tick of the planned modification time, one
-	// that restores it, and one that lands while the bytes are read are not seen;
-	// hash the content at plan time if a tool is measured doing that to a stopped
-	// session's files.
+	// was planned, still a regular file with one name, of the planned size, mtime,
+	// and (when planned via planClaudeStateCopy) SHA-256 content digest. Re-stating
+	// after reading and verifying EOF also catches concurrent writes that land while
+	// bytes are copied or restore the original mtime.
 	st, err := in.Stat()
 	if err != nil {
 		return err
@@ -482,6 +496,7 @@ func writeClaudeStateFile(ctx context.Context, src, dst *os.Root, e claudeStateE
 			_ = dst.Remove(tmp)
 		}
 	}()
+	h := sha256.New()
 	buf := make([]byte, claudeStateChunk)
 	left := e.size
 	for left > 0 {
@@ -493,6 +508,7 @@ func writeClaudeStateFile(ctx context.Context, src, dst *os.Root, e claudeStateE
 			if _, err = out.Write(buf[:n]); err != nil {
 				return err
 			}
+			_, _ = h.Write(buf[:n])
 			left -= int64(n)
 		}
 		if rerr != nil {
@@ -504,6 +520,34 @@ func writeClaudeStateFile(ctx context.Context, src, dst *os.Root, e claudeStateE
 			if !errors.Is(rerr, io.EOF) {
 				err = rerr
 			}
+			return err
+		}
+	}
+	// Verify the source did not grow or change in place while we were reading it.
+	var probe [1]byte
+	if n, perr := in.Read(probe[:]); n > 0 || (perr != nil && !errors.Is(perr, io.EOF)) {
+		if n > 0 {
+			err = errClaudeStateChanged
+		} else {
+			err = perr
+		}
+		return err
+	}
+	stAfter, serr := in.Stat()
+	if serr != nil {
+		err = serr
+		return err
+	}
+	if !stAfter.Mode().IsRegular() || !singleLink(stAfter) || stAfter.Size() != e.size ||
+		!os.SameFile(e.info, stAfter) || !stAfter.ModTime().Equal(e.info.ModTime()) {
+		err = errClaudeStateChanged
+		return err
+	}
+	if e.hasHash {
+		var got [sha256.Size]byte
+		copy(got[:], h.Sum(nil))
+		if got != e.sha256 {
+			err = errClaudeStateChanged
 			return err
 		}
 	}
@@ -534,4 +578,133 @@ func writeClaudeStateFile(ctx context.Context, src, dst *os.Root, e claudeStateE
 	}
 	err = dst.Rename(tmp, e.rel)
 	return err
+}
+
+// hashClaudeStateFile computes the SHA-256 digest of a planned source file while
+// verifying that the opened descriptor still matches planned before and after the
+// read.
+func hashClaudeStateFile(ctx context.Context, src *os.Root, rel string, planned fs.FileInfo) ([sha256.Size]byte, error) {
+	var zero [sha256.Size]byte
+	in, err := openStateFile(src, rel)
+	if err != nil {
+		return zero, carryFailure(err)
+	}
+	defer in.Close()
+	st, err := in.Stat()
+	if err != nil {
+		return zero, err
+	}
+	if !st.Mode().IsRegular() || !singleLink(st) || st.Size() != planned.Size() ||
+		!os.SameFile(planned, st) || !st.ModTime().Equal(planned.ModTime()) {
+		return zero, errClaudeStateChanged
+	}
+	h := sha256.New()
+	buf := make([]byte, claudeStateChunk)
+	left := planned.Size()
+	for left > 0 {
+		if err := ctx.Err(); err != nil {
+			return zero, err
+		}
+		n, rerr := in.Read(buf[:min(int64(len(buf)), left)])
+		if n > 0 {
+			_, _ = h.Write(buf[:n])
+			left -= int64(n)
+		}
+		if rerr != nil {
+			if errors.Is(rerr, io.EOF) && left == 0 {
+				break
+			}
+			if errors.Is(rerr, io.EOF) {
+				return zero, errClaudeStateChanged
+			}
+			return zero, rerr
+		}
+	}
+	var probe [1]byte
+	if n, perr := in.Read(probe[:]); n > 0 || (perr != nil && !errors.Is(perr, io.EOF)) {
+		if n > 0 {
+			return zero, errClaudeStateChanged
+		}
+		return zero, perr
+	}
+	stAfter, err := in.Stat()
+	if err != nil {
+		return zero, err
+	}
+	if !stAfter.Mode().IsRegular() || !singleLink(stAfter) || stAfter.Size() != planned.Size() ||
+		!os.SameFile(planned, stAfter) || !stAfter.ModTime().Equal(planned.ModTime()) {
+		return zero, errClaudeStateChanged
+	}
+	var sum [sha256.Size]byte
+	copy(sum[:], h.Sum(nil))
+	return sum, nil
+}
+
+// isClaudeStateTmpName reports whether name is a beside-the-name temporary file
+// created by writeClaudeStateFile (<base>.olv-move-<16hex>).
+func isClaudeStateTmpName(name string) bool {
+	base, suffix, ok := strings.Cut(name, claudeStateTmpMark)
+	if !ok || base == "" || len(suffix) != claudeStateTmpSaltHexLen {
+		return false
+	}
+	for i := 0; i < len(suffix); i++ {
+		c := suffix[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// sweepClaudeStateOrphans removes stale 0600 beside-the-name temporary files left
+// under projects/ by a prior crashed state copy. Symlinks, fresh temp files,
+// non-0600 files, and real conversation files are never touched.
+func sweepClaudeStateOrphans(root *os.Root, maxAge time.Duration, now time.Time) int {
+	if root == nil {
+		return 0
+	}
+	if maxAge < 0 {
+		maxAge = claudeStateTmpMaxAge
+	}
+	info, err := root.Lstat(claudeProjectsDir)
+	if err != nil || !info.IsDir() {
+		return 0
+	}
+	removed := 0
+	seen := 0
+	_ = fs.WalkDir(root.FS(), claudeProjectsDir, func(p string, d fs.DirEntry, werr error) error {
+		if werr != nil {
+			return nil
+		}
+		if seen++; seen > claudeStateMaxFiles {
+			return fs.SkipAll
+		}
+		if d.Type()&fs.ModeSymlink != 0 {
+			if d.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if d.IsDir() {
+			if strings.Count(strings.TrimPrefix(p, claudeProjectsDir), "/") > claudeStateMaxDepth+2 {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		if !isClaudeStateTmpName(d.Name()) {
+			return nil
+		}
+		fi, lerr := root.Lstat(p)
+		if lerr != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o600 {
+			return nil
+		}
+		if maxAge > 0 && now.Sub(fi.ModTime()) < maxAge {
+			return nil
+		}
+		if root.Remove(p) == nil {
+			removed++
+		}
+		return nil
+	})
+	return removed
 }

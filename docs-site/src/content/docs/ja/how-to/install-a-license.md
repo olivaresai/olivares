@@ -61,15 +61,119 @@ sudo olivares activate
   お使いのバージョンの `olivares-business` がない場合は何も変わらず、Olivares AI Community が動き続けます。その
   リリースが公開されたら `sudo olivares edition-switch`（キー不要）を実行するか、ライセンス更新時のサーバーによる
   再試行を待ってください。
-- **Alpine (apk) と Arch Linux のパッケージ**: ライセンスをインストールし、
-  `No supported package manager (apt, dnf, zypper) detected.` で止まります。
-  [パッケージインストール](#3--community--businessインプレース)の `--target` コマンドでバイナリを切り替えてください。
+- **Alpine (apk) と Arch Linux のパッケージ**: どちらにもライセンス版パッケージはありません。`sudo olivares activate`
+  はライセンスを保存した後に `No supported package manager (apt, dnf, zypper) detected.` で停止し、`olivares`
+  パッケージが `/usr/bin/olivares` を所有している間は `olivares upgrade` も `--target` の有無にかかわらず拒否されます
+  （終了コード 2）。ライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）に含まれるのは
+  `olivares` バイナリとライセンス・ドキュメント類のみです（`scripts/install-service.sh` は含まれません）。パッケージを
+  削除し、残したデータディレクトリ（`/var/lib/olivares`、モード `0750`、所有者 `olivares:olivares`、内部のすべての
+  データ・鍵・ライセンスファイルも `olivares:olivares` 所有）と設定ファイル（`/etc/olivares/olivares.env`、モード
+  `0640`、所有者 `root:olivares`）を開けるよう、`olivares:olivares` で動くシステムサービスのもと、どのパッケージにも
+  属さないパスでライセンス版バイナリを実行します。
+  1. 事前準備をしてパッケージを削除します。
+     - **Alpine**（root、またはインストール済みなら `sudo`）: `apk del olivares` は `olivares` のためだけに入った
+       実行時依存パッケージも削除するため、先に明示的にインストール済みとしてマークしてからパッケージを削除します。
+       `apk add git passt bubblewrap nodejs && apk del olivares`。これによりサービスが停止して `default` ランレベルから
+       外れ、`/usr/bin/olivares`、`/etc/init.d/olivares`、`/usr/lib/olivares/openrc-load-env.sh` が削除されます。
+     - **Arch Linux**: `olivares` を削除する前に、パッケージ同梱の強化済み systemd ユニットを書き換えて退避します
+       （`pacman -R` は `git`、`passt`、`bubblewrap` を残します）。
+       `sudo sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /usr/lib/systemd/system/olivares.service | sudo tee /etc/olivares/olivares.service.licensed >/dev/null && sudo pacman -R olivares`。
+       これにより `olivares.service` が停止・無効化され、`/usr/bin/olivares` と
+       `/usr/lib/systemd/system/olivares.service` が削除されます。
+     どちらも `/var/lib/olivares`（`0750`、`olivares:olivares`）、`/etc/olivares/olivares.env`（`0640`、
+     `root:olivares`）、`/var/lib/olivares/install-manifest.json`（`0640`、`root:olivares`）、`olivares` サービス
+     アカウント、および（Alpine では）`/var/log/olivares.log`（`0640`、`olivares:olivares`）が残ります。
+  2. 顧客ポータルの **Downloads** ページからライセンス版 Linux アーカイブ（`olivares_<version>_linux_<arch>.tar.gz`）を
+     ダウンロードして展開し、`olivares` バイナリを `/usr/local/bin/olivares`（`0755`、`root:root`）に配置します。
+     `sudo install -m 0755 -o root -g root olivares /usr/local/bin/olivares`（Alpine では root で実行）。
+  3. `olivares:olivares` で実行されるシステムサービスを作成し直し、`/var/lib/olivares/install-manifest.json` を
+     更新します（`olivares doctor` が新しいパスを認識できるよう、モード `0640`、所有者 `root:olivares` を維持します）。
+     - **Alpine (OpenRC)**: `/etc/init.d/olivares`（`0755`、`root:root`）を作成します。
+
+       ```sh
+       #!/sbin/openrc-run
+       name="Olivares AI"
+       description="Olivares AI server"
+       olivares_config="/etc/olivares/olivares.env"
+       command="/usr/local/bin/olivares"
+       command_args_base="serve --data-dir=/var/lib/olivares --listen=:8443 --grpc-listen=:8444 --checkpoint-interval=1h"
+       command_args="$command_args_base"
+       command_user="olivares:olivares"
+       command_background=true
+       pidfile="/run/olivares.pid"
+       output_log="/var/log/olivares.log"
+       error_log="/var/log/olivares.log"
+
+       depend() {
+         use net
+         after firewall
+       }
+
+       start_pre() {
+         command_args="$command_args_base"
+         olivares_extra_args=
+         if [ -r "$olivares_config" ]; then
+           while IFS= read -r line || [ -n "$line" ]; do
+             case "$line" in
+               ""|"#"*) continue ;;
+               *=*)
+                 key=${line%%=*}
+                 val=${line#*=}
+                 case "$key" in ""|*[!A-Za-z0-9_]*|[0-9]*) return 1 ;; esac
+                 case "$val" in
+                   \"*\") val=${val#\"}; val=${val%\"} ;;
+                   \'*\') val=${val#\'}; val=${val%\'} ;;
+                 esac
+                 if [ "$key" = OLIVARES_EXTRA_ARGS ]; then
+                   olivares_extra_args=$val
+                 else
+                   export "${key}=${val}" || return 1
+                 fi
+                 ;;
+               *) return 1 ;;
+             esac
+           done <"$olivares_config"
+         fi
+         set -f
+         command_args="$command_args_base $olivares_extra_args"
+         set +f
+         checkpath -d -m 0700 -o "$command_user" /run/olivares || return 1
+         checkpath -f -m 0640 -o "$command_user" /var/log/olivares.log || return 1
+         export RUNTIME_DIRECTORY=/run/olivares
+         return 0
+       }
+       ```
+
+       続けて権限を設定し、インストールマニフェストを更新します（root で実行）。
+       `chmod 0755 /etc/init.d/olivares && tmp=$(mktemp) && sed 's|/usr/bin/olivares|/usr/local/bin/olivares|g' /var/lib/olivares/install-manifest.json > "$tmp" && install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"`。
+     - **Arch Linux (systemd)**: 退避したユニット（`User=olivares`、`Group=olivares`、およびすべての強化設定を維持）を
+       配置し、インストールマニフェストを更新して systemd を再読み込みします。
+
+       ```sh
+       sudo install -m 0644 -o root -g root /etc/olivares/olivares.service.licensed /etc/systemd/system/olivares.service && sudo rm -f /etc/olivares/olivares.service.licensed
+       tmp=$(mktemp) && sudo sed -e 's|/usr/bin/olivares|/usr/local/bin/olivares|g' -e 's|/usr/lib/systemd/system/olivares.service|/etc/systemd/system/olivares.service|g' /var/lib/olivares/install-manifest.json > "$tmp" && sudo install -m 0640 -o root -g olivares "$tmp" /var/lib/olivares/install-manifest.json && rm -f "$tmp"
+       sudo systemctl daemon-reload
+       ```
+
+       Arch Linux でユニットを退避する前に `olivares` を削除済みの場合は、検証済みの Community Linux アーカイブ
+       （GitHub Releases の `olivares_<version>_linux_amd64.tar.gz`、`checksums.txt` で検証）から
+       `scripts/install-service.sh` と `packaging/service/` を取り出し、
+       `sudo scripts/install-service.sh --system --binary /usr/local/bin/olivares` を実行します。
+  4. まだこのサーバーを有効化していない場合は、
+     `sudo /usr/local/bin/olivares activate --data-dir /var/lib/olivares` を実行します（`sudo` のない Alpine では
+     root で実行）。`--data-dir /var/lib/olivares` を指定すると残したディレクトリを再利用し、書き込まれたライセンス
+     ファイルの所有権を `olivares:olivares` に渡します。
+  5. 自動起動を有効化してサービスを起動します。Alpine では `rc-update add olivares default && rc-service olivares start`
+     （root または `sudo` で実行。`apk del olivares` が `default` ランレベルから外したため `rc-update add` が必要です）、
+     Arch Linux では `sudo systemctl enable --now olivares` を実行します。サービスは `/usr/local/bin/olivares` を
+     `olivares:olivares` で実行し、再起動後も自動的に起動します。
 - **自分でインストールしたバイナリ**（`install.sh`）: ライセンス版ビルドをダウンロードし、署名を検証してその場で
   置き換えます。その後サービスを再起動してください（`sudo systemctl restart olivares`）。
-- **Docker と Compose**: コンテナ内で実行し
+- **Docker と Compose**: コンテナ内で実行します
   （`docker compose -f deploy/compose/docker-compose.yml exec olivares olivares activate` または
-  `docker exec -it olivares olivares activate`）、その後コンテナを再起動します。リリースは [Docker と
-  Compose](#docker-と-compose) のとおりデータボリュームに保持されます。
+  `docker exec -it olivares olivares activate`）。コンテナの再起動は不要です。コマンドがコンテナ内のサーバーを
+  自動的にライセンス版ビルドで再起動します（サーバープロセスが動いていない場合は次回起動時にライセンス版ビルドで
+  起動します）。リリースは [Docker と Compose](#docker-と-compose) のとおりデータボリュームに保持されます。
 
 コンソールからも行えます。システム管理者としてサインインし、**設定 › エディション** を開き、**ライセンスキーで
 有効化** にキーを貼り付けて **有効化して切り替え** を選びます（組織が求める場合はステップアップ確認を伴います）。
@@ -90,6 +194,39 @@ Olivares AI Business ライセンスでは、モジュールを有効にしま�
 
 ライセンスがすでに別のサーバーで有効な場合、`activate` は何も変更せず、その旨を表示します。そのサーバーで解放するか、
 `--transfer` でこのサーバーへ移してください（[ライセンスを別のサーバーへ移す](#ライセンスを別のサーバーへ移す)）。
+
+最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルを作成するために[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
+
+## 後からライセンスを追加したときに有効にするモジュール
+
+最初の起動時に Olivares AI Engineer または Olivares AI Business のライセンスがあるサーバーは、そのエディションのモジュールを
+自動で選択します。後から有効化した Olivares AI Community サーバーのように、最初にライセンスなしでインストールしたサーバーは、
+それまでのモジュールを維持するため、新しいエディションのモジュールが無効のまま残ることがあります。該当するものには
+`capabilities`、`skills`、`claude-policy`（マネージドポリシーファイル）、`eventing`（Webhook。Channels、Inbox、Handoffs にも
+必要です）があります。モジュールが無効の間、コンソールにはそのページが表示されません。
+
+管理者として CLI でサーバーにサインインし、モジュールを一覧表示します。`RUNNING` が `off` のものが無効です。
+
+```sh
+olivares login
+olivares modules ls
+```
+
+必要なものを 1 回に 1 つずつ有効にします。この 4 つの場合は次のとおりです。
+
+```sh
+olivares modules on capabilities
+olivares modules on claude-policy
+olivares modules on skills
+olivares modules on eventing
+```
+
+コンソールでは **設定 › モジュール** を開き、まとめて有効にして変更を 1 回で適用します。
+
+`eventing` は最後に有効にしてください。実行中のセッションがなければ、サーバーはその時点で 1 回だけ自動的に再起動します。
+セッションが実行中の場合は何も停止しません。変更は保存され、コマンドはその旨を示すエラーで終了し、`eventing` はサーバーの
+次回起動時に開始します。セッションが Skills のパックを受け取るのは、`skills` を有効にした状態で起動した後です。`eventing` が
+すでに有効だった場合は、実行中のセッションがないときにサービスを自分で再起動してください。
 
 ## ライセンスを更新するもの
 
@@ -161,8 +298,10 @@ sudo olivares activate --transfer
 コンソールでは、同じ拒否に **このサーバーへ移行** が表示されます。上限に達した場合は、ライセンスを保持している
 サーバーで `sudo olivares deactivate` を実行して解放するか、サポートに連絡してください。
 
-ライセンスファイルによる方法（`license connect start`）で接続した、もう存在しないサーバーは、顧客ポータルで解放します。
-**Licenses** にはライセンスが紐づいているすべてのサーバーが表示され、解放できます。
+アクティベーションキーで有効化したサーバー（`olivares activate`）も、ライセンスファイルによる方法
+（`license connect start`）で接続したサーバーも、顧客ポータルから解放できます。**Licenses** にはライセンスを保持している
+すべてのサーバーが表示され、**Release this server** を選択できます（オーナーまたは管理者のみ。キーで有効化したサーバーの
+解放には 10 分以内の再サインインが必要です）。ポータルでの解放は、30 日あたり 3 回までの `--transfer` 上限に数えられません。
 
 ## Olivares AI Community に戻る
 
@@ -264,7 +403,7 @@ pbpaste | sudo olivares license install - --data-dir /var/lib/olivares
 既存ライセンスの上にインストールすると、それをアトミックに**置き換え**、置き換えた
 ライセンスを表示します。
 
-### 稼働中のエンジンへ適用する — 再起動は不要
+### 稼働中のエンジンへ適用する
 
 稼働中のエンジンは新しいライセンスをインプレースで取り込みます。インストール方式に応じたコマンド（systemd パッケージ、Alpine OpenRC パッケージ、手動起動のバイナリ、または API）を実行してください。
 
@@ -275,8 +414,14 @@ kill -HUP "$(pidof olivares)"
 curl -X POST .../v1/console/runtime/reload
 ```
 
-…または、コンソールの再読み込みコントロールを使用します。再起動でも適用できますが、
-必要ではありません。
+…または、コンソールの再読み込みコントロールを使用します。Alpine のコマンドはサービスを再起動し、それ以外は
+ライセンスをインプレースで再読み込みします。
+
+すでにライセンス版ビルドを実行していて、モジュールの選択が既定のままのサーバーでは、再読み込みによってエディションの
+モジュールも選択されます。これにより `eventing` が有効になる場合、実行中のセッションがなければサーバーは 1 回だけ自動的に
+再起動します。セッションが実行中の場合は何も停止せず、追加されたモジュールはサーバーの次回起動時に開始します。サービスの
+再起動でもライセンスは適用されますが、これらのモジュールは選択されません。
+[後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
 
 ### エンジンが検索する場所と優先順位
 
@@ -317,7 +462,10 @@ sudo olivares license status --data-dir /var/lib/olivares
 
 インストールするたび、また override を削除した後に実行してください。
 
-サーバー上で有効化された Olivares AI Business または Olivares AI Engineer のライセンスは、そのサーバーに 72 時間のリースを与えます。リースはそのマシンとそのデプロイメントに封印されます。サーバーはライセンスサービスに到達できる間、約 12 時間ごと、およびエンジンの起動時にリースを更新し（[ライセンスを更新するもの](#ライセンスを更新するもの)）、保持しているリースが終了するまでエディションを維持します。ライセンスサービスはリースを即座に終了させることがあります。このサーバーがリースを保持できなくなったために更新を拒否した場合、その更新時点でエディションは終了し、残り時間は数えられません。ライセンスは一度に 1 台のサーバーでのみ有効です。到達可能な旧サーバーから解放するとリースは即座に解放されますが、紛失キーの復旧（`connect recover`）またはポータルでの解放では、旧サーバーに残っている 72 時間リースの終了を待ってから新サーバーのリース更新が自動的に開始されます。
+サーバー上で有効化された Olivares AI Business または Olivares AI Engineer のライセンスは、そのサーバーに 72 時間のリースを与えます。リースはそのマシンとそのデプロイメントに封印されます。サーバーはライセンスサービスに到達できる間、約 12 時間ごと、およびエンジンの起動時にリースを更新し（[ライセンスを更新するもの](#ライセンスを更新するもの)）、保持しているリースが終了するまでエディションを維持します。ライセンスサービスはリースを即座に終了させることがあります。このサーバーがリースを保持できなくなったために更新を拒否した場合、その更新時点でエディションは終了し、残り時間は数えられません。ライセンスは一度に 1 台のサーバーでのみ有効です。解放時の動作は有効化方法によって異なります。
+
+- **アクティベーションキーで有効化した場合（`olivares activate`）**: サーバー側（`sudo olivares deactivate`）または顧客ポータルから解放すると、そのサーバーは即座に無効化されます。別のサーバーは待ち時間なしですぐにキーを有効化できます。旧サーバーは、次にライセンスサービスへ到達する更新または起動の時点で有料機能を停止します（オフラインのままの場合は 72 時間リースの終了時に停止します）。
+- **ライセンスファイルによる方法で接続した場合（`license connect start`）**: 到達可能な旧サーバーから解放するとリース保持は即座に解放されます。顧客ポータルで解放すると紐づけが削除され、有効なインスタンスリースは短縮されないまま解放済みとして記録されます。別のサーバーはすぐに紐づけでき、`olivares activate` で有効化するサーバーは即座に有効化できますが、新しいライセンスファイル接続サーバーのインスタンスリースは旧サーバーに残っている 72 時間リースが切れるまで待機します。紛失キーの復旧（`connect recover`）はオーナー承認で紐づけエポックを置き換え、旧紐づけの有効なリースが切れるまで別の紐づけをブロックし続けます。
 
 リースに問題がある場合、`status` と **設定 › エディション** には次のいずれかの文が表示されます。`status` は `renewal` フィールドにもその状態を示します。
 
@@ -455,7 +603,7 @@ wsl.exe -d Olivares -u root --exec rm -f /etc/apt/sources.list.d/olivares-entitl
 
 openSUSE Leap 16 では `sudo olivares activate` が切り替えです。zypper で `olivares-business` をインストールします。
 
-Alpine (apk) と Arch Linux にはライセンス版のパッケージがありません。そこではライセンス版ビルドを、どのパッケージも所有しないパスにバイナリアーカイブから置いて実行します。`olivares` パッケージを削除し、上のバイナリインストールの説明どおりにアーカイブをインストールしてください。
+Alpine (apk) と Arch Linux にはライセンス版のパッケージがありません。そこではライセンス版ビルドを、`/usr/local/bin/olivares` のようにどのパッケージも所有しないパスにバイナリアーカイブから置き、残した `/var/lib/olivares`（`0750`、`olivares:olivares`）と `/etc/olivares/olivares.env`（`0640`、`root:olivares`）を開けるよう `olivares:olivares` で動くシステムサービスで実行します。`olivares` の削除はパッケージのサービスユニットを削除し（Alpine では `default` ランレベルからの削除と未固定依存の削除も伴います）、上のキーでの有効化セクションの全手順に従ってください。Alpine では `apk del olivares` の前に `git passt bubblewrap nodejs` を固定してから `/etc/init.d/olivares` を作成し `default` へ再追加します。Arch Linux では `sudo pacman -R olivares` の前に `/usr/lib/systemd/system/olivares.service` の書き換えコピーを退避し、`/etc/systemd/system/olivares.service` に配置して `sudo systemctl enable --now olivares` を実行します。
 
 Olivares AI Server 1.0.0<!-- release-fixed --> のエディション切り替えは当社が対応します。上記のサーバー接続後、注文番号を添えて `enterprise@olivares.ai` までご連絡ください。
 :::
@@ -483,7 +631,8 @@ sudo olivares activate
 olivares upgrade --edition business --check
 ```
 
-サービスを再起動します。
+サービスを再起動します。その後、まだ無効のモジュールを有効にします。
+[後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
 
 ### Business モジュールを有効にする
 
@@ -550,6 +699,8 @@ docker exec -it olivares olivares activate
 
 このサーバーのライセンスを解放するには、`docker exec -it olivares olivares deactivate` を実行します。サーバーは Olivares AI Community の機能を提供し、データは引き続き読み取れます。イメージ自身のビルドを再び実行するには、データボリュームから `ota/` を削除してコンテナを再起動してください。
 
+最初に Olivares AI Community で作成された SQLite ストアを移行した場合は、2 つのローカル鍵ファイルを作成するために[Community からの移行後の Channels、Inbox、Handoffs](#community-からの移行後の-channelsinboxhandoffs)を参照してください。
+
 ## ライセンスを削除する
 
 ```sh
@@ -591,6 +742,132 @@ olivares governance restrictions lift folders --yes
 記録されます。解除後、各フォルダーには再びロールに応じてアクセスでき、組織のプロバイダーには
 Olivares AI Business がない場合と同じくアクセスできます。エディションのライセンスをインストールすると
 制限が元に戻ります。そのライセンスが有効な間は解除は拒否され、制限は権限ごとに変更します。
+
+## Community からの移行後の Channels、Inbox、Handoffs
+
+新しい SQLite ストアでは、Engineer および Business ビルドは Channels、Inbox、Handoffs 用の 2 つの鍵ファイルを作成します。最初に Olivares AI Community で作成された SQLite ストアにはこれらが存在せず、エンジンは既存のストアにそれらを追加しません。セッションは引き続き開始できますが 3 つのモジュールは無効のままです。`eventing` モジュールが有効な間は、起動のたびにログに記録され、`sudo olivares doctor` は警告 `communication-keyrings` を表示します。このセクションでは、これら 2 つのファイルを 1 回だけ作成します。ここでのコマンドは deb または rpm パッケージインストール向けです。
+
+**最初に `eventing` モジュールを有効にしてください。** **設定 › モジュール** で、または管理者としてサインインして `olivares modules on eventing` を実行します。3 つのモジュールにはこれが必要で、無効の間はログも `olivares doctor` もファイルがないことを知らせません。開始するタイミングは[後からライセンスを追加したときに有効にするモジュール](#後からライセンスを追加したときに有効にするモジュール)を参照してください。
+
+**次のすべてに該当する場合にのみ新しい鍵を作成してください：**
+
+- ストアが SQLite であり、最初に Olivares AI Community で作成されたこと。
+- このサーバーで、どのエディションやバージョンでも Channels が一度も動作したことがないこと。
+- データディレクトリ（パッケージインストールでは `/var/lib/olivares`）に `communication-content-keyring.json` と `communication-cursor-keyring.json` の両方とも存在しないこと。
+- `/etc/olivares/olivares.env` に `OLIVARES_COMMUNICATION_...` 変数も `OLIVARES_KEY_WRAP` も設定されていないこと（いずれかが設定されている場合、エンジンはデータディレクトリ内のファイルを使用しません）。
+
+それ以外の場合、または不明な場合は、鍵を作成しないでください。古い鍵で封印されたメッセージは新しい鍵では読み取れません。代わりにバックアップから欠損ファイルを復元してください（このセクションの末尾を参照）。
+
+次に `sudo journalctl -u olivares | grep 'staged and not activated'` を実行してください。行が出力された場合は鍵を作成しないでください。このストアは先に有効化が必要であり、鍵を配置するとサーバーがすべてのセッションを拒否します。Olivares AI サポートにお問い合わせください。
+
+**1. サービスを停止してバックアップを取得します。** バックアップのパスフレーズは、バンドルとは別に `root` のみが読み取れるファイルに保管してください。
+
+```bash
+sudo systemctl stop olivares
+sudo install -d -m 0700 /var/backups/olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares \
+  --out /var/backups/olivares/before-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+```
+
+**2. `olivares` アカウントとして両方のファイルを作成します。** このスクリプトは coreutils のみを使用します。いずれかのファイルが既に存在する場合は何も変更せずに停止し、鍵を出力することは決してありません。各キーリングはスクリプト自身の `mktemp` 一時ファイル（`.communication-content-keyring.XXXXXX` および `.communication-cursor-keyring.XXXXXX`）にモード `0600` で書き込まれ、最終ファイル名へハードリンクされた後、スクリプトの `EXIT` トラップで削除されます。
+
+```bash
+sudo -u olivares bash -euo pipefail <<'EOF'
+umask 077
+cd /var/lib/olivares
+if [ -e communication-content-keyring.json ] || [ -e communication-cursor-keyring.json ]; then
+  echo "ERROR: a communication keyring file already exists in /var/lib/olivares" >&2
+  exit 1
+fi
+ver="manual-$(date -u +%Y%m%d)-$(od -An -tx1 -N4 /dev/urandom | tr -d ' \n')"
+tmp_content="$(mktemp ./.communication-content-keyring.XXXXXX)"
+tmp_cursor="$(mktemp ./.communication-cursor-keyring.XXXXXX)"
+cleanup_tmp() { rm -f "$tmp_content" "$tmp_cursor"; }
+trap cleanup_tmp EXIT
+{
+  printf '{\n  "format": "olivares.communication-content-keyring.v1",\n'
+  printf '  "current_seal_version": "%s-seal",\n' "$ver"
+  printf '  "current_digest_version": "%s-digest",\n' "$ver"
+  printf '  "keys": [\n'
+  printf '    { "version": "%s-seal", "root_key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" },\n'
+  printf '    { "version": "%s-digest", "root_key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" }\n  ]\n}\n'
+} > "$tmp_content"
+{
+  printf '{\n  "format": "olivares.communication-cursor-keyring.v1",\n'
+  printf '  "current_kid": "%s-cursor",\n' "$ver"
+  printf '  "keys": [\n'
+  printf '    { "kid": "%s-cursor", "key_base64": "' "$ver"
+  head -c 32 /dev/urandom | base64 -w0
+  printf '" }\n  ]\n}\n'
+} > "$tmp_cursor"
+chmod 0600 "$tmp_content" "$tmp_cursor"
+ln "$tmp_content" communication-content-keyring.json
+if ! ln "$tmp_cursor" communication-cursor-keyring.json; then
+  rm -f communication-content-keyring.json
+  exit 1
+fi
+EOF
+sudo stat -c '%n mode=%a owner=%U:%G' \
+  /var/lib/olivares/communication-content-keyring.json \
+  /var/lib/olivares/communication-cursor-keyring.json
+```
+
+両方の行が `mode=600 owner=olivares:olivares` で終わる必要があります。
+
+**3. サービスを起動して確認します。**
+
+```bash
+sudo systemctl start olivares
+sudo olivares doctor
+```
+
+エンジンが応答するまで少し時間がかかります。`livez`、`readyz`、または `store` が失敗した場合は、少し待ってから `sudo olivares doctor` を再実行してください。`communication-keyrings` に関する結果は、これら 3 つがすべて成功したときにのみ有効です。
+
+`olivares doctor` に `communication-keyrings` が表示されなくなっている必要があります。その後 Channels を開き、メッセージを送信して読み戻し、セッションを開始してください。必ずセッションを開始してください。ファイルが存在してもエンジンがそれを使用できない場合、すべてのセッションが拒否されます。
+
+**4. 新しいバックアップを取得して検証します。** これには両方の鍵ファイルが含まれます。大切に保管してください。ファイルを失いバックアップもない場合、それらで封印されたメッセージは二度と読み取れません。
+
+```bash
+sudo systemctl stop olivares
+sudo olivares dr backup \
+  --data-dir /var/lib/olivares \
+  --out /var/backups/olivares/after-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+sudo olivares dr verify \
+  --in /var/backups/olivares/after-channel-keys.drbundle \
+  --passphrase-file <passphrase-file>
+sudo systemctl start olivares
+```
+
+**この後にセッションが拒否される場合。** エンジンは起動しますが、Channels、Inbox、Handoffs は無効のままで、すべての新しいセッションは HTTP `503` と `session communication readiness is not effective; launch denied` で失敗します。これは、2 つのファイルのうち 1 つしかない場合、`olivares` アカウントがいずれかを読み取れない場合、パーミッションが `0400`、`0440`、`0600`、`0640` 以外の場合、またはファイルが空か有効なキーリングでない場合に発生します。その際、`sudo olivares doctor` は終了コード 1 で失敗し、ファイル名と理由を示します。原因はログにも出力されます：`sudo journalctl -u olivares -b | grep 'custody is unavailable'`。`olivares doctor` がファイルは有効だが準備未完了という警告のみを表示し、ログに `staged and not activated` と記録されている場合は、下記の手順で変更を元に戻し、Olivares AI サポートにお問い合わせください。
+
+**元に戻すには（チャネルがまだ 1 つも存在しない場合のみ）：** サービスを停止し、両方のファイルを `/var/lib/olivares` から移動してから、サービスを起動します。セッションは再び開始でき、Channels は無効のままになります。
+
+**バックアップから欠損した鍵ファイルを復元するには、** そのファイルを保持している最新のバックアップを使用します。以下のコマンドはバックアップを別のディレクトリに展開し、欠損しているファイルだけを戻します。既に存在する鍵ファイルは上書きしません。ファイルが存在しても破損している場合は、先に `/var/lib/olivares` から移動してください。ディスクにはストアと登録済みフォルダの 2 つ目のコピーを収める空き容量が必要です。
+
+```bash
+sudo systemctl stop olivares
+sudo install -d -m 0700 -o olivares -g olivares /var/lib/olivares-restored
+sudo olivares dr restore \
+  --in /var/backups/olivares/<backup>.drbundle \
+  --passphrase-file <passphrase-file> \
+  --data-dir /var/lib/olivares-restored \
+  --files-root /var/lib/olivares-restored/registered-folders
+for f in communication-content-keyring.json communication-cursor-keyring.json; do
+  sudo test -e "/var/lib/olivares/$f" ||
+    sudo install -o olivares -g olivares -m 0600 "/var/lib/olivares-restored/$f" "/var/lib/olivares/$f"
+done
+sudo systemctl start olivares
+sudo olivares doctor
+```
+
+`olivares doctor` で `livez`、`readyz`、`store` が成功し、`communication-keyrings` が表示されなくなったら、サーバーのすべての鍵を含む展開済みコピーを削除してください：`sudo rm -rf /var/lib/olivares-restored`。
 
 ## このページに*含まれない*内容
 

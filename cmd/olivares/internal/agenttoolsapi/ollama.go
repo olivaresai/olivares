@@ -11,11 +11,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -134,6 +137,7 @@ type OllamaStatus struct {
 
 type ollamaService struct {
 	cfg     OllamaConfig
+	addrErr error
 	state   string
 	message string
 	// unproven says the message carries a note about state a clean stop cannot
@@ -157,21 +161,76 @@ type ollamaService struct {
 	ownerTenant model.TenantID
 }
 
+// validateOllamaAddr checks that addr is a valid loopback host:port suitable for
+// constructing http://<addr> requests to the managed Ollama service.
+func validateOllamaAddr(addr string) error {
+	if addr == "" {
+		return errors.New("empty Ollama address")
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("invalid Ollama address %q: %w", addr, err)
+	}
+	if host == "" || port == "" {
+		return fmt.Errorf("invalid Ollama address %q: host and port are required", addr)
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return fmt.Errorf("invalid Ollama address %q: port must be 1..65535", addr)
+	}
+	u, err := url.Parse("http://" + addr)
+	if err != nil {
+		return fmt.Errorf("invalid Ollama address %q: %w", addr, err)
+	}
+	if u.Host != addr || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("invalid Ollama address %q: must be host:port only", addr)
+	}
+	if !netbind.IsLoopback(addr) {
+		return fmt.Errorf("invalid Ollama address %q: must be a loopback address", addr)
+	}
+	return nil
+}
+
 // UseOllama enables the service with the composition's directories and
 // registration. Without it the routes answer that this node cannot run Ollama.
 func (m *Module) UseOllama(cfg OllamaConfig) {
+	cfg.Addr = strings.TrimSpace(cfg.Addr)
 	if cfg.Addr == "" {
 		cfg.Addr = ollamaDefaultAddr
 	}
 	if cfg.Getenv == nil {
 		cfg.Getenv = os.Getenv
 	}
+	addrErr := validateOllamaAddr(cfg.Addr)
+	if addrErr != nil {
+		slog.Error("agenttoolsapi: invalid Ollama address configured", "addr", cfg.Addr, "err", addrErr)
+	}
 	m.mu.Lock()
 	m.ollama.cfg = cfg
+	m.ollama.addrErr = addrErr
 	m.mu.Unlock()
 }
 
-func (m *Module) ollamaEndpoint() string { return "http://" + m.ollama.cfg.Addr }
+func (m *Module) ollamaEndpoint() string {
+	m.mu.Lock()
+	addr := m.ollama.cfg.Addr
+	m.mu.Unlock()
+	return "http://" + addr
+}
+
+func (m *Module) ollamaNewRequest(ctx context.Context, method, path string, body io.Reader) (*http.Request, error) {
+	m.mu.Lock()
+	addr := m.ollama.cfg.Addr
+	addrErr := m.ollama.addrErr
+	m.mu.Unlock()
+	if addrErr != nil {
+		return nil, addrErr
+	}
+	if err := validateOllamaAddr(addr); err != nil {
+		return nil, err
+	}
+	return http.NewRequestWithContext(ctx, method, "http://"+addr+path, body)
+}
 
 // appendNote adds a sentence to the row's message without erasing what it already says:
 // a warning from an earlier step (a start that could not be remembered) must survive a
@@ -743,7 +802,10 @@ func (m *Module) waitOllamaReady(ctx context.Context, timeout time.Duration) boo
 	deadline := time.Now().Add(timeout)
 	client := &http.Client{Timeout: 2 * time.Second}
 	for time.Now().Before(deadline) {
-		req, _ := http.NewRequestWithContext(ctx, "GET", m.ollamaEndpoint()+"/api/version", nil)
+		req, err := m.ollamaNewRequest(ctx, "GET", "/api/version", nil)
+		if err != nil {
+			return false
+		}
 		if resp, err := client.Do(req); err == nil {
 			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
 			_ = resp.Body.Close()
@@ -765,7 +827,10 @@ func (m *Module) waitOllamaReady(ctx context.Context, timeout time.Duration) boo
 func (m *Module) ollamaModels(ctx context.Context) ([]string, map[string]int64, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, _ := http.NewRequestWithContext(ctx, "GET", m.ollamaEndpoint()+"/api/tags", nil)
+	req, err := m.ollamaNewRequest(ctx, "GET", "/api/tags", nil)
+	if err != nil {
+		return nil, nil, err
+	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, nil, err

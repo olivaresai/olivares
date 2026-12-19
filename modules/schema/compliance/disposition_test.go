@@ -166,3 +166,110 @@ func TestEvalHoldsBatchReadsSingleSnapshot(t *testing.T) {
 		t.Fatalf("unexpected matching hold refs: %+v", decs[1].Holds)
 	}
 }
+
+func TestGDPRKindsValidateMaterialAndCheckDisposition(t *testing.T) {
+	ctx := context.Background()
+	st, err := engine.Open(ctx, store.Config{Engine: store.EngineSQLite, DSN: ":memory:"}, Register)
+	if err != nil {
+		t.Fatalf("engine.Open with Register (GDPR kinds): %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	policy := Disposition{}
+	for _, kind := range []model.Kind{GdprRopaKind, GdprDpiaKind, GdprDsarKind} {
+		if err := policy.ValidateMaterial(model.EntityDescriptor{
+			Kind:         kind,
+			Preservation: model.PreservationMaterial,
+		}); err != nil {
+			t.Errorf("ValidateMaterial(%s) = %v, want nil", kind, err)
+		}
+	}
+
+	var tenant model.TenantID
+	if err := st.System(ctx, func(sys store.SystemScope) error {
+		org, err := sys.EnsureSystemTenant(ctx)
+		tenant = model.TenantID(org.ID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var ropaID, dpiaID, dsarID model.ID
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		now := model.SystemClock{}.Now().String()
+		rRepo, err := sc.Ext(GdprRopaKind)
+		if err != nil {
+			return err
+		}
+		rRec, err := rRepo.Create(ctx, model.Record{
+			ColGDPRPayload: "{}", ColGDPRDocSHA: "sha-r", ColGeneratedBy: "dpo", ColGeneratedAt: now, ColLedgerSeq: int64(0),
+		})
+		if err != nil {
+			return err
+		}
+		ropaID = model.ID(rRec.String(model.ColID))
+
+		dRepo, err := sc.Ext(GdprDpiaKind)
+		if err != nil {
+			return err
+		}
+		dRec, err := dRepo.Create(ctx, model.Record{
+			ColTitle: "DPIA", ColGDPRPayload: "{}", ColGDPRDocSHA: "sha-d", ColGeneratedBy: "dpo", ColGeneratedAt: now, ColLedgerSeq: int64(0),
+		})
+		if err != nil {
+			return err
+		}
+		dpiaID = model.ID(dRec.String(model.ColID))
+
+		sRepo, err := sc.Ext(GdprDsarKind)
+		if err != nil {
+			return err
+		}
+		sRec, err := sRepo.Create(ctx, model.Record{
+			ColGDPRSubjectID: "alice", ColSubjectKind: "user", ColGDPRRedactionSummary: "{}", ColGDPRPayload: "{}",
+			ColGDPRDocSHA: "sha-s", ColGDPRRequestedBy: "dpo", ColGeneratedAt: now, ColLedgerSeq: int64(0),
+		})
+		if err != nil {
+			return err
+		}
+		dsarID = model.ID(sRec.String(model.ColID))
+		return nil
+	}); err != nil {
+		t.Fatalf("seed GDPR rows: %v", err)
+	}
+
+	// Verify CheckDisposition succeeds on unheld update/delete and vetoes deletion under a tenant hold.
+	if err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+		holds, err := sc.Ext(LegalHoldKind)
+		if err != nil {
+			return err
+		}
+		_, err = holds.Create(ctx, model.Record{
+			ColLHMatterRef: "gdpr-hold-1", ColLHScopeKind: HoldScopeTenant, ColLHReason: "audit",
+			ColStatus: HoldStatusActive, ColLHCreatedBy: "dpo",
+		})
+		return err
+	}); err != nil {
+		t.Fatalf("create tenant hold: %v", err)
+	}
+
+	for _, tc := range []struct {
+		kind model.Kind
+		id   model.ID
+	}{
+		{GdprRopaKind, ropaID},
+		{GdprDpiaKind, dpiaID},
+		{GdprDsarKind, dsarID},
+	} {
+		err := st.Mutate(ctx, tenant, func(sc store.Scope) error {
+			repo, err := sc.Ext(tc.kind)
+			if err != nil {
+				return err
+			}
+			return repo.Delete(ctx, tc.id)
+		})
+		if !errors.Is(err, store.ErrDispositionHeld) {
+			t.Errorf("delete held %s = %v, want store.ErrDispositionHeld", tc.kind, err)
+		}
+	}
+}

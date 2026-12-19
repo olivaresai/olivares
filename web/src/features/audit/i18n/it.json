@@ -26,7 +26,8 @@
     "verified": "Catena verificata",
     "invalid": "Verifica della catena o di un checkpoint non riuscita",
     "localCheck": "Controlla i collegamenti della catena e i checkpoint firmati con la chiave di questo server.",
-    "cliHint": "Per un controllo completo offline, incluse le firme degli eventi, esegui:"
+    "cliHint": "Per un controllo completo offline, incluse le firme degli eventi, esegui:",
+    "selectOrganization": "Seleziona un'organizzazione per verificare la sua catena di audit."
   },
   "notice": {
     "signedAt": "Catena verificata · attestata fino alla voce {{seq}} dal checkpoint del {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Chiave del provider aggiunta",
     "sessions_provider_record_repoint": "Indirizzo della chiave del provider modificato",
     "sessions_provider_record_change_refused": "Modifica della chiave del provider rifiutata",
+    "sessions_run_acp_file_write": "File scritto dalla sessione tramite ACP",
     "sessions_run_activity": "Attività della sessione consultata",
     "sessions_run_activity_agent": "Attività dell’agente di una sessione consultata",
     "sessions_run_agent_start": "Sessione avviata da un'altra sessione",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Limitazione delle cartelle rimossa",
     "sessions_providers_assigned": "Regola di assegnazione dei provider registrata",
     "sessions_providers_lifted": "Regola di assegnazione dei provider rimossa",
-    "sessions_restrictions_lifted": "Controllo memorizzato rimosso"
+    "sessions_restrictions_lifted": "Controllo memorizzato rimosso",
+    "sessions_run_queue_dispatch_denied": "Invio del messaggio di sessione in coda rifiutato",
+    "governance_approval_workspace_drift_blocked": "Approvazione bloccata per modifica dello spazio di lavoro",
+    "governance_approval_workspace_drift_verified": "Istantanea dello spazio di lavoro verificata per l'approvazione",
+    "sessions_proxy_policy_block": "Traffico in uscita della sessione bloccato dalla politica sui contenuti",
+    "sessions_proxy_policy_inspect": "Traffico in uscita della sessione ispezionato dalla politica sui contenuti",
+    "sessions_proxy_policy_observe": "Traffico in uscita della sessione osservato dalla politica sui contenuti",
+    "sessions_proxy_policy_redact": "Traffico in uscita della sessione oscurato dalla politica sui contenuti",
+    "governance_approval_escalation_blocked": "Escalation dell'approvazione bloccata",
+    "governance_approval_escalation_routed": "Escalation dell'approvazione instradata"
   },
   "targets": {
     "core_policy": "Regola"

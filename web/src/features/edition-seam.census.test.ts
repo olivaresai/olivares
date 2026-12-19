@@ -203,12 +203,39 @@ describe('the tree that holds the edition folders (this tree, the licensed build
     for (const { id } of editionViews) {
       const view = FEATURE_VIEWS.find((v) => v.id === id)
       expect(view, id).toBeDefined()
+      // Regression (A5-001): every view declared in an edition-views.tsx must resolve to a
+      // non-Community minEdition so an unlicensed commercial binary never opens paid pages
+      // in Community mode.
+      expect(
+        view?.minEdition,
+        `edition-views.tsx entry "${id}" must resolve to a paid minEdition`,
+      ).toMatch(/^(engineer|business|enterprise)$/)
       const module = Object.entries(CONSOLE_ENTRIES).find(([, views]) =>
         views.includes(id),
       )?.[0]
       if (module && Object.hasOwn(PLACED_MODULES, module))
         expect(view?.minEdition, id).toBe(PLACED_MODULES[module]!.edition)
     }
+    // Pin exact edition matrix placements for the 10 views previously missing minEdition.
+    const expectedMinEdition: Record<string, 'engineer' | 'business'> = {
+      communications: 'engineer',
+      communicationsInbox: 'engineer',
+      communicationsNew: 'engineer',
+      communicationsHandoffs: 'engineer',
+      communicationsAdministration: 'engineer',
+      protocolBindings: 'engineer',
+      routinePolicies: 'engineer',
+      sourceDiff: 'engineer',
+      dashboards: 'business',
+      storedBudgets: 'business',
+    }
+    for (const [id, edition] of Object.entries(expectedMinEdition)) {
+      const view = FEATURE_VIEWS.find((v) => v.id === id)
+      expect(view?.minEdition, id).toBe(edition)
+    }
+    expect(
+      FEATURE_VIEWS.find((v) => v.id === 'storedBudgets')?.readsBelow,
+    ).toBe(true)
   })
 })
 

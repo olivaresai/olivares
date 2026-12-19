@@ -4,13 +4,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  FetchLike,
-  FetchResponseLike,
+  DEFAULT_TIMEOUT_MS,
   OlivaresApiError,
   buildQuery,
   createOlivaresClient,
   joinUrl,
 } from './client';
+import type { FetchLike, FetchResponseLike } from './client';
 
 test('joinUrl keeps exactly one slash', () => {
   assert.equal(joinUrl('https://b/api/olivares/', '/whoami'), 'https://b/api/olivares/whoami');
@@ -61,8 +61,8 @@ test('client maps each logical read to the right proxy subpath + query', async (
     'https://b/api/olivares/inventory/summary',
     'https://b/api/olivares/inventory/entities?kind=agent&limit=50',
     'https://b/api/olivares/sessions/live?cc_state=active',
-    'https://b/api/olivares/sessions/live/sess%201',
-    'https://b/api/olivares/sessions/live/sess%201/timeline?limit=10',
+    'https://b/api/olivares/sessions/live/by-id/sess%201',
+    'https://b/api/olivares/sessions/live/by-id/sess%201/timeline?limit=10',
     'https://b/api/olivares/access-map/graph?origin_id=a1&mode=readwrite',
     'https://b/api/olivares/access-map/neighbors?id=node1&direction=outgoing&kind=agent',
     'https://b/api/olivares/access-map/drift',
@@ -108,4 +108,59 @@ test('client falls back to a status message when the error body is unhelpful', a
       return true;
     },
   );
+});
+
+test('client aborts hung requests via AbortController timeout and sets redirect:error', async () => {
+  assert.equal(DEFAULT_TIMEOUT_MS, 30_000);
+  let seenRedirect: string | undefined;
+  let seenSignal: AbortSignal | undefined;
+
+  const fetch: FetchLike = (_input, init) =>
+    new Promise<FetchResponseLike>((_resolve, reject) => {
+      seenRedirect = init?.redirect;
+      seenSignal = init?.signal;
+      seenSignal?.addEventListener('abort', () => {
+        reject(seenSignal?.reason ?? new Error('aborted'));
+      });
+    });
+
+  const c = createOlivaresClient({
+    baseUrl: 'https://b/api/olivares',
+    fetch,
+    timeoutMs: 25,
+  });
+
+  await assert.rejects(
+    () => c.whoami(),
+    (err: unknown) => {
+      assert.ok(err instanceof OlivaresApiError);
+      assert.equal((err as OlivaresApiError).status, 408);
+      assert.match((err as OlivaresApiError).message, /timed out after 25ms/);
+      return true;
+    },
+  );
+  assert.equal(seenRedirect, 'error');
+  assert.equal(seenSignal?.aborted, true);
+});
+
+test('client rejects 3xx and cross-origin redirected responses', async () => {
+  const fetch302: FetchLike = async () => ({
+    ok: false,
+    status: 302,
+    statusText: 'Found',
+    json: async () => ({}),
+  });
+  const c1 = createOlivaresClient({ baseUrl: 'https://b/api/olivares', fetch: fetch302 });
+  await assert.rejects(() => c1.whoami(), /redirect rejected: 302/);
+
+  const fetchCrossOrigin: FetchLike = async () => ({
+    ok: true,
+    status: 200,
+    statusText: 'OK',
+    redirected: true,
+    url: 'https://evil.example.net/steal',
+    json: async () => ({}),
+  });
+  const c2 = createOlivaresClient({ baseUrl: 'https://b/api/olivares', fetch: fetchCrossOrigin });
+  await assert.rejects(() => c2.whoami(), /cross-origin redirect rejected/);
 });

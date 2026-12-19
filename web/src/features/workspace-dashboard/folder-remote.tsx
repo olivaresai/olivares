@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { QueryErrorState } from '@/components/layout/query-error-state'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   Dialog,
   DialogContent,
@@ -311,14 +312,27 @@ function FolderRemoteForm({
         >
           {t('folderRemote.cancel')}
         </Button>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={save.isPending || !remote.trim() || !credential}
+        <DisabledReason
+          mode="native"
+          layout="inline"
+          disabled={!remote.trim() || !credential}
+          reason={
+            !remote.trim() && !credential
+              ? t('folderRemote.missingBoth')
+              : !remote.trim()
+                ? t('folderRemote.missingRemote')
+                : t('folderRemote.missingCredential')
+          }
         >
-          {save.isPending && <Spinner size="sm" />}
-          {t('folderRemote.save')}
-        </Button>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={save.isPending || !remote.trim() || !credential}
+          >
+            {save.isPending && <Spinner size="sm" />}
+            {t('folderRemote.save')}
+          </Button>
+        </DisabledReason>
       </DialogFooter>
     </form>
   )

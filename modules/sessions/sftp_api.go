@@ -5,6 +5,7 @@
 package sessions
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -66,7 +67,33 @@ func (m *Module) handleSFTPConnect(w http.ResponseWriter, r *http.Request, mc ap
 		return
 	}
 	defer ws.close()
-	cred, key, err := s.issue(r.Context(), mc, ws, ws.mountMode == mountRO)
+	readOnly := ws.mountMode == mountRO
+	var (
+		cred *sftpCredential
+		key  string
+	)
+	if !readOnly {
+		// Writable SFTP sessions can overwrite and delete files in the folder. Ask the
+		// legal holds under the store's disposition barrier before issuing a writable
+		// credential. Read-only folders start sftp-server -R and destroy nothing.
+		err = m.underLegalHolds(r.Context(), mc.Tenant, "sftp-connect", func(ctx context.Context) error {
+			if err := m.guardFolderTreeHold(ctx, mc.Tenant, ws); err != nil {
+				return err
+			}
+			if !mc.Principal.UserID.IsZero() {
+				if err := m.guardSubjectsHold(ctx, mc.Tenant, [][2]string{{holdSubjectUser, mc.Principal.UserID.String()}}, "the folder",
+					"a legal hold covers this person; writable SFTP access is refused until the hold is released"); err != nil {
+					return err
+				}
+			}
+			holdWindow("sftp-connect", "destroy")
+			var ierr error
+			cred, key, ierr = s.issue(ctx, mc, ws, false)
+			return ierr
+		})
+	} else {
+		cred, key, err = s.issue(r.Context(), mc, ws, true)
+	}
 	if err != nil {
 		writeRunErr(w, r, err)
 		return

@@ -200,7 +200,7 @@ function licenseBlocks(c, { download, portal, activate, v2 }) {
         ]
       : []),
     { t: 'rule' },
-    ...(activate ? activationBlocks(c) : [
+    ...(activate ? activationBlocks(c, v2) : [
       { t: 'h2', text: c.license.installHeading },
       { t: 'p', text: c.license.installNote },
       { t: 'pre', text: CMD_INSTALL },
@@ -226,9 +226,9 @@ function licenseBlocks(c, { download, portal, activate, v2 }) {
 
 // Install, activate, keep activated: the three steps a self-serve key needs before its paid
 // capabilities open and to keep them open, then the same three commands for each install kind.
-function activationBlocks(c) {
+function activationBlocks(c, v2 = false) {
   return [
-    { t: 'h2', text: c.license.activateHeading },
+    { t: 'h2', text: v2 ? c.licenseV2.legacyActivateHeading : c.license.activateHeading },
     { t: 'p', text: c.license.stepInstall },
     { t: 'p', text: c.license.stepActivate },
     { t: 'p', text: c.license.stepKeep },

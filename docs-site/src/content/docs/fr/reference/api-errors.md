@@ -70,6 +70,7 @@ sont pas traduits ici.
 | `bad_request` | Correct what the message names, then send the request again. |
 | `base_not_allowed` |  |
 | `binding_not_approved` |  |
+| `bom_validation_failed` |  |
 | `business_required` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `ca_already_limited` |  |
 | `ca_replace_unavailable` |  |
@@ -243,6 +244,7 @@ sont pas traduits ici.
 | `port_unavailable` |  |
 | `posture_export_unavailable` | Available in Olivares AI Business: https://olivares.ai/pricing |
 | `private_key_unreadable` |  |
+| `proposal_session_approval_denied` |  |
 | `provider_default_model_unavailable` |  |
 | `provider_sync_failed` |  |
 | `publisher_not_running` |  |

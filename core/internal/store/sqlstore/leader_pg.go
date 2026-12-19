@@ -115,15 +115,18 @@ type pgElector struct {
 var _ elector = (*pgElector)(nil)
 
 // newPGElector builds the Postgres elector with the real backend: a dedicated,
-// single-connection pool opened from the application DSN with aggressive TCP
-// keepalives so a dead leader's lock session — and thus the lock — is reaped
-// quickly. The pool is independent of the RLS-scoped application pool, so the
-// keepalive tuning and the long-held lock session never affect request traffic.
+// single-connection pool opened from the direct control DSN (OLIVARES_PG_DIRECT_DSN
+// when configured, otherwise the application DSN) with aggressive TCP keepalives
+// so a dead leader's lock session — and thus the lock — is reaped quickly. Routing
+// through DirectControlDSN guarantees session-level advisory locks never traverse
+// a transaction pooler such as PgBouncer. The pool is independent of the RLS-scoped
+// application pool, so the keepalive tuning and the long-held lock session never
+// affect request traffic.
 func newPGElector(cfg store.Config, log *slog.Logger) (*pgElector, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	be, err := newPGLockBackend(cfg.DSN, cfg.OwnerDSN)
+	be, err := newPGLockBackend(cfg.DirectControlDSN(), cfg.MigrationDSN())
 	if err != nil {
 		return nil, err
 	}

@@ -1,6 +1,6 @@
 ---
 title: Sitzungsberechtigungen
-description: Die Berechtigungen, unter denen eine Sitzung laufen kann, was jede davon Claude Code, Codex, OpenCode, Grok Build und Gemini CLI mitgibt und wo ein Werkzeug stattdessen nachfragt.
+description: Die Berechtigungen, unter denen eine Sitzung laufen kann, was jede davon Claude Code, Codex, OpenCode, Grok Build und Antigravity mitgibt und wo ein Werkzeug stattdessen nachfragt.
 ---
 
 Jede Sitzung läuft unter genau einer Berechtigung. Wählen Sie sie über ihren Namen im Formular
@@ -33,7 +33,7 @@ des Werkzeugs. Sie wird aus dem Code geschrieben, der den Start zusammenstellt, 
 Start selbst.
 
 <!-- permission-table:start -->
-| Berechtigung | Was sie bewirkt | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| Berechtigung | Was sie bewirkt | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **Nur lesen**<br>`read-only` | Liest und plant. Jede Änderung wird abgelehnt. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **Beaufsichtigt**<br>`supervised` | Fragt vor jeder Aktion, die kein Lesen ist. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

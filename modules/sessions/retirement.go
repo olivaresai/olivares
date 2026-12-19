@@ -79,6 +79,8 @@ var retirementCovers = []string{
 	string(providerProfileKind) + "." + colPPOwnerRef,
 	string(providerProfileKind) + "." + colPPLaunchEnv,
 	string(providerRecordKind) + "." + colPROwnerPerson,
+	string(scheduleKind) + "." + colSchedOwnerUserID,
+	string(threadBridgeKind) + "." + colBridgeOwnerUserID,
 }
 
 // RetirementStep returns this module's retirement step.
@@ -128,6 +130,12 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 		if err := retireChannelGrants(ctx, sc, req.User); err != nil {
 			return err
 		}
+		if err := retireUserSchedules(ctx, sc, req.User); err != nil {
+			return err
+		}
+		if err := retireUserBridges(ctx, sc, req.User); err != nil {
+			return err
+		}
 		// A connection granted to the person (Business): the person leaves its holders.
 		if err := retireConnectionHolder(ctx, sc, req.User); err != nil {
 			return err
@@ -149,9 +157,11 @@ func (s retirementStep) RetireUser(ctx context.Context, req auth.RetirementReque
 		return auth.RetirementOutcome{}, err
 	}
 	// Committed: the accounts are retired. The person's sign-ins, terminals and live runs
-	// end, and their free homes go.
-	if err := m.endRemovedPerson(ctx, req, removal); err != nil {
-		return auth.RetirementOutcome{}, err
+	// end, and their free homes go unless a legal hold covers them.
+	stores, err := m.endRemovedPerson(ctx, req, removal)
+	out.Stores = append(out.Stores, stores...)
+	if err != nil {
+		return out, err
 	}
 	return out, nil
 }

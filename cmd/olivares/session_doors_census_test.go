@@ -154,6 +154,9 @@ var sessionDoors = []sessionDoor{
 	{"POST /v1/m/sessions/tool-file-masks/give-up", doorOwnRule, "TestGiveUpRunMaskRecordsAuditEvent", "gives up the pending tool-file mask of a named run under tenant administration (handleGiveUpRunMask checks mayUseSecretEnv)"},
 	{"POST /v1/m/sessions/forwarded-variables/mask", doorNoSession, "", "masks values of named server environment variables across shared tool homes under tenant administration (mayUseSecretEnv); its path, query and body name no session"},
 	{"/v1/m/sessions/tools", doorNoSession, "", "its published path, query and body name no session; this test fails it if one appears"},
+	{"/v1/m/sessions/bridges", doorOwnRule, "TestBridgeEngineerCrossUserDeniedBusinessAllowed, TestBridgeCreateVerifiesRunExistenceAndOwnership", "owner-scoped thread bridges; cross-owner access and --all listing require sessions:bridge:admin (modules/sessions/bridge_api.go)"},
+	{"/v1/m/sessions/schedules", doorOwnRule, "TestScheduleAPICRUDOwnershipAndRunNow, TestScheduleAPIAdminCannotImpersonateOwnerAndAgentIdentityRefused", "owner-scoped session schedules; cross-owner access and --all listing require sessions:schedule:admin (modules/sessions/schedule_api.go)"},
+	{"/v1/m/sessions/network-folders", doorNoSession, "", "tenant-scoped SMB/NFS network folder registrations; its published path, query and body name no session; this test fails it if one appears"},
 }
 
 // sessionDoorsByName are the operations that deliver into a session a request names. Each

@@ -12,8 +12,7 @@ import (
 // These are compatibility snapshots, not another source for new module policy.
 func TestModuleSpecPreservesPublishedSelectionsAndRetirementOrder(t *testing.T) {
 	if got, want := standardModuleSelection(), []string{
-		"capabilities", "claude-policy", "consoleviews", "documents", "eventing",
-		"gitpublish", "identity", "liveingest", "observability", "skills",
+		"consoleviews", "documents", "gitpublish", "identity", "liveingest", "observability",
 	}; !slices.Equal(got, want) {
 		t.Fatalf("standard selection = %v, want %v", got, want)
 	}

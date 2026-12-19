@@ -222,6 +222,21 @@ func (s *Server) workspaceCreateRoute() coreAdmission {
 	}
 }
 
+// departmentsEditionRefusal enforces Olivares AI Business (row I8) on
+// department authoring writes when the server runs with an edition gate. An
+// engine without an edition gate (unit tests with Options.EditionRouteGate nil)
+// checks no edition here, matching moduleAboveEdition and GatedRouteEdition.
+func (s *Server) departmentsEditionRefusal() error {
+	if s.editionRouteGate == nil {
+		return nil
+	}
+	err := s.editionRouteGate(http.MethodPost, "/v1/agent-groups")
+	if err == nil {
+		return nil
+	}
+	return EditionRefusalNaming(err, "departments", "Departments")
+}
+
 // handleCreateWorkspace creates a workspace. Creating a root is OWNER-only
 // (a product decision): a workspace-admin administers WITHIN a workspace, it
 // does not mint roots. So beyond the tenant:admin RBAC gate we require the caller
@@ -232,6 +247,10 @@ func (s *Server) workspaceCreateRoute() coreAdmission {
 // confined to a department is anyone else, and its own admin-or-above role does not
 // delegate: it needs an admin grant on the parent.
 func (s *Server) handleCreateWorkspace(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if err := s.departmentsEditionRefusal(); err != nil {
+		s.writeError(w, r, err)
+		return
+	}
 	p := mc.Principal
 	tenant := mc.Tenant
 	// The root path refuses in the order it always has: owner, step-up, then the body.
@@ -358,6 +377,14 @@ func (s *Server) handleUpdateWorkspace(w http.ResponseWriter, r *http.Request, m
 		ws, err := sc.Workspaces().Get(r.Context(), id)
 		if err != nil {
 			return err
+		}
+		if ws.Slug != model.DefaultWorkspaceSlug {
+			pureArchive := in.Status != nil && *in.Status == string(model.StatusInactive) && in.Name == nil && in.Settings == nil
+			if !pureArchive {
+				if err := s.departmentsEditionRefusal(); err != nil {
+					return err
+				}
+			}
 		}
 		if in.Name != nil {
 			ws.Name = *in.Name

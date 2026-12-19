@@ -180,7 +180,7 @@ Ihnen angegebene Verzeichnis. Das ist opt-in: Nichts plant sich selbst ein.
 
 Bei einer Paketinstallation verweigert der Befehl das: `/usr/bin/olivares` gehört dem Paketmanager,
 daher endet er mit dem Exit-Code 2, schreibt keine Unit und nennt den Weg: den Paketmanager des Hosts, auf der
-Olivares-AI-Appliance `systemctl start olivares-appliance-update.service`. Mit `--enterprise --connect` nennt er zusätzlich
+Olivares-AI-Appliance `systemctl start olivares-appliance-update.service` (lizenzierter Pfad; ohne Lizenz beendet sich der Dienst ohne Aktualisierung, Community aktualisiert mit `sudo dnf upgrade`). Mit `--enterprise --connect` nennt er zusätzlich
 `olivares license connect refresh`. Die Prüfung erfolgt über den Pfad; eine Binärdatei, die
 `install.sh --bindir /usr/bin` dort abgelegt hat, wird also ebenfalls verweigert.
 

@@ -50,6 +50,11 @@ export const catalogModuleOlivares = createBackendModule({
           return;
         }
 
+        const scheduleTimeoutSeconds =
+          root.getOptionalNumber('schedule.timeoutSeconds') ?? 30;
+        const requestTimeoutSeconds =
+          root.getOptionalNumber('timeoutSeconds') ?? scheduleTimeoutSeconds;
+
         // The catalog drives cadence via a SchedulerServiceTaskRunner. Defaults
         // (30 min refresh, 30 s timeout) are overridable under olivares.schedule.
         const runner = scheduler.createScheduledTaskRunner({
@@ -57,7 +62,7 @@ export const catalogModuleOlivares = createBackendModule({
             minutes: root.getOptionalNumber('schedule.frequencyMinutes') ?? 30,
           },
           timeout: {
-            seconds: root.getOptionalNumber('schedule.timeoutSeconds') ?? 30,
+            seconds: scheduleTimeoutSeconds,
           },
         });
 
@@ -65,6 +70,7 @@ export const catalogModuleOlivares = createBackendModule({
           baseUrl,
           token: root.getOptionalString('token'),
           tenant: root.getOptionalString('tenant'),
+          timeoutMs: requestTimeoutSeconds * 1000,
           // SchedulerServiceTaskRunner.run({ id, fn }) matches the provider's
           // schedule hook shape.
           schedule: runner,

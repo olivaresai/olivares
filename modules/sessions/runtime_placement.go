@@ -39,6 +39,13 @@ func (m *Module) checkRunPlacement(ctx context.Context, tenant model.TenantID, r
 		return "", &addonRunErr{&codedRunErr{&runErr{http.StatusForbidden, msg}, "edition_required"}, api.EditionRequiredBody(license.EditionBusiness, msg, "nodes")}
 	}
 	if err := m.rt.RunPlacement.Check(ctx, tenant, node, principal); err != nil {
+		var ed *api.EditionRequiredError
+		if errors.As(err, &ed) || errors.Is(err, license.ErrNotActivated) || errors.Is(err, license.ErrNotRenewed) || errors.Is(err, license.ErrRenewalRefused) {
+			return "", err
+		}
+		if _, _, ok := license.AddonRefusal(err); ok {
+			return "", err
+		}
 		if errors.Is(err, ErrRunNodeUnavailable) {
 			return "", &codedRunErr{conflictErr("The selected node is not enrolled and online."), "node_unavailable"}
 		}

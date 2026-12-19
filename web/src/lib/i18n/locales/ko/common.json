@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "부서와 그룹에 DLP 규칙 집합 할당",
       "binding-end-dates": "소스 바인딩의 종료 날짜",
       "access-requests": "액세스 요청",
-      "siem-push": "SIEM 푸시"
+      "siem-push": "SIEM 푸시",
+      "channels": "채널",
+      "routine-policies": "루틴 정책"
     }
   },
   "errors": {

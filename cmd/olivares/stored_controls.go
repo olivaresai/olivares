@@ -41,8 +41,9 @@ import (
 //
 //   - login-posture: sign-in is open only to administrators (core/auth guardNewLoginSession);
 //   - managed-scim: a member's removal is refused (auth SetMemberRemovalGuard);
-//   - tool-pins: a call whose fingerprint differs from its tool's stored pin is refused
-//     (storedToolPins, the MCP gateway's verifier where the build pins nothing);
+//   - tool-pins: a tool whose definition differs from its stored pin is left out of the tool
+//     list and its call is refused (storedToolPins, the MCP gateway's verifier where the
+//     build pins nothing);
 //   - department-policies: an approval or a DLP decision for a person an assigned policy
 //     reaches is refused (storedDepartmentPolicies, the policy resolver where the build
 //     selects none);
@@ -104,6 +105,14 @@ func (b *bootState) registerStoredControls(ctx context.Context) {
 	}
 	if rec, ok := b.storedRecording.(*storedRecordingGate); ok {
 		rec.bind(b.st, inForce)
+	}
+	if rec, ok := b.set.recorder.(interface {
+		SetStoredControlLifted(func(context.Context, model.TenantID) (bool, error))
+	}); ok {
+		rec.SetStoredControlLifted(func(ctx context.Context, tenant model.TenantID) (bool, error) {
+			on, err := inForce(ctx, tenant, auth.ControlRecording)
+			return !on, err
+		})
 	}
 	defer func() {
 		if len(b.decoysStored()) == 0 || b.sessionDecoys != nil {
@@ -182,7 +191,8 @@ func (b *bootState) registerStoredControls(ctx context.Context) {
 		Edition: license.EditionBusiness,
 		Read: func(ctx context.Context, tenant model.TenantID) (sessions.StoredControlState, error) {
 			namespaces, err := recordedNamespaces(ctx, b.st, tenant)
-			state := sessions.StoredControlState{Enforced: b.set.recorder != nil}
+			enforced := b.set.recorder != nil && thisEdition.grantEdition != nil && license.EditionCovers(thisEdition.grantEdition(), license.EditionBusiness)
+			state := sessions.StoredControlState{Enforced: enforced}
 			for _, ns := range namespaces {
 				state.Stored = append(state.Stored, sessions.StoredItem{Kind: "recorded_namespace", Ref: ns})
 			}
@@ -259,7 +269,8 @@ func storedToolPinItems(ctx context.Context, st store.Store, tenant model.Tenant
 		}
 		return store.WalkPages(ctx, repo.List, model.Query{Limit: 200, Sort: []model.Sort{{Column: colTPTool}}}, store.UnboundedRows, func(page []model.Record) error {
 			for _, rec := range page {
-				out = append(out, sessions.StoredItem{Kind: "tool_pin", Ref: rec.String(colTPTool), Name: rec.String(colTPFingerprint)})
+				fp, _ := decodeStoredToolPinFingerprint(rec.String(colTPFingerprint))
+				out = append(out, sessions.StoredItem{Kind: "tool_pin", Ref: rec.String(colTPTool), Name: fp})
 			}
 			return nil
 		})
@@ -331,10 +342,92 @@ func (p *storedToolPins) pinned(ctx context.Context, server, tool string) (strin
 	return fp, found, err
 }
 
-// PinStored reports whether the organization stored a pin for tool (mcpc.StoredToolPins).
+// PinStored reports whether the organization stored a pin for tool (mcpc.StoredToolPins)
+// and stored pins are still in force (not lifted). Checking inForce here ensures a
+// lifted pin is honored immediately without requiring a successful tools/list first.
 func (p *storedToolPins) PinStored(ctx context.Context, server, tool string) (bool, error) {
 	_, found, err := p.pinned(ctx, server, tool)
-	return found, err
+	if err != nil || !found {
+		return false, err
+	}
+	p.mu.RLock()
+	inForce := p.inForce
+	p.mu.RUnlock()
+	if inForce != nil {
+		on, err := inForce(ctx, model.TenantID(server), auth.ControlToolPins)
+		if err != nil {
+			return false, err
+		}
+		if !on {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+// VerifyToolPin implements mcpc.ToolPinTypedVerifier so the gateway can distinguish
+// a legacy pre-1.0.4 stored pin (or an unreadable value) from a definition mismatch
+// without searching the refusal reason text.
+func (p *storedToolPins) VerifyToolPin(ctx context.Context, server, tool, legacyTool, fingerprint string) (mcpc.ToolPinDecision, error) {
+	pin, found, err := p.pinned(ctx, server, tool)
+	if err != nil {
+		return mcpc.ToolPinDecision{}, err
+	}
+	if !found && legacyTool != "" && legacyTool != tool {
+		pin, found, err = p.pinned(ctx, server, legacyTool)
+		if err != nil {
+			return mcpc.ToolPinDecision{}, err
+		}
+	}
+	var decision mcpc.ToolPinDecision // refused until a check below allows it
+	if !found {
+		decision.Allowed, decision.Reason = true, "pin matches"
+		return decision, nil
+	}
+	decoded, state := decodeStoredToolPinFingerprint(pin)
+	if state == mcpc.PinStateDefinition && decoded == fingerprint {
+		decision.Allowed, decision.Reason = true, "pin matches"
+		return decision, nil
+	}
+	p.mu.RLock()
+	inForce := p.inForce
+	p.mu.RUnlock()
+	if inForce != nil {
+		on, err := inForce(ctx, model.TenantID(server), auth.ControlToolPins)
+		if err != nil {
+			return mcpc.ToolPinDecision{}, err
+		}
+		if !on {
+			decision.Allowed, decision.Reason = true, "stored pins lifted"
+			return decision, nil
+		}
+	}
+	switch state {
+	case mcpc.PinStateLegacy, mcpc.PinStateLegacyRepinOnUse, mcpc.PinStateLegacyApprovalRequired:
+		return mcpc.ToolPinDecision{
+			Allowed:     false,
+			Reason:      "pin stored by an earlier version, which this build cannot review or re-pin",
+			RefusalKind: mcpc.PinRefusalStoredLegacy,
+		}, nil
+	case mcpc.PinStatePendingApproval:
+		return mcpc.ToolPinDecision{
+			Allowed:     false,
+			Reason:      "pin pending approval under a licensed build, which this build cannot review",
+			RefusalKind: mcpc.PinRefusalStoredPending,
+		}, nil
+	case mcpc.PinStateUnreadable:
+		return mcpc.ToolPinDecision{
+			Allowed:     false,
+			Reason:      "stored pin unreadable, which this build cannot review or re-pin",
+			RefusalKind: mcpc.PinRefusalUnreadable,
+		}, nil
+	default:
+		return mcpc.ToolPinDecision{
+			Allowed:     false,
+			Reason:      "definition differs from the stored pin, which this build cannot review or re-pin",
+			RefusalKind: mcpc.PinRefusalMismatch,
+		}, nil
+	}
 }
 
 // Verify allows a call whose fingerprint is the stored pin's, and refuses another while the
@@ -344,7 +437,11 @@ func (p *storedToolPins) Verify(ctx context.Context, server, tool, fingerprint s
 	if err != nil {
 		return false, "", err
 	}
-	if !found || pin == fingerprint {
+	if !found {
+		return true, "pin matches", nil
+	}
+	decoded, state := decodeStoredToolPinFingerprint(pin)
+	if state == mcpc.PinStateDefinition && decoded == fingerprint {
 		return true, "pin matches", nil
 	}
 	p.mu.RLock()

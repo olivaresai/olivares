@@ -18,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Doer is the HTTP capability the adapter needs. *http.Client from
@@ -73,12 +75,12 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 	return &http.Client{
 		Timeout:       timeout,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirectRefused },
-		Transport: &http.Transport{
+		Transport: netbind.WrapOutboundTransport(&http.Transport{
 			Proxy:               nil,
 			DialContext:         dialer.DialContext,
 			TLSHandshakeTimeout: 10 * time.Second,
 			ForceAttemptHTTP2:   true,
-		},
+		}),
 	}
 }
 

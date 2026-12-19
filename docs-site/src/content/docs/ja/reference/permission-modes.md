@@ -1,6 +1,6 @@
 ---
 title: セッションの権限
-description: セッションが実行できる権限と、それぞれが Claude Code、Codex、OpenCode、Grok Build、Gemini CLI に渡す内容、およびツール側が代わりに確認する場面。
+description: セッションが実行できる権限と、それぞれが Claude Code、Codex、OpenCode、Grok Build、Antigravity に渡す内容、およびツール側が代わりに確認する場面。
 ---
 
 すべてのセッションは、1 つの権限のもとで実行されます。権限は、新しいセッションのフォームで名前を
@@ -31,7 +31,7 @@ description: セッションが実行できる権限と、それぞれが Claude
 組み立てるコードから書き出しているため、表の内容がそのまま起動の内容です。
 
 <!-- permission-table:start -->
-| 権限 | 動作 | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| 権限 | 動作 | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **読み取り専用**<br>`read-only` | 読み取りと計画のみ行います。変更はすべて拒否されます。 | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **監督あり**<br>`supervised` | 読み取り以外の操作の前に、毎回確認します。 | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

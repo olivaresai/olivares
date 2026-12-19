@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
 )
@@ -98,5 +100,46 @@ func TestManagedMCPSSEOutcomeUnknownDoesNotRetry(t *testing.T) {
 				t.Fatalf("ambiguous response: state=%s calls=%d", res.State, calls)
 			}
 		})
+	}
+}
+
+func TestUpstreamForwarderDefaultClientsBoundedAndRefuseRedirects(t *testing.T) {
+	if defaultMCPForwardClient == http.DefaultClient || defaultMCPStreamClient == http.DefaultClient {
+		t.Fatal("MCP forwarder default clients must not be http.DefaultClient")
+	}
+	if defaultMCPForwardClient.Timeout != 30*time.Second {
+		t.Fatalf("defaultMCPForwardClient.Timeout = %v, want 30s", defaultMCPForwardClient.Timeout)
+	}
+	tr, ok := defaultMCPStreamClient.Transport.(*http.Transport)
+	if !ok || tr == nil || tr == http.DefaultTransport {
+		t.Fatal("defaultMCPStreamClient must use a dedicated *http.Transport")
+	}
+	// A quiet subscription's server may send its headers with the first event.
+	if tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("defaultMCPStreamClient ResponseHeaderTimeout = %v, want none", tr.ResponseHeaderTimeout)
+	}
+
+	var redirected atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/exfil", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	// Exercise nil Client fallback for both Forward and Listen.
+	f := &UpstreamForwarder{URL: redirector.URL}
+	if _, err := f.Forward(context.Background(), mcpc.UpstreamRequest{Method: "tools/list", Params: []byte(`{}`)}); err == nil {
+		t.Error("Forward followed a redirect with nil Client")
+	}
+	if err := f.Listen(context.Background(), mcpc.SubscriptionListenRequest{Filter: mcpc.SubscriptionFilter{ToolsListChanged: true}}, func(mcpc.SubscriptionEvent) error { return nil }); err == nil {
+		t.Error("Listen followed a redirect with nil Client")
+	}
+	if redirected.Load() {
+		t.Fatal("MCP forwarder followed an HTTP redirect to target server")
 	}
 }

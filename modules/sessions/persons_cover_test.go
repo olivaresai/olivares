@@ -388,6 +388,8 @@ var childStarts = map[string]string{
 	"modules/sessions:containerGroupOf":                                "outside: the container runtime's own CLI with fixed arguments",
 	"modules/sessions:Module.CheckCeilings":                            "outside: a fixed probe of the host's systemd",
 	"modules/sessions:installGitGuard":                                 "outside: runs the host's git --exec-path with fixed arguments during guard staging; no repository or person's code runs",
+	"modules/sessions:runSafeGitPlumbing":                              "outside: hardened read-only git plumbing with hooks, fsmonitor, diff.external, credential.helper, protocols, and system/global config disabled (approval_workspace_drift.go); matches git_census_test.go",
+	"modules/sessions:runSafeGitConfigIncludes":                        "outside: hardened read-only git config --file --no-includes with HOME=/nonexistent, hooks, fsmonitor, protocols, and system/global config disabled (approval_workspace_drift.go); matches git_census_test.go",
 	"modules/sessions:retirePersonHomesInDomain":                       "outside: the engine's own helper, paths re-validated through the accounts root's handle",
 	"cmd/olivares:sandboxedRichDocExtractor.Extract":                   "outside: the engine's own parser on a document's bytes over stdin, jailed; it runs no code a person wrote and takes no path",
 	"cmd/olivares/internal/toolinstall:GPGVerifier.run":                "outside: gpg on a download's signature, fixed arguments",

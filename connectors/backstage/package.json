@@ -32,7 +32,7 @@
   ],
   "scripts": {
     "lint": "backstage-cli package lint",
-    "test": "backstage-cli package test",
+    "test": "tsc -p tsconfig.test.json && node --test \".test-out/**/*.test.js\"",
     "build": "tsc --declaration --emitDeclarationOnly --outDir dist-types && backstage-cli package build"
   },
   "peerDependencies": {

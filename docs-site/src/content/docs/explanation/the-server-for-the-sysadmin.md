@@ -158,7 +158,7 @@ server's session proxy holds the key and puts it in place of the token, on the
 provider's own address only. A token copied out of the session gets no answer
 from the provider. Another session's proxy refuses it, and no proxy holds it
 after the session ends. This works for Claude Code on an Anthropic key, Codex on
-an OpenAI or OpenAI-compatible key, Antigravity (and the legacy `gemini-cli` driver) on a
+an OpenAI or OpenAI-compatible key, Antigravity on a
 Gemini key, OpenCode on an Anthropic, OpenAI, xAI or OpenAI-compatible key, Qwen Code on an
 OpenAI or OpenAI-compatible key, Mistral Vibe on an OpenAI-compatible key, and Kimi Code or
 GLM Agent on an Anthropic or OpenAI-compatible key. For any other tool or kind of

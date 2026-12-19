@@ -11,7 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 func serve(t *testing.T, code int, ctype, body string, seen *map[string]any) *Client {
@@ -179,4 +183,95 @@ func TestFingerprintHidesTheMachineID(t *testing.T) {
 	if len(fp) != 64 || strings.Contains(fp, "30313233") || fp != FingerprintOf(id) {
 		t.Fatalf("fingerprint = %s", fp)
 	}
+}
+
+func TestFallbackHTTPClientIsBoundedAndRefusesRedirects(t *testing.T) {
+	if defaultActivationHTTPClient == http.DefaultClient {
+		t.Fatal("fallback activation client must not be http.DefaultClient")
+	}
+	if defaultActivationHTTPClient.Timeout != 30*time.Second {
+		t.Fatalf("fallback activation client timeout = %v, want 30s", defaultActivationHTTPClient.Timeout)
+	}
+	if defaultActivationHTTPClient.Transport == nil || defaultActivationHTTPClient.Transport == http.DefaultTransport {
+		t.Fatal("fallback activation client must use a dedicated hardened transport")
+	}
+	if tr, ok := defaultActivationHTTPClient.Transport.(*http.Transport); !ok || tr.ResponseHeaderTimeout != 0 {
+		t.Fatalf("activation transport = %+v, want no wait shorter than the client's 30 s", defaultActivationHTTPClient.Transport)
+	}
+
+	var redirected atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		redirected.Store(true)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	redirector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, target.URL+"/steal", http.StatusFound)
+	}))
+	defer redirector.Close()
+
+	// Exercise the nil HTTP fallback path explicitly.
+	c := &Client{BaseURL: redirector.URL}
+	err := c.Deactivate(context.Background(), DeactivateRequest{Key: "K-1234567", InstanceID: "inst_1"})
+	if !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("redirect err = %v, want ErrUnreachable", err)
+	}
+	if redirected.Load() {
+		t.Fatal("activation client followed a redirect instead of failing closed")
+	}
+}
+
+func TestActivationLimitParsesAndSanitizesActiveServer(t *testing.T) {
+	t.Run("normal fields", func(t *testing.T) {
+		body := `{"error":"activation_limit","message":"already active","active_server":"prod-1.internal","active_server_bound_at":"2026-12-10T08:00:00Z","active_server_last_seen":"2026-12-17T06:00:00Z"}`
+		err := callRoute(serve(t, 409, "application/json", body, nil), "/connect/v2/activate")
+		var se *ServiceError
+		if !errors.As(err, &se) || !errors.Is(err, ErrActivationLimit) || se.ActiveServer == nil {
+			t.Fatalf("err = %v, want ServiceError(ErrActivationLimit) with ActiveServer", err)
+		}
+		if se.ActiveServer.Name != "prod-1.internal" || se.ActiveServer.BoundAt != "2026-12-10T08:00:00Z" || se.ActiveServer.LastSeen != "2026-12-17T06:00:00Z" {
+			t.Fatalf("ActiveServer = %+v", se.ActiveServer)
+		}
+	})
+
+	t.Run("control characters and length bounded", func(t *testing.T) {
+		longName := "srv-\u001b[31m\n\r\t\u0000\u007f\u0085\u202e" + strings.Repeat("x", 200)
+		longTime := "2026-12-10\n\u202e" + strings.Repeat("9", 100)
+		raw, _ := json.Marshal(map[string]any{
+			"error":                   "activation_limit",
+			"message":                 "already active",
+			"active_server":           longName,
+			"active_server_bound_at":  longTime,
+			"active_server_last_seen": nil,
+		})
+		err := callRoute(serve(t, 409, "application/json", string(raw), nil), "/connect/v2/activate")
+		var se *ServiceError
+		if !errors.As(err, &se) || se.ActiveServer == nil {
+			t.Fatalf("err = %v, want ServiceError with ActiveServer", err)
+		}
+		for _, r := range se.ActiveServer.Name + se.ActiveServer.BoundAt {
+			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+				t.Fatalf("control/format rune %U leaked in %+v", r, se.ActiveServer)
+			}
+		}
+		if !strings.HasSuffix(se.ActiveServer.Name, "…") || utf8.RuneCountInString(se.ActiveServer.Name) != 129 {
+			t.Fatalf("Name = %q (runes=%d), want 128 runes + ellipsis", se.ActiveServer.Name, utf8.RuneCountInString(se.ActiveServer.Name))
+		}
+		if !strings.HasSuffix(se.ActiveServer.BoundAt, "…") || utf8.RuneCountInString(se.ActiveServer.BoundAt) != 65 {
+			t.Fatalf("BoundAt = %q (runes=%d), want 64 runes + ellipsis", se.ActiveServer.BoundAt, utf8.RuneCountInString(se.ActiveServer.BoundAt))
+		}
+		if se.ActiveServer.LastSeen != "" {
+			t.Fatalf("LastSeen = %q, want empty", se.ActiveServer.LastSeen)
+		}
+	})
+
+	t.Run("absent metadata keeps ActiveServer nil", func(t *testing.T) {
+		body := `{"error":"activation_limit","message":"concurrent conflict"}`
+		err := callRoute(serve(t, 409, "application/json", body, nil), "/connect/v2/activate")
+		var se *ServiceError
+		if !errors.As(err, &se) || se.ActiveServer != nil {
+			t.Fatalf("err = %v (se=%+v), want nil ActiveServer", err, se)
+		}
+	})
 }

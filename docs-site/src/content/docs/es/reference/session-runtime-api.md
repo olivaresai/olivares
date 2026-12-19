@@ -60,7 +60,7 @@ Base: `/v1/m/sessions`. Autentica. Envía `X-Olivares-Tenant`.
 | `GET` | `/runs` | Página de ejecuciones gestionadas. `state`, `live_ref`, `claude_session_id` (legado) opcionales |
 | `GET` | `/runs/{ref}` | Una ejecución. `state` se deriva. `exit_code` se observa. No hay campo de éxito fabricado. `archived_at` (RFC 3339, UTC) está presente mientras la sesión está archivada |
 | `GET` | `/runs/{ref}/events` | Filas de evidencia de ciclo de vida |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: marcos `output`, `lag` si el anillo desalojó por debajo del cursor, `end` o un `notice` de no vivo. Una sesión de Grok, OpenCode o Gemini CLI reanudada después de un lanzamiento de una ejecución a la que se dieron secretos de vault, una credencial de repositorio, una credencial gestionada o un token de registro de paquetes no transmite la conversación que su herramienta repite al reanudar, y lo indica en un único marco `olivares_notice` (`history_withheld`). Con `history=1`, una conversación guardada que el motor no puede leer porque el inicio de una sesión mantiene ocupado el home de la herramienta se vuelve a leer, hasta seis veces; cada espera se anuncia con un evento `history_wait` (`retry_after` en segundos y `try`) antes del historial |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: marcos `output`, `lag` si el anillo desalojó por debajo del cursor, `end` o un `notice` de no vivo. Una sesión de Grok, OpenCode o Antigravity reanudada después de un lanzamiento de una ejecución a la que se dieron secretos de vault, una credencial de repositorio, una credencial gestionada o un token de registro de paquetes no transmite la conversación que su herramienta repite al reanudar, y lo indica en un único marco `olivares_notice` (`history_withheld`). Con `history=1`, una conversación guardada que el motor no puede leer porque el inicio de una sesión mantiene ocupado el home de la herramienta se vuelve a leer, hasta seis veces; cada espera se anuncia con un evento `history_wait` (`retry_after` en segundos y `try`) antes del historial |
 | `POST` | `/runs/{ref}/input` | stdin. Stream-json usa `line`/`message`. Codex/Grok usan `text`. 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | SIGTERM y luego SIGKILL del grupo de procesos. Código de salida observado en la fila |
 | `POST` | `/runs/{ref}/resume` | Nueva generación de proceso. Conversación almacenada exacta. Sin reserva silenciosa a una conversación nueva |
@@ -132,7 +132,7 @@ Una sesión continúa en otra cuenta de dos maneras, y la consola y
 (`move`) lleva la conversación almacenada de una sesión de Claude Code a otro perfil
 de la misma herramienta, así que solo las sesiones de Claude Code se pueden
 trasladar. Un traspaso (`handoff`) inicia una sesión nueva a partir de la
-conversación de una sesión de Claude Code, Codex, Gemini CLI u OpenCode.
+conversación de una sesión de Claude Code, Codex u OpenCode.
 
 Una ejecución lleva `limit` cuando su herramienta terminó el último turno por un
 límite: `{kind, resets_at, account_ref}`. `kind` es `usage` (se agotó la asignación
@@ -181,14 +181,14 @@ tiene conversación se traslada sin nada que llevar y vuelve a empezar en el des
 
 `GET /runs/{ref}/handoff` y `POST /runs/{ref}/handoff` continúan en otra herramienta,
 donde no existe reanudación nativa. Leen la conversación almacenada de una sesión de
-Claude Code, Codex, Gemini CLI u OpenCode (una sesión de Grok responde 422). La
+Claude Code, Codex u OpenCode (una sesión de Grok responde 422). La
 sesión puede estar `stopped`, `failed`, `running` o `idle`; una que no ha empezado
 responde 409. La vista previa lee una sesión en ejecución tal como está. El POST
 detiene primero una sesión en ejecución, como lo hace `POST /runs/{ref}/stop`, y lee
 su conversación cuando su herramienta ha terminado. Toda negativa que no necesita la
 detención (el perfil de destino, los secretos de vault, una credencial de repositorio)
 llega antes de ella, y una negativa posterior dice que la sesión se detuvo y que
-puede reanudarse. Codex se lee de su rollout, Gemini CLI de su registro de chat y
+puede reanudarse. Codex se lee de su rollout y
 OpenCode con su propio `opencode export`, ejecutado una vez y sin conexión bajo el
 perfil de la sesión. La vista previa se genera a partir de la conversación almacenada
 sin un modelo, de modo que la persona pueda revisarla y editarla, y cada lectura de
@@ -410,8 +410,8 @@ configura nada y no se marca.
 | Claude Code | `settings.json` y `settings.local.json` en la carpeta `.claude` | `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces` y las entradas de `env` con un nombre de los listados en la última fila |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, cualquier `*_base_url` de nivel superior y las entradas de `shell_environment_policy.set` con un nombre de los listados en la última fila; las mismas claves bajo `profiles.<name>` |
-| Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`, `.env` | las entradas con un nombre de los listados en la última fila |
+| Antigravity | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`, `.env` | las entradas con un nombre de los listados en la última fila |
 | Cursor CLI | `cli.json` en la carpeta `.cursor` | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
 | Cursor CLI | `mcp.json` en la carpeta `.cursor` | `mcpServers` |
 | Cursor CLI | `hooks.json` en la carpeta `.cursor` | `hooks` |
@@ -466,12 +466,10 @@ se rechaza. Un lanzamiento de Claude Code sin los hooks del motor (control remot
 motor sin endpoint de hooks) lee esos archivos y se comprueba. Codex respeta
 `.codex/config.toml` solo para un proyecto de confianza en su home de cuenta, e ignora
 el archivo de un proyecto no confiable; el motor no puede preguntarle a la herramienta,
-así que comprueba ese archivo y una persona lo aprueba una vez. Gemini CLI 0.64.0,
-iniciado como lo inicia el motor (`gemini --acp`), ignora `.gemini/settings.json` y
-`.gemini/.env` de una carpeta en la que su home de cuenta no confía; en una carpeta de
-confianza ejecuta `tools.discoveryCommand`, los `hooks` y los comandos de `mcpServers`,
-y toma la URL base de `.gemini/.env`. El motor comprueba esos archivos por la misma
-razón. También carga archivos de carpetas superiores, que esta comprobación no lee.
+así que comprueba ese archivo y una persona lo aprueba una vez. Antigravity comparte
+la estructura de configuración `.gemini`, por lo que el motor comprueba `.gemini/settings.json`
+y `.gemini/.env` buscando las mismas claves (`tools.discoveryCommand`, `hooks`, `mcpServers`
+y la URL base). También carga archivos de carpetas superiores, que esta comprobación no lee.
 
 Con la CLI, usa `olivares agent workspace project-config <ref>` para leerla y
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` para aprobar.

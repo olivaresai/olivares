@@ -82,6 +82,7 @@ func TestSessionsClosureRequestBodyCensus(t *testing.T) {
 		{http.MethodPut, "/templates/{id}", sessionsClosureBodyful, true},
 		{http.MethodPost, "/templates/{id}/apply", sessionsClosureBodyful, false},
 		{http.MethodPost, "/templates/{id}/duplicate", sessionsClosureBodyful, true},
+		{http.MethodPost, "/templates/{id}/instantiate-schedule", sessionsClosureBodyful, true},
 		{http.MethodPost, "/workspaces", sessionsClosureBodyful, true},
 		{http.MethodPatch, "/workspaces/{ref}", sessionsClosureBodyful, true},
 		{http.MethodDelete, "/workspaces/{ref}", sessionsClosureBodyless, false},
@@ -112,7 +113,7 @@ func TestSessionsClosureRequestBodyCensus(t *testing.T) {
 		}
 		counts[test.kind]++
 	}
-	want := map[sessionsClosureRequestBodyKind]int{sessionsClosureBodyful: 21, sessionsClosureBodyless: 10}
+	want := map[sessionsClosureRequestBodyKind]int{sessionsClosureBodyful: 22, sessionsClosureBodyless: 10}
 	if !reflect.DeepEqual(counts, want) {
 		t.Fatalf("census = %#v, want %#v", counts, want)
 	}

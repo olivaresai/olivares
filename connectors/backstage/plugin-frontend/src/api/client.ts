@@ -25,14 +25,24 @@ export interface FetchResponseLike {
   ok: boolean;
   status: number;
   statusText: string;
+  redirected?: boolean;
+  url?: string;
   json(): Promise<unknown>;
 }
 
 /** The minimal fetch shape the client needs; Backstage's `fetchApi.fetch` fits. */
 export type FetchLike = (
   input: string,
-  init?: { method?: string; headers?: Record<string, string>; signal?: AbortSignal },
+  init?: {
+    method?: string;
+    headers?: Record<string, string>;
+    redirect?: 'follow' | 'error' | 'manual';
+    signal?: AbortSignal;
+  },
 ) => Promise<FetchResponseLike>;
+
+/** Default per-request HTTP timeout in milliseconds (30 seconds). */
+export const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** An upstream/proxy read failure carrying the HTTP status for the UI to branch on. */
 export class OlivaresApiError extends Error {
@@ -131,19 +141,53 @@ export function buildQuery(
 export function createOlivaresClient(opts: {
   baseUrl: string;
   fetch: FetchLike;
+  timeoutMs?: number;
 }): OlivaresClient {
   const { baseUrl, fetch: doFetch } = opts;
+  const timeoutMs =
+    typeof opts.timeoutMs === 'number' &&
+    Number.isFinite(opts.timeoutMs) &&
+    opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : DEFAULT_TIMEOUT_MS;
 
   async function getJSON<T>(path: string): Promise<T> {
-    const res = await doFetch(joinUrl(baseUrl, path), { method: 'GET' });
-    if (!res.ok) {
-      const detail = await readErrorMessage(res);
-      throw new OlivaresApiError(
-        res.status,
-        detail ?? `request failed: ${res.status} ${res.statusText}`,
-      );
+    const url = joinUrl(baseUrl, path);
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort(new Error(`request timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    try {
+      const res = await doFetch(url, {
+        method: 'GET',
+        redirect: 'error',
+        signal: controller.signal,
+      });
+      if (res.status >= 300 && res.status < 400) {
+        throw new OlivaresApiError(res.status, `redirect rejected: ${res.status}`);
+      }
+      if (res.redirected && res.url && isCrossOrigin(url, res.url)) {
+        throw new OlivaresApiError(0, 'cross-origin redirect rejected');
+      }
+      if (!res.ok) {
+        const detail = await readErrorMessage(res);
+        throw new OlivaresApiError(
+          res.status,
+          detail ?? `request failed: ${res.status} ${res.statusText}`,
+        );
+      }
+      return (await res.json()) as T;
+    } catch (err) {
+      if (timedOut) {
+        throw new OlivaresApiError(408, `request timed out after ${timeoutMs}ms`);
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    return (await res.json()) as T;
   }
 
   const enc = encodeURIComponent;
@@ -156,10 +200,10 @@ export function createOlivaresClient(opts: {
       getJSON<ListResponse<CatalogEntry>>(`/inventory/entities${buildQuery(params)}`),
     sessionsLive: params =>
       getJSON<ListResponse<LiveDTO>>(`/sessions/live${buildQuery(params)}`),
-    sessionGet: ref => getJSON<LiveDTO>(`/sessions/live/${enc(ref)}`),
-    sessionTimeline: (ref, params) =>
+    sessionGet: liveRef => getJSON<LiveDTO>(`/sessions/live/by-id/${enc(liveRef)}`),
+    sessionTimeline: (liveRef, params) =>
       getJSON<ListResponse<TimelineDTO>>(
-        `/sessions/live/${enc(ref)}/timeline${buildQuery(params)}`,
+        `/sessions/live/by-id/${enc(liveRef)}/timeline${buildQuery(params)}`,
       ),
     accessGraph: params =>
       getJSON<GraphResponse>(`/access-map/graph${buildQuery(params)}`),
@@ -170,6 +214,15 @@ export function createOlivaresClient(opts: {
     accessDrift: params =>
       getJSON<DiffResponse>(`/access-map/drift${buildQuery(params)}`),
   };
+}
+
+/** isCrossOrigin reports whether two URLs have different origins (or fail to parse). */
+function isCrossOrigin(requestUrl: string, responseUrl: string): boolean {
+  try {
+    return new URL(requestUrl).origin !== new URL(responseUrl).origin;
+  } catch {
+    return true;
+  }
 }
 
 /**

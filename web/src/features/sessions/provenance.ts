@@ -149,6 +149,28 @@ export function runAwaitedApproval(run: RunDTO): string | undefined {
   return isLiveRun(run) ? run.pending_approval_ref || undefined : undefined
 }
 
+/** Whether `principal` is the signed-in person who launched this live run and the
+ * run waits on a live tool approval (`pending_approval_ref`). Matches the backend
+ * member approval door (`modules/governance/governance.go` `HandleMember` and
+ * `approval_read.go` `launcherRequest`), which admits a session's launcher to read
+ * and decide their own session's tool requests without holding org-wide
+ * `governance:approval:read`. Held launch approvals (`approval_ref`) and resume
+ * approvals (`resume_approval_ref`) are not tool requests and stay gated on
+ * `governance:approval:read`. */
+export function runHasOwnPendingApproval(
+  run: Pick<RunDTO, 'state' | 'pending_approval_ref' | 'acts_for'>,
+  principal: { kind?: string; user_id?: string } | null | undefined,
+): boolean {
+  return (
+    LIVE_RUN_STATES.includes(run.state) &&
+    !!run.pending_approval_ref &&
+    principal?.kind === 'user' &&
+    !!principal.user_id &&
+    run.acts_for?.kind === 'user' &&
+    run.acts_for.user_id === principal.user_id
+  )
+}
+
 const ENGINE_STOPPED_REASON =
   'the engine stopped; resume the session to continue'
 const ENGINE_DIED_REASON = 'the engine died; resume the session to continue'

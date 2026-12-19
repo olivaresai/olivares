@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/release"
 )
 
@@ -545,16 +546,29 @@ func (s bundleSource) fetchArtifact(_ context.Context, _ release.Manifest, a rel
 func (s bundleSource) describe() string { return "air-gap bundle " + s.dir }
 
 // openBundle resolves an air-gap bundle argument to a directory containing
-// {manifest.json, manifest.json.sig, <artifacts>}. A directory is used in place
-// (nil cleanup); a .tar.gz is extracted, path-safely, to a temp dir the returned
-// cleanup removes. No network, no signature check here — VerifyManifest does that.
+// {manifest.json, manifest.json.sig, <artifacts>}. It accepts both legacy flat
+// OTA bundles and Air-Gap Kit v1 bundles (directory, .tar.zst, .tar.gz, or .tar),
+// delegating to the kit's ota/ subdirectory when airgap-manifest.v1.json is present.
+// No network, no signature check here — VerifyManifest does that.
 func openBundle(pathArg string) (dir string, cleanup func(), err error) {
 	fi, err := os.Stat(pathArg)
 	if err != nil {
 		return "", nil, fmt.Errorf("bundle %q: %w", pathArg, err)
 	}
 	if fi.IsDir() {
-		return pathArg, nil, nil
+		return resolveBundleOTADir(pathArg), nil, nil
+	}
+	// Try Air-Gap Kit v1 archive opener first (supports .tar.zst, .tar.gz, .tar).
+	if kitDir, kitCleanup, kitErr := airgap.OpenKit(pathArg, airgap.ArchiveOptions{}); kitErr == nil {
+		if _, statErr := os.Stat(filepath.Join(kitDir, airgap.ManifestFilename)); statErr == nil {
+			return resolveBundleOTADir(kitDir), kitCleanup, nil
+		}
+		if _, statErr := os.Stat(filepath.Join(kitDir, "manifest.json")); statErr == nil {
+			return kitDir, kitCleanup, nil
+		}
+		if kitCleanup != nil {
+			kitCleanup()
+		}
 	}
 	// Streamed, entry by entry: a bundle is as large as the release it carries.
 	r, closeBundle, err := openArtifactStream(func() (io.ReadCloser, error) { return os.Open(pathArg) })
@@ -570,7 +584,18 @@ func openBundle(pathArg string) (dir string, cleanup func(), err error) {
 		_ = os.RemoveAll(tmp)
 		return "", nil, err
 	}
-	return tmp, func() { _ = os.RemoveAll(tmp) }, nil
+	return resolveBundleOTADir(tmp), func() { _ = os.RemoveAll(tmp) }, nil
+}
+
+// resolveBundleOTADir delegates to <dir>/ota when dir is an Air-Gap Kit v1 root.
+func resolveBundleOTADir(dir string) string {
+	if _, err := os.Stat(filepath.Join(dir, airgap.ManifestFilename)); err == nil {
+		otaDir := filepath.Join(dir, "ota")
+		if _, err := os.Stat(filepath.Join(otaDir, "manifest.json")); err == nil {
+			return otaDir
+		}
+	}
+	return dir
 }
 
 // untarToDir extracts every regular file of a tar stream into dst, rejecting any member

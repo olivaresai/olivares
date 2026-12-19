@@ -11,14 +11,60 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 
 	mcpc "github.com/olivaresai/olivares/connectors/mcp"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/license"
+)
+
+const (
+	defaultMCPForwardTimeout        = 30 * time.Second
+	defaultMCPResponseHeaderTimeout = 30 * time.Second
+)
+
+var defaultMCPForwardTransport = airgap.GuardTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ResponseHeaderTimeout: defaultMCPResponseHeaderTimeout,
+	ExpectContinueTimeout: time.Second,
+})
+
+// defaultMCPStreamTransport is defaultMCPForwardTransport without the limit on the wait for
+// headers: a server may send them only with the first event of a quiet subscription.
+var defaultMCPStreamTransport = func() *http.Transport {
+	tr := defaultMCPForwardTransport.Clone()
+	tr.ResponseHeaderTimeout = 0
+	return tr
+}()
+
+func refuseMCPForwardRedirect(*http.Request, []*http.Request) error {
+	return mcpc.ErrStreamableRedirectRefused
+}
+
+var (
+	defaultMCPForwardClient = &http.Client{
+		Timeout:       defaultMCPForwardTimeout,
+		Transport:     defaultMCPForwardTransport,
+		CheckRedirect: refuseMCPForwardRedirect,
+	}
+	// defaultMCPStreamClient bounds dial and TLS handshake via defaultMCPStreamTransport
+	// while leaving whole-request Timeout unset so a long-lived SSE subscription stream
+	// stays governed by the downstream request ctx.
+	defaultMCPStreamClient = &http.Client{
+		Transport:     defaultMCPStreamTransport,
+		CheckRedirect: refuseMCPForwardRedirect,
+	}
 )
 
 // UpstreamForwarder forwards an admitted/gated MCP method to the upstream tool
@@ -197,7 +243,11 @@ func (f *UpstreamForwarder) forward(ctx context.Context, req mcpc.UpstreamReques
 	if req.FenceToken != "" {
 		httpReq.Header.Set("Olivares-Fence-Token", req.FenceToken)
 	}
-	resp, err := doMCPForwardRequest(f.Client, httpReq)
+	client := f.Client
+	if client == nil {
+		client = defaultMCPForwardClient
+	}
+	resp, err := doMCPForwardRequest(client, httpReq)
 	if err != nil {
 		if errors.Is(err, mcpc.ErrUpstreamCredentialTooShort) || errors.Is(err, mcpc.ErrUpstreamCredentialInvalid) {
 			return notSent, err
@@ -320,10 +370,16 @@ func (f *UpstreamForwarder) Listen(
 		httpReq.Header.Set(key, value)
 	}
 
-	client := http.DefaultClient
+	client := defaultMCPStreamClient
 	if f.Client != nil {
 		streamClient := *f.Client
 		streamClient.Timeout = 0
+		if streamClient.Transport == nil {
+			streamClient.Transport = defaultMCPStreamTransport
+		}
+		if streamClient.CheckRedirect == nil {
+			streamClient.CheckRedirect = refuseMCPForwardRedirect
+		}
 		client = &streamClient
 	}
 	resp, err := doMCPForwardRequest(client, httpReq)

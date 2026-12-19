@@ -322,10 +322,12 @@ stdout.
 (`-` читает стандартный ввод).
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` регистрирует папку без классификации содержимого, которой нет в Olivares AI Community. Начиная с Olivares AI Engineer этот параметр можно не указывать: тогда читаемое содержимое получает метки.
 
 ## 5. Первый источник: pgAudit
 
@@ -482,7 +484,7 @@ exec-зонд**, хранит резервную копию с меткой вр
   [чего пакет не делает](#8-чего-пакет-не-делает). Это генератор systemd.
   При установке из пакета команда отказывает: `/usr/bin/olivares` принадлежит менеджеру
   пакетов, поэтому `--install-timer` завершается с кодом 2 и не записывает unit. Обновляйте
-  через менеджер пакетов (на appliance Olivares AI: `systemctl start olivares-appliance-update.service`).
+  через менеджер пакетов (на appliance Olivares AI: `systemctl start olivares-appliance-update.service` для лицензированных сборок — без лицензии служба завершается без обновления; Community обновляется через `sudo dnf upgrade`).
 
 Учтите, что постановка и exec-зонд происходят **в каталоге установки, рядом с целью —
 не в `/tmp`**, поэтому раздел `noexec`, обсуждённый

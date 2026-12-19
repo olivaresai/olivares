@@ -122,6 +122,7 @@ const INLINE_TAGS = new Set([
 ])
 
 const PRESERVED_WINDOW_KEYS = new Set([
+  'BroadcastChannel',
   'matchMedia',
   'ResizeObserver',
   'WebGL2RenderingContext',

@@ -75,7 +75,7 @@ func TestRestrictionsLiftRefusesAnUnknownRestrictionBeforeTheRequest(t *testing.
 const restrictionsListed = `{"restrictions":[` + restrictionInForce + `,
 {"restriction":"tool-pins","edition":"business","edition_in_force":false,"in_force":true,"lifted":false,"opens":[],"scope":"organization",
 "stored":[{"kind":"tool_pin","ref":"github/create_issue","name":"fp-1"}],
-"refusal":"This tool's definition no longer matches the definition this organization pinned, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins)."}]}`
+"refusal":"This tool's definition no longer matches the definition this organization pinned, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."}]}`
 
 // TestRestrictionsShowListsEveryRestrictionInOneRead: without a name, show reads the list the
 // administrator lifts, folders, providers and stored controls; a stored control says what is

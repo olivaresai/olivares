@@ -174,7 +174,7 @@ olivares upgrade --install-timer --timer-schedule 'Sun *-*-* 03:00:00'
 
 При установке из пакета команда отказывает: `/usr/bin/olivares` принадлежит менеджеру пакетов,
 поэтому она завершается с кодом 2, не записывает unit и называет путь обновления: менеджер пакетов
-хоста, а на appliance Olivares AI — `systemctl start olivares-appliance-update.service`. С `--enterprise --connect` она
+хоста, а на appliance Olivares AI — `systemctl start olivares-appliance-update.service` (лицензированный маршрут; без лицензии служба завершается без обновления, а Community обновляется через `sudo dnf upgrade`). С `--enterprise --connect` она
 называет также `olivares license connect refresh`. Проверка идёт по пути, поэтому бинарный файл,
 который `install.sh --bindir /usr/bin` положил туда, тоже отклоняется.
 

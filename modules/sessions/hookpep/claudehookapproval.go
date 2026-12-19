@@ -216,6 +216,7 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 	if target != "" {
 		allowanceKey = hex.EncodeToString(allowance[:])
 	}
+	scope, _ := ctx.Value(sessionHookScopeKey{}).(auth.SessionScope)
 	a, err := effectgate.Hold(waitCtx, d.Approvals, effectgate.HeldEffect{
 		Tenant: tenant, Principal: p,
 		Request: governance.ApprovalRequest{
@@ -228,6 +229,7 @@ func (d *Decider) gateViaSessionApproval(ctx context.Context, tenant model.Tenan
 			SessionAllowanceKey: allowanceKey,
 			ReviewMasks:         facts.reviewMasks,
 			ExpiresInSeconds:    int64(sessions.ApprovalWait / time.Second),
+			WorkspaceDir:        scope.FolderPath,
 		},
 		Consumer: consumer, PolicyVersion: version, Wait: d.ApprovalWait, Log: d.Log,
 		Recheck: func(ctx context.Context) error {

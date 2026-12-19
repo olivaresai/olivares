@@ -116,6 +116,7 @@ type MCPConfig struct {
 	// Store-owned forwarding is injected by the governed composition, never JSON.
 	ManagedUpstream           mcpc.Upstream     `json:"-"`
 	ManagedUpstreamDescriptor string            `json:"-"`
+	ManagedServerID           string            `json:"-"`
 	Resource                  string            `json:"resource"`
 	AuthorizationServers      []string          `json:"authorization_servers"`
 	ScopesSupported           []string          `json:"scopes_supported"`

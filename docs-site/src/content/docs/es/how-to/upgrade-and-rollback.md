@@ -175,7 +175,7 @@ opt-in: nada se programa por sí solo.
 
 En una instalación por paquete el comando se niega: `/usr/bin/olivares` pertenece al gestor de
 paquetes, así que termina con 2, no escribe ninguna unidad y nombra la vía: el gestor de paquetes
-del host y, en el appliance de Olivares AI, `systemctl start olivares-appliance-update.service`. Con `--enterprise --connect`
+del host y, en el appliance de Olivares AI, `systemctl start olivares-appliance-update.service` (ruta con licencia; sin licencia termina sin actualizar, y Community se actualiza con `sudo dnf upgrade`). Con `--enterprise --connect`
 nombra además `olivares license connect refresh`. La comprobación es por ruta, así que también
 se niega un binario que `install.sh --bindir /usr/bin` haya dejado ahí.
 

@@ -274,6 +274,47 @@ jobs:
           # credential that can enumerate the org is a bigger grant than one that cannot.
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
 
+      # A non-production rehearsal target must never answer unauthenticated public readers with
+      # documentation HTML. Probe with no credentials before running the authenticated live check
+      # and fail the deploy if any path answers anything other than 401, 403, or a Cloudflare
+      # Access sign-in redirect.
+      - name: verify a non-production docs target refuses unauthenticated requests
+        id: verify-unauth-refusal
+        if: ${{ steps.target.outputs.config != 'wrangler.jsonc' }}
+        run: |
+          set -euo pipefail
+          for probe_path in / /robots.txt /sitemap-index.xml; do
+            out="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code} %{redirect_url}' "https://${TARGET_HOST}${probe_path}")"
+            code="${out%% *}"
+            loc="${out#* }"
+            case "${code}" in
+            401|403)
+              echo "unauthenticated GET https://${TARGET_HOST}${probe_path} -> HTTP ${code} (refused)"
+              ;;
+            302|303|307)
+              loc_host=""
+              case "${loc}" in
+              https://*)
+                loc_host="${loc#https://}"
+                loc_host="${loc_host%%/*}"
+                ;;
+              esac
+              if [[ "${loc_host}" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.cloudflareaccess\.com$ ]]; then
+                echo "unauthenticated GET https://${TARGET_HOST}${probe_path} -> HTTP ${code} -> ${loc_host} (sign-in redirect)"
+              else
+                echo "::error::EXPOSED NON-PRODUCTION DOCS TARGET: unauthenticated GET https://${TARGET_HOST}${probe_path} redirected to '${loc}' instead of a Cloudflare Access HTTPS sign-in or 401/403."
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::EXPOSED NON-PRODUCTION DOCS TARGET: unauthenticated GET https://${TARGET_HOST}${probe_path} returned HTTP ${code} (expected 401, 403, or Cloudflare Access sign-in redirect)."
+              exit 1
+              ;;
+            esac
+          done
+        env:
+          TARGET_HOST: ${{ steps.target.outputs.host }}
+
       # A deploy that exits 0 is not a published site: this repository has measured that gap in
       # both directions. Probe the live host for the depth that was broken, and for the redirect
       # this deploy exists to publish.

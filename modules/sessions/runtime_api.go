@@ -455,6 +455,20 @@ func (m *Module) handleCreateRun(w http.ResponseWriter, r *http.Request, mc api.
 			return
 		}
 	}
+	if tplID := strings.TrimSpace(body.TemplateID); tplID != "" && tplID != EditsAndCommandsRef {
+		isCommunityDefault := false
+		if m.Data != nil {
+			if dto, err := m.loadTemplate(launchConfig(r.Context()), mc.Tenant, tplID); err == nil && dto.Builtin && dto.Name == EditsAndCommandsTemplate {
+				isCommunityDefault = true
+			}
+		}
+		if !isCommunityDefault {
+			if err := mc.GatedRouteEdition(http.MethodPost, "/v1/m/sessions/templates"); err != nil {
+				writeRunErr(w, r, err)
+				return
+			}
+		}
+	}
 	if err := m.refuseRemoteInputs(CreateRunParams{RunOn: body.RunOn, GitRead: body.GitRead, Credentials: body.Credentials, Worktree: body.Worktree, WorktreeFrom: body.WorktreeFrom, WorkspaceRef: body.WorkspaceRef, RepositoryURL: body.RepositoryURL, Isolation: Isolation(body.Isolation), Transport: Transport(body.Transport)}); err != nil {
 		writeRunErr(w, r, err)
 		return
@@ -1322,9 +1336,9 @@ func (m *Module) handleResumeRun(w http.ResponseWriter, r *http.Request, mc api.
 	}
 	ref := chi.URLParam(r, "ref")
 	if body.AtReset {
-		// Continuing after a limit resets is Olivares AI Engineer (limitResumeEdition);
+		// Continuing after a limit resets is Olivares AI Engineer (checkLimitResumeEdition);
 		// canceling a scheduled resume, below, and a plain resume stay open.
-		if err := limitResumeEdition(); err != nil {
+		if err := m.checkLimitResumeEdition(&mc); err != nil {
 			writeRunErr(w, r, err)
 			return
 		}

@@ -12,6 +12,8 @@ import (
 	"net/http"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // GuardedClient is the outbound client for an endpoint someone other than the operator
@@ -50,7 +52,7 @@ func GuardedClient(allowLoopback bool, timeout time.Duration) *http.Client {
 	liftedDialer := &net.Dialer{Timeout: 5 * time.Second}
 	return &http.Client{
 		Timeout: timeout,
-		Transport: &http.Transport{
+		Transport: airgap.GuardTransport(&http.Transport{
 			// The pin check runs BEFORE the dial, on the concrete address the
 			// transport is about to connect to. The Control hook above cannot do
 			// this job: it is handed no context, so it cannot know which request an
@@ -83,7 +85,7 @@ func GuardedClient(allowLoopback bool, timeout time.Duration) *http.Client {
 			// minute, and an egress control that a connection pool can bypass is not
 			// a control.
 			DisableKeepAlives: true,
-		},
+		}),
 		// Redirects are refused, and that is LOAD-BEARING for the destination
 		// policy rather than merely tidy: the policy decides the first hop. If this
 		// ever returned nil, a 302 would carry the delivery to a host nothing

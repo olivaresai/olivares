@@ -5,7 +5,9 @@
     "folder": "Ordner",
     "loading": "Unterhaltungen werden gelesen…",
     "empty": "Keine Unterhaltungen in den Konten Ihrer Werkzeuge gefunden.",
-    "failed": "Die Unterhaltung konnte nicht importiert werden."
+    "failed": "Die Unterhaltung konnte nicht importiert werden.",
+    "selectFirst": "Wählen Sie zuerst eine Unterhaltung zum Importieren aus.",
+    "folderRequired": "Geben Sie einen Ordnerpfad für die importierte Sitzung ein."
   },
   "pathChip": {
     "open": "In {{editor}} öffnen",
@@ -25,7 +27,8 @@
     "loadError": "Nicht alle Sitzungen konnten gelesen werden. Prüfen Sie den Zugriff und versuchen Sie es erneut.",
     "notStopped": "Eine Sitzung wurde nicht gestoppt. Kein Branch wurde übernommen oder verworfen.",
     "failed": "Diese Sitzung konnte nicht behalten werden.",
-    "uncommitted": "Nicht committete Änderungen und Git"
+    "uncommitted": "Nicht committete Änderungen und Git",
+    "keepBlockedByMerged": "Ein anderer Lauf aus diesem Vergleich wurde bereits zusammengeführt."
   },
   "compact": {
     "context": "Kontext",

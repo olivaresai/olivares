@@ -6,6 +6,7 @@
 import argparse
 from collections.abc import Iterable
 import json
+import os
 import re
 import subprocess
 import sys
@@ -40,8 +41,12 @@ def older_tags(tags: Iterable[str], candidate: str, include_current: bool = Fals
 
 
 def get(path):
-    request = urllib.request.Request(API + path, headers={'Accept': 'application/vnd.github+json',
-                                                        'X-GitHub-Api-Version': '2022-11-28'})
+    headers = {'Accept': 'application/vnd.github+json',
+               'X-GitHub-Api-Version': '2022-11-28'}
+    token = (os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN') or '').strip()
+    if token:
+        headers['Authorization'] = 'Bearer ' + token
+    request = urllib.request.Request(API + path, headers=headers)
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.load(response)
 

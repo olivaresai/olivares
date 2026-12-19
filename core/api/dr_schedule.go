@@ -480,7 +480,7 @@ func (s *Server) applyScheduleRetention(retainDays int, keepName string, now tim
 	}
 	metas := make([]dr.BundleMeta, 0, len(matches))
 	for _, m := range matches {
-		manifest := s.inspectBundle(m)
+		manifest := s.inspectBundle(m, true)
 		if manifest == nil {
 			s.log.Warn("dr: retention kept unreadable bundle", "bundle", filepath.Base(m))
 			continue

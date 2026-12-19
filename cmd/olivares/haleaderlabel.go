@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/olivaresai/olivares/cmd/olivares/exitcode"
+	"github.com/olivaresai/olivares/core/airgap"
 	"github.com/olivaresai/olivares/core/envconfig"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -214,7 +215,7 @@ func newHALeaderPublisher(cfg haLeaderConfig, log *slog.Logger) (*haLeaderPublis
 		// substitute an operator --ca-cert for.
 		client: &http.Client{
 			Timeout:   haLabelTimeout,
-			Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}},
+			Transport: airgap.GuardTransport(&http.Transport{TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}),
 		},
 		log:  log,
 		poll: haLabelPoll,

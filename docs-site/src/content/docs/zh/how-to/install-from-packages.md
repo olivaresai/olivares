@@ -273,10 +273,12 @@ sudo olivares first-boot --data-dir=/var/lib/olivares --new-token
 读取标准输入）传入该代码，或传入账户的某个恢复码。
 
 ```bash
-sudo -u olivares olivares agent workspace add /srv/accounting --name accounting
+sudo -u olivares olivares agent workspace add /srv/accounting --name accounting --dlp off
 sudo olivares login
 olivares login --email it@example.com --password-file ./pw --totp-code-file -
 ```
+
+`--dlp off` 注册文件夹时不做内容分类，Olivares AI Community 不包含该功能。在 Olivares AI Engineer 及更高版本中可以省略此选项，读取的内容会被打上标签。
 
 ## 5. 第一个源：pgAudit
 
@@ -405,7 +407,7 @@ sudo olivares upgrade --check    # what would change, without changing anything
 - **`--install-timer`** — 发出按计划检查更新的 **可选 systemd** 定时器与服务。没有任何东西
   替你安装它；见 [软件包不会做的事](#8-软件包不会做的事)。它是 systemd 生成器。
   在软件包安装上它会拒绝：`/usr/bin/olivares` 归软件包管理器所有，因此 `--install-timer`
-  以退出码 2 结束且不写入任何 unit。请用软件包管理器升级（在 Olivares AI 设备上：`systemctl start olivares-appliance-update.service`）。
+  以退出码 2 结束且不写入任何 unit。请用软件包管理器升级（在 Olivares AI 设备的授权版本上：`systemctl start olivares-appliance-update.service`；无许可证时会直接退出而不更新；Community 请使用 `sudo dnf upgrade` 更新）。
 
 注意：暂存与 exec 探测发生在 **安装目录中、目标旁边 — 而不是 `/tmp`**，因此
 [上文](#可执行的临时目录挂载) 讨论的 `noexec` 挂载不会破坏升级。**安装** 目录上的 `noexec`

@@ -28,6 +28,7 @@ import { Input } from '@/components/ui/input'
 import { useOfflineGuard } from '@/components/ui/offline-actions'
 import { PathText } from '@/components/ui/path-text'
 import { KvList, KvRow } from '@/components/ui/kv'
+import { ApiError } from '@/lib/api/errors'
 import { agentOpsKeys } from '@/lib/api/sessions/api'
 import { toolName } from '@/lib/api/sessions/engine-tools'
 import type { RunDTO } from '@/lib/api/sessions/types'
@@ -56,7 +57,7 @@ import {
 import { useCommandKeys } from '@/lib/keybindings/effective'
 import { KEYBINDINGS } from '@/lib/keybindings/table'
 import { CommandKeys } from '@/components/layout/command-keys'
-import { runAwaitedApproval } from './provenance'
+import { runAwaitedApproval, runHasOwnPendingApproval } from './provenance'
 import '@/features/governance/i18n'
 import './i18n'
 
@@ -67,9 +68,12 @@ const OTHER_COLUMN = '[data-focused="false"]'
 
 /** The request this run waits on, when the person may read it; nothing otherwise. */
 export function ConversationApproval({ run }: { run: RunDTO }) {
-  const { can } = useAuth()
+  const { can, principal } = useAuth()
   const id = runAwaitedApproval(run)
-  if (!id || !can(APPROVAL_READ)) return null
+  const canRead =
+    can(APPROVAL_READ) ||
+    (can('sessions:run:read') && runHasOwnPendingApproval(run, principal))
+  if (!id || !canRead) return null
   return <ApprovalCard key={id} id={id} run={run} />
 }
 
@@ -80,7 +84,13 @@ function ApprovalCard({ id, run }: { id: string; run: RunDTO }) {
     queryKey: governanceKeys.approval(activeTenant, id),
     queryFn: () => governanceApi.getApproval(id),
     // As the queue's open request: a decision made elsewhere shows without a reload.
-    refetchInterval: 12_000,
+    // Stop polling when the backend refuses or hides the request (e.g. an explicit
+    // forbid closing the member door).
+    refetchInterval: (q) =>
+      q.state.error instanceof ApiError &&
+      (q.state.error.isForbiddenOrEdition || q.state.error.status === 404)
+        ? false
+        : 12_000,
   })
   const titleId = useId()
   const approval = query.data
@@ -555,7 +565,9 @@ function ApprovalBody({
   )
 }
 
-/** The original decisions are the allowance list; revocation keeps their audit history. */
+/** The original decisions are the allowance list; revocation keeps their audit history.
+ * Reading the decision trail (GET /approvals/{id}/decisions) requires org-wide
+ * governance:approval:read and is not exposed on the member door. */
 export function SessionAllowances({
   sessionRef,
   active,

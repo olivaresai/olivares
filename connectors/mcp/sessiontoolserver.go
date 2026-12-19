@@ -4,11 +4,26 @@
 package mcp
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
+
+// SessionToolPinKey returns the deterministic tool-pin key for a managed
+// session server's tool so session pins never collide with gateway pins for a
+// different upstream or with another managed server offering the same name.
+func SessionToolPinKey(serverID, name string) string {
+	prefix := "mcp_" + strings.ReplaceAll(serverID, "-", "") + "_"
+	if len(name) <= 91 {
+		return prefix + name
+	}
+	hash := sha256.Sum256([]byte(name))
+	return prefix + name[:74] + "_" + hex.EncodeToString(hash[:8])
+}
 
 // SessionToolIdentity is authority already authenticated and fenced by the
 // hosting session runtime. This seam does not accept a bearer or OAuth bypass.

@@ -349,7 +349,7 @@ moat の**非協調的**な半分。協調パスがエージェントが*報告�
 | `argocd` / `flux` / `crossplane` | GitOps / control-plane CRD → 同期、健全性、ドリフト、コンポジション姿勢 |
 | `kerberos` | KDC 認証テレメトリ → Kerberoasting findings |
 | `aaa` | RADIUS / TACACS+ AAA 観測 |
-| `ssf` | Shared-Signals / CAEP レシーバー（エージェント kill-switch） |
+| `ssf` | Shared-Signals / CAEP レシーバー（エージェント kill-switch、Olivares AI Business） |
 | `edugain` / `openidfed` | フェデレーション集約 / OpenID-Federation 信頼チェーン → フェデレーション姿勢 |
 | `managed-settings` | Claude `managed-settings` ポリシー → 許可エッジ + ドリフト findings |
 | `envoy-ai-gateway` | Envoy AI Gateway **宣言済み設定** export → gateway posture + gateway-vs-Olivares policy drift（`ai-gateway` usage stream の config 側） |

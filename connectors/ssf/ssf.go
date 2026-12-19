@@ -31,6 +31,7 @@ package ssf
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -70,8 +71,24 @@ var ssfAllowedAlgs = []jose.SignatureAlgorithm{
 	jose.PS256, jose.PS384, jose.PS512,
 }
 
-// setLeeway is the clock-skew tolerance applied to a SET's iat freshness check.
+// setLeeway is the clock-skew tolerance applied to a SET's iat/exp checks.
 const setLeeway = 5 * time.Minute
+
+const (
+	// defaultReplayCapacity bounds the in-memory jti replay cache (~1 MiB max).
+	defaultReplayCapacity = 16384
+	// defaultJWKSTimeout bounds outbound JWKS fetches so a stalled transmitter
+	// cannot hang inbound request handlers.
+	defaultJWKSTimeout = 10 * time.Second
+	// defaultJWKSCooldown rate-limits outbound JWKS refreshes on unknown kids
+	// so unauthenticated callers cannot trigger outbound DoS.
+	defaultJWKSCooldown = 30 * time.Second
+)
+
+type jtiEntry struct {
+	slot      int
+	expiresAt time.Time // zero when SET omitted exp (retained until ring eviction)
+}
 
 // Source is the SSF/CAEP receiver. It satisfies sdk.SourceConnector: Gather runs
 // the inbound HTTP server and blocks until ctx is canceled, emitting a finding for
@@ -85,10 +102,18 @@ type Source struct {
 	jwksURL         string
 	doer            httpx.Doer
 	now             func() time.Time
+	jwksTimeout     time.Duration
+	jwksCooldown    time.Duration
+	replayCapacity  int
 
-	mu     sync.Mutex
-	keyset *jose.JSONWebKeySet // cached; re-fetched on a kid miss
-	lis    net.Listener        // bound in Open (so a bind error surfaces early)
+	jwksMu        sync.Mutex
+	mu            sync.Mutex
+	keyset        *jose.JSONWebKeySet // cached; re-fetched on a kid miss (cooldown-bounded)
+	lastJWKSFetch time.Time
+	replaySeen    map[[sha256.Size]byte]jtiEntry
+	replayRing    [][sha256.Size]byte
+	replayNext    int
+	lis           net.Listener // bound in Open (so a bind error surfaces early)
 }
 
 var _ sdk.SourceConnector = (*Source)(nil)
@@ -282,12 +307,62 @@ func (s *Source) verifySET(ctx context.Context, token string) (setToken, error) 
 	if len(set.Events) == 0 {
 		return setToken{}, fmt.Errorf("ssf: SET carries no events")
 	}
+	jti := strings.TrimSpace(set.Jti)
+	if jti == "" {
+		return setToken{}, fmt.Errorf("ssf: SET missing required jti")
+	}
+	if err := s.recordJTI(set.Iss, jti, set.Exp, s.clock()); err != nil {
+		return setToken{}, err
+	}
 	return set, nil
 }
 
+// recordJTI checks and records (iss, jti) in a bounded ring cache so replayed
+// SETs are rejected even when exp is omitted (RFC 8417). It is called only
+// after cryptographic signature and claim validation succeed, so
+// unauthenticated requests can never poison or evict cache entries.
+func (s *Source) recordJTI(iss, jti string, exp int64, now time.Time) error {
+	key := sha256.Sum256([]byte(iss + "\x00" + jti))
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	capSize := s.replayCapacity
+	if capSize <= 0 {
+		capSize = defaultReplayCapacity
+	}
+	if s.replaySeen == nil || len(s.replayRing) != capSize {
+		s.replaySeen = make(map[[sha256.Size]byte]jtiEntry)
+		s.replayRing = make([][sha256.Size]byte, capSize)
+		s.replayNext = 0
+	}
+
+	if existing, ok := s.replaySeen[key]; ok {
+		if existing.expiresAt.IsZero() || !now.After(existing.expiresAt) {
+			return fmt.Errorf("ssf: replayed SET (duplicate jti)")
+		}
+	}
+
+	// Evict the oldest slot in the ring buffer when full.
+	oldKey := s.replayRing[s.replayNext]
+	if oldEntry, ok := s.replaySeen[oldKey]; ok && oldEntry.slot == s.replayNext {
+		delete(s.replaySeen, oldKey)
+	}
+
+	var expiresAt time.Time
+	if exp > 0 {
+		expiresAt = time.Unix(exp, 0).UTC().Add(setLeeway)
+	}
+	s.replayRing[s.replayNext] = key
+	s.replaySeen[key] = jtiEntry{slot: s.replayNext, expiresAt: expiresAt}
+	s.replayNext = (s.replayNext + 1) % capSize
+	return nil
+}
+
 // resolveKey finds the verification key for kid in the cached keyset, fetching the
-// JWKS URL on a miss (so a rotated signing key is picked up). Concurrency-safe: the
-// HTTP server calls it from many goroutines.
+// JWKS URL on a miss subject to cooldown rate limiting and serialization so
+// unknown-kid floods cannot cause outbound DoS. Concurrency-safe: the HTTP server
+// calls it from many goroutines.
 func (s *Source) resolveKey(ctx context.Context, kid string) (*jose.JSONWebKey, error) {
 	s.mu.Lock()
 	if k := lookupKey(s.keyset, kid); k != nil {
@@ -297,30 +372,71 @@ func (s *Source) resolveKey(ctx context.Context, kid string) (*jose.JSONWebKey, 
 	hasURL := s.jwksURL != ""
 	s.mu.Unlock()
 
-	if hasURL {
-		ks, err := s.fetchJWKS(ctx)
-		if err != nil {
-			return nil, err
-		}
-		s.mu.Lock()
-		s.keyset = ks
-		k := lookupKey(s.keyset, kid)
+	if !hasURL {
+		return nil, fmt.Errorf("ssf: no key for kid %q in transmitter JWKS", kid)
+	}
+
+	s.jwksMu.Lock()
+	defer s.jwksMu.Unlock()
+
+	s.mu.Lock()
+	if k := lookupKey(s.keyset, kid); k != nil {
 		s.mu.Unlock()
-		if k != nil {
-			return k, nil
-		}
+		return k, nil
+	}
+	now := s.clock()
+	if !s.lastJWKSFetch.IsZero() && now.Sub(s.lastJWKSFetch) < s.cooldown() {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("ssf: no key for kid %q (jwks refresh rate-limited)", kid)
+	}
+	s.lastJWKSFetch = now
+	s.mu.Unlock()
+
+	ks, err := s.fetchJWKS(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	s.keyset = ks
+	k := lookupKey(s.keyset, kid)
+	s.mu.Unlock()
+	if k != nil {
+		return k, nil
 	}
 	return nil, fmt.Errorf("ssf: no key for kid %q in transmitter JWKS", kid)
 }
 
-// fetchJWKS GETs the read-only JWKS endpoint and parses it (public key material).
+// fetchJWKS GETs the read-only JWKS endpoint with an explicit timeout and
+// parses it (public key material).
 func (s *Source) fetchJWKS(ctx context.Context) (*jose.JSONWebKeySet, error) {
-	client := httpx.New(s.jwksURL, s.doer, nil, nil)
+	timeout := s.timeout()
+	fetchCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	doer := s.doer
+	if doer == nil {
+		doer = &http.Client{Timeout: timeout}
+	}
+	client := httpx.New(s.jwksURL, doer, nil, nil)
 	var ks jose.JSONWebKeySet
-	if err := client.GetJSON(ctx, "", nil, &ks); err != nil {
+	if err := client.GetJSON(fetchCtx, "", nil, &ks); err != nil {
 		return nil, fmt.Errorf("ssf: fetch jwks: %w", err)
 	}
 	return &ks, nil
+}
+
+func (s *Source) timeout() time.Duration {
+	if s.jwksTimeout > 0 {
+		return s.jwksTimeout
+	}
+	return defaultJWKSTimeout
+}
+
+func (s *Source) cooldown() time.Duration {
+	if s.jwksCooldown > 0 {
+		return s.jwksCooldown
+	}
+	return defaultJWKSCooldown
 }
 
 func (s *Source) clock() time.Time {

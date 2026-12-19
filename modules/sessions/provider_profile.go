@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -505,6 +506,55 @@ func canonicalHome(field, p string) (string, error) {
 		return "", &runErr{http.StatusUnprocessableEntity, field + " is not a directory"}
 	}
 	return resolved, nil
+}
+
+// kernelPath reports a path under the file systems the kernel makes: what is there
+// belongs to running processes and devices, and is no home.
+func kernelPath(path string) bool {
+	for _, dir := range []string{"/proc", "/sys", "/dev"} {
+		if rel, err := filepath.Rel(dir, filepath.Clean(path)); err == nil && filepath.IsLocal(rel) {
+			return true
+		}
+	}
+	return false
+}
+
+// followHome follows the links of a path one at a time. It returns where the path ends, and
+// whether the path or any step of it is a kernelPath: /proc/self/fd/7 itself leads to an
+// ordinary directory that a process holds open, so its end says nothing.
+func followHome(path string) (end string, kernel bool) {
+	if !strings.HasPrefix(path, "/") { // canonicalHome judges it, as any home on Windows
+		return path, false
+	}
+	at, rest := "/", strings.Split(filepath.Clean(path), "/")
+	for links := 0; len(rest) > 0; {
+		name := rest[0]
+		rest = rest[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			at = filepath.Dir(at)
+			continue
+		}
+		next := filepath.Join(at, name)
+		if kernelPath(next) {
+			return next, true
+		}
+		target, err := os.Readlink(next)
+		if err != nil { // no link, or nothing this account can see
+			at = next
+			continue
+		}
+		if links++; links > 255 {
+			return path, false // canonicalHome refuses it
+		}
+		if strings.HasPrefix(target, "/") {
+			at = "/"
+		}
+		rest = append(strings.Split(target, "/"), rest...)
+	}
+	return at, false
 }
 
 // UseProfileHomesRoot late-binds the directory this node creates the HOME of a
@@ -1016,6 +1066,15 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	}
 	rawConfigHome := strings.TrimSpace(in.ConfigHome)
 	rawUserHome := strings.TrimSpace(in.UserHome)
+	configEnd, configKernel := followHome(rawConfigHome)
+	userEnd, userKernel := followHome(rawUserHome)
+	if !productMade && (configKernel || userKernel) {
+		field := "config_home"
+		if !configKernel {
+			field = "user_home"
+		}
+		return ProviderProfile{}, &runErr{http.StatusUnprocessableEntity, field + " is or leads through /proc, /sys or /dev; choose a directory on disk"}
+	}
 	configHome, err := canonicalHome("config_home", in.ConfigHome)
 	if err != nil {
 		return ProviderProfile{}, err
@@ -1023,6 +1082,9 @@ func (m *Module) CreateProfile(ctx context.Context, tenant model.TenantID, in Cr
 	userHome, err := canonicalHome("user_home", in.UserHome)
 	if err != nil {
 		return ProviderProfile{}, err
+	}
+	if !productMade && runtime.GOOS != "windows" && (configHome != configEnd || userHome != userEnd) {
+		return ProviderProfile{}, &runErr{http.StatusConflict, "a link in the path of a home changed while it was checked; try again"}
 	}
 	name, err := validDisplayName(in.DisplayName)
 	if err != nil {

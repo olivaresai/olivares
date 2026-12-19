@@ -251,17 +251,47 @@ uses it only to reinstate the tenant inventory setup installed, which the
 Olivares AI roles cannot recreate; delete the file once the restore is verified.
 On a single-role database, leave out `--owner-dsn`.
 
-On PostgreSQL 18, set `max_locks_per_transaction = 256` in the server's
-`postgresql.conf` and restart PostgreSQL before the restore: replacing the new
-server's estate drops and recreates every table in one transaction, and the
-default lock table is too small for that on 18 (15, 16 and 17 need no change).
-Without it the restore fails whole, changes nothing and names the setting.
+On PostgreSQL 15, 16, 17 and 18, set `max_locks_per_transaction = 256` in the
+server's `postgresql.conf` and restart PostgreSQL before the restore: replacing
+the new server's estate drops and recreates every table in one transaction, and
+the default lock table is too small for that. Without it the restore fails
+whole, changes nothing and names the setting. To find that file, run `SHOW config_file` as a
+PostgreSQL superuser on the database server; with a package install of PostgreSQL:
+`sudo -u postgres psql -c 'SHOW config_file'`.
 
 The restore runs as root, because the bundle and its passphrase are root's. The
 service runs as its own account, `olivares`, which owns the data directory: every
 file the restore writes there is given to that account, with the mode the engine
 gives it, so the service starts on the restored files with nothing more to do.
 What root owned there before keeps its owner.
+
+Registered folders outside the data directory are different: their files keep the
+owner and group numbers they had on the first server. Where `olivares` has another
+number on this server, the service cannot open such a folder and answers
+`workspace root is not a directory on this node`. This happens when the first server was
+installed with 1.0.0<!-- release-fixed --> or 1.0.1<!-- release-fixed --> and this one with a
+later version, or when the account got another number for any other reason. After
+the restore, compare the numbers, with your own folder's path:
+
+```bash
+sudo stat -c '%u:%g %n' /var/lib/olivares
+sudo stat -c '%u:%g %n' /srv/larkspur/platform-api
+```
+
+If the second line shows the numbers `olivares` had on the first server and not the
+ones of the first line, give those files to this server's account before you start
+the service, once for each such folder. Here the old numbers are 999 and 989:
+
+```bash
+sudo find /srv/larkspur/platform-api -xdev -uid 999 -exec chown -h olivares {} +
+sudo find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
+```
+
+Only what carries those two numbers changes: another person's files keep their
+owner, a symbolic link is changed and not the file it leads to, and the contents of
+a filesystem mounted inside the folder are left alone. Olivares AI adds no ACL entries to these
+folders; where you gave the account one yourself, replace it, with the permissions it
+had: `sudo setfacl -x u:999 -m u:olivares:rw <file>`.
 
 Before it writes anything, the restore checks what it needs outside the data directory and on each filesystem it writes to: that it can make and write every registered folder; on SELinux, that each folder has the rule that labels it; that each filesystem has room for everything that lands on it, the store, the folders and the data directory's files counted together when they share one (the space and the inodes the account that runs the restore can use: run as root, that includes the blocks the filesystem reserves for root); and that neither the data directory nor any folder lies under a mount point the system declares with nothing mounted there. A line of `/etc/fstab` declares its mount point unless it has `noauto`; a systemd mount unit declares it when it is enabled and not masked. When something is missing, it stops with exit code 5, names what is missing and what to run, and leaves the data directory as it was. For a mount point with nothing mounted it names every way through, in this order: the command that mounts it; `--files-root <directory>`, to restore the folders somewhere else; `--force`, to write on the disk underneath (the restore then prints one warning line for each such path, and the disk, once mounted, hides those files); and, for a disk that is gone, the `/etc/fstab` line or the unit that declares it. If another program fills a disk while the restore writes, a SQLite restore puts back the state it found and says so: the `*.pre-restore-*` copies return to their names, what it wrote is removed, and a file it replaced in a folder comes back.
 

@@ -36,7 +36,7 @@ Security fixes are applied to the `main` branch and ship as the next signed rele
 | Version | Supported |
 |---|---|
 | `main` (development) | Yes |
-| Latest published release (<!-- release -->`1.0.3`<!-- /release -->) | Yes: a fix ships in the next release |
+| Latest published release (<!-- release -->`1.0.4`<!-- /release -->) | Yes: a fix ships in the next release |
 | Earlier releases | No: upgrade to the latest release |
 
 This table grows into a real support matrix as releases accumulate.
@@ -392,11 +392,11 @@ Out of scope: third-party dependencies (report upstream; tell us so we can pin/p
 Olivares AI runs on your hosts, so build integrity is part of the trust model, not an afterthought:
 
 - **Signed releases** with cosign / Sigstore, published **SBOMs** (syft), and checksums.
-  Verify every Olivares AI <!-- release -->1.0.3<!-- /release --> artifact with `scripts/verify-release.sh` before use.
+  Verify every Olivares AI <!-- release -->1.0.4<!-- /release --> artifact with `scripts/verify-release.sh` before use.
 - **Minimal, non-root** container images on a digest-pinned AlmaLinux 10 base (the STIG image on UBI 9 minimal), and a single static, memory-safe Go binary, which removes whole classes of C memory-corruption CVEs.
 - **Minimal, pinned dependencies**; no `curl | bash` without checksums.
 - **CI gates:** dependency scanning with `govulncheck` and secret scanning on every change.
-- **Code review:** the review policy for Olivares AI <!-- release -->1.0.3<!-- /release --> is one maintainer and an
+- **Code review:** the review policy for Olivares AI <!-- release -->1.0.4<!-- /release --> is one maintainer and an
   independent automated review, recorded as `ACCEPT <commit>` at a pull request's exact head before it merges.
   On the public repository, which receives release exports, OpenSSF Scorecard's Code-Review check counts only
   human approvals and its Branch-Protection check reads that repository's settings, so both score low there.
@@ -481,7 +481,7 @@ out-of-band security release, advisory-feed publishing, and rule-pack rollout) i
 
 For EU Cyber Resilience Act readiness, Article 14 reporting for actively
 exploited vulnerabilities and severe incidents applies from 2026-09-11, and
-from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.3<!-- /release -->,
+from launch day when Olivares AI is placed on the EU market. Once published as <!-- release -->1.0.4<!-- /release -->,
 Article 14 reporting follows the active EU market-placement schedule documented in
 [`docs/CRA-READINESS.md`](docs/CRA-READINESS.md), with the operational
 authority-reporting procedure (clocks, channel, records, drill) in

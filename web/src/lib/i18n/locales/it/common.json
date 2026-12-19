@@ -51,7 +51,9 @@
       "dlp-ruleset-assignment": "Assegnare set di regole DLP a reparti e gruppi",
       "binding-end-dates": "Una data di fine su un'associazione di origine",
       "access-requests": "Richieste di accesso",
-      "siem-push": "Invio a SIEM"
+      "siem-push": "Invio a SIEM",
+      "channels": "Canali",
+      "routine-policies": "Policy delle routine"
     }
   },
   "errors": {

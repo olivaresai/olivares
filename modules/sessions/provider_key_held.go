@@ -112,10 +112,10 @@ func heldKeyLaunchRefusal(cred Credential, spec LaunchSpec) error {
 // tool and holds no token (its folder's setup command, a sandbox check): the same
 // destinations, no key for its proxy to hold, and no granted secret for it to add.
 func withoutHeldKey(p *egress.Policy) *egress.Policy {
-	if p == nil || len(p.ProviderKey) == 0 && len(p.Secrets) == 0 && p.OnResponseHeaders == nil {
+	if p == nil || len(p.ProviderKey) == 0 && len(p.Secrets) == 0 && p.OnResponseHeaders == nil && p.ContentInspector == nil && p.ResponseInspector == nil {
 		return p
 	}
 	c := *p
-	c.ProviderKey, c.Secrets, c.OnResponseHeaders = nil, nil, nil
+	c.ProviderKey, c.Secrets, c.OnResponseHeaders, c.ContentInspector, c.ResponseInspector = nil, nil, nil, nil, nil
 	return &c
 }

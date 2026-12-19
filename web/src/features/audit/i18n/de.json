@@ -26,7 +26,8 @@
     "verified": "Kette verifiziert",
     "invalid": "Verifizierung der Kette oder eines Prüfpunkts fehlgeschlagen",
     "localCheck": "Prüft Kettenverknüpfungen und signierte Prüfpunkte mit dem Schlüssel dieses Servers.",
-    "cliHint": "Für eine vollständige Offlineprüfung einschließlich der Ereignissignaturen ausführen:"
+    "cliHint": "Für eine vollständige Offlineprüfung einschließlich der Ereignissignaturen ausführen:",
+    "selectOrganization": "Wählen Sie eine Organisation aus, um deren Audit-Kette zu prüfen."
   },
   "notice": {
     "signedAt": "Kette verifiziert · bestätigt bis Eintrag {{seq}} durch den Prüfpunkt vom {{time}}",
@@ -256,6 +257,7 @@
     "sessions_provider_record_create": "Anbieterschlüssel hinzugefügt",
     "sessions_provider_record_repoint": "Adresse des Anbieterschlüssels geändert",
     "sessions_provider_record_change_refused": "Änderung des Anbieterschlüssels abgelehnt",
+    "sessions_run_acp_file_write": "Sitzung hat eine Datei über ACP geschrieben",
     "sessions_run_activity": "Aktivität der Sitzung angesehen",
     "sessions_run_activity_agent": "Agentenaktivität einer Sitzung angesehen",
     "sessions_run_agent_start": "Sitzung von einer anderen Sitzung gestartet",
@@ -396,7 +398,16 @@
     "governance_access_lifted": "Ordnereinschränkung aufgehoben",
     "sessions_providers_assigned": "Regel der Anbieterzuweisung erfasst",
     "sessions_providers_lifted": "Regel der Anbieterzuweisung aufgehoben",
-    "sessions_restrictions_lifted": "Gespeicherte Vorgabe aufgehoben"
+    "sessions_restrictions_lifted": "Gespeicherte Vorgabe aufgehoben",
+    "sessions_run_queue_dispatch_denied": "Versand einer eingereihten Sitzungsnachricht abgelehnt",
+    "governance_approval_workspace_drift_blocked": "Genehmigung wegen Abweichung im Arbeitsbereich blockiert",
+    "governance_approval_workspace_drift_verified": "Arbeitsbereichszustand für Genehmigung geprüft",
+    "sessions_proxy_policy_block": "Ausgehender Sitzungsverkehr durch Inhaltsrichtlinie blockiert",
+    "sessions_proxy_policy_inspect": "Ausgehender Sitzungsverkehr durch Inhaltsrichtlinie geprüft",
+    "sessions_proxy_policy_observe": "Ausgehender Sitzungsverkehr durch Inhaltsrichtlinie protokolliert",
+    "sessions_proxy_policy_redact": "Ausgehender Sitzungsverkehr durch Inhaltsrichtlinie geschwärzt",
+    "governance_approval_escalation_blocked": "Genehmigungseskalation blockiert",
+    "governance_approval_escalation_routed": "Genehmigungseskalation weitergeleitet"
   },
   "targets": {
     "core_policy": "Richtlinie"

@@ -210,7 +210,8 @@ func (d *secretDoors) entries() []egress.SecretDoor {
 	out := make([]egress.SecretDoor, 0, len(d.doors))
 	for _, door := range d.doors {
 		out = append(out, egress.SecretDoor{Name: door.ref.Secret, Address: door.ref.Host,
-			StandInSHA256: sha256.Sum256([]byte(door.standIn)), Use: d.use(door)})
+			StandInSHA256: sha256.Sum256([]byte(door.standIn)), Use: d.use(door),
+			OnTLSError: d.tlsError(door)})
 	}
 	return out
 }
@@ -302,17 +303,33 @@ func (m *Module) settleGrantedSecrets(ctx context.Context, tenant model.TenantID
 	for i := range p.grantedSecretEnv {
 		ref := &p.grantedSecretEnv[i]
 		if ref.Withheld == secretWithheldNobodyToAsk {
+			m.warnf("sessions: granted secret withheld from launch",
+				"run_ref", runRef, "secret", ref.Secret, "grant", ref.Grant, "env", ref.Env,
+				"host", ref.Host, "reason", ref.Withheld, "detail", secretWithheldWords(*ref))
 			continue
 		}
 		ref.Withheld = ""
 		switch {
 		case p.RunOn != "":
 			ref.Withheld = secretWithheldAnotherNode
+			m.warnf("sessions: granted secret withheld from launch",
+				"run_ref", runRef, "secret", ref.Secret, "grant", ref.Grant, "env", ref.Env,
+				"host", ref.Host, "reason", ref.Withheld, "detail", secretWithheldWords(*ref))
 		case !proxied:
 			ref.Withheld = secretWithheldNoProxy
+			m.warnf("sessions: granted secret withheld from launch",
+				"run_ref", runRef, "secret", ref.Secret, "grant", ref.Grant, "env", ref.Env,
+				"host", ref.Host, "reason", ref.Withheld, "detail", secretWithheldWords(*ref))
 		default:
 			if refused, resolved := m.secretAddress(ctx, ref.Host); refused != "" || !resolved {
 				ref.Withheld = secretWithheldAddress
+				detail := refused
+				if !resolved {
+					detail = "address did not resolve from this server"
+				}
+				m.warnf("sessions: granted secret withheld from launch",
+					"run_ref", runRef, "secret", ref.Secret, "grant", ref.Grant, "env", ref.Env,
+					"host", ref.Host, "reason", ref.Withheld, "detail", detail)
 				continue
 			}
 			value, err := m.openGrantedSecret(ctx, tenant, *ref, use)
@@ -468,6 +485,18 @@ func (d *secretDoors) recordUse(door secretDoor, value []byte) bool {
 	return true
 }
 
+// tlsError returns the proxy callback that logs and records an untrusted upstream TLS
+// certificate at door's registered HTTPS address (never logging secret values or stand-ins).
+func (d *secretDoors) tlsError(door secretDoor) func(host, detail string) {
+	return func(host, detail string) {
+		reason := "upstream TLS certificate not trusted"
+		if detail != "" {
+			reason += " (" + detail + ")"
+		}
+		d.refuse(door, reason, "")
+	}
+}
+
 // refuse records, once for each reason, that a use of the secret was refused, and returns
 // the sentence the request is answered with. The refusal stands whether or not the entry
 // could be written.
@@ -479,6 +508,9 @@ func (d *secretDoors) refuse(door secretDoor, reason, sentence string) string {
 	if !first {
 		return sentence
 	}
+	d.m.warnf("sessions: granted secret withheld from request",
+		"run_ref", d.runRef, "secret", door.ref.Secret, "grant", door.ref.Grant,
+		"host", door.ref.Host, "reason", reason)
 	ctx, cancel := context.WithTimeout(context.Background(), secretUseTimeout)
 	defer cancel()
 	if _, err := d.m.transition(ctx, d.tenant, d.runRef, transitionInput{

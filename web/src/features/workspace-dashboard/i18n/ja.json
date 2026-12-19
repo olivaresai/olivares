@@ -117,7 +117,10 @@
       "gitea": "Gitea",
       "forgejo": "Forgejo",
       "git": "その他の Git サーバー（プッシュのみ）"
-    }
+    },
+    "missingBoth": "リモートを保存するには、リポジトリURLとトークンを入力してください。",
+    "missingRemote": "リモートを保存するにはリポジトリURLを入力してください。",
+    "missingCredential": "リモートを保存するにはトークンを入力してください。"
   },
   "serverFolders": {
     "addTitle": "このサーバーのフォルダーを追加",

@@ -416,3 +416,74 @@ it("sends cleanup body separately from request options", async () => {
   expect(JSON.parse(String(requests[0].body))).toEqual({ discard_worktree: true });
   expect(requests[1].body).toBeUndefined();
 });
+
+describe("request timeout and AbortSignal", () => {
+  it("rejects non-positive or non-finite timeoutMs at construction and per-call", async () => {
+    for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => new Client({ endpoint: "http://127.0.0.1:1", timeoutMs: bad })).toThrow(RangeError);
+    }
+    const c = new Client({
+      endpoint: "http://127.0.0.1:1",
+      fetch: async () => new Response("{}", { headers: { "Content-Type": "application/json" } }),
+    });
+    await expect(c.getV1ServerInfo({ timeoutMs: 0 })).rejects.toThrow(RangeError);
+    await expect(c.getV1ServerInfo({ timeoutMs: -5 })).rejects.toThrow(RangeError);
+  });
+
+  it("aborts stalled fetches after timeoutMs with TimeoutError and does not retry", async () => {
+    let calls = 0;
+    const c = new Client({
+      endpoint: "http://127.0.0.1:1",
+      timeoutMs: 25,
+      maxRetries: 2,
+      fetch: (_url, init) => {
+        calls++;
+        return new Promise<Response>((_resolve, reject) => {
+          const sig = init?.signal;
+          if (!sig) {
+            reject(new Error("missing signal"));
+            return;
+          }
+          if (sig.aborted) {
+            reject(sig.reason);
+            return;
+          }
+          sig.addEventListener("abort", () => reject(sig.reason), { once: true });
+        });
+      },
+    });
+    const err = await c.getV1ServerInfo().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(DOMException);
+    expect((err as DOMException).name).toBe("TimeoutError");
+    expect(calls).toBe(1);
+  });
+
+  it("composes caller-provided AbortSignal with the request timeout", async () => {
+    const caller = new AbortController();
+    const reason = new Error("caller-cancelled");
+    const c = new Client({
+      endpoint: "http://127.0.0.1:1",
+      timeoutMs: 5_000,
+      fetch: (_url, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          const sig = init?.signal;
+          if (!sig) {
+            reject(new Error("missing signal"));
+            return;
+          }
+          if (sig.aborted) {
+            reject(sig.reason);
+            return;
+          }
+          sig.addEventListener("abort", () => reject(sig.reason), { once: true });
+        }),
+    });
+    const pending = c.getV1ServerInfo({ signal: caller.signal });
+    caller.abort(reason);
+    await expect(pending).rejects.toBe(reason);
+
+    const preAborted = new AbortController();
+    preAborted.abort(reason);
+    await expect(c.getV1ServerInfo({ signal: preAborted.signal })).rejects.toBe(reason);
+  });
+});

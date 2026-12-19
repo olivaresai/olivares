@@ -108,6 +108,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		return sessionsClosureBodyDeclaration(true, sessionsDuplicateTemplateSchema()), true
 	case http.MethodPost + " /templates/{id}/apply":
 		return sessionsClosureBodyDeclaration(false, sessionsApplyTemplateSchema()), true
+	case http.MethodPost + " /templates/{id}/instantiate-schedule":
+		return sessionsClosureBodyDeclaration(true, sessionsInstantiateScheduleSchema()), true
 	case http.MethodPut + " /workspaces/{ref}/setup-command":
 		return sessionsClosureBodyDeclaration(true, sessionsClosureClosedObject(oas.Obj("command", oas.Obj("type", "string", "maxLength", maxSetupCommandBytes, "description", "Exact setup command text, at most 8192 UTF-8 bytes without NUL; empty clears it. Stored only, never executed by this operation.")), "command")), true
 	case http.MethodPost + " /workspaces/{ref}/setup-command/approve":
@@ -119,6 +121,8 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 			"base", oas.Obj("type", "string", "maxLength", 200, "description", "The branch a pull request goes into. Empty is main."),
 			"credential", oas.Obj("type", "string", "minLength", 1, "maxLength", maxRemoteCredential, "writeOnly", true, "description", "A token of an account that may push to the repository and open pull requests there. Sealed in the server's store; never answered and never given to a session."),
 		), "remote", "credential")), true
+	case http.MethodPost + " /network-folders":
+		return sessionsClosureBodyDeclaration(true, sessionsCreateNetworkFolderSchema()), true
 	case http.MethodPost + " /workspaces":
 		return sessionsClosureBodyDeclaration(true, sessionsCreateWorkspaceSchema()), true
 	case http.MethodPatch + " /workspaces/{ref}":
@@ -268,6 +272,7 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		http.MethodPost + " /runs/{ref}/archive",
 		http.MethodDelete + " /runs/{ref}/archive",
 		http.MethodDelete + " /templates/{id}",
+		http.MethodDelete + " /network-folders/{name}",
 		http.MethodDelete + " /workspaces/{ref}",
 		// The folder whose remote is removed is named by its path.
 		http.MethodDelete + " /workspaces/{ref}/remote",
@@ -292,6 +297,14 @@ func sessionsClosureRequestBodyDeclarationFor(method, pattern string) (sessionsC
 		}
 		// The sharing routes the Community build registers to refuse them (share_routes_noenterprise.go).
 		if decl, ok := sessionsShareBody(method, pattern); ok {
+			return decl, true
+		}
+		// K3 recurring session schedules (schedule_api.go).
+		if decl, ok := sessionsScheduleBody(method, pattern); ok {
+			return decl, true
+		}
+		// K3 bidirectional thread bridges (bridge_api.go / bridge_noenterprise.go).
+		if decl, ok := sessionsBridgeBody(method, pattern); ok {
 			return decl, true
 		}
 		return sessionsRunCheckpointsBody(method, pattern)
@@ -447,11 +460,24 @@ func sessionsTemplateBodySchema() map[string]any {
 		"record_io", sessionsClosureNullable(oas.Obj("type", "boolean")),
 		"require_truncate_protection", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Refuse read-only native launches on kernels that cannot block truncation of existing files. Omitted/null/false keeps the default launch and reports the kernel limit.")),
 	)))
+	mission := sessionsClosureNullable(sessionsClosureClosedObject(oas.Obj(
+		"default_prompt", sessionsClosureOptionalString("Default initial prompt for schedules instantiated from this mission template."),
+		"suggested_cron", sessionsClosureOptionalString("Suggested 5-field POSIX cron expression."),
+		"suggested_timezone", sessionsClosureOptionalString("Suggested explicit IANA timezone (e.g. UTC or Europe/Madrid)."),
+		"overlap_policy", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", ScheduleOverlapSkip, ScheduleOverlapCancelPrevious), "description", "Suggested overlap policy for recurring runs.")),
+		"max_turns", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0, "maximum", maxMissionMaxTurns)),
+		"max_fires_per_day", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0, "maximum", maxMissionMaxFiresPerDay)),
+		"max_concurrent_runs", sessionsClosureNullable(oas.Obj("type", "integer", "minimum", 0)),
+		"max_cost_micro_usd", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64", "minimum", 0)),
+		"delivery_mode", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", MissionDeliveryNone, MissionDeliveryChannelSummary, MissionDeliveryBridgeThread), "description", "Completion delivery mode for recurring runs.")),
+		"read_only_enforced", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Require read-only execution posture on schedules instantiated from this template.")),
+	)))
 	return sessionsClosureNullable(sessionsClosureClosedObject(oas.Obj(
 		"hooks", hooks,
 		"settings", settings,
 		"connectors", stringList,
 		"policies", policies,
+		"mission", mission,
 	)))
 }
 
@@ -493,6 +519,31 @@ func sessionsApplyTemplateSchema() map[string]any {
 		"workspace_ref", sessionsClosureOptionalString("Proposed workspace reference."),
 	)))
 	return sessionsClosureNullable(sessionsClosureClosedObject(oas.Obj("target", target)))
+}
+
+func sessionsInstantiateScheduleSchema() map[string]any {
+	return sessionsClosureClosedObject(oas.Obj(
+		"name", oas.Obj("type", "string", "minLength", 1, "maxLength", maxScheduleNameBytes),
+		"description", sessionsClosureOptionalString("Optional schedule description; defaults to the template description."),
+		"workspace_ref", oas.Obj("type", "string", "minLength", 1),
+		"driver", oas.Obj("type", "string", "minLength", 1),
+		"provider_ref", sessionsClosureOptionalString("Optional provider profile reference."),
+		"model", sessionsClosureOptionalString("Optional model identifier; defaults to the template model."),
+		"prompt", sessionsClosureOptionalString("Optional initial prompt override; defaults to mission.default_prompt."),
+		"permission_mode", sessionsClosureOptionalString("Optional permission mode; cannot relax template restrictions."),
+		"schedule_kind", sessionsClosureOptionalString("Cadence kind: cron or interval; defaults to cron when mission.suggested_cron is set."),
+		"cron_expr", sessionsClosureOptionalString("Optional 5-field POSIX cron override."),
+		"interval_seconds", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64")),
+		"timezone", sessionsClosureOptionalString("Optional IANA timezone override."),
+		"overlap_policy", sessionsClosureOptionalString("Optional overlap policy: skip or cancel_previous."),
+		"delivery_channel_id", sessionsClosureOptionalString("Optional channel ID for minimal-data completion delivery."),
+		"max_fires_per_day", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64")),
+		"max_session_duration_minutes", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64")),
+		"max_concurrent_runs", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64")),
+		"max_cost_micro_usd", sessionsClosureNullable(oas.Obj("type", "integer", "format", "int64")),
+		"read_only_enforced", sessionsClosureNullable(oas.Obj("type", "boolean")),
+		"run_on", sessionsClosureOptionalString("Remote fleet node target (requires Olivares AI Business)."),
+	), "name", "workspace_ref", "driver")
 }
 
 func sessionsCreateWorkspaceSchema() map[string]any {
@@ -949,4 +1000,21 @@ func sessionsProfileWorkGrantSchema() map[string]any {
 
 func sessionsDataClassSchema() map[string]any {
 	return sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum(dataClassValues...), "description", "Classification metadata; empty leaves it undeclared."))
+}
+
+func sessionsCreateNetworkFolderSchema() map[string]any {
+	return sessionsClosureClosedObject(oas.Obj(
+		"name", oas.Obj("type", "string", "pattern", "^[a-z0-9]{1,32}$", "description", "Lower-case ASCII alphanumeric network folder name (1 to 32 characters)."),
+		"protocol", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", netfolderProtoNFS4, netfolderProtoCIFS), "description", "Mount protocol (nfs4 or cifs). Empty/null is inferred from source.")),
+		"source", oas.Obj("type", "string", "minLength", 1, "maxLength", 512, "description", "Mount source: server:/export for nfs4 or //server/share for cifs."),
+		"mount_point", sessionsClosureOptionalString("Optional canonical host mount path under the network-folder mount root; empty/null defaults to <mount_root>/<name>."),
+		"workspace_ref", sessionsClosureOptionalString("Optional linked sessions.workspace reference."),
+		"mount_mode", sessionsClosureNullable(oas.Obj("type", "string", "enum", oas.Enum("", mountRW, mountRO, mountNoDelete), "description", "Folder mount mode (rw, ro, or write_no_delete). Empty/null defaults to rw.")),
+		"mount_options", sessionsClosureOptionalString("Optional comma-separated allowlisted non-secret mount options."),
+		"smb_username", sessionsClosureOptionalString("Optional non-secret SMB login username (cifs only)."),
+		"smb_password", sessionsClosureNullable(oas.Obj("type", "string", "maxLength", 512, "writeOnly", true, "description", "Optional write-only SMB password (cifs only), accepted only when a host mount helper is configured and host_already_mounted is false; refused otherwise, wiped from memory, and never stored, logged, or returned.")),
+		"owner_user_id", sessionsClosureOptionalString("Optional owning user UUID for personal SMB shares (cifs only)."),
+		"include_backup", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Whether the folder is marked for backup inclusion.")),
+		"host_already_mounted", sessionsClosureNullable(oas.Obj("type", "boolean", "description", "Required (true) when the server has no host mount helper: declares that the host CLI already installed the mount units and only metadata registration is needed.")),
+	), "name", "source")
 }

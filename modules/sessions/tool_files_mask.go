@@ -1122,7 +1122,37 @@ func (m *Module) maskLaunchToolFiles(lr *liveRun) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	_, err := maskToolFiles(ctx, tf, needles)
+	// Overwriting file bytes in place with '*' mutates stored tool files. Ask the legal
+	// holds under the store's disposition barrier first: while a hold covers this session
+	// (or any run whose mask it inherited), its tool files stay untouched on disk and stay
+	// listed as unproven so backups mask them on read without altering the held originals.
+	err := m.underLegalHolds(ctx, lr.tenant, "tool-files-mask", func(ctx context.Context) error {
+		for _, rref := range append([]string{lr.runRef}, handedFrom...) {
+			if rref == "" {
+				continue
+			}
+			if herr := m.guardRunOrSessionHold(ctx, lr.tenant, rref, "the tool's files",
+				"this session is under a legal hold; its tool files cannot be masked in place until the hold is released"); herr != nil {
+				var held []error
+				for _, path := range tf.paths() {
+					held = append(held, &unprovenMask{path: path, reason: herr})
+				}
+				return errors.Join(held...)
+			}
+		}
+		holdWindow("tool-files-mask", "destroy")
+		_, merr := maskToolFiles(ctx, tf, needles)
+		return merr
+	})
+	if err != nil && len(unprovenMasks(err)) == 0 {
+		var held []error
+		for _, path := range tf.paths() {
+			held = append(held, &unprovenMask{path: path, reason: err})
+		}
+		if len(held) > 0 {
+			err = errors.Join(held...)
+		}
+	}
 	if err == nil && tf.lost != "" {
 		// Values an earlier launch kept could not be opened: its files cannot be proven.
 		var lost []error

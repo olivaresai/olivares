@@ -17,6 +17,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 )
 
@@ -200,6 +201,10 @@ type DriverSessionConfig struct {
 	// DENY-CLOSED by default: without a wired gate the driver refuses every
 	// approval with the method's own refusal codec rather than granting one.
 	Approve func(context.Context, ProviderApprovalRequest) (ProviderApprovalDecision, error)
+
+	// OnFileWrite records a per-path audit entry for an ACP fs/write_text_file attempt
+	// before any bytes are written to disk. Returning an error refuses the write fail-closed.
+	OnFileWrite func(context.Context, ACPFileWriteAudit) error
 
 	// OnCommandsChanged invalidates the live session catalog after a native notice.
 	OnCommandsChanged func()
@@ -1019,6 +1024,9 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 		ProfileRef:           profileRef,
 		Approve: func(ctx context.Context, req ProviderApprovalRequest) (ProviderApprovalDecision, error) {
 			req.SessionRef = lr.claim.SID
+			if req.RunRef == "" {
+				req.RunRef = lr.runRef
+			}
 			decision, err := m.authorizeProviderApproval(ctx, tenant, req)
 			if err != nil {
 				m.publishApprovalFailure(lr, err)
@@ -1026,6 +1034,9 @@ func (m *Module) openDriverSession(lr *liveRun, d ProviderDriver, p CreateRunPar
 				m.publishPolicyRefusal(lr, decision.Reason)
 			}
 			return decision, err
+		},
+		OnFileWrite: func(ctx context.Context, ev ACPFileWriteAudit) error {
+			return m.recordACPFileWriteAudit(ctx, tenant, lr, d.Key(), ev)
 		},
 		AuthorityCheck:    func(ctx context.Context) error { return m.assertRunAuthority(ctx, lr) },
 		OnCommandsChanged: func() { lr.commands.dirty.Store(true) },
@@ -1080,6 +1091,51 @@ func (m *Module) productVersion() string {
 		return v
 	}
 	return "0.0.0-dev"
+}
+
+func (m *Module) recordACPFileWriteAudit(ctx context.Context, tenant model.TenantID, lr *liveRun, driver string, ev ACPFileWriteAudit) error {
+	if m == nil || lr == nil {
+		return errors.New("sessions: no run context for ACP file write audit")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	data := m.runtimeData(rctx)
+	if data == nil {
+		return errors.New("sessions: no data handle for ACP file write audit")
+	}
+	actor := model.ActorSystem
+	actorKind := model.ActorSystem
+	if lr.claim.SID != "" {
+		actor = "session:" + lr.claim.SID
+		actorKind = model.ActorAgent
+	}
+	meta := map[string]any{
+		"run_ref":         lr.runRef,
+		"driver":          driver,
+		"conversation_id": ev.ConversationID,
+		"turn_id":         ev.TurnID,
+		"path":            ev.Path,
+		"outcome":         ev.Outcome,
+		"via_prior_grant": ev.ViaPriorGrant,
+		"bytes":           ev.Bytes,
+	}
+	if ev.Reason != "" {
+		meta["reason"] = ev.Reason
+	}
+	return data.Mutate(rctx, tenant, func(sc store.Scope) error {
+		_, err := sc.Audit().Append(rctx, model.AuditDraft{
+			Actor:      actor,
+			ActorKind:  actorKind,
+			Action:     "sessions.run.acp_file_write",
+			TargetKind: runKind,
+			TargetID:   lr.runID,
+			Meta:       meta,
+		})
+		return err
+	})
 }
 
 // runDriverHandshake performs the owned handshake and, on success, nominates the

@@ -39,8 +39,25 @@ var orchestrationCapabilities = map[string]auth.Permission{
 	"decision.write": permDecisionWrite,
 }
 
+// sessionWorkGrantClears reports whether raw clears the stored work grant
+// rather than setting one (empty, null, {}, or "").
+func sessionWorkGrantClears(raw json.RawMessage) bool {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) || bytes.Equal(trimmed, []byte(`""`)) {
+		return true
+	}
+	var obj map[string]any
+	return json.Unmarshal(trimmed, &obj) == nil && len(obj) == 0
+}
+
+// setsSessionWorkGrant reports whether raw carries a non-clearing session_work_grant
+// payload (and therefore requires Business entitlement).
+func setsSessionWorkGrant(raw json.RawMessage) bool {
+	return len(raw) > 0 && !sessionWorkGrantClears(raw)
+}
+
 func normalizeProfileWorkGrant(raw json.RawMessage) (*SessionWorkGrant, error) {
-	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+	if sessionWorkGrantClears(raw) {
 		return nil, nil
 	}
 	var input struct {

@@ -668,14 +668,26 @@ export const BUSINESS_ONLY_VIEW_IDS: readonly string[] = Object.values(
   .flat()
   .map((view) => view.id)
 
+/** Modules above Community that omit a `title` in core/modulespec/modules.json (keeping
+ * their own refusal handlers) so module-spec.gen.ts leaves them out of PLACED_MODULES,
+ * yet whose console entries still take their edition placement. */
+const OWN_PLACED_MODULES: Readonly<
+  Record<string, { edition: PaidEdition; readsBelow: boolean }>
+> = {
+  finops: { edition: 'business', readsBelow: true },
+}
+
 /** The placement of each built-in view's module in the module spec (core/modulespec
  * `edition`, `reads_below`): the route gate's own, so a view never copies it. */
 const SPEC_PLACEMENT = new Map(
-  Object.entries(CONSOLE_ENTRIES).flatMap(([module, views]) =>
-    Object.hasOwn(PLACED_MODULES, module)
-      ? views.map((id) => [id, PLACED_MODULES[module]] as const)
-      : [],
-  ),
+  Object.entries(CONSOLE_ENTRIES).flatMap(([module, views]) => {
+    const placement = Object.hasOwn(PLACED_MODULES, module)
+      ? PLACED_MODULES[module]
+      : Object.hasOwn(OWN_PLACED_MODULES, module)
+        ? OWN_PLACED_MODULES[module]
+        : undefined
+    return placement ? views.map((id) => [id, placement] as const) : []
+  }),
 )
 
 /** The views of this build, without each one that yields its path (`yieldsTo`) to a view

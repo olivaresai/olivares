@@ -905,6 +905,94 @@ func TestContainerRunner_ReachTheEngineOnLoopbackThroughARelayNotTheHostNetwork(
 	}
 }
 
+func TestContainerRunner_SELinuxLoopbackUsesRelayNeverHostNetwork(t *testing.T) {
+	for _, label := range containerToolSELinuxTypes {
+		t.Run(label, func(t *testing.T) {
+			f := newFakeRuntime(t, "podman")
+			f.rt.SELinux = true
+			var got *egress.Policy
+			restorePrepare := prepareContainer
+			prepareContainer = func(_ context.Context, p egress.Policy, argv []string) ([]string, string, func() error, func(), error) {
+				got = &p
+				return argv, t.TempDir(), func() error { return nil }, func() {}, nil
+			}
+			t.Cleanup(func() { prepareContainer = restorePrepare })
+			restoreSELinux := hostSELinuxType
+			hostSELinuxType = func(string) (string, error) { return label, nil }
+			t.Cleanup(func() { hostSELinuxType = restoreSELinux })
+
+			spec := containerSpec(t)
+			spec.Env = append(spec.Env,
+				EnvVar{Name: "OLIVARES_HOOK_PEP_URL", Value: "http://127.0.0.1:7/"},
+				EnvVar{Name: "ANTHROPIC_BASE_URL", Value: "http://localhost:8080"},
+			)
+			spec.SessionMCPURL = "http://127.0.0.1:9/session/mcp"
+			p := launchContainer(t, f, spec)
+			_ = containerFrame(t, p)
+			argv := f.argv(t)
+			if indexOf(argv, "--network=host") >= 0 {
+				t.Fatalf("SELinux container launch fell back to --network=host: %q", argv)
+			}
+			if indexOf(argv, "--network=none") >= 0 {
+				t.Fatalf("SELinux loopback relay launch unexpectedly passed --network=none: %q", argv)
+			}
+			if indexOf(argv, "label=type:olivares_container_relay_t") < 0 {
+				t.Fatalf("SELinux loopback relay launch did not enter relay domain: %q", argv)
+			}
+			wantControls := []string{"http://127.0.0.1:7/", "http://127.0.0.1:9/session/mcp"}
+			wantProviders := []string{"http://localhost:8080"}
+			if got == nil || !got.OwnNetwork ||
+				!slices.Equal(slices.Sorted(slices.Values(got.Controls)), wantControls) ||
+				!slices.Equal(got.Providers, wantProviders) {
+				t.Fatalf("relay policy = %+v, want OwnNetwork with controls %q and providers %q", got, wantControls, wantProviders)
+			}
+		})
+	}
+}
+
+func TestContainerRunner_SELinuxLoopbackNonToolRefusesInsteadOfHostNetwork(t *testing.T) {
+	for _, label := range []string{"bin_t", "olivares_exec_t"} {
+		t.Run(label, func(t *testing.T) {
+			f := newFakeRuntime(t, "podman")
+			f.rt.SELinux = true
+			restorePrepare := prepareContainer
+			prepareContainer = func(_ context.Context, _ egress.Policy, argv []string) ([]string, string, func() error, func(), error) {
+				return argv, t.TempDir(), func() error { return nil }, func() {}, nil
+			}
+			t.Cleanup(func() { prepareContainer = restorePrepare })
+			restoreSELinux := hostSELinuxType
+			hostSELinuxType = func(string) (string, error) { return label, nil }
+			t.Cleanup(func() { hostSELinuxType = restoreSELinux })
+
+			spec := containerSpec(t)
+			spec.Env = append(spec.Env, EnvVar{Name: "OLIVARES_HOOK_PEP_URL", Value: "http://127.0.0.1:7/"})
+			if p, err := NewContainerRunner(f.rt).Launch(context.Background(), spec); err == nil {
+				_ = p.Stop(context.Background())
+				t.Fatalf("Launch accepted non-tool SELinux label %q with loopback endpoint", label)
+			}
+			if f.ran("argv") {
+				t.Fatalf("container CLI was invoked for refused non-tool SELinux label %q", label)
+			}
+		})
+	}
+}
+
+func TestContainerRunner_RunArgsRefusesLoopbackWithoutRelay(t *testing.T) {
+	for _, runtime := range []string{"podman", "docker"} {
+		t.Run(runtime, func(t *testing.T) {
+			spec := containerSpec(t)
+			spec.Env = append(spec.Env, EnvVar{Name: "OLIVARES_HOOK_PEP_URL", Value: "http://127.0.0.1:7/"})
+			args, err := newContainerRunner(ContainerRuntime{Path: runtime, Image: "test"}).runArgs(spec, "test", nil, nil)
+			if err == nil {
+				t.Fatalf("runArgs accepted loopback endpoint without relay: %q", args)
+			}
+			if indexOf(args, "--network=host") >= 0 {
+				t.Fatalf("runArgs emitted --network=host: %q", args)
+			}
+		})
+	}
+}
+
 func TestContainerRunner_AnImageThatWouldBeReadAsAnOptionIsRefused(t *testing.T) {
 	for _, image := range []string{"", "--privileged", "a b", "x\ny"} {
 		f := newFakeRuntime(t, "podman")

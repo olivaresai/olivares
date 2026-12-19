@@ -212,7 +212,7 @@ describe('every page sits in one place', () => {
 
   it('lists only pages of its own place in the strip above it', () => {
     const strays = listed.flatMap((v) =>
-      shownAt(v.path)
+      shownAt(v.path, 'business')
         .strip.filter((href) => href !== SETTINGS_UTILITY.path)
         .map((href) => viewAt(href))
         .filter(
@@ -229,7 +229,7 @@ describe('every page sits in one place', () => {
 
   it('marks exactly one place, the one that holds the page', () => {
     const wrong = listed.flatMap((v) => {
-      const shown = shownAt(v.path)
+      const shown = shownAt(v.path, 'business')
       const { marked } = shown
       if (placeOf(v) === 'settings' && shown.settings) return []
       const at = marked.map((href) => href.split('?')[0])

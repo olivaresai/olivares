@@ -96,6 +96,9 @@ func (a *EngineApprovals) Request(ctx context.Context, tenant model.TenantID, pr
 	if err != nil {
 		return Approval{}, err
 	}
+	if err := a.module.captureWorkspaceBaseline(ctx, d, mc, actor, actorKind, &in); err != nil {
+		return Approval{}, err
+	}
 	var out Approval
 	err = d.Mutate(ctx, func(sc store.Scope) error {
 		var err error
@@ -233,7 +236,38 @@ func (a *EngineApprovals) List(ctx context.Context, tenant model.TenantID, actio
 	return items, page, err
 }
 
+type approvalWorkspaceDirContextKey struct{}
+
+// WithApprovalWorkspaceDir attaches the caller's live workspace directory to ctx
+// so EngineApprovals.Consume verifies the caller's workspace against the
+// approval's bound baseline directory.
+func WithApprovalWorkspaceDir(ctx context.Context, workspaceDir string) context.Context {
+	workspaceDir = strings.TrimSpace(workspaceDir)
+	if workspaceDir == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, approvalWorkspaceDirContextKey{}, workspaceDir)
+}
+
+func approvalWorkspaceDirFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	dir, _ := ctx.Value(approvalWorkspaceDirContextKey{}).(string)
+	return strings.TrimSpace(dir)
+}
+
 func (a *EngineApprovals) Consume(ctx context.Context, tenant model.TenantID, ref, consumerID, policyVersion string) (ApprovalConsumption, error) {
+	return a.ConsumeInWorkspace(ctx, tenant, ref, consumerID, policyVersion, approvalWorkspaceDirFromContext(ctx))
+}
+
+// ConsumeInWorkspace spends an approved grant while passing the caller's actual
+// workspaceDir to VerifyBeforeConsume so directory binding is checked against
+// the approval's baseline directory rather than only comparing baseline to itself.
+func (a *EngineApprovals) ConsumeInWorkspace(ctx context.Context, tenant model.TenantID, ref, consumerID, policyVersion, workspaceDir string) (ApprovalConsumption, error) {
+	if strings.TrimSpace(workspaceDir) == "" {
+		workspaceDir = approvalWorkspaceDirFromContext(ctx)
+	}
 	ctx = api.DetachRequestContext(ctx)
 	d, mc, err := a.scope(tenant)
 	if err != nil {
@@ -243,7 +277,11 @@ func (a *EngineApprovals) Consume(ctx context.Context, tenant model.TenantID, re
 	if consumerID == "" || len(consumerID) > maxMatchLen || len(policyVersion) > maxMatchLen || containsInlineCredential(consumerID) || containsInlineCredential(policyVersion) {
 		return ApprovalConsumption{}, errors.New("invalid approval consumer")
 	}
-	return a.module.consumeApproval(ctx, d, mc, model.ID(ref), consumeApprovalRequest{ConsumerID: consumerID, PolicyVersion: policyVersion})
+	return a.module.consumeApproval(ctx, d, mc, model.ID(ref), consumeApprovalRequest{
+		ConsumerID:    consumerID,
+		PolicyVersion: policyVersion,
+		WorkspaceDir:  strings.TrimSpace(workspaceDir),
+	})
 }
 
 func (a *EngineApprovals) ConsumeEmergency(ctx context.Context, tenant model.TenantID, action, subjectKind, subjectRef string) (EmergencyConsumption, error) {
@@ -450,6 +488,11 @@ func (a *EngineApprovals) ReuseSessionAllowance(ctx context.Context, tenant mode
 		}
 		for _, row := range rows {
 			if !row.Bool(colSessionScopeAllowed) || row.String(colSubjectKind) != in.SubjectKind {
+				continue
+			}
+			// A workspace-bound approval requires per-execution tree-drift verification
+			// and cannot be silently reused via a cached session allowance.
+			if row.String(colWorkspaceSnapshot) != "" {
 				continue
 			}
 			var review approvalReviewRecord

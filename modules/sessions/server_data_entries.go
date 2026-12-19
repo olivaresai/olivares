@@ -43,9 +43,9 @@ var serverDataEntries = []string{
 	// directories of the tools and the engine.
 	"run", "session-workspaces", "session-worktrees", "session-checkpoints", "session-attachments",
 	"terminal-history", "files", "tool-tmp", "tmp",
-	// The installed tools, the applied release, model files, Git publication, the connected
-	// service's state, the public certificate, the quickstart's corpus and the backups.
-	"tools", "ota", "model-servers", "ollama", "gitpublish", "connect", "public", "quickstart", "backups",
+	// The installed tools, the applied release, the offline air-gap staging directory, model files,
+	// Git publication, the connected service's state, the public certificate, the quickstart's corpus and the backups.
+	"tools", "ota", "airgap", "model-servers", "ollama", "gitpublish", "connect", "public", "quickstart", "backups",
 	// The declared modules' own stores outside the registry (a SQLite core's store.OutsideStoreDir).
 	store.OutsideStoreDir,
 	// The engine's settings and state (with the saved console port the Server image's root step

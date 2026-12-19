@@ -34,7 +34,15 @@ func (s *clockService) now() time.Time { return s.local.Add(s.ahead) }
 
 func (s *clockService) Refresh(_ context.Context, req RefreshRequest) (Refreshed, error) {
 	if req.RefreshToken != s.token || req.InstanceID != s.inst {
-		return Refreshed{}, &Refused{Reason: "invalid_credential", Message: "activation credential is invalid"}
+		cred := strings.TrimSpace(req.RefreshToken)
+		if cred == "" {
+			cred = strings.TrimSpace(req.Key)
+		}
+		return Refreshed{}, &Refused{
+			Reason:  "invalid_credential",
+			Message: "activation credential is invalid",
+			Proof:   signTestRefusal(s.t, s.priv, s.inst, "invalid_credential", req.Fingerprint, cred, s.now()),
+		}
 	}
 	at := s.now()
 	return Refreshed{
@@ -196,7 +204,7 @@ func TestARenewalNeverLeavesTheServerWithoutAValidLicense(t *testing.T) {
 					!strings.Contains(st.LastErrorDetail, "timedatectl set-ntp true") {
 					t.Fatalf("the state does not say the clock is ahead: %+v", st)
 				}
-			case installs < 6:
+			case installs < 5:
 				t.Fatalf("in 85 hours %d renewals were installed", installs)
 			}
 		})

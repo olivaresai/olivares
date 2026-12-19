@@ -350,6 +350,9 @@ func openDirectoryActivationWitnesses(
 	if authority.roles.OwnerConfigured {
 		wantOwner = authority.roles.Owner
 	}
+	if err := pinTxSearchPath(ctx, ownerTx, s.dia); err != nil {
+		return out, fmt.Errorf("sqlstore: directory activation pin owner search_path: %w", err)
+	}
 	ownerPosture, err := s.dia.ConnRolePosture(ctx, ownerTx)
 	if err != nil {
 		return out, fmt.Errorf("sqlstore: directory activation pinned owner posture: %w", err)
@@ -369,6 +372,12 @@ func openDirectoryActivationWitnesses(
 		if err != nil {
 			return directoryActivationWitnesses{}, fmt.Errorf(
 				"sqlstore: directory activation begin pinned application witness: %w", err,
+			)
+		}
+		if err := pinTxSearchPath(ctx, out.app, s.dia); err != nil {
+			out.close()
+			return directoryActivationWitnesses{}, fmt.Errorf(
+				"sqlstore: directory activation pin application search_path: %w", err,
 			)
 		}
 		appPosture, postureErr := s.dia.ConnRolePosture(ctx, out.app)
@@ -408,6 +417,12 @@ func openDirectoryActivationWitnesses(
 		out.close()
 		return directoryActivationWitnesses{}, fmt.Errorf(
 			"sqlstore: directory activation begin pinned admin witness: %w", err,
+		)
+	}
+	if err := pinTxSearchPath(ctx, out.admin, s.dia); err != nil {
+		out.close()
+		return directoryActivationWitnesses{}, fmt.Errorf(
+			"sqlstore: directory activation pin admin search_path: %w", err,
 		)
 	}
 	adminPosture, err := s.dia.ConnRolePosture(ctx, out.admin)

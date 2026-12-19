@@ -13,12 +13,14 @@ import (
 )
 
 // KeyWrapper is the seam to an external KMS KEK. Implementations are supplied
-// by the Business edition (AWS KMS, Google Cloud KMS, Azure Key Vault); a
-// test supplies an in-process fake. The aad map is non-secret binding context
+// by the Business edition (AWS KMS, Google Cloud KMS, Azure Key Vault,
+// OpenBao/HashiCorp Vault Transit, KMIP 2.x, and PKCS#11 HSM sidecar); a test
+// supplies an in-process fake. The aad map is non-secret binding context
 // (e.g. the envelope purpose): backends that support authenticated context
-// (AWS EncryptionContext, GCP additionalAuthenticatedData) MUST bind it so a
-// ciphertext cannot be unwrapped under different context; backends that cannot
-// (Azure RSA-OAEP wrap has no AAD) ignore it — there the binding rests on the
+// (AWS EncryptionContext, GCP additionalAuthenticatedData, Vault Transit with
+// derived keys, KMIP/PKCS#11 AES-GCM) MUST bind it so a ciphertext cannot be
+// unwrapped under different context; backends that cannot (Azure RSA-OAEP,
+// non-derived Vault Transit, AES-KW) ignore it, and the binding rests on the
 // local AES-GCM AAD alone.
 type KeyWrapper interface {
 	// WrapKey wraps a small plaintext (a 32-byte DEK) under the remote KEK.
@@ -26,11 +28,13 @@ type KeyWrapper interface {
 	// UnwrapKey reverses WrapKey. It MUST fail if aad does not match what the
 	// ciphertext was wrapped under (where the provider supports AAD).
 	UnwrapKey(ctx context.Context, ciphertext []byte, aad map[string]string) ([]byte, error)
-	// KeyID is the non-secret KEK reference (ARN / resource name / key URL),
-	// recorded in the envelope for operability.
+	// KeyID is the non-secret KEK reference (ARN / resource name / key URL /
+	// vault-transit URI / kmip URI / RFC 7512 pkcs11 URI), recorded in the
+	// envelope for operability.
 	KeyID() string
-	// Provider names the backend ("aws-kms" | "gcp-kms" | "azure-kv"), recorded in
-	// the envelope and validated at open so a mis-pointed KEK fails loudly.
+	// Provider names the backend ("aws-kms" | "gcp-kms" | "azure-kv" |
+	// "vault-transit" | "kmip" | "pkcs11"), recorded in the envelope and
+	// validated at open so a mis-pointed KEK fails loudly.
 	Provider() string
 }
 
@@ -42,6 +46,9 @@ const (
 	ProviderAWS              = "aws-kms"
 	ProviderGCP              = "gcp-kms"
 	ProviderAzure            = "azure-kv"
+	ProviderVaultTransit     = "vault-transit"
+	ProviderKMIP             = "kmip"
+	ProviderPKCS11           = "pkcs11"
 	PurposeAuditSigningKey   = "audit-signing-key"
 	PurposeCatalogSigningKey = "catalog-signing-key"
 	PurposePolicySigningKey  = "policy-signing-key"

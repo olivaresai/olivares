@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 )
 
 // A profile's launch environment (launch_env): extra environment variables each new session
@@ -80,7 +81,7 @@ func forbiddenLaunchEnv(name string) (string, bool) {
 		return slices.ContainsFunc(parts, func(p string) bool { return strings.Contains(n, p) })
 	}
 	switch {
-	case strings.HasPrefix(n, "OLIVARES_"), n == envDisableAutoupdater, n == envAutoCompactWindow:
+	case strings.HasPrefix(n, "OLIVARES_"), n == envDisableAutoupdater, n == envAutoCompactWindow, n == cliruntime.ClaudeEnvEnableToolSearch:
 		return "the engine sets it itself", true
 	case has("KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "AUTH", "CREDENTIAL", "OAUTH"):
 		return "it carries a credential", true

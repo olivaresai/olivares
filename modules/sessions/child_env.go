@@ -79,9 +79,7 @@ var hookControlEnv = []string{envHookPEPURL, "OLIVARES_CODEX_HOOK_URL", "OLIVARE
 // CLI needs: PATH (to find node/claude/codex), HOME (its config + transcripts) and
 // locale/term/tmp basics. Session launches set HOME from the resolved profile;
 // the shared process runner also accepts non-session children without that value.
-var baseEnvAllow = []string{
-	"PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TERM", "TMPDIR", "TZ", "USER", "SHELL",
-}
+var baseEnvAllow = secret.ChildBaseEnv()
 
 // sanitizedEnv builds the child environment as an ALLOWLIST: ONLY the minimal
 // safe base (baseEnvAllow) plus the operator-named `allow` variables are inherited
@@ -235,24 +233,13 @@ func providerEnvName(name string) bool {
 	})
 }
 
-// engineSecretEnvName names a host variable the engine itself reads as a credential
-// outside the families above, which no run creator may forward: the AWS keys (ledger
-// signer, key custody, the AWS secret reader and connectors), the vault token the
-// vault secret reader falls back to, the PostgreSQL driver's passwords, the OTLP
-// exporters' headers, DATABASE_URL (the name the documented `--dsn env:` reference
-// gives the database) and any variable an `env:` reference has resolved in this
-// process. A base name is inherited anyway, so it is never one. A session still
-// gets its own value through secret_env: that comes from the tenant's vault, not
-// from the engine's environment.
-func engineSecretEnvName(name string) bool {
-	switch name {
-	case "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
-		"VAULT_TOKEN", "PGPASSWORD", "PGSSLPASSWORD", "DATABASE_URL",
-		"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TRACES_HEADERS", "OTEL_EXPORTER_OTLP_METRICS_HEADERS":
-		return true
-	}
-	return !slices.Contains(baseEnvAllow, name) && secret.EnvReferenced(name)
-}
+// engineSecretEnvName names a host variable outside the families above that belongs to
+// the engine, which no run creator may forward: what it reads as a credential, what its
+// service manager gives it and what its configuration references (secret.EngineEnv, the
+// rule every program the engine starts for someone else is held to). A session still
+// gets its own value through secret_env: that comes from the tenant's vault, not from
+// the engine's environment.
+func engineSecretEnvName(name string) bool { return secret.EngineEnv(name) }
 
 // providerHomeEnvName reports whether name selects a provider HOME on the child.
 //
@@ -493,7 +480,7 @@ func validateEnvAllow(names []string) error {
 			return badRequest("invalid or reserved env_allow name")
 		}
 		if engineSecretEnvName(name) {
-			return badRequest("env_allow may not name " + name + ": the engine reads it as a secret; give the session its own value through secret_env")
+			return badRequest("env_allow may not name " + name + ": the engine reads it as a secret or its service manager sets it; give the session its own value through secret_env")
 		}
 		seen[name] = true
 		names[i] = name

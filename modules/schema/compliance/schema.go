@@ -118,6 +118,26 @@ const (
 	// enterprise add-on adds NO tables of its own.
 	Nis2IncidentKind = model.Kind("compliance.nis2_incident")
 	Nis2IncidentTbl  = "compliance_nis2_incident" // 25 chars
+	// NIS 2 SLA countdown alert deduplication ledger. Records each claimed and
+	// fired milestone per incident so countdown notifications fire at most once
+	// across process restarts and HA failovers while releasing failed send claims.
+	Nis2SLAAlertKind = model.Kind("compliance.nis2_sla_alert")
+	Nis2SLAAlertTbl  = "compliance_nis2_sla_alert" // 25 chars
+	// GDPR compliance artifacts: Article 30 Record of Processing Activities (RoPA),
+	// Article 35 Data Protection Impact Assessment (DPIA) evidence packs, and
+	// Articles 15/20 Data Subject Access & Portability (DSAR) exports. Declared here
+	// so every edition registers identical schema and stored artifacts remain readable
+	// and exportable across edition transitions.
+	GdprRopaKind = model.Kind("compliance.gdpr_ropa")
+	GdprRopaTbl  = "compliance_gdpr_ropa" // 20 chars
+	GdprDpiaKind = model.Kind("compliance.gdpr_dpia")
+	GdprDpiaTbl  = "compliance_gdpr_dpia" // 20 chars
+	GdprDsarKind = model.Kind("compliance.gdpr_dsar")
+	GdprDsarTbl  = "compliance_gdpr_dsar" // 20 chars
+	// EU AI Act Art. 26 Deployer & Annex IV technical-documentation bundle.
+	// Populated by the enterprise EU AI Act packager and anchored to the audit ledger.
+	EUAIActAnnexIVKind = model.Kind("compliance.eu_ai_act_annex_iv")
+	EUAIActAnnexIVTbl  = "compliance_eu_ai_act_annex_iv" // 29 chars
 )
 
 // compliance_evidence_package columns — a sealed, immutable evidence package derived
@@ -414,6 +434,29 @@ const (
 	ColNIClassifiedAt = "classified_at"
 )
 
+// compliance_nis2_sla_alert columns — append-only deduplication ledger for NIS 2
+// SLA countdown notifications. Each row records one milestone firing for one
+// classified incident so alerts fire at most once across restarts and failovers.
+const (
+	ColNSIncidentID = "incident_id"
+	ColNSReference  = "reference"
+	ColNSMilestone  = "milestone"
+	ColNSFiredAt    = "fired_at"
+	ColNSDeliveryID = "notify_delivery_id"
+)
+
+// compliance_eu_ai_act_annex_iv columns — sealed EU AI Act Art. 26 Deployer &
+// Annex IV technical-documentation bundle snapshots.
+const (
+	ColAIVSystemRef = "system_ref"
+	ColAIVPayload   = "payload_json"
+	ColAIVDocSHA    = "doc_sha256"
+	ColAIVScopeNote = "scope_note"
+	ColAIVNote      = "bundle_note"
+	ColAIVCreatedBy = "created_by"
+	ColAIVCreatedAt = "generated_at"
+)
+
 // compliance_aims_pack columns — the maintained ISO/IEC 42001 AIMS certification-
 // readiness pack. organization_name is the entity this pack is prepared for (identity key).
 // The sections (soa, policy, risk_register, impact_assessments, lifecycle_controls,
@@ -492,6 +535,18 @@ const (
 	ColFKNote        = "fedramp_note"       // nullable
 	ColFKDocSHA      = "doc_sha256"
 	ColFKScopeNote   = "scope_note"
+)
+
+// compliance_gdpr_ropa, compliance_gdpr_dpia, and compliance_gdpr_dsar columns —
+// sealed GDPR Article 30 RoPA snapshots, Article 35 DPIA evidence dossiers, and
+// Articles 15/20 DSAR subject access exports. Each row is anchored to the audit
+// ledger head (seq + hash) and carries a SHA-256 digest of its canonical payload.
+const (
+	ColGDPRPayload          = "payload_json"
+	ColGDPRDocSHA           = "doc_sha256"
+	ColGDPRSubjectID        = "subject_id"
+	ColGDPRRedactionSummary = "redaction_summary_json"
+	ColGDPRRequestedBy      = "requested_by"
 )
 
 // Principal declarations shared by several columns below. Each cited line holds
@@ -1141,6 +1196,55 @@ func RegisterWith(reg store.ExtensionRegistry, policy Disposition) error {
 		return err
 	}
 
+	// NIS 2 SLA countdown alert deduplication ledger. Mutable operational claim
+	// table: each milestone is claimed once per (tenant, incident, milestone) before
+	// external delivery so concurrent HA nodes never emit duplicate alerts, and a
+	// failed delivery deletes its claim row so the next tick retries cleanly.
+	if err := reg.Register(model.EntityDescriptor{
+		Kind:  Nis2SLAAlertKind,
+		Table: Nis2SLAAlertTbl,
+		Fields: []model.FieldSpec{
+			{Name: ColNSIncidentID, Kind: model.KindUUID, Indexed: true, Principal: model.None("the NIS 2 incident row id, only used for SLA deduplication: nis2slapump.go:185, nis2slapump.go:392")},
+			{Name: ColNSReference, Kind: model.KindText, Indexed: true, Principal: model.None("the operator's incident reference, only recorded in SLA alert rows: nis2slapump.go:256")},
+			{Name: ColNSMilestone, Kind: model.KindText, Indexed: true, Principal: model.None("a NIS 2 SLA milestone label from a closed set: nis2slapump.go:186, nis2slapump.go:393")},
+			{Name: ColNSFiredAt, Kind: model.KindTimestamp, Indexed: true},
+			{Name: ColNSDeliveryID, Kind: model.KindText, Nullable: true, Principal: model.None("an opaque notification delivery identifier, only recorded for auditability: nis2slapump.go:259, nis2slapump.go:315")},
+		},
+		Indexes: []model.IndexSpec{{
+			Name:    "compliance_nis2_sla_alert_uniq",
+			Columns: []string{model.ColTenantID, ColNSIncidentID, ColNSMilestone},
+			Unique:  true,
+		}},
+	}); err != nil {
+		return err
+	}
+
+	// EU AI Act Art. 26 Deployer & Annex IV technical-documentation bundles.
+	// Mutable (deletable under hold rules); generate/export/delete self-audit
+	// semantically. Anchored to the audit ledger head for tamper-evidence.
+	if err := reg.Register(model.EntityDescriptor{
+		Kind:         EUAIActAnnexIVKind,
+		Preservation: model.PreservationMaterial,
+		Table:        EUAIActAnnexIVTbl,
+		Fields: []model.FieldSpec{
+			{Name: ColAIVSystemRef, Kind: model.KindText, Indexed: true, Principal: model.None("the AI system reference or tenant scope identifier, only rendered: euaiact.go:70")},
+			{Name: ColAIVPayload, Kind: model.KindJSON, Principal: pdeclNoneStoredDoc},
+			{Name: ColAIVDocSHA, Kind: model.KindText, Principal: pdeclNoneDigest},
+			{Name: ColAIVScopeNote, Kind: model.KindText, Nullable: true, Principal: model.None("operator scope prose, only rendered: euaiact.go:72")},
+			{Name: ColAIVNote, Kind: model.KindText, Nullable: true, Principal: model.None("packager coverage caveat, only rendered: euaiact.go:73")},
+			{Name: ColAIVCreatedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
+			{Name: ColAIVCreatedAt, Kind: model.KindTimestamp, Indexed: true},
+			{Name: ColLedgerSeq, Kind: model.KindInt},
+			{Name: ColLedgerHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneLedgerHash},
+		},
+		Indexes: []model.IndexSpec{{
+			Name:    "compliance_eu_ai_act_annex_iv_sys_idx",
+			Columns: []string{model.ColTenantID, ColAIVSystemRef},
+		}},
+	}); err != nil {
+		return err
+	}
+
 	// the US state AI law compliance-depth pack. MUTABLE (re-generate replaces the
 	// active pack per tenant); NOT descriptor-Audited — generate/delete self-audit
 	// semantically with rich meta. One active pack per tenant. The pack holds the
@@ -1256,7 +1360,7 @@ func RegisterWith(reg store.ExtensionRegistry, policy Disposition) error {
 	// self-audit semantically with rich meta. One active KSI doc per tenant. The document
 	// holds the machine-readable KSIs (OSCAL v1.1.3) and authorization package structure,
 	// anchored to the ledger head for tamper-evidence.
-	return reg.Register(model.EntityDescriptor{
+	if err := reg.Register(model.EntityDescriptor{
 		Kind:         FedRAMPKSIKind,
 		Preservation: model.PreservationMaterial,
 		Table:        FedRAMPKSITbl,
@@ -1282,6 +1386,62 @@ func RegisterWith(reg store.ExtensionRegistry, policy Disposition) error {
 			Columns: []string{model.ColTenantID},
 			Unique:  true,
 		}},
+	}); err != nil {
+		return err
+	}
+
+	// GDPR Article 30 Record of Processing Activities (RoPA) snapshots.
+	if err := reg.Register(model.EntityDescriptor{
+		Kind:         GdprRopaKind,
+		Preservation: model.PreservationMaterial,
+		Table:        GdprRopaTbl,
+		Fields: []model.FieldSpec{
+			{Name: ColGDPRPayload, Kind: model.KindJSON, Principal: pdeclNoneStoredDoc},
+			{Name: ColGDPRDocSHA, Kind: model.KindText, Principal: pdeclNoneDigest},
+			{Name: ColGeneratedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
+			{Name: ColGeneratedAt, Kind: model.KindTimestamp, Indexed: true},
+			{Name: ColLedgerSeq, Kind: model.KindInt},
+			{Name: ColLedgerHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneLedgerHash},
+		},
+	}); err != nil {
+		return err
+	}
+
+	// GDPR Article 35 Data Protection Impact Assessment (DPIA) evidence dossiers.
+	if err := reg.Register(model.EntityDescriptor{
+		Kind:         GdprDpiaKind,
+		Preservation: model.PreservationMaterial,
+		Table:        GdprDpiaTbl,
+		Fields: []model.FieldSpec{
+			{Name: ColTitle, Kind: model.KindText, Indexed: true, Principal: model.None("an operator-supplied DPIA title, only rendered: gdpr.go:137")},
+			{Name: ColSubjectRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.None("the system or processing scope reference under DPIA assessment, only rendered: gdpr.go:138")},
+			{Name: ColGDPRPayload, Kind: model.KindJSON, Principal: pdeclNoneStoredDoc},
+			{Name: ColGDPRDocSHA, Kind: model.KindText, Principal: pdeclNoneDigest},
+			{Name: ColGeneratedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
+			{Name: ColGeneratedAt, Kind: model.KindTimestamp, Indexed: true},
+			{Name: ColLedgerSeq, Kind: model.KindInt},
+			{Name: ColLedgerHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneLedgerHash},
+		},
+	}); err != nil {
+		return err
+	}
+
+	// GDPR Articles 15 and 20 Data Subject Access & Portability (DSAR) exports.
+	return reg.Register(model.EntityDescriptor{
+		Kind:         GdprDsarKind,
+		Preservation: model.PreservationMaterial,
+		Table:        GdprDsarTbl,
+		Fields: []model.FieldSpec{
+			{Name: ColGDPRSubjectID, Kind: model.KindText, Indexed: true, Principal: model.Scan(model.ClassEvidence)},
+			{Name: ColSubjectKind, Kind: model.KindText, Indexed: true, Principal: pdeclNoneErasureKind},
+			{Name: ColGDPRRedactionSummary, Kind: model.KindJSON, Principal: pdeclNoneStoredDoc},
+			{Name: ColGDPRPayload, Kind: model.KindJSON, Principal: pdeclNoneStoredDoc},
+			{Name: ColGDPRDocSHA, Kind: model.KindText, Principal: pdeclNoneDigest},
+			{Name: ColGDPRRequestedBy, Kind: model.KindText, Principal: pdeclActorEvidence},
+			{Name: ColGeneratedAt, Kind: model.KindTimestamp, Indexed: true},
+			{Name: ColLedgerSeq, Kind: model.KindInt},
+			{Name: ColLedgerHash, Kind: model.KindText, Nullable: true, Principal: pdeclNoneLedgerHash},
+		},
 	})
 }
 

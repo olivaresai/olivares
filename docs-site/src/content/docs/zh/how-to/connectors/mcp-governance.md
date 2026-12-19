@@ -46,6 +46,13 @@ MUST 将其视为不可信。本 source 产生的每一条边都是一个**已�
 | `config_path` | 一个 Claude Code `.mcp.json` 的路径，其 `mcpServers` 会被自省 |
 | `timeout` | 每服务器的自省超时 |
 
+用 `command` 启动的服务器会得到主机的环境，但不含属于引擎的变量：所有 `OLIVARES_*` 名称、引擎作为凭据读取的变量
+（`AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY`、`AWS_SESSION_TOKEN`、`VAULT_TOKEN`、`PGPASSWORD`、
+`PGSSLPASSWORD`、`PGPASSFILE`、`PGSERVICEFILE`、
+`DATABASE_URL` 和 `OTEL_EXPORTER_OTLP_*HEADERS`）、systemd 交给引擎服务的变量，以及引擎配置
+通过 `env:` 引用读取的每个变量。引擎日志会列出被扣留的名称。如果某个服务器需要其中之一，请在该服务器的 `env`
+块中写明：`"VAULT_TOKEN": "env:VAULT_TOKEN"` 会传递引擎的值，而不必把它写进配置。其他值按所写内容原样传递；引用未设置的变量时也是如此，日志会写明该变量。
+
 ## 治理层（每一层皆可选启用，每一层皆诚实）
 
 - **态势扫描**（`posture_scan`，默认 `true`）—— 扫描自省得到的目录元数据，

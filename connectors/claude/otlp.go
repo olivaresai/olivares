@@ -5,6 +5,9 @@ package claude
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -14,10 +17,14 @@ import (
 	colmetricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	coltracepb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/olivaresai/olivares/connectors/internal/otlptime"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // maxOTLPBody caps an OTLP/HTTP request body. Claude Code batches are small; this
@@ -66,7 +73,61 @@ type receiver struct {
 	// labelKeys is the operator's resource_labels allowlist: the
 	// OTEL_RESOURCE_ATTRIBUTES keys honored as attribution labels. Empty = off.
 	labelKeys []string
+	// authToken, when non-empty, requires inbound OTLP HTTP/gRPC and hook requests
+	// to present a matching Bearer token. Empty preserves zero-config loopback
+	// defaults; non-loopback binds without a token are refused by validateOTLPBind.
+	authToken string
 	now       func() time.Time
+}
+
+// ErrOTLPAuthRequired is returned when an OTLP receiver is asked to bind a
+// non-loopback address without an inbound authentication token configured.
+var ErrOTLPAuthRequired = errors.New("claude: otlp receiver requires auth_token for non-loopback bind")
+
+// setAuthToken configures an optional Bearer token required on inbound OTLP
+// HTTP/gRPC and hook requests. Empty disables token authentication for loopback setups.
+func (r *receiver) setAuthToken(token string) {
+	r.authToken = strings.TrimSpace(token)
+}
+
+// validateOTLPBind refuses a non-loopback bind address when authToken is empty,
+// while preserving zero-config loopback (127.0.0.1, ::1, localhost) defaults.
+func validateOTLPBind(addr, authToken string) error {
+	if strings.TrimSpace(authToken) != "" || netbind.IsLoopback(addr) {
+		return nil
+	}
+	return fmt.Errorf("%w: %q", ErrOTLPAuthRequired, addr)
+}
+
+// bearerTokenMatches reports whether headerValue carries "Bearer <want>" using a
+// constant-time comparison on the token bytes.
+func bearerTokenMatches(headerValue, want string) bool {
+	if want == "" {
+		return true
+	}
+	scheme, token, ok := strings.Cut(headerValue, " ")
+	if !ok || !strings.EqualFold(scheme, "bearer") {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1
+}
+
+// authorizeGRPC verifies incoming gRPC "authorization" metadata against
+// r.authToken when configured, returning codes.Unauthenticated on failure.
+func (r *receiver) authorizeGRPC(ctx context.Context) error {
+	if r.authToken == "" {
+		return nil
+	}
+	md, ok := metadata.FromIncomingContext(ctx)
+	if !ok {
+		return status.Error(codes.Unauthenticated, "missing authorization metadata")
+	}
+	for _, v := range md.Get("authorization") {
+		if bearerTokenMatches(v, r.authToken) {
+			return nil
+		}
+	}
+	return status.Error(codes.Unauthenticated, "invalid authorization token")
 }
 
 // Span names that carry the subagent identity attributes (VERIFIED
@@ -121,7 +182,10 @@ type logsService struct {
 }
 
 // Export ingests a logs batch and acknowledges full success (empty partial).
-func (s *logsService) Export(_ context.Context, req *collogspb.ExportLogsServiceRequest) (*collogspb.ExportLogsServiceResponse, error) {
+func (s *logsService) Export(ctx context.Context, req *collogspb.ExportLogsServiceRequest) (*collogspb.ExportLogsServiceResponse, error) {
+	if err := s.r.authorizeGRPC(ctx); err != nil {
+		return nil, err
+	}
 	s.r.ingestLogs(req)
 	return &collogspb.ExportLogsServiceResponse{}, nil
 }
@@ -138,7 +202,10 @@ type metricsService struct {
 }
 
 // Export maps a metrics batch (liveness/identity) and acknowledges full success.
-func (s *metricsService) Export(_ context.Context, req *colmetricspb.ExportMetricsServiceRequest) (*colmetricspb.ExportMetricsServiceResponse, error) {
+func (s *metricsService) Export(ctx context.Context, req *colmetricspb.ExportMetricsServiceRequest) (*colmetricspb.ExportMetricsServiceResponse, error) {
+	if err := s.r.authorizeGRPC(ctx); err != nil {
+		return nil, err
+	}
 	s.r.ingestMetrics(req)
 	return &colmetricspb.ExportMetricsServiceResponse{}, nil
 }
@@ -156,7 +223,10 @@ type traceService struct {
 }
 
 // Export maps a trace batch (liveness/identity) and acknowledges full success.
-func (s *traceService) Export(_ context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
+func (s *traceService) Export(ctx context.Context, req *coltracepb.ExportTraceServiceRequest) (*coltracepb.ExportTraceServiceResponse, error) {
+	if err := s.r.authorizeGRPC(ctx); err != nil {
+		return nil, err
+	}
 	s.r.ingestTraces(req)
 	return &coltracepb.ExportTraceServiceResponse{}, nil
 }
@@ -298,7 +368,23 @@ func (r *receiver) httpHandler(hookPath string) http.Handler {
 		decodeAndAck(w, req, &e, func() { r.ingestTraces(&e) }, &coltracepb.ExportTraceServiceResponse{})
 	}))
 	mux.Handle(hookPath, hookHandler(r.onHook, r.onHookDecide, r.now))
-	return mux
+	return r.withAuth(mux)
+}
+
+// withAuth wraps an HTTP handler with constant-time Bearer token verification
+// when authToken is configured. Requests without a matching Authorization header
+// are rejected 401 before the body is read.
+func (r *receiver) withAuth(next http.Handler) http.Handler {
+	if r.authToken == "" {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if !bearerTokenMatches(req.Header.Get("Authorization"), r.authToken) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		next.ServeHTTP(w, req)
+	})
 }
 
 // decodeAndAck handles one OTLP/HTTP request: it POST-guards, decodes the body

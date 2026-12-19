@@ -186,7 +186,8 @@
     "menu": "{{name}} 的选项",
     "update": "更新",
     "updateTo": "更新到 {{version}}",
-    "details": "安装详情"
+    "details": "安装详情",
+    "updateUnavailable": "当前无法执行更新。"
   },
   "details": {
     "title": "{{name}}：安装详情",

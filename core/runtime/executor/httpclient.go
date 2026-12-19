@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // This file holds the minimal, stdlib-only HTTP clients the imperative backends
@@ -74,7 +76,7 @@ func tlsBearerClient(caPEM []byte, insecure bool, timeout time.Duration) (*http.
 	}
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &http.Transport{TLSClientConfig: tlsCfg},
+		Transport: airgap.GuardTransport(&http.Transport{TLSClientConfig: tlsCfg}),
 	}, nil
 }
 

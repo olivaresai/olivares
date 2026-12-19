@@ -20,7 +20,7 @@ const SELinuxPolicyReleaseFile = "/usr/share/olivares-selinux/release"
 // built from this tree, which the product's rpm requires (packaging/nfpm/packages.json; appliance/selinux/test_spec.py
 // checks they agree). An update can still leave an older one (rpm -U --nodeps, a tarball over a package install, a
 // repository that pins the policy package), and the rules this engine needs are then missing.
-const SELinuxPolicyFloor = "1.0.0-59"
+const SELinuxPolicyFloor = "1.0.0-61"
 
 // SELinuxPolicyBehind reports an installed policy package older than SELinuxPolicyFloor. installed says the policy
 // package is installed (one of SELinuxPolicyPackages is there); read returns its release record, the contents of

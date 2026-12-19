@@ -62,6 +62,7 @@ docs-site/src/content/docs/de/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/de/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/de/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/de/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/de/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/de/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/de/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/de/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -105,6 +106,7 @@ docs-site/src/content/docs/es/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/es/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/es/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/es/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/es/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/es/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/es/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/es/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -149,6 +151,7 @@ docs-site/src/content/docs/fr/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/fr/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/fr/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/fr/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -206,6 +209,7 @@ docs-site/src/content/docs/ja/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/ja/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/ja/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/ja/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/ja/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/ja/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/ja/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/ja/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -252,6 +256,7 @@ docs-site/src/content/docs/reference/modules/i-inventory.md	engineer	docs	Docume
 docs-site/src/content/docs/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -296,6 +301,7 @@ docs-site/src/content/docs/ru/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/ru/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/ru/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/ru/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/ru/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/ru/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/ru/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/ru/reference/modules/ix-security.md	engineer	docs	Documentation placement
@@ -340,6 +346,7 @@ docs-site/src/content/docs/zh/reference/modules/i-inventory.md	engineer	docs	Doc
 docs-site/src/content/docs/zh/reference/modules/identity.md	community	docs	Documentation placement
 docs-site/src/content/docs/zh/reference/modules/ii-sessions.md	community	docs	Documentation placement
 docs-site/src/content/docs/zh/reference/modules/iii-access-map.md	engineer	docs	Documentation placement
+docs-site/src/content/docs/zh/reference/modules/index.md	community	docs	Documentation placement
 docs-site/src/content/docs/zh/reference/modules/inferenceproxy.md	engineer	docs	Documentation placement
 docs-site/src/content/docs/zh/reference/modules/iv-orchestration.md	business	docs	Documentation placement
 docs-site/src/content/docs/zh/reference/modules/ix-security.md	engineer	docs	Documentation placement

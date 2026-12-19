@@ -15,42 +15,44 @@ import (
 // the store and in a backup where the build does not carry modules/knowledge; its
 // readers live in modules/knowledge, which the bare citations below name.
 const (
-	BaseKind          model.Kind = "knowledge.base"
-	BaseTable                    = "knowledge_base"
-	DocumentKind      model.Kind = "knowledge.document"
-	DocumentTable                = "knowledge_document"
-	ChunkKind         model.Kind = "knowledge.chunk"
-	ChunkTable                   = "knowledge_chunk"
-	PromptKind        model.Kind = "knowledge.prompt"
-	PromptTable                  = "knowledge_prompt"
-	RevisionKind      model.Kind = "knowledge.prompt_revision"
-	RevisionTable                = "knowledge_prompt_revision"
-	MemoryKind        model.Kind = "knowledge.memory"
-	MemoryTable                  = "knowledge_memory"
-	CtxPolicyKind     model.Kind = "knowledge.context_policy"
-	CtxPolicyTable               = "knowledge_context_policy"
-	LineageKind       model.Kind = "knowledge.lineage"
-	LineageTable                 = "knowledge_lineage"
-	LabelKind         model.Kind = "knowledge.sensitivity_label"
-	LabelTable                   = "knowledge_sensitivity_label"
-	PIIScanKind       model.Kind = "knowledge.pii_scan"
-	PIIScanTable                 = "knowledge_pii_scan"
-	DLPRuleKind       model.Kind = "knowledge.dlp_rule"
-	DLPRuleTable                 = "knowledge_dlp_rule"
-	DLPEventKind      model.Kind = "knowledge.dlp_event"
-	DLPEventTable                = "knowledge_dlp_event"
-	ScopedMemoryKind  model.Kind = "knowledge.memory_scoped"
-	ScopedMemoryTable            = "knowledge_memory_scoped"
-	SyncStateKind     model.Kind = "knowledge.sync_state"
-	SyncStateTable               = "knowledge_sync_state"
-	ExtLabelKind      model.Kind = "knowledge.external_label"
-	ExtLabelTable                = "knowledge_external_label"
-	DataProductKind   model.Kind = "knowledge.data_product"
-	DataProductTable             = "knowledge_data_product"
-	DataContractKind  model.Kind = "knowledge.data_contract"
-	DataContractTable            = "knowledge_data_contract"
-	DPEventKind       model.Kind = "knowledge.dp_event"
-	DPEventTable                 = "knowledge_dp_event"
+	BaseKind            model.Kind = "knowledge.base"
+	BaseTable                      = "knowledge_base"
+	DocumentKind        model.Kind = "knowledge.document"
+	DocumentTable                  = "knowledge_document"
+	ChunkKind           model.Kind = "knowledge.chunk"
+	ChunkTable                     = "knowledge_chunk"
+	PromptKind          model.Kind = "knowledge.prompt"
+	PromptTable                    = "knowledge_prompt"
+	RevisionKind        model.Kind = "knowledge.prompt_revision"
+	RevisionTable                  = "knowledge_prompt_revision"
+	MemoryKind          model.Kind = "knowledge.memory"
+	MemoryTable                    = "knowledge_memory"
+	CtxPolicyKind       model.Kind = "knowledge.context_policy"
+	CtxPolicyTable                 = "knowledge_context_policy"
+	LineageKind         model.Kind = "knowledge.lineage"
+	LineageTable                   = "knowledge_lineage"
+	LabelKind           model.Kind = "knowledge.sensitivity_label"
+	LabelTable                     = "knowledge_sensitivity_label"
+	PIIScanKind         model.Kind = "knowledge.pii_scan"
+	PIIScanTable                   = "knowledge_pii_scan"
+	DLPRuleKind         model.Kind = "knowledge.dlp_rule"
+	DLPRuleTable                   = "knowledge_dlp_rule"
+	DLPEventKind        model.Kind = "knowledge.dlp_event"
+	DLPEventTable                  = "knowledge_dlp_event"
+	ScopedMemoryKind    model.Kind = "knowledge.memory_scoped"
+	ScopedMemoryTable              = "knowledge_memory_scoped"
+	SyncStateKind       model.Kind = "knowledge.sync_state"
+	SyncStateTable                 = "knowledge_sync_state"
+	ExtLabelKind        model.Kind = "knowledge.external_label"
+	ExtLabelTable                  = "knowledge_external_label"
+	DataProductKind     model.Kind = "knowledge.data_product"
+	DataProductTable               = "knowledge_data_product"
+	DataContractKind    model.Kind = "knowledge.data_contract"
+	DataContractTable              = "knowledge_data_contract"
+	DPEventKind         model.Kind = "knowledge.dp_event"
+	DPEventTable                   = "knowledge_dp_event"
+	MemoryProposalKind  model.Kind = "knowledge.memory_proposal"
+	MemoryProposalTable            = "knowledge_memory_proposal"
 )
 
 // Column names across the knowledge entities.
@@ -178,6 +180,24 @@ const (
 	colEventType   = "event_type"
 	colSeverity    = "severity"
 	colDetails     = "details"
+
+	colProposerUserID     = "proposer_user_id"
+	colProposerSessionRef = "proposer_session_ref"
+	colScopeUserRef       = "scope_user_ref"
+	colScopeSessionRef    = "scope_session_ref"
+	colMemoryKey          = "memory_key"
+	colProposedContent    = "proposed_content"
+	colContentSHA256      = "content_sha256"
+	colUnifiedDiff        = "unified_diff"
+	colTTLSeconds         = "ttl_seconds"
+	colScanVerdict        = "scan_verdict"
+	colScanFindingsJSON   = "scan_findings_json"
+	colApprovalID         = "approval_id"
+	colState              = "state"
+	colDecidedBy          = "decided_by"
+	colDecidedAt          = "decided_at"
+	colAppliedMemoryID    = "applied_memory_id"
+	colIdempotencyKey     = "idempotency_key"
 )
 
 type chunkRef struct {
@@ -197,6 +217,16 @@ type classHit struct {
 	Severity string `json:"severity"`
 }
 
+type memoryProposalFinding struct {
+	Code       string   `json:"code"`
+	Severity   string   `json:"severity"`
+	Verdict    string   `json:"verdict"`
+	Path       string   `json:"path,omitempty"`
+	Summary    string   `json:"summary"`
+	DetailHash string   `json:"detail_hash,omitempty"`
+	OWASP      []string `json:"owasp,omitempty"`
+}
+
 var (
 	pdeclActorEvidence = model.Ref(model.EncodeUserRef, model.ClassEvidence)
 	pdeclNoneDigest    = model.None("a hex SHA-256 digest produced by hashHex, only compared or rendered: helpers.go:187-190")
@@ -212,12 +242,21 @@ var (
 	pdeclNoneSensClass = model.None("a sensitivity class id from the classifier catalog, compared only with DLP rule classes: ports.go:140-151, dlp.go:67-81")
 	pdeclACL           = model.Nested([]string{}, model.ClassEvidence,
 		model.Leaf("[]", model.None("a permission reference, matched only against the reader's resolved group refs: vector.go:63-80, retrieval.go:195, ingest.go:421-424, cmd/olivares/knowledgeguard.go:195-200")))
-	pdeclSensClasses     = model.Nested([]string{}, model.ClassEvidence, model.Leaf("[]", pdeclNoneSensClass))
-	pdeclChunkProvenance = model.None("a chunk provenance field (row ids and source labels), recorded and rendered only: query.go:304-307, lineage.go:43-44")
-	pdeclNoneMemAgent    = model.None("a caller-declared agent namespace ref, matched only for equality and used as the agent hold subject: memory.go:178, memory.go:306, memory.go:579")
-	pdeclNoneMemKey      = model.None("a caller-chosen memory key, matched only for upsert and rendered: memory.go:178, memory.go:105")
-	pdeclNoneMemContent  = model.None("redacted memory content, integrity-checked and returned only: memory.go:161, memory_integrity.go:189-190, memory.go:105")
-	pdeclNoneMemRegion   = model.None("a data-residency region label, defaulted and rendered only: memory.go:696-699, memory.go:106")
+	pdeclSensClasses      = model.Nested([]string{}, model.ClassEvidence, model.Leaf("[]", pdeclNoneSensClass))
+	pdeclChunkProvenance  = model.None("a chunk provenance field (row ids and source labels), recorded and rendered only: query.go:304-307, lineage.go:43-44")
+	pdeclNoneMemAgent     = model.None("a caller-declared agent namespace ref, matched only for equality and used as the agent hold subject: memory.go:178, memory.go:306, memory.go:579")
+	pdeclNoneMemKey       = model.None("a caller-chosen memory key, matched only for upsert and rendered: memory.go:178, memory.go:105")
+	pdeclNoneMemContent   = model.None("redacted memory content, integrity-checked and returned only: memory.go:161, memory_integrity.go:189-190, memory.go:105")
+	pdeclNoneMemRegion    = model.None("a data-residency region label, defaulted and rendered only: memory.go:696-699, memory.go:106")
+	pdeclNoneProposalMeta = model.None("proposal scan metadata, digests, verdicts and state labels are compared or rendered, never resolved to a principal: core/proposalscan/scan.go:88")
+	pdeclProposalFindings = model.Nested([]memoryProposalFinding{}, model.ClassEvidence,
+		model.Leaf("[].code", pdeclNoneProposalMeta),
+		model.Leaf("[].severity", pdeclNoneProposalMeta),
+		model.Leaf("[].verdict", pdeclNoneProposalMeta),
+		model.Leaf("[].path", model.Scan(model.ClassThirdPartyText)),
+		model.Leaf("[].summary", model.Scan(model.ClassThirdPartyText)),
+		model.Leaf("[].detail_hash", pdeclNoneProposalMeta),
+		model.Leaf("[].owasp[]", pdeclNoneProposalMeta))
 )
 
 // Register declares the knowledge module's owned entities. The module's RegisterSchema
@@ -574,6 +613,33 @@ func Register(reg store.ExtensionRegistry) error {
 				{Name: colSubjectRef, Kind: model.KindText, Nullable: true, Principal: model.None("a data product id, a source document id or a query digest: dataproduct.go:700, dataproduct.go:1316, dataproduct.go:1377")},
 				{Name: colDetails, Kind: model.KindJSON, Nullable: true, Principal: model.None("a generated map of labels, counts and validation errors, only rendered: dataproduct.go:1263-1264, dataproduct.go:222")},
 				{Name: colOccurredAt, Kind: model.KindTimestamp, Indexed: true},
+			},
+		},
+		{
+			Kind:  MemoryProposalKind,
+			Table: MemoryProposalTable,
+			Fields: []model.FieldSpec{
+				{Name: colProposerUserID, Kind: model.KindText, Indexed: true, Principal: pdeclActorEvidence},
+				{Name: colProposerSessionRef, Kind: model.KindText, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colAgentRef, Kind: model.KindText, Indexed: true, Principal: pdeclNoneMemAgent},
+				{Name: colScopeKind, Kind: model.KindText, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colScopeUserRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: model.Scan(model.ClassEvidence)},
+				{Name: colScopeSessionRef, Kind: model.KindText, Nullable: true, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colMemoryKey, Kind: model.KindText, Indexed: true, Principal: pdeclNoneMemKey},
+				{Name: colProposedContent, Kind: model.KindText, Principal: pdeclNoneMemContent},
+				{Name: colContentSHA256, Kind: model.KindText, Indexed: true, Principal: pdeclNoneDigest},
+				{Name: colUnifiedDiff, Kind: model.KindText, Nullable: true, Principal: model.Scan(model.ClassThirdPartyText)},
+				{Name: colClassif, Kind: model.KindText, Principal: pdeclNoneClassif},
+				{Name: colTTLSeconds, Kind: model.KindInt},
+				{Name: colScanVerdict, Kind: model.KindText, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colScanFindingsJSON, Kind: model.KindJSON, Nullable: true, Principal: pdeclProposalFindings},
+				{Name: colApprovalID, Kind: model.KindUUID, Nullable: true, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colState, Kind: model.KindText, Indexed: true, Principal: pdeclNoneProposalMeta},
+				{Name: colDecidedBy, Kind: model.KindText, Nullable: true, Principal: pdeclActorEvidence},
+				{Name: colDecidedAt, Kind: model.KindTimestamp, Nullable: true},
+				{Name: colAppliedMemoryID, Kind: model.KindUUID, Nullable: true, Principal: pdeclNoneProposalMeta},
+				{Name: colExpiresAt, Kind: model.KindTimestamp, Indexed: true},
+				{Name: colIdempotencyKey, Kind: model.KindText, Nullable: true, Principal: pdeclNoneProposalMeta},
 			},
 		},
 	} {

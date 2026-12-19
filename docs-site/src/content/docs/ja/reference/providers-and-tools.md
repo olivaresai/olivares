@@ -17,7 +17,7 @@ olivares provider add --preset deepseek-anthropic < key.txt
 このコマンドはキーを登録し、モデル一覧の呼び出し 1 回でテストして（何も消費しません）、結果を
 表示します。コンソールでは、**ツール**を開き、**APIキー**を見つけて、**APIキーを追加**を選び、
 ベンダーを選んでキーを貼り付けます。その後、プロバイダーをプロファイルに紐づけて、
-[プロバイダーを追加して Claude Code・Codex・Gemini CLI・OpenCode を起動する](/ja/how-to/add-a-provider/)に
+[プロバイダーを追加して Claude Code・Codex・Antigravity・OpenCode を起動する](/ja/how-to/add-a-provider/)に
 あるとおりにセッションを起動します。
 
 ## プリセット
@@ -56,6 +56,6 @@ DeepSeek の OpenAI 形式のエンドポイント（プリセット `deepseek`�
 ツールのセッションは起動しません。そのため、表には載せていません。
 
 表にないベンダーでも、`--kind` と `--base-url` で動作します。各種類をどのツールが読み取るかは、
-[プロバイダーを追加して Claude Code・Codex・Gemini CLI・OpenCode を起動する](/ja/how-to/add-a-provider/)を
+[プロバイダーを追加して Claude Code・Codex・Antigravity・OpenCode を起動する](/ja/how-to/add-a-provider/)を
 参照してください。ツールが動いた後に何ができるかは、
 [対応ツールと統合の深さ](/ja/reference/supported-tools/)を参照してください。

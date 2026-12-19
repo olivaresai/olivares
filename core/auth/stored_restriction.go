@@ -47,7 +47,7 @@ func StoredRestrictionRefusal(control string) string {
 	case ControlManagedSCIM:
 		return "This organization stores a managed SCIM target, and this build cannot push to it: disabling or removing a person here would leave their access at the target alive. Install Olivares AI Business, or an administrator lifts the managed SCIM target (olivares governance restrictions lift managed-scim)."
 	case ControlToolPins:
-		return "This tool's definition no longer matches the definition this organization pinned, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins)."
+		return "This tool's definition no longer matches the definition this organization pinned, and this build cannot review or re-pin it. Install Olivares AI Business, or an administrator lifts the stored tool pins (olivares governance restrictions lift tool-pins --yes)."
 	case ControlDepartmentPolicies:
 		return "An approval policy or DLP ruleset this organization assigned to a department, group, role or person applies to you, and this build cannot select it. Install Olivares AI Business, or an administrator lifts the assigned policies (olivares governance restrictions lift department-policies)."
 	case ControlRecording:

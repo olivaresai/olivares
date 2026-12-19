@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -645,5 +646,140 @@ func TestTerminalCloseEndsBackgroundChild(t *testing.T) {
 			t.Fatal("background child survived terminal close")
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+type capturingAuditData struct {
+	base   api.ModuleData
+	mu     sync.Mutex
+	drafts []model.AuditDraft
+}
+
+func (c *capturingAuditData) View(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	return c.base.View(ctx, tenant, fn)
+}
+
+func (c *capturingAuditData) Mutate(ctx context.Context, tenant model.TenantID, fn func(store.Scope) error) error {
+	return c.base.Mutate(ctx, tenant, func(sc store.Scope) error {
+		return fn(capturingAuditScope{Scope: sc, cap: c})
+	})
+}
+
+type capturingAuditScope struct {
+	store.Scope
+	cap *capturingAuditData
+}
+
+func (s capturingAuditScope) Audit() store.AuditLog {
+	return capturingAuditLog{AuditLog: s.Scope.Audit(), cap: s.cap}
+}
+
+type capturingAuditLog struct {
+	store.AuditLog
+	cap *capturingAuditData
+}
+
+func (s capturingAuditLog) Append(ctx context.Context, draft model.AuditDraft) (model.AuditEvent, error) {
+	s.cap.mu.Lock()
+	s.cap.drafts = append(s.cap.drafts, draft)
+	s.cap.mu.Unlock()
+	return s.AuditLog.Append(ctx, draft)
+}
+
+func TestTerminalAuditScrubsSecretsBeforeLedger(t *testing.T) {
+	m, tenant, st, folder := terminalHarness(t)
+	spy := &capturingAuditData{base: m.Data}
+	m.Data = spy
+
+	term := &terminal{
+		id:        "term-scrub",
+		tenant:    tenant,
+		folderRef: folder.WorkspaceRef,
+		folderID:  model.NewID(),
+		who:       terminalWho{Actor: "user:alice", Kind: model.ActorUser},
+	}
+
+	cases := []struct {
+		name         string
+		line         string
+		wantRedacted bool
+		forbid       []string
+		wantContains []string
+	}{
+		{
+			name:         "export openai token",
+			line:         "export TOKEN=" + "sk-" + "proj1234567890abcdefghij",
+			wantRedacted: true,
+			forbid:       []string{"sk-" + "proj1234567890abcdefghij"},
+			wantContains: []string{"export TOKEN=", "[REDACTED"},
+		},
+		{
+			name:         "authorization bearer header",
+			line:         "curl -H \"Authorization: " + "Bearer " + "superSecretBearerToken987654\" https://api.example.com/v1",
+			wantRedacted: true,
+			forbid:       []string{"superSecretBearerToken987654"},
+			wantContains: []string{"curl -H", "[REDACTED:bearer-token]", "https://api.example.com/v1"},
+		},
+		{
+			name:         "url credentials",
+			line:         "git clone https://alice:mySecretPass123@git.example.com/org/repo.git",
+			wantRedacted: true,
+			forbid:       []string{"mySecretPass123"},
+			wantContains: []string{"git clone https://[REDACTED:url-userinfo]@git.example.com/org/repo.git"},
+		},
+		{
+			name:         "plain command unchanged",
+			line:         "git status --short",
+			wantRedacted: false,
+			wantContains: []string{"git status --short"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			spy.mu.Lock()
+			before := len(spy.drafts)
+			spy.mu.Unlock()
+
+			if err := m.sealTerminal(context.Background(), term, "command", terminalLineInput{line: tc.line}, nil); err != nil {
+				t.Fatalf("sealTerminal: %v", err)
+			}
+
+			spy.mu.Lock()
+			if len(spy.drafts) != before+1 {
+				spy.mu.Unlock()
+				t.Fatalf("captured drafts = %d, want %d", len(spy.drafts), before+1)
+			}
+			draft := spy.drafts[before]
+			spy.mu.Unlock()
+
+			gotLine, _ := draft.Meta["line"].(string)
+			for _, bad := range tc.forbid {
+				if strings.Contains(gotLine, bad) {
+					t.Errorf("audit meta line leaked raw secret %q: %q", bad, gotLine)
+				}
+			}
+			for _, want := range tc.wantContains {
+				if !strings.Contains(gotLine, want) {
+					t.Errorf("audit meta line %q does not contain %q", gotLine, want)
+				}
+			}
+			gotRedacted, _ := draft.Meta["redacted"].(bool)
+			if gotRedacted != tc.wantRedacted {
+				t.Errorf("meta[redacted] = %v, want %v (line=%q)", gotRedacted, tc.wantRedacted, gotLine)
+			}
+			// PayloadHash must commit to the scrubbed line, never the raw secret.
+			actions := auditActions(t, st, tenant)
+			if tc.wantRedacted {
+				rawHash := terminalPayloadHash(terminalLineInput{ref: folder.WorkspaceRef, terminal: term.id, line: tc.line})
+				if hasHash(actions["sessions.terminal.command"], rawHash) {
+					t.Errorf("ledger PayloadHash committed to raw unredacted command %q", tc.line)
+				}
+			}
+			scrubbedHash := terminalPayloadHash(terminalLineInput{ref: folder.WorkspaceRef, terminal: term.id, line: gotLine})
+			if !hasHash(actions["sessions.terminal.command"], scrubbedHash) {
+				t.Errorf("ledger PayloadHash missing scrubbed command hash for %q", gotLine)
+			}
+		})
 	}
 }

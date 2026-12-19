@@ -31,13 +31,16 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/boundedhttp"
 	"github.com/olivaresai/olivares/connectors/internal/redact"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Doer is the minimal HTTP capability the transport needs. *http.Client
@@ -133,11 +136,77 @@ type Client struct {
 	opts Options
 }
 
+// defaultHTTPTransport has no limit of its own on the wait for an answer: the client that
+// uses it has one (a caller's Timeout, or boundedhttp.StallLimit).
+var defaultHTTPTransport = netbind.WrapOutboundTransport(&http.Transport{
+	Proxy:                 http.ProxyFromEnvironment,
+	DialContext:           (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+	ForceAttemptHTTP2:     true,
+	MaxIdleConns:          100,
+	IdleConnTimeout:       90 * time.Second,
+	TLSHandshakeTimeout:   10 * time.Second,
+	ExpectContinueTimeout: time.Second,
+})
+
+func refuseCrossOriginRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("delivery: stopped after 10 redirects")
+	}
+	first := via[0].URL
+	if !originEqual(req.URL, first) {
+		return fmt.Errorf("delivery: refusing cross-origin redirect to %q (request origin is %q)", req.URL.Host, first.Host)
+	}
+	return nil
+}
+
+func originEqual(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) {
+		return false
+	}
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && effectivePort(a) == effectivePort(b)
+}
+
+func effectivePort(u *url.URL) string {
+	if p := u.Port(); p != "" {
+		return p
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		return "443"
+	case "http":
+		return "80"
+	default:
+		return ""
+	}
+}
+
 // New builds a delivery client over doer with the given policy. A nil doer uses
-// http.DefaultClient.
+// a client that ends a stalled call (boundedhttp) and refuses a cross-origin
+// redirect; an injected *http.Client missing a timeout, transport, or redirect
+// policy is shallow-copied with those guards filled in without mutating the
+// caller's client. A call ended early is sent again, so a destination that is only
+// slow must be waited for, or it gets the same payload more than once.
 func New(doer Doer, opts Options) *Client {
-	if doer == nil {
-		doer = http.DefaultClient
+	switch d := doer.(type) {
+	case nil:
+		doer = &http.Client{
+			Transport:     boundedhttp.StallTransport(defaultHTTPTransport),
+			CheckRedirect: refuseCrossOriginRedirect,
+		}
+	case *http.Client:
+		if d.Timeout <= 0 || d.CheckRedirect == nil || d.Transport == nil {
+			hardened := *d
+			if hardened.CheckRedirect == nil {
+				hardened.CheckRedirect = refuseCrossOriginRedirect
+			}
+			if hardened.Transport == nil {
+				hardened.Transport = defaultHTTPTransport
+			}
+			if hardened.Timeout <= 0 {
+				hardened.Transport = boundedhttp.StallTransport(hardened.Transport)
+			}
+			doer = &hardened
+		}
 	}
 	return &Client{doer: doer, opts: opts}
 }

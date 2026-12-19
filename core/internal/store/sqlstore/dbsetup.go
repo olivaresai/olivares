@@ -150,7 +150,7 @@ func ownerPostureError(posture dialect.RolePosture, allowPrivileged bool) error 
 //
 // It checks every mutable table rather than a sample, in one round trip: a wider
 // answer for less work than the five separate queries it replaces.
-func checkAppTablePrivileges(ctx context.Context, db *sql.DB, mutableTables []string) error {
+func checkAppTablePrivileges(ctx context.Context, db dialect.Querier, mutableTables []string) error {
 	if len(mutableTables) == 0 {
 		return nil
 	}
@@ -168,8 +168,8 @@ func checkAppTablePrivileges(ctx context.Context, db *sql.DB, mutableTables []st
        pg_catalog.has_table_privilege(c.oid, 'INSERT'),
        pg_catalog.has_table_privilege(c.oid, 'UPDATE'),
        pg_catalog.has_table_privilege(c.oid, 'DELETE')
-FROM pg_class c
-JOIN pg_namespace n ON n.oid = c.relnamespace
+FROM pg_catalog.pg_class c
+JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
 WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 	rows, err := db.QueryContext(ctx, q, args...)
 	if err != nil {
@@ -219,10 +219,24 @@ WHERE n.nspname = $1 AND c.relkind IN ('r','p') AND c.relname IN (` + list + `)`
 // reports the evidence tables readable and appendable and then cannot read a single
 // row. Measured: table SELECT/INSERT true, schema USAGE false, boot accepted, first
 // productive query refused.
-func checkSchemaAccess(ctx context.Context, db *sql.DB) error {
+func checkSchemaAccess(ctx context.Context, db dialect.Querier) error {
+	rows, err := db.QueryContext(ctx,
+		"SELECT pg_catalog.has_schema_privilege($1, 'USAGE')", dialect.EngineSchema)
+	if err != nil {
+		return fmt.Errorf("sqlstore: schema access check: %w", err)
+	}
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return fmt.Errorf("sqlstore: schema access check: %w", err)
+		}
+		return fmt.Errorf("sqlstore: schema access check: %w", sql.ErrNoRows)
+	}
 	var canUse bool
-	if err := db.QueryRowContext(ctx,
-		"SELECT pg_catalog.has_schema_privilege($1, 'USAGE')", dialect.EngineSchema).Scan(&canUse); err != nil {
+	if err := rows.Scan(&canUse); err != nil {
+		return fmt.Errorf("sqlstore: schema access check: %w", err)
+	}
+	if err := rows.Err(); err != nil {
 		return fmt.Errorf("sqlstore: schema access check: %w", err)
 	}
 	if !canUse {
@@ -1777,6 +1791,66 @@ func pinSearchPathOnPgConn(ctx context.Context, c *pgconn.PgConn, path string) e
 	}
 	if got := string(res[0].Rows[0][0]); got != path {
 		return fmt.Errorf("sqlstore: search_path reads back as %q after pinning it to %q", got, path)
+	}
+	return nil
+}
+
+// pinBeforeValidateForTransactionMode returns a copy of cfg whose ValidateConnect
+// wraps any existing validator (for example target_session_attrs) inside a
+// transaction with a transaction-local SET LOCAL search_path pin. That protects
+// unqualified validator probes while leaving zero session-level state on shared
+// transaction-mode pooler connections. When cfg carries no ValidateConnect hook,
+// no extra connect-time query is issued.
+func pinBeforeValidateForTransactionMode(cfg *pgx.ConnConfig, path string) *pgx.ConnConfig {
+	c := cfg.Copy()
+	prior := c.ValidateConnect
+	if prior == nil {
+		return c
+	}
+	c.ValidateConnect = func(ctx context.Context, pgConn *pgconn.PgConn) error {
+		if _, err := pgConn.Exec(ctx, "BEGIN").ReadAll(); err != nil {
+			return fmt.Errorf("sqlstore: begin validation transaction: %w", err)
+		}
+		rolledBack := false
+		defer func() {
+			if !rolledBack {
+				_, _ = pgConn.Exec(ctx, "ROLLBACK").ReadAll()
+			}
+		}()
+		if err := pinLocalSearchPathOnPgConn(ctx, pgConn, path); err != nil {
+			return err
+		}
+		if err := prior(ctx, pgConn); err != nil {
+			return err
+		}
+		rolledBack = true
+		if _, err := pgConn.Exec(ctx, "ROLLBACK").ReadAll(); err != nil {
+			return fmt.Errorf("sqlstore: rollback validation transaction: %w", err)
+		}
+		return nil
+	}
+	return c
+}
+
+// pinLocalSearchPathOnPgConn installs a transaction-local search_path pin via
+// SET LOCAL inside an open validation transaction so zero session state leaks
+// onto shared server connections.
+func pinLocalSearchPathOnPgConn(ctx context.Context, c *pgconn.PgConn, path string) error {
+	if !safeIdentRE.MatchString(path) {
+		return fmt.Errorf("sqlstore: refusing to pin a search_path that is not a plain identifier: %q", path)
+	}
+	if _, err := c.Exec(ctx, "SET LOCAL search_path = "+path).ReadAll(); err != nil {
+		return fmt.Errorf("sqlstore: set local search_path before connection validation: %w", err)
+	}
+	res, err := c.Exec(ctx, "SELECT pg_catalog.current_setting('search_path')").ReadAll()
+	if err != nil {
+		return fmt.Errorf("sqlstore: verify local search_path before connection validation: %w", err)
+	}
+	if len(res) == 0 || len(res[0].Rows) == 0 || len(res[0].Rows[0]) == 0 {
+		return fmt.Errorf("sqlstore: pinning local search_path to %q returned no value to verify", path)
+	}
+	if got := string(res[0].Rows[0][0]); got != path {
+		return fmt.Errorf("sqlstore: local search_path reads back as %q after pinning it to %q", got, path)
 	}
 	return nil
 }

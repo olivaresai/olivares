@@ -328,3 +328,98 @@ func TestSAPODataExportModeStillWorks(t *testing.T) {
 		t.Error("expected FetchACL to return error in export mode")
 	}
 }
+
+func TestSAPODataMultiEntitySetListAndDeltaAndPathSafety(t *testing.T) {
+	var srv *httptest.Server
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/Materials"):
+			if r.URL.Query().Get("$skiptoken") == "m2" {
+				_, _ = w.Write([]byte(`{
+					"value":[{"@odata.id":"Materials('M2')","Name":"Mat 2","Description":"D2","LastChangeDateTime":"2026-07-01T11:00:00Z"}],
+					"@odata.deltaLink":"` + srv.URL + `/sap/opu/odata4/sap/API/Materials?$deltatoken=m_done"
+				}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{
+				"value":[{"@odata.id":"Materials('M1')","Name":"Mat 1","Description":"D1","LastChangeDateTime":"2026-07-01T10:00:00Z"}],
+				"@odata.nextLink":"` + srv.URL + `/sap/opu/odata4/sap/API/Materials?$skiptoken=m2"
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/PurchaseOrders"):
+			_, _ = w.Write([]byte(`{
+				"value":[{"@odata.id":"PurchaseOrders('PO1')","Name":"Order 1","Description":"O1","LastChangeDateTime":"2026-07-02T10:00:00Z"}],
+				"@odata.deltaLink":"` + srv.URL + `/sap/opu/odata4/sap/API/PurchaseOrders?$deltatoken=po_done"
+			}`))
+		default:
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+		}
+	})
+	srv = httptest.NewServer(handler)
+	defer srv.Close()
+
+	s := New()
+	if err := s.Open(context.Background(), sdk.Config{Settings: map[string]string{
+		"mode":         "live",
+		"base_url":     srv.URL,
+		"service_path": "/sap/opu/odata4/sap/API",
+		"entity_sets":  "Materials,PurchaseOrders",
+	}}); err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	// List must walk Materials (all pages) AND PurchaseOrders.
+	var listIDs []string
+	cursor := ""
+	for {
+		refs, next, err := s.List(context.Background(), cursor)
+		if err != nil {
+			t.Fatalf("List(%q): %v", cursor, err)
+		}
+		for _, r := range refs {
+			listIDs = append(listIDs, r.DocID)
+		}
+		if next == "" {
+			break
+		}
+		cursor = next
+	}
+	wantIDs := "Materials('M1'),Materials('M2'),PurchaseOrders('PO1')"
+	if got := strings.Join(listIDs, ","); got != wantIDs {
+		t.Fatalf("List IDs = %q, want %q", got, wantIDs)
+	}
+
+	// DeltaList must walk Materials (all pages) AND PurchaseOrders before setting ResumeToken.
+	var deltaIDs []string
+	token := ""
+	var resume string
+	for {
+		page, err := s.DeltaList(context.Background(), token)
+		if err != nil {
+			t.Fatalf("DeltaList(%q): %v", token, err)
+		}
+		for _, c := range page.Changes {
+			deltaIDs = append(deltaIDs, c.DocRef.DocID)
+		}
+		if page.NextToken != "" {
+			if page.ResumeToken != "" {
+				t.Fatalf("ResumeToken set prematurely: %q", page.ResumeToken)
+			}
+			token = page.NextToken
+			continue
+		}
+		resume = page.ResumeToken
+		break
+	}
+	if got := strings.Join(deltaIDs, ","); got != wantIDs {
+		t.Fatalf("DeltaList IDs = %q, want %q", got, wantIDs)
+	}
+	if resume == "" {
+		t.Fatal("expected non-empty multi-entity ResumeToken")
+	}
+
+	// Path traversal in qualified docID must be rejected.
+	if _, err := s.Fetch(context.Background(), "../../admin('1')"); err == nil {
+		t.Fatal("expected Fetch to reject path traversal entity set in docID")
+	}
+}

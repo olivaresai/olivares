@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -248,8 +250,37 @@ func (sr *sourceReconciler) PutSource(ctx context.Context, actor auth.Principal,
 	return sr.putSource(ctx, actor, in, false)
 }
 
+func (sr *sourceReconciler) checkSourceWriteEdition(ctx context.Context, def model.SourceDef) error {
+	if def.Plugin != nil {
+		return nil
+	}
+	if businessKindUnavailable(def.Kind) {
+		return errBusinessSourceKind(def.Kind)
+	}
+	refusal := sourceKindEditionRefusal(def.Kind)
+	if refusal == nil {
+		return nil
+	}
+	if def.Enabled {
+		return refusal
+	}
+	// Rule 2.5: disabling an already-stored source of the same kind stays open;
+	// creating a new disabled row or changing kind stays refused.
+	existing, found, err := sr.store.Get(ctx, sr.scope, def.Name)
+	if err != nil {
+		return err
+	}
+	if !found || existing.Kind != def.Kind {
+		return refusal
+	}
+	return nil
+}
+
 func (sr *sourceReconciler) putSource(ctx context.Context, actor auth.Principal, in api.SourceRosterInput, credentialsChanged bool) (api.SourceApplyResult, error) {
 	def := defFromInput(in)
+	if err := sr.checkSourceWriteEdition(ctx, def); err != nil {
+		return api.SourceApplyResult{}, err
+	}
 	if err := checkInlineSecrets(def); err != nil {
 		return api.SourceApplyResult{}, err
 	}
@@ -343,6 +374,9 @@ func (sr *sourceReconciler) reconcile(ctx context.Context) (api.SourceReloadRepo
 
 	want := map[string]model.SourceDef{}
 	for _, d := range defs {
+		// Before any source starts a program: what another one references is the engine's,
+		// whether that one runs now or is switched off.
+		secret.NoteReferences(slices.Collect(maps.Values(d.Config))...)
 		if d.Enabled {
 			want[d.Name] = d
 		}
@@ -367,6 +401,20 @@ func (sr *sourceReconciler) reconcile(ctx context.Context) (api.SourceReloadRepo
 	// ADD / ROTATE / NOOP, in deterministic order.
 	for _, specName := range sortedDefKeys(want) {
 		def := want[specName]
+		if def.Plugin == nil {
+			if err := sourceKindEditionRefusal(def.Kind); err != nil {
+				if app, ok := sr.applied[specName]; ok {
+					if rerr := sr.removeAppliedLocked(ctx, app); rerr != nil {
+						report.Rejected = append(report.Rejected, api.SourceRejection{Name: specName, Reason: "remove failed: " + rerr.Error()})
+						continue
+					}
+					delete(sr.applied, specName)
+					report.Removed = append(report.Removed, specName)
+				}
+				report.Rejected = append(report.Rejected, api.SourceRejection{Name: specName, Reason: err.Error()})
+				continue
+			}
+		}
 		if app, ok := sr.applied[specName]; ok && app.fingerprint == fingerprintDef(def) {
 			report.Unchanged++
 			continue
@@ -396,6 +444,11 @@ func (sr *sourceReconciler) reconcile(ctx context.Context) (api.SourceReloadRepo
 // error verbatim: a backend error can embed credential material (the wireSources
 // rule).
 func (sr *sourceReconciler) applyLocked(ctx context.Context, def model.SourceDef) (action, reject string) {
+	if def.Plugin == nil {
+		if err := sourceKindEditionRefusal(def.Kind); err != nil {
+			return "", err.Error()
+		}
+	}
 	if def.Plugin == nil && isDocumentKind(def.Kind) {
 		return sr.applyDocumentLocked(ctx, def)
 	}

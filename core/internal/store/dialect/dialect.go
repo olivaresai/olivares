@@ -315,6 +315,15 @@ type Dialect interface {
 	ConnRoleIdentity(ctx context.Context, q Querier) (string, error)
 }
 
+// TxSearchPathPinner is an optional dialect surface implemented by PostgreSQL so
+// transactions that do not bind or clear a tenant (such as cross-tenant admin
+// snapshots and global audit-spool bookkeeping) still re-pin search_path
+// transaction-locally when running under transaction pooling.
+type TxSearchPathPinner interface {
+	NeedsTxSearchPathPin() bool
+	PinTxSearchPath(ctx context.Context, tx *sql.Tx) error
+}
+
 // SchemaTriggerFunctionKey is the structured identity of a zero-argument
 // PostgreSQL trigger function. Schema and Name remain separate because parsing a
 // regprocedure rendering is ambiguous for quoted identifiers containing dots or
@@ -602,6 +611,15 @@ func New(engine store.Engine) (Dialect, bool) {
 // DELIBERATELY, a boot that could not resolve its role passes nothing and is told
 // so here instead of being handed a dialect aimed at a stranger.
 func NewForAppRole(engine store.Engine, appRole string) (Dialect, bool) {
+	return NewForAppRoleWithPoolMode(engine, appRole, store.PGPoolModeSession)
+}
+
+// NewForAppRoleWithPoolMode returns the dialect for engine bound to appRole and
+// the requested PostgreSQL pooling mode. Unknown pool modes fail closed.
+func NewForAppRoleWithPoolMode(engine store.Engine, appRole string, poolMode store.PGPoolMode) (Dialect, bool) {
+	if !poolMode.Valid() {
+		return nil, false
+	}
 	switch engine {
 	case store.EngineSQLite:
 		// SQLite has no role layer at all: its append-only defense is the trigger
@@ -611,7 +629,7 @@ func NewForAppRole(engine store.Engine, appRole string) (Dialect, bool) {
 		if appRole == "" {
 			return nil, false
 		}
-		return postgresDialect{appRole: appRole}, true
+		return postgresDialect{appRole: appRole, poolMode: poolMode.Resolve()}, true
 	default:
 		return nil, false
 	}

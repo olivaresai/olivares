@@ -174,20 +174,15 @@ jobs:
             exit 0
           fi
           mkdir -p "$RUNNER_TEMP/walk-estate"
+          cat <<'WALK_EOF' > "$RUNNER_TEMP/run-console-walk.sh"
+          #!/usr/bin/env bash
+          set -uo pipefail
+          WALK_PORT="$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')"
           (cd "$RUNNER_TEMP/walk-estate" && exec env OLIVARES_DATA_DIR="$RUNNER_TEMP/walk-estate" \
-            "$RUNNER_TEMP/olivares" quickstart --listen 127.0.0.1:18080 \
+            "$RUNNER_TEMP/olivares" quickstart --listen "127.0.0.1:${WALK_PORT}" \
             > "$RUNNER_TEMP/walk-engine.log" 2>&1) &
           engine_pid=$!
           trap 'kill "$engine_pid" 2>/dev/null || true; wait "$engine_pid" 2>/dev/null || true' EXIT
-          # The engine prints its single-use token when it starts; the step waits for it to appear
-          # instead of sleeping blind: a fixed sleep turns a slow box into a false «could not
-          # look».
-          # An engine that exits (a busy port, the regression) ends the wait at once, and a missing
-          # token reaches the report below with the engine's own error instead of ending the
-          # step under bash -e and pipefail.
-          # Fresh SQLite initialization took almost 120 s on the nightly runner.
-          # Allow five minutes for startup within the existing 20-minute step;
-          # readiness still requires a token, and a dead engine ends the wait at once.
           for _ in $(seq 1 150); do
             grep -qoE 'olst_[A-Z0-9]+' "$RUNNER_TEMP/walk-engine.log" && break
             kill -0 "$engine_pid" 2>/dev/null || break
@@ -197,18 +192,24 @@ jobs:
           if [ -z "$TOK" ]; then
             echo "::error::console-walk: the engine did not print a first-start token; the check cannot run without it."
             sed -n '1,40p' "$RUNNER_TEMP/walk-engine.log"
-            echo "failed=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            exit 2
           fi
-          # GitHub invokes bash with -e. Guard the pipeline so result 1 or 2
-          # reaches classification instead of aborting this and the remaining drills.
-          if OLIVARES_WALK_BASE=https://127.0.0.1:18080 OLIVARES_WALK_TOKEN="$TOK" \
-            task -x console:walk 2>&1 | tee -a "$RUNNER_TEMP/drill-console-walk.log"; then
+          OLIVARES_WALK_BASE="https://127.0.0.1:${WALK_PORT}" OLIVARES_WALK_TOKEN="$TOK" \
+            task -x console:walk
+          WALK_EOF
+          # Isolate engine + Chromium inside a private loopback netns whenever available so
+          # concurrent container veth churn on shared runners cannot trigger net::ERR_NETWORK_CHANGED
+          # against 127.0.0.1; fall back with ::warning:: on pools without unprivileged userns.
+          if python3 -I scripts/with-loopback-netns.py -- \
+            bash "$RUNNER_TEMP/run-console-walk.sh" 2>&1 | tee -a "$RUNNER_TEMP/drill-console-walk.log"; then
             rc=0
           else
             rc=${PIPESTATUS[0]}
             if [ "$rc" -eq 0 ]; then
               echo "::error::console-walk: could not retain the walk log."
+              rc=2
+            elif [ "$rc" -eq 125 ]; then
+              echo "::error::console-walk: loopback netns setup failed (exit 125); unable to check."
               rc=2
             fi
           fi

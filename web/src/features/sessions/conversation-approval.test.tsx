@@ -15,19 +15,23 @@ import type { RunDTO } from '@/lib/api/sessions/types'
 import type { ApprovalDTO } from '@/features/governance/types'
 import { useClientSettings } from '@/features/settings/preferences'
 import { setKeyOverride } from '@/lib/keybindings/effective'
-import { ConversationApproval } from './conversation-approval'
+import {
+  ConversationApproval,
+  SessionAllowances,
+} from './conversation-approval'
 import './i18n'
 import '@/features/governance/i18n'
 
 const auth = vi.hoisted(() => ({
   activeTenant: 't1',
-  principal: { actor: 'user:reviewer', kind: 'user' },
+  principal: { actor: 'user:reviewer', kind: 'user', user_id: 'reviewer' },
   can: (_: string): boolean => true,
 }))
 vi.mock('@/lib/auth/context', () => ({ useAuth: () => auth }))
 
 const api = vi.hoisted(() => ({
   getApproval: vi.fn(),
+  listApprovals: vi.fn(),
   listDecisions: vi.fn(),
   getPolicy: vi.fn(),
   decide: vi.fn(),
@@ -114,10 +118,16 @@ function wrap(ui: ReactNode) {
 beforeEach(() => {
   for (const fn of Object.values(api)) fn.mockReset()
   api.getApproval.mockResolvedValue(APPROVAL)
+  api.listApprovals.mockResolvedValue({ items: [], has_more: false })
   api.listDecisions.mockResolvedValue({ items: [], has_more: false })
   api.getPolicy.mockResolvedValue({ id: 'pol-1', name: 'Migrations need two' })
   agent.getRun.mockResolvedValue(RUN)
   agent.listRuns.mockResolvedValue({ items: [], has_more: false })
+  auth.principal = {
+    actor: 'user:reviewer',
+    kind: 'user',
+    user_id: 'reviewer',
+  }
   auth.can = () => true
   reports.length = 0
   vi.stubGlobal('IntersectionObserver', FakeObserver)
@@ -426,6 +436,115 @@ describe('ConversationApproval — the request, answered where it is read', () =
     wrap(<ConversationApproval run={RUN} />)
     expect(screen.queryByRole('region', { name: 'Approval needed' })).toBeNull()
     expect(api.getApproval).not.toHaveBeenCalled()
+  })
+
+  it('lets a member without governance:approval:read approve or deny their own supervised session without polling decisions', async () => {
+    const user = userEvent.setup()
+    auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
+    auth.can = (p: string) =>
+      p === 'sessions:run:read' || p === 'sessions:run:write'
+    api.getApproval.mockResolvedValue({
+      ...APPROVAL,
+      may_decide: true,
+      session_scope_allowed: true,
+    })
+    api.decide.mockResolvedValue({ ...APPROVAL, status: 'approved' })
+
+    const ownRun: RunDTO = {
+      ...RUN,
+      acts_for: { kind: 'user', user_id: 'sam', name: 'Sam' },
+    }
+    wrap(<ConversationApproval run={ownRun} />)
+
+    const approve = await screen.findByRole('button', { name: 'Approve once' })
+    expect(
+      screen.getByRole('button', { name: 'Allow for this session' }),
+    ).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Deny' })).toBeEnabled()
+    expect(api.getApproval).toHaveBeenCalledWith('apr-1')
+    expect(api.listDecisions).not.toHaveBeenCalled()
+
+    await user.click(approve)
+    expect(api.decide).toHaveBeenCalledWith(
+      'apr-1',
+      { decision: 'approve' },
+      expect.objectContaining({ tenant: 't1' }),
+    )
+    expect(api.listDecisions).not.toHaveBeenCalled()
+  })
+
+  it('hides Approve and Deny when the engine reports may_decide false for a member’s own session', async () => {
+    auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
+    auth.can = (p: string) =>
+      p === 'sessions:run:read' || p === 'sessions:run:write'
+    api.getApproval.mockResolvedValue({ ...APPROVAL, may_decide: false })
+
+    wrap(
+      <ConversationApproval
+        run={{ ...RUN, acts_for: { kind: 'user', user_id: 'sam' } }}
+      />,
+    )
+    await screen.findByText('make migrate')
+    expect(
+      screen.getByText(
+        'Someone else with approval rights decides this request.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Approve once' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull()
+    expect(api.listDecisions).not.toHaveBeenCalled()
+  })
+
+  it('stays hidden for a member without governance:approval:read on another person’s session, a held launch, or without sessions:run:read', () => {
+    auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
+    auth.can = (p: string) =>
+      p === 'sessions:run:read' || p === 'sessions:run:write'
+
+    const other = wrap(
+      <ConversationApproval
+        run={{ ...RUN, acts_for: { kind: 'user', user_id: 'noah' } }}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: 'Approval needed' })).toBeNull()
+    other.unmount()
+
+    const heldLaunch = wrap(
+      <ConversationApproval
+        run={{
+          ...RUN,
+          state: 'waiting_approval',
+          approval_ref: 'apr-launch',
+          pending_approval_ref: undefined,
+          acts_for: { kind: 'user', user_id: 'sam' },
+        }}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: 'Approval needed' })).toBeNull()
+    heldLaunch.unmount()
+
+    auth.can = () => false
+    const unauthorized = wrap(
+      <ConversationApproval
+        run={{ ...RUN, acts_for: { kind: 'user', user_id: 'sam' } }}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: 'Approval needed' })).toBeNull()
+    unauthorized.unmount()
+
+    expect(api.getApproval).not.toHaveBeenCalled()
+    expect(api.listDecisions).not.toHaveBeenCalled()
+  })
+
+  it('keeps SessionAllowances hidden without governance:approval:read so it never polls decisions', () => {
+    auth.principal = { actor: 'user:sam', kind: 'user', user_id: 'sam' }
+    auth.can = (p: string) =>
+      p === 'sessions:run:read' || p === 'sessions:run:write'
+    const { container } = wrap(
+      <SessionAllowances sessionRef="osn_sam" active />,
+    )
+    expect(container).toBeEmptyDOMElement()
+    expect(api.listApprovals).not.toHaveBeenCalled()
+    expect(api.listDecisions).not.toHaveBeenCalled()
   })
 
   // A request is a quiet hairline card on the card radius, not a filled amber block: the

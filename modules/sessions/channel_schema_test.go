@@ -629,6 +629,7 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 	personalSeen := make(map[model.Kind]struct{}, len(personalStateDescriptorKinds))
 	attachmentSeen := make(map[model.Kind]struct{}, len(workAttachmentDescriptorKinds))
 	restrictionSeen := make(map[model.Kind]struct{}, len(storedRestrictionDescriptorKinds))
+	netfolderSeen := make(map[model.Kind]struct{}, len(netfolderDescriptorKinds))
 	tables := make(map[string]model.Kind, len(want))
 	for _, descriptor := range reg.descriptors {
 		entity, isCommunication := want[descriptor.Kind]
@@ -681,6 +682,16 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 					t.Errorf("stored restriction kind %s has incomplete principal declarations: %v", descriptor.Kind, defects)
 				}
 				restrictionSeen[descriptor.Kind] = struct{}{}
+				continue
+			}
+			if table, nf := netfolderDescriptorKinds[descriptor.Kind]; nf {
+				if descriptor.Table != table {
+					t.Fatalf("network folder kind %s table = %q, want %q", descriptor.Kind, descriptor.Table, table)
+				}
+				if defects := descriptor.PrincipalDefects(); len(defects) != 0 {
+					t.Errorf("network folder kind %s has incomplete principal declarations: %v", descriptor.Kind, defects)
+				}
+				netfolderSeen[descriptor.Kind] = struct{}{}
 				continue
 			}
 			if _, legacy := communicationLegacyDescriptorKinds[descriptor.Kind]; !legacy {
@@ -736,9 +747,10 @@ func TestCommunicationSchemaInventoryIsExactlyTwenty(t *testing.T) {
 		len(personalSeen) != len(personalStateDescriptorKinds) ||
 		len(attachmentSeen) != len(workAttachmentDescriptorKinds) ||
 		len(restrictionSeen) != len(storedRestrictionDescriptorKinds) ||
-		len(reg.descriptors) != len(communicationLegacyDescriptorKinds)+len(communicationSchemaEntities)+len(protocolBindingDescriptorKinds)+len(providerProfileDescriptorKinds)+len(personalStateDescriptorKinds)+len(workAttachmentDescriptorKinds)+len(storedRestrictionDescriptorKinds) {
-		t.Fatalf("registered sessions descriptors = %d (%d legacy + %d K3 + %d K5 + %d B1 + %d personal state + %d work attachment + %d stored restriction), want exactly %d + 20 + 6 + %d + %d + %d + %d",
-			len(reg.descriptors), len(legacySeen), len(got), len(protocolSeen), len(profileSeen), len(personalSeen), len(attachmentSeen), len(restrictionSeen), len(communicationLegacyDescriptorKinds), len(providerProfileDescriptorKinds), len(personalStateDescriptorKinds), len(workAttachmentDescriptorKinds), len(storedRestrictionDescriptorKinds))
+		len(netfolderSeen) != len(netfolderDescriptorKinds) ||
+		len(reg.descriptors) != len(communicationLegacyDescriptorKinds)+len(communicationSchemaEntities)+len(protocolBindingDescriptorKinds)+len(providerProfileDescriptorKinds)+len(personalStateDescriptorKinds)+len(workAttachmentDescriptorKinds)+len(storedRestrictionDescriptorKinds)+len(netfolderDescriptorKinds) {
+		t.Fatalf("registered sessions descriptors = %d (%d legacy + %d K3 + %d K5 + %d B1 + %d personal state + %d work attachment + %d stored restriction + %d network folder), want exactly %d + 20 + 6 + %d + %d + %d + %d + %d",
+			len(reg.descriptors), len(legacySeen), len(got), len(protocolSeen), len(profileSeen), len(personalSeen), len(attachmentSeen), len(restrictionSeen), len(netfolderSeen), len(communicationLegacyDescriptorKinds), len(providerProfileDescriptorKinds), len(personalStateDescriptorKinds), len(workAttachmentDescriptorKinds), len(storedRestrictionDescriptorKinds), len(netfolderDescriptorKinds))
 	}
 
 	if got[handoffKind].Table != "sessions_work_handoff" {
@@ -810,6 +822,10 @@ func TestCommunicationSchemaRegistersNamespaceOnce(t *testing.T) {
 			"0028_live_run_lineage_backfill.sql",
 			// A removed work item or run takes its session attachments with it.
 			"0029_work_session_attachment_cleanup.sql",
+			// T10 network folders: unique host mount point per tenant.
+			"0030_network_folders.sql",
+			"0031_session_schedules.sql",
+			"0032_thread_bridges.sql",
 		},
 		"sqlite": communicationSQLiteMigrationNames(),
 	}

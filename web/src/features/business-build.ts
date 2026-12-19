@@ -185,6 +185,84 @@ const EDITION_VIEW_LIST: readonly EditionViewMeta[] = [
     minEdition: 'engineer',
     capability: 'inferenceproxy',
   },
+  {
+    id: 'communications',
+    path: '/communications',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'communicationsInbox',
+    path: '/communications/inbox',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'communicationsNew',
+    path: '/communications/new',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'communicationsHandoffs',
+    path: '/communications/handoffs',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'communicationsAdministration',
+    path: '/communications/administration',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'protocolBindings',
+    path: '/communications/protocol-bindings',
+    minEdition: 'engineer',
+    capability: 'channels',
+  },
+  {
+    id: 'routinePolicies',
+    path: '/routine-policies',
+    minEdition: 'engineer',
+    capability: 'routine-policies',
+  },
+  {
+    id: 'sourceDiff',
+    path: '/console/sources/diff',
+    minEdition: 'engineer',
+    capability: 'sourcescope',
+  },
+  {
+    id: 'dashboards',
+    path: '/dashboards',
+    minEdition: 'business',
+    capability: 'reporting',
+  },
+  {
+    id: 'storedBudgets',
+    path: '/stored-budgets',
+    minEdition: 'business',
+    capability: 'finops',
+  },
+  {
+    id: 'security',
+    path: '/security',
+    minEdition: 'engineer',
+    capability: 'security',
+  },
+  {
+    id: 'agentcoreExport',
+    path: '/agentcore-export',
+    minEdition: 'business',
+    capability: 'agentcore-export',
+  },
+  {
+    id: 'workspace-templates',
+    path: '/workspace-templates',
+    minEdition: 'engineer',
+    capability: 'session-templates',
+  },
 ]
 
 const EDITION_VIEWS_BY_ID: Readonly<Record<string, EditionViewMeta>> =

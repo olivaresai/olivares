@@ -22,7 +22,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 - 一台带有 systemd 和 `curl` 的 Linux 主机（若从发行压缩包安装，还需要 `cosign`）。
 - 至少 **2 GiB 内存**；在内存低于 4 GiB 的主机上，请增加 **1 GiB 交换空间（swap）**。在 Arch Linux（2 GiB 内存、1 GiB swap）上实测：首次启动后空闲状态的引擎约占用 300 MiB 内存。每个会话都会增加内存开销，详见[容量规划](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md)。
 - 同一网络中一台带有浏览器的第二台机器。
-- **Go 1.26+**（若从源码构建）；否则可直接下载并校验最新发布的 Olivares AI 发行压缩包（`olivares_<version>_linux_amd64.tar.gz` 或 `olivares_<version>_linux_arm64.tar.gz`）。
+- **Go 1.27.5+**（若从源码构建）；否则可直接下载并校验最新发布的 Olivares AI 发行压缩包（`olivares_<version>_linux_amd64.tar.gz` 或 `olivares_<version>_linux_arm64.tar.gz`）。
 
 ## 1. 构建并安装二进制
 

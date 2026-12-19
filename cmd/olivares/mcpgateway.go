@@ -191,6 +191,14 @@ func buildAgentGatewayServer(eng *engine, log *slog.Logger) (*http.Server, error
 
 // buildMCPResourceServer builds the inline MCP PEP from config, binding the tools/call
 // HITL gate to the approval bridge and the upstream to a no-passthrough forwarder.
+func managedGatewayPinKey(serverID string) func(string) string {
+	serverID = strings.TrimSpace(serverID)
+	if serverID == "" {
+		return nil
+	}
+	return func(name string) string { return mcpc.SessionToolPinKey(serverID, name) }
+}
+
 func buildMCPResourceServer(eng *engine, cfg *mcpgateway.MCPConfig, log *slog.Logger) (*mcpc.ResourceServer, model.TenantID, error) {
 	return buildMCPResourceServerWithDurableTaskStore(eng, cfg, log, nil)
 }
@@ -374,6 +382,7 @@ func buildMCPResourceServerWithDurableTaskStore(
 		SubscriptionLedger:    subscriptionLedger,
 		Auditor:               mcpgateway.GateAuditor{Log: log, Store: eng.store, Tenant: rsTenant},
 		PinVerifier:           eng.pinVerifier,
+		PinKey:                managedGatewayPinKey(cfg.ManagedServerID),
 		RenderInspectorSource: renderInspector,
 		ElicitationMediator:   em,
 

@@ -74,7 +74,7 @@ func editionLaneReadVerbs() []laneReadVerb {
 }
 
 func editionPagingCounts() pagingCounts {
-	counts := pagingCounts{114, 20, 22}
+	counts := pagingCounts{115, 20, 22}
 	if governanceGuardianCmd != nil {
 		counts.rows += 2
 		counts.cursor += 2
@@ -87,7 +87,7 @@ func editionIdentityVerbCount() int { return 1 }
 
 func editionLaneVerbCounts() map[string]int { return map[string]int{"accessmap": 7} }
 
-func editionLaneTotal() int { return 76 }
+func editionLaneTotal() int { return 77 }
 
 func editionVerEngineRoutes() []string {
 	return []string{
@@ -113,4 +113,4 @@ func editionVerLeaves() []verLeaf {
 	}
 }
 
-func editionVerCount() int { return 70 }
+func editionVerCount() int { return 71 }

@@ -50,6 +50,17 @@ Apúntala a los servidores de cualquiera de las dos formas:
 | `config_path` | ruta a un `.mcp.json` de Claude Code cuyos `mcpServers` se introspeccionan |
 | `timeout` | timeout de introspección por servidor |
 
+Un servidor iniciado con `command` recibe el entorno del host sin las variables que pertenecen
+al motor: todos los nombres `OLIVARES_*`, lo que el motor lee como credencial
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `VAULT_TOKEN`, `PGPASSWORD`,
+`PGSSLPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`,
+`DATABASE_URL` y las `OTEL_EXPORTER_OTLP_*HEADERS`), lo que systemd entrega al
+servicio del motor y toda variable que la configuración del motor lee mediante una referencia
+`env:`. El log del motor enumera los nombres retenidos. Si un servidor necesita una, nómbrala en
+el bloque `env` de ese servidor: `"VAULT_TOKEN": "env:VAULT_TOKEN"` pasa el valor del motor sin
+escribirlo en la configuración. Cualquier otro valor llega tal como está escrito, y también una
+referencia a una variable sin definir; el log nombra entonces la variable.
+
 ## Las capas de gobernanza (cada una opt-in, cada una honesta)
 
 - **Escaneo de postura** (`posture_scan`, por defecto `true`) — escanea los

@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+title: "Olivares AI"
+message: "If you use Olivares AI in your work, please cite it using the metadata in this file."
+type: software
+authors:
+  - name: "Olivares AI"
+    website: "https://olivares.ai"
+url: "https://olivares.ai"
+repository-code: "https://github.com/olivaresai/olivares"
+license: AGPL-3.0-only

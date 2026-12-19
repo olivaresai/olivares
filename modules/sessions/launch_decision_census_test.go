@@ -25,6 +25,7 @@ var launchDecisionCallers = map[string]string{
 	"handleResolveProfile":     "POST /provider-profiles/resolve with no account: the decision with its write",
 	"handleCreateRun":          "POST /runs that names no profile: the decision with its write, or for a caller who may not write profiles only a key of their own (launchOwnKey)",
 	"workLaunchDefaultProfile": "a work item's launch for its owner agent: the decision with its write",
+	"LaunchScheduledRun":       "recurring schedule trigger (schedule_worker.go): the decision with its write for the schedule's caller when no profile is pinned",
 }
 
 // launchChoosers are the steps the decision is made of. Each answers part of «what may this

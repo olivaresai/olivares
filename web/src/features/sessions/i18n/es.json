@@ -5,7 +5,9 @@
     "folder": "Carpeta",
     "loading": "Leyendo conversaciones…",
     "empty": "No se encontraron conversaciones en las cuentas de tus herramientas.",
-    "failed": "No se pudo importar la conversación."
+    "failed": "No se pudo importar la conversación.",
+    "selectFirst": "Selecciona primero una conversación para importar.",
+    "folderRequired": "Introduce una ruta de carpeta para la sesión importada."
   },
   "pathChip": {
     "open": "Abrir en {{editor}}",
@@ -25,7 +27,8 @@
     "loadError": "No se pudieron leer todas las sesiones. Comprueba el acceso y vuelve a intentarlo.",
     "notStopped": "Una sesión no se detuvo. No se fusionó ni descartó ninguna rama.",
     "failed": "No se pudo conservar esta sesión.",
-    "uncommitted": "Cambios sin confirmar y Git"
+    "uncommitted": "Cambios sin confirmar y Git",
+    "keepBlockedByMerged": "Otra ejecución de esta comparación ya está fusionada."
   },
   "compact": {
     "context": "Contexto",

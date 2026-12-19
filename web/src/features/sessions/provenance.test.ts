@@ -11,6 +11,7 @@ import {
   mergeSessions,
   primaryRun,
   runAwaitedApproval,
+  runHasOwnPendingApproval,
   runLabel,
   runMatchesObserved,
   runName,
@@ -1249,6 +1250,83 @@ describe('runAwaitedApproval — the approval a run waits on now', () => {
     ],
   ])('%s', (_name, patch, want) => {
     expect(runAwaitedApproval(run(patch))).toBe(want)
+  })
+})
+
+describe('runHasOwnPendingApproval — member door eligibility for live tool approvals', () => {
+  const me = { kind: 'user', user_id: 'u-sam' }
+  const run = (patch: Partial<RunDTO>) =>
+    ({
+      run_ref: 'r',
+      state: 'running',
+      pending_approval_ref: 'apr_tool',
+      acts_for: { kind: 'user', user_id: 'u-sam' },
+      ...patch,
+    }) as RunDTO
+
+  it.each<
+    [
+      string,
+      Partial<RunDTO>,
+      { kind?: string; user_id?: string } | null | undefined,
+      boolean,
+    ]
+  >([
+    ['own live running session with pending tool approval', {}, me, true],
+    [
+      'own live idle session with pending tool approval',
+      { state: 'idle' },
+      me,
+      true,
+    ],
+    [
+      'own live session with no pending tool approval',
+      { pending_approval_ref: undefined },
+      me,
+      false,
+    ],
+    [
+      'held launch approval stays gated on governance:approval:read',
+      {
+        state: 'waiting_approval',
+        approval_ref: 'apr_launch',
+        pending_approval_ref: undefined,
+      },
+      me,
+      false,
+    ],
+    [
+      'stopped run resume approval stays gated on governance:approval:read',
+      {
+        state: 'stopped',
+        resume_approval_ref: 'apr_resume',
+        pending_approval_ref: undefined,
+      },
+      me,
+      false,
+    ],
+    [
+      'another person’s session',
+      { acts_for: { kind: 'user', user_id: 'u-noah' } },
+      me,
+      false,
+    ],
+    [
+      'automation session has no human launcher',
+      { acts_for: { kind: 'automation' } },
+      me,
+      false,
+    ],
+    ['run without acts_for record', { acts_for: undefined }, me, false],
+    [
+      'token principal cannot use the member door as a launcher',
+      {},
+      { kind: 'token', user_id: 'u-sam' },
+      false,
+    ],
+    ['missing principal', {}, null, false],
+  ])('%s', (_name, patch, principal, want) => {
+    expect(runHasOwnPendingApproval(run(patch), principal)).toBe(want)
   })
 })
 

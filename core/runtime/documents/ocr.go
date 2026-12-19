@@ -18,6 +18,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 const OCRDisabled = "this page has no text layer; OCR is off (Settings > Modules)"
@@ -82,7 +84,7 @@ func (c OCRConfig) recognize(ctx context.Context, image string) (string, error) 
 	}
 	req.Header.Set("Content-Type", "application/json")
 	// No environment proxy, DNS rebinding or redirect can change the approved destination.
-	transport := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+	transport := airgap.GuardTransport(&http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil {
 			return nil, err
@@ -91,7 +93,7 @@ func (c OCRConfig) recognize(ctx context.Context, image string) (string, error) 
 			address = net.JoinHostPort("127.0.0.1", port)
 		}
 		return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(ctx, network, address)
-	}}
+	}})
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 60 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)

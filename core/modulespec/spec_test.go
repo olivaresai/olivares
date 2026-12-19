@@ -12,11 +12,13 @@ import (
 	"github.com/olivaresai/olivares/core/license"
 )
 
-func TestSkillsDefaultIsOptionalAndDoesNotChangePublishedProfile(t *testing.T) {
+// Skills belongs to Olivares AI Engineer: independently optional,
+// absent from the Community fresh-install default and from the old published profile.
+func TestSkillsIsOptionalEngineerModuleOutsideDefaultAndPublishedProfiles(t *testing.T) {
 	for _, spec := range All() {
 		if spec.Namespace == "skills" {
-			if !spec.Standard || !spec.Selectable || spec.Kind == "kernel" || spec.Published26100 || len(spec.Requires) != 0 {
-				t.Fatalf("skills must be a fresh-install default, independently optional, and absent from the old published profile: %+v", spec)
+			if spec.Standard || !spec.Selectable || spec.Kind == "kernel" || spec.Edition != "engineer" || !spec.ReadsBelow || spec.Published26100 || len(spec.Requires) != 0 {
+				t.Fatalf("skills must be an Olivares AI Engineer optional module absent from the fresh-install default and old published profile: %+v", spec)
 			}
 			return
 		}

@@ -438,11 +438,23 @@ func drBackupCmd() *cobra.Command {
 				return err
 			}
 
-			work, err := os.MkdirTemp("", "olivares-dr-backup-")
+			// The scratch folder holds the store's snapshot (the trees are sealed beside the
+			// bundle): on SQLite about the store's size; a PostgreSQL dump's size is not known
+			// before it is taken.
+			var snapshotNeed uint64
+			if store.Engine(sf.engineKind) == store.EngineSQLite {
+				srcDB := sf.dsn
+				if srcDB == "" {
+					srcDB = filepath.Join(dataDir, "olivares.db")
+				}
+				snapshotNeed = drFileBytes(srcDB) + drFileBytes(srcDB+"-wal")
+			}
+			scr, err := drScratch(cmd.Context(), "olivares-dr-backup-", snapshotNeed, dataDir)
 			if err != nil {
 				return err
 			}
-			defer func() { _ = os.RemoveAll(work) }()
+			defer scr.Remove()
+			work := scr.Dir
 
 			var (
 				m            *dr.Manifest
@@ -873,7 +885,7 @@ func drRestoreCmd() *cobra.Command {
 	var sf drFlags
 	var kf kekFlags
 	var decl restoreDeclaration
-	var in, filesRoot string
+	var in, filesRoot, folder string
 	var force, inPlace, allowLegacyUnsigned bool
 	var pgRestorePath, pgDumpPath, superuserDSN string
 	cmd := &cobra.Command{
@@ -889,6 +901,22 @@ func drRestoreCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) (err error) {
 			if in == "" {
 				return fmt.Errorf("--in is required")
+			}
+			if folder != "" {
+				return runDRRestoreFolder(cmd, drRestoreFolderOpts{
+					sf:                  sf,
+					kf:                  kf,
+					decl:                decl,
+					in:                  in,
+					folder:              folder,
+					filesRoot:           filesRoot,
+					force:               force,
+					inPlace:             inPlace,
+					allowLegacyUnsigned: allowLegacyUnsigned,
+					pgRestoreChanged:    cmd.Flags().Changed("pg-restore"),
+					pgDumpChanged:       cmd.Flags().Changed("pg-dump"),
+					superuserDSN:        superuserDSN,
+				})
 			}
 			resolvedDataDir, err := resolveDataDir(sf.dataDir)
 			if err != nil {
@@ -981,11 +1009,12 @@ func drRestoreCmd() *cobra.Command {
 				return err
 			}
 
-			work, err := os.MkdirTemp("", "olivares-dr-restore-")
+			scr, err := drScratch(cmd.Context(), "olivares-dr-restore-", drFileBytes(in), sf.dataDir)
 			if err != nil {
 				return err
 			}
-			defer func() { _ = os.RemoveAll(work) }()
+			defer scr.Remove()
+			work := scr.Dir
 			m, kek, err := openAndCheckBundle(in, work)
 			if err != nil {
 				return err
@@ -1473,6 +1502,7 @@ func drRestoreCmd() *cobra.Command {
 	addKEKFlags(cmd, &kf)
 	addRestoreDeclarationFlags(cmd, &decl)
 	cmd.Flags().StringVar(&in, "in", "", "DR bundle to restore (required)")
+	cmd.Flags().StringVar(&folder, "folder", "", "restore only one registered folder (by ref, tree ID, or registered path) atomically without touching the store, signing keys, or other workspaces")
 	cmd.Flags().StringVar(&filesRoot, "files-root", "", "restore the registered folders under this directory (one subdirectory each) instead of their registered paths, for a new host")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite existing keys / store file in the data dir. Postgres: also replace the objects of an occupied target database, in one transaction (needs --operator and --reason; without it an occupied target is refused)")
 	cmd.Flags().BoolVar(&inPlace, "in-place", false, "replace a LIVE data dir safely: stage + verify BEFORE promoting, auto-preserving the current store/keys as *.pre-restore-<ts> (sqlite only)")
@@ -1509,11 +1539,12 @@ func drVerifyCmd() *cobra.Command {
 			if in == "" {
 				return fmt.Errorf("--in is required")
 			}
-			work, err := os.MkdirTemp("", "olivares-dr-verify-")
+			scr, err := drScratch(cmd.Context(), "olivares-dr-verify-", drFileBytes(in), "")
 			if err != nil {
 				return err
 			}
-			defer func() { _ = os.RemoveAll(work) }()
+			defer scr.Remove()
+			work := scr.Dir
 			m, cipher, err := openVerifiedBundle(in, work, kf, allowLegacyUnsigned)
 			if err != nil {
 				return err
@@ -1638,6 +1669,11 @@ func verifySQLiteBundle(ctx context.Context, work string, m *dr.Manifest, cipher
 	if payload.sum != m.Store.SHA256 || payload.size != m.Store.SizeBytes {
 		return nil, fmt.Errorf("store payload changed after bundle authentication")
 	}
+	// The store is copied once more, into the throwaway directory: the bundle unpacked in work
+	// already took its room.
+	if err := drScratchRoom(work, uint64(max(m.Store.SizeBytes, 0))); err != nil {
+		return nil, err
+	}
 	vdir, err := os.MkdirTemp(work, "scratch-")
 	if err != nil {
 		return nil, err
@@ -1673,24 +1709,21 @@ func drInspectCmd() *cobra.Command {
 		Annotations: map[string]string{"changes_data": "read"},
 		Use:         "inspect",
 		Short:       "Print a DR bundle's manifest (no KEK needed; no secrets shown)",
-		Long:        "inspect extracts and prints a DR bundle's non-secret manifest without requiring or decrypting its KEK-protected signing keys.",
+		Long:        "inspect reads and prints a DR bundle's non-secret manifest without requiring or decrypting its KEK-protected signing keys.",
 		Example:     "  olivares dr inspect --in /srv/backups/olivares-2026-07-14.drbundle",
 		Args:        cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			if in == "" {
 				return fmt.Errorf("--in is required")
 			}
-			work, err := os.MkdirTemp("", "olivares-dr-inspect-")
-			if err != nil {
-				return err
-			}
-			defer func() { _ = os.RemoveAll(work) }()
 			f, err := os.Open(in)
 			if err != nil {
 				return err
 			}
 			defer func() { _ = f.Close() }()
-			m, _, err := dr.ExtractBundle(f, work)
+			// The whole bundle is read and checked as a restore extracts it, and nothing
+			// is written: inspect needs no scratch folder.
+			m, err := dr.ReadBundleManifest(f, true)
 			if err != nil {
 				return err
 			}
@@ -2646,7 +2679,9 @@ func pgClientFailure(name, bin string, err error, stderr *tailBuffer) error {
 // compiled H functions are closed under the target owner before Open can publish a
 // Store. A refusal leaves the restored estate in place for operator recovery.
 // inventoryDSN, when set, is the DBA connection that restores the isolated
-// directory inventory.
+// directory inventory. Target restore DSNs (sf.dsn, sf.ownerDSN) must be direct
+// PostgreSQL primary connections, never a transaction pooler, and deliberately do
+// not inherit the live serving process's OLIVARES_PG_DIRECT_DSN.
 func restorePostgresAuthority(ctx context.Context, sf drFlags, inventoryDSN string) error {
 	cfg := store.Config{Engine: store.EnginePostgres, DSN: sf.dsn, OwnerDSN: sf.ownerDSN}
 	if err := coreengine.RestorePostgresUserAuthorityPrivileges(ctx, cfg); err != nil {
@@ -2904,7 +2939,12 @@ func runPgRestoreInto(ctx context.Context, bin, dsn, in string, replace bool) er
 		if replace && strings.Contains(errText, "max_locks_per_transaction") {
 			// Dropping and recreating every relation in one transaction holds more
 			// locks than creating them in an empty database.
-			hint = " Replacing an estate holds more locks in its one transaction than a restore into an empty database: raise max_locks_per_transaction on the server and run the restore again (docs/DR-RUNBOOK.md §7)."
+			hint = " Replacing an estate holds more locks in its one transaction than a restore into an empty database: raise max_locks_per_transaction by setting max_locks_per_transaction = 256 in the server's postgresql.conf (run SHOW config_file as a PostgreSQL superuser on the database server to find it) and restart PostgreSQL"
+			if outcomeUnknown {
+				hint += ". Run the restore again only after the inspection shows that it did not commit (docs/DR-RUNBOOK.md §7)."
+			} else {
+				hint += ", and run the same restore again (docs/DR-RUNBOOK.md §7)."
+			}
 		}
 		if outcomeUnknown {
 			return fmt.Errorf("%w (%w). "+

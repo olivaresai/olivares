@@ -56,16 +56,19 @@ it('offers Apply only for a whole number of days from 1 to 30', async () => {
   vi.spyOn(invitationPolicyApi, 'get').mockResolvedValue({ ttl_days: 7 })
   renderIntel(<InvitationPolicy />)
   const input = await screen.findByLabelText('Days an invitation stays valid')
-  const apply = screen.getByRole('button', { name: 'Apply' })
   for (const bad of ['0', '31', '2.5']) {
     await userEvent.clear(input)
     await userEvent.type(input, bad)
+    const apply = screen.getByRole('button', { name: 'Apply' })
     expect(apply).toBeDisabled()
+    expect(apply).toHaveAccessibleDescription(/^1 to 30 days/)
     expect(input).toHaveAttribute('aria-invalid', 'true')
   }
   await userEvent.clear(input)
   await userEvent.type(input, '30')
+  const apply = screen.getByRole('button', { name: 'Apply' })
   expect(apply).toBeEnabled()
+  expect(apply).not.toHaveAttribute('aria-describedby')
 })
 
 it('sits in People › Administration after the console exposure, no longer in Sign-in settings (#4954 V5)', () => {

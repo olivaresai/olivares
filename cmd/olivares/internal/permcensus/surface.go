@@ -27,6 +27,58 @@ var editionRouteSurfaces = map[string]string{
 	"finops POST /seats": "api-only",
 	// The Business bridge consumes grants; the console grants and revokes them.
 	"governance POST /breakglass/consume": "api-only",
+	// DORA live ICT provider concentration-risk view is served over API/CLI.
+	"compliance GET /dora/concentration": "api-only",
+	// NIS 2 live SLA countdown summary is served over API/CLI.
+	"compliance GET /nis2/sla-status": "api-only",
+	// GDPR Art. 30 RoPA, Art. 35 DPIA, and Art. 15/20 DSAR endpoints are served over API/CLI.
+	"compliance DELETE /gdpr/dpia/{id}":     "api-only",
+	"compliance DELETE /gdpr/dsar/{id}":     "api-only",
+	"compliance DELETE /gdpr/ropa/{id}":     "api-only",
+	"compliance GET /gdpr/dpia":             "api-only",
+	"compliance GET /gdpr/dpia/{id}":        "api-only",
+	"compliance GET /gdpr/dpia/{id}/export": "api-only",
+	"compliance GET /gdpr/dsar":             "api-only",
+	"compliance GET /gdpr/dsar/{id}":        "api-only",
+	"compliance GET /gdpr/dsar/{id}/export": "api-only",
+	"compliance GET /gdpr/ropa":             "api-only",
+	"compliance GET /gdpr/ropa/{id}":        "api-only",
+	"compliance GET /gdpr/ropa/{id}/export": "api-only",
+	"compliance POST /gdpr/dpia":            "api-only",
+	"compliance POST /gdpr/dsar":            "api-only",
+	"compliance POST /gdpr/ropa":            "api-only",
+	// EU AI Act Art. 4 literacy export, Art. 26/Annex IV bundles, and aggregate AI BOM are served over API/CLI.
+	"compliance DELETE /eu-ai-act/annex-iv/{id}":     "api-only",
+	"compliance GET /eu-ai-act/annex-iv":             "api-only",
+	"compliance GET /eu-ai-act/annex-iv/{id}":        "api-only",
+	"compliance GET /eu-ai-act/annex-iv/{id}/export": "api-only",
+	"compliance GET /eu-ai-act/literacy/export":      "api-only",
+	"compliance POST /eu-ai-act/annex-iv":            "api-only",
+	"models GET /aibom/aggregate":                    "api-only",
+	// Mission template schedule instantiation is API/CLI-only until the console view lands.
+	"sessions POST /templates/{id}/instantiate-schedule": "api-only",
+	// Governed skill and memory proposals are API, CLI and /session/mcp surfaces.
+	"knowledge DELETE /memory/proposals/{id}":       "api-only",
+	"knowledge GET /memory/proposals":               "api-only",
+	"knowledge GET /memory/proposals/{id}":          "api-only",
+	"knowledge POST /memory/proposals":              "api-only",
+	"knowledge POST /memory/proposals/{id}/approve": "api-only",
+	"knowledge POST /memory/proposals/{id}/reject":  "api-only",
+	"skills DELETE /proposals/{id}":                 "api-only",
+	"skills GET /proposals":                         "api-only",
+	"skills GET /proposals/{id}":                    "api-only",
+	"skills POST /proposals":                        "api-only",
+	"skills POST /proposals/{id}/approve":           "api-only",
+	"skills POST /proposals/{id}/reject":            "api-only",
+	// Bidirectional thread bridges (K3 + R18/R19) are managed via CLI and API.
+	"sessions DELETE /bridges/{id}":      "api-only",
+	"sessions GET /bridges":              "api-only",
+	"sessions GET /bridges/{id}":         "api-only",
+	"sessions GET /bridges/{id}/events":  "api-only",
+	"sessions PATCH /bridges/{id}":       "api-only",
+	"sessions POST /bridges":             "api-only",
+	"sessions POST /bridges/{id}/pause":  "api-only",
+	"sessions POST /bridges/{id}/resume": "api-only",
 }
 
 // refusalHandlers are the handlers that answer every route of a module 501 where the

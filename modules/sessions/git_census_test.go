@@ -24,8 +24,9 @@ var gitSpawnClasses = map[string]string{
 	"modules/sessions/runtime_worktree.go": "guard: gitCommand starts the engine's binary as the guard (gitguard.EnvGuard), " +
 		"which runs the real git only in a repository whose configuration runs nothing; a checkpoint's git works on the " +
 		"engine's own Git directory, in its own domain",
-	"modules/sessions/git_guard.go": "guard: finds the real git and its exec path, which the guard is bound over; runs git --exec-path only",
-	"modules/sessions/git_trust.go": "guard primitive: gitguard.Locate and Inspect (rev-parse and config --file - --no-includes), which run nothing a repository names",
+	"modules/sessions/git_guard.go":                "guard: finds the real git and its exec path, which the guard is bound over; runs git --exec-path only",
+	"modules/sessions/git_trust.go":                "guard primitive: gitguard.Locate and Inspect (rev-parse and config --file - --no-includes), which run nothing a repository names",
+	"modules/sessions/approval_workspace_drift.go": "guard primitive: inspects repository config with --no-includes and runs hardened read-only git plumbing with fsmonitor, hooks, diff.external, credential.helper, and protocols disabled, and system/global config suppressed",
 	// Confined, offline: a session's own git.
 	"modules/sessions/run_git.go": "confined: a session's git runs in the session's own confinement with the network closed " +
 		"(egress.Policy{Offline: true}), hooks and fsmonitor off, no global configuration",

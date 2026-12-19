@@ -59,6 +59,10 @@ def parse_taskfile_cmds(taskfile: Path, task_name: str) -> list[str]:
             break
         if re.match(r"^    cmds:\s*(#.*)?$", line):
             cmds_start = idx + 1
+        # Only `cmds:` is run. A key that adds work or conditions would be skipped in silence.
+        m_key = re.match(r"^    (deps|preconditions|requires|status|vars|env|dotenv|dir|platforms|set|shopt):", line)
+        if m_key:
+            raise ValueError(f"task {task_name!r} has {m_key.group(1)!r}, which this runner does not run")
     if cmds_start is None:
         raise ValueError(f"task {task_name!r} has no cmds section in {taskfile}")
 

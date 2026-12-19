@@ -4,51 +4,45 @@
 #
 # pg-majors — the PostgreSQL 15/16/17/18 support matrix.
 #
-# ONE LEG PER MAJOR (strategy.matrix). Each leg runs one pass of the declared
-# packages against its own major and publishes its own evidence; `evaluate`
-# assembles the four legs and judges them once. The single-job/four-pass shape
-# this replaced could not finish: every pass was cut by `go test -timeout 45m`
-# at 45m04s, and the same suite needs 65 minutes at best and 244 at worst on
-# this host (measured in the development suite). Four serial passes do not fit any
-# GitHub job clock — 360 minutes is the cap — so one clock per leg is the only
-# budget that can hold a real pass. Each leg reuses the development suite's measured
-# 322-minute step and 300-minute go test timeout, inside a 350-minute job so
-# four-server provisioning and the evidence upload fit around a worst-case
-# pass (GitHub-hosted jobs stop at 360).
+# SINGLE CONTAINER PER LEG + DEDICATED CROSS-MAJOR MATRIX JOB.
+# Each per-major leg runs with ONE pinned PostgreSQL service container (instead
+# of four) and runs one deterministic shard of core/internal/store/sqlstore
+# (plus the non-sharded matrix packages on shard 1), excluding only the
+# cross-major tests listed in .github/ci/pg-majors-cross-tests.txt before
+# execution so zero skips occur. A dedicated `pg-major-matrix` job provisions
+# all four pinned containers ONCE (for ~1-2 minutes) to execute every
+# cross-major test with OLIVARES_TEST_POSTGRES_MAJOR_DSNS and
+# OLIVARES_TEST_POSTGRES_OTHER_DSN across PostgreSQL 15/16/17/18.
 #
-# The legs may serialize on the single db-capable runner; that is harmless now,
-# because each job's timeout starts when that job starts, whereas four passes
-# inside one job shared one clock they could not fit. Every leg still starts ALL
-# FOUR service containers: the guard tests (guardmajormatrix_pg_test.go) walk the
-# whole matrix inside one test and need every DSN at once, and each pass exports
-# OLIVARES_TEST_POSTGRES_OTHER_DSN from the neighbour major. fail-fast stays
-# false: one failed major must not cancel the legs that still have verdicts.
-# A skipped leg is not a pass — evaluate refuses unless every major published a
-# receipt, an exit status and a go-test stream.
+# `evaluate` assembles every (major, shard) leg plus `pg-major-matrix`, enforces
+# exact disjoint conservation `(shard1 ∪ shard2 ∪ cross_tests) == go test -list`,
+# verifies every floor, every GUARD_SHAPE_CERTIFIED and PG_MAJOR_ASSERTED
+# receipt across all four majors, and refuses any failure or skip.
+#
+# fail-fast stays false: one failed major or shard must not cancel the legs that
+# still have verdicts. A skipped leg is not a pass — evaluate refuses unless
+# every (major, shard) leg and pg-major-matrix published their receipts, exit
+# statuses, and go-test streams.
 #
 # NOT a required check (a required context that never triggers blocks a PR as
-# "expected, never reported") and NOT on pull_request (it would queue behind
-# control-plane/race on the single db-capable runner and add its whole runtime
-# to PR wall-clock). The hard guarantee is the release gate by SHA
-# EQUALITY, same wording as race-full.yml: a release must point at a green
-# pg-majors run on the EXACT tagged SHA; a green ancestor does not cover the
-# posterior diff. Corollary, stated not implied: until this runs on PRs, F-10
-# is NOT closed by PR CI — that release rule is the only thing between a shape
-# change and a release.
+# "expected, never reported") and NOT on pull_request. The hard guarantee is the
+# release gate by SHA EQUALITY, same wording as race-full.yml: a release must
+# point at a green pg-majors run on the EXACT tagged SHA; a green ancestor does
+# not cover the posterior diff.
 #
 # WHAT A GREEN RUN CLAIMS: the declared scope in
-# ci/pg-majors-expectations.json passes without failures or skips on each real
-# major. The evaluator publishes every exact pre-execution exclusion and reason;
-# floors remain mandatory. PostgreSQL 16 retains optional bounded-read coverage,
-# and every major exercises its native capability verdict.
+# .github/ci/pg-majors-expectations.json and .github/ci/pg-majors-cross-tests.txt
+# passes without failures or skips on each real major. The evaluator publishes
+# every exact pre-execution exclusion and reason; floors remain mandatory.
+# PostgreSQL 16 retains optional bounded-read coverage, and every major exercises
+# its native capability verdict.
 
 name: pg-majors
 
 on:
   schedule:
     # Nightly at 01:23 UTC: the supported PostgreSQL majors are part of what 1.0 promises, so their contract tests
-    # run every night, not once a week. No other schedule starts in the 01:00 hour; the run takes about 50 minutes
-    # on four runners. Non-round minute because GitHub delays or drops on-the-hour schedules under load.
+    # run every night, not once a week. Non-round minute because GitHub delays or drops on-the-hour schedules under load.
     - cron: '23 1 * * *'
   workflow_dispatch:
 
@@ -60,37 +54,448 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  pg-majors:
+  # Four explicit per-major jobs (each sharded across 2 legs) instead of a
+  # matrix-parameterized `services.postgres.image`: lint:cosign-pins refuses any
+  # expression-built service container image, so every container image below is
+  # a static literal digest-pinned reference.
+  # Digests re-verified against the registry on 2026-07-31 (manifest-list
+  # digests, Docker Hub API) — pg16 matches mainline-ci.yml and race-full.yml.
+  # PostgreSQL 18 stores its versioned PGDATA beneath /var/lib/postgresql.
+  pg-majors-15:
     # Scheduled runs only where the repository opts in with CI_NIGHTLIES=true.
     if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
-    # The development suite budgets the same suite at 330/322/300m after measuring
-    # 65 minutes at best and 244 at worst. This leg needs more than that job
-    # budget: it provisions four servers and warms the build before the pass,
-    # and a job that times out runs no `always()` step, so a worst-case pass
-    # would lose its evidence. 350 keeps the whole leg under the 360 cap. The
-    # pass is cut by a hang guard only after that measured worst case, never by
-    # the timeout cliff that produced the 2026-10-07/14/21 failures.
+    # 350 keeps the whole leg under the 360-minute GitHub cap while leaving room
+    # for provisioning and evidence upload around the 322-minute test step.
     timeout-minutes: 350
     strategy:
-      # The four verdicts are the evidence; a failed major must not cancel the
-      # legs that can still tell us which majors are healthy.
+      # Every verdict is evidence; a failed shard must not cancel the other leg.
       fail-fast: false
       matrix:
-        major: ['15', '16', '17', '18']
-    # Reuse the development suite's bounded memory-backed fixture storage. Database
-    # creation forces checkpoints: runner disk syncs can take tens of seconds
-    # each and cumulatively exhaust the pass budget. Keep PostgreSQL's normal
-    # durability settings; only these disposable service data directories move.
-    # A 2 GiB memory cap includes the 1 GiB tmpfs; no swap-backed data pages.
+        shard: ['1', '2']
+    # Bounded memory-backed fixture storage for this leg's single disposable
+    # PostgreSQL container. A 2 GiB memory cap includes the 1 GiB tmpfs; no
+    # swap-backed data pages.
     services:
-      # Digests re-verified against the registry on 2026-07-31 (manifest-list
-      # digests, Docker Hub API) — pg16 matches the
-      # digest already pinned in mainline-ci.yml and race-full.yml. Same
-      # bookworm family in all four; tag pgNN == 0.8.6-pgNN (same digest).
-      # Bare container port in all four: zero fixed host ports in this repo
-      # (lint:ci-ports). Docker picks four DISTINCT ephemeral host ports; the
-      # resolver below refuses anything else.
+      postgres:
+        image: pgvector/pgvector:pg15@sha256:a20a57d7aa5217a6af0a391ccf69f4a8512406d6c14be08132f801468cc3cc62
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1::5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 30s --health-start-period 60s --health-start-interval 1s
+          --health-timeout 5s
+          --health-retries 12
+          --memory=2g
+          --memory-swap=2g
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --cpus=2
+          --pids-limit=512
+    env:
+      # Unreachable server = fail, never a partial pass: this leg provisions a
+      # real Postgres server for its declared major.
+      OLIVARES_GATE_STRICT_PG: "1"
+    steps:
+      - name: resolve the ephemeral Postgres port
+        id: pg-ports
+        env:
+          MAJOR: '15'
+          PORT_HOST: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          set -euo pipefail
+          read -r LOPORT HIPORT < /proc/sys/net/ipv4/ip_local_port_range
+          case "$PORT_HOST" in
+            '' | *[!0-9]*)
+              echo "::error::mapped host port for services.postgres:5432 is empty or non-numeric (got '$PORT_HOST')" >&2
+              exit 1 ;;
+          esac
+          if [ "$PORT_HOST" -lt "$LOPORT" ] || [ "$PORT_HOST" -gt "$HIPORT" ]; then
+            echo "::error::docker published pg$MAJOR on $PORT_HOST, outside this host's ephemeral range ${LOPORT}-${HIPORT}" >&2
+            exit 1
+          fi
+          echo "PGPORT_${MAJOR}=${PORT_HOST}" >> "$GITHUB_ENV"
+          echo "resolved port: pg${MAJOR}=${PORT_HOST} (ephemeral range ${LOPORT}-${HIPORT})"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: verify this server IS its declared major, then provision roles
+        id: pg-verify-provision
+        env:
+          PGPASSWORD: postgres
+          MAJOR: '15'
+          SHARD: ${{ matrix.shard }}
+        run: bash scripts/pg-majors-provision.sh
+      - name: warm the build cache once per leg (compile only, run nothing)
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
+          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
+      - name: verify the per-leg process environment
+        run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
+      - name: run this shard against this leg's major
+        id: passes
+        shell: bash
+        timeout-minutes: 322
+        env:
+          PG_MAJORS: '15'
+          PG_SHARD: ${{ matrix.shard }}
+          PG_SHARDS: "2"
+        run: bash scripts/pg-majors-passes.sh
+      - name: Preserve evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: pg-majors-logs-15-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-15-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-15-s${{ matrix.shard }}.txt
+      - name: retain this leg's PostgreSQL diagnostics
+        # REQUIRED payload: evaluate downloads it by pattern, so a leg that
+        # cannot publish its evidence must fail, not report success without it.
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg-majors-logs-15-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-15-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-15-s${{ matrix.shard }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  pg-majors-16:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1', '2']
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16@sha256:a36250871de0833b8757561c72f2477ef1ddd1101afa4e617fb552e0de514c6b
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1::5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 30s --health-start-period 60s --health-start-interval 1s
+          --health-timeout 5s
+          --health-retries 12
+          --memory=2g
+          --memory-swap=2g
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --cpus=2
+          --pids-limit=512
+    env:
+      OLIVARES_GATE_STRICT_PG: "1"
+    steps:
+      - name: resolve the ephemeral Postgres port
+        id: pg-ports
+        env:
+          MAJOR: '16'
+          PORT_HOST: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          set -euo pipefail
+          read -r LOPORT HIPORT < /proc/sys/net/ipv4/ip_local_port_range
+          case "$PORT_HOST" in
+            '' | *[!0-9]*)
+              echo "::error::mapped host port for services.postgres:5432 is empty or non-numeric (got '$PORT_HOST')" >&2
+              exit 1 ;;
+          esac
+          if [ "$PORT_HOST" -lt "$LOPORT" ] || [ "$PORT_HOST" -gt "$HIPORT" ]; then
+            echo "::error::docker published pg$MAJOR on $PORT_HOST, outside this host's ephemeral range ${LOPORT}-${HIPORT}" >&2
+            exit 1
+          fi
+          echo "PGPORT_${MAJOR}=${PORT_HOST}" >> "$GITHUB_ENV"
+          echo "resolved port: pg${MAJOR}=${PORT_HOST} (ephemeral range ${LOPORT}-${HIPORT})"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: verify this server IS its declared major, then provision roles
+        id: pg-verify-provision
+        env:
+          PGPASSWORD: postgres
+          MAJOR: '16'
+          SHARD: ${{ matrix.shard }}
+        run: bash scripts/pg-majors-provision.sh
+      - name: warm the build cache once per leg (compile only, run nothing)
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
+          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
+      - name: verify the per-leg process environment
+        run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
+      - name: run this shard against this leg's major
+        id: passes
+        shell: bash
+        timeout-minutes: 322
+        env:
+          PG_MAJORS: '16'
+          PG_SHARD: ${{ matrix.shard }}
+          PG_SHARDS: "2"
+        run: bash scripts/pg-majors-passes.sh
+      - name: Preserve evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: pg-majors-logs-16-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-16-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-16-s${{ matrix.shard }}.txt
+      - name: retain this leg's PostgreSQL diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg-majors-logs-16-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-16-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-16-s${{ matrix.shard }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  pg-majors-17:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1', '2']
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17@sha256:7ae6051efd0e60444282c27c7e141af07f322ce033300e727a49c3dd11075e38
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1::5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 30s --health-start-period 60s --health-start-interval 1s
+          --health-timeout 5s
+          --health-retries 12
+          --memory=2g
+          --memory-swap=2g
+          --tmpfs /var/lib/postgresql/data:rw,size=1g
+          --cpus=2
+          --pids-limit=512
+    env:
+      OLIVARES_GATE_STRICT_PG: "1"
+    steps:
+      - name: resolve the ephemeral Postgres port
+        id: pg-ports
+        env:
+          MAJOR: '17'
+          PORT_HOST: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          set -euo pipefail
+          read -r LOPORT HIPORT < /proc/sys/net/ipv4/ip_local_port_range
+          case "$PORT_HOST" in
+            '' | *[!0-9]*)
+              echo "::error::mapped host port for services.postgres:5432 is empty or non-numeric (got '$PORT_HOST')" >&2
+              exit 1 ;;
+          esac
+          if [ "$PORT_HOST" -lt "$LOPORT" ] || [ "$PORT_HOST" -gt "$HIPORT" ]; then
+            echo "::error::docker published pg$MAJOR on $PORT_HOST, outside this host's ephemeral range ${LOPORT}-${HIPORT}" >&2
+            exit 1
+          fi
+          echo "PGPORT_${MAJOR}=${PORT_HOST}" >> "$GITHUB_ENV"
+          echo "resolved port: pg${MAJOR}=${PORT_HOST} (ephemeral range ${LOPORT}-${HIPORT})"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: verify this server IS its declared major, then provision roles
+        id: pg-verify-provision
+        env:
+          PGPASSWORD: postgres
+          MAJOR: '17'
+          SHARD: ${{ matrix.shard }}
+        run: bash scripts/pg-majors-provision.sh
+      - name: warm the build cache once per leg (compile only, run nothing)
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
+          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
+      - name: verify the per-leg process environment
+        run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
+      - name: run this shard against this leg's major
+        id: passes
+        shell: bash
+        timeout-minutes: 322
+        env:
+          PG_MAJORS: '17'
+          PG_SHARD: ${{ matrix.shard }}
+          PG_SHARDS: "2"
+        run: bash scripts/pg-majors-passes.sh
+      - name: Preserve evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: pg-majors-logs-17-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-17-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-17-s${{ matrix.shard }}.txt
+      - name: retain this leg's PostgreSQL diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg-majors-logs-17-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-17-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-17-s${{ matrix.shard }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  pg-majors-18:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1', '2']
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18@sha256:691673308c99d2161ba298736f3147f1f22d79de2fb7ec93ae9b4afcab870b62
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 127.0.0.1::5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 30s --health-start-period 60s --health-start-interval 1s
+          --health-timeout 5s
+          --health-retries 12
+          --memory=2g
+          --memory-swap=2g
+          --tmpfs /var/lib/postgresql:rw,size=1g
+          --cpus=2
+          --pids-limit=512
+    env:
+      OLIVARES_GATE_STRICT_PG: "1"
+    steps:
+      - name: resolve the ephemeral Postgres port
+        id: pg-ports
+        env:
+          MAJOR: '18'
+          PORT_HOST: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          set -euo pipefail
+          read -r LOPORT HIPORT < /proc/sys/net/ipv4/ip_local_port_range
+          case "$PORT_HOST" in
+            '' | *[!0-9]*)
+              echo "::error::mapped host port for services.postgres:5432 is empty or non-numeric (got '$PORT_HOST')" >&2
+              exit 1 ;;
+          esac
+          if [ "$PORT_HOST" -lt "$LOPORT" ] || [ "$PORT_HOST" -gt "$HIPORT" ]; then
+            echo "::error::docker published pg$MAJOR on $PORT_HOST, outside this host's ephemeral range ${LOPORT}-${HIPORT}" >&2
+            exit 1
+          fi
+          echo "PGPORT_${MAJOR}=${PORT_HOST}" >> "$GITHUB_ENV"
+          echo "resolved port: pg${MAJOR}=${PORT_HOST} (ephemeral range ${LOPORT}-${HIPORT})"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.work
+          cache: ${{ runner.environment == 'github-hosted' }}
+          cache-dependency-path: go.work.sum
+      - name: verify this server IS its declared major, then provision roles
+        id: pg-verify-provision
+        env:
+          PGPASSWORD: postgres
+          MAJOR: '18'
+          SHARD: ${{ matrix.shard }}
+        run: bash scripts/pg-majors-provision.sh
+      - name: warm the build cache once per leg (compile only, run nothing)
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
+          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
+      - name: verify the per-leg process environment
+        run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
+      - name: run this shard against this leg's major
+        id: passes
+        shell: bash
+        timeout-minutes: 322
+        env:
+          PG_MAJORS: '18'
+          PG_SHARD: ${{ matrix.shard }}
+          PG_SHARDS: "2"
+        run: bash scripts/pg-majors-passes.sh
+      - name: Preserve evidence on the runner
+        if: always()
+        continue-on-error: true
+        uses: ./.github/actions/ci-evidence
+        with:
+          name: pg-majors-logs-18-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-18-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-18-s${{ matrix.shard }}.txt
+      - name: retain this leg's PostgreSQL diagnostics
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pg-majors-logs-18-s${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            gotest-18-s${{ matrix.shard }}.json
+            pg-majors-exits.txt
+            pg-majors-receipts.txt
+            pg-majors-sqlstore-list.txt
+            pg-majors-selected-18-s${{ matrix.shard }}.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  # Dedicated cross-major certification job: starts all four pinned PostgreSQL
+  # containers ONCE (~1-2 min) to run every multi-server test declared in
+  # .github/ci/pg-majors-cross-tests.txt against real PG 15/16/17/18.
+  pg-major-matrix:
+    if: github.event_name == 'workflow_dispatch' || vars.CI_NIGHTLIES == 'true'
+    runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_DB || vars.CI_RUNNER }}
+    timeout-minutes: 30
+    services:
       pg15:
         image: pgvector/pgvector:pg15@sha256:a20a57d7aa5217a6af0a391ccf69f4a8512406d6c14be08132f801468cc3cc62
         env:
@@ -139,7 +544,6 @@ jobs:
           --tmpfs /var/lib/postgresql/data:rw,size=1g
           --cpus=2
           --pids-limit=512
-      # PostgreSQL 18 stores its versioned PGDATA beneath this parent mount.
       pg18:
         image: pgvector/pgvector:pg18@sha256:691673308c99d2161ba298736f3147f1f22d79de2fb7ec93ae9b4afcab870b62
         env:
@@ -157,17 +561,11 @@ jobs:
           --cpus=2
           --pids-limit=512
     env:
-      # Unreachable server = fail, never a partial pass: this job provisions
-      # real Postgres ×4, so PG-less could only mean a service died. Covers
-      # only "unreachable" — the real anti-empty-green net is the receipt +
-      # floor + no-skip evaluation in the evaluate job.
       OLIVARES_GATE_STRICT_PG: "1"
     steps:
       - name: resolve the four ephemeral Postgres ports
         id: pg-ports
         env:
-          # `job` context exists only in steps.* — not in jobs.<id>.env
-          # (actionlint availability.go), same regime as mainline-ci.
           P15: ${{ job.services.pg15.ports['5432'] }}
           P16: ${{ job.services.pg16.ports['5432'] }}
           P17: ${{ job.services.pg17.ports['5432'] }}
@@ -188,8 +586,7 @@ jobs:
             fi
           done
           # Four DISTINCT ports or refuse: two equal ports means two passes
-          # measuring the SAME server — the defining false green of this
-          # topology.
+          # measuring the SAME server — the defining false green of this topology.
           if [ "$(printf '%s\n' "$P15" "$P16" "$P17" "$P18" | sort -u | wc -l)" -ne 4 ]; then
             echo "::error::the four mapped host ports are not distinct ($P15 $P16 $P17 $P18)" >&2
             exit 1
@@ -225,10 +622,16 @@ jobs:
               exit 1
             fi
             # RECEIPT, honestly labelled: this proves the EXPORTED DSN points at
-            # major $m. pgtest independently corroborates
-            # OLIVARES_TEST_PG_EXPECT_MAJOR on its own connection before provisioning.
+            # major $m; pgtest independently corroborates OLIVARES_TEST_PG_EXPECT_MAJOR
+            # on its own connection before provisioning.
             echo "PG_MAJOR_DSN_VERIFIED|major=$m|port=$port|server_version_num=$svn" | tee -a pg-majors-receipts.txt
             base="postgres://postgres@127.0.0.1:${port}"
+            # Disposable tmpfs service containers only: disable durability syncs
+            # for throwaway CI fixtures (production keeps normal durability settings).
+            psql "$base/postgres" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET fsync = off;"
+            psql "$base/postgres" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET synchronous_commit = off;"
+            psql "$base/postgres" -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET full_page_writes = off;"
+            psql "$base/postgres" -v ON_ERROR_STOP=1 -c "SELECT pg_reload_conf();"
             psql "$base/postgres" -v ON_ERROR_STOP=1 -v app_password=apppw -f deploy/postgres/01-app-role.sql
             psql "$base/postgres" -v ON_ERROR_STOP=1 -c \
               "DROP ROLE IF EXISTS olivares_admin; CREATE ROLE olivares_admin LOGIN PASSWORD 'adminpw' NOSUPERUSER BYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;"
@@ -239,70 +642,51 @@ jobs:
             psql "$base/olivares" -v ON_ERROR_STOP=1 -c \
               "CREATE EXTENSION IF NOT EXISTS vector;"
           done
-      - name: warm the build cache once per leg (compile only, run nothing)
-        # Compile this leg's test binaries before the long pass; a cache hit from
-        # a sibling leg on the same runner makes this nearly free. `-run
-        # '^$(none)$'` here is a build warmup, deliberately not a gate: matching
-        # zero tests exits 0 with "no tests to run", which is exactly why -run
-        # is FORBIDDEN as a selection mechanism (§2.3) and exactly right for
-        # compiling without executing.
-        run: |
-          set -euo pipefail
-          # shellcheck disable=SC2016,SC2046 # The regex and newline-separated package list are passed to go unchanged.
-          go test -count=1 -run '^$(none)$' $(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|') >/dev/null
-      - name: verify the per-leg process environment
-        run: go test -p=2 -count=1 -timeout=2m ./cmd/olivares/tools/pgmajorsenvtest
-      - name: run the packages against this leg's major
-        id: passes
+      - name: run the cross-major tests against all four servers
+        id: cross-passes
         shell: bash
-        timeout-minutes: 322
-        env:
-          # A matrix leg names its major here, outside the Bash script: the
-          # script must stay a literal, ${{ }}-free string so the envtest can
-          # execute it. Unset (a plain single-job run) means all four majors.
-          PG_MAJORS: ${{ matrix.major }}
+        timeout-minutes: 20
         run: |
-          # Record every test result without disabling fail-fast for setup or ledger writes.
           set -euo pipefail
-          majors="${PG_MAJORS-15 16 17 18}"
-          # Whitespace-only is as empty as empty: `for m in $majors` would run
-          # zero passes and the step would still exit 0.
-          if [ -z "${majors//[[:space:]]/}" ]; then
-            echo "::error::PG_MAJORS is empty; a leg must name the major it verifies" >&2
-            exit 1
-          fi
-          for m in $majors; do
-            case "$m" in
-              15 | 16 | 17 | 18) ;;
-              *)
-                echo "::error::PG_MAJORS names unsupported major '$m'; supported majors are 15 16 17 18" >&2
-                exit 1 ;;
-            esac
-          done
-          pkgs=$(grep -v '^#' .github/ci/pg-majors-packages.txt | sed 's|^|github.com/olivaresai/olivares/|')
           : > pg-majors-exits.txt
-          # The matrix tests (guardmajormatrix_pg_test.go) walk ALL FOUR majors
-          # inside a single test, so they need every DSN at once rather than the
-          # per-pass one below. Built here and exported on EVERY pass on purpose: the
-          # evaluator's zero-skip rule is absolute, and a var set on only one pass
-          # would self-skip on the other three — nine skips reported as a red gate for
-          # the wrong reason. Superuser DSNs, which is what that test connects with.
           MAJOR_DSNS=""
           for mm in 15 16 17 18; do
             pp=$(eval "echo \${PGPORT_$mm}")
             MAJOR_DSNS="${MAJOR_DSNS:+${MAJOR_DSNS},}${mm}=postgres://postgres:postgres@127.0.0.1:${pp}/postgres?sslmode=disable"
           done
           echo "PG_MAJOR_DSNS_BUILT|majors=15,16,17,18" | tee -a pg-majors-receipts.txt
-          # shellcheck disable=SC2086 # $majors is the validated space-separated selection.
-          for m in $majors; do
+          cross_run=$(python3 scripts/pg-majors-evaluate.py --cross-run-pattern)
+          pkgs_rel=$(grep -v '^#' .github/ci/pg-majors-packages.txt | grep -v '^[[:space:]]*$')
+          if grep -Fxq 'core/internal/store/sqlstore' <<< "$pkgs_rel"; then
+            sharded_pkg='core/internal/store/sqlstore'
+          else
+            sharded_pkg=$(head -n 1 <<< "$pkgs_rel")
+          fi
+          sharded_full="github.com/olivaresai/olivares/${sharded_pkg}"
+          skip15=$(python3 scripts/pg-majors-evaluate.py --skip-pattern 15)
+          echo "== cross-major matrix pass (primary pg15, neighbor pg16, matrix 15..18) =="
+          if env \
+            OLIVARES_TEST_POSTGRES_DSN="postgres://olivares_app:apppw@127.0.0.1:${PGPORT_15}/olivares?sslmode=disable" \
+            OLIVARES_TEST_POSTGRES_ADMIN_DSN="postgres://olivares_admin:adminpw@127.0.0.1:${PGPORT_15}/olivares?sslmode=disable" \
+            OLIVARES_TEST_POSTGRES_SUPERUSER_DSN="postgres://postgres:postgres@127.0.0.1:${PGPORT_15}/postgres?sslmode=disable" \
+            OLIVARES_TEST_VECTOR_DSN="postgres://olivares_app:apppw@127.0.0.1:${PGPORT_15}/olivares?sslmode=disable" \
+            OLIVARES_TEST_POSTGRES_REQUIRED=1 \
+            OLIVARES_TEST_PG_EXPECT_MAJOR=15 \
+            OLIVARES_TEST_POSTGRES_MAJOR_DSNS="$MAJOR_DSNS" \
+            OLIVARES_TEST_POSTGRES_OTHER_DSN="postgres://postgres:postgres@127.0.0.1:${PGPORT_16}/postgres?sslmode=disable" \
+            OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR=16 \
+            go test -json -run "$cross_run" -skip "$skip15" -count=1 -timeout 15m "$sharded_full" > gotest-matrix.json 2>&1; then
+            matrix_rc=0
+          else
+            matrix_rc=$?
+          fi
+          # Also certify TestDRDestinationUnrelatedCluster with each remaining major (16, 17, 18) as primary.
+          for m in 16 17 18; do
             port=$(eval "echo \${PGPORT_$m}")
             other=$((15 + (m - 15 + 1) % 4))
             other_port=$(eval "echo \${PGPORT_$other}")
             skip=$(python3 scripts/pg-majors-evaluate.py --skip-pattern "$m")
-            echo "== pass pg$m (host port $port) =="
-            # This job provisions PostgreSQL, so an unreachable server must fail the pass.
-            # Keep the DSNs and strict flags on the same env invocation as go test.
-            # shellcheck disable=SC2086 # $pkgs is the newline-separated package list for go test.
+            echo "== unrelated-cluster pass pg${m} -> pg${other} =="
             if env \
               OLIVARES_TEST_POSTGRES_DSN="postgres://olivares_app:apppw@127.0.0.1:${port}/olivares?sslmode=disable" \
               OLIVARES_TEST_POSTGRES_ADMIN_DSN="postgres://olivares_admin:adminpw@127.0.0.1:${port}/olivares?sslmode=disable" \
@@ -313,43 +697,51 @@ jobs:
               OLIVARES_TEST_POSTGRES_MAJOR_DSNS="$MAJOR_DSNS" \
               OLIVARES_TEST_POSTGRES_OTHER_DSN="postgres://postgres:postgres@127.0.0.1:${other_port}/postgres?sslmode=disable" \
               OLIVARES_TEST_POSTGRES_OTHER_EXPECT_MAJOR="$other" \
-              go test -json -skip "$skip" -count=1 -timeout 300m $pkgs > "gotest-$m.json" 2>&1; then
-              pass_rc=0
+              go test -json -run '^TestDRDestinationUnrelatedCluster$' -skip "$skip" -count=1 -timeout 15m "$sharded_full" >> gotest-matrix.json 2>&1; then
+              other_rc=0
             else
-              pass_rc=$?
+              other_rc=$?
             fi
-            echo "$m $pass_rc" >> pg-majors-exits.txt
+            if [ "$matrix_rc" -eq 0 ] && [ "$other_rc" -ne 0 ]; then
+              matrix_rc=$other_rc
+            fi
           done
+          echo "matrix ${matrix_rc}" >> pg-majors-exits.txt
           cat pg-majors-exits.txt
       - name: Preserve evidence on the runner
         if: always()
         continue-on-error: true
         uses: ./.github/actions/ci-evidence
         with:
-          name: pg-majors-logs-${{ matrix.major }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pg-majors-logs-matrix-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            gotest-${{ matrix.major }}.json
+            gotest-matrix.json
             pg-majors-exits.txt
             pg-majors-receipts.txt
-      - name: retain this leg's PostgreSQL diagnostics
-        # REQUIRED payload: evaluate downloads it by pattern, so a leg that
-        # cannot publish its evidence must fail, not report success without it.
+      - name: retain cross-major PostgreSQL diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pg-majors-logs-${{ matrix.major }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: pg-majors-logs-matrix-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            gotest-${{ matrix.major }}.json
+            gotest-matrix.json
             pg-majors-exits.txt
             pg-majors-receipts.txt
           if-no-files-found: error
           retention-days: 1
+
   evaluate:
-    needs: pg-majors
+    needs: [pg-majors-15, pg-majors-16, pg-majors-17, pg-majors-18, pg-major-matrix]
     # Success or failure: a failed leg still publishes evidence, and the
-    # evaluator names the missing or failing major. Skipped and cancelled runs
-    # are not verdicts and are not judged.
-    if: always() && (needs.pg-majors.result == 'success' || needs.pg-majors.result == 'failure')
+    # evaluator names the missing or failing major or shard. Skipped and
+    # cancelled runs are not verdicts and are not judged.
+    if: >-
+      always() &&
+      (needs.pg-majors-15.result == 'success' || needs.pg-majors-15.result == 'failure') &&
+      (needs.pg-majors-16.result == 'success' || needs.pg-majors-16.result == 'failure') &&
+      (needs.pg-majors-17.result == 'success' || needs.pg-majors-17.result == 'failure') &&
+      (needs.pg-majors-18.result == 'success' || needs.pg-majors-18.result == 'failure') &&
+      (needs.pg-major-matrix.result == 'success' || needs.pg-major-matrix.result == 'failure')
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 20
     permissions:
@@ -359,25 +751,22 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: collect the four legs' evidence
+      - name: collect the matrix legs' evidence
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pg-majors-logs-*
           path: legs
-      - name: assemble the matrix and judge it — receipts, floors, zero skips
+      - name: assemble the matrix and judge it — receipts, floors, conservation, zero skips
         id: assemble
         timeout-minutes: 15
         run: |
           set -euo pipefail
           : > pg-majors-exits.txt
           : > pg-majors-receipts.txt
-          for m in 15 16 17 18; do
-            # A leg's artifact carries the attempt that produced it. Take the
-            # newest attempt for this major: re-running only the failed jobs
-            # leaves the untouched legs' evidence at an earlier attempt.
-            src=
-            newest=-1
-            for d in "legs/pg-majors-logs-${m}-${GITHUB_RUN_ID}-"*; do
+          : > pg-majors-receipts-matrix.txt
+          newest_dir() {
+            local prefix="$1" src="" newest=-1 d attempt
+            for d in "${prefix}"*; do
               [ -d "$d" ] || continue
               attempt=${d##*-}
               case "$attempt" in '' | *[!0-9]*) continue ;; esac
@@ -386,41 +775,65 @@ jobs:
                 newest=$attempt
               fi
             done
-            if [ -z "$src" ]; then
-              echo "::error::matrix leg pg$m published no artifact (looked in legs/pg-majors-logs-${m}-${GITHUB_RUN_ID}-*)" >&2
-              exit 1
-            fi
-            for f in "gotest-$m.json" pg-majors-exits.txt pg-majors-receipts.txt; do
-              if [ ! -f "$src/$f" ]; then
-                echo "::error::matrix leg pg$m published no $f" >&2
+            printf '%s' "$src"
+          }
+          for m in 15 16 17 18; do
+            for s in 1 2; do
+              src="$(newest_dir "legs/pg-majors-logs-${m}-s${s}-${GITHUB_RUN_ID}-")"
+              if [ -z "$src" ]; then
+                echo "::error::matrix leg pg${m} shard ${s} published no artifact (looked in legs/pg-majors-logs-${m}-s${s}-${GITHUB_RUN_ID}-*)" >&2
                 exit 1
               fi
+              for f in "gotest-${m}-s${s}.json" pg-majors-exits.txt pg-majors-receipts.txt pg-majors-sqlstore-list.txt "pg-majors-selected-${m}-s${s}.txt"; do
+                if [ ! -f "$src/$f" ]; then
+                  echo "::error::matrix leg pg${m} shard ${s} published no $f" >&2
+                  exit 1
+                fi
+              done
+              statuses=$(grep -cx "${m}-s${s} [0-9][0-9]*" "$src/pg-majors-exits.txt" || true)
+              if [ "${statuses:-0}" -ne 1 ]; then
+                echo "::error::matrix leg pg${m} shard ${s} did not publish exactly one exit status for ${m}-s${s}" >&2
+                exit 1
+              fi
+              receipts=$(grep -c "^PG_MAJOR_DSN_VERIFIED|major=${m}|shard=${s}|" "$src/pg-majors-receipts.txt" || true)
+              if [ "${receipts:-0}" -ne 1 ]; then
+                echo "::error::matrix leg pg${m} shard ${s} did not verify pg${m} shard ${s} exactly once" >&2
+                exit 1
+              fi
+              cp "$src/gotest-${m}-s${s}.json" "gotest-${m}-s${s}.json"
+              cp "$src/pg-majors-sqlstore-list.txt" "pg-majors-sqlstore-list-${m}-s${s}.txt"
+              cp "$src/pg-majors-selected-${m}-s${s}.txt" "pg-majors-selected-${m}-s${s}.txt"
+              grep "^${m}-s${s} " "$src/pg-majors-exits.txt" >> pg-majors-exits.txt
+              grep "^PG_MAJOR_DSN_VERIFIED|major=${m}|shard=${s}|" "$src/pg-majors-receipts.txt" >> pg-majors-receipts.txt
             done
-            # Exactly one status per major: two lines for the same major would
-            # let the evaluator's dict keep whichever comes last.
-            statuses=$(grep -cx "$m [0-9][0-9]*" "$src/pg-majors-exits.txt" || true)
-            if [ "${statuses:-0}" -ne 1 ]; then
-              echo "::error::matrix leg pg$m did not publish exactly one exit status for pg$m" >&2
-              exit 1
-            fi
-            # Each leg verifies all four servers before running; the merged
-            # stream keeps exactly one receipt per major, which is the
-            # evaluator's contract. Capture the count: an empty substitution
-            # would make `[ "" -ne 1 ]` exit 2, which `if` reads as false.
-            receipts=$(grep -c "^PG_MAJOR_DSN_VERIFIED|major=$m|" "$src/pg-majors-receipts.txt" || true)
-            if [ "${receipts:-0}" -ne 1 ]; then
-              echo "::error::matrix leg pg$m did not verify pg$m exactly once" >&2
-              exit 1
-            fi
-            cp "$src/gotest-$m.json" "gotest-$m.json"
-            grep "^$m " "$src/pg-majors-exits.txt" >> pg-majors-exits.txt
-            grep "^PG_MAJOR_DSN_VERIFIED|major=$m|" "$src/pg-majors-receipts.txt" >> pg-majors-receipts.txt
           done
-          # The evaluator is the run's whole anti-empty-green net, so its own
-          # mutation battery runs first, in this same job: a gate that has only
-          # ever been seen passing has never been seen working.
-          # The battery's own cases must not write their verdicts into the
-          # step summary operators read: only the assembled run reports there.
+          matrix_src="$(newest_dir "legs/pg-majors-logs-matrix-${GITHUB_RUN_ID}-")"
+          if [ -z "$matrix_src" ]; then
+            echo "::error::pg-major-matrix published no artifact (looked in legs/pg-majors-logs-matrix-${GITHUB_RUN_ID}-*)" >&2
+            exit 1
+          fi
+          for f in gotest-matrix.json pg-majors-exits.txt pg-majors-receipts.txt; do
+            if [ ! -f "$matrix_src/$f" ]; then
+              echo "::error::pg-major-matrix published no $f" >&2
+              exit 1
+            fi
+          done
+          m_statuses=$(grep -cx "matrix [0-9][0-9]*" "$matrix_src/pg-majors-exits.txt" || true)
+          if [ "${m_statuses:-0}" -ne 1 ]; then
+            echo "::error::pg-major-matrix did not publish exactly one exit status for matrix" >&2
+            exit 1
+          fi
+          for m in 15 16 17 18; do
+            m_receipts=$(grep -c "^PG_MAJOR_DSN_VERIFIED|major=${m}|" "$matrix_src/pg-majors-receipts.txt" || true)
+            if [ "${m_receipts:-0}" -ne 1 ]; then
+              echo "::error::pg-major-matrix did not verify pg${m} exactly once" >&2
+              exit 1
+            fi
+            grep "^PG_MAJOR_DSN_VERIFIED|major=${m}|" "$matrix_src/pg-majors-receipts.txt" >> pg-majors-receipts-matrix.txt
+          done
+          cp "$matrix_src/gotest-matrix.json" gotest-matrix.json
+          grep "^matrix " "$matrix_src/pg-majors-exits.txt" >> pg-majors-exits.txt
+          # Run the evaluator's own mutation battery first before trusting its verdict.
           env -u GITHUB_STEP_SUMMARY bash scripts/test-pg-majors-evaluate.sh
           python3 scripts/pg-majors-evaluate.py
       - name: Preserve the assembled matrix evidence on the runner
@@ -430,12 +843,18 @@ jobs:
         with:
           name: pg-majors-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            gotest-15.json
-            gotest-16.json
-            gotest-17.json
-            gotest-18.json
+            gotest-15-s1.json
+            gotest-15-s2.json
+            gotest-16-s1.json
+            gotest-16-s2.json
+            gotest-17-s1.json
+            gotest-17-s2.json
+            gotest-18-s1.json
+            gotest-18-s2.json
+            gotest-matrix.json
             pg-majors-exits.txt
             pg-majors-receipts.txt
+            pg-majors-receipts-matrix.txt
       - name: retain the assembled matrix diagnostics
         if: always()
         continue-on-error: true
@@ -443,17 +862,27 @@ jobs:
         with:
           name: pg-majors-evaluation-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            gotest-15.json
-            gotest-16.json
-            gotest-17.json
-            gotest-18.json
+            gotest-15-s1.json
+            gotest-15-s2.json
+            gotest-16-s1.json
+            gotest-16-s2.json
+            gotest-17-s1.json
+            gotest-17-s2.json
+            gotest-18-s1.json
+            gotest-18-s2.json
+            gotest-matrix.json
             pg-majors-exits.txt
             pg-majors-receipts.txt
+            pg-majors-receipts-matrix.txt
           if-no-files-found: error
           retention-days: 1
+
   report-failure:
-    needs: [pg-majors, evaluate]
-    if: always() && (needs.pg-majors.result == 'failure' || needs.evaluate.result == 'failure') && github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true'
+    needs: [pg-majors-15, pg-majors-16, pg-majors-17, pg-majors-18, pg-major-matrix, evaluate]
+    if: >-
+      always() &&
+      (needs.pg-majors-15.result == 'failure' || needs.pg-majors-16.result == 'failure' || needs.pg-majors-17.result == 'failure' || needs.pg-majors-18.result == 'failure' || needs.pg-major-matrix.result == 'failure' || needs.evaluate.result == 'failure') &&
+      github.event_name == 'schedule' && vars.CI_NIGHTLIES == 'true'
     runs-on: ${{ github.repository == 'olivaresai/olivares' && 'ubuntu-latest' || vars.CI_RUNNER_LIGHT || vars.CI_RUNNER }}
     timeout-minutes: 5
     permissions:
@@ -468,5 +897,5 @@ jobs:
           set -euo pipefail
           gh issue create --repo "$GH_REPO" \
             --title "pg-majors scheduled run failed ($(date -u +%F))" \
-            --body "Run: ${RUN_URL}. See the matrix legs and the evaluate job summary for the failing major; each leg's diagnostic artifact is named pg-majors-logs-<major>-<run>-<attempt>." \
+            --body "Run: ${RUN_URL}. See the matrix legs, pg-major-matrix, and the evaluate job summary for the failing major or shard; each leg's diagnostic artifact is named pg-majors-logs-<major>-s<shard>-<run>-<attempt> or pg-majors-logs-matrix-<run>-<attempt>." \
             --label github_actions

@@ -184,7 +184,31 @@ function inRuntime<T>(runtime: "browser" | "Deno" | "Bun", run: () => T): T {
 }
 
 describe("browser platform redirect path", () => {
-  it.each(["same_origin", "other_port", "localhost_vs_127", "http_to_https", "origin_only_diagnostic"])("%s final answer", async (destination) => {
+  it("uses redirect: 'manual' in browsers and fails closed on opaqueredirect without following", async () => {
+    const response = new Response(null, { status: 302 });
+    Object.defineProperties(response, { type: { value: "opaqueredirect" }, status: { value: 0 } });
+    const doFetch = vi.fn<typeof fetch>(async (_input, init) => {
+      expect(init?.redirect).toBe("manual");
+      return response;
+    });
+    const client = new Client({
+      endpoint: "https://engine.example",
+      fetch: doFetch,
+      token: "synthetic-client-token",
+      tenant: "synthetic-tenant",
+    });
+    await expect(
+      inRuntime("browser", () =>
+        client.postV1AuthLogin(
+          { sentinel: "synthetic-body" },
+          { headers: { "X-CSRF-Token": "synthetic-csrf" } },
+        ),
+      ),
+    ).rejects.toThrow("this runtime hides the address");
+    expect(doFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["same_origin", "other_port", "localhost_vs_127", "http_to_https", "origin_only_diagnostic"])("%s defense-in-depth when custom fetch reports redirected", async (destination) => {
     const endpoint = "http://127.0.0.1:8443";
     const newOrigin = destination === "other_port" ? "http://127.0.0.1:8444"
       : destination === "localhost_vs_127" ? "http://localhost:8443"
@@ -195,7 +219,7 @@ describe("browser platform redirect path", () => {
       : newOrigin + "/destination";
     Object.defineProperties(response, { redirected: { value: true }, url: { value: finalUrl } });
     const doFetch = vi.fn<typeof fetch>(async (_input, init) => {
-      expect(init?.redirect ?? "follow").toBe("follow");
+      expect(init?.redirect).toBe("manual");
       return response;
     });
     const client = new Client({ endpoint, fetch: doFetch, token: "synthetic-client-token", tenant: "synthetic-tenant" });

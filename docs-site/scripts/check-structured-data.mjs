@@ -28,8 +28,9 @@ const LD = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g
 /** The three pages that back the three claims. */
 const CASES = [
   { file: 'index.html', expected: ['WebSite'], note: 'the home page' },
-  { file: 'how-to/troubleshooting/index.html', expected: ['WebSite', 'BreadcrumbList'], note: 'a deep page' },
-  { file: 'es/start/quickstart/index.html', expected: ['WebSite', 'BreadcrumbList'], note: 'a translated locale' },
+  { file: 'how-to/troubleshooting/index.html', expected: ['WebSite', 'BreadcrumbList'], note: 'a deep page', levels: 3 },
+  { file: 'es/start/quickstart/index.html', expected: ['WebSite', 'BreadcrumbList'], note: 'a translated locale', levels: 3 },
+  { file: 'reference/modules/overview/index.html', expected: ['WebSite', 'BreadcrumbList'], note: 'a modules catalog page', levels: 4 },
 ]
 
 function types(html) {
@@ -91,9 +92,11 @@ for (const testCase of CASES) {
   }
   const bc = j['@graph'].find((n) => n['@type'] === 'BreadcrumbList')
   if (bc) {
+    if (testCase.levels && bc.itemListElement.length !== testCase.levels) {
+      findings.push(`${testCase.note}: expected ${testCase.levels} breadcrumb levels, found ${bc.itemListElement.length}`)
+    }
     for (const item of bc.itemListElement) {
-      // ⛔ A breadcrumb that links to a 404 promises a navigable hierarchy that does not exist. Today
-      // `/how-to/`, `/start/`, `/tutorials/` and `/reference/modules/` are NOT built.
+      // Every breadcrumb link must resolve to a built page in dist/.
       const rel = item.item.replace('https://docs.olivares.ai/', '')
       const dest = rel === '' ? 'index.html' : `${rel}index.html`
       if (!existsSync(`${DIST}/${dest}`)) {

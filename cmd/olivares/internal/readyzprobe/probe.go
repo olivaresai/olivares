@@ -20,6 +20,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // Outcome is the three-answer readiness contract exposed by `olivares readyz`.
@@ -72,14 +74,14 @@ func Check(ctx context.Context, cfg Config) (Result, error) {
 		return result, errors.New("--ca-cert requires an https --server")
 	}
 
-	transport := &http.Transport{
+	transport := airgap.GuardTransport(&http.Transport{
 		Proxy:             nil, // a loopback health probe never belongs in an ambient proxy
 		DisableKeepAlives: true,
 		DialContext: (&net.Dialer{
 			Timeout: cfg.Timeout,
 		}).DialContext,
 		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12},
-	}
+	})
 	if scheme == "https" && (len(cfg.CAPEM) > 0 || cfg.CACert != "") {
 		roots, rerr := x509.SystemCertPool()
 		if rerr != nil || roots == nil {

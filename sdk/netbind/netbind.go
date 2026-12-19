@@ -237,7 +237,7 @@ func Listen(ctx context.Context, network, addr string, p Policy) (net.Listener, 
 	if err := Check(addr, p); err != nil {
 		return nil, err
 	}
-	ln, err := lc.Listen(ctx, network, addr)
+	ln, err := ListenAvoidReservedEphemeral(ctx, network, addr, lc.Listen)
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { BoxedList } from '@/components/ui/boxed-list'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import { Input } from '@/components/ui/input'
 import { Spinner } from '@/components/ui/spinner'
 import { QueryErrorState } from '@/components/layout/query-error-state'
@@ -104,9 +105,15 @@ export function InvitationPolicy() {
           />
         </BoxedList>
       </section>
-      <Button type="submit" disabled={save.isPending || !valid}>
-        {t('tracing.apply')}
-      </Button>
+      <DisabledReason
+        mode="native"
+        disabled={!valid}
+        reason={t('invitations.hint')}
+      >
+        <Button type="submit" disabled={save.isPending || !valid}>
+          {t('tracing.apply')}
+        </Button>
+      </DisabledReason>
     </form>
   )
 }

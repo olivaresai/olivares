@@ -84,10 +84,10 @@ func (m *Module) handleLimitResumeSettings(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusBadRequest, errorBody("automatic is required"))
 		return
 	}
-	// Turning it on is Olivares AI Engineer (limitResumeEdition); turning it off removes
+	// Turning it on is Olivares AI Engineer (checkLimitResumeEdition); turning it off removes
 	// what is stored and stays open in every edition.
 	if *body.Automatic {
-		if err := limitResumeEdition(); err != nil {
+		if err := m.checkLimitResumeEdition(&mc); err != nil {
 			writeRunErr(w, r, err)
 			return
 		}

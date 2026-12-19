@@ -180,7 +180,7 @@ export OLIVARES_TOKEN=<your-api-token>
 export OLIVARES_TENANT=<your-tenant-id>
 
 # 1) register the shared workspace (the session's working dir; jailed file API on top)
-olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw
+olivares agent workspace add /var/lib/olivares/workspaces/project-x --name project-x --mode rw --dlp off
 
 # 2) launch a governed session over the stream-json transport
 olivares agent session create --transport stream-json \
@@ -192,6 +192,8 @@ olivares agent session attach <run-ref>
 olivares agent session input  <run-ref> --line '{"type":"user","message":{"role":"user","content":"…"}}'
 olivares agent session stop   <run-ref>
 ```
+
+`--dlp off` registra la carpeta sin clasificación de contenido, que Olivares AI Community no incluye. Desde Olivares AI Engineer se puede omitir la opción y el contenido que se lee queda etiquetado.
 
 Cada transición (`created → launched → … → stopped`) queda **anclada en el audit ledger
 firmado** (`olivares agent session events <run-ref>`); la API de archivos del workspace

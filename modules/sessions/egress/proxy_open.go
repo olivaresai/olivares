@@ -15,6 +15,8 @@ import (
 	"net/netip"
 	"syscall"
 	"time"
+
+	"github.com/olivaresai/olivares/core/airgap"
 )
 
 // THE NETWORK IS THE ORGANISATION'S.
@@ -173,7 +175,7 @@ func (p *proxy) serveOpenTunnel(w http.ResponseWriter, r *http.Request) {
 // through the same open dialer as the tunnels, with no proxy of its own.
 func (p *proxy) openTransport() http.RoundTripper {
 	p.openOnce.Do(func() {
-		p.openRT = &http.Transport{
+		p.openRT = airgap.GuardTransport(&http.Transport{
 			Proxy: nil,
 			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
 				c, err := p.openDial(ctx, network, address)
@@ -184,7 +186,7 @@ func (p *proxy) openTransport() http.RoundTripper {
 			},
 			ResponseHeaderTimeout: time.Minute,
 			IdleConnTimeout:       time.Minute,
-		}
+		})
 	})
 	return p.openRT
 }

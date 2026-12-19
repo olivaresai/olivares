@@ -344,7 +344,10 @@ fi
 
 free_port() {
   local p
-  for p in $(shuf -i 20000-29999 -n 200); do (exec 3<> "/dev/tcp/127.0.0.1/$p") 2> /dev/null || { echo "$p"; return; }; done
+  # Stay clear of SELinux service-labeled TCP ports in 20000-29999 (mountd/nfs 20048-20049,
+  # syslogd 20514, syncthing 22000, gluster 24007-24027, pulp 24816-24817, cobbler 25151,
+  # rabbitmq 25672, redis 26379, mongod 27017-27019/28017-28019).
+  for p in $(shuf -i 22001-23999 -n 200); do (exec 3<> "/dev/tcp/127.0.0.1/$p") 2> /dev/null || { echo "$p"; return; }; done
   blind "no free port"
 }
 

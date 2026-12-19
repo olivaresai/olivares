@@ -5,12 +5,15 @@ package github
 
 import (
 	"context"
+	"crypto/rsa"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/olivaresai/olivares/connectors/internal/content"
 	"github.com/olivaresai/olivares/sdk"
 	"github.com/olivaresai/olivares/sdk/netbind"
 )
@@ -45,7 +48,12 @@ type Source struct {
 	token           string
 	appID           string
 	installID       string
-	privateKey      string
+	useAppAuth      bool
+	appKey          *rsa.PrivateKey
+	tokenMu         sync.Mutex
+	installToken    string
+	tokenExpiry     time.Time
+	now             func() time.Time
 	pollInterval    time.Duration
 	aclInterval     time.Duration
 	agentMarkers    map[string]struct{}
@@ -55,9 +63,9 @@ type Source struct {
 
 var _ sdk.SourceConnector = (*Source)(nil)
 
-// New returns a GitHub source with a default HTTP client.
+// New returns a GitHub source with a hardened default HTTP client.
 func New() *Source {
-	return &Source{client: &http.Client{Timeout: 30 * time.Second}}
+	return &Source{client: content.NewLiveHTTPClient(defaultHTTPTimeout)}
 }
 
 // Descriptor returns the connector's self-description and configuration schema.
@@ -114,17 +122,35 @@ func (s *Source) Open(_ context.Context, cfg sdk.Config) error {
 
 	s.appID = strings.TrimSpace(cfg.Get("app_id"))
 	s.installID = strings.TrimSpace(cfg.Get("installation_id"))
-	s.privateKey = cfg.Get("private_key")
-	s.token = cfg.Get("pat")
+	privateKeyPEM := cfg.Get("private_key")
+	pat := cfg.Get("pat")
 
-	hasApp := s.appID != "" && s.installID != "" && s.privateKey != ""
-	hasPAT := s.token != ""
+	hasApp := s.appID != "" && s.installID != "" && strings.TrimSpace(privateKeyPEM) != ""
+	hasPAT := pat != ""
 	if !hasApp && !hasPAT {
 		return errors.New("github: at least one auth method required (app_id+installation_id+private_key or pat)")
 	}
-	// Prefer App token; PAT is the fallback used directly.
+	// Prefer GitHub App installation token auth; PAT is the fallback used directly.
+	// Reset cached installation token state whenever Open is invoked.
+	s.tokenMu.Lock()
+	s.installToken = ""
+	s.tokenExpiry = time.Time{}
+	s.tokenMu.Unlock()
 	if hasApp {
-		s.token = s.privateKey // placeholder — a real implementation would mint an installation token
+		if err := validateInstallID(s.installID); err != nil {
+			return err
+		}
+		key, err := parseRSAPrivateKeyPEM(privateKeyPEM)
+		if err != nil {
+			return err
+		}
+		s.appKey = key
+		s.useAppAuth = true
+		s.token = ""
+	} else {
+		s.appKey = nil
+		s.useAppAuth = false
+		s.token = pat
 	}
 
 	s.apiBase = strings.TrimRight(cfg.Get("api_base"), "/")

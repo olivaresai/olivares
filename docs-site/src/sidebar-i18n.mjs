@@ -15,13 +15,24 @@
 // from src/site-locales.mjs — for Chinese that is "zh-CN", not "zh" (with
 // "zh" keys every zh page silently fell back to the English sidebar).
 
-import { readFileSync } from 'node:fs'
+import de from './locales/de.json' with { type: 'json' }
+import es from './locales/es.json' with { type: 'json' }
+import fr from './locales/fr.json' with { type: 'json' }
+import ja from './locales/ja.json' with { type: 'json' }
+import ru from './locales/ru.json' with { type: 'json' }
+import zh from './locales/zh.json' with { type: 'json' }
 import { PUBLISHED_LOCALES } from './site-locales.mjs'
+
+// Static JSON imports are bundled cleanly into compiled Astro components (such as
+// Head.astro during static prerendering), whereas readFileSync relative to
+// import.meta.url fails with ENOENT once Vite emits chunks under dist/server/.
+const LOCALE_MAPS = { de, es, fr, ja, ru, zh }
 
 /** @type {Record<string, Record<string, string>>} */
 export const SIDEBAR_LABELS = {}
 for (const locale of PUBLISHED_LOCALES) {
-  const labels = JSON.parse(readFileSync(new URL(`./locales/${locale}.json`, import.meta.url), 'utf8'))
+  const labels = LOCALE_MAPS[locale]
+  if (!labels) throw new Error(`sidebar-i18n: missing static locale map for "${locale}"`)
   for (const [label, translations] of Object.entries(labels)) {
     SIDEBAR_LABELS[label] ??= {}
     Object.assign(SIDEBAR_LABELS[label], translations)

@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/olivaresai/olivares/core/api"
+	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 )
@@ -323,14 +324,150 @@ func (m *Module) queueState(ctx context.Context, sc store.Scope, run model.Recor
 		Hold: m.queueHold(run), CanSteer: queueCanSteer(run),
 		CanInterruptAndSend: queueCanInterruptAndSend(run),
 	}
-	if len(rows) > 0 {
-		if lr, ok := m.rt.getLive(model.TenantID(run.String(model.ColTenantID)), run.String(colRunRef)); ok {
-			lr.mu.Lock()
+	if lr, ok := m.rt.getLive(model.TenantID(run.String(model.ColTenantID)), run.String(colRunRef)); ok {
+		lr.mu.Lock()
+		if len(rows) > 0 || lr.queueSendErr != "" {
 			out.Error = lr.queueSendErr
-			lr.mu.Unlock()
 		}
+		lr.mu.Unlock()
 	}
 	return out, nil
+}
+
+// queuedDispatchDeniedError marks a permanent authorization revocation on a queued
+// follow-up so dispatch cancels the item instead of restoring it to the queue.
+type queuedDispatchDeniedError struct {
+	msg string
+}
+
+func (e *queuedDispatchDeniedError) Error() string { return e.msg }
+
+func (m *Module) rememberQueuedPrincipal(id string, ref auth.PrincipalRef) {
+	if id == "" {
+		return
+	}
+	m.rt.queuedAuthMu.Lock()
+	if m.rt.queuedRefs == nil {
+		m.rt.queuedRefs = make(map[string]auth.PrincipalRef)
+	}
+	m.rt.queuedRefs[id] = ref
+	m.rt.queuedAuthMu.Unlock()
+}
+
+func (m *Module) lookupQueuedPrincipal(id string) (auth.PrincipalRef, bool) {
+	if id == "" {
+		return auth.PrincipalRef{}, false
+	}
+	m.rt.queuedAuthMu.Lock()
+	ref, ok := m.rt.queuedRefs[id]
+	m.rt.queuedAuthMu.Unlock()
+	return ref, ok
+}
+
+func (m *Module) forgetQueuedPrincipal(id string) {
+	if id == "" {
+		return
+	}
+	m.rt.queuedAuthMu.Lock()
+	delete(m.rt.queuedRefs, id)
+	m.rt.queuedAuthMu.Unlock()
+}
+
+// authorizeQueuedDispatch re-verifies that the person who queued claimed still holds
+// write permission on the session and its workspace immediately before engine-initiated
+// dispatch. A proven revocation returns *queuedDispatchDeniedError so the item is
+// canceled and audited instead of executed; a transient store/evidence error returns a
+// regular error so the item stays queued for retry.
+func (m *Module) authorizeQueuedDispatch(ctx context.Context, tenant model.TenantID, rec, claimed model.Record) error {
+	queuedBy := claimed.String(colRunQueueBy)
+	// Channel wake pointers and delegated-session notices are engine-generated, not user follow-ups.
+	if strings.HasPrefix(queuedBy, "channel:") || strings.HasPrefix(queuedBy, "session:") {
+		return nil
+	}
+	if !m.CommunicationAuthority.bound() {
+		return nil
+	}
+	ref, hasRef := m.lookupQueuedPrincipal(claimed.String(model.ColID))
+	if !hasRef {
+		return &queuedDispatchDeniedError{msg: "queued message canceled: queuing user authorization could not be re-verified"}
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	current, err := m.CommunicationAuthority.resolver.ResolvePrincipalScope(resolveCtx, ref, tenant)
+	if err != nil {
+		if accessLost(err) || errors.Is(err, auth.ErrUnauthenticated) {
+			return &queuedDispatchDeniedError{msg: "queued message canceled: queuing user no longer has write permission on this session"}
+		}
+		return err
+	}
+	resource := runResource(rec)
+	admits := func(q auth.Request) bool {
+		return m.WorkAuthorizer != nil && m.WorkAuthorizer.Authorize(ctx, q).Allow
+	}
+	if !admits(auth.Request{Principal: current, Tenant: tenant, Permission: permRunWrite, Resource: resource}) {
+		return &queuedDispatchDeniedError{msg: "queued message canceled: write permission on this session was revoked"}
+	}
+	admin := func() bool {
+		return admits(auth.Request{Principal: current, Tenant: tenant, Permission: permRunAdmin, Resource: resource})
+	}
+	if !m.reachesRun(rec, current, admin) {
+		return &queuedDispatchDeniedError{msg: "queued message canceled: access to this session was revoked"}
+	}
+	if err := m.refuseAnotherPersonsRun(ctx, tenant, rec, current); err != nil {
+		return &queuedDispatchDeniedError{msg: "queued message canceled: session runs on another person's login"}
+	}
+	if foreignSteering(runLauncher(rec), current) {
+		if m.rt.SteerOthers == nil || m.rt.SteerOthers() != nil {
+			return &queuedDispatchDeniedError{msg: "queued message canceled: steering another person's session is no longer permitted"}
+		}
+	}
+	if wsRef := rec.String(colWorkspaceRef); wsRef != "" {
+		wsRec, err := m.seenFolder(ctx, tenant, current, wsRef)
+		if err != nil {
+			if accessLost(err) || errors.Is(err, errFolderRefUnknown) {
+				return &queuedDispatchDeniedError{msg: "queued message canceled: write permission on the session's workspace was revoked"}
+			}
+			return err
+		}
+		if wsRec.String(colWsState) == wsDisabled {
+			return &queuedDispatchDeniedError{msg: "queued message canceled: the session's workspace is disabled"}
+		}
+		readOnly := rec.String(colPermissionMode) == PresetReadOnly
+		node := auth.ResourceAttrs{Kind: "resource", ID: wsRec.String(model.ColID)}
+		if err := m.folderLaunchRefusal(ctx, tenant, current, node, wsRec.String(colWsMountMode), readOnly, admits); err != nil {
+			if accessLost(err) || errors.Is(err, errFolderReadOnly) {
+				return &queuedDispatchDeniedError{msg: "queued message canceled: write permission on the session's workspace was revoked"}
+			}
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Module) auditQueuedDispatchDenied(ctx context.Context, tenant model.TenantID, rec, claimed model.Record, denied *queuedDispatchDeniedError) {
+	if m.Data == nil {
+		return
+	}
+	auditCtx := context.WithoutCancel(ctx)
+	targetID := model.ID(rec.String(model.ColID))
+	if err := m.Data.Mutate(auditCtx, tenant, func(sc store.Scope) error {
+		_, err := sc.Audit().Append(auditCtx, model.AuditDraft{
+			Actor:      model.ActorSystem,
+			ActorKind:  model.ActorSystem,
+			Action:     "sessions.run.queue_dispatch_denied",
+			TargetKind: runKind,
+			TargetID:   targetID,
+			Meta: map[string]any{
+				"run_ref":   rec.String(colRunRef),
+				"queue_id":  claimed.String(model.ColID),
+				"queued_by": claimed.String(colRunQueueBy),
+				"reason":    denied.msg,
+			},
+		})
+		return err
+	}); err != nil {
+		m.warnf("sessions: queued message authorization denial could not be audited", "run_ref", rec.String(colRunRef), "error", err)
+	}
 }
 
 // noteQueueSend keeps on the session's live handle why its queue's first message could not
@@ -346,8 +483,12 @@ func (m *Module) noteQueueSend(tenant model.TenantID, runRef string, err error) 
 	reason := ""
 	if err != nil {
 		reason = "the server could not hand it to the session; send it again"
+		var denied *queuedDispatchDeniedError
 		var refusal *runErr
-		if errors.As(err, &refusal) && refusal.status < http.StatusInternalServerError {
+		switch {
+		case errors.As(err, &denied):
+			reason = denied.msg
+		case errors.As(err, &refusal) && refusal.status < http.StatusInternalServerError:
 			reason = refusal.msg
 		}
 	}
@@ -515,7 +656,7 @@ func (m *Module) validateQueuedAttachments(tenant model.TenantID, runRef string,
 // loses it (at most once); the child dies with the engine, so a copy kept for the dead
 // session would only be sent again after a resume. Keep a sent mark if a queued message
 // must survive an engine crash.
-func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, id string) (bool, error) {
+func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, id string, recheckAuthz bool) (bool, error) {
 	var claimed model.Record
 	if err := m.Data.Mutate(ctx, tenant, func(sc store.Scope) (err error) {
 		claimed, err = claimQueued(ctx, sc, runRef, id, m.now())
@@ -525,6 +666,30 @@ func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, 
 			m.noteQueueSend(tenant, runRef, err)
 		}
 		return false, err
+	}
+	itemID := claimed.String(model.ColID)
+	if recheckAuthz {
+		rec, err := m.loadRun(ctx, tenant, runRef)
+		if err == nil {
+			err = m.authorizeQueuedDispatch(ctx, tenant, rec, claimed)
+		}
+		if err != nil {
+			var denied *queuedDispatchDeniedError
+			if errors.As(err, &denied) {
+				m.forgetQueuedPrincipal(itemID)
+				if rec != nil {
+					m.auditQueuedDispatchDenied(ctx, tenant, rec, claimed, denied)
+				}
+				m.noteQueueSend(tenant, runRef, err)
+				return true, err
+			}
+			restoreCtx := context.WithoutCancel(ctx)
+			if rerr := m.Data.Mutate(restoreCtx, tenant, func(sc store.Scope) error { return restoreQueued(restoreCtx, sc, claimed) }); rerr != nil {
+				m.warnf("sessions: a queued message refused by its session could not be put back", "run_ref", runRef, "error", rerr)
+			}
+			m.noteQueueSend(tenant, runRef, err)
+			return true, err
+		}
 	}
 	sendCtx := ctx
 	if key := claimed.String(colRunQueueCommand); key != "" {
@@ -570,6 +735,8 @@ func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, 
 		if rerr := m.Data.Mutate(restoreCtx, tenant, func(sc store.Scope) error { return restoreQueued(restoreCtx, sc, claimed) }); rerr != nil {
 			m.warnf("sessions: a queued message refused by its session could not be put back", "run_ref", runRef, "error", rerr)
 		}
+	} else {
+		m.forgetQueuedPrincipal(itemID)
 	}
 	m.noteQueueSend(tenant, runRef, err)
 	return true, err
@@ -577,11 +744,10 @@ func (m *Module) sendQueued(ctx context.Context, tenant model.TenantID, runRef, 
 
 // drainRunQueue sends the first queued message when nothing holds it. It runs when a turn
 // ends and when a message is queued, so a message queued just after the turn ended does
-// not wait for a turn that will not come.
-//
-// ponytail: the send is the engine's and does not ask again whether the person who queued
-// the message may still write to the session; the permission is checked when they queue,
-// edit or steer. Re-check at send time if a revocation must stop queued messages at once.
+// not wait for a turn that will not come. Before dispatching any user-queued follow-up,
+// sendQueued re-verifies that the queuing user still holds write permission on the
+// session and its workspace; if revoked, the item is canceled and audited rather than
+// executed.
 func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRef string) {
 	if ctx == nil || m.Data == nil {
 		return
@@ -610,8 +776,16 @@ func (m *Module) drainRunQueue(ctx context.Context, tenant model.TenantID, runRe
 	if runHasWorkBinding(rec) || m.queueHold(rec) != "" {
 		return
 	}
-	if _, err := m.sendQueued(ctx, tenant, runRef, ""); err != nil {
+	for i := 0; i <= maxQueuedMessages; i++ {
+		found, err := m.sendQueued(ctx, tenant, runRef, "", true)
+		if err == nil {
+			return
+		}
 		m.warnf("sessions: a queued message was not sent", "run_ref", runRef, "error", err)
+		var denied *queuedDispatchDeniedError
+		if !found || !errors.As(err, &denied) {
+			return
+		}
 	}
 }
 
@@ -805,6 +979,7 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 	}
 	var created model.Record
 	retried := false
+	rememberedID := ""
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
 		if commandID != "" {
 			prior, err := queuedCommand(r.Context(), sc, run.String(colRunRef), command, body.Text)
@@ -846,8 +1021,18 @@ func (m *Module) handleRunQueueAdd(w http.ResponseWriter, r *http.Request, mc ap
 			return err
 		}
 		created, err = repo.Create(r.Context(), row)
+		if err == nil {
+			if ref, ok := mc.Principal.Ref(); ok {
+				id := created.String(model.ColID)
+				m.rememberQueuedPrincipal(id, ref)
+				rememberedID = id
+			}
+		}
 		return err
 	}) {
+		if rememberedID != "" {
+			m.forgetQueuedPrincipal(rememberedID)
+		}
 		return
 	}
 	// A retry answers the first receipt and does nothing else.
@@ -870,6 +1055,9 @@ func (m *Module) handleRunQueueEdit(w http.ResponseWriter, r *http.Request, mc a
 		return
 	}
 	var updated model.Record
+	rememberedID := ""
+	var prevRef auth.PrincipalRef
+	hadPrev := false
 	if !m.queueMutate(w, r, mc, func(sc store.Scope, run model.Record) error {
 		rows, err := queueRows(r.Context(), sc, run.String(colRunRef))
 		if err != nil {
@@ -896,8 +1084,23 @@ func (m *Module) handleRunQueueEdit(w http.ResponseWriter, r *http.Request, mc a
 		}
 		row[colRunQueueText] = body.Text
 		updated, err = repo.Update(r.Context(), row)
+		if err == nil {
+			if ref, ok := mc.Principal.Ref(); ok {
+				id := updated.String(model.ColID)
+				prevRef, hadPrev = m.lookupQueuedPrincipal(id)
+				m.rememberQueuedPrincipal(id, ref)
+				rememberedID = id
+			}
+		}
 		return err
 	}) {
+		if rememberedID != "" {
+			if hadPrev {
+				m.rememberQueuedPrincipal(rememberedID, prevRef)
+			} else {
+				m.forgetQueuedPrincipal(rememberedID)
+			}
+		}
 		return
 	}
 	writeJSON(w, http.StatusOK, queuedDTO(updated))
@@ -968,8 +1171,13 @@ func (m *Module) handleRunQueueRemove(w http.ResponseWriter, r *http.Request, mc
 		if _, err := claimQueued(r.Context(), sc, run.String(colRunRef), chi.URLParam(r, "id"), m.now()); err != nil {
 			return err
 		}
+		m.forgetQueuedPrincipal(chi.URLParam(r, "id"))
 		var err error
 		out, err = m.queueState(r.Context(), sc, run)
+		if err == nil && len(out.Items) == 0 {
+			m.noteQueueSend(mc.Tenant, run.String(colRunRef), nil)
+			out.Error = ""
+		}
 		if err == nil && (!canReadOutput || !readsContent(run, mc.Principal)) {
 			out.Items = api.JSONArray[queuedMessageDTO]{}
 		}
@@ -1062,7 +1270,7 @@ func (m *Module) handleRunQueueSteer(w http.ResponseWriter, r *http.Request, mc 
 		}
 		sendCtx = interruptCtx
 	}
-	found, err := m.sendQueued(sendCtx, mc.Tenant, ref, msgID)
+	found, err := m.sendQueued(sendCtx, mc.Tenant, ref, msgID, false)
 	if err != nil {
 		if !found {
 			writeRunErr(w, r, err)

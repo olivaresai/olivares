@@ -186,7 +186,8 @@
     "menu": "Options for {{name}}",
     "update": "Update",
     "updateTo": "Update to {{version}}",
-    "details": "Install details"
+    "details": "Install details",
+    "updateUnavailable": "Updates are currently unavailable."
   },
   "details": {
     "title": "{{name}}: install details",

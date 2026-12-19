@@ -877,6 +877,8 @@ const (
 	exitUnverified = 2
 )
 
+var exitFunc = os.Exit
+
 func main() {
 	var (
 		workflow = flag.String("workflow", "", "path to the workflow YAML to inspect (required)")
@@ -902,7 +904,7 @@ func main() {
 		for _, name := range names {
 			fmt.Printf("%s\t%s\n", name, recipeHelpers[name])
 		}
-		os.Exit(exitOK)
+		exitFunc(exitOK)
 	}
 	if *workflow == "" {
 		unverified("no -workflow given; refusing to guess which file to inspect")
@@ -922,7 +924,7 @@ func main() {
 		for _, name := range names {
 			fmt.Printf("%s\t%s\n", name, wrapperExempt[name].tree)
 		}
-		os.Exit(exitOK)
+		exitFunc(exitOK)
 	}
 	switch *mode {
 	case "wiring":
@@ -946,7 +948,7 @@ func main() {
 // 2026-08-01.
 func unverified(msg string) {
 	fmt.Fprintf(os.Stderr, "        UNVERIFIED: %s\n", msg)
-	os.Exit(exitUnverified)
+	exitFunc(exitUnverified)
 }
 
 func loadMap(path string) map[string]any {
@@ -2693,7 +2695,7 @@ func checkWiring(workflowPath, taskfilePath, onlyJob, onlyTask, repoRoot string)
 			seen = f
 			fmt.Fprintf(os.Stderr, "        %s\n", f)
 		}
-		os.Exit(exitFinding)
+		exitFunc(exitFinding)
 	}
 	for _, l := range want {
 		fmt.Printf("        %s <- %s: postgres service + with-pg-env.sh\n", l.job, l.task)
@@ -2721,7 +2723,7 @@ func checkWiring(workflowPath, taskfilePath, onlyJob, onlyTask, repoRoot string)
 	for _, e := range exempted {
 		fmt.Printf("        %s\n", e)
 	}
-	os.Exit(exitOK)
+	exitFunc(exitOK)
 }
 
 // checkImageAgreement is the drift guard for a duplication this repository chose on
@@ -2758,10 +2760,10 @@ func checkImageAgreement(workflowPath string) {
 			sort.Strings(sites)
 			fmt.Fprintf(os.Stderr, "          %s <- %s\n", image, strings.Join(sites, ", "))
 		}
-		os.Exit(exitFinding)
+		exitFunc(exitFinding)
 	}
 	for image, sites := range where {
 		fmt.Printf("        %d Postgres service(s) agree on %s\n", len(sites), image)
 	}
-	os.Exit(exitOK)
+	exitFunc(exitOK)
 }

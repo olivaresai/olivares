@@ -71,7 +71,7 @@ prefixes = [
     "/usr/lib/olivares", "/usr/lib/systemd/system", "/usr/libexec/olivares",
     "/usr/bin/olivares", "/usr/share/olivares", "/etc/init.d/olivares",
     "/etc/olivares", "/var/lib/olivares", "/var/log/olivares", "/run/olivares",
-    "/etc/systemd/system", "/boot", "/proc",
+    "/etc/systemd/system", "/etc/subuid", "/etc/subgid", "/boot", "/proc",
 ]
 pat = re.compile(r"(?<![\w./-])(" + "|".join(re.escape(p) for p in prefixes) + r")")
 out = pat.sub(lambda m: box + m.group(1), text)
@@ -123,7 +123,7 @@ case "$1" in
 esac
 exit 0
 STUB
-	for tool in rc-service rc-update update-initramfs dracut; do
+	for tool in rc-service rc-update update-initramfs dracut usermod; do
 		printf '#!/bin/sh\nprintf "%s %%s\\n" "$*" >>"$OLIVARES_TEST_BOX/calls"\nexit 0\n' "$tool" >"$box/bin/$tool"
 	done
 	# Accounts: a state file per identity. The service account resolves to the test user.

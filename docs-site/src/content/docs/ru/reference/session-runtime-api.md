@@ -59,7 +59,7 @@ Viewer может перечислять сессии и закреплять и
 | `GET` | `/runs` | Страница управляемых запусков. Необязательные `state`, `live_ref`, `claude_session_id` (legacy) |
 | `GET` | `/runs/{ref}` | Один запуск. `state` выводится. `exit_code` наблюдается. Нет выдуманного поля успеха. `archived_at` (RFC 3339, UTC) присутствует, пока сессия в архиве |
 | `GET` | `/runs/{ref}/events` | Строки доказательств жизненного цикла |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: кадры `output`, `lag`, если кольцо вытеснило ниже курсора, `end` или `notice`, что сессия не жива. Сессия Grok, OpenCode или Gemini CLI, возобновлённая после запуска, которому переданы секреты хранилища (vault), учётные данные репозитория, управляемые учётные данные или токен реестра пакетов, не передаёт разговор, который её инструмент воспроизводит при возобновлении, и сообщает об этом одним кадром `olivares_notice` (`history_withheld`). С `history=1` сохранённый разговор, который движок не может прочитать, потому что запуск сессии занимает домашний каталог инструмента, читается снова, до шести раз; каждое ожидание объявляется событием `history_wait` (`retry_after` в секундах и `try`) перед историей |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE: кадры `output`, `lag`, если кольцо вытеснило ниже курсора, `end` или `notice`, что сессия не жива. Сессия Grok, OpenCode или Antigravity, возобновлённая после запуска, которому переданы секреты хранилища (vault), учётные данные репозитория, управляемые учётные данные или токен реестра пакетов, не передаёт разговор, который её инструмент воспроизводит при возобновлении, и сообщает об этом одним кадром `olivares_notice` (`history_withheld`). С `history=1` сохранённый разговор, который движок не может прочитать, потому что запуск сессии занимает домашний каталог инструмента, читается снова, до шести раз; каждое ожидание объявляется событием `history_wait` (`retry_after` в секундах и `try`) перед историей |
 | `POST` | `/runs/{ref}/input` | stdin. Stream-json использует `line`/`message`. Codex/Grok — `text`. 202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | SIGTERM, затем SIGKILL группы процессов. Наблюдаемый код выхода в строке |
 | `POST` | `/runs/{ref}/resume` | Новое поколение процесса. Точный сохранённый разговор. Тихого отката к новому разговору нет |
@@ -128,8 +128,7 @@ Activity также читает последнее уведомление `turn
 также `olivares session move` / `olivares session handoff` предлагают оба. Перенос
 (`move`) передаёт сохранённый разговор сессии Claude Code в другой профиль того же
 инструмента, поэтому переносить можно только сессии Claude Code. Передача
-(`handoff`) запускает новую сессию из разговора сессии Claude Code, Codex, Gemini
-CLI или OpenCode.
+(`handoff`) запускает новую сессию из разговора сессии Claude Code, Codex или OpenCode.
 
 Запуск несёт `limit`, когда его инструмент завершил последний ход на лимите:
 `{kind, resets_at, account_ref}`. `kind` — `usage` (исчерпан лимит тарифного плана
@@ -176,14 +175,13 @@ HTTP 429), а время сброса — в своём `rate_limit_event`; Code
 
 `GET /runs/{ref}/handoff` и `POST /runs/{ref}/handoff` продолжают работу в другом
 инструменте, где нативного resume нет. Они читают сохранённый разговор сессии
-Claude Code, Codex, Gemini CLI или OpenCode (сессия Grok отвечает 422). Сессия
+Claude Code, Codex или OpenCode (сессия Grok отвечает 422). Сессия
 может быть в состоянии `stopped`, `failed`, `running` или `idle`; ещё не
 запустившаяся отвечает 409. Предварительный просмотр читает работающую сессию как
 есть. POST сначала останавливает работающую сессию так же, как `POST /runs/{ref}/stop`, и читает её разговор после завершения её инструмента; каждый
 отказ, которому остановка не нужна (целевой профиль, секреты хранилища (vault),
 учётные данные репозитория), наступает до неё, а отказ после неё сообщает, что
-сессия была остановлена и её можно возобновить. Codex читается из его rollout,
-Gemini CLI — из его журнала чата, а OpenCode — через его собственную команду
+сессия была остановлена и её можно возобновить. Codex читается из его rollout, а OpenCode — через его собственную команду
 `opencode export`, запущенную один раз и офлайн под профилем сессии.
 Предварительный просмотр создаётся из сохранённого разговора без модели, чтобы
 человек мог просмотреть и изменить его, и каждое его чтение записывается в журнал
@@ -397,8 +395,8 @@ workspace), а файл больше 16 МиБ — 413. Сессия без work
 | Claude Code | `settings.json` и `settings.local.json` в папке `.claude` | `hooks`, `apiKeyHelper`, `statusLine`, `mcpServers`, `enableAllProjectMcpServers`, `enabledMcpjsonServers`, `awsAuthRefresh`, `awsCredentialExport`, `otelHeadersHelper`, `fileSuggestion`, `enabledPlugins`, `extraKnownMarketplaces` и записи `env` с именем из последней строки |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`, `notify`, `mcp_servers`, `model_providers`, `otel`, любой `*_base_url` верхнего уровня и записи `shell_environment_policy.set` с именем из последней строки; те же ключи в `profiles.<name>` |
-| Gemini CLI | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`, `.env` | записи с именем из последней строки |
+| Antigravity | `.gemini/settings.json` | `hooks`, `mcpServers`, `toolDiscoveryCommand`, `toolCallCommand`, `proxy`, `tools.discoveryCommand`, `tools.callCommand`, `mcp.serverCommand`, `telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`, `.env` | записи с именем из последней строки |
 | Cursor CLI | `cli.json` в папке `.cursor` | `permissions`, `approvalMode`, `autoAcceptWebSearch` |
 | Cursor CLI | `mcp.json` в папке `.cursor` | `mcpServers` |
 | Cursor CLI | `hooks.json` в папке `.cursor` | `hooks` |
@@ -450,11 +448,9 @@ Claude Code без hook движка (удалённое управление и
 читает эти файлы и проверяется. Codex учитывает `.codex/config.toml` только для
 проекта, которому доверяет домашний каталог его учётной записи, и игнорирует файл
 недоверенного проекта; движок не может спросить инструмент, поэтому проверяет этот
-файл, и человек одобряет его один раз. Gemini CLI 0.64.0, запущенный так, как его
-запускает движок (`gemini --acp`), игнорирует `.gemini/settings.json` и `.gemini/.env`
-папки, которой не доверяет его домашний каталог учётной записи, а в доверенной папке
-выполняет `tools.discoveryCommand`, `hooks` и команды `mcpServers` и берёт базовый
-URL из `.gemini/.env`; движок проверяет эти файлы по той же причине. Он также
+файл, и человек одобряет его один раз. Antigravity использует ту же структуру
+конфигурации `.gemini`, поэтому движок проверяет `.gemini/settings.json` и `.gemini/.env`
+на те же ключи (`tools.discoveryCommand`, `hooks`, `mcpServers` и базовый URL). Он также
 загружает файлы родительских папок, которые эта проверка не читает.
 
 В CLI используйте `olivares agent workspace project-config <ref>`, чтобы прочитать

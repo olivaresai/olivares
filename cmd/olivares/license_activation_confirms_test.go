@@ -177,15 +177,23 @@ func TestARenewalThatFailsAfterAnActivationChangesNothingOfIt(t *testing.T) {
 			if p.name == "olivares activate" && !strings.Contains(out, want) {
 				t.Fatalf("olivares activate says: %s", out)
 			}
-			if strings.Contains(out, "renew") || strings.Contains(out, "503") {
-				t.Fatalf("the activation tells of its renewal's failure: %s", out)
-			}
 			if n := c.count(refreshRoute); n != 1 {
 				t.Fatalf("the service's refresh route received %d requests, want 1", n)
 			}
 			st, ok, _ := activation.ReadRefreshState(dir)
 			if !ok || st.State != activation.StateActive || st.LastError != "" || !validLicenseHere(t, dir, time.Now()) {
 				t.Fatalf("after a renewal that did not complete: %+v", st)
+			}
+			// Scrub dynamic values (random hex instance ID, ephemeral stand-in URL port, temp dir)
+			// before checking that no renewal error or HTTP 503 leaked into activation output.
+			scrubbed := out
+			for _, dynamic := range []string{st.InstanceID, os.Getenv(activation.EnvBaseURL), dir} {
+				if dynamic != "" {
+					scrubbed = strings.ReplaceAll(scrubbed, dynamic, "")
+				}
+			}
+			if strings.Contains(strings.ToLower(scrubbed), "renew") || strings.Contains(scrubbed, "503") {
+				t.Fatalf("the activation tells of its renewal's failure: %s", out)
 			}
 		})
 	}

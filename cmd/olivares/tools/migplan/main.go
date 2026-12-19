@@ -86,36 +86,39 @@ func writeJSON(path string, v any) error {
 func main() {
 	writeBaselines := flag.String("write-baselines", "", "repository root in which to update the rendered migration snapshot JSON files")
 	flag.Parse()
+	os.Exit(run(*writeBaselines, os.Stdout, os.Stderr))
+}
 
+func run(writeBaselines string, stdout, stderr io.Writer) int {
 	register, err := buildRegistrar()
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
 	}
 	nsSQLite, sqlitePlans, err := collectFor(store.EngineSQLite, register)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
 	}
 	_, postgresPlans, err := collectFor(store.EnginePostgres, register)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
 	}
 
-	if *writeBaselines != "" {
-		root := *writeBaselines
+	if writeBaselines != "" {
+		root := writeBaselines
 		for eng, p := range map[string]enginePlans{"sqlite": sqlitePlans, "postgres": postgresPlans} {
 			if err := writeJSON(filepath.Join(root, "core/internal/store/sqlstore/testdata/migration-statements."+eng+".json"), p.Core); err != nil {
-				fmt.Fprintf(os.Stderr, "write core %s baseline: %v\n", eng, err)
-				os.Exit(1)
+				fmt.Fprintf(stderr, "write core %s baseline: %v\n", eng, err)
+				return 1
 			}
 			if err := writeJSON(filepath.Join(root, "cmd/olivares/testdata/module-migration-plans."+eng+".json"), p.Modules); err != nil {
-				fmt.Fprintf(os.Stderr, "write module %s baseline: %v\n", eng, err)
-				os.Exit(1)
+				fmt.Fprintf(stderr, "write module %s baseline: %v\n", eng, err)
+				return 1
 			}
 		}
-		return
+		return 0
 	}
 
 	out := output{
@@ -125,8 +128,9 @@ func main() {
 	}
 	b, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "%v\n", err)
-		os.Exit(1)
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
 	}
-	os.Stdout.Write(append(b, '\n'))
+	_, _ = stdout.Write(append(b, '\n'))
+	return 0
 }

@@ -20,7 +20,11 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Required payloads: later-job downloads or release/build outputs.
 REQUIRED: set[tuple[str, str]] = {
-    ('pg-majors.yml', 'pg-majors'),
+    ('pg-majors.yml', 'pg-majors-15'),
+    ('pg-majors.yml', 'pg-majors-16'),
+    ('pg-majors.yml', 'pg-majors-17'),
+    ('pg-majors.yml', 'pg-majors-18'),
+    ('pg-majors.yml', 'pg-major-matrix'),
     ('security-feed.yml', 'package-and-verify'),
     # Nightly intermediate build payloads: build-web's console bundle is downloaded by build-linux,
     # and build-linux's Linux tarballs are downloaded by publish. Both must remain blocking.
@@ -46,6 +50,9 @@ LONG_LIVED: dict[str, int] = {
     # The release train's draft assets, which installer-matrix.yml installs: a re-run of a failed
     # qualification finds them while the release waits for its approval, which can take days.
     'release-train-draft-${{ needs.train.outputs.version }}': 7,
+    # Weekly patch-velocity SBOM, OpenVEX, and scanner SARIF/summary evidence stays inspectable across
+    # the weekly remediation cadence when code scanning is unavailable on private repositories.
+    'refreshed-sbom-vex': 7,
     # The phase-1 cask (one small file) that publish-homebrew reads from that run in phase 2, which follows
     # the release's approval, days or weeks later; the repository's default of 90 days.
     'homebrew-cask': 90,

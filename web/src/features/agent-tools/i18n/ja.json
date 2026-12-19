@@ -186,7 +186,8 @@
     "menu": "{{name}} のオプション",
     "update": "更新",
     "updateTo": "{{version}} に更新",
-    "details": "インストールの詳細"
+    "details": "インストールの詳細",
+    "updateUnavailable": "現在、アップデートは利用できません。"
   },
   "details": {
     "title": "{{name}}：インストールの詳細",

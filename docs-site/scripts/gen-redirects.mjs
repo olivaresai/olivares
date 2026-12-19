@@ -56,13 +56,38 @@ function split(url) {
 
 const isApi = (slug) => OPENAPI_BASES.some((b) => slug === b || slug.startsWith(`${b}/`))
 
+// Live GSC 404s for pages withheld from the public Community export (scripts/export-public.sh).
+// In the full dev build these pages exist so pages.has(src) is true and nothing is emitted;
+// in the public build pages.has(src) is false, so exact 301s are emitted before the first splat.
+const WITHHELD_FALLBACKS = [
+  ['how-to/claude-code-enterprise-otel', 'how-to/connectors/otel-genai'],
+  ['how-to/connectors/sso-scim-identity', 'explanation/architecture/where-it-fits-with-your-idp'],
+  ['reference/modules/xvii-sandbox', 'reference/modules/overview'],
+]
+
+const fromContent = process.argv.includes('--from-content')
+const CONTENT = fileURLToPath(new URL('../src/content/docs', import.meta.url))
 const pages = new Set()
-for await (const f of walk(DIST)) {
-  if (f.endsWith('/index.html')) pages.add(f.slice(DIST.length, -'index.html'.length))
-}
-if (pages.size === 0) {
-  console.error('gen-redirects: no built pages in dist/; run npm run build first')
-  process.exit(2)
+if (fromContent) {
+  for await (const f of walk(CONTENT)) {
+    const m = f.slice(CONTENT.length).match(/^(.*)\.(?:md|mdx)$/)
+    if (!m) continue
+    let rel = m[1]
+    if (rel.endsWith('/index')) rel = rel.slice(0, -'/index'.length)
+    pages.add(`${rel || ''}/`)
+  }
+  if (pages.size === 0) {
+    console.error('gen-redirects: no content pages in src/content/docs')
+    process.exit(2)
+  }
+} else {
+  for await (const f of walk(DIST)) {
+    if (f.endsWith('/index.html')) pages.add(f.slice(DIST.length, -'index.html'.length))
+  }
+  if (pages.size === 0) {
+    console.error('gen-redirects: no built pages in dist/; run npm run build first')
+    process.exit(2)
+  }
 }
 
 const slugs = [...new Set([...pages].map((u) => split(u).slug))].sort()
@@ -82,6 +107,14 @@ for (const slug of slugs.filter((s) => !isApi(s))) {
     const successor = [urlOf(loc, '', slug), urlOf('', ver, slug), urlOf('', '', slug)].find((u) => pages.has(u))
     if (!successor) throw new Error(`gen-redirects: no page to send ${url} to`)
     exact.push(`${url} ${successor} 301`)
+  }
+}
+for (const [oldSlug, targetSlug] of WITHHELD_FALLBACKS) {
+  for (const loc of locs) {
+    const src = urlOf(loc, '', oldSlug)
+    if (pages.has(src)) continue
+    const dst = [urlOf(loc, '', targetSlug), urlOf('', '', targetSlug)].find((u) => pages.has(u))
+    if (dst) exact.push(`${src} ${dst} 301`)
   }
 }
 

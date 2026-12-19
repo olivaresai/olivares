@@ -5,9 +5,9 @@
 // core/internal/webui/embed.go). The single static `olivares` binary is
 // built from ./core.
 //
-go 1.26.12
+go 1.27.5
 
-toolchain go1.26.12
+toolchain go1.27.5
 
 use (
 	./clients/generator

@@ -35,6 +35,7 @@ import {
   orderedSessionTools,
   signInApi,
 } from './api'
+import { FirstHourSteps } from './first-hour'
 import { readinessOf } from './readiness.fixture'
 
 const ANTIGRAVITY_METHODS = [
@@ -110,6 +111,44 @@ describe('Antigravity tier-2 placement and ACP Registry grouping', () => {
     ).toBeTruthy()
     expect(within(gem).getByText('ACP Registry')).toBeInTheDocument()
     expect(within(agy).queryByText('ACP Registry')).toBeNull()
+  })
+
+  it('does not poll retired gemini-cli status on FirstHourSteps mount while polling Antigravity', async () => {
+    vi.restoreAllMocks()
+    useTenantStore.setState({ activeTenant: 'tnt-a' })
+    vi.spyOn(agentOpsApi, 'toolsReadiness').mockResolvedValue(readinessOf({}))
+    vi.spyOn(agentOpsApi, 'listRuns').mockResolvedValue({
+      items: [],
+      has_more: false,
+    })
+    const statusSpy = vi
+      .spyOn(signInApi, 'status')
+      .mockImplementation(async (driver) => ({
+        driver,
+        installed: false,
+        signed_in: false,
+      }))
+
+    renderWithProviders(<FirstHourSteps />, {
+      auth: {
+        isSuperadmin: true,
+        can: () => true,
+        activeTenant: 'tnt-a',
+      },
+    })
+
+    await waitFor(() =>
+      expect(statusSpy).toHaveBeenCalledWith(
+        'antigravity',
+        'tnt-a',
+        expect.any(AbortSignal),
+      ),
+    )
+    expect(statusSpy).not.toHaveBeenCalledWith(
+      'gemini-cli',
+      expect.anything(),
+      expect.anything(),
+    )
   })
 })
 

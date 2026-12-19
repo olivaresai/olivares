@@ -347,6 +347,7 @@ bundle_fixtures = {
     "cmd/olivares/cmd_dr_sealed_test.go",
     "core/api/dr_sealed_restore_test.go",
     "core/dr/bundle_format_test.go",
+    "core/dr/bundle_manifest_test.go",
     "core/dr/dr_test.go",
 }
 serializer_refusal_tests = {

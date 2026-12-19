@@ -271,7 +271,7 @@ func lockAndVerifyActivationEpochs(ctx context.Context, tx *sql.Tx, dia dialect.
 }
 
 func directoryActivationCoverageStatus(s *sqlStore, state directoryWriterControlState, inventory BusinessDirectoryInventory, users userAuthorityCoverage, authority string) store.DirectoryStatus {
-	return store.DirectoryStatus{Enabled: false, EpochCoverageComplete: true, ControlMode: store.DirectoryControlMode(state.Mode), WriterPosture: s.directoryStatus.WriterPosture,
+	return store.DirectoryStatus{EpochCoverageComplete: true, ControlMode: store.DirectoryControlMode(state.Mode), WriterPosture: s.directoryStatus.WriterPosture,
 		ExpectedGeneration: state.ExpectedGeneration, CoverageProtocol: state.CoverageProtocol, UserAuthorityCoverageComplete: len(users.Missing) == 0, InventoryAuthority: authority,
 		InventoryOrgCount: len(inventory.BusinessTenants) + 1, InventoryBusinessOrgCount: len(inventory.BusinessTenants), InventoryEpochCount: len(inventory.Epochs)}
 }

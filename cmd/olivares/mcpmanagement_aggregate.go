@@ -6,8 +6,6 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -21,12 +19,7 @@ import (
 // One session endpoint names tools deterministically. The original name is
 // preserved at the upstream and in its server's tool policy and effect journal.
 func managedToolAlias(serverID, name string) string {
-	prefix := "mcp_" + strings.ReplaceAll(serverID, "-", "") + "_"
-	if len(name) <= 91 {
-		return prefix + name
-	}
-	hash := sha256.Sum256([]byte(name))
-	return prefix + name[:74] + "_" + hex.EncodeToString(hash[:8])
+	return mcpc.SessionToolPinKey(serverID, name)
 }
 
 func (m *mcpManagement) aggregateSessionTools(ctx context.Context, p auth.Principal, tenant model.TenantID) ([]mcpc.Tool, error) {

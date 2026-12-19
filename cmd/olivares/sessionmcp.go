@@ -297,7 +297,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sessionRPCError(w, in.ID, -32001, "Session tools unavailable")
 			return
 		}
-		sessionRPCListTools(w, in.ID, append(append(append(tools, brokered...), h.prWatchTools(r.Context(), p, tenant)...), h.scheduleTools(r.Context(), p, tenant)...))
+		sessionRPCListTools(w, in.ID, append(append(append(append(tools, brokered...), h.prWatchTools(r.Context(), p, tenant)...), h.scheduleTools(r.Context(), p, tenant)...), h.proposalTools(r.Context(), p, tenant)...))
 	case "tools/call":
 		if h.managedCall != nil && h.managedCall(w, r, p, tenant, in) {
 			return
@@ -311,7 +311,7 @@ func (h *sessionMCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			sessionRPCError(w, in.ID, -32602, "Provide name and arguments from tools/list")
 			return
 		}
-		if h.callPRWatchTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) || h.callScheduleTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
+		if h.callPRWatchTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) || h.callScheduleTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) || h.callProposalTool(w, r, p, tenant, in.ID, call.Name, call.Arguments, parts[1]) {
 			return
 		}
 		if h.callConnectionTool(w, r, p, tenant, in.ID, call.Name, call.Arguments) {

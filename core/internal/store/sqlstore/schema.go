@@ -7,6 +7,7 @@ package sqlstore
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -664,8 +665,10 @@ func reconcileEvidenceOpStateCheck(ctx context.Context, db dialect.Execer, dia d
 			stale = append(stale, name)
 		}
 	}
-	if err := rows.Close(); err != nil {
-		return fmt.Errorf("reconcile %q close state CHECKs: %w", table, err)
+	rowsErr := rows.Err()
+	closeErr := rows.Close()
+	if err := errors.Join(rowsErr, closeErr); err != nil {
+		return fmt.Errorf("reconcile %q list state CHECKs: %w", table, err)
 	}
 	if currentName != "" && !currentValidated {
 		// Round-1 residue (F-2): an interrupted upgrade left the current CHECK

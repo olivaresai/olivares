@@ -9,7 +9,9 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"time"
@@ -374,6 +376,34 @@ func (m *Module) handleTerminalSize(w http.ResponseWriter, r *http.Request, mc a
 func (m *Module) handleCloseTerminal(w http.ResponseWriter, r *http.Request, mc api.ModuleContext) {
 	t, ok := m.terminalFrom(w, r, mc)
 	if !ok {
+		return
+	}
+	// A restored terminal has no live shell: closing it deletes its recorded output history.
+	// Ask the legal holds under the store's disposition barrier before removing it.
+	if t.restored {
+		if err := m.underLegalHolds(r.Context(), t.tenant, "terminal-history", func(ctx context.Context) error {
+			if err := m.guardTerminalHistoryHold(ctx, t.tenant, t.folderRef, t.session, t.who.Actor); err != nil {
+				return err
+			}
+			holdWindow("terminal-history", "destroy")
+			if m.terminals.root != "" {
+				if path, perr := runDirUnder(m.terminals.root, t.tenant, t.id); perr == nil {
+					if rerr := os.Remove(path); rerr != nil && !errors.Is(rerr, fs.ErrNotExist) {
+						return rerr
+					}
+				}
+			}
+			t.close("closed_cleared")
+			return nil
+		}); err != nil {
+			writeRunErr(w, r, err)
+			return
+		}
+		select {
+		case <-t.done():
+		case <-time.After(terminalDrainWait + 5*time.Second):
+		}
+		writeJSON(w, http.StatusOK, terminalClosedDTO{Closed: true})
 		return
 	}
 	t.close("closed")

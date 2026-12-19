@@ -359,7 +359,7 @@ var adminReadPerms = map[Permission]struct{}{
 	// attestation record. health:status:read is not here: a person reads their own
 	// server's health.
 	"accessmap:graph:read": {}, "inferenceproxy:config:read": {},
-	"evals:run:read": {}, "compliance:retention:read": {}, "observability:attestation:read": {},
+	"evals:run:read": {}, "compliance:gdpr:read": {}, "compliance:retention:read": {}, "observability:attestation:read": {},
 	// Operations > Webhooks and Operations > Alerts.
 	"eventing:subscription:read": {}, "notify:route:read": {},
 	// Other people's sessions read for what they are under Business oversight (who started

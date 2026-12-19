@@ -73,7 +73,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 # hadolint ignore=DL3008,DL3015
 RUN set -eux; \
     apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl gnupg tini; \
+    apt-get install -y --no-install-recommends ca-certificates curl gnupg tini git bubblewrap passt slirp4netns; \
     case "$CLAUDE_INSTALL" in \
       repo) \
         install -d -m 0755 /etc/apt/keyrings; \
@@ -98,7 +98,8 @@ RUN set -eux; \
         ;; \
       *) echo "invalid CLAUDE_INSTALL=$CLAUDE_INSTALL (want repo|byo)" >&2; exit 1; ;; \
     esac; \
-    # Slim the build-only tooling; keep ca-certificates (claude TLS) + tini (PID 1).
+    # Slim the build-only tooling; keep ca-certificates (claude TLS), tini (PID 1),
+    # and the minimal session/confinement runtime tools (git, bubblewrap, passt, slirp4netns).
     apt-get purge -y --auto-remove gnupg curl; \
     rm -rf /var/lib/apt/lists/*
 
@@ -121,15 +122,20 @@ ENV HOME=/home/olivares
 # The directory the CMD serves, so a bare `olivares first-boot` (or any data-dir default) finds it.
 ENV OLIVARES_DATA_DIR=/var/lib/olivares
 
-# The VERIFIED engine binary, copied from the (cosign-signed, distroless) engine
-# image — we do not recompile it here, so the bytes are exactly what release shipped.
+# The VERIFIED engine binary and its AGPL legal documents (LICENSE, NOTICE,
+# LICENSING.md, DISCLAIMER.md, LICENSES — AGPL §§4-5 parity with Dockerfile.release),
+# copied from the (cosign-signed) engine image so the bytes match the release.
 COPY --from=engine /usr/local/bin/olivares /usr/local/bin/olivares
+COPY --from=engine /usr/share/doc/olivares /usr/share/doc/olivares
+
+VOLUME ["/var/lib/olivares"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=190s --retries=3 CMD ["/usr/local/bin/olivares", "readyz", "--server=https://127.0.0.1:8443", "--ca-cert=/var/lib/olivares/public/tls.crt", "--timeout=3s"]
 
 USER 65532:65532
-# Documented surface only — the engine binds every interface by default; the CMD
-# writes it out, and the host port mapping controls real exposure.
+# Documented surface only — dual-stack (:8443 / :8444) binds IPv4 and IPv6;
+# the host port mapping controls real exposure.
 EXPOSE 8443 8444
 # tini is PID 1 so the claude grandchildren the procRunner's process group leaves on
 # stop are reaped (a distroless engine has no init; here the engine spawns children).
 ENTRYPOINT ["/usr/bin/tini", "--", "/usr/local/bin/olivares"]
-CMD ["serve", "--listen", "0.0.0.0:8443", "--grpc-listen", "0.0.0.0:8444", "--data-dir", "/var/lib/olivares"]
+CMD ["serve", "--listen", ":8443", "--grpc-listen", ":8444", "--data-dir", "/var/lib/olivares"]

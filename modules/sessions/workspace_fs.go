@@ -147,6 +147,10 @@ func (ws *resolvedWorkspace) openRegularForRead(abs string) (*os.File, fs.FileIn
 		err = badRequest("path is a directory (use list)")
 	case !info.Mode().IsRegular():
 		err = badRequest("path is not a regular file (a pipe, device or socket) and cannot be read")
+	default:
+		if fsName, isKernel, _ := fileKernelVirtualFS(f); isKernel {
+			err = badRequest("path lies on a kernel virtual or device filesystem (" + fsName + ") and cannot be read")
+		}
 	}
 	if err == nil && fileScopeSupported {
 		// os.Root bounds the whole folder. The kernel path also catches a parent
@@ -195,6 +199,10 @@ func openWhereNamed(ws *resolvedWorkspace, root *os.Root, rel string, flag int) 
 	f, err := root.OpenFile(rel, flag, 0)
 	if err != nil || !fileScopeSupported {
 		return f, err
+	}
+	if _, isKernel, _ := fileKernelVirtualFS(f); isKernel {
+		_ = f.Close()
+		return nil, fs.ErrPermission
 	}
 	resolved, err := openedPath(f)
 	if err == nil && resolved != filepath.Join(ws.rootReal, filepath.FromSlash(rel)) {

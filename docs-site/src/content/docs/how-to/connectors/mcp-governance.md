@@ -49,6 +49,17 @@ Point it at servers either way:
 | `config_path` | path to a Claude Code `.mcp.json` whose `mcpServers` are introspected |
 | `timeout` | per-server introspection timeout |
 
+A server started with `command` gets the host's environment without the variables that belong
+to the engine: every `OLIVARES_*` name, what the engine reads as a credential
+(`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `VAULT_TOKEN`, `PGPASSWORD`,
+`PGSSLPASSWORD`, `PGPASSFILE`, `PGSERVICEFILE`,
+`DATABASE_URL` and the `OTEL_EXPORTER_OTLP_*HEADERS`), what systemd gives the
+engine's service, and every variable the engine's configuration reads through an `env:`
+reference. The engine's log lists the names it withheld. If a server needs one, name it in that
+server's `env` block: `"VAULT_TOKEN": "env:VAULT_TOKEN"` passes the engine's value without
+writing it in the configuration. Any other value arrives as it is written, and so does a
+reference to a variable that is not set; the log then names the variable.
+
 ## The governance layers (each opt-in)
 
 - **Posture scan** (`posture_scan`, default `true`): scans the introspected

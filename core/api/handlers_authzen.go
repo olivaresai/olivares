@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/olivaresai/olivares/core/auth"
+	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/core/store"
 	"github.com/olivaresai/olivares/sdk"
@@ -322,7 +323,54 @@ func (s *Server) handleAuthzenEvaluations(w http.ResponseWriter, r *http.Request
 // (default 100, max 1000), so a page returns the ACCESSIBLE subset (≤ limit, possibly
 // fewer or zero) and page.next_token continues — a consumer pages until next_token is
 // empty. This is stated in the response context.
+// authzenSearchEditionRefusal enforces the live edition gate on AuthZEN reverse-search
+// queries (rows M6, M5, R23). Reverse search is computed from grants and population
+// and stores nothing (rule 2.5): subject search requires Business; resource and action
+// search require Engineer for a person (subject.type == "user") and Business for any
+// non-human subject (e.g. "token").
+//
+// When neither editionRouteGate nor grantEdition is wired (bare api.Server unit tests),
+// no edition check runs, matching GatedRouteEdition and module_selection.
+func (s *Server) authzenSearchEditionRefusal(minEdition, capability, title string) error {
+	if s.editionRouteGate == nil && s.grantEdition == nil {
+		return nil
+	}
+	if s.editionRouteGate != nil {
+		switch minEdition {
+		case license.EditionEngineer:
+			if err := s.editionRouteGate(http.MethodGet, "/v1/console/reach"); err != nil {
+				return EditionRefusalNaming(err, capability, title)
+			}
+			return nil
+		case license.EditionBusiness:
+			if err := s.editionRouteGate(http.MethodPut, "/v1/console/sso"); err != nil {
+				return EditionRefusalNaming(err, capability, title)
+			}
+			return nil
+		}
+	}
+	have := license.EditionCommunity
+	if s.grantEdition != nil {
+		have = s.grantEdition()
+	}
+	if license.EditionCovers(have, minEdition) {
+		return nil
+	}
+	return NewEditionRequired(minEdition, capability, title)
+}
+
+func (s *Server) authzenSubjectSearchRefusal(subj *azSubject) error {
+	if subj != nil && strings.TrimSpace(subj.Type) != "" && strings.ToLower(strings.TrimSpace(subj.Type)) != "user" {
+		return s.authzenSearchEditionRefusal(license.EditionBusiness, "reach-read", "Seeing what a non-human identity can reach")
+	}
+	return s.authzenSearchEditionRefusal(license.EditionEngineer, "reach-read", "Seeing what a person can reach")
+}
+
 func (s *Server) handleAuthzenSearchSubject(w http.ResponseWriter, r *http.Request, mc ModuleContext) {
+	if err := s.authzenSearchEditionRefusal(license.EditionBusiness, "edition", "Access requests and reviews"); err != nil {
+		writeEditionRouteRefusal(w, err)
+		return
+	}
 	tenant := mc.Tenant
 	var in azSearchRequest
 	if err := decodeJSON(w, r, &in); err != nil {
@@ -419,6 +467,10 @@ func (s *Server) handleAuthzenSearchResource(w http.ResponseWriter, r *http.Requ
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
 		return
 	}
+	if err := s.authzenSubjectSearchRefusal(in.Subject); err != nil {
+		writeEditionRouteRefusal(w, err)
+		return
+	}
 	if in.Subject == nil || strings.TrimSpace(in.Subject.Type) == "" || strings.TrimSpace(in.Subject.ID) == "" {
 		s.badRequest(w, r, "subject (type and id) is required")
 		return
@@ -497,6 +549,10 @@ func (s *Server) handleAuthzenSearchAction(w http.ResponseWriter, r *http.Reques
 	var in azSearchRequest
 	if err := decodeJSON(w, r, &in); err != nil {
 		s.badRequest(w, r, RequestBodyErrorMessage(err, "invalid JSON body"))
+		return
+	}
+	if err := s.authzenSubjectSearchRefusal(in.Subject); err != nil {
+		writeEditionRouteRefusal(w, err)
 		return
 	}
 	if in.Subject == nil || strings.TrimSpace(in.Subject.Type) == "" || strings.TrimSpace(in.Subject.ID) == "" {

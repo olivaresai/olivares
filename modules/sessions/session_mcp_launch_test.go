@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 	"github.com/olivaresai/olivares/modules/sessions/confine"
 )
 
@@ -133,5 +134,42 @@ func TestSessionMCPRemoteClaudeCarriesConfiguration(t *testing.T) {
 	}
 	if string(raw) != string(file.Data) || strings.Contains(string(file.Data), bearer) {
 		t.Fatal("MCP file missing data or contains credential")
+	}
+}
+
+// Regression test: ConfigureSessionMCP sets ENABLE_TOOL_SEARCH=false on
+// Claude launches (overwriting any prior value) so mcp__olivares__* tools are advertised
+// directly instead of deferred behind ToolSearch, while leaving other drivers untouched.
+func TestSessionMCPLaunchDisablesClaudeToolSearch(t *testing.T) {
+	spec := LaunchSpec{
+		Env: []EnvVar{
+			{Name: envHookPEPToken, Value: "fixture-token"},
+			{Name: cliruntime.ClaudeEnvEnableToolSearch, Value: "true"},
+		},
+		Confinement: &confine.Policy{ReadWrite: []string{t.TempDir()}},
+	}
+	cleanup, err := ConfigureSessionMCP(&spec, providerDriverClaude, t.TempDir(), "run-mcp-claude", "https://localhost:8443/session/mcp", envHookPEPToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	if got, ok := specEnvValue(spec, cliruntime.ClaudeEnvEnableToolSearch); !ok || got != cliruntime.ClaudeDisableToolSearchValue {
+		t.Fatalf("claude %s = (%q, %v), want (%q, true)", cliruntime.ClaudeEnvEnableToolSearch, got, ok, cliruntime.ClaudeDisableToolSearchValue)
+	}
+
+	for _, driver := range []string{providerDriverCodex, providerDriverOpenCode, providerDriverVibe} {
+		other := LaunchSpec{
+			Args:        []string{"app-server"},
+			Env:         []EnvVar{{Name: envHookPEPToken, Value: "fixture-token"}},
+			Confinement: &confine.Policy{ReadWrite: []string{t.TempDir()}},
+		}
+		c, err := ConfigureSessionMCP(&other, driver, t.TempDir(), "run-mcp-"+driver, "https://localhost:8443/session/mcp", envHookPEPToken)
+		if err != nil {
+			t.Fatalf("%s ConfigureSessionMCP: %v", driver, err)
+		}
+		c()
+		if got, ok := specEnvValue(other, cliruntime.ClaudeEnvEnableToolSearch); ok {
+			t.Errorf("%s unexpectedly set %s=%q", driver, cliruntime.ClaudeEnvEnableToolSearch, got)
+		}
 	}
 }

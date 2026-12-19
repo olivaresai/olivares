@@ -308,7 +308,25 @@ func (m *Module) maskSharedSignInHomes(ctx context.Context, tenant model.TenantI
 				continue
 			}
 			tf.onFile = func(string, int) { report.Files++ }
-			masked, merr := maskToolFilesOnce(ctx, tf, needles)
+			// Masking overwrites bytes in place in shared provider homes. Ask the legal
+			// holds under the store's disposition barrier per profile before touching any file.
+			var (
+				masked int
+				merr   error
+			)
+			berr := m.underLegalHolds(ctx, tenant, "tool-files-mask-forwarded", func(ctx context.Context) error {
+				if herr := m.guardProviderAccountHold(ctx, tenant, prof.Ref, "the tool's files",
+					"a legal hold covers this provider home or a session on it; its tool files cannot be masked until the hold is released"); herr != nil {
+					return herr
+				}
+				holdWindow("tool-files-mask-forwarded", "destroy")
+				masked, merr = maskToolFilesOnce(ctx, tf, needles)
+				return nil
+			})
+			if berr != nil {
+				report.Unproven = append(report.Unproven, tf.paths()...)
+				return report, berr
+			}
 			report.Masked += masked
 			for _, u := range unprovenMasks(merr) {
 				report.Unproven = append(report.Unproven, u.path)

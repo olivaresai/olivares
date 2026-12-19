@@ -82,7 +82,9 @@ func ChannelFilesForOrigin(manager, base, username, password string, allowLoopba
 			fmt.Fprintf(&b, "baseurl=%s/connect/v2/dnf/%s\n", origin, suite)
 			fmt.Fprintf(&b, "username=%s\npassword=%s\n", username, password)
 			// gpgcheck is the package check in DNF 4 and DNF 5 alike (pkg_gpgcheck is DNF 5's name for it).
-			b.WriteString("enabled=1\ngpgcheck=1\npkg_gpgcheck=1\nrepo_gpgcheck=1\n")
+			// A credential that lapsed, or a license service out of reach, must not stop the host's other repositories:
+			// dnf skips a section it cannot read. The edition switch requires these sections on its own command line.
+			b.WriteString("enabled=1\nskip_if_unavailable=1\ngpgcheck=1\npkg_gpgcheck=1\nrepo_gpgcheck=1\n")
 			fmt.Fprintf(&b, "gpgkey=file://%s\n", DNFKey)
 			b.WriteString("metadata_expire=6h\ntype=rpm-md\n")
 		}

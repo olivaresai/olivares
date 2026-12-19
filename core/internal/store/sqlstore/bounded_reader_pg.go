@@ -78,7 +78,7 @@ func observePGExecMode(cfg store.Config) pgExecModeFact {
 	if cfg.Engine != store.EnginePostgres {
 		return pgExecModeUnobserved
 	}
-	parsed, err := pgEngineConnConfig(cfg.DSN)
+	parsed, err := pgEngineConnConfigForPoolMode(cfg.DSN, cfg.PoolMode)
 	if err != nil {
 		return pgExecModeUnobserved
 	}

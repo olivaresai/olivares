@@ -10,6 +10,7 @@
 export {
   APIError,
   ClientCore,
+  DEFAULT_TIMEOUT_MS,
   VERSION,
   type ClientOptions,
   type DeprecationNotice,

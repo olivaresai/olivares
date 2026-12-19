@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -145,11 +146,16 @@ type ResourceServerConfig struct {
 	// (nil ⇒ deny-closed: a require_consent template never renders un-wired).
 	Consent ConsentStore
 	// PinVerifier verifies that a tool's current fingerprint matches its
-	// approved pin before a tools/call is forwarded. Nil = no pin verification
-	// (community build; the gate is additive — tools/call proceeds exactly as
-	// before when unset). The enterprise implementation stores pins, compares
-	// fingerprints, and re-pins on operator approval.
+	// approved pin before a tools/call is forwarded. Unlicensed builds wire a
+	// StoredToolPins verifier that enforces only previously stored pins; nil
+	// disables pin verification altogether. The enterprise implementation stores
+	// pins, compares fingerprints, and re-pins on operator approval.
 	PinVerifier ToolPinVerifier
+	// PinKey maps an upstream tool name to the key checked against PinVerifier.
+	// Nil uses the bare upstream tool name; managed gateway servers scope keys
+	// by server ID (SessionToolPinKey) so two servers exposing the same tool
+	// name do not share a pin.
+	PinKey func(string) string
 	// RenderInspector inspects the HTML body of a rendered MCP App
 	// template before it is forwarded to the client. Nil = no deep content
 	// inspection (the render-gate + consent + inventory deny-closed all keep
@@ -229,8 +235,22 @@ type ResourceServer struct {
 	apps *appSet
 	// consent: the consent-tracking seam for consent-gated renders (deny-closed).
 	consent ConsentStore
-	// pinVerifier: the tool-pin seam; nil = no verification (community build).
+	// pinVerifier verifies upstream tool definitions against stored pins; builds
+	// without the pin store wire StoredToolPins, and nil disables verification.
 	pinVerifier ToolPinVerifier
+	// pinKey maps an upstream tool name to the key checked against pinVerifier.
+	// Nil uses the bare upstream tool name; managed gateway servers scope keys
+	// by server ID so two servers offering the same tool name do not collide.
+	pinKey func(string) string
+	// observedMu guards the per-process memory of the tools observed via tools/list
+	// (active and stored-only verifiers; a nil verifier keeps none). observedTools holds
+	// at most one record for each tool of the toolset.
+	observedMu      sync.Mutex
+	observedTools   map[string]observedTool
+	listDropAudited map[string]string
+	observedGen     uint64
+	observedListing uint64 // the current listing; a first page starts one
+	observedSeq     uint64 // the last record made
 	// renderInspector: the render content-inspection seam; nil = no inspection.
 	renderInspector RenderInspector
 	// renderLive: the live answer, when the host gave one; see renderInspectorNow.
@@ -386,7 +406,8 @@ func NewResourceServer(cfg ResourceServerConfig) (*ResourceServer, error) {
 		asks:                 asks,
 		apps:                 apps,
 		consent:              cfg.Consent,
-		pinVerifier:          cfg.PinVerifier,         // nil OK: no verification (additive)
+		pinVerifier:          cfg.PinVerifier,         // nil OK: no verification; StoredToolPins in unlicensed builds
+		pinKey:               cfg.PinKey,              // nil OK: bare upstream tool name
 		renderInspector:      cfg.RenderInspector,     // nil OK: no deep inspection
 		elicitationMediator:  cfg.ElicitationMediator, // nil OK: no mediation
 		coazEvaluator:        cfg.COAZEvaluator,       // nil OK: no COAZ evaluation

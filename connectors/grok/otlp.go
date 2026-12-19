@@ -5,10 +5,14 @@ package grok
 
 import (
 	"context"
+	"crypto/subtle"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,6 +22,7 @@ import (
 
 	"github.com/olivaresai/olivares/connectors/internal/otlptime"
 	"github.com/olivaresai/olivares/sdk/model"
+	"github.com/olivaresai/olivares/sdk/netbind"
 )
 
 // Grok Build OTLP receiver.
@@ -70,14 +75,53 @@ type OTLPSpan struct {
 
 // OTLPReceiver accumulates what is received until someone drains it.
 type OTLPReceiver struct {
-	mu      sync.Mutex
-	spans   []OTLPSpan
-	max     int
-	dropped int
-	now     func() time.Time
-	path    string
-	lis     net.Listener
-	srv     *http.Server
+	mu        sync.Mutex
+	spans     []OTLPSpan
+	max       int
+	dropped   int
+	now       func() time.Time
+	path      string
+	authToken string
+	lis       net.Listener
+	srv       *http.Server
+}
+
+// ErrOTLPAuthRequired is returned when an OTLP receiver is asked to bind a
+// non-loopback address without an inbound authentication token configured.
+var ErrOTLPAuthRequired = errors.New("grok: otlp receiver requires auth_token for non-loopback bind")
+
+// ValidateOTLPBind refuses a non-loopback bind address when authToken is empty,
+// while preserving zero-config loopback (127.0.0.1, ::1, localhost) defaults.
+func ValidateOTLPBind(addr, authToken string) error {
+	if strings.TrimSpace(authToken) != "" || netbind.IsLoopback(addr) {
+		return nil
+	}
+	return fmt.Errorf("%w: %q", ErrOTLPAuthRequired, addr)
+}
+
+// SetAuthToken configures an optional Bearer token required on inbound OTLP
+// HTTP requests. Empty disables token authentication for loopback setups.
+func (r *OTLPReceiver) SetAuthToken(token string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.authToken = strings.TrimSpace(token)
+}
+
+func (r *OTLPReceiver) currentAuthToken() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.authToken
+}
+
+func bearerTokenMatches(headerValue, want string) bool {
+	if want == "" {
+		return true
+	}
+	scheme, token, ok := strings.Cut(headerValue, " ")
+	if !ok || !strings.EqualFold(scheme, "bearer") {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(token), []byte(want)) == 1
 }
 
 // NewOTLPReceiver builds the receiver. An empty `path` uses the MEASURED path (`/v1/traces`).
@@ -98,6 +142,10 @@ func NewOTLPReceiver(path string, limit int, now func() time.Time) *OTLPReceiver
 // expects. A 404 on the wrong path would make the agent retry forever without anyone
 // noticing, so the path is declared and not guessed.
 func (r *OTLPReceiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	if token := r.currentAuthToken(); token != "" && !bearerTokenMatches(req.Header.Get("Authorization"), token) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
 	if req.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
@@ -174,8 +222,14 @@ func (r *OTLPReceiver) Drain() ([]OTLPSpan, int) {
 
 // Serve binds the receiver to an already-open listener. The listener is opened in Open and NOT here, for the
 // same reason as in Codex and Claude: an occupied port has to fail where the SDK expects the
-// error, not halfway through a collection.
+// error, not halfway through a collection. Non-loopback listeners without an auth token fail closed.
 func (r *OTLPReceiver) Serve(lis net.Listener) {
+	if lis != nil && lis.Addr() != nil {
+		if err := ValidateOTLPBind(lis.Addr().String(), r.currentAuthToken()); err != nil {
+			_ = lis.Close()
+			return
+		}
+	}
 	r.lis = lis
 	mux := http.NewServeMux()
 	mux.Handle("/", r)

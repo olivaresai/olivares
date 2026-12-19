@@ -204,6 +204,9 @@ func (sr *sourceReconciler) PreviewConnector(ctx context.Context, _ auth.Princip
 	if err := requireKnownOnboardKind(in.Kind); err != nil {
 		return nil, err
 	}
+	if err := sourceKindEditionRefusal(in.Kind); err != nil {
+		return nil, err
+	}
 	if isDocumentKind(in.Kind) {
 		return sr.previewDocumentConnector(ctx, in)
 	}
@@ -309,10 +312,38 @@ func (sr *sourceReconciler) resolveTestConfig(ctx context.Context, desc sdk.Desc
 	return sdk.Config{Settings: out}, nil
 }
 
+func (sr *sourceReconciler) checkConnectorWriteEdition(ctx context.Context, in api.ConnectorOnboardInput) error {
+	refusal := sourceKindEditionRefusal(in.Kind)
+	if refusal == nil {
+		return nil
+	}
+	if in.Enabled {
+		return refusal
+	}
+	for _, value := range in.Secrets {
+		if value != "" && !secret.IsReference(value) {
+			return refusal
+		}
+	}
+	// Rule 2.5: disabling an already-stored source of the same kind stays open without
+	// sealing new credentials; creating a new disabled row or changing kind stays refused.
+	existing, found, err := sr.store.Get(ctx, sr.scope, strings.TrimSpace(in.Name))
+	if err != nil {
+		return err
+	}
+	if !found || existing.Kind != in.Kind {
+		return refusal
+	}
+	return nil
+}
+
 // PutConnector seals inline secrets, persists only references and applies the source
 // live. SourceApplyResult distinguishes persistence from successful application.
 func (sr *sourceReconciler) PutConnector(ctx context.Context, actor auth.Principal, in api.ConnectorOnboardInput) (api.SourceApplyResult, error) {
 	if err := requireKnownOnboardKind(in.Kind); err != nil {
+		return api.SourceApplyResult{}, err
+	}
+	if err := sr.checkConnectorWriteEdition(ctx, in); err != nil {
 		return api.SourceApplyResult{}, err
 	}
 	// Validate the operator-facing identity BEFORE sealing, so an invalid name/tenant

@@ -4090,6 +4090,15 @@ export class Client extends ClientCore {
   }
 
   /**
+   * GET /v1/m/observability/supply-chain — Returns binary provenance, build dependency SBOM digest, and security advisory posture (open in every edition), enriched with Olivares AI Business AI BOM and MCP tool-pin integrity counts when entitled.
+   *
+   * Stability: beta.
+   */
+  getV1MObservabilitySupplyChain(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/observability/supply-chain", "/v1/m/observability/supply-chain", undefined, opts);
+  }
+
+  /**
    * GET /v1/m/sessions/conversation-candidates — Reads existing native conversations without starting tools or writing their stores.
    *
    * Stability: beta.
@@ -4240,6 +4249,33 @@ export class Client extends ClientCore {
    */
   getV1MSessionsLiveByRefTimeline(ref: string, opts?: RequestOptions): Promise<Json> {
     return this.do("GET", "/v1/m/sessions/live/{ref}/timeline", `/v1/m/sessions/live/${encodeURIComponent(ref)}/timeline`, undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/network-folders — Lists stored network folders registered in the caller's tenant.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsNetworkFolders(opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/network-folders", "/v1/m/sessions/network-folders", undefined, opts);
+  }
+
+  /**
+   * GET /v1/m/sessions/network-folders/{name} — Returns one registered network folder by name in the caller's tenant.
+   *
+   * Stability: beta.
+   */
+  getV1MSessionsNetworkFoldersByName(name: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("GET", "/v1/m/sessions/network-folders/{name}", `/v1/m/sessions/network-folders/${encodeURIComponent(name)}`, undefined, opts);
+  }
+
+  /**
+   * DELETE /v1/m/sessions/network-folders/{name} — Removes a registered network folder record by name in the caller's tenant.
+   *
+   * Stability: beta.
+   */
+  deleteV1MSessionsNetworkFoldersByName(name: string, opts?: RequestOptions): Promise<Json> {
+    return this.do("DELETE", "/v1/m/sessions/network-folders/{name}", `/v1/m/sessions/network-folders/${encodeURIComponent(name)}`, undefined, opts);
   }
 
   /**

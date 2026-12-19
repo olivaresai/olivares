@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/button'
+import { DisabledReason } from '@/components/ui/disabled-reason'
 import {
   Dialog,
   DialogContent,
@@ -44,16 +45,28 @@ export function EvidenceControls(_props: { filters: AuditFilters }) {
   const empty = report?.chain.ok && report.chain.checked === 0
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={!activeTenant}
-          onClick={() => void verify.refetch()}
+      {activeTenant ? (
+        <DialogTrigger asChild>
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => void verify.refetch()}
+          >
+            {t('verify.action')}
+          </Button>
+        </DialogTrigger>
+      ) : (
+        <DisabledReason
+          mode="native"
+          layout="inline"
+          disabled
+          reason={t('verify.selectOrganization')}
         >
-          {t('verify.action')}
-        </Button>
-      </DialogTrigger>
+          <Button variant="secondary" size="sm" disabled>
+            {t('verify.action')}
+          </Button>
+        </DisabledReason>
+      )}
       <DialogContent className="flex min-w-0 flex-col">
         <DialogHeader>
           <DialogTitle>{t('verify.action')}</DialogTitle>

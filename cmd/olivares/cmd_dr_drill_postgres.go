@@ -47,11 +47,12 @@ func drillPostgres(cmd *cobra.Command, scratchRef string, events int, pgDumpPath
 	if err != nil {
 		return err
 	}
-	root, err := os.MkdirTemp("", "olivares-dr-drill-pg-")
+	scr, err := drScratch(cmd.Context(), "olivares-dr-drill-pg-", 0, "")
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(root) }()
+	defer scr.Remove()
+	root := scr.Dir
 	estateDir := filepath.Join(root, "estate")
 	if err := os.MkdirAll(estateDir, 0o700); err != nil {
 		return err

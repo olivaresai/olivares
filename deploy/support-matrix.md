@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: 2026 Olivares AI
 SPDX-License-Identifier: AGPL-3.0-only
 -->
 
-# v26.10 deployment support matrix
+# <!-- release -->1.0.4<!-- /release --> deployment support matrix
 
-**Record date: 2026-09-27. Release candidate qualification is pending.**
-This is the canonical deployment qualification and support-status record for
-v26.10. It supersedes support classifications in the
+**Record date: 2026-12-15. Self-hosted deployment matrix for <!-- release -->1.0.4<!-- /release -->.**
+This is the canonical deployment qualification and support-status record for <!-- release -->1.0.4<!-- /release -->.
+It supersedes support classifications in the
 [SLO guide](../docs/17-PRODUCTION-READINESS-SLO.md) and
 [sizing guide](../docs/SIZING-AND-CAPACITY.md), while retaining their dated workload
 observations, metric definitions and operating procedures. It makes no new SLA.
@@ -39,7 +39,7 @@ Olivares AI Community and Olivares AI Enterprise compositions, servers, desktops
 provider AI retain their required qualification work. Hosted Cloud activation
 remains separately deferred; this record does not change that decision.
 
-| Profile | Intended composition and qualification focus | Status | Complete v26.10 qualification record |
+| Profile | Intended composition and qualification focus | Status | Complete <!-- release -->1.0.4<!-- /release --> qualification record |
 | --- | --- | --- | --- |
 | P-local | One local engine, embedded console, SQLite and local official tools; first use, filesystem rights, bounded resources and restore | Not-yet-qualified | Not recorded |
 | P-team | Shared engine, authenticated remote clients, qualified SQLite or PostgreSQL placement; identity/scope isolation, TLS/proxy and concurrency | Not-yet-qualified | Not recorded |
@@ -61,15 +61,15 @@ and artifact targets. They do not supply all fields of a deployment qualificatio
 
 | Surface | Recorded source boundary | Qualification still needed for the exact candidate |
 | --- | --- | --- |
-| Linux server/desktop | Release configuration targets `linux/amd64` and `linux/arm64`; installation paths include binary, deb/rpm/apk and services | Distribution/version, artifact, package lifecycle, init/service privileges, workload, upgrade and recovery |
-| macOS | Release configuration targets `darwin/amd64` and `darwin/arm64`; the installation guide states that binaries are not Apple-notarized | Actual OS/artifact execution, install/update and CLI/service behavior; do not infer notarization |
-| Windows | Native Windows release artifacts are unsupported by the current build configuration; documented routes use Linux containers or WSL2 | The actual Windows/WSL2 or container host and Linux guest tuple; these routes do not qualify a native Windows service |
-| Containers and Kubernetes | Linux container and Helm/operator configuration exist; SQLite placement is single-node, PostgreSQL permits active-passive configuration | Image/chart digests, architecture, runtime/cluster/storage versions, persistence, identities, proxy, upgrade, faults and recovery |
-| Appliance images | Debian 13 is the intended appliance base; the server amd64 image is a separate qualification target | Actual guest package/boot inventory, hardware, install/update/rollback and recovery; this does not qualify workstation, arm64 or another distribution's appliance |
+| Linux server/desktop | Release configuration targets `linux/amd64` and `linux/arm64`; installation paths include static binary, `deb`/`rpm`/`apk`/Arch packages, and systemd/OpenRC services | Distribution/version, artifact, package lifecycle, init/service privileges, workload, upgrade and recovery |
+| macOS | Release configuration targets `darwin/amd64` and `darwin/arm64` for the native CLI and web client (Homebrew cask or signed binary; not Apple-notarized). Running agent sessions on macOS uses Docker Desktop, because macOS lacks Linux kernel session confinement and a native macOS server refuses sessions with `HTTP 502` | Actual OS/artifact execution, install/update, Docker Desktop container runtime, and CLI/service behavior; do not infer notarization |
+| Windows | Native Windows desktop/installer (`OlivaresAI-Setup-<version>-x64.exe`) provisions an isolated WSL 2 Linux environment and starts the server with Windows; Docker Desktop and the Server ISO in a VM are the other documented routes. There is no native Windows kernel confinement engine | The actual Windows 10/11 host, WSL 2 or container runtime, and Linux guest tuple |
+| Containers and Kubernetes | Linux container images and Helm/operator configuration exist; SQLite placement is single-node, PostgreSQL permits active-passive configuration | Image/chart digests, architecture, runtime/cluster/storage versions, persistence, identities, proxy, upgrade, faults and recovery |
+| Appliance images | AlmaLinux 10 is the appliance base (`almalinux10-server-amd64` and `almalinux10-desktop-amd64` profiles); the server amd64 image is a separate qualification target | Actual guest package/boot inventory, hardware, install/update/rollback and recovery; this does not qualify workstation, arm64 or another distribution's appliance |
 | Local/provider AI | Installing a runtime or CLI and choosing an OS does not qualify a model or provider operation | Runtime/tool and Adapter versions, model identity, protocol/authentication, operation, streaming/cancellation/resume limits, CPU/GPU/driver/memory tuple and observed effects |
 
-Choosing Debian for an appliance does not restrict the product's Linux installation
-coverage to Debian. A package test in a container is partial evidence; it does not
+Choosing AlmaLinux 10 for the appliance does not restrict the product's Linux installation
+coverage to AlmaLinux. A package test in a container is partial evidence; it does not
 establish a real host's service-manager behavior. A host or cluster test is also
 partial unless it covers the recorded profile, workload and recovery contract.
 
@@ -96,7 +96,7 @@ and evidence. A supported record must cover all operations it declares supported
 | Observation | Timestamp/clock and method, actual workload and injected fault, observed capacity/loss/recovery/effects, failures and remaining uncertainty |
 | Customer commitment and evidence | Explicit agreed scope/limits, or not recorded; reproducible commands, retained artifact/results and independent acceptance bound to this tuple. Publish only evidence appropriate for the public record, without credentials or private payloads |
 
-No complete v26.10 tuple is entered in this record yet. Candidate evidence must be
+No complete <!-- release -->1.0.4<!-- /release --> tuple is entered in this record yet. Candidate evidence must be
 bound and reviewed before promotion; this statement does not discard the partial
 observations below.
 
@@ -110,7 +110,7 @@ observations below.
 | SQLite restore drill, 2026-07-15 | [DR runbook](../docs/DR-RUNBOOK.md): reference build container, Linux 7.0.14-arch1-1, Go 1.26.4, 16 vCPU; 500–20,000 events, 123 ms–1.257 s for restore + boot + verify | Complete isolated rebuild, operational key custody, RPO for declared data classes or reconciliation of later external effects |
 | PostgreSQL restore coverage described by the runbook | [DR limits](../docs/DR-RUNBOOK.md): PostgreSQL 16 logical backup/restore and role postures are reported separately from skipped legs and untested PITR/offsite/HA paths | A current release tuple, other PostgreSQL versions, successful PITR replay or a multi-node recovery result |
 
-Historical provenance is preserved as reported, not remeasured for v26.10 here.
+Historical provenance is preserved as reported, not remeasured for <!-- release -->1.0.4<!-- /release --> here.
 Unrecorded artifact revisions, exact versions or resource fields stay unrecorded.
 The SLO and RPO/RTO numbers in the companion guides remain targets unless a separate
 qualified record and explicit customer commitment state otherwise.

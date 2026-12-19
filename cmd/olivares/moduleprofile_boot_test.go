@@ -114,9 +114,11 @@ func TestBootModuleProfileOfANewInstallationIsTheStandardSelection(t *testing.T)
 	if got := p.Selected(); !slices.Equal(got, standardModuleSelection()) {
 		t.Fatalf("new installation selection = %v, want %v", got, standardModuleSelection())
 	}
-	// Eventing is selected by default for fresh local communication.
-	if !p.Active("eventing") {
-		t.Fatal("a new installation does not run selected eventing")
+	if !p.Active("documents") {
+		t.Fatal("a new installation does not run standard documents")
+	}
+	if p.Active("eventing") {
+		t.Fatal("a new installation runs Engineer eventing without selecting it")
 	}
 	if p.Active("finops") {
 		t.Fatal("a new installation runs finops without selecting it")

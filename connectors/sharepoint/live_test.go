@@ -449,3 +449,53 @@ func TestLiveModeRejectsEmptySiteID(t *testing.T) {
 		t.Fatalf("expected site_id error, got %v", err)
 	}
 }
+
+func TestSharePointRejectsCrossOriginLinksAndPathTraversal(t *testing.T) {
+	called := false
+	s, cleanup := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer cleanup()
+
+	// Crafted cross-origin sinceToken and cursor must be rejected before sending Bearer token.
+	if _, err := s.DeltaList(context.Background(), "https://evil.example/steal"); err == nil {
+		t.Fatal("expected DeltaList to reject cross-origin sinceToken")
+	}
+	if _, _, err := s.List(context.Background(), "https://evil.example/steal"); err == nil {
+		t.Fatal("expected List to reject cross-origin cursor")
+	}
+	if called {
+		t.Fatal("HTTP request was sent despite cross-origin sinceToken/cursor")
+	}
+
+	// Poisoned cross-origin @odata.nextLink from server must be rejected.
+	sPoison, cleanupPoison := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"@odata.nextLink":"https://evil.example/exfil","value":[]}`))
+	}))
+	defer cleanupPoison()
+
+	if _, err := sPoison.DeltaList(context.Background(), ""); err == nil {
+		t.Fatal("expected DeltaList to reject cross-origin @odata.nextLink")
+	}
+	if _, _, err := sPoison.List(context.Background(), ""); err == nil {
+		t.Fatal("expected List to reject cross-origin @odata.nextLink")
+	}
+
+	// FetchACL must path-escape docID so ../ traversal cannot escape /items/.
+	var rawPath string
+	sACL, cleanupACL := openLiveSource(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rawPath = r.URL.EscapedPath()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"id":"x","permissions":[]}`))
+	}))
+	defer cleanupACL()
+
+	if _, err := sACL.FetchACL(context.Background(), "../../admin/secret"); err != nil {
+		t.Fatalf("FetchACL escaped docID: %v", err)
+	}
+	if !strings.Contains(rawPath, "/items/..%2F..%2Fadmin%2Fsecret") {
+		t.Fatalf("FetchACL EscapedPath = %q, want escaped docID segment", rawPath)
+	}
+}

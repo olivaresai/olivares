@@ -252,12 +252,76 @@ func TestModuleProfileLicensedModulesAddAfterCommunityExtrasLikeOCR(t *testing.T
 	if got := licensedModulesToAdd(withPaidCustom, license.EditionEngineer); len(got) != 0 {
 		t.Fatalf("a paid customization was added to: %v", got)
 	}
-	trimmedStandard := slices.DeleteFunc(slices.Clone(withOCR), func(n string) bool { return n == "skills" })
+	trimmedStandard := slices.DeleteFunc(slices.Clone(withOCR), func(n string) bool { return n == "documents" })
 	if got := licensedModulesToAdd(trimmedStandard, license.EditionEngineer); len(got) != 0 {
 		t.Fatalf("a trimmed standard selection was added to: %v", got)
 	}
 	alreadyApplied := append(slices.Clone(withOCR), "inventory")
 	if got := licensedModulesToAdd(alreadyApplied, license.EditionEngineer); len(got) != 0 {
 		t.Fatalf("a selection with paid first-day modules already applied was added to: %v", got)
+	}
+}
+
+// Scenario 4, 5, and 6: an unlicensed store whose default selection was saved by 1.0.0-1.0.3
+// (today's standard plus capabilities, claude-policy, eventing, and skills) receives the
+// remaining Engineer first-day modules when licensed, while keeping those four. Customized
+// selections and already-licensed paid 1.0.0 stores are never modified.
+func TestModuleProfileLicensedModulesAddFor100To103DefaultSelection(t *testing.T) {
+	previous := thisEdition
+	t.Cleanup(func() { thisEdition = previous })
+	engineerAll := []string{
+		"accessmap", "capabilities", "claude-policy", "evals", "eventing",
+		"health", "inventory", "knowledge", "models", "notify",
+		"sandbox", "security", "skills", "sourcescope", "voice",
+	}
+	thisEdition.freshInstallModules = func(licensed string) []string {
+		if license.EditionCovers(licensed, license.EditionEngineer) {
+			return engineerAll
+		}
+		return nil
+	}
+
+	// Exact default selection saved by Community 1.0.0..1.0.3 (olivaresai/olivares tags 1.0.0..1.0.3).
+	saved100To103 := []string{
+		"capabilities", "claude-policy", "consoleviews", "documents", "eventing",
+		"gitpublish", "identity", "liveingest", "observability", "skills",
+	}
+	wantAdded := []string{
+		"accessmap", "evals", "health", "inventory", "knowledge",
+		"models", "notify", "sandbox", "security", "sourcescope", "voice",
+	}
+
+	for _, edition := range []string{license.EditionEngineer, license.EditionBusiness} {
+		got := licensedModulesToAdd(saved100To103, edition)
+		if !slices.Equal(got, wantAdded) {
+			t.Fatalf("licensedModulesToAdd(1.0.0-1.0.3 default, %s) = %v, want %v", edition, got, wantAdded)
+		}
+	}
+	withCommunityExtras := append(slices.Clone(saved100To103), "ocr", "claude-agents")
+	if got := licensedModulesToAdd(withCommunityExtras, license.EditionEngineer); !slices.Equal(got, wantAdded) {
+		t.Fatalf("licensedModulesToAdd(1.0.0-1.0.3 default+community extras, engineer) = %v, want %v", got, wantAdded)
+	}
+	if got := licensedModulesToAdd(saved100To103, license.EditionCommunity); len(got) != 0 {
+		t.Fatalf("licensedModulesToAdd(1.0.0-1.0.3 default, community) = %v, want empty", got)
+	}
+
+	// Scenario 5: administrator customizations to a 1.0.0-1.0.3 store are preserved untouched.
+	withPaidCustom := append(slices.Clone(saved100To103), "finops")
+	if got := licensedModulesToAdd(withPaidCustom, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("customized 1.0.0-1.0.3 selection (+finops) was added to: %v", got)
+	}
+	trimmedEventing := slices.DeleteFunc(slices.Clone(saved100To103), func(n string) bool { return n == "eventing" })
+	if got := licensedModulesToAdd(trimmedEventing, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("customized 1.0.0-1.0.3 selection (-eventing) was added to: %v", got)
+	}
+	trimmedStandard := slices.DeleteFunc(slices.Clone(saved100To103), func(n string) bool { return n == "documents" })
+	if got := licensedModulesToAdd(trimmedStandard, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("customized 1.0.0-1.0.3 selection (-documents) was added to: %v", got)
+	}
+
+	// Scenario 6: a paid 1.0.0 store already holding the full Engineer selection keeps it unchanged.
+	paid100 := append(slices.Clone(saved100To103), wantAdded...)
+	if got := licensedModulesToAdd(paid100, license.EditionEngineer); len(got) != 0 {
+		t.Fatalf("paid 1.0.0 selection was added to: %v", got)
 	}
 }

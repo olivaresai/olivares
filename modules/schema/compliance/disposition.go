@@ -102,7 +102,7 @@ func (p Disposition) CheckDisposition(ctx context.Context, sc store.Scope, kind 
 		if kind == "reporting.schedule_delivery" {
 			subjects = append(subjects, HoldSubject{Kind: "reporting.schedule_run", Ref: old.String("run_id")})
 		}
-	case AimsPackKind, FedRAMPKSIKind, SectorPackKind, UsStateLawPackKind, DoraIncidentKind, DoraRegisterKind, Nis2IncidentKind, ResidencyKind:
+	case AimsPackKind, FedRAMPKSIKind, SectorPackKind, UsStateLawPackKind, DoraIncidentKind, DoraRegisterKind, Nis2IncidentKind, EUAIActAnnexIVKind, ResidencyKind, GdprRopaKind, GdprDpiaKind, GdprDsarKind:
 	default:
 		if !p.ClassifiesMaterial(kind) {
 			return store.ErrUnknownEntity
@@ -139,10 +139,10 @@ func (p Disposition) ValidateMaterial(d model.EntityDescriptor) error {
 	switch d.Kind {
 	case LegalHoldKind:
 		expected = model.PreservationAuthority
-	case SubjectKeyKind, RiskKind, ResidencyKind, AimsPackKind, FedRAMPKSIKind, SectorPackKind, UsStateLawPackKind, DoraIncidentKind, DoraRegisterKind, Nis2IncidentKind,
+	case SubjectKeyKind, RiskKind, ResidencyKind, AimsPackKind, FedRAMPKSIKind, SectorPackKind, UsStateLawPackKind, DoraIncidentKind, DoraRegisterKind, Nis2IncidentKind, EUAIActAnnexIVKind, GdprRopaKind, GdprDpiaKind, GdprDsarKind,
 		"recording.session", "reporting.schedule_run", "reporting.schedule_delivery":
 		expected = model.PreservationMaterial
-	case OscalProfileKind, RetentionPolicyKind, ErasureRequestKind,
+	case OscalProfileKind, RetentionPolicyKind, ErasureRequestKind, Nis2SLAAlertKind,
 		"recording.config", "reporting.schedule", "reporting.branding", "reporting.template", "reporting.schedule_recipient":
 	default:
 		switch d.Kind.Namespace() {

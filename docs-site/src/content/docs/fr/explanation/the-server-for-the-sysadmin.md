@@ -168,7 +168,7 @@ uniquement à l’adresse propre du fournisseur. Un jeton copié hors de la sess
 reçoit aucune réponse du fournisseur. Le proxy d’une autre session le refuse, et
 aucun proxy ne le détient après la fin de la session. Cela fonctionne pour Claude
 Code avec une clé Anthropic, Codex avec une clé OpenAI ou compatible OpenAI, Antigravity
-(et le pilote hérité `gemini-cli`) avec une clé Gemini, OpenCode avec une clé Anthropic,
+avec une clé Gemini, OpenCode avec une clé Anthropic,
 OpenAI, xAI ou compatible OpenAI, Qwen Code avec une clé OpenAI ou compatible OpenAI,
 Mistral Vibe avec une clé compatible OpenAI, et Kimi Code ou GLM Agent avec une clé
 Anthropic ou compatible OpenAI. Pour tout autre outil ou type de clé, la session est refusée avec

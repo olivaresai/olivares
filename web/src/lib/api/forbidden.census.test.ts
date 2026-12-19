@@ -20,8 +20,6 @@ const SRC = resolve(__dirname, '../..')
 
 /** Files that still read a 403 by its status, each with its reason. */
 const EXCEPTIONS: Record<string, string> = {
-  'features/identity/totp-setup.tsx':
-    'its 403 sentence names the extra check for administrative actions, never a permission',
   'features/sessions/terminal-store.ts':
     'held by the Sessions owner: its `refused` kind takes 403 and 404 alike',
 }

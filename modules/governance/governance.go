@@ -213,6 +213,25 @@ func WithAgentAutonomySource(s AgentAutonomySource) Option {
 	}
 }
 
+// WithApprovalEscalationRouting configures deterministic multi-stage fallback
+// approver routing for approval sweeps (both HTTP POST /approvals/sweep and the
+// periodic background sweep). A nil Evaluator leaves single-shot escalate_at
+// behavior unchanged.
+func WithApprovalEscalationRouting(opts ApprovalEscalationSweepOptions) Option {
+	return func(m *Module) {
+		m.escalationRouting = opts
+	}
+}
+
+// ApprovalEscalationRouting returns the module's configured approval escalation
+// routing options.
+func (m *Module) ApprovalEscalationRouting() ApprovalEscalationSweepOptions {
+	if m == nil {
+		return ApprovalEscalationSweepOptions{}
+	}
+	return m.escalationRouting
+}
+
 // Module is module VI — identity, permissions and governance. See doc.go for the
 // five subsystems and the honest composition-root caveat.
 type Module struct {
@@ -301,12 +320,23 @@ type Module struct {
 	// changeRecords reads the record a change-record policy names. Nil in Community,
 	// which cannot author such a policy: one that is stored anyway approves nothing.
 	changeRecords ChangeRecordReader
+	// workspaceDrift captures baseline workspace tree snapshots when workspace-bound
+	// approvals open and verifies unchanged tree state fail-closed before consume.
+	workspaceDrift WorkspaceDriftGuard
 	// checkRefused is the last refusal a status check recorded for each approval (the
 	// sentence), so a gate that polls does not write one ledger entry per poll.
 	checkRefused sync.Map // model.ID -> string
 	// changeRecordOutages tracks a tenant destination that is down and when it may be
 	// read again (approval_changerecord.go). Cleared by the first answer.
 	changeRecordOutages sync.Map // changeRecordEndpoint -> changeRecordOutage
+	// escalationRouting holds optional multi-stage approval escalation routing
+	// configured at construction (WithApprovalEscalationRouting).
+	escalationRouting ApprovalEscalationSweepOptions
+	// sweepLocks serializes concurrent in-process approval sweeps per tenant.
+	sweepLocks sync.Map // model.TenantID -> *sync.Mutex
+	// escalationBlocked deduplicates identical fail-closed escalation block audit
+	// records across periodic sweep ticks.
+	escalationBlocked sync.Map // escalationBlockKey -> struct{}
 }
 
 // Compile-time proof the module satisfies the SDK lifecycle, the engine-side

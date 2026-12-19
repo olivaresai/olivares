@@ -134,6 +134,26 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   cannot look inside, or an object holding a value it masks) is named in `not_included` with
   that reason: after a restore, the session cannot be reverted to that turn. The engine keeps
   each checkpoint's objects loose, so only a repository someone packed by hand loses its pack.
+  **On another server, look at the owner numbers of the registered folders outside the
+  data directory.** Inside it the restore gives the service account's files to this
+  host's `olivares`; outside it they keep the numbers of the backup's host. Debian 13
+  package 1.0.0<!-- release-fixed --> gave the account 999:989 and 1.0.3<!-- release-fixed --> gives 987:987, so a
+  server first installed with 1.0.0<!-- release-fixed --> or 1.0.1<!-- release-fixed -->, and any
+  host whose account has another number, meets it: the folder's files are there and the
+  service answers `workspace root is not a directory on this node`. With the
+  service stopped, compare and then give away only what carries the old numbers (here
+  999 and 989), once for each such folder:
+
+  ```sh
+  stat -c '%u:%g %n' /var/lib/olivares /srv/larkspur/platform-api
+  find /srv/larkspur/platform-api -xdev -uid 999 -exec chown -h olivares {} +
+  find /srv/larkspur/platform-api -xdev -gid 989 -exec chgrp -h olivares {} +
+  ```
+
+  Entries of any other number, the target of a link and the contents of a filesystem
+  mounted inside the folder are left alone. The engine adds no ACL entry to these folders; one an operator
+  gave the account still names the old number, and is replaced by hand
+  (`setfacl -x u:999 -m u:olivares:rw <file>`).
 - **Network folders** (`olivares netfolder add`): the bundle carries each folder's two
   systemd units, as the data subtree `netfolders`, and not the share's files: a network
   folder is registered with `backup: false`, because its file server keeps the files and
@@ -269,8 +289,15 @@ files/<kind>-<name>.tar.enc   one sealed tar per directory of files the database
   `dr inspect` still needs no KEK. `dr restore` and `dr verify` open the snapshot in their
   scratch directory first: a wrong KEK or an altered, truncated or reordered chunk fails
   there, before the data dir is touched. Sealing and opening each write a second copy of the
-  snapshot in the temp directory (`TMPDIR`), so keep free space of about twice the snapshot
-  there during `dr backup`, `dr restore` and `dr verify`.
+  snapshot in the command's scratch folder, so keep free space of about twice the snapshot
+  there during `dr backup`, `dr restore` and `dr verify`. The scratch folder is made in
+  `TMPDIR` when you set it; otherwise in `/var/tmp`, or in the data directory's `tmp` when
+  `/var/tmp` is held in memory or has no room. Without `TMPDIR` a DR command never uses a
+  folder held in memory, such as a tmpfs `/tmp`. When no folder has room for what the
+  command writes there (the bundle, or the store), it stops before writing anything, with
+  exit code 5, and names the bytes it needs and each folder's free space: set `TMPDIR` to
+  a folder on a disk with room and run it again. `dr inspect` reads the manifest without a
+  scratch folder.
 - **Snapshots are gzip-compressed before sealing.** The authenticated manifest records
   `store.compression: "gzip"`. Restore and verify unseal, then decompress, check the
   original plaintext size and digest, and refuse expansion beyond that declared size.
@@ -840,7 +867,14 @@ it with its passphrase. The backup manifest records the exact snapshot's ledger
 tips, so ordinary traffic during backup does not invalidate the bundle.
 
 Restore authenticates and verifies the bundle in scratch before changing the
-live installation. Before promotion it stops the live SQLite store and drains
+live installation. The console's scratch folder is made in the backup directory, or in
+the folder `TMPDIR` names in the engine's service environment, never in a `/tmp` held in
+memory. It needs about the bundle's size plus the store's size free there; without that
+room the restore stops before it writes anything and says how much to free. The engine
+names its working folders there `olivares-dr-*` and, when it starts, removes those a crash
+left; folders named `manifest-*`, `host-trees-*` or `dr-restore-*` that an engine before
+1.0.4<!-- release-fixed --> left in the backup directory are not removed and can be deleted by hand when no backup
+or restore is running. Before promotion it stops the live SQLite store and drains
 its connections. The authorized job stream then reports `completed` with phase
 `restart_required`. Restart the engine to reload the restored signing keys and
 module state; readiness and store requests return `503 restore_restart_required`
@@ -911,6 +945,24 @@ data directory. The job ends `completed` / `restart_required` and names that dir
 Stop the engine, configure the target connections and recovered data directory,
 and restart on them. A failed target import retains its recovery directory for
 inspection; it never promotes keys into the serving installation.
+
+**Registered folders land in the recovery directory too**, not at their registered
+paths: each one is `<recovery directory>/folders/<tree id>`, and the job does not move
+it. `olivares dr inspect --in <bundle>` lists the trees as JSON; those of kind `folder`
+carry the `id` (the directory's name) and the registered `path`. With the engine stopped
+and before starting it on the recovered data, copy each folder to its path, the ones under
+the data directory's own `files/` included, for example:
+
+```sh
+install -d -o olivares -g olivares -m 0770 /srv/larkspur/platform-api
+cp -a <recovery directory>/folders/<tree id>/. /srv/larkspur/platform-api/
+```
+
+`cp -a` adds to what is already at the path and replaces files of the same name, so look
+at the path first when it is not empty. Measured on Debian 13 with PostgreSQL: the
+recovery directory took the place of `/var/lib/olivares` (the serving one was kept under
+another name), five folders were copied this way to empty paths, and the engine started
+on the recovered data and database with their files readable.
 
 Measured on PostgreSQL 16: an installed engine restored its console backup into
 an empty `db init` target, rejected self-approval and an occupied retry, reported
@@ -1001,10 +1053,9 @@ imply otherwise:
     superadmin can always manufacture a second person. That is true of every dual
     control in this product; the difference is that minting an admin is a loud,
     recorded act, and flipping a boolean and waiting was not.
-- **It does not reach this command.** `olivares dr restore` runs on the host, has no
-  session and no principal, and **`--engine postgres` can ONLY be restored this way**:
-  the console refuses a Postgres restore and points here. So on a Postgres estate the
-  console switch governs no restore at all.
+- **It does not reach this command.** `olivares dr restore` runs on the host and has no
+  session and no principal. A PostgreSQL restore from the console always needs a second
+  administrator, whatever this switch says (see "PostgreSQL restore from the console").
 
 Because of that, a `dr restore` that would **REPLACE an existing estate** refuses unless
 you declare who is doing it and why:
@@ -1058,15 +1109,17 @@ by the posture's DDL role, the safety copy is one non-empty 0600 file, and the l
 exactly one `dr.restore.cli` event naming the declared operator and reason.
 
 > **That one transaction needs a lock table large enough for it, and the default is not
-> large enough on PostgreSQL 18.** Dropping and recreating every relation holds a lock for each.
-> The engine schema measured **2556 relations** in `public`. With the server's defaults
-> (`max_locks_per_transaction = 64`, `max_connections = 100`) the replacement completed on
-> 15.19, 16.15 and 17.11 and **failed on 18.6** with `out of shared memory … You might need to
-> increase max_locks_per_transaction`: the restore failed whole, the estate and the keys were
-> untouched, and the error names the setting. With `max_locks_per_transaction = 256` it completed
-> on all four. Raise it (a server restart) before replacing an estate on PostgreSQL 18; a restore
-> into an **empty** target does not need it. The figure of 2556 grows with the schema: re-read
-> it with `SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace`.
+> large enough.** Dropping and recreating every relation holds a lock for each. With the server's
+> defaults (`max_locks_per_transaction = 64`, `max_connections = 100`) the replacement of a 1.0.0<!-- release-fixed -->
+> estate (**2729 relations** in `public`) completed on 15, 16 and 17 and failed on 18; the 1.0.4<!-- release-fixed -->
+> estate holds **2874 relations**, and its replacement fails on **15, 16, 17 and 18** with
+> `out of shared memory … You might need to increase max_locks_per_transaction`: the restore
+> failed whole, the estate and the keys were untouched, and the error names the setting, its file
+> (`SHOW config_file`, run as a PostgreSQL superuser on the database server, finds it) and the restart. With
+> `max_locks_per_transaction = 256` it completed on all four. Raise it (a server restart) before
+> replacing an estate, on every supported major; a restore into an **empty** target does not need
+> it. The count grows with the schema: re-read it with
+> `SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace`.
 
 > **"Single transaction" is not "the target is untouched", and the difference is
 > measured.** A few PostgreSQL effects are not transactional and survive the rollback:
@@ -1211,7 +1264,7 @@ the system tenant) and are what one run printed, not targets.
 | PITR to an instant between two audit events | `TestDRPostgresPITRRestoresToAnInstantBetweenTwoAuditEvents` (`task dr:pitr`) | WAL archived by the server, `pg_basebackup`, `dr backup --pitr-ref`, two events with the instant read from the server's clock between them; recovery with `recovery_target_time` stopped before the second (the server logs where); `dr restore` of the companion verified the chain; the recovered chain ends at the first event itself, and the act is sealed in the recovered ledger | 15, 16, 17, 18 |
 | Restore over an occupied target | `TestDRRestoreOverAnOccupiedPostgresTarget` | refused without the declaration; refused with it but without `--force` (keys on disk, and fresh data dir where the one transaction fails whole); `--force` alone refused; a live object that blocks a drop fails the replacement whole; declared and forced replaces the estate, recreates a table the live estate had lost, keeps the previous keys and a 0600 safety `pg_dump`, seals one `dr.restore.cli` event and leaves the tables owned by the posture's DDL role. `max_locks_per_transaction = 256` | 15, 16, 17, 18, both postures |
 | Replacement with a lock table too small | `TestDRRestoreReplaceFailsWholeWhenTheLockTableIsTooSmall` | `max_locks_per_transaction = 10`: fails whole, names the setting, estate and keys untouched, the safety copy kept and named | 15, 16, 17, 18 |
-| Replacement with the default lock table | `TestDRRestoreReplaceIsWholeOrNotAtAllOnTheDefaultLockTable` | 64 × 100: completed on 15, 16, 17; **failed whole on 18** (see §7) | 15, 16, 17, 18 |
+| Replacement with the default lock table | `TestDRRestoreReplaceIsWholeOrNotAtAllOnTheDefaultLockTable` | 64 × 100: completed on 15, 16, 17 and failed whole on 18 at 1.0.0<!-- release-fixed --> (2729 relations); **fails whole on 15, 16, 17 and 18** at 1.0.4<!-- release-fixed --> (2874 relations; see §7) | 15, 16, 17, 18 |
 | `dr verify --scratch-dsn` | `TestDRVerifyPostgresRestoresIntoAScratchDatabase` | good bundle verifies and nothing is left; a payload altered under a valid digest passes the digest-only check and fails the scratch restore on a broken chain; a failing restore leaves nothing; an inline credential is refused | 16 |
 | `dr drill --scratch-dsn` | `TestDRDrillPostgresPublishesItsRTONextToSQLite` and the measurement below | prints the PostgreSQL RTO next to the SQLite one; restored events ≥ seeded; a failing restore fails the drill and leaves nothing | 16 in the suite; 15-18 in the measurement |
 | Logical backup → restore round trip, both postures | `TestDRPostgresRoundTripAcrossBothPostures` | as before | 16 |

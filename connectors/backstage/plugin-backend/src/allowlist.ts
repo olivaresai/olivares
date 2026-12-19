@@ -65,11 +65,11 @@ export const ROUTES: Record<RouteKey, RouteSpec> = {
     query: ['cc_state', 'limit', 'cursor'],
   },
   sessionsLiveOne: {
-    upstream: p => `/v1/m/sessions/live/${encodeURIComponent(p.ref)}`,
+    upstream: p => `/v1/m/sessions/live/by-id/${encodeURIComponent(p.live_ref ?? p.ref)}`,
     query: [],
   },
   sessionsTimeline: {
-    upstream: p => `/v1/m/sessions/live/${encodeURIComponent(p.ref)}/timeline`,
+    upstream: p => `/v1/m/sessions/live/by-id/${encodeURIComponent(p.live_ref ?? p.ref)}/timeline`,
     query: ['limit', 'cursor'],
   },
   accessMapGraph: { upstream: () => '/v1/m/accessmap/graph', query: EDGE_FILTERS },
@@ -87,21 +87,34 @@ export const ROUTES: Record<RouteKey, RouteSpec> = {
  * whitespace. An empty value is unsafe (the route requires the param).
  */
 export function isSafePathParam(value: string): boolean {
-  if (!value) {
+  if (!value || value === '.' || value === '..') {
     return false;
   }
   // No path/query/fragment separators, no whitespace, no control characters.
   return /^[A-Za-z0-9._:@~-]+$/.test(value);
 }
 
+/** Routes that require a live session reference path parameter. */
+const LIVE_REF_ROUTES: ReadonlySet<RouteKey> = new Set([
+  'sessionsLiveOne',
+  'sessionsTimeline',
+]);
+
 /**
  * upstreamPathFor resolves a route key + path params to a control-plane path, or
- * throws if a required path param is unsafe. Unknown keys are a programming error
- * (the router only ever passes a RouteKey), so this throws rather than returning
- * null.
+ * throws if the key is unknown or a required path param is missing or unsafe.
  */
 export function upstreamPathFor(key: RouteKey, params: Record<string, string> = {}): string {
   const spec = ROUTES[key];
+  if (!spec) {
+    throw new Error(`olivares: unknown route key '${String(key)}'`);
+  }
+  if (LIVE_REF_ROUTES.has(key)) {
+    const liveRef = params.live_ref ?? params.ref;
+    if (!isSafePathParam(liveRef ?? '')) {
+      throw new Error('olivares: unsafe path parameter');
+    }
+  }
   for (const v of Object.values(params)) {
     if (!isSafePathParam(v)) {
       throw new Error('olivares: unsafe path parameter');

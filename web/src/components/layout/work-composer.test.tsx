@@ -2759,6 +2759,70 @@ describe('typed approval feedback', () => {
       'The launch waits for an approval; Send works once it is approved.',
     )
   })
+
+  it('lets a member without governance:approval:read decline their own supervised session’s pending tool call without polling decisions', async () => {
+    auth.can = (p) => p === 'sessions:run:read' || p === 'sessions:run:write'
+    approvals.getApproval.mockResolvedValue({
+      id: 'apr-feedback',
+      status: 'pending',
+      subject_kind: 'claude.tool',
+      requested_by: 'session:osn-a',
+      may_decide: true,
+    })
+    const user = userEvent.setup()
+    renderIntel(
+      <WorkComposer
+        attached={{
+          run: {
+            ...RUNNING,
+            pending_approval_ref: 'apr-feedback',
+            acts_for: { kind: 'user', user_id: 'alice' },
+          },
+          group: 'active',
+        }}
+      />,
+    )
+    await screen.findByRole('button', { name: 'Decline and send this' })
+    expect(approvals.getApproval).toHaveBeenCalledWith('apr-feedback')
+    expect(approvals.listDecisions).not.toHaveBeenCalled()
+    await user.type(
+      screen.getByTestId('launcher-input'),
+      'use a read-only check instead{Enter}',
+    )
+    await waitFor(() =>
+      expect(approvals.decide).toHaveBeenCalledWith(
+        'apr-feedback',
+        {
+          decision: 'reject',
+          note: 'use a read-only check instead',
+        },
+        expect.objectContaining({ tenant: 'tnt-demo' }),
+      ),
+    )
+    expect(approvals.listDecisions).not.toHaveBeenCalled()
+  })
+
+  it('does not read or offer decline to a member without governance:approval:read on another person’s session', async () => {
+    auth.can = (p) => p === 'sessions:run:read' || p === 'sessions:run:write'
+    renderIntel(
+      <WorkComposer
+        attached={{
+          run: {
+            ...RUNNING,
+            pending_approval_ref: 'apr-feedback',
+            acts_for: { kind: 'user', user_id: 'bob' },
+          },
+          group: 'active',
+        }}
+      />,
+    )
+    await screen.findByTestId('launcher-input')
+    expect(approvals.getApproval).not.toHaveBeenCalled()
+    expect(approvals.listDecisions).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('button', { name: 'Decline and send this' }),
+    ).not.toBeInTheDocument()
+  })
 })
 
 // The composer spec (rows 2 to 5 and 7 of the Composer area): recall, a Stop in the

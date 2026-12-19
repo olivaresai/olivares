@@ -189,6 +189,11 @@ type ProviderApprovalRequest struct {
 	// Never serialize or execute these copies; the provider owns execution.
 	EffectiveCommandLine string   `json:"-"`
 	EffectiveFilePaths   []string `json:"-"`
+	// BridgeAttached is true when the session run has an active external thread bridge.
+	BridgeAttached bool `json:"bridge_attached,omitempty"`
+	// ConsoleOnly forces human confirmation in the Olivares Web Console or CLI (never
+	// via inbound thread text) for destructive/high-risk approvals on bridged sessions.
+	ConsoleOnly bool `json:"console_only,omitempty"`
 }
 
 // ProviderApprovalDecision is an authority's verdict. Granted is intersected with
@@ -962,6 +967,9 @@ func (m *Module) authorizeProviderApproval(ctx context.Context, tenant model.Ten
 	if err := resolvePrincipal(); err != nil {
 		return ProviderApprovalDecision{}, err
 	}
+	if err := m.DecorateBridgeApproval(ctx, tenant, &req); err != nil {
+		return ProviderApprovalDecision{}, err
+	}
 
 	if m.rt.ProviderApprovalPolicy != nil {
 		verdict, err := m.rt.ProviderApprovalPolicy(ctx, tenant, req)
@@ -983,6 +991,9 @@ func (m *Module) authorizeProviderApproval(ctx context.Context, tenant model.Ten
 	// A human decision cannot override authority or a live policy that changed
 	// while waiting. Ask here means this same approved question, never a new wait.
 	if err := resolvePrincipal(); err != nil {
+		return ProviderApprovalDecision{}, err
+	}
+	if err := m.DecorateBridgeApproval(ctx, tenant, &req); err != nil {
 		return ProviderApprovalDecision{}, err
 	}
 	if m.rt.ProviderApprovalPolicy != nil {

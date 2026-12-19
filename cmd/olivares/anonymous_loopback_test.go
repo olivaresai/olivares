@@ -65,18 +65,22 @@ var proofRefusal = map[int]bool{
 
 // refusedBeforeAuth answers another refusal before any credential check. The
 // OS-account routes accept only a direct TLS handshake (over TLS they answer
-// 401); an unknown MCP gateway server is refused before its own bearer check;
-// /session/mcp serves POST (401 here) and refuses every other method; the session
-// preview takes its credential from the token in its path, so a token without a
-// live grant is a 404 and never reaches the previewed app.
+// 401); an unknown MCP gateway server is refused before its own bearer check
+// (404), and POST /mcp/gateway/{tenant}/{id} below Engineer is refused before
+// auth by the live edition gate (403); /session/mcp serves POST (401 here) and
+// refuses every other method; the session preview takes its credential from the
+// token in its path, so a token without a live grant is a 404 and never reaches
+// the previewed app.
 // An unknown gateway server is all a route walk can name; the bearer check of an
 // enabled one is pinned by TestMCPManagementRuntimeTestEnableAudienceAndDisable.
 func refusedBeforeAuth(method, route string, overTLS bool, code int) bool {
 	switch route {
 	case "/v1/auth/os-account-bindings", "/v1/auth/os-account-bindings/complete", "/v1/auth/os-account-bindings/{id}":
 		return !overTLS && code == http.StatusForbidden
-	case "/mcp/gateway/{tenant}/{id}", "/.well-known/oauth-protected-resource/mcp/gateway/{tenant}/{id}":
-		return code == http.StatusNotFound
+	case "/mcp/gateway/{tenant}/{id}":
+		return code == http.StatusNotFound || (method == http.MethodPost && code == http.StatusForbidden)
+	case "/.well-known/oauth-protected-resource/mcp/gateway/{tenant}/{id}":
+		return code == http.StatusNotFound || (method != http.MethodGet && code == http.StatusMethodNotAllowed)
 	case "/session/mcp":
 		return method != http.MethodPost && code == http.StatusMethodNotAllowed
 	case "/session/preview":

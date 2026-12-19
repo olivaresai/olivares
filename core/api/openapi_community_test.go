@@ -6,6 +6,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"sort"
 	"strings"
@@ -149,8 +151,9 @@ func TestCommunityPublishesFollowsThePlacement(t *testing.T) {
 		{"POST", "/v1/m/governance/agents", false},
 		{"POST", "/v1/m/governance/agents/{agentID}/identity", false},
 		{"DELETE", "/v1/m/governance/agents/{agentID}/identity", true},
-		// The proof of origin of the running binary, read through an Engineer module (V9).
+		// The proof of origin and supply-chain evidence of the running binary, read through an Engineer module (V9).
 		{"GET", "/v1/m/observability/attestation", true},
+		{"GET", "/v1/m/observability/supply-chain", true},
 		// The masked references to provider keys, listed through the Engineer models module
 		// (P7); registering one stays Engineer.
 		{"GET", "/v1/m/models/keys", true},
@@ -203,6 +206,8 @@ func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 		"GET HEAD DELETE /v1/m/sessions/decision-requests",
 		"GET HEAD DELETE /v1/m/sessions/protocol-binding-specs",
 		"GET HEAD DELETE /v1/m/sessions/protocol-bindings",
+		"GET HEAD DELETE /v1/m/sessions/schedules",
+		"GET HEAD DELETE /v1/m/sessions/bridges",
 		"GET HEAD DELETE /v1/m/governance/routine-policies",
 		"GET HEAD DELETE /v1/m/governance/pdp",
 		"GET HEAD DELETE /v1/m/governance/rbac/inheritance-filters",
@@ -219,6 +224,7 @@ func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 		"GET HEAD DELETE /v1/console/sso",
 		"GET HEAD POST PUT PATCH DELETE /v1/scim/v2",
 		"POST /v1/ssf/events",
+		"GET HEAD DELETE /v1/m/sessions/usage/limits",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Errorf("communityUndescribed = %v, want %v (one row covers offboard/finalize by prefix)", got, want)
@@ -235,6 +241,41 @@ func TestCommunityUndescribedStaysOpenInTheGate(t *testing.T) {
 	for _, route := range []string{"/v1/m/governance/nhi/{ref}/rotate", "/v1/m/governance/nhi/{ref}/offboard", "/v1/m/governance/nhi/{ref}/offboard/finalize"} {
 		if err := EditionRouteRefusal(license.EditionCommunity, "POST", route); err != nil {
 			t.Errorf("the route gate refuses POST %s below Business: %v", route, err)
+		}
+	}
+}
+
+// Stored per-person usage limits remain readable (GET/HEAD) and removable (DELETE) when
+// a paid license lapses, while writes (PUT/POST) and computed usage page reads
+// (/v1/m/sessions/usage) stay gated at Engineer.
+func TestUsageLimitsLapsedLicenseReadsAndDeletesOpen(t *testing.T) {
+	for _, openOp := range [][2]string{
+		{http.MethodGet, "/v1/m/sessions/usage/limits"},
+		{http.MethodHead, "/v1/m/sessions/usage/limits"},
+		{http.MethodDelete, "/v1/m/sessions/usage/limits/{id}"},
+	} {
+		if err := EditionRouteRefusal(license.EditionCommunity, openOp[0], openOp[1]); err != nil {
+			t.Errorf("%s %s below Engineer = %v, want open for lapsed-license read/remove", openOp[0], openOp[1], err)
+		}
+		if CommunityPublishes(openOp[0], openOp[1]) {
+			t.Errorf("CommunityPublishes(%s, %s) = true, want false (Community carries no spend-limit store)", openOp[0], openOp[1])
+		}
+	}
+	for _, gatedOp := range [][2]string{
+		{http.MethodPut, "/v1/m/sessions/usage/limits"},
+		{http.MethodPost, "/v1/m/sessions/usage/limits"},
+		{http.MethodGet, "/v1/m/sessions/usage"},
+		{http.MethodHead, "/v1/m/sessions/usage"},
+		{http.MethodGet, "/v1/m/sessions/usage/connections"},
+		{http.MethodGet, "/v1/m/sessions/usage/secrets"},
+	} {
+		err := EditionRouteRefusal(license.EditionCommunity, gatedOp[0], gatedOp[1])
+		var ed *EditionRequiredError
+		if !errors.As(err, &ed) || ed.Edition != license.EditionEngineer || ed.Capability != "usage" {
+			t.Errorf("%s %s below Engineer = %v, want edition_required naming Engineer (usage)", gatedOp[0], gatedOp[1], err)
+		}
+		if err := EditionRouteRefusal(license.EditionEngineer, gatedOp[0], gatedOp[1]); err != nil {
+			t.Errorf("%s %s at Engineer = %v, want open", gatedOp[0], gatedOp[1], err)
 		}
 	}
 }

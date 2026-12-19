@@ -16,6 +16,7 @@ import (
 
 	"github.com/olivaresai/olivares/core/driverfacts"
 	"github.com/olivaresai/olivares/core/model"
+	"github.com/olivaresai/olivares/modules/sessions/cliruntime"
 )
 
 // SessionMCPLaunchSource reads the existing registry and configures the one MCP
@@ -154,6 +155,11 @@ func ConfigureSessionMCP(spec *LaunchSpec, driver, dataDir, runRef, endpoint, to
 	switch driver {
 	case providerDriverClaude:
 		spec.Args = append(spec.Args, "--mcp-config", path, "--strict-mcp-config")
+		// Claude Code 2.1.339+ defers MCP tools behind ToolSearch (DeferredToolPlaceholder)
+		// by default, hiding mcp__olivares__* (including granted connections) from the
+		// initial tool schema until the model calls ToolSearch. Disabling ToolSearch keeps
+		// every Olivares MCP tool eagerly callable from Turn 1.
+		setLaunchEnv(spec, cliruntime.ClaudeEnvEnableToolSearch, cliruntime.ClaudeDisableToolSearchValue)
 	default:
 		spec.Args = append([]string{"-c", "mcp_servers.olivares.url=" + strconv.Quote(endpoint), "-c", "mcp_servers.olivares.bearer_token_env_var=" + strconv.Quote(tokenEnv)}, spec.Args...)
 	}

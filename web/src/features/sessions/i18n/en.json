@@ -5,7 +5,9 @@
     "folder": "Folder",
     "loading": "Reading conversations…",
     "empty": "No existing conversations were found in your tools' accounts.",
-    "failed": "Could not import the conversation."
+    "failed": "Could not import the conversation.",
+    "selectFirst": "Select a conversation to import first.",
+    "folderRequired": "Enter a folder path for the imported session."
   },
   "pathChip": {
     "open": "Open in {{editor}}",
@@ -25,7 +27,8 @@
     "loadError": "Could not read every session. Check access and try again.",
     "notStopped": "A session did not stop. No branches were merged or discarded.",
     "failed": "Could not keep this session.",
-    "uncommitted": "Uncommitted changes and Git"
+    "uncommitted": "Uncommitted changes and Git",
+    "keepBlockedByMerged": "Another run from this comparison is already merged."
   },
   "compact": {
     "context": "Context",

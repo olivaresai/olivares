@@ -1,6 +1,6 @@
 ---
 title: Permisos de sesión
-description: Los permisos con los que puede ejecutarse una sesión, qué entrega cada uno a Claude Code, Codex, OpenCode, Grok Build y Gemini CLI, y dónde una herramienta pregunta en su lugar.
+description: Los permisos con los que puede ejecutarse una sesión, qué entrega cada uno a Claude Code, Codex, OpenCode, Grok Build y Antigravity, y dónde una herramienta pregunta en su lugar.
 ---
 
 Cada sesión se ejecuta con un permiso. Elígelo por su nombre en el formulario Nueva sesión, en
@@ -33,7 +33,7 @@ propia herramienta. Está escrita a partir del código que construye el lanzamie
 lanzamiento.
 
 <!-- permission-table:start -->
-| Permiso | Qué hace | Claude Code | Codex | OpenCode | Grok Build | Gemini CLI |
+| Permiso | Qué hace | Claude Code | Codex | OpenCode | Grok Build | Antigravity |
 |---|---|---|---|---|---|---|
 | **Solo lectura**<br>`read-only` | Lee y planifica. Se rechaza cualquier cambio. | `--permission-mode plan` | `sandbox read-only`, `approval on-request` | `permission deny` | `sandbox read-only`, `mode plan` | `mode plan` |
 | **Supervisado**<br>`supervised` | Pregunta antes de cada acción que no sea una lectura. | `--permission-mode default` | `sandbox workspace-write`, `approval untrusted` | `permission ask` | `sandbox workspace`, `mode default` | `mode default` |

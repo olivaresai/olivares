@@ -9,6 +9,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/olivaresai/olivares/core/api"
 	"github.com/olivaresai/olivares/core/auth"
 	"github.com/olivaresai/olivares/core/model"
 	"github.com/olivaresai/olivares/modules/governance"
@@ -46,6 +47,11 @@ var _ sessions.SessionSecretGrants = sessionSecretGrants{}
 // nothing at the next use, and a group they joined after the launch gives that session
 // nothing.
 func (g sessionSecretGrants) GrantedTo(ctx context.Context, tenant model.TenantID, launcher auth.Principal) ([]sessions.GrantedSecret, error) {
+	// Secret grants and group/account standing are organization policy; evaluate them
+	// with engine authority so a workspace-confined launcher (e.g., a member or editor
+	// placed in a department) does not lose department-granted secrets during POST /runs
+	// or resume.
+	ctx = api.EngineAuthority(ctx)
 	granted, err := g.grantedTo(ctx, tenant, launcher)
 	if err != nil || len(granted) == 0 {
 		return granted, err
@@ -90,6 +96,7 @@ var _ sessions.SessionSecretGrantsOfAccount = sessionSecretGrants{}
 // hold. An account that is absent, disabled or suspended is given nothing. Without the
 // server's authenticator there is no account to rebuild, and the question is refused.
 func (g sessionSecretGrants) GrantedToAccount(ctx context.Context, tenant model.TenantID, user model.ID) ([]sessions.GrantedSecret, error) {
+	ctx = api.EngineAuthority(ctx)
 	if g.person == nil {
 		return nil, errNoAccountToAsk
 	}
@@ -107,8 +114,9 @@ var errNoAccountToAsk = errors.New("session secret grants: no authenticator is w
 // grantedTo asks each candidate grant of the one door every request passes: the composed
 // authorizer, with the deny overlay and the scoped forbids, and its provenance.
 func (g sessionSecretGrants) grantedTo(ctx context.Context, tenant model.TenantID, launcher auth.Principal) ([]sessions.GrantedSecret, error) {
+	ctx = api.EngineAuthority(ctx)
 	granted, err := g.gov.SessionSecretsGrantedTo(ctx, tenant, launcher, func(ctx context.Context, question auth.Request) (bool, auth.DecisionExplanation) {
-		decision, why := g.authz.AuthorizeExplanation(ctx, question)
+		decision, why := g.authz.AuthorizeExplanation(api.EngineAuthority(ctx), question)
 		return decision.Allow, why
 	})
 	if err != nil {

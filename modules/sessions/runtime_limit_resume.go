@@ -119,6 +119,9 @@ func (m *Module) cancelLimitResume(ctx context.Context, tenant model.TenantID, r
 }
 
 func (m *Module) sweepLimitResumes(ctx context.Context, tenants []model.TenantID) {
+	if m.checkLimitResumeEdition(nil) != nil {
+		return
+	}
 	for _, tenant := range tenants {
 		m.scheduleAutomaticLimitResumes(ctx, tenant)
 		q := model.Query{Limit: 100, Filters: []model.Filter{{Column: colRunResumeAt, Op: model.OpLte, Value: model.NewTimestamp(m.now()).String()}}}
@@ -154,6 +157,9 @@ func (m *Module) sweepLimitResumes(ctx context.Context, tenants []model.TenantID
 }
 
 func (m *Module) resumeLimitedRun(ctx context.Context, tenant model.TenantID, row model.Record) error {
+	if err := m.checkLimitResumeEdition(nil); err != nil {
+		return err
+	}
 	ref := row.String(colRunRef)
 	if row.String(colState) != stateStopped && row.String(colState) != stateFailed {
 		return nil
@@ -235,8 +241,8 @@ func (m *Module) stopLimitResumeWorker() {
 // browsers are closed. Cancellation suppresses this particular limit occurrence.
 func (m *Module) scheduleAutomaticLimitResumes(ctx context.Context, tenant model.TenantID) {
 	// Scheduling for a stored preference is continuing after a limit resets, Olivares AI
-	// Engineer (limitResumeEdition): below it a preference stored before schedules nothing.
-	if limitResumeEdition() != nil {
+	// Engineer (checkLimitResumeEdition): below it a preference stored before schedules nothing.
+	if m.checkLimitResumeEdition(nil) != nil {
 		return
 	}
 	q := model.Query{Limit: 100, Filters: []model.Filter{{Column: colRunUsageLimit, Op: model.OpNotNull}, {Column: colRunResumeAt, Op: model.OpIsNull}, {Column: colRunResumeDismissed, Op: model.OpEqOrUnset, Value: false}}}

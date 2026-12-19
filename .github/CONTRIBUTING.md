@@ -11,7 +11,7 @@ with VS Code's "Reopen in Container" or `devcontainer up`, then run [the gate](#
 
 To set up locally instead, install:
 
-- **Go 1.26+**: the engine and the single static binary.
+- **Go 1.27.5+**: the engine and the single static binary.
 - **Task (go-task)**: the task runner: `go install github.com/go-task/task/v3/cmd/task@v3.51.1`.
 - **pnpm**: for the web UI under `web/` (React + TypeScript + Vite + Tailwind). Optional;
   CI installs it, and `task setup` never blocks on it.

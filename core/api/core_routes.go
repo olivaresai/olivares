@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
@@ -107,24 +108,27 @@ func (s *Server) coreCreationRoutes(v1 chi.Router, pattern string, perm auth.Per
 // Bind a creation to its admitted workspace in the same transaction as the write.
 // Tenant-authorized defaults keep their existing behavior.
 func collectionMutationScope(r *http.Request, sc store.Scope, mc ModuleContext, workspace string) (store.Scope, error) {
-	admitted := mc.Resource.WorkspaceID
+	return collectionMutationScopeCtx(r.Context(), sc, mc.Tenant, mc.Resource.WorkspaceID, workspace)
+}
+
+func collectionMutationScopeCtx(ctx context.Context, sc store.Scope, tenant model.TenantID, admitted model.ID, workspace string) (store.Scope, error) {
 	if admitted.IsZero() {
 		return sc, nil
 	}
 	if workspace != admitted.String() {
 		return nil, forbiddenFor("agent:write", false)
 	}
-	current, err := sc.Workspaces().Get(r.Context(), admitted)
+	current, err := sc.Workspaces().Get(ctx, admitted)
 	if err != nil {
 		return nil, err
 	}
-	if current.ID != admitted || current.TenantID != mc.Tenant {
+	if current.ID != admitted || current.TenantID != tenant {
 		return nil, errEntityAuthorizationUnavailable
 	}
 	if current.Status != model.StatusActive {
 		return nil, forbiddenFor("agent:write", false)
 	}
-	return store.ConfineWorkspace(r.Context(), sc, admitted)
+	return store.ConfineWorkspace(ctx, sc, admitted)
 }
 
 func (s *Server) entityRoute(perm auth.Permission, kind, param string) coreAdmission {

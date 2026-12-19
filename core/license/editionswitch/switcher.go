@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/olivaresai/olivares/core/license"
 	"github.com/olivaresai/olivares/core/license/activation"
@@ -933,6 +934,11 @@ func containsAny(s string, needles []string) bool {
 	return false
 }
 
+const (
+	maxSummaryBytes = 512
+	summaryEllipsis = "…"
+)
+
 func sanitizeSummary(s string) string {
 	s = strings.TrimSpace(s)
 	// Never leak channel tokens or activation keys in status messages.
@@ -949,10 +955,111 @@ func sanitizeSummary(s string) string {
 			s = s[:idx] + "[redacted]" + s[end:]
 		}
 	}
-	if len(s) > 512 {
-		return s[:512]
+	return truncateSummary(s, maxSummaryBytes)
+}
+
+func truncateSummary(s string, maxBytes int) string {
+	if len(s) <= maxBytes {
+		return s
+	}
+	// If the visible prefix contains only non-error noise (such as apt Hit/Get lines) and a later
+	// line starts with an error marker, start at that error line and mark the omitted lead.
+	prefix := ""
+	probe := maxBytes - len(summaryEllipsis)
+	if probe > 0 {
+		head := s[:runeFloor(s, probe)]
+		if !containsFailureSignal(head) {
+			if rest, ok := sliceFromFirstErrorLine(s); ok {
+				prefix = summaryEllipsis + "\n"
+				s = rest
+			}
+		}
+	}
+	budget := maxBytes - len(prefix)
+	if len(s) <= budget {
+		return prefix + s
+	}
+	limit := budget - len(summaryEllipsis)
+	if limit <= 0 {
+		return summaryEllipsis
+	}
+	end := runeFloor(s, limit)
+	window := s[:end]
+	if nl := strings.LastIndexByte(window, '\n'); nl >= end/2 {
+		head := trimTrailingSummary(window[:nl])
+		if head != "" && len(head)+1+len(summaryEllipsis) <= budget {
+			return prefix + head + "\n" + summaryEllipsis
+		}
+	}
+	if sp := strings.LastIndexAny(window, " \t\r\n"); sp >= end/2 {
+		head := trimTrailingSummary(window[:sp])
+		if head != "" && len(head)+1+len(summaryEllipsis) <= budget {
+			return prefix + head + " " + summaryEllipsis
+		}
+	}
+	head := trimTrailingSummary(window)
+	return prefix + head + summaryEllipsis
+}
+
+func runeFloor(s string, n int) int {
+	if n >= len(s) {
+		return len(s)
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return n
+}
+
+func trimTrailingSummary(s string) string {
+	s = strings.TrimRight(s, " \t\r\n")
+	for strings.HasSuffix(s, summaryEllipsis) {
+		s = strings.TrimRight(strings.TrimSuffix(s, summaryEllipsis), " \t\r\n")
 	}
 	return s
+}
+
+func isErrorLine(line string) bool {
+	t := strings.TrimSpace(line)
+	for _, p := range []string{"E:", "Error:", "error:", "ERROR:", "Fatal:", "FATAL:", "fatal:", "Problem:"} {
+		if strings.HasPrefix(t, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func containsFailureSignal(s string) bool {
+	if classifySwapError(s) != activation.SwitchErrPackageSwapFailed {
+		return true
+	}
+	for _, line := range strings.Split(s, "\n") {
+		if isErrorLine(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func sliceFromFirstErrorLine(s string) (string, bool) {
+	offset := 0
+	for offset < len(s) {
+		nl := strings.IndexByte(s[offset:], '\n')
+		var line string
+		if nl < 0 {
+			line = s[offset:]
+		} else {
+			line = s[offset : offset+nl]
+		}
+		if isErrorLine(line) {
+			return strings.TrimSpace(s[offset:]), true
+		}
+		if nl < 0 {
+			break
+		}
+		offset += nl + 1
+	}
+	return "", false
 }
 
 func lookPathWithStandardDirs(file string) (string, error) {

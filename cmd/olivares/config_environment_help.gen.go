@@ -19,10 +19,18 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Path to the JSON configuration of the AgentCore usage export.\n" +
 	"  OLIVARES_AGENT_GATEWAY_CONFIG\n" +
 	"    Path to the JSON configuration of the MCP agent gateway.\n" +
+	"  OLIVARES_AIRGAP\n" +
+	"    Enables fail-closed zero-egress air-gap mode (`1` or `true`), wrapping outbound HTTP transports to allow only loopback and `OLIVARES_AIRGAP_ALLOW_CIDRS`, disabling online update and tool release checks, and blocking online vendor tool downloads. Default: false.\n" +
+	"  OLIVARES_AIRGAP_ALLOW_CIDRS\n" +
+	"    Comma- or whitespace-separated list of IP addresses or CIDR prefixes (for example local inference servers or on-prem identity providers) permitted for outbound connections while `OLIVARES_AIRGAP=1` is active. Loopback is always permitted.\n" +
+	"  OLIVARES_AIRGAP_TPM_NV_INDEX\n" +
+	"    Hex or decimal TPM 2.0 NV monotonic counter index used for hardware-anchored Olivares AI Enterprise offline leases. Default: 0x01800001.\n" +
 	"  OLIVARES_ALLOW_CLEARTEXT\n" +
 	"    Dangerous opt-in: lets a request carrying a credential reach a NON-loopback host over plain HTTP, for surfaces with no --allow-cleartext flag of their own.\n" +
 	"  OLIVARES_APPROVAL_BRIDGE_CONFIG\n" +
 	"    Path to the JSON configuration of the bridge that routes approvals to an external system.\n" +
+	"  OLIVARES_APPROVAL_SWEEP_INTERVAL\n" +
+	"    How often pending approvals are swept for expiry and escalation, as a Go duration. `0` disables the pump. Default: 30s.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_*\n" +
 	"    Family prefix for the audit archive settings listed above.\n" +
 	"  OLIVARES_AUDIT_ARCHIVE_CONFIG\n" +
@@ -63,6 +71,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Set to a true value to turn the AuthZEN search endpoints off while leaving decisions on.\n" +
 	"  OLIVARES_BASE_URL\n" +
 	"    Public base URL of this engine, used where an absolute link back to it has to be produced.\n" +
+	"  OLIVARES_BRIDGE_CONFIG\n" +
+	"    Path to the JSON configuration of the bidirectional Slack, Teams and webhook thread bridge receiver. Secret-bearing, so it is a file rather than a value.\n" +
 	"  OLIVARES_BUS_CONFIG\n" +
 	"    Path to the JSON configuration of the message bus the engine publishes on.\n" +
 	"  OLIVARES_CAEP_TRANSMITTER_CONFIG\n" +
@@ -312,29 +322,107 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_KEY_CUSTODY\n" +
 	"    Olivares AI Business edition only. Custody posture required of the audit signing key: whether a raw on-disk key is accepted or a wrapped one is demanded. Community refuses to run with `byok` or `cmek`; unset is valid in every edition.\n" +
 	"  OLIVARES_KEY_WRAP*\n" +
-	"    Family stem naming the key management backend that wraps signing keys.\n" +
+	"    Olivares AI Business edition only (Olivares AI Engineer and Olivares AI Community do not include it). Key management backend that wraps signing keys and sealed operator configs: `aws-kms`, `gcp-kms`, `azure-kv`, `vault-transit` (tested against HashiCorp Vault 1.18.5 and OpenBao 2.7.4 Transit with `token` and `approle` auth), or `kmip` (tested against Cosmian KMS 5.30.0 over OASIS KMIP 2.1/2.0 with mutual TLS). Always run `olivares keys status --verify-envelopes` before removing any plaintext signing key.\n" +
 	"  OLIVARES_KEY_WRAP_*\n" +
-	"    Family prefix from which the per-backend key-wrapping keys are built.\n" +
+	"    Olivares AI Business edition only. Family prefix from which the per-backend key-wrapping keys are built.\n" +
 	"  OLIVARES_KEY_WRAP_AWS_KEY_ID\n" +
-	"    Key identifier in AWS KMS. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Key identifier in AWS KMS. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_AWS_REGION\n" +
-	"    Region of the AWS KMS key. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Region of the AWS KMS key. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_AZURE_KEY_NAME\n" +
-	"    Key name in Azure Key Vault. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Key name in Azure Key Vault. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_AZURE_KEY_VERSION\n" +
-	"    Key version in Azure Key Vault. Unset uses the current version. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Key version in Azure Key Vault. Unset uses the current version. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_AZURE_TOKEN\n" +
-	"    Token used against Azure Key Vault. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Token used against Azure Key Vault. Used by the backend that wraps the signing keys.\n" +
+	"  OLIVARES_KEY_WRAP_AZURE_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the bearer token used against Azure Key Vault (re-read on each call). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
 	"  OLIVARES_KEY_WRAP_AZURE_VAULT_URL\n" +
-	"    Azure Key Vault URL. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Azure Key Vault URL. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_GCP_KEY\n" +
-	"    Fully qualified key version name in Google Cloud KMS. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Fully qualified key version name in Google Cloud KMS. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_GCP_TOKEN\n" +
-	"    Token used against Google Cloud KMS. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Token used against Google Cloud KMS. Used by the backend that wraps the signing keys.\n" +
 	"  OLIVARES_KEY_WRAP_GCP_TOKEN_FILE\n" +
-	"    Path to the file holding the token used against Google Cloud KMS. Used by the backend that wraps the signing keys.\n" +
+	"    Olivares AI Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that wraps the signing keys. Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_CA_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM CA bundle pinning the KMIP server TLS certificate. Required together with `OLIVARES_KEY_WRAP=kmip`, `OLIVARES_KEY_WRAP_KMIP_ENDPOINT`, `OLIVARES_KEY_WRAP_KMIP_KEY_ID`, `OLIVARES_KEY_WRAP_KMIP_CLIENT_CERT_FILE`, and `OLIVARES_KEY_WRAP_KMIP_CLIENT_KEY_FILE`. Readable by `olivares` (`0644` or `0640 root:olivares`).\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_CIPHER_MODE\n" +
+	"    Olivares AI Business edition only. KMIP wrapping cipher mode for `OLIVARES_KEY_WRAP=kmip`: `aes-gcm` (default; authenticates the envelope metadata together with the wrapped key) or `aes-kw` (RFC 3394 NIST Key Wrap). Both modes were tested against Cosmian KMS 5.30.0. Default: aes-gcm.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_CLIENT_CERT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client certificate for mutual TLS to the KMIP server. Required with `OLIVARES_KEY_WRAP=kmip`. Readable by `olivares` (`0644` or `0640 root:olivares`). A certificate file that also holds the private key is not kept out of sessions' reach unless `OLIVARES_KEY_WRAP_KMIP_CLIENT_KEY_FILE` names the same file.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_CLIENT_KEY_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client private key for mutual TLS to the KMIP server. Required with `OLIVARES_KEY_WRAP=kmip`. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_ENDPOINT\n" +
+	"    Olivares AI Business edition only. KMIP server `host:port` (defaults to port `5696` when no port is given) for `OLIVARES_KEY_WRAP=kmip`. Required with `OLIVARES_KEY_WRAP_KMIP_KEY_ID` and the three KMIP TLS file variables.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_KEY_ID\n" +
+	"    Olivares AI Business edition only. KMIP Unique Identifier of the symmetric AES-256 key encryption key in the KMIP server. Required with `OLIVARES_KEY_WRAP=kmip`.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_PROTOCOL_VERSION\n" +
+	"    Olivares AI Business edition only. OASIS KMIP wire protocol version for `OLIVARES_KEY_WRAP=kmip`: `2.1` (default), `2.0`, or `1.4` (`2.1` and `2.0` tested against Cosmian KMS 5.30.0; `1.4` not tested in this release). Default: 2.1.\n" +
+	"  OLIVARES_KEY_WRAP_KMIP_TLS_SERVER_NAME\n" +
+	"    Olivares AI Business edition only. Optional TLS SNI and server-certificate hostname override for `OLIVARES_KEY_WRAP=kmip` when connecting by IP address or internal proxy name.\n" +
 	"  OLIVARES_KEY_WRAP_OLD\n" +
-	"    Previous key management backend during a rewrap migration, so keys wrapped by it can still be unwrapped.\n" +
+	"    Olivares AI Business edition only. Previous key management backend during a rewrap migration, so keys wrapped by it can still be unwrapped. Every `OLIVARES_KEY_WRAP_*` setting has a matching `OLIVARES_KEY_WRAP_OLD_*` twin (for example `OLIVARES_KEY_WRAP_OLD_VAULT_ADDR`, `OLIVARES_KEY_WRAP_OLD_KMIP_ENDPOINT`, and the corresponding `*_CA_FILE` and `*_CLIENT_CERT_FILE` variables), read only by CLI rewrap, rotate, and unseal ceremonies; the secret-bearing `*_FILE` twins are listed individually below. Variables exported only in an operator's shell are unknown to the engine; keep such credential files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_AZURE_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the bearer token for the previous Azure Key Vault backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_GCP_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the bearer token for the previous Google Cloud KMS backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_KMIP_CLIENT_KEY_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client private key for the previous KMIP backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_VAULT_CLIENT_KEY_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client private key for the previous Vault or OpenBao Transit backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_VAULT_JWT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the JWT file for the previous Vault or OpenBao Transit backend during a rewrap migration (`jwt` or `oidc` auth; not tested in this release). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_VAULT_K8S_JWT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the Kubernetes service account JWT file for the previous Vault or OpenBao Transit backend during a rewrap migration (`kubernetes` auth; not tested in this release). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_VAULT_SECRET_ID_FILE\n" +
+	"    Olivares AI Business edition only. Path to the AppRole `secret_id` file for the previous Vault or OpenBao Transit backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_OLD_VAULT_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the bearer token file for the previous Vault or OpenBao Transit backend during a rewrap migration. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_ADDR\n" +
+	"    Olivares AI Business edition only. Base HTTPS URL of the HashiCorp Vault or OpenBao server (for example `https://vault.example.internal:8200`). Required with `OLIVARES_KEY_WRAP=vault-transit`, `OLIVARES_KEY_WRAP_VAULT_KEY`, and an auth configuration (`token` or `approle` tested against HashiCorp Vault 1.18.5 and OpenBao 2.7.4).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_ALLOW_INSECURE_HTTP\n" +
+	"    Olivares AI Business edition only. Boolean (`true` or `false`) permitting a plain `http://` URL in `OLIVARES_KEY_WRAP_VAULT_ADDR`. Local development only; keep `false` in production. Default: false.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_AUTH\n" +
+	"    Olivares AI Business edition only. Authentication method for `OLIVARES_KEY_WRAP=vault-transit`: `token` (default when `OLIVARES_KEY_WRAP_VAULT_TOKEN` or `OLIVARES_KEY_WRAP_VAULT_TOKEN_FILE` is set) or `approle` (tested); `kubernetes`, `jwt`, and `oidc` are accepted, but not tested in this release.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_AUTH_MOUNT\n" +
+	"    Olivares AI Business edition only. Override for the Vault or OpenBao auth backend mount path when using `OLIVARES_KEY_WRAP_VAULT_AUTH` (defaults to `approle`, `kubernetes`, or `jwt`).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_CA_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM CA bundle pinning the HashiCorp Vault or OpenBao TLS certificate for `OLIVARES_KEY_WRAP=vault-transit`. Readable by `olivares` (`0644` or `0640 root:olivares`).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_CLIENT_CERT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client certificate for optional mutual TLS to HashiCorp Vault or OpenBao. Set together with `OLIVARES_KEY_WRAP_VAULT_CLIENT_KEY_FILE`. Readable by `olivares` (`0644` or `0640 root:olivares`). A certificate file that also holds the private key is not kept out of sessions' reach unless `OLIVARES_KEY_WRAP_VAULT_CLIENT_KEY_FILE` names the same file.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_CLIENT_KEY_FILE\n" +
+	"    Olivares AI Business edition only. Path to the PEM client private key for optional mutual TLS to HashiCorp Vault or OpenBao. Set together with `OLIVARES_KEY_WRAP_VAULT_CLIENT_CERT_FILE`. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_DERIVED\n" +
+	"    Olivares AI Business edition only. Boolean (`true` or `false`) enabling Transit key derivation context for `OLIVARES_KEY_WRAP=vault-transit`. Set `true` only when the Transit key was created with `derived=true`; Vault and OpenBao reject `context` on non-derived keys. Default: false.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_JWT\n" +
+	"    Olivares AI Business edition only. Inline JWT for `OLIVARES_KEY_WRAP_VAULT_AUTH=jwt` or `oidc` (not tested in this release). Prefer `OLIVARES_KEY_WRAP_VAULT_JWT_FILE`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_JWT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the JWT for `OLIVARES_KEY_WRAP_VAULT_AUTH=jwt` or `oidc` (re-read per login; not tested in this release). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_JWT_ROLE\n" +
+	"    Olivares AI Business edition only. Vault or OpenBao JWT/OIDC auth role name required together with `OLIVARES_KEY_WRAP_VAULT_AUTH=jwt` or `oidc` and `OLIVARES_KEY_WRAP_VAULT_JWT_FILE` (or `OLIVARES_KEY_WRAP_VAULT_JWT`; not tested in this release).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_K8S_JWT_FILE\n" +
+	"    Olivares AI Business edition only. Path to the Kubernetes service account JWT file for `OLIVARES_KEY_WRAP_VAULT_AUTH=kubernetes` (re-read per login; not tested in this release). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`. Default: /var/run/secrets/kubernetes.io/serviceaccount/token.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_K8S_ROLE\n" +
+	"    Olivares AI Business edition only. Vault or OpenBao Kubernetes auth role name required together with `OLIVARES_KEY_WRAP_VAULT_AUTH=kubernetes` (not tested in this release).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_KEY\n" +
+	"    Olivares AI Business edition only. Single-segment Transit key name (for example `olivares-kek`) in Vault or OpenBao. Required with `OLIVARES_KEY_WRAP=vault-transit`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_MOUNT\n" +
+	"    Olivares AI Business edition only. Transit secrets engine mount path in Vault or OpenBao for `OLIVARES_KEY_WRAP=vault-transit`. Default: transit.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_NAMESPACE\n" +
+	"    Olivares AI Business edition only. Optional `X-Vault-Namespace` header sent on Vault or OpenBao auth and Transit calls for `OLIVARES_KEY_WRAP=vault-transit`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_ROLE_ID\n" +
+	"    Olivares AI Business edition only. AppRole `role_id` required together with `OLIVARES_KEY_WRAP_VAULT_AUTH=approle` and `OLIVARES_KEY_WRAP_VAULT_SECRET_ID_FILE` (or `OLIVARES_KEY_WRAP_VAULT_SECRET_ID`).\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_SECRET_ID\n" +
+	"    Olivares AI Business edition only. Inline AppRole `secret_id` for `OLIVARES_KEY_WRAP_VAULT_AUTH=approle`. Prefer `OLIVARES_KEY_WRAP_VAULT_SECRET_ID_FILE`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_SECRET_ID_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the AppRole `secret_id` for `OLIVARES_KEY_WRAP_VAULT_AUTH=approle` (re-read per login; preferred over inline `OLIVARES_KEY_WRAP_VAULT_SECRET_ID`). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_TLS_SERVER_NAME\n" +
+	"    Olivares AI Business edition only. Optional TLS SNI and server-certificate hostname override for `OLIVARES_KEY_WRAP=vault-transit`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_TOKEN\n" +
+	"    Olivares AI Business edition only. Inline Vault or OpenBao bearer token for `OLIVARES_KEY_WRAP_VAULT_AUTH=token`. Prefer `OLIVARES_KEY_WRAP_VAULT_TOKEN_FILE`.\n" +
+	"  OLIVARES_KEY_WRAP_VAULT_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the Vault or OpenBao bearer token for `OLIVARES_KEY_WRAP_VAULT_AUTH=token` (re-read on each call; preferred over inline `OLIVARES_KEY_WRAP_VAULT_TOKEN`). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
 	"  OLIVARES_LEDGER_CUSTODY\n" +
 	"    Olivares AI Business edition only. Custody posture required of the ledger checkpoint signer, the ledger counterpart of the audit key posture. Community refuses to run with `hyok`; unset is valid in every edition.\n" +
 	"  OLIVARES_LEDGER_KMS_*\n" +
@@ -351,6 +439,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Olivares AI Business edition only. Key version in Azure Key Vault. Unset uses the current version. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_TOKEN\n" +
 	"    Olivares AI Business edition only. Token used against Azure Key Vault. Used by the backend that signs audit checkpoints.\n" +
+	"  OLIVARES_LEDGER_KMS_AZURE_TOKEN_FILE\n" +
+	"    Olivares AI Business edition only. Path to the file holding the bearer token used against Azure Key Vault to sign audit checkpoints (re-read on each call). Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`). Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
 	"  OLIVARES_LEDGER_KMS_AZURE_VAULT_URL\n" +
 	"    Olivares AI Business edition only. Azure Key Vault URL. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_GCP_KEY\n" +
@@ -358,7 +448,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_LEDGER_KMS_GCP_TOKEN\n" +
 	"    Olivares AI Business edition only. Token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
 	"  OLIVARES_LEDGER_KMS_GCP_TOKEN_FILE\n" +
-	"    Olivares AI Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that signs audit checkpoints.\n" +
+	"    Olivares AI Business edition only. Path to the file holding the token used against Google Cloud KMS. Used by the backend that signs audit checkpoints. Variables exported only in an operator's shell are unknown to the engine; keep such files under `/etc/olivares`.\n" +
 	"  OLIVARES_LEDGER_SIGNER\n" +
 	"    Olivares AI Business edition only. Off-box checkpoint signer to use: which key management backend signs audit checkpoints instead of a local key. Community refuses to run with any value except unset, `on-box` or `ed25519`.\n" +
 	"  OLIVARES_LICENSE\n" +
@@ -442,7 +532,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_OTEL_SERVICE_NAME\n" +
 	"    Service name reported on exported traces.\n" +
 	"  OLIVARES_PDF_RENDER_TIMEOUT\n" +
-	"    Maximum time one Chromium render of a PDF report may take, as a positive Go duration with units. Read by the reporting add-on for each render; a value that is not a positive duration is refused by name before Chromium is started. Raise it on slow hosts where a structural render does not fit the default. Default: 30s.\n" +
+	"    Maximum time one render of a PDF report may take, by Chromium or by the built-in writer, as a positive Go duration with units. Read by the reporting add-on for each render; with a value that is not a positive duration the default is used and the log says so. Raise it on slow hosts where a render does not fit the default. Default: 30s.\n" +
 	"  OLIVARES_PDP_CEDAR_FILE\n" +
 	"    Olivares AI Business edition only. Path to the Cedar policy file, for the `cedar` decision point.\n" +
 	"  OLIVARES_PDP_ENGINE\n" +
@@ -453,6 +543,10 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Olivares AI Business edition only. Bearer token for the Open Policy Agent endpoint.\n" +
 	"  OLIVARES_PDP_OPA_URL\n" +
 	"    Olivares AI Business edition only. Base URL of the Open Policy Agent endpoint, for the `opa` decision point.\n" +
+	"  OLIVARES_PG_DIRECT_DSN\n" +
+	"    PostgreSQL direct primary connection string bypassing transaction poolers (such as PgBouncer) for session-locked leader election, migrations, DR coordination, and disposition barriers. Accepts a file:/env: reference; required when OLIVARES_PG_POOL_MODE=transaction. Maintenance and DR commands (dr restore, db directory, pg_dump over AdminDSN) always require direct primary DSNs.\n" +
+	"  OLIVARES_PG_POOL_MODE\n" +
+	"    PostgreSQL connection pooling mode: `session` or `transaction` (PgBouncer transaction pooling with tx-local search_path re-pinning and mandatory OLIVARES_PG_DIRECT_DSN separation). Default: session.\n" +
 	"  OLIVARES_PII_TOKENS_CONFIG\n" +
 	"    Path to the JSON configuration of the reversible PII token flow for session MCP tools. Read only by the Olivares AI Business edition (AI Runtime Security). Unset leaves tool arguments and results untouched; a file that cannot be read or parsed makes the engine refuse every token restore and withhold every session tool result until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_PIV_CONFIG\n" +
@@ -480,7 +574,7 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"  OLIVARES_REPORTING_SCHEDULE_INTERVAL\n" +
 	"    How often scheduled reports are generated, as a Go duration.\n" +
 	"  OLIVARES_REPORT_CACHE_DIR\n" +
-	"    Directory where generated report artifacts are cached.\n" +
+	"    No longer used: the server keeps generated reports in memory, for up to an hour. Remove the setting, and delete the report files an earlier version left in the directory.\n" +
 	"  OLIVARES_REPORT_MAIL_DESTINATION\n" +
 	"    Name of the email destination in the notification file that scheduled reports are mailed through, as the schedule's tenant: the destination's tenants list applies. Read only by the Olivares AI Business edition. Without it, or without a declared console address, a schedule refuses recipients.\n" +
 	"  OLIVARES_RETENTION_GOVERNOR_CONFIG\n" +
@@ -493,6 +587,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Family prefix for the SAML federation settings listed above.\n" +
 	"  OLIVARES_SAML_ACS_URL\n" +
 	"    Assertion consumer service URL of this service provider, where the identity provider posts the assertion.\n" +
+	"  OLIVARES_SAML_EIDAS_MIN_LOA\n" +
+	"    Minimum eIDAS Level of Assurance URI required on SAML assertions (`http://eidas.europa.eu/LoA/substantial` or `http://eidas.europa.eu/LoA/high`). Unset leaves eIDAS LoA enforcement off.\n" +
 	"  OLIVARES_SAML_EMAIL_ATTRIBUTE\n" +
 	"    Assertion attribute carrying the user's email. Unset tries the common attribute names.\n" +
 	"  OLIVARES_SAML_GROUPS_ATTRIBUTE\n" +
@@ -521,6 +617,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Azure Key Vault API version requested.\n" +
 	"  OLIVARES_SECRETREF_AZURE_TOKEN\n" +
 	"    Token used against Azure Key Vault.\n" +
+	"  OLIVARES_SECRETREF_AZURE_TOKEN_FILE\n" +
+	"    Path to the file holding the token used against Azure Key Vault for secret references. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`) under `/etc/olivares`.\n" +
 	"  OLIVARES_SECRETREF_AZURE_VAULT_URL\n" +
 	"    Default Azure Key Vault URL for references that do not name one.\n" +
 	"  OLIVARES_SECRETREF_GCP_ENDPOINT\n" +
@@ -529,10 +627,14 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Default Google Cloud project for Secret Manager references that do not name one.\n" +
 	"  OLIVARES_SECRETREF_GCP_TOKEN\n" +
 	"    Token used against Google Secret Manager.\n" +
+	"  OLIVARES_SECRETREF_GCP_TOKEN_FILE\n" +
+	"    Path to the file holding the token used against Google Secret Manager for secret references. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`) under `/etc/olivares`.\n" +
 	"  OLIVARES_SECRETREF_INFISICAL_ENV\n" +
 	"    Default Infisical environment for references that do not name one.\n" +
 	"  OLIVARES_SECRETREF_INFISICAL_TOKEN\n" +
 	"    Token used against Infisical.\n" +
+	"  OLIVARES_SECRETREF_INFISICAL_TOKEN_FILE\n" +
+	"    Path to the file holding the token used against Infisical for secret references. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`) under `/etc/olivares`.\n" +
 	"  OLIVARES_SECRETREF_INFISICAL_URL\n" +
 	"    Base URL of the Infisical server secret references resolve against.\n" +
 	"  OLIVARES_SECRETREF_INFISICAL_WORKSPACE_ID\n" +
@@ -549,6 +651,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Vault namespace secret references resolve in. Falls back to `VAULT_NAMESPACE`.\n" +
 	"  OLIVARES_SECRETREF_VAULT_TOKEN\n" +
 	"    Token used against HashiCorp Vault.\n" +
+	"  OLIVARES_SECRETREF_VAULT_TOKEN_FILE\n" +
+	"    Path to the file holding the token used against HashiCorp Vault for secret references. Keep owned by `olivares` (`0600`) or `root:olivares` (`0640`) under `/etc/olivares`.\n" +
 	"  OLIVARES_SECRET_STORE_KEY\n" +
 	"    Key that encrypts operator secrets held in the store.\n" +
 	"  OLIVARES_SERVERTOOL_EGRESS_CONFIG\n" +
@@ -639,6 +743,8 @@ const configEnvironmentHelp = "Environment variables (process values override ac
 	"    Signing key for threat-intelligence bundles the engine publishes.\n" +
 	"  OLIVARES_TOKEN\n" +
 	"    API token the CLI authenticates with, when no token flag such as `--token-file` is given.\n" +
+	"  OLIVARES_TOOL_MIRROR_DIR\n" +
+	"    Directory containing `tools-index.v1.json` and SHA-256 verified official AI tool archives for offline or air-gapped installation. Defaults to `<data-dir>/airgap/tools` when `OLIVARES_AIRGAP=1` is active.\n" +
 	"  OLIVARES_TOOL_PIN_CONFIG\n" +
 	"    Path to the optional JSON configuration (`require_pin_approval`) of the MCP tool-pin store, which the Olivares AI Business edition runs whether or not this is set. Read when the engine starts. Unset keeps trust on first use; a file that cannot be read or parsed requires operator approval for unknown tools until the file is fixed and the engine is restarted.\n" +
 	"  OLIVARES_TOOL_RELEASE_CHECK\n" +

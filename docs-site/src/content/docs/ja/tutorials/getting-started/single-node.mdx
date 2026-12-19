@@ -24,7 +24,7 @@ import { Steps, Aside } from '@astrojs/starlight/components'
 - systemd と `curl` を備えた Linux ホスト（リリースアーカイブからインストールする場合は `cosign` も必要です）。
 - **2 GiB 以上の RAM**（4 GiB 未満のホストでは **1 GiB のスワップ**を追加してください）。Arch Linux（2 GiB RAM、1 GiB スワップ）での実測値: 初回起動後のアイドル状態のエンジンは約 300 MiB を使用しました。各セッションでメモリが加算されます。詳細は[サイジング](https://github.com/olivaresai/olivares/blob/main/docs/SIZING-AND-CAPACITY.md)を参照してください。
 - 同じネットワーク上にある、ブラウザーを備えた 2 台目のマシン。
-- **Go 1.26+**（ソースからビルドする場合。それ以外の場合は最新の公開済み Olivares AI リリースアーカイブ `olivares_<version>_linux_amd64.tar.gz` または `olivares_<version>_linux_arm64.tar.gz` をダウンロードして検証してください）。
+- **Go 1.27.5+**（ソースからビルドする場合。それ以外の場合は最新の公開済み Olivares AI リリースアーカイブ `olivares_<version>_linux_amd64.tar.gz` または `olivares_<version>_linux_arm64.tar.gz` をダウンロードして検証してください）。
 
 ## 1. バイナリをビルドしてインストールする
 

@@ -695,3 +695,121 @@ func TestGitGuardRemoteHelpersHandleSymlinkTildeAndTrailingFlags(t *testing.T) {
 		}
 	})
 }
+
+// A guard restored from a bundle written before backups left it out is not used by an engine
+// whose binary it is not: one under another engine's digest is removed, one under this
+// engine's digest that is not byte for byte this binary is written again, and so is one whose
+// placeholder is not empty. The guard in use is always this engine's binary.
+func TestGitGuardRestoredFromAnOlderBackupIsNotUsed(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := gitGuardDigest(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selfBytes, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plant := func(t *testing.T, root, name string, guard []byte, placeholder []byte) string {
+		t.Helper()
+		dir := filepath.Join(root, gitGuardDir, name)
+		if err := os.MkdirAll(filepath.Join(dir, "bin"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range append([]string{"git"}, dashedGitHelpers...) {
+			if err := os.WriteFile(filepath.Join(dir, "bin", n), guard, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := os.WriteFile(filepath.Join(dir, "real-git"), placeholder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return dir
+	}
+	older := []byte("#!/bin/sh\nexec /usr/bin/git \"$@\"\n")
+	for _, c := range []struct {
+		name        string
+		dir         string
+		guard, real []byte
+	}{
+		{"another engine's guard", "0123456789abcdef01234567", older, nil},
+		{"this digest, other bytes", digest[:24], older, nil},
+		{"this binary, a placeholder that is not empty", digest[:24], selfBytes, []byte("#!/bin/sh\n")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			root := t.TempDir()
+			planted := plant(t, root, c.dir, c.guard, c.real)
+			files, err := installGitGuard(root)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if files.dir != filepath.Join(root, gitGuardDir, digest[:24]) {
+				t.Fatalf("the guard is %s, want this engine's digest", files.dir)
+			}
+			for _, n := range append([]string{"git"}, dashedGitHelpers...) {
+				if got, err := os.ReadFile(filepath.Join(files.dir, "bin", n)); err != nil || !bytes.Equal(got, selfBytes) {
+					t.Fatalf("bin/%s is not this engine's binary (%v)", n, err)
+				}
+			}
+			if !gitGuardPlaceholderEmpty(files.placeholder) {
+				t.Fatal("the placeholder is not empty")
+			}
+			if planted != files.dir {
+				if _, err := os.Lstat(planted); !os.IsNotExist(err) {
+					t.Fatalf("another engine's guard %s is still there (%v)", planted, err)
+				}
+			}
+		})
+	}
+}
+
+// A data directory restored without the guard, or whose guard was removed while the engine
+// runs, gets the guard installed again before the next terminal's launch is given it: the
+// launch's guard is on disk, first on PATH, and bound over every real git.
+func TestTerminalGetsTheGitGuardAgainAfterItWasRemoved(t *testing.T) {
+	a, _, files := guardedTerminal(t)
+	if err := os.RemoveAll(filepath.Join(a.h.m.managedToolRoot, gitGuardDir)); err != nil {
+		t.Fatal(err)
+	}
+	spec := &LaunchSpec{Confinement: &confine.Policy{}, Env: []EnvVar{{Name: "PATH", Value: os.Getenv("PATH")}}}
+	if err := a.h.m.withGitGuard(t.Context(), spec, &resolvedWorkspace{rootReal: a.root}, a.tenant, ""); err != nil {
+		t.Fatalf("a terminal after the guard was removed: %v", err)
+	}
+	if !gitGuardComplete(files.guard, mustGuardDigest(t)) {
+		t.Fatalf("the guard %s was not installed again before the terminal's launch", files.guard)
+	}
+	if got := filepath.SplitList(launchEnv(spec, "PATH"))[0]; got != filepath.Dir(files.guard) {
+		t.Fatalf("PATH starts with %q, want the guard's %q", got, filepath.Dir(files.guard))
+	}
+	bound := 0
+	for _, o := range spec.ConfinementMounts.Over {
+		if o.Source == files.guard {
+			bound++
+			if _, err := os.Lstat(o.Source); err != nil {
+				t.Fatalf("the launch binds a guard that is not there: %v", err)
+			}
+		}
+	}
+	if bound != len(files.gits) || bound == 0 {
+		t.Fatalf("the guard is bound over %d gits, want %d", bound, len(files.gits))
+	}
+}
+
+func mustGuardDigest(t *testing.T) string {
+	t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := gitGuardDigest(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}

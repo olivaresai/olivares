@@ -357,7 +357,8 @@ test.describe('the navigation and the Overview header @nav3121', () => {
       .locator('a[data-place]')
       .evaluateAll((items) => items.map((e) => e.getAttribute('data-place')))
     // Reports lives in the licensed overlay; Usage lives in the edition folders withheld
-    // from the exported Community tree.
+    // from the exported Community tree and requires Engineer or Business (every view in
+    // the place is gated above Community).
     const info = await page.request.get('/v1/server-info')
     const { edition } = (await info.json()) as { edition?: string }
     const featuresDir = new URL('../src/features/', import.meta.url)
@@ -367,7 +368,7 @@ test.describe('the navigation and the Overview header @nav3121', () => {
     const reports = drawn.includes('reports')
     const usage = drawn.includes('usage')
     if (edition === 'community') expect(reports).toBe(false)
-    expect(usage).toBe(holdsEditionFolders)
+    expect(usage).toBe(edition !== 'community' && holdsEditionFolders)
     expect(drawn).toEqual([
       'now',
       'sessions',

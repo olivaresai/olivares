@@ -3141,6 +3141,8 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		"amr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"acr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"saml_contexts", obj("type", arr("array", "null"), "items", obj("type", "string")),
+		"eidas_min_loa", obj("type", "string", "enum", arr("", "http://eidas.europa.eu/LoA/substantial", "http://eidas.europa.eu/LoA/high"),
+			"description", "Optional SAML 2.0 eIDAS Level of Assurance floor (substantial or high). When set, AuthnRequests include RequestedAuthnContext (Comparison=minimum) and assertions below the floor fail closed with insufficient_assurance."),
 	), "description", "Exact upstream MFA values. Omitted/null amr accepts mfa or a signed combination of knowledge (pwd/pin) and possession (otp/hwk/swk); a single method never counts by default. Explicit amr lists replace these defaults with operator-owned exact matches. Omitted/null saml_contexts defaults to https://refeds.org/profile/mfa. ACR has no implicit values. Empty lists trust none. An empty object restores defaults; omission preserves the stored mapping.")
 	// The AuthZEN 1.0 search request and answer as the handlers decode and write them
 	// (handlers_authzen.go): an empty page.next_token means no more results.
@@ -3165,6 +3167,8 @@ func buildOpenAPIWithDeprecations(deps map[string]RouteDeprecation) map[string]a
 		"amr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"acr", obj("type", arr("array", "null"), "items", obj("type", "string")),
 		"saml_contexts", obj("type", arr("array", "null"), "items", obj("type", "string")),
+		"eidas_min_loa", obj("type", "string", "enum", arr("", "http://eidas.europa.eu/LoA/substantial", "http://eidas.europa.eu/LoA/high"),
+			"description", "Configured SAML 2.0 eIDAS Level of Assurance floor, omitted when disabled."),
 	), "required", arr("amr", "acr", "saml_contexts"),
 		"description", "The provider's exact upstream MFA values as stored. A null list uses the protocol's default rule (amr: mfa or a signed combination of knowledge and possession; saml_contexts: https://refeds.org/profile/mfa; acr: none); an empty list trusts no value.")
 	addTOTPContract(paths, schemas)

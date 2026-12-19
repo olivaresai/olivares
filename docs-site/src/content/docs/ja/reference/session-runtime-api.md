@@ -58,7 +58,7 @@ viewer は、自分用にセッションを一覧表示してピン留めでき�
 | `GET` | `/runs` | 管理対象の実行のページ。任意で `state`、`live_ref`、`claude_session_id`（レガシー） |
 | `GET` | `/runs/{ref}` | 一件。`state` は導出される。`exit_code` は観測値。成功を示す捏造されたフィールドはない。セッションがアーカイブされている間は `archived_at`（RFC 3339、UTC）が含まれる |
 | `GET` | `/runs/{ref}/events` | ライフサイクルの証拠行 |
-| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` フレーム、リングがカーソルより下を追い出したときの `lag`、`end`、またはライブでないときの `notice`。vault シークレット、リポジトリ認証情報、管理された認証情報、またはパッケージレジストリトークンを与えられた実行の起動の後に resume された Grok、OpenCode、または Gemini CLI のセッションは、resume 時にそのツールが再生する会話をストリームせず、1 つの `olivares_notice` フレーム（`history_withheld`）でそのことを示す。`history=1` のとき、セッションの起動がツールのホームを使用中にしているためにエンジンが読めない保存済みの会話は、最大 6 回まで読み直され、各待機は履歴の前に `history_wait` イベント（秒単位の `retry_after` と `try`）で知らされる |
+| `GET` | `/runs/{ref}/attach?from={seq}` | SSE：`output` フレーム、リングがカーソルより下を追い出したときの `lag`、`end`、またはライブでないときの `notice`。vault シークレット、リポジトリ認証情報、管理された認証情報、またはパッケージレジストリトークンを与えられた実行の起動の後に resume された Grok、OpenCode、または Antigravity のセッションは、resume 時にそのツールが再生する会話をストリームせず、1 つの `olivares_notice` フレーム（`history_withheld`）でそのことを示す。`history=1` のとき、セッションの起動がツールのホームを使用中にしているためにエンジンが読めない保存済みの会話は、最大 6 回まで読み直され、各待機は履歴の前に `history_wait` イベント（秒単位の `retry_after` と `try`）で知らされる |
 | `POST` | `/runs/{ref}/input` | stdin。stream-json は `line`/`message` を使い、Codex/Grok は `text` を使う。202 `{accepted:true}` |
 | `POST` | `/runs/{ref}/stop` | プロセスグループへ SIGTERM、続いて SIGKILL。観測した終了ステータスを行に記録する |
 | `POST` | `/runs/{ref}/resume` | 新しいプロセス世代。保存された正確な会話。黙って新しい会話にフォールバックすることはない |
@@ -124,8 +124,7 @@ Resume は新しい世代を始める。Reconnect は代替プロセスを捏造
 セッションは 2 つの方法のいずれかで別のアカウントに続行でき、コンソールと
 `olivares session move` / `olivares session handoff` の両方がそれらを提供する。
 `move` は Claude Code セッションの保存済みの会話を同じツールの別のプロファイルへ運ぶため、
-`move` できるのは Claude Code のセッションだけである。`handoff` は、Claude Code、Codex、Gemini CLI、
-OpenCode のいずれかのセッションの会話から、新しいセッションを開始する。
+`move` できるのは Claude Code のセッションだけである。`handoff` は、Claude Code、Codex、OpenCode のいずれかのセッションの会話から、新しいセッションを開始する。
 
 実行は、そのツールが直近のターンを上限で終えたとき、`limit`
 （`{kind, resets_at, account_ref}`）を持つ。`kind` は `usage`（アカウントのプランの
@@ -164,11 +163,11 @@ OpenCode のいずれかのセッションの会話から、新しいセッシ�
 移動し、移動先で改めて開始される。
 
 `GET /runs/{ref}/handoff` と `POST /runs/{ref}/handoff` は、ネイティブな再開が存在しない
-別のツールで続行する。どちらも Claude Code、Codex、Gemini CLI、OpenCode のセッションの保存済みの会話を読み取る（Grok のセッションは 422 で応答する）。
+別のツールで続行する。どちらも Claude Code、Codex、OpenCode のセッションの保存済みの会話を読み取る（Grok のセッションは 422 で応答する）。
 セッションは `stopped`、`failed`、`running`、`idle` のいずれでもよく、まだ開始していないものは 409 で応答する。
 プレビューは実行中のセッションをそのままの状態で読み取る。POST は、実行中のセッションを、先に `POST /runs/{ref}/stop` と同じ方法で停止し、
 そのツールが終了してから会話を読み取る。停止を必要としない拒否（移動先プロファイル、vault シークレット、リポジトリ認証情報）は、停止より前に行われる。
-停止後の拒否では、セッションが停止されたこととそれを再開できることが示される。Codex はそのロールアウトから、Gemini CLI はそのチャットログから読み取られ、
+停止後の拒否では、セッションが停止されたこととそれを再開できることが示される。Codex はそのロールアウトから読み取られ、
 OpenCode は、それ自身の `opencode export`（セッションのプロファイルの下で一度だけ、オフラインで実行）を通じて読み取られる。
 プレビューは、モデルを使わずに保存済みの会話から生成されるため、人がレビューして編集できる。
 その読み取りは毎回、監査台帳に `sessions.run.handoff_preview` として記録される。
@@ -360,8 +359,8 @@ Resume は新しい世代を始める。Reconnect は代替プロセスを捏造
 | Claude Code | `.claude` フォルダーの `settings.json` と `settings.local.json` | `hooks`、`apiKeyHelper`、`statusLine`、`mcpServers`、`enableAllProjectMcpServers`、`enabledMcpjsonServers`、`awsAuthRefresh`、`awsCredentialExport`、`otelHeadersHelper`、`fileSuggestion`、`enabledPlugins`、`extraKnownMarketplaces`、および最終行に挙げた名前を持つ `env` エントリ |
 | Claude Code | `.mcp.json` | `mcpServers` |
 | Codex | `.codex/config.toml` | `hooks`、`notify`、`mcp_servers`、`model_providers`、`otel`、最上位の任意の `*_base_url`、および最終行に挙げた名前を持つ `shell_environment_policy.set` エントリ。`profiles.<name>` 配下の同じキー |
-| Gemini CLI | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
-| Gemini CLI | `.gemini/.env`、`.env` | 最終行に挙げた名前を持つエントリ |
+| Antigravity | `.gemini/settings.json` | `hooks`、`mcpServers`、`toolDiscoveryCommand`、`toolCallCommand`、`proxy`、`tools.discoveryCommand`、`tools.callCommand`、`mcp.serverCommand`、`telemetry.otlpEndpoint` |
+| Antigravity | `.gemini/.env`、`.env` | 最終行に挙げた名前を持つエントリ |
 | Cursor CLI | `.cursor` フォルダの `cli.json` | `permissions`、`approvalMode`、`autoAcceptWebSearch` |
 | Cursor CLI | `.cursor` フォルダの `mcp.json` | `mcpServers` |
 | Cursor CLI | `.cursor` フォルダの `hooks.json` | `hooks` |
@@ -402,11 +401,9 @@ Claude Code 2.1.299 では、そのセッションはプロジェクトやロー
 Claude Code の起動（リモートコントロール、またはフックのエンドポイントを持たないエンジン）は、
 それらのファイルを読み込み、チェックされる。Codex は、そのアカウントホームで信頼されたプロジェクトの `.codex/config.toml` だけを尊重し、
 信頼されていないプロジェクトのファイルは無視する。エンジンはツールに問い合わせることができないため、そのファイルをチェックし、
-人が 1 回承認する。エンジンが起動するのと同じ方法（`gemini --acp`）で開始された Gemini CLI 0.64.0 は、
-そのアカウントホームが信頼していないフォルダーの `.gemini/settings.json` と `.gemini/.env` を無視する。
-信頼されたフォルダーでは、`tools.discoveryCommand`、`hooks`、`mcpServers` のコマンドを実行し、ベース URL を `.gemini/.env` から取得する。
-エンジンは同じ理由でそれらのファイルをチェックする。Gemini CLI は親フォルダーのファイルも読み込むが、
-このチェックはそれらを読み取らない。
+人が 1 回承認する。Antigravity は `.gemini` 設定レイアウトを共有しているため、エンジンは同じキー
+（`tools.discoveryCommand`、`hooks`、`mcpServers`、およびベース URL）について `.gemini/settings.json`
+と `.gemini/.env` をチェックする。親フォルダーのファイルも読み込むが、このチェックはそれらを読み取らない。
 
 CLI では、`olivares agent workspace project-config <ref>` で読み取り、
 `olivares agent workspace approve-project-config <ref> --sha256 <hash>` で承認する。

@@ -322,7 +322,7 @@ usage API 时，费用由 connector 在 inference path 周围的 Meter 估算，
 | `argocd` / `flux` / `crossplane` | GitOps / 控制平面 CRD → sync、health、drift、composition 态势 |
 | `kerberos` | KDC 认证遥测 → Kerberoasting finding |
 | `aaa` | RADIUS / TACACS+ AAA 观测 |
-| `ssf` | Shared-Signals / CAEP 接收器（agent kill-switch） |
+| `ssf` | Shared-Signals / CAEP 接收器（agent kill-switch；Olivares AI Business） |
 | `edugain` / `openidfed` | Federation 聚合 / OpenID-Federation 信任链 → federation 态势 |
 | `managed-settings` | Claude `managed-settings` 策略 → permitted edge + drift finding |
 | `envoy-ai-gateway` | Envoy AI Gateway **声明配置**导出 → gateway posture + gateway-vs-Olivares policy drift（`ai-gateway` usage stream 的 config sibling） |

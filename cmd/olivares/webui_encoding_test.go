@@ -180,18 +180,16 @@ func TestSPA_AssetValidatorsHeadAndRanges(t *testing.T) {
 const spaUTF8AssetLine = "let x = 'UTF8-é';\n" // language-data: multibyte UTF-8 asset payload
 
 func TestSPA_AssetHeadRangeUsesWholeRepresentationMetadata(t *testing.T) {
+	payload := []byte(strings.Repeat(spaUTF8AssetLine, 100))
 	h := newSPAHandler(http.NotFoundHandler(), fstest.MapFS{
 		"index.html":       {Data: []byte("index")},
-		"assets/a-hash.js": {Data: []byte(strings.Repeat(spaUTF8AssetLine, 100))},
+		"assets/a-hash.js": {Data: payload},
 	})
-	for _, tc := range []struct {
-		encoding string
-		length   int
-	}{{"identity", 1900}, {"gzip", 60}} {
-		t.Run(tc.encoding, func(t *testing.T) {
+	for _, encoding := range []string{"identity", "gzip"} {
+		t.Run(encoding, func(t *testing.T) {
 			request := func(method, rangeHeader string, headers map[string]string) *httptest.ResponseRecorder {
 				r := httptest.NewRequest(method, "/assets/a-hash.js", nil)
-				r.Header.Set("Accept-Encoding", tc.encoding)
+				r.Header.Set("Accept-Encoding", encoding)
 				r.Header.Set("Range", rangeHeader)
 				for key, value := range headers {
 					r.Header.Set(key, value)
@@ -201,12 +199,31 @@ func TestSPA_AssetHeadRangeUsesWholeRepresentationMetadata(t *testing.T) {
 				return w
 			}
 			full := request("GET", "", nil)
-			if full.Code != 200 || full.Body.Len() != tc.length {
+			if full.Code != 200 {
 				t.Fatalf("unexpected full representation: status=%d length=%d", full.Code, full.Body.Len())
+			}
+			wantLength := full.Body.Len()
+			if encoding == "identity" {
+				if wantLength != len(payload) || !bytes.Equal(full.Body.Bytes(), payload) {
+					t.Fatalf("unexpected identity representation: length=%d want=%d", wantLength, len(payload))
+				}
+			} else {
+				if full.Header().Get("Content-Encoding") != "gzip" || wantLength == 0 || wantLength >= len(payload) {
+					t.Fatalf("unexpected gzip representation: encoding=%q length=%d uncompressed=%d", full.Header().Get("Content-Encoding"), wantLength, len(payload))
+				}
+				z, err := gzip.NewReader(bytes.NewReader(full.Body.Bytes()))
+				if err != nil {
+					t.Fatalf("invalid gzip representation: %v", err)
+				}
+				decoded, err := io.ReadAll(z)
+				_ = z.Close()
+				if err != nil || !bytes.Equal(decoded, payload) {
+					t.Fatalf("gzip representation decoded mismatch: err=%v", err)
+				}
 			}
 			for _, rangeHeader := range []string{"bytes=0-3", "bytes=999999-", "invalid", "bytes=0-2,5-7"} {
 				head := request("HEAD", rangeHeader, nil)
-				if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(tc.length) || head.Header().Get("Content-Range") != "" {
+				if head.Code != 200 || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(wantLength) || head.Header().Get("Content-Range") != "" {
 					t.Errorf("HEAD Range %q: status=%d length=%q range=%q body=%d", rangeHeader, head.Code, head.Header().Get("Content-Length"), head.Header().Get("Content-Range"), head.Body.Len())
 				}
 				for _, header := range []string{"ETag", "Cache-Control", "Content-Type", "Content-Encoding", "Vary"} {
