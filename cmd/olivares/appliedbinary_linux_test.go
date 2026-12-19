@@ -813,6 +813,17 @@ func TestHandOverStartsTheOpenFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The stand-in runs under the slot's name, not its own. An echo that is one program for many utilities
+	// (uutils, busybox) looks at the name of its file and refuses that; it cannot stand in for the release.
+	renamed := filepath.Join(t.TempDir(), binaryName)
+	if err := os.WriteFile(renamed, program, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.Command(renamed, "stands in")
+	probe.Args[0] = "echo"
+	if out, err := probe.Output(); err != nil || strings.TrimSpace(string(out)) != "stands in" {
+		t.Skipf("%s does not run under another file name (%v): no stand-in program on this system", echo, err)
+	}
 	isolateTemp(t)
 	dataDir := t.TempDir()
 	rel := signRelease(t, newSigningKey(t), "1.8.0", program)
