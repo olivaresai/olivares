@@ -68,7 +68,7 @@ Every `olivares airgap` subcommand accepts `-o json` or `-o text` for change-con
 Key bundle options:
 
 - `--ota-dir <dir>`: Local OTA directory containing `manifest.json`, `manifest.json.sig`, and engine binary archives.
-- `--rpm-dir <dir>` and `--deb-dir <dir>` (with `--rpm-gpg <file>` and `--apt-gpg <file>`): Signed local DNF/RPM and APT/DEB package repositories for Linux hosts and Olivares AI Server appliances. For an offline Server edition switch, `--rpm-dir` must contain the complete signed entitled RPM channel with its original signed metadata (`repodata/repomd.xml` and `repodata/repomd.xml.asc`), including `olivares-business` and `olivares-selinux` (`1.0.0-61` or newer when upgrading from an older policy); regenerated metadata is refused at the repository key pin.
+- `--rpm-dir <dir>` and `--deb-dir <dir>` (with `--rpm-gpg <file>` and `--apt-gpg <file>`): Signed local DNF/RPM and APT/DEB package repositories for Linux hosts and Olivares AI Server appliances. For an offline Server edition switch, `--rpm-dir` must contain the complete signed entitled RPM channel with its original signed metadata (`repodata/repomd.xml` and `repodata/repomd.xml.asc`), including `olivares-business` and `olivares-selinux` (`1.0.0-62` or newer when upgrading from an older policy); regenerated metadata is refused at the repository key pin.
 - `--image <ref>`, `--fips-image <ref>`, `--stig-image <ref>`, `--collector-image <ref>`: Repeatable digest-pinned OCI images saved as offline OCI layouts.
 - `--tools-dir <dir>`: Directory containing `tools-index.v1.json` (`schema_version: 1`) and pinned official AI tool tarballs.
 - `--expires-in <duration>`: Anti-freeze expiry window (default `2160h` / 90 days).

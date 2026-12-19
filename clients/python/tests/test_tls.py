@@ -20,7 +20,6 @@ from urllib import error as urlerror
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from olivares_client import Client  # noqa: E402
-from olivares_client.licensed import Client as LicensedClient  # noqa: E402
 
 
 def _generate_ca_and_server_cert(directory: pathlib.Path, prefix: str = "test") -> tuple[pathlib.Path, pathlib.Path, pathlib.Path]:
@@ -155,14 +154,10 @@ class TLSConfigTests(unittest.TestCase):
             c_path = Client(endpoint, ca_cert=ca_cert, timeout=2)
             self.assertEqual(c_path.get_v1_server_info(), {"version": "tls-ok"})
 
-            # Custom ssl_context works identically on both Community and Licensed clients.
+            # Custom ssl_context verifies the server using the caller's trust store.
             custom_ctx = ssl.create_default_context(cafile=str(ca_cert))
             self.assertEqual(
                 Client(endpoint, ssl_context=custom_ctx, timeout=2).get_v1_server_info(),
-                {"version": "tls-ok"},
-            )
-            self.assertEqual(
-                LicensedClient(endpoint, ca_cert=ca_cert, timeout=2).get_v1_server_info(),
                 {"version": "tls-ok"},
             )
 

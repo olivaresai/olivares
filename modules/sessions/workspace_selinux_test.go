@@ -402,7 +402,7 @@ func TestNoSessionStartsUnderAnOlderSELinuxPolicyPackage(t *testing.T) {
 }
 
 func TestASessionStartsUnderTheSELinuxPolicyPackageOfItsReleaseOrANewerOne(t *testing.T) {
-	for _, found := range []string{coreconfine.SELinuxPolicyFloor, coreconfine.SELinuxPolicyFloor + ".el10", "1.0.0-62.el10", "1.0.1-1"} {
+	for _, found := range []string{coreconfine.SELinuxPolicyFloor, coreconfine.SELinuxPolicyFloor + ".el10", "1.0.0-63.el10", "1.0.1-1"} {
 		t.Run(found, func(t *testing.T) {
 			selinuxEngineHost(t, "1", true, "system_u:system_r:olivares_t:s0")
 			selinuxPolicyRelease(t, found)

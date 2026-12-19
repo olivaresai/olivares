@@ -37,6 +37,9 @@ hidden	olivares_tool_t	olivares_tool_home_t	lnk_file	create	apply_patch
 hidden	olivares_tool_t	olivares_person_tool_home_t	lnk_file	create	apply_patch
 hidden	olivares_tool_t	olivares_tool_exec_t	file	execute_no_trans	/var/lib/olivares/tools/codex/
 hidden	olivares_tool_t	nsfs_t	file	getattr	pid:[
+hidden	olivares_cmd_t	olivares_tool_home_t	file	execute	rm
+hidden	olivares_cmd_t	olivares_person_tool_home_t	file	execute	rm
+hidden	olivares_tool_t	olivares_tool_t	tcp_socket	ioctl	socket:[
 refused	container_runtime_t	olivares_tool_t	process	transition	
 refused	container_t	olivares_container_hook_t	process	transition	
 refused	container_t	olivares_tool_home_t	file	read	
@@ -95,6 +98,7 @@ refused	olivares_cmd_t	olivares_person_tool_home_t	dir	add_name
 refused	olivares_cmd_t	olivares_person_tool_home_t	dir	create	
 refused	olivares_cmd_t	olivares_person_tool_home_t	dir	write	
 refused	olivares_cmd_t	olivares_person_tool_home_t	file	entrypoint	
+refused	olivares_cmd_t	olivares_person_tool_home_t	file	execute	
 refused	olivares_cmd_t	olivares_pgbackup_t	dir	search	
 refused	olivares_cmd_t	olivares_pgbackup_t	file	read	
 refused	olivares_cmd_t	olivares_pgbackup_t	process	ptrace	
@@ -123,6 +127,7 @@ refused	olivares_cmd_t	olivares_tool_home_t	dir	open
 refused	olivares_cmd_t	olivares_tool_home_t	dir	read	
 refused	olivares_cmd_t	olivares_tool_home_t	dir	write	
 refused	olivares_cmd_t	olivares_tool_home_t	file	entrypoint	
+refused	olivares_cmd_t	olivares_tool_home_t	file	execute	
 refused	olivares_cmd_t	olivares_tool_home_t	file	read	
 refused	olivares_cmd_t	olivares_tool_homes_t	dir	search	
 refused	olivares_cmd_t	olivares_tool_opencode_exec_t	dir	search	
@@ -470,6 +475,7 @@ refused	olivares_tool_t	olivares_tool_home_t	lnk_file	create
 refused	olivares_tool_t	olivares_tool_homes_t	dir	search	
 refused	olivares_tool_t	olivares_tool_opencode_exec_t	file	write	
 refused	olivares_tool_t	olivares_tool_rg_exec_t	file	write	
+refused	olivares_tool_t	olivares_tool_t	tcp_socket	ioctl	
 refused	olivares_tool_t	olivares_tool_t	user_namespace	create	
 refused	olivares_tool_t	olivares_trust_t	dir	search	
 refused	olivares_tool_t	olivares_var_lib_t	dir	read	

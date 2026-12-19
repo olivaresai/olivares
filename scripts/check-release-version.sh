@@ -946,6 +946,8 @@ NOT_RELEASES = (
      r"|^[ \t]*\x00v2\.1\.195\x01(?:;| " + word("claude-client-after") + r")"),
     ("the Claude Code release a hooks launch was measured on", localized("reference/session-runtime-api.md"),
      r"\x002\.1\.299\x01"),
+    ("the Claude Code release in a changelog SELinux entry", ("CHANGELOG.md",),
+     r"\bClaude Code \x002\.1\.352\x01"),
     ("the TAK Server guide and CoT event schema versions", localized("how-to/connectors/tak.md"),
      r"Guide(?:\*|[ \t])*\x00v5\.2\x01|Event-PUBLIC\.xsd[^\n]*[(（](?i:" + word("tak-version")
      + r")[ \t]*\x002\.0\x01[)）]"),

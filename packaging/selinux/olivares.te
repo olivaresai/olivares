@@ -93,7 +93,7 @@ gen_require(`
 	class security { compute_av };
 	class sock_file { create getattr setattr unlink write };
 	class system { start status };
-	class tcp_socket { accept bind connect create getattr getopt listen name_bind name_connect node_bind read setopt shutdown write };
+	class tcp_socket { accept bind connect create getattr getopt ioctl listen name_bind name_connect node_bind read setopt shutdown write };
 	class udp_socket { bind connect create getattr getopt ioctl name_bind node_bind read setopt write };
 	class unix_dgram_socket { connect create getattr sendto write };
 	class unix_stream_socket { accept connectto getattr ioctl read setopt write };
@@ -244,6 +244,9 @@ dontaudit olivares_tool_t olivares_tool_home_t:lnk_file create;
 dontaudit olivares_tool_t olivares_person_tool_home_t:lnk_file create;
 dontaudit olivares_tool_t olivares_tool_exec_t:file execute_no_trans;
 dontaudit olivares_tool_t nsfs_t:file getattr;
+dontaudit olivares_cmd_t olivares_tool_home_t:file execute;
+dontaudit olivares_cmd_t olivares_person_tool_home_t:file execute;
+dontaudit olivares_tool_t self:tcp_socket ioctl;
 allow olivares_t init_t:fd use;
 allow olivares_t var_lib_t:dir search;
 allow olivares_t olivares_var_lib_t:dir { add_name create getattr open read remove_name rename reparent rmdir search setattr write };
